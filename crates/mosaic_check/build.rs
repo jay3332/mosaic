@@ -1,10 +1,12 @@
 //! Writes the list of files of the standard library, which `src/project.rs` includes.
 //!
 //! `MOSAIC_STD_TEXT` makes the texts smaller, for a compiler that people load with a page. With `code` they have no comments. With
-//! `docs` they have only those that are documentation, and the icons have no drawings, which nobody misses until a program is shown.
+//! `docs` they have only those that are documentation, and the icons have neither drawings nor the words that they are found by:
+//! nobody misses these until a program is shown, and they would be half of all documentation.
 //! Everything that is left stays where it was, line by line, so messages are the same.
 
 use std::fmt::Write;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
@@ -47,19 +49,20 @@ fn main() -> io::Result<()> {
     fs::write(out.join("std.rs"), list)
 }
 
-/// A text without the lines that are comments. With `for_reading`, documentation stays, and there is `path: ""` in place of drawings.
+/// A text without the lines that are comments. With `for_reading`, documentation stays, except for that of icons, and there is `path: ""`
+/// in place of drawings.
 fn smaller(text: &str, for_reading: bool) -> String {
     let mut out = String::with_capacity(text.len());
-    for line in text.lines() {
-        const DRAWING: &str = "IconData(\"";
-        let drawing = line.find(DRAWING).and_then(|at| {
-            let start = at + line[at..].find("path: \"")? + "path: \"".len();
-            Some(start..start + line[start..].find('"')?)
-        });
-        let line_start = line.trim_start();
-        let is_kept = for_reading && line_start.starts_with("///");
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let drawing = drawing(line);
+        let start = line.trim_start();
+        let is_about_icon = lines
+            .peek()
+            .is_some_and(|next| self::drawing(next).is_some());
+        let is_kept = for_reading && start.starts_with("///") && !is_about_icon;
         match drawing {
-            _ if line_start.starts_with("//") && !is_kept => {}
+            _ if start.starts_with("//") && !is_kept => {}
             Some(drawing) if for_reading => {
                 out.push_str(&line[..drawing.start]);
                 out.push_str(&line[drawing.end..]);
@@ -69,6 +72,13 @@ fn smaller(text: &str, for_reading: bool) -> String {
         out.push('\n');
     }
     out
+}
+
+/// Where the drawing of an icon is in the line that declares it.
+fn drawing(line: &str) -> Option<Range<usize>> {
+    let at = line.find("IconData(\"")?;
+    let start = at + line[at..].find("path: \"")? + "path: \"".len();
+    Some(start..start + line[start..].find('"')?)
 }
 
 /// Adds the path in `root` and the place of each `.mos` file in `folder`. Cargo runs this again when a folder or a file

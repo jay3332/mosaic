@@ -10,7 +10,7 @@ use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
-use super::{Body, Direct, Want};
+use super::{Body, Direct, Ret, VarKind, Want};
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -214,10 +214,43 @@ impl<'a> Body<'_, 'a> {
     /// Checks arguments of something that is wrong itself, so that names in them count as used.
     pub(super) fn quietly(&mut self, given: Given<'a>) {
         for arg in given.args {
-            if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.quietly_expr(value);
+            match &arg.kind {
+                ast::ArgKind::Value { value, .. } | ast::ArgKind::When(value, _) => {
+                    self.quietly_expr(value);
+                }
+                ast::ArgKind::On(handler) => self.quietly_handler(handler),
+                ast::ArgKind::Use(_) => {}
             }
         }
+        if let Some(children) = given.children {
+            let marks = self.c.diagnostics.len();
+            self.view_value(children.span, |b, out| b.views(children, out));
+            self.c.diagnostics.truncate(marks);
+        }
+    }
+
+    /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
+    pub(super) fn quietly_handler(&mut self, handler: &'a ast::Handler) {
+        self.quietly_code(|b| {
+            for name in &handler.params {
+                if name.name != sym().underscore {
+                    let (var, _) = b.declare(*name, TypeTable::ERROR, VarKind::LambdaParam);
+                    b.vars[var].used = true;
+                }
+            }
+            b.steps(&handler.body);
+        });
+    }
+
+    /// Checks code in a wrong place as if it could stand there. What else is wrong in it is said when that is right.
+    pub(super) fn quietly_code(&mut self, check: impl FnOnce(&mut Self)) {
+        let marks = self.c.diagnostics.len();
+        let facts = self.flow.fork();
+        self.enter(Ret::Nothing, true);
+        self.apart(|b| b.scoped(check));
+        self.leave();
+        self.flow.back(facts);
+        self.c.diagnostics.truncate(marks);
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.

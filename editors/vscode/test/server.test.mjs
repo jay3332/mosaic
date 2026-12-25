@@ -2,30 +2,16 @@
 // target/, or MOSAIC_PROGRAM.
 
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import protocol from 'vscode-languageserver-protocol/node';
+import { missing, program } from './program.mjs';
 
 const { createProtocolConnection, ErrorCodes, SemanticTokenModifiers, SemanticTokenTypes } = protocol;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 
-function findServer() {
-  if (process.env.MOSAIC_PROGRAM) return process.env.MOSAIC_PROGRAM;
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  const built = ['debug', 'release']
-    .map(kind => here(`../../../target/${kind}/mosaic${suffix}`))
-    .map(path => ({ path, stats: statSync(path, { throwIfNoEntry: false }) }))
-    .filter(({ stats }) => stats?.isFile())
-    .sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs);
-  return built[0]?.path;
-}
-
-const program = findServer();
-// A program without the language server ends at once. With one, it ends because there is no input.
-const missing = !program ? 'mosaic is not built'
-  : /no command/.test(spawnSync(program, ['lsp'], { input: '', encoding: 'utf8', timeout: 10_000 }).stderr) && 'mosaic has no language server yet';
 const manifest = JSON.parse(readFileSync(here('../package.json'), 'utf8'));
 const source = readFileSync(here('../src/server.ts'), 'utf8');
 

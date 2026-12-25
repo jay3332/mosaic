@@ -7,9 +7,9 @@ use mosaic_base::obj;
 
 use crate::client::{Client, Folder, list, position};
 
-const HELPER: &str = "/// 🌱\nexport struct Seed { name: string  days: int = 3 }\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
+pub const HELPER: &str = "/// 🌱\nexport struct Seed { name: string  days: int = 3 }\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";
 
-const MAIN: &str = r#"import helper.{Seed, sow}
+pub const MAIN: &str = r#"import helper.{Seed, sow}
 
 enum Weather { case sun  case rain(mm: float) }
 
@@ -40,7 +40,7 @@ test "it rains" {
 "#;
 
 /// What is put in: pieces that people type, and some that nobody would.
-const PIECES: &[&str] = &[
+pub const PIECES: &[&str] = &[
     "",
     "",
     "",
@@ -105,17 +105,17 @@ const PIECES: &[&str] = &[
 ];
 
 /// Numbers that look random and are always the same.
-struct Random(u64);
+pub struct Random(pub u64);
 
 impl Random {
-    fn next(&mut self, below: usize) -> usize {
+    pub fn next(&mut self, below: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         (self.0 >> 16) as usize % below.max(1)
     }
 
-    fn place(&mut self, text: &str) -> usize {
+    pub fn place(&mut self, text: &str) -> usize {
         let mut at = self.next(text.len() + 1);
         while !text.is_char_boundary(at) {
             at -= 1;

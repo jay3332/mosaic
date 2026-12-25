@@ -145,6 +145,37 @@ test('it follows the cursor, or stays', options, async () => {
   assert.equal(await stay.getAttribute('aria-pressed'), 'true');
 });
 
+test('it stays with the app, wherever the cursor is', options, async () => {
+  page = await editor.open();
+  const app = `${COUNTER}\napp Small {\n  window Main { Counter() }\n}\n`;
+  await say(page, { 'main.mos': app }, { component: 'main.Other' });
+  await shows('main.Other');
+  await page.locator('#component').selectOption('');
+  await shows(null);
+  await say(page, { 'main.mos': `${app}\n` }, { component: 'main.Other', gone: [] });
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 3);
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: null, stays: true });
+});
+
+test('what it stays with can be gone, also since the editor was closed', options, async () => {
+  page = await editor.open({ kept: { stays: 'main.Before' } });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await page.locator('#empty button').waitFor();
+  assert.match(await page.locator('#empty').textContent(), /no component main\.Before/);
+  await page.locator('#empty button').click();
+  await shows('main.Counter');
+  await page.locator('#stay').click();
+  await say(page, { 'main.mos': COUNTER.replace('Counter', 'Count') }, { component: 'main.Count', gone: [] });
+  await line().locator('button').click();
+  await shows('main.Count');
+  assert.equal(await line().count(), 0);
+  // The file is gone in which the cursor was when it began to stay.
+  await page.locator('#stay').click();
+  await page.evaluate(() => postMessage({ type: 'nothing', why: 'main.mos has nothing to show.' }));
+  await line().locator('button').click();
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: 'main.Count', stays: false });
+});
+
 test('a second panel stays with what it begins with, also after the editor was closed', options, async () => {
   page = await editor.open({ start: { stays: true } });
   await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
@@ -348,6 +379,25 @@ test('properties and theme can be chosen, and the program goes on', options, asy
   await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
   await shows('main.Counter');
   assert.equal(await line().isVisible(), false);
+});
+
+test('a text that may be missing can be written without quotes', options, async () => {
+  page = await editor.open({ start: { chosen: { isOpen: true } } });
+  await say(page, { 'main.mos': `export component Card {
+  property title: string?
+  Text(title ?? "nobody")
+}
+` }, { component: 'main.Card' });
+  await shows('main.Card');
+  const field = page.locator('#choices').getByLabel('title', { exact: true });
+  const chosen = async text => {
+    await field.fill(text);
+    return page.evaluate(() => heard.findLast(({ type }) => type === 'choose').chosen.props['main.Card'].title);
+  };
+  assert.equal(await field.inputValue(), 'null');
+  assert.deepEqual([await chosen('12 cups'), await chosen('"null"'), await chosen('null')], ['12 cups', 'null', null]);
+  assert.equal(await chosen('"half'), null);
+  assert.equal(await field.getAttribute('aria-invalid'), 'true');
 });
 
 test('a view leads to its line with Alt, and is marked before', options, async () => {

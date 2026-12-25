@@ -95,7 +95,7 @@ export class ChoicesForm {
       const field = make('input', { type: kind === 'bool' ? 'checkbox' : kind === 'number' ? 'number' : 'text', spellcheck: false });
       if (kind === 'number' && !/^int/.test(type)) field.step = 'any';
       field.oninput = () => {
-        const value = read(field, kind);
+        const value = read(field, kind, type);
         field.ariaInvalid = String(value === undefined);
         if (value !== undefined) give(value);
       };
@@ -134,10 +134,12 @@ function changed<T>(all: Readonly<Record<string, T>> | undefined, name: string, 
 }
 
 /** What is in the field, or nothing if it isn't a value. */
-function read(field: HTMLInputElement, kind: Prop['kind']): unknown {
+function read(field: HTMLInputElement, kind: Prop['kind'], type: string): unknown {
   if (kind === 'bool') return field.checked;
   if (kind === 'text') return field.value;
   if (kind === 'number') return Number.isFinite(field.valueAsNumber) ? field.valueAsNumber : undefined;
+  // Quotes are only needed around a text such as `null`.
+  if (type === 'string?' && !/^("|null$)/.test(field.value)) return field.value;
   try {
     return JSON.parse(field.value);
   } catch {

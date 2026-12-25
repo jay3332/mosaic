@@ -107,7 +107,7 @@ impl<'a> Checker<'a> {
         let is_first = first.is_some_and(|first| std::ptr::eq(first, ast));
         let is_failed = ty == TypeTable::ERROR && is_first && ast.ty.is_none();
         let want = (!is_failed).then_some(ty);
-        let (code, effects, closures) = self.token_code(theme, &ast.value, want);
+        let (code, effects, closures) = self.token_code(theme, id, &ast.value, want);
         self.themes.effects.push(effects);
         self.plain_value(theme, id, code, closures)
     }

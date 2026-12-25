@@ -62,7 +62,12 @@ impl<'a> Body<'_, 'a> {
                 self.not_in_views(stmt);
                 self.view(value, out);
             }
-            _ => self.not_in_views(stmt),
+            _ => {
+                self.not_in_views(stmt);
+                self.quietly_code(|b| {
+                    b.statements(std::slice::from_ref(stmt), &mut Vec::new());
+                });
+            }
         }
     }
 
@@ -561,9 +566,9 @@ impl<'a> Body<'_, 'a> {
         let blocks: Vec<BlockId> = m.arms.iter().map(|_| self.inner_block()).collect();
         self.enter(Ret::Nothing, false);
         let (value, heads, is_complete, before) = self.apart(|b| {
-            let value = b.value(&m.value, None);
+            let mut value = b.value(&m.value, None);
             let before = b.flow.fork();
-            let (heads, is_complete) = b.heads(m, &value, span, Some(&blocks));
+            let (heads, is_complete) = b.heads(m, &mut value, span, Some(&blocks));
             (value, heads, is_complete, before)
         });
         let is_right = is_complete && value.ty != TypeTable::ERROR && value.ty != TypeTable::NEVER;

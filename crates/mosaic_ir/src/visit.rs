@@ -449,6 +449,7 @@ macro_rules! visitor {
                     StyleCond::Interaction(_)
                     | StyleCond::Dark
                     | StyleCond::ReducedMotion
+                    | StyleCond::CanHover
                     | StyleCond::SelfWidth(..)
                     | StyleCond::WindowWidth(..) => {}
                     StyleCond::Code(code) => v.code(code),
@@ -483,6 +484,7 @@ macro_rules! visitor {
                     | CellKind::SlotParam
                     | CellKind::SelfWidth
                     | CellKind::SelfHeight
+                    | CellKind::SelfIs(_)
                     | CellKind::Environment(_) => {}
                 }
             }
@@ -700,6 +702,7 @@ macro_rules! visitor {
                         v.service_id(service);
                         v.provided(provided);
                     }
+                    if let Some(func) = &$($m)? app.on_stop { v.func_id(func, None) }
                 }
             }
 
