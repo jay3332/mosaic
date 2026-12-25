@@ -1,8 +1,8 @@
 // The program while it runs. The engine paints it into a canvas, and it is data for an interpreter on a thread of its own: `compiler/stage.js`. So it can
 // reach nothing of the page, and a loop that never ends stops nobody.
 import { Stage } from '../compiler/stage.js';
-import { show as allBytes } from '../made/about.js';
-import { get, icon, make, say, segments, withCode } from './dom.js';
+import { show as allBytes, showPacked } from '../made/about.js';
+import { get, icon, make, say, segments, size, withCode } from './dom.js';
 import { getItem, setItem } from './keep.js';
 
 /** @typedef {import('../compiler/index.js').Files} Files */
@@ -243,7 +243,7 @@ export class Preview {
     }, PATIENCE);
   }
   #sayLoading() {
-    const words = (/** @type {string} */ what) => this.#isSlow ? `${what} is still loading.` : `Loading ${what[0].toLowerCase()}${what.slice(1)}, ${this.#loaded} %`;
+    const words = (/** @type {string} */ what) => this.#isSlow ? `${what} is still loading.` : `Loading ${what[0].toLowerCase()}${what.slice(1)}, ${this.#loaded} % of about ${size(showPacked)}`;
     const again = this.#isSlow ? () => this.#close() : undefined;
     // Without a program that waits for it, something else is there, such as the question whether it should run.
     if (this.#wanted && !this.#isRunning) this.#cover(words('What runs programs'), again && { name: 'Try again', do: () => {
@@ -270,17 +270,18 @@ export class Preview {
   }
 
   #isStuck() {
+    // If it was a component that somebody chose, the app is the way out.
+    this.#part = undefined;
     this.explain("The program doesn't answer. It may be in a loop that never ends.", { name: 'Run again', do: () => this.asks.again() });
     say("The program was stopped, because it didn't answer");
   }
 
   /** @param {import('../compiler/stage.js').Said} said */
-  #hear({ printed = [], stopped, stuck, open, copied }) {
+  #hear({ printed = [], stopped, stuck, open }) {
     if (stuck) return this.#isStuck();
     const lines = printed.map(text => this.#line('info', text)), address = addressOf(open ?? '');
     // It decides nothing: where a program leads is only a button, with the whole address on it.
     if (address) lines.push(this.#line('info', `It wants to go to ${address.host}:`, { name: address.href, do: () => window.open(address, '_blank', 'noopener,noreferrer') }));
-    if (copied !== undefined) lines.push(this.#line('info', `It has copied: ${copied.length > 200 ? `${copied.slice(0, 200)}…` : copied}`));
     if (stopped) {
       const { message, file, line, column } = stopped;
       lines.push(this.#line('error', message, line && file === 'main.mos' ? { name: `line ${line}`, do: () => this.asks.go(line, column ?? 1) } : undefined));

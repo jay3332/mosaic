@@ -100,6 +100,10 @@ test('stays fast on the longest programs that an address can have', () => {
     const time = performance.now() - start;
     assert.ok(time < 6000, `${piece} took ${Math.round(time)} ms`);
   }
+  // Very many lines at once.
+  const lines = Array(140_001).fill('a'), pieces = colorLines(['a']);
+  colorAgain(lines, pieces, 0, 140_000, [pieces[0]], 'a');
+  assert.equal(pieces.length, 140_000);
   // Only the long line has no colors.
   assert.deepEqual(colorLines(['1 '.repeat(5000), 'func f() -> int = 1']).map(line => line.length > 3), [false, true]);
 });

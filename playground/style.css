@@ -305,5 +305,5 @@ progress::-moz-progress-bar { background: var(--accent); }
   .editor textarea { color: CanvasText; }
   .sign, .severity, .tabs [aria-selected=true]::before { forced-color-adjust: none; background: CanvasText; }
   .split { background: CanvasText; }
-  .segments label:has(:checked) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .segments label:has(:checked), .programs li > button[aria-current=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

@@ -669,7 +669,7 @@ test('long texts, a full memory and copying', running, async () => {
   await run('  Button(on click => panic(long(22)), width: 300px, height: 100px) { "Panic" }');
   await page.waitForFunction(() => /^a{2000}…/.test(document.querySelector('#console .error')?.textContent ?? ''));
   await run('  consume clipboard\n  Button(on click => clipboard.write_text("not mine"), width: 300px, height: 100px) { "Copy" }');
-  await printed(page, 'It has copied: not mine');
+  await page.waitForFunction(async () => await navigator.clipboard.readText() === 'not mine');
   await run('  state all: List<string> = []\n  Button(on click { for i in 0..<80 { all.push("$i${long(23)}") } }, width: 300px, height: 100px) { "Fill" }');
   await printed(page, 'it needs too much memory');
   await page.done();
@@ -788,6 +788,7 @@ test('what runs programs stops coming', running, async () => {
   await page.waitForFunction(() => /^Loading what runs/.test(document.querySelector('.over')?.textContent ?? ''));
   await page.clock.runFor(16_000);
   assert.match(await page.textContent('.over'), /still loading.*Try again/);
+  assert.ok(await page.isVisible('.over button'));
   await page.click('#tab-output');
   await page.waitForSelector('#output button');
   assert.match(await page.textContent('#output'), /still loading/);
@@ -940,6 +941,10 @@ test('with colors that the system forces', options, async () => {
   assert.equal(color, 'rgba(0, 0, 0, 0)');
   assert.notEqual(line, color);
   assert.notEqual(await page.evaluate(() => getComputedStyle(/** @type {any} */ (document.getElementById('text'))).color), 'rgba(0, 0, 0, 0)');
+  // What is chosen looks different from the rest.
+  await page.click('#programs-button');
+  const [chosen, other] = await page.evaluate(() => ['#programs li > button[aria-current=true]', '#programs li > button:not([aria-current])'].map(which => getComputedStyle(/** @type {any} */ (document.querySelector(which))).backgroundColor));
+  assert.notEqual(chosen, other);
   await page.done();
 });
 

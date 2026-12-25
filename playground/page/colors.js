@@ -148,7 +148,9 @@ export const colorLines = lines => {
  */
 export const colorAgain = (lines, pieces, first, count, old, oldText) => {
   const now = lines.slice(first, first + count), isInside = old.some(line => line.inside) || pieces[first + old.length]?.inside;
-  pieces.splice(first, old.length, ...now.map(() => []));
+  // There can be more lines than a function takes arguments.
+  const after = pieces.splice(first).slice(old.length);
+  for (const line of [...now.map(() => []), ...after]) pieces.push(line);
   let from = first, to = first + count;
   const both = `${oldText}\n${now.join('\n')}`;
   // Something may begin or end here that reaches into other lines. A string between `"""` is only one if all that is open in it is closed too.

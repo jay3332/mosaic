@@ -55,7 +55,7 @@ const open = ({ text, ...program }) => {
   shown.clear();
   waitForResult();
   showName();
-  if (!program.isForeign) setItem('last', program.id ?? `example:${program.example ?? ''}`);
+  if (program.id || !program.isForeign) setItem('last', program.id ?? `example:${program.example ?? ''}`);
 };
 const showName = () => {
   const { title, id, isForeign } = now;
@@ -87,17 +87,15 @@ const keep = () => {
   keeping = undefined;
   const { text } = editor;
   if (!now.id || text === now.known) return;
-  const there = getProgram(now.id);
-  if (there && there.text !== now.known) {
-    now.id = newId();
-    notice('This program was changed in another tab too. Now there are two of them in the list.');
-  }
+  // Somebody has gone on with it in another tab.
+  const there = getProgram(now.id), isElsewhere = there && there.text !== now.known;
   if (now.isFresh && (text === now.original || !text.trim())) {
     // It is what it was again, so there is nothing to keep.
-    dropProgram(now.id);
+    if (!isElsewhere) dropProgram(now.id);
     now.id = now.known = undefined;
     if (now.example) setItem('last', `example:${now.example}`);
   } else {
+    if (isElsewhere) now.id = newId(), notice('This program was changed in another tab too. Now both are in the list.');
     now.known = text;
     if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now(), isForeign: now.isForeign && !now.isAllowed || undefined }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
     setItem('last', now.id);

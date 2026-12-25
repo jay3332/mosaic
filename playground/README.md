@@ -54,9 +54,11 @@ The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Pla
 
 **Typing** never waits for the compiler. The program is checked with every key, and the list and the lines under mistakes change 0.4 s after the last one, because half a word is always a mistake. Until then the marks move with the text. After a fix they change at once.
 
-**What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
+**What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. If one is changed in two tabs, both are kept. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
 
-**Rules for the page** are in its `Content-Security-Policy`: only files of its own folder, no scripts in the HTML, no addresses anywhere else. A server can send the same as a header.
+**Rules for the page** are in its `Content-Security-Policy`: only files of the site that it is on, no scripts in the HTML, no addresses anywhere else. A `<meta>` says this for the page and not for its threads. A server that can send headers should send the same ones with every file, those in `compiler/` too. Programs don't need this rule: the module gets no function of the browser, so there is nothing that a program could call.
+
+**Browsers**: Safari from 17.5, Firefox from 125, Chrome and Edge from 123 on. Older ones get a sentence that says so.
 
 ### Programs in the address
 
@@ -68,11 +70,12 @@ Packed programs can have 64,000 characters, and unpacked ones 300,000. Unpacking
 
 ### Programs in the page
 
-`preview.js` gives a program to a [`Stage`](#programs-that-run), which paints it into a canvas. The program is data for an interpreter on a thread of its own: it has no way to the page, to the network or to what this browser keeps. What it says is only ever shown as text, and an address that it wants to open is a button in the console that shows the whole address.
+`preview.js` gives a program to a [`Stage`](#programs-that-run), which paints it into a canvas. The program is data for an interpreter on a thread of its own: it has no way to the page, to the network or to what this browser keeps. What it says is only ever shown as text, at most 2000 characters of it at once. An address that it wants to open is a button in the console, with the whole address and the name of the site by itself. It can copy a text when somebody has just pressed something in it.
 
-- **With each change it goes on where it was.** What it remembers stays, and the page names the states that had to begin again. While there are errors, the program from before stays. *Run again* begins anew, and so does another program from the menu.
+- **With each change it goes on where it was.** What it remembers stays, and the page names the states that had to begin again. While there are errors, the program from before stays. *Run again* begins anew, and so does another program from the menu. The square beside it ends the program.
 - **One component in place of the app**: the list beside *Run again* has all that can be shown alone. If the chosen one is gone, the app is there again.
-- **Loops that never end** don't stop the page, in no browser. After 4 seconds without an answer the program is ended, and the page says so.
+- **Loops that never end** don't stop the page, in no browser. After 4 questions in 4 seconds without an answer the program is ended, and the page says so. A page that was asleep has asked nothing meanwhile, so that ends nobody.
+- **Memory**: a program that needs more than 512 MB is ended after its next picture, and the module can't have more than 1 GB.
 - **`show.wasm` is loaded when the preview is seen for the first time.** Everything else works meanwhile, and the page says how much is there.
 - ***Output*** shows what the generator for the web makes, with names and lines for people. The size at the top is that of the small form, which is what browsers get.
 

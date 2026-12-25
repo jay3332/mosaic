@@ -15,7 +15,6 @@ import { Compiler } from './index.js';
  * @property {Partial<Place> & { message: string }} [stopped] Why it doesn't go on, and where that is in its text.
  * @property {boolean} [stuck] It didn't answer for some seconds, and was ended.
  * @property {string} [open] An address that it wants to open. The page decides.
- * @property {string} [copied] A text that it has just put into the clipboard, which it can only do when somebody presses something in it.
  * @property {string} [title] What it calls its window.
  */
 
@@ -174,7 +173,7 @@ export class Stage {
     if (cursor && this.#canvas) this.#canvas.style.cursor = CURSORS[cursor] ?? cursor;
     // Only what somebody has just asked for in the program.
     const isAsked = performance.now() - this.#lastTouched < 1000;
-    if (copy !== undefined && isAsked) navigator.clipboard?.writeText(copy).then(() => this.#heard({ copied: copy }), () => {});
+    if (copy !== undefined && isAsked) navigator.clipboard?.writeText(copy).catch(() => {});
     if (paste && isAsked) navigator.clipboard?.readText().then(text => this.#send({ event: 'paste', text }), () => {});
     if (field !== undefined) this.#show(field);
     if (rest.stopped) this.#isShown = false;

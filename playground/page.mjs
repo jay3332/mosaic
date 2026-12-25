@@ -61,7 +61,7 @@ export const make = () => {
   const bytes = sizeOf('mosaic.wasm'), show = sizeOf('show.wasm');
   if (!bytes) console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
   if (!show) console.warn("There is no show.wasm yet, so the page can't run programs: node build.mjs --show makes it.");
-  write('about.js', 'the modules', `/** The size of the module without compression. */\nexport const bytes = ${bytes || 6_000_000};\n/** The size of the module that shows programs and makes web pages, or 0 if there is none here. */\nexport const show = ${show};\n`);
+  write('about.js', 'the modules', `/** The size of the module without compression. */\nexport const bytes = ${bytes || 6_000_000};\n/** The size of the module that shows programs and makes web pages, or 0 if there is none here. */\nexport const show = ${show};\n/** What comes of it over the network, or less if the server packs it better. */\nexport const showPacked = ${show && gzipSync(readFileSync(join(here, 'show.wasm'))).length};\n`);
 
   cpSync(join(root, 'branding/logo.svg'), join(made, 'logo.svg'));
 };
