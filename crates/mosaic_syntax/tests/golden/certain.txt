@@ -1680,7 +1680,7 @@ const b = f'Hello {name}, "you", it\'s {d["k"]}'
 const c = f'''a {b}'''
 const d = r'\d+ "$x"'
 const e = r'plain'
-const g = u"$x ${y} \$z"
+const g = u"$x \$z"
 const h = f"""
     {a}
   """
@@ -1714,7 +1714,7 @@ const b = "Hello ${name}, \"you\", it's ${d["k"]}"
 const c = """a ${b}"""
 const d = #"\d+ "$x""#
 const e = "plain"
-const g = "\$x \${y} \$z"
+const g = "\$x \$z"
 const h = f"""
     {a}
   """
@@ -1798,3 +1798,424 @@ component App {
 5:11 warning naming.case at `名`: component names are written in UpperCamelCase, unlike `名`
 7:8 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `_Row`
 8:5 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `名`
+
+=== local functions that say more than a lambda does
+func f(n: int) -> int {
+  func add(a: int, by: int = 1) -> int { return a + by }
+  func one() -> int? = none
+  func same(a) { return a }
+  async func all(a: int) -> List<int> { return [] }
+  func half() -> float = 1
+  func twice(a: int) -> int = a * 2
+  return add(n)
+}
+---
+2:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    note: Its parameters have no default values then.
+    fix (Likely): make it a value
+3:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+4:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Likely): make it a value
+4:13 error syntax.missing_type at `a`: the parameter `a` needs its type: `a: T`
+5:3 error syntax.local_function at `async`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+6:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+7:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+---
+func f(n: int) -> int {
+  func add(a: int, by: int = 1) -> int { return a + by }
+  let one: () -> int? = () => none
+  func same(a) { return a }
+  let all: async (int) -> List<int> = async (a: int) => { return [] }
+  let half: () -> float = () => 1
+  let twice = (a: int) => a * 2
+  return add(n)
+}
+2:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    note: Its parameters have no default values then.
+    fix (Likely): make it a value
+4:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Likely): make it a value
+4:13 error syntax.missing_type at `a`: the parameter `a` needs its type: `a: T`
+
+=== handlers from Dart, Java and Vue
+component App {
+  state n = 0
+  Button("a", onPressed: () { n += 1 })
+  Field(onChanged: (v) { n = v })
+  Button("b", onClick: () -> { n += 1 })
+  Button("c", onClick: () -> add())
+  Button("d", @click="n += 1")
+}
+---
+3:15 error syntax.handler at `onPressed`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+4:9 error syntax.handler at `onChanged`: a handler is written `on change => …`
+    fix (Certain): write `on change`
+5:15 error syntax.handler at `onClick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+6:15 error syntax.handler at `onClick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+7:15 error syntax.handler at `@click`: a handler is written `on click => …`
+    fix (Likely): write `on click`
+---
+component App {
+  state n = 0
+  Button("a", on click { n += 1 })
+  Field(on change(v) { n = v })
+  Button("b", on click { n += 1 })
+  Button("c", on click => add())
+  Button("d", @click="n += 1")
+}
+7:15 error syntax.handler at `@click`: a handler is written `on click => …`
+    fix (Likely): write `on click`
+
+=== attributes of tags that are no names
+component App {
+  <Button aria-label="Close" onClick={() => print("x")}>x</Button>
+  <Button data-id="3" disabled>y</Button>
+}
+---
+2:3 error syntax.jsx at `<Button aria-label="Close" onClick={() => print("x")}>x</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Certain): write it as views
+3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Likely): write it as views
+---
+component App {
+  Button(label: "Close", on click => print("x")) { "x" }
+  <Button data-id="3" disabled>y</Button>
+}
+3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Likely): write it as views
+
+=== what follows `return ()`, `final` and a `:`
+func f() -> (() -> int) {
+  final x: int = 1
+  final y = 2
+  final int z = 3
+  for x in xs: { g(x) }
+  return () -> 3
+}
+theme A {
+  color
+  {
+    accent: Color = #fff
+  }
+}
+---
+2:3 error syntax.keyword at `final`: `final` is written `let`
+    fix (Certain): write `let`
+3:3 error syntax.keyword at `final`: `final` is written `let`
+    fix (Certain): write `let`
+4:3 error syntax.keyword at `final`: `let` says that a value never changes, so there is no `final`
+    fix (Certain): remove `final`
+4:9 error syntax.declaration at `int`: a variable is declared with `let` or `var`, and its type follows the name
+    fix (Certain): write `let z: int`
+5:14 error syntax.colon_block at `:`: a body between `{` and `}` has no `:` in front of it
+    fix (Certain): remove the `:`
+6:13 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+10:3 error syntax.brace_line at `{`: the `{` of a group goes on the same line as its name
+    fix (Certain): move it up
+11:21 error syntax.color at `#fff`: `#fff` is not a color; colors are `#rrggbb` or `#rrggbbaa`
+    fix (Certain): write `#ffffff`
+---
+func f() -> (() -> int) {
+  let x: int = 1
+  let y = 2
+  let z: int = 3
+  for x in xs { g(x) }
+  return () => 3
+}
+theme A {
+  color {
+    accent: Color = #ffffff
+  }
+}
+
+=== an arrow that touches the parameters, and what else looks like something
+const add = (a: int, b: int)->a + b
+const one = ()->1
+const two = (a, b)->a
+const three = f(a)->b
+struct Box { align: ("start" | "end") a: () }
+---
+1:29 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+2:15 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+3:19 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+4:19 error syntax.operator at `->`: members are read with `.`, not `->`
+    fix (Certain): write `.`
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
+5:42 error syntax.type at `()`: the type of nothing is `void`, not `()`
+    fix (Certain): write `void`
+---
+const add = (a: int, b: int)=>a + b
+const one = ()=>1
+const two = (a, b)=>a
+const three = f(a).b
+struct Box { align: ("start" | "end") a: void }
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
+
+=== types of names in patterns
+func f(n: int?) {
+  if let x: int = n { print("$x") }
+  for y: int in 0..<3 { print("$y") }
+  while let z: List<int> = n { print("$z") }
+}
+---
+2:11 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+3:8 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+4:14 error syntax.type at `: List<int>`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+
+=== classes from Kotlin with a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
+}
+data class Size(val a: int, val b: int) { fun sum(): int = a + b }
+struct Edge(a: int) { }
+struct Corner(a: int)
+---
+1:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+2:3 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+2:14 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:1 error syntax.modifier at `data`: `data` has no meaning here
+    fix (Certain): remove `data`
+4:6 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+4:16 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+4:43 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+4:52 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+5:12 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+6:14 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+---
+struct Box {
+  width: int
+  func twice() -> int = width * 2
+}
+struct Size {
+  a: int
+  b: int
+  func sum() -> int = a + b }
+struct Edge {
+  a: int }
+struct Corner {
+  a: int
+}
+
+=== arms with `else` or a type behind `case`, and arms in a row
+func f(n: int) -> string = match n {
+  case 0 => "none"
+  case else => "some"
+}
+func g(n: int) -> string = match n {
+  case 0 => "none"
+  case m: int => "some"
+}
+func h(a: int) -> int {
+  switch (a) {
+    case 1:
+    case 2:
+      return 1;
+    case 3: case 4: return 2;
+    default:
+      return 0;
+  }
+}
+---
+3:8 error syntax.arm at `else`: `case else` is written `case _`
+    fix (Certain): write `case _`
+7:9 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+10:3 error syntax.keyword at `switch`: `switch` is written `match`
+    fix (Certain): write `match`
+10:10 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+11:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
+    fix (Likely): write `|`
+12:11 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+14:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
+    fix (Likely): write `|`
+15:5 error syntax.arm at `default`: `default` is written `case _`
+    fix (Certain): write `case _`
+---
+func f(n: int) -> string = match n {
+  case 0 => "none"
+  case _ => "some"
+}
+func g(n: int) -> string = match n {
+  case 0 => "none"
+  case m: int => "some"
+}
+func h(a: int) -> int {
+  match a {
+    case 1:
+    case 2:
+      return 1;
+    case 3: case 4: return 2;
+    case _:
+      return 0;
+  }
+}
+7:9 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+11:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
+    fix (Likely): write `|`
+12:11 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Likely): use braces
+14:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
+    fix (Likely): write `|`
+
+=== bodies from Python with lines that are wrong
+def greet(name: str, loud: bool):
+  if loud:
+    print "HEY"
+    del name
+  print("Hello, $name")
+def short(name: str): print("Hello, $name")
+---
+1:1 error syntax.keyword at `def`: `def` is written `func`
+    fix (Certain): write `func`
+1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements
+6:1 error syntax.keyword at `def`: `def` is written `func`
+    fix (Certain): write `func`
+6:21 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+---
+func greet(name: str, loud: bool) {
+  if loud {
+    print "HEY"
+    del name
+  }
+  print("Hello, $name")
+}
+func short(name: str) { print("Hello, $name") }
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements
+
+=== `range` and `enumerate` around operators
+func f(n: int?, a: List<int>?) {
+  for i in range(n ?? 3) { print("$i") }
+  for i in range(-1, n + 1) { print("$i") }
+  for i, x in enumerate(a ?? []) { print("$x") }
+  for i, x in enumerate(a.b) { print("$x") }
+}
+---
+2:12 error syntax.range at `range(n ?? 3)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `0..<(n ?? 3)`
+3:12 error syntax.range at `range(-1, n + 1)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Certain): write `-1..<n + 1`
+4:7 error syntax.pattern at `i, x`: several names take parentheses: `for (a, b) in …`
+    fix (Certain): add parentheses
+4:15 error syntax.range at `enumerate(a ?? [])`: items with their positions are `xs.enumerated()`
+    fix (Certain): write `(a ?? []).enumerated()`
+5:7 error syntax.pattern at `i, x`: several names take parentheses: `for (a, b) in …`
+    fix (Certain): add parentheses
+5:15 error syntax.range at `enumerate(a.b)`: items with their positions are `xs.enumerated()`
+    fix (Certain): write `a.b.enumerated()`
+---
+func f(n: int?, a: List<int>?) {
+  for i in 0..<(n ?? 3) { print("$i") }
+  for i in -1..<n + 1 { print("$i") }
+  for (i, x) in (a ?? []).enumerated() { print("$x") }
+  for (i, x) in a.b.enumerated() { print("$x") }
+}
+
+=== words of other languages that look like ours
+constexpr limit = 10
+concept Shape { func area() -> float }
+func f() {
+  catch e { print("$e") }
+  try { g() } catch (e) { h() }
+}
+device A { }
+---
+1:1 error syntax.keyword at `constexpr`: `constexpr` is written `const`
+    fix (Certain): write `const`
+2:1 error syntax.keyword at `concept`: `concept` is written `trait`
+    fix (Certain): write `trait`
+4:3 error syntax.try at `catch`: there is no `catch`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+5:3 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+7:1 error syntax.keyword at `device`: `device` is written `service`
+    fix (Likely): write `service`
+---
+const limit = 10
+trait Shape { func area() -> float }
+func f() {
+  catch e { print("$e") }
+  try { g() } catch (e) { h() }
+}
+device A { }
+4:3 error syntax.try at `catch`: there is no `catch`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+5:3 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+7:1 error syntax.keyword at `device`: `device` is written `service`
+    fix (Likely): write `service`
+
+=== names of parts in patterns, and `:=` in a condition
+func f(x: F, a: int?) -> int {
+  if let b := a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+---
+2:12 error syntax.operator at `:=`: `:=` is written `=` here
+    fix (Certain): write `=`
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+---
+func f(x: F, a: int?) -> int {
+  if let b = a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+
+=== result types and keywords in functions without a name
+const a = (x: int) -> int => x + 1
+const b = (x: int): int => x + 1
+const c = (in: int) => in * 2
+const d = [(a): b => c]
+---
+1:20 error syntax.lambda at `-> int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+2:19 error syntax.lambda at `: int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`

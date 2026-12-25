@@ -729,12 +729,18 @@ impl Parser<'_> {
             self.arm_without_case(group)?
         } else if self.starts_pattern() && self.same_line() {
             self.pattern()
+        } else if self.at(T::Else) && self.same_line() {
+            self.arm_without_case(group)?
         } else {
             self.expected("a pattern after `case`");
             self.missing_pattern()
         };
         if self.at(T::Comma) && self.same_line() {
             pattern = self.patterns_with_commas(pattern);
+        }
+        self.type_in_pattern(T::FatArrow);
+        if self.at(T::Colon) && matches!(self.nth(1), T::Case | T::Ident | T::Else) {
+            pattern = self.cases_in_a_row(pattern);
         }
         let guard = if self.at(T::If) && self.same_line() {
             self.bump();

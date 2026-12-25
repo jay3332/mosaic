@@ -687,6 +687,24 @@ impl Parser<'_> {
         self.make_lambda(start.start, params, body)
     }
 
+    /// `() { save() }`, from Dart, and `v -> save(v)` in parentheses, from Java: a function. Who asks reports it.
+    #[cold]
+    pub(in super::super) fn params_and_body(&mut self) -> Option<Expr> {
+        if !self.at(T::LParen) {
+            return None;
+        }
+        let close = self.pair(self.pos)?;
+        let after = self.tokens[close + 1];
+        if after.newline_before || !matches!(after.kind, T::LBrace | T::Arrow) {
+            return None;
+        }
+        let start = self.tok.span.start;
+        let params = self.list("a parameter", Self::param);
+        self.eat(T::Arrow);
+        let body = self.beside(Self::lambda_body_deeper);
+        Some(self.make_lambda(start, params, body))
+    }
+
     fn make_lambda(&self, start: u32, params: Vec<Param>, body: Expr) -> Expr {
         Expr {
             span: self.span_from(start),
