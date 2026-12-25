@@ -67,7 +67,7 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | File | |
 |---|---|
 | `value.rs`, `args.rs`, `flow.rs` | `Val`, evaluating several things in order, and where an `await` or a jump is |
-| `function.rs`, `call.rs`, `closure.rs` | First lines, parameters, thunks and defaults. Calls. Function values |
+| `function.rs`, `call.rs`, `closure.rs`, `func_value.rs` | First lines, parameters and defaults. Calls. Function values, and their structs and constants |
 | `expr.rs`, `binary.rs`, `text.rs`, `constant.rs` | Expressions, operators, putting texts together, static data |
 | `branch.rs`, `looping.rs`, `pattern.rs` | `if`, `match`, `?`, loops, patterns |
 | `opened.rs` | Lists whose items a loop reads or changes: the pointer and the count are taken out of the loop |
@@ -142,7 +142,7 @@ The block that C holds for an instance is a `mos_guest` ([library.h](runtime/inc
 | `tests/later.rs`, `tests/callbacks.rs` | Async foreign functions, and function values that a library keeps and calls later or from other threads |
 | `tests/compilers.rs` | No warning from clang, GCC, MinGW, and clang in the place of Visual C++ |
 | `tests/driver.rs` | The cache, several builds at once, messages |
-| `tests/programs/` | Whole programs against the interpreter: every example, component of `std`, scenario of `spec/model` and program of `ports`. Trees and pictures after random events, with sanitizers, and all `test` blocks. `main.rs` says how to run a part |
+| `tests/programs/` | Whole programs against the interpreter: every example, component of `std`, scenario of `spec/model` and program of `ports`. Trees and pictures after random events, with sanitizers, and all `test` blocks. `main.rs` says how to run a part. `FILE=… cargo test … a_file -- --ignored` does it for any program, with the events in the file `SCRIPT` if there is one |
 | `tests/library.rs` | A library, used by a program in C |
 | `tests/whole.rs` | One program with every level and for other systems: the same text and the same picture. Nothing in it that isn't used |
 | `runtime/tests/run.py` | The core by itself, on many targets |

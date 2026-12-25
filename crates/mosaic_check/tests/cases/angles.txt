@@ -26,7 +26,7 @@ func f(length: px) -> float = length
 >> type.unknown_member 4:37 `radians`: `float` has no member `radians`
 >> type.mismatch 5:31 `90deg`: this is a `deg`, and a `float` is expected
 >>   note: `radians()` gives the number of radians
->>   fix (likely): divide by `1deg`: 5:31 `90deg` -> `(90deg) / 1deg`
+>>   fix (likely): write `90.0`: 5:31 `90deg` -> `90.0`
 >> type.mismatch 6:31 `length`: this is a `px`, and a `float` is expected
 >>   fix (likely): divide by `1px`: 6:31 `length` -> `length / 1px`
 

@@ -6,6 +6,8 @@
 //! those that fail is in `target/tmp/programs`, with the pictures of both when they differ, and with `KEEP=1` that of all.
 
 mod blocks;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 mod monkey;
 mod native;
 mod person;
@@ -248,12 +250,17 @@ fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sy
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Any other program, to look into something: `FILE=…`, and `SCRIPT=…` for a file with the steps.
+/// Any other program, to look into something: `FILE=…`, `SHOWS=…` for one of its components, and `SCRIPT=…` for a file with the
+/// steps.
 #[test]
 #[ignore = "needs a file"]
 fn a_file() {
     let file = std::env::var("FILE").expect("FILE is the path of a program");
-    try_all(&[Case::new(Path::new(&file))]);
+    let shows = std::env::var("SHOWS").ok();
+    try_all(&[Case {
+        shows,
+        ..Case::new(Path::new(&file))
+    }]);
 }
 
 #[test]
@@ -283,6 +290,9 @@ fn library() {
     }
     cases.push(Case::new(
         &root().join("crates/mosaic_js/tests/from_the_right"),
+    ));
+    cases.push(Case::new(
+        &root().join("crates/mosaic_js/tests/programs/both_ways.mos"),
     ));
     try_all(&cases);
 }

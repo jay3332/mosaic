@@ -39,6 +39,7 @@
 //!   until [`MOST_KERNEL_ROUNDS`].
 #![forbid(unsafe_code)]
 
+mod branches;
 mod dialect;
 mod exact;
 mod kernel;
@@ -133,6 +134,10 @@ pub(crate) struct Site {
 #[derive(Clone, Debug)]
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
+    ///
+    /// In WGSL, functions may call `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their branches right. Who writes the shader around
+    /// them has to give that too. It writes something to a buffer if a number is not 0 that always is, which compilers must not know:
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,

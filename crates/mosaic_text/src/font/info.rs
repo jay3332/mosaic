@@ -48,6 +48,32 @@ impl FaceInfo {
     }
 }
 
+/// What a font file says about one of the fonts in it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FontFace {
+    /// The name that programs find it by.
+    pub family: String,
+    /// The lightest and the heaviest weight that it has.
+    pub weight: (u16, u16),
+    /// Whether its letters are slanted.
+    pub is_italic: bool,
+}
+
+impl FontFace {
+    /// All fonts in a file. Empty if it isn't one that can be read.
+    pub fn all_in(mut file: &[u8]) -> Vec<Self> {
+        let found = faces(&mut file).unwrap_or_default();
+        let all = found.into_iter().filter_map(|info| {
+            Some(Self {
+                family: info.families.first()?.to_string(),
+                weight: info.weight,
+                is_italic: info.italic,
+            })
+        });
+        all.collect()
+    }
+}
+
 /// Bytes that tables can be taken from: a buffer, or a file of which only the needed parts are read.
 pub(crate) trait Bytes {
     /// Returns exactly the given part.

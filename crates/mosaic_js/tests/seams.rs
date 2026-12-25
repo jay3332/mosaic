@@ -198,6 +198,35 @@ component Pair {
 }
 "#;
 
+/// An icon without a thickness of its own has that of its data. A gradient is there in a grid whose columns fit in a limited width, whether anything is in it or not.
+const PICTURES: &str = r##"
+const own: IconData = IconData("own", path: "M2 2L22 22", stroke: 3.0)
+component Main {
+  state bold = false
+  state rows = 1
+  Column(gap: 4px, width: 300px) {
+    Sign(id: "usual", icon: .x, thickness: if bold { 5.0 } else { none })
+    Sign(id: "own", icon: own, thickness: if bold { 5.0 } else { none })
+    Grid(
+      id: "tiles",
+      columns: .fit(min: 80px),
+      min_width: 200px,
+      min_height: 40px,
+      background: .radial(50%, 50%, 50%, [Stop(#ff0000, 0%), Stop(#0000ff, 100%)]),
+    ) {
+      for i in 0..rows { Box(height: 20px, label: "tile $i") }
+    }
+    Button(on click => bold = !bold) { "Bold" }
+    Button(on click => rows = 1 - rows) { "Rows" }
+  }
+}
+component Sign {
+  property icon: IconData
+  property thickness: float? = none
+  Icon(icon, size: 24px, stroke_width: thickness)
+}
+"##;
+
 /// Only addresses that `Address` reads are links, whether they are known when the program is built or not.
 const LINKS: &str = r#"
 component Main {
@@ -222,6 +251,7 @@ fn rules_between_the_parts() {
         ("ids", IDS),
         ("rings", RINGS),
         ("covers", COVERS),
+        ("pictures", PICTURES),
         ("fingers", FINGERS),
         ("links", LINKS),
         ("keys", KEYS),
