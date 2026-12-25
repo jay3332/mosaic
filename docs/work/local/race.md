@@ -29,7 +29,7 @@ Small programs: `node run.mjs --virtual --only check --toolkits …` uses each p
 ## For whoever checks the comparison
 Large projects. What could be unfair, and what is known about it:
 
-1. **Both programs.** `node bench/large/generate.mjs 100 <folder>`, then for instance `invoice_screen.mos` beside `invoice-screen.slint`. Slint's files have 1.4 times as many lines and 1.5 times as many bytes, because it has a line for each property and an import for each file. If somebody who knows Slint well would write something shorter, `bench/large/parts/slint.mjs` is the place.
+1. **Both programs.** `node bench/large/generate.mjs 100 <folder>`, then for instance `invoice_screen.mos` beside `invoice-screen.slint`. Slint's files have 1.4 times as many lines and 1.5 times as many bytes, because each property has a line of its own there, as in Slint's guide. If somebody who knows Slint well would write something shorter, `bench/large/parts/slint.mjs` is the place.
 2. **There is no graphics card on the private display**, as below. Slint's viewer paints with OpenGL by itself, which is software there and also in its memory. So its own software renderer is measured beside it, and the better one of both counts.
 3. **From saving to the picture**, Mosaic's times are far apart, because `mosaic run` looks at the files again and again, and the change comes at some moment between two looks. Slint's viewer is told by the system (`inotify`). Ten rounds have 20 samples for each of both files.
 4. **The language servers** get changes as they ask for them: Mosaic's the change alone, Slint's the whole text. Neither has a preview open. Mosaic's checks the whole package again after each key. Both also say what is wrong in files that nobody has opened.
