@@ -25,15 +25,17 @@ export struct Source {
   starts: List<int>
   /// How much of it was definitions, in which no link can stand.
   from: int = 0
+  /// The line of the last place that somebody asked for, and where it begins in `text`.
+  line: int = 0
+  offset: int = 0
 
-  /// Where the character `at` of the text stands in the whole one.
-  func place(at: int) -> int {
-    var left = at
-    for (i, line) in lines.enumerated() {
-      if left <= line.count { return starts[i] + left }
-      left -= line.count + 1
+  /// Where the character `at` of the text stands in the whole one. Whoever asks for several goes from the start to the end, so that no line is counted twice.
+  mutating func place(at: int) -> int {
+    while line + 1 < lines.count && at > offset + lines[line].count {
+      offset += lines[line].count + 1
+      line += 1
     }
-    return starts[starts.count - 1] + left
+    return starts[line] + at - offset
   }
 }
 
@@ -674,7 +676,7 @@ struct Reader {
 
   /// Takes the definitions from the start of a paragraph, and gives what is left.
   mutating func define(text: string) -> string {
-    let source = Source(text, lines, starts)
+    var source = Source(text, lines, starts)
     let chars = if text.starts_with("[") { text.chars() } else { [] }
     var at = 0
     while let found = definition_at(chars, at) {
