@@ -1,6 +1,6 @@
 # Where a kernel runs, and what a wrong choice costs
 Status: working
-Updated: 2026-12-25 15:36 UTC
+Updated: 2026-12-25 15:57 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvidia`.
@@ -12,11 +12,12 @@ These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvi
 2. **Short lists are measured, too.** Items and time are added up over pieces and lists until they are 0.15 ms. So a kernel whose lists take 0.5 ms on one thread gets all threads.
 3. **The other place gets a try when it could have saved what that costs.** While a list is computed on the processor, the crate adds up what the card could have saved at best, if it needed no time beyond its smallest piece and the ways. When that is as much as finding the card, preparing the kernel and a try that fails cost, the card gets the next list. So a program never loses more with a card than the card could have saved until then. If a try was for nothing, the next one has to wait twice as long, up to 64 times. The same the other way round: when a kernel ran on the card for long enough, the first items of a list show again what the processor needs.
 4. **A slow card is given up in the middle of a list**, when what is left would take longer there than the whole list takes on the processor. The old limit was four times as long.
-5. **A driver that computes on the processor** (llvmpipe, SwiftShader and others, the same names as in `mosaic_gpu`) is only used if `only(Some(Place::Card))` asks for it, so that tests still can.
-6. `speed` compares the choice for a list that is only on the card with the processor after the same rest, and shows that as its own column.
+5. **A card without a clock is measured exactly if the program waits.** Its pieces only have two bounds: the looks at which they weren't done, and those at which they were. The lower one was often 0, and then a card seemed to cost nothing and kept every list. But if a piece wasn't done and a program that waits for it goes on, it ended just then. So both bounds are the same, as with a clock. If a program only looks now and then (`poll`), such a card is given up when it is clear that it is slower, and not before.
+6. **A driver that computes on the processor** (llvmpipe, SwiftShader and others, the same names as in `mosaic_gpu`) is only used if `only(Some(Place::Card))` asks for it, so that tests still can.
+7. `speed` compares the choice for a list that is only on the card with the processor after the same rest, and shows that as its own column.
 
 ## Numbers
-**In a model of both rules** (a port of `job.rs`, `pace.rs` and `costs.rs` to JavaScript with made-up times, not in the repository):
+**In a model of both rules** (a port of `job.rs`, `pace.rs` and `costs.rs` to JavaScript with made-up times, not in the repository). It only has cards that say how long they worked. The tests in Rust also have cards without a clock, and found the error of point 5, which the model couldn't show:
 
 | | Old rule | New rule |
 | --- | ---: | ---: |
