@@ -544,10 +544,15 @@ fn can_be_one(mut said: Vec<(bool, Nested)>) -> bool {
 
 /// Whether a plain fact can't be true together with these.
 fn is_against(all: &All, term: &Term) -> bool {
-    if let Fact::Content(id, true, inside) = &term.fact {
-        // A view that is there once at most: everything that is said about it is about the same one.
-        let about = |t: &Term| match &t.fact {
-            Fact::Content(other, _, inside) if other == id => Some((t.holds, inside.clone())),
+    if let Fact::Content(_, true, inside) | Fact::Parent(_, inside) = &term.fact {
+        // A view that is there once at most, or the one around: everything that is said about it is about the same one.
+        let about = |t: &Term| match (&t.fact, &term.fact) {
+            (Fact::Content(one, _, inside), Fact::Content(other, ..))
+            | (Fact::Parent(one, inside), Fact::Parent(other, _))
+                if one == other =>
+            {
+                Some((t.holds, inside.clone()))
+            }
             _ => None,
         };
         let mut said: Vec<(bool, Nested)> = all.iter().filter_map(about).collect();
@@ -633,26 +638,29 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
         return;
     }
     if let (Fact::Parent(id, more), true) = (&term.fact, term.holds) {
-        // A view is in one other only, for which all of it is true.
-        let is_parent = |t: &Term| matches!(t.fact, Fact::Parent(..));
+        // A view is in one other only, for which all of it is true. That it isn't in some says nothing about the one that it is in.
+        let is_parent = |t: &Term| t.holds && matches!(t.fact, Fact::Parent(..));
+        let mut ways = When(vec![more.to_vec()]);
         if let Some(old) = all.iter().position(is_parent).map(|i| all.remove(i)) {
-            let Fact::Parent(old_id, old) = old.fact else {
-                return;
-            };
-            if old_id != *id {
-                return;
+            match old.fact {
+                Fact::Parent(old_id, old) if old_id == *id => {
+                    ways = When(vec![old.to_vec()]).and(&ways);
+                }
+                _ => return,
             }
-            let both = When(vec![old.to_vec()]).and(&When(vec![more.to_vec()]));
-            for inside in both.0 {
+        }
+        for inside in ways.0 {
+            let parent = Term {
+                fact: Fact::Parent(*id, inside.into()),
+                holds: true,
+            };
+            if !is_against(&all, &parent) {
                 let mut all = all.clone();
-                all.push(Term {
-                    fact: Fact::Parent(*id, inside.into()),
-                    holds: true,
-                });
+                all.push(parent);
                 out.add(all);
             }
-            return;
         }
+        return;
     }
     if let Fact::Content(id, true, _) = term.fact
         && let Some(both) = in_one_child(&mut all, id, term)
@@ -670,7 +678,7 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
     match all.iter().find(|t| t.fact == term.fact) {
         Some(t) if t.holds != term.holds => {}
         Some(_) => out.add(all),
-        None if excluded(&all, term) => {}
+        None if is_against(&all, term) => {}
         None => {
             all.push(term.clone());
             out.add(all);
@@ -986,6 +994,35 @@ mod tests {
                 .and(&pressed.seen_inside(1, false)),
             both.seen_inside(1, false)
         );
+        // To be in one of them says that it isn't in the other, and nothing about whether that one is hovered.
+        let (in_one, in_other) = (hovered.seen_inside(1, false), hovered.seen_inside(2, false));
+        assert!(can_meet([&in_one, &in_other.not()]));
+        assert!(can_meet([&in_other.not(), &in_one]));
+        assert!(!can_meet([&in_one, &in_one.not()]));
+        // What is true of the one around, and what isn't, is about the same view, in any order.
+        let both = both.seen_inside(1, false);
+        for (all, can) in [
+            ([&both, &in_one.not()], false),
+            ([&in_one, &both.not()], true),
+        ] {
+            assert_eq!(can_meet(all), can);
+            assert_eq!(can_meet([all[1], all[0]]), can);
+        }
+    }
+
+    #[test]
+    fn places_exclude_each_other() {
+        // The same component in two places, each with three conditions about the view around.
+        let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
+        let both = hovered.clone().and(&pressed);
+        let places = [1, 2].map(|id| [&hovered, &pressed, &both].map(|w| w.seen_inside(id, false)));
+        let whens = places.concat();
+        let on: Vec<Vec<usize>> = sets(&whens, &|_, _| true)
+            .into_iter()
+            .map(|set| set.on)
+            .collect();
+        let expected: [&[usize]; 7] = [&[], &[0], &[1], &[0, 1, 2], &[3], &[4], &[3, 4, 5]];
+        assert_eq!(on, expected);
     }
 
     #[test]

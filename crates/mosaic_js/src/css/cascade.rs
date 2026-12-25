@@ -5,7 +5,7 @@
 //! right whatever the rules of the layout style sheet are, and nothing is written twice.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
@@ -254,6 +254,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         };
         let web = self.web;
         let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
+        let mut places = HashSet::new();
         for view in &web.group[&node] {
             for parent in web
                 .parents
@@ -282,7 +283,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     continue;
                 }
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
-                    add(self.context_in(*parent, web.has_theme(node)));
+                    // Several calls can be in the same place.
+                    if places.insert(*parent) {
+                        add(self.context_in(*parent, web.has_theme(node)));
+                    }
                 }
             }
             if web.window.contains(view) && !is_layer {
