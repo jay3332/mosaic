@@ -214,7 +214,7 @@ extend int {
 
 ## trait
 
-Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves.
+Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves. In `<P, S: Puzzle<P>>`, `P` follows from `S` if that has one `Puzzle<…>` only.
 
 ```mosaic
 trait Priced {
@@ -798,7 +798,7 @@ func reading_time(words: int) -> Duration = 1min * words / 220
 
 ## ByteSize
 
-An amount of data: `4kb` is 4,000 bytes, and `1mb` a million.
+An amount of data: `1b` is a byte, `4kb` are 4,000, `1mb` a million, and `1gb` a thousand of those. `1b * n` makes one of a number.
 
 ```mosaic
 const most: ByteSize = 10mb

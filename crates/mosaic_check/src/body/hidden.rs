@@ -8,7 +8,7 @@ use super::Body;
 use crate::collect::is_reserved;
 use crate::comps::{Change, InstanceKind, InstanceName};
 use crate::decl::{Def, Entry, MemberKind};
-use crate::members::Candidate;
+use crate::members::{Candidate, Written};
 use crate::text::is_inside;
 
 const FUNCTION: &str = "the function";
@@ -62,7 +62,7 @@ impl<'a> Body<'_, 'a> {
         if is_reserved(name.name) {
             return self.with_member_of_type_name(diagnostic, name);
         }
-        let Some((what, of)) = self.member_named(name) else {
+        let Some((what, of)) = self.member_named(name, Written::Alone) else {
             return diagnostic;
         };
         let module = self.env.module;
@@ -132,7 +132,7 @@ impl<'a> Body<'_, 'a> {
         if !is_reserved(name.name) {
             return None;
         }
-        let (what, _) = self.member_named(name)?;
+        let (what, _) = self.member_named(name, Written::Dotted)?;
         (what == FUNCTION).then_some(name)
     }
 
@@ -142,7 +142,7 @@ impl<'a> Body<'_, 'a> {
         diagnostic: Diagnostic,
         name: Ident,
     ) -> Diagnostic {
-        let Some((FUNCTION, of)) = self.member_named(name) else {
+        let Some((FUNCTION, of)) = self.member_named(name, Written::Dotted) else {
             return diagnostic;
         };
         let name_of_it = name.name;
@@ -159,13 +159,16 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The member of the declaration around that has a name, and the name of the declaration: `the function`, `session`.
-    fn member_named(&mut self, name: Ident) -> Option<(&'static str, String)> {
+    fn member_named(&mut self, name: Ident, written: Written) -> Option<(&'static str, String)> {
         if let Some(comp) = self.comp() {
             let member = self.instance_name(name.name)?;
             return Some((what(&member), self.c.comps[comp].name.to_string()));
         }
         let ty = self.vars[self.self_var?].ty;
-        let found = self.c.value_members(ty, name.name, &self.env);
+        let found = match written {
+            Written::Dotted => self.c.value_members(ty, name.name, &self.env),
+            Written::Alone => self.c.members_alone(ty, name.name, &self.env),
+        };
         let what = match found.first()? {
             Candidate::Member { id, .. } => match self.c.members[*id].kind {
                 MemberKind::Field(_) => "the field",

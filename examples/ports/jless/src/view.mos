@@ -63,11 +63,12 @@ export component JsonView {
   }
 
   async func save(name: string, overwrites: bool) {
-    session.message = match await files.write(name, session.json.whole_pretty_printed(), overwrite: overwrites) {
-      case ok => Message("$name written")
-      case error(.already_exists) => Message("$name already exists (add ! to overwrite)", .error)
-      case error(e) => Message("Error writing file: ${reason(e)}", .error)
-    }
+    session.message =
+      match await files.write(name, session.json.whole_pretty_printed(), overwrite: overwrites) {
+        case ok => Message("$name written")
+        case error(.already_exists) => Message("$name already exists (add ! to overwrite)", .error)
+        case error(e) => Message("Error writing file: ${reason(e)}", .error)
+      }
   }
 
   func close_prompt() {

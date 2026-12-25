@@ -45,6 +45,7 @@ mod pixmap;
 #[cfg(feature = "png")]
 pub mod png;
 mod raster;
+mod sampled;
 mod shadow;
 mod sides;
 mod stroke;
@@ -71,4 +72,5 @@ pub use painter::Painter;
 pub use parallel::ParallelRenderer;
 pub use path::{FillRule, Path};
 pub use pixmap::Pixmap;
+pub use sampled::{Numbers, Sampled};
 pub use target::{Order, Target};

@@ -137,18 +137,17 @@ impl Lower {
                     } => {
                         let mut inner = Env::new(env.comp, T::VOID);
                         inner.names.clone_from(&env.names);
-                        let ends = vec![
-                            self.expr(&mut inner, start, Some(T::INT)),
-                            self.expr(&mut inner, end, Some(T::INT)),
-                        ];
-                        let ty = self.b.tuple(&[T::INT, T::INT]);
+                        let start = self.expr(&mut inner, start, None);
+                        let of = start.ty;
+                        let ends = vec![start, self.expr(&mut inner, end, Some(of))];
+                        let ty = self.b.tuple(&[of, of]);
                         (
                             Code {
                                 locals: inner.locals,
                                 ..Code::constant(make(ExprKind::Tuple(ends), ty))
                             },
                             Some(*exclusive),
-                            T::INT,
+                            of,
                         )
                     }
                     _ => {

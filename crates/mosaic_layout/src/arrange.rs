@@ -181,7 +181,7 @@ impl<I: Copy + Eq> Layout<I> {
                 // At its own height, its children are where they were when that was found, unless it ran again since.
                 if full.height != cache.natural_height.get() || cache.has(Flags::UNBOUNDED) {
                     self.run_custom(tree, id, room.width, room.height);
-                } else if cache.has(Flags::RAN_FOR_HEIGHT) || cache.has(Flags::RTL) != self.rtl {
+                } else if cache.has(Flags::RUNS_AGAIN) || cache.has(Flags::RTL) != self.rtl {
                     self.run_custom(tree, id, room.width, UNLIMITED);
                 }
                 for child in inside(tree, id) {
