@@ -506,9 +506,9 @@ fn sweep(place: &Path) {
         // How old the folder is doesn't say how long nobody has needed it, so the time begins with a file beside it.
         let mark = place.join(format!("{name}.{OLD}"));
         if is_older(&mark, REST) {
-            if fs::remove_dir_all(entry.path()).is_ok() {
-                let _ = fs::remove_file(mark);
-            }
+            // The file first. If it stayed, a folder that gets this name later would go without its day.
+            let _ = fs::remove_file(mark);
+            let _ = fs::remove_dir_all(entry.path());
         } else {
             let _ = fs::File::create_new(mark);
         }
