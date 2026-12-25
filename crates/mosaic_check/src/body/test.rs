@@ -297,8 +297,7 @@ impl<'a> Body<'_, 'a> {
         if found.is_none()
             && let Some(def) = self.c.need_elsewhere(name.name, module)
         {
-            self.c
-                .unknown_name(name, module, Wanted::Need, &[], None);
+            self.c.unknown_name(name, module, Wanted::Need, &[], None);
             return as_written(self.need_of(def, name.span));
         }
         let message = match found {
