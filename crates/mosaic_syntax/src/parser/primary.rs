@@ -350,6 +350,7 @@ impl Parser<'_> {
 
     /// `[a, b]`, `[k: v]`, `[]` or `[:]`
     fn collection(&mut self) -> Expr {
+        let open = self.pos;
         let start = self.tok.span.start;
         if self.nth(1) == T::Colon && self.nth(2) == T::RBracket {
             self.bump();
@@ -371,13 +372,13 @@ impl Parser<'_> {
                 p.bump();
                 let value = p.expr_after("`:`");
                 if has_values {
-                    p.mixed_map(first.span);
+                    p.mixed_map(open, first.span);
                 }
                 p.pool().push((first, value));
                 return None;
             }
             if p.pool::<(Expr, Expr)>().len() > before {
-                p.mixed_map(first.span);
+                p.mixed_map(open, first.span);
                 return None;
             }
             if p.at(T::For) {
@@ -397,16 +398,14 @@ impl Parser<'_> {
         }
     }
 
+    /// In the brackets that open at `open`. The first such entry speaks for all.
     #[cold]
-    fn mixed_map(&mut self, span: mosaic_base::Span) {
+    fn mixed_map(&mut self, open: usize, span: mosaic_base::Span) {
         if self.quiet() {
             return;
         }
-        self.report(Diagnostic::error(
-            "syntax.map",
-            span,
-            "either every entry has a `key:` or none has",
-        ));
+        let message = "either every entry has a `key:` or none has";
+        self.grouped(open, Diagnostic::error("syntax.map", span, message));
     }
 
     /// `[f(x) for x in xs if c]`, from Python, at `for`.

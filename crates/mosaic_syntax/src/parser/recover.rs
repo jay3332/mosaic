@@ -61,6 +61,8 @@ pub(super) struct State {
     pub(super) let_again: Option<(usize, bool)>,
     /// The first and the last token of one line that should have been on a line of their own.
     pub(super) crowded: Option<(usize, usize)>,
+    /// The last `,` after which a line ended that was read as a statement.
+    pub(super) comma: Option<usize>,
     /// The last `e ?? return`.
     pub(super) leaving: Option<super::foreign::Leaving>,
     /// The token after the last block that stood on its own.

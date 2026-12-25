@@ -831,3 +831,39 @@ func f() {
 2:7 error syntax.unclosed at `{`: this `{` is never closed
     fix (Likely): add the missing `}`
 2:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+
+=== a `[` is missing in front of a long list
+func f() {
+  for (a, b) in
+    ("a", 1),
+    ("b", 2),
+    ("c", 3),
+    ("d", 4),
+  ] {
+    g(a, b)
+  }
+}
+---
+(module
+  (func
+    f
+    (block
+      (for (tuple a b) (tuple "a" 1) block)
+      (tuple "b" 2)
+      (tuple "c" 3)
+      (tuple "d" 4)
+      (block (call g (() (arg a) (arg b)))))))
+3:13 error syntax.expected at `,`: expected `{`, but found `,`
+4:13 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+
+=== keys in a list, after a `]` that is missing
+const a: List<int> = [
+  1,
+  2,
+  a: 1,
+  b: 2,
+  c: 3,
+]
+---
+(module (const a (: (<> List int)) (map [:] (: a 1) (: b 2) (: c 3))))
+4:3 error syntax.map at `a`: either every entry has a `key:` or none has
