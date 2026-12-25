@@ -597,7 +597,8 @@ export component Page {
   Column(align: .center, width: .fill) {
     Column(
       width: 100%,
-      max_width: max_width,
+      // Less than a phone has leaves no room for a title.
+      max_width: max(max_width, 320px),
       pad_x: space.xl,
       pad_y: space.xxl,
       gap: space.xl,
