@@ -93,7 +93,7 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | macOS arm64 | 510,752 | 583,904 | 73,152 |
 | WebAssembly | 244,105 | 288,949 | 44,844, compressed 15,047 |
 
-Pages also need `web/compute.js`: 24,381 bytes, compressed 7,817. A program that doesn't use the crate doesn't have it.
+Pages also need `web/compute.js`: 25,939 bytes, compressed 8,398. A program that doesn't use the crate doesn't have it.
 
 ## Tests
 
@@ -112,3 +112,5 @@ cargo test --release -p mosaic_compute --test browser -- --ignored --nocapture -
 ```
 
 `MOSAIC_CHROME` is the browser if it isn't where it usually is, and `MOSAIC_SOFTWARE=1` says that it has no graphics card.
+
+What a page says when a card is missing, lost or refuses something needs only Node, so `cargo test` runs it too: `tests/page.mjs` pretends to have such cards.
