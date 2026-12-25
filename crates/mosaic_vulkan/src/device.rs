@@ -6,9 +6,9 @@ use std::ptr::null;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::memory::Memory;
+use crate::memory::{Memory, Tenants};
 use crate::shared::{Open, Shared};
-use crate::{Buffer, Card, Error, Place, vk};
+use crate::{Buffer, Card, Error, Part, Place, vk};
 
 #[cfg(test)]
 mod tests;
@@ -102,14 +102,48 @@ impl Device {
 
     /// Gives a buffer back when everything is done that was submitted or collected with it.
     pub fn free(&mut self, buffer: Buffer) {
-        let last = self.submitted + u64::from(self.open.is_some());
-        self.freed.push_back((last, buffer));
+        self.freed.push_back((self.last(), buffer));
         self.clean();
     }
 
+    /// Takes memory of the card for an image that needs this. Images aren't there for the processor.
+    ///
+    /// # Errors
+    /// If there is none.
+    pub fn memory(&mut self, needs: &vk::MemoryRequirements) -> Result<Part, Error> {
+        self.check()?;
+        let Shared { vk, handle, .. } = &*self.shared;
+        let place = (Place::Card, Tenants::Images);
+        let taken = self.memory.take(vk, *handle, needs, place);
+        self.note(taken.map(|(part, _)| part))
+    }
+
+    /// Gives memory back at once, so what was in it has to be destroyed, and the card done with it.
+    pub fn free_memory(&mut self, part: Part) {
+        let Shared { vk, handle, .. } = &*self.shared;
+        self.memory.give(vk, *handle, part);
+    }
+
+    /// Whether there are commands that wait for [`submit`](Self::submit).
+    pub fn is_collecting(&self) -> bool {
+        self.open.is_some()
+    }
+
+    /// The number of the submission that has everything until now, which perhaps only gets it later.
+    pub fn last(&self) -> u64 {
+        self.submitted + u64::from(self.is_collecting())
+    }
+
     /// The number of the last submission that is known to be done.
-    fn done(&self) -> u64 {
+    pub fn done(&self) -> u64 {
         self.submitted - self.running.len() as u64
+    }
+
+    /// Gives back the memory that is kept for later, although nothing is in it.
+    pub fn trim(&mut self) {
+        self.clean();
+        let Shared { vk, handle, .. } = &*self.shared;
+        self.memory.rest(vk, *handle);
     }
 
     /// Destroys what nobody uses any more.

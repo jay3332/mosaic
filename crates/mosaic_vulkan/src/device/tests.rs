@@ -234,7 +234,7 @@ fn a_card_that_does_not_answer_is_lost() {
     for asks in [false, true] {
         for (card, work) in cards() {
             // The other tests go on with theirs.
-            let mut device = Device::new(Arc::new(Shared::new(&card, card.queue(work)).unwrap()));
+            let mut device = Device::new(Arc::new(Shared::new(&card, work).unwrap()));
             let buffer = device.buffer(100, Place::Card).unwrap();
             device.commands().unwrap();
             let batch = device.open.take();

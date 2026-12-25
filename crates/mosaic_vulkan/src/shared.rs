@@ -48,15 +48,20 @@ impl Shared {
         if let Some(shared) = there.find(|it| is_same(it) && it.check().is_ok()) {
             return Ok(shared);
         }
-        let new = Arc::new(Self::new(card, kind)?);
+        let new = Arc::new(Self::new(card, work)?);
         open.push(Arc::downgrade(&new));
         Ok(new)
     }
 
-    /// Opens a card with a queue of this kind.
-    pub(crate) fn new(card: &Card, kind: Option<u32>) -> Result<Self, Error> {
+    /// Opens a card for some work.
+    pub(crate) fn new(card: &Card, work: u32) -> Result<Self, Error> {
         let instance = Instance::get().map_err(Error::Refused)?;
+        let kind = card.queue(work);
         let kind = kind.ok_or_else(|| Error::Refused("the card has no queue for this".into()))?;
+        let paints = work & vk::QUEUE_GRAPHICS_BIT != 0;
+        if paints && card.version < (1, 3) {
+            return Err(Error::Refused("the driver is older than Vulkan 1.3".into()));
+        }
         let priority = 1.0;
         let queues = vk::DeviceQueueCreateInfo {
             queue_family_index: kind,
@@ -73,7 +78,18 @@ impl Shared {
             robust_buffer_access: 1,
             ..Default::default()
         };
+        // Passes without an object of their own, and barriers that say for each thing which stages matter. Every card with 1.3 has them.
+        let more = vk::PhysicalDeviceVulkan13Features {
+            synchronization2: 1,
+            dynamic_rendering: 1,
+            ..Default::default()
+        };
         let info = vk::DeviceCreateInfo {
+            p_next: if paints {
+                (&raw const more).cast()
+            } else {
+                null()
+            },
             queue_create_info_count: 1,
             p_queue_create_infos: &raw const queues,
             enabled_extension_count: extensions.len() as u32,
@@ -112,6 +128,19 @@ impl Shared {
     /// to the same device, the card can wait forever with the driver of NVIDIA (seen with 580.159.04), which says after five seconds that it is lost.
     pub fn queue(&self) -> MutexGuard<'_, vk::Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The functions that only painting needs.
+    ///
+    /// # Errors
+    /// If the card wasn't opened for painting.
+    pub fn painting(&self) -> Result<vk::OfPainting, Error> {
+        let of = &Instance::get().map_err(Error::Refused)?.vk;
+        // SAFETY: the functions are only used as long as there is this device.
+        let found = unsafe {
+            vk::OfPainting::load(&mut |name| (of.vkGetDeviceProcAddr)(self.handle, name.as_ptr()))
+        };
+        found.map_err(Error::Refused)
     }
 
     /// Whether everything still works.

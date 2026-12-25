@@ -1,7 +1,8 @@
 //! Memory of the card, and of the computer where the card reaches it.
 //!
-//! A card gives few pieces of memory, and slowly, so they are large, and buffers share them. Things that need more than half of the largest usual
-//! piece get one of their own, which is given back with them.
+//! A card gives few pieces of memory, and slowly, so they are large, and buffers share them. So do images, but never one piece with buffers, because
+//! some cards want a distance between the two. Things that need more than half of the largest usual piece get one of their own, which is given back with
+//! them.
 
 use std::ptr::null;
 
@@ -16,7 +17,9 @@ const LARGEST: u64 = 64 << 20;
 const USAGE: u32 = vk::BUFFER_USAGE_TRANSFER_SRC_BIT
     | vk::BUFFER_USAGE_TRANSFER_DST_BIT
     | vk::BUFFER_USAGE_UNIFORM_BUFFER_BIT
-    | vk::BUFFER_USAGE_STORAGE_BUFFER_BIT;
+    | vk::BUFFER_USAGE_STORAGE_BUFFER_BIT
+    | vk::BUFFER_USAGE_INDEX_BUFFER_BIT
+    | vk::BUFFER_USAGE_VERTEX_BUFFER_BIT;
 
 /// Where memory is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,16 +85,26 @@ unsafe impl Send for Buffer {}
 
 /// A part of a piece of memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Part {
+pub struct Part {
+    /// The piece.
     pub memory: vk::DeviceMemory,
+    /// Where the part begins in it.
     pub start: u64,
     size: u64,
+}
+
+/// What shares a piece of memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tenants {
+    Buffers,
+    Images,
 }
 
 /// A piece of memory, which is mapped for as long as it exists if the processor can reach it.
 struct Block {
     memory: vk::DeviceMemory,
     kind: u32,
+    tenants: Tenants,
     size: u64,
     mapped: *mut u8,
     free: Free,
@@ -135,7 +148,7 @@ impl Memory {
         // SAFETY: the buffer was made a moment ago.
         unsafe { (vk.vkGetBufferMemoryRequirements)(device, handle, &raw mut needs) };
         let part = self
-            .take(vk, device, &needs, place)
+            .take(vk, device, &needs, (place, Tenants::Buffers))
             .and_then(|(part, mapped)| {
                 // SAFETY: nothing else has this part, which is as the buffer needs it.
                 let bound =
@@ -194,17 +207,18 @@ impl Memory {
     }
 
     /// Finds a part that nobody has, and where it is mapped, or null.
-    fn take(
+    pub fn take(
         &mut self,
         vk: &vk::OfDevice,
         device: vk::Device,
         needs: &vk::MemoryRequirements,
-        place: Place,
+        (place, tenants): (Place, Tenants),
     ) -> Result<(Part, *mut u8), Error> {
         let none = || Error::Refused("the graphics card has no memory for this".into());
         let kind = self.kind(place, needs.memory_type_bits).ok_or_else(none)?;
         let mut count = 0;
-        for block in self.blocks.iter_mut().filter(|block| block.kind == kind) {
+        let same = |block: &&mut Block| block.kind == kind && block.tenants == tenants;
+        for block in self.blocks.iter_mut().filter(same) {
             if let Some(found) = block.part(needs) {
                 return Ok(found);
             }
@@ -223,7 +237,7 @@ impl Memory {
             self.trim(vk, device, |_| true);
             Self::block(vk, device, kind, needs.size, &self.kinds)
         })?;
-        self.blocks.push(block);
+        self.blocks.push(Block { tenants, ..block });
         let block = self.blocks.last_mut();
         block.and_then(|block| block.part(needs)).ok_or_else(none)
     }
@@ -267,6 +281,7 @@ impl Memory {
         Ok(Block {
             memory,
             kind,
+            tenants: Tenants::Buffers,
             size,
             mapped: mapped.cast(),
             free: Free(vec![(0, size)]),
@@ -274,7 +289,7 @@ impl Memory {
     }
 
     /// Takes back a part that nothing uses any more. One usual piece of each kind stays for later when it is empty.
-    fn give(&mut self, vk: &vk::OfDevice, device: vk::Device, part: Part) {
+    pub fn give(&mut self, vk: &vk::OfDevice, device: vk::Device, part: Part) {
         let Some(at) = self.blocks.iter().position(|b| b.memory == part.memory) else {
             return;
         };
@@ -286,11 +301,12 @@ impl Memory {
         }
         let (kind, memory, is_usual) = {
             let block = &self.blocks[at];
-            (block.kind, block.memory, block.size <= LARGEST)
+            let kind = (block.kind, block.tenants);
+            (kind, block.memory, block.size <= LARGEST)
         };
         // Something large only had this for itself. Otherwise this is the one that stays.
         self.trim(vk, device, |block| {
-            block.kind == kind && (block.memory == memory) != is_usual
+            (block.kind, block.tenants) == kind && (block.memory == memory) != is_usual
         });
     }
 
@@ -304,6 +320,11 @@ impl Memory {
             }
             !goes
         });
+    }
+
+    /// Gives back all pieces that are empty.
+    pub fn rest(&mut self, vk: &vk::OfDevice, device: vk::Device) {
+        self.trim(vk, device, |_| true);
     }
 
     /// Gives everything back.

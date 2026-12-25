@@ -1,7 +1,8 @@
 //! Passes that only have distances. Tests and browsers use this.
 
 use mosaic_gpu::device::{
-    Cull, Depth, Draw, Filter, Format, Mix, Pass, PipelineInfo, Primitive, Shader, TextureInfo,
+    Cull, Depth, Draw, Filter, Format, Mix, Pass, PipelineInfo, Primitive, Shader, Spirv,
+    TextureInfo,
 };
 use mosaic_gpu::{Device, Load, Target};
 use mosaic_paint::IRect;
@@ -11,17 +12,10 @@ const SIZE: u32 = 32;
 /// A slope, and something flat that covers the upper left quarter. With `u[0].x` it only shows a texture.
 const SHAPES: Shader = Shader {
     glsl: [
-        "void main() {
-             vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-             float z = gl_InstanceID == 0 ? p.x * 1.2 - 0.4 + p.y * 0.3 : 0.2;
-             if (gl_InstanceID != 0) p = p * 0.5;
-             if (u[0].x != 0.0) z = 0.0;
-             gl_Position = place(p * 32.0);
-             gl_Position.z = z;
-         }",
-        "out vec4 result;
-         void main() { result = u[0].x != 0.0 ? texelFetch(t0, ivec2(pixel()), 0) : vec4(1.0); }",
+        concat!("#define GL\n", include_str!("../shaders/shapes.vert")),
+        include_str!("../shaders/shapes.frag"),
     ],
+    spirv: Spirv::None,
     metal: &["
          vertex float4 vertex_main(uint i [[vertex_id]], uint copy [[instance_id]],
                                    constant Numbers& n [[buffer(0)]]) {
@@ -51,7 +45,15 @@ pub fn compare(d: &mut dyn Device) {
         });
         let mut pipeline = |format, depth, mix| {
             let info = PipelineInfo {
-                shader: SHAPES,
+                shader: Shader {
+                    // Without colors, nothing has to compute them.
+                    spirv: Spirv::Packed(
+                        include_bytes!("../shaders/packed.spv"),
+                        8,
+                        format.map(|_| 9),
+                    ),
+                    ..SHAPES
+                },
                 layouts: &[],
                 primitive: Primitive::Strip,
                 mix,

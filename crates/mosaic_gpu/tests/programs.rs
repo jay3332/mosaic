@@ -139,6 +139,7 @@ fn without_a_shader_the_picture_is_the_same() {
             key: 99,
             glsl: ["nonsense"; 2],
             metal: "nonsense",
+            spirv: [&[]; 2],
             runner: &mosaic_gpu::SHADERS,
         }),
     ] {
