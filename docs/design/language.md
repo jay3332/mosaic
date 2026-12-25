@@ -40,7 +40,7 @@ second statement on a line.
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
 **Contextual keywords** (identifiers everywhere else): `component property event state computed consume
-watch mount semantics spec given assert budget provide template theme context service layout draw gesture
+watch mount semantics page spec given assert budget provide template theme context service layout draw gesture
 platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
 reference impl verify keep vary across judge route window targets forall exists self pure intrinsic
 static private mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
@@ -258,7 +258,8 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
+A module of the library whose names are too common for that, `code` with its `parts` and `markdown` with its `parse`, has to be imported, and its parts, such as `ui.markdown_blocks`, can't be.
+Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
@@ -333,6 +334,7 @@ component TrackList {
 | `watch e [needs …] { … }` or `watch e => s` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
 | `mount [needs …] { … }` | Runs once after the first layout. `defer` inside runs when the instance is removed |
 | `semantics(role: …, label: …)` | Accessibility of the root view |
+| `page(title: …, description: …)` | What is true of the page it is shown on, and the title of the window. Of several components the innermost counts. Also `picture`, `listed`, `about` and `also` ([websites.md](websites.md#4-what-a-page-says-about-itself)) |
 | `func`, `async func` | Local helpers that may read and write state |
 | `spec { … }` | See [Specs](#14-specs) |
 
@@ -348,8 +350,9 @@ component TrackList {
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
 - `History<T>` of the library is a value that can go back: `step()` before a change, `undo()`, `redo()`, `can_undo`, `can_redo`. `TextRange` and `EditedText` are for texts
   that a program edits itself (`std/core/editing.mos`).
-- Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
-  groups an app adds) win over members with the same name; use `self.color` for such a member. A package knows the groups of the library, its own, and those of the packages that it depends on, so a group `size` of a program changes nothing in them.
+- Within a component, `name` finds locals, then members, then module names, then the token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and
+  groups an app adds). A member can have the name of a group: `color.accent` is the token if the group has an `accent`, and `color` alone or
+  `color.faded(50%)` is the member. A package knows the groups of the library, its own, and those of the packages that it depends on, so a group `size` of a program changes nothing in them.
 - Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
 - A pure function returning `View` is a component without state: `func dot(tint: Color) -> View = Box(width: 8px, height: 8px, radius: 4px, background: tint)`.
 
@@ -825,6 +828,7 @@ app Journal {
 It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
 Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
+`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
 `system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build. Such code is the branches of an `if` or `match` that asks for it there, also with `!`, `&&` and `||`: what a state or `computed` was given isn't followed. A program with its own implementation of `system` keeps everything.

@@ -4082,3 +4082,30 @@ type C = (in: int) -> void
 type A = (int, int)
 type B = (int)
 type C = (in_: int) -> void
+
+=== a list without its bracket
+const names: List<string> = "one",
+  "two",
+  "three",
+  "four",
+]
+
+func f() { let x = 1 }
+---
+1:34 error syntax.unexpected at `,`: expected a new line after this declaration, but found `,`
+
+=== a map without its bracket
+const names: Map<string, string> = "a": "one",
+  "b": "two",
+  "c": "three",
+  "d": "four",
+]
+
+func f() {
+  a, b
+  c: d
+}
+---
+1:39 error syntax.unexpected at `:`: expected a new line after this declaration, but found `:`
+8:4 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+9:3 error syntax.argument at `c`: `c: …` is an argument, which belongs in the parentheses of a view or call

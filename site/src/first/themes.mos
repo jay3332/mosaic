@@ -3,11 +3,11 @@
 //! These are pictures. The component itself belongs here, four times, as soon as a view is painted with the `theme:` that it is given.
 
 import content.{Look}
-import first.parts.{CodeLine, Lead, Lines, Paragraph, Say}
-import floor.{Cells, Floor, Tile}
+import first.parts.{Dark, Lead, Paragraph, Says, Topic}
+import floor.{tablet}
 import pictures.{LookTile}
 import sizes.{sizes}
-import theme.{ink}
+import words.{CodeLine, Lines}
 
 export component Themes {
   /// One of the themes, as one writes it.
@@ -15,17 +15,16 @@ export component Themes {
   property looks: List<Look>
   consume sizes
 
-  Floor(role: .region, label: "Themes") {
-    Tile(justify: .between, use Cells(12, 12, 5)) {
-      Say("Another look is one line.")
+  Topic {
+    Says(title: "Another look is one line.") {
       Text(use Paragraph(sizes)) {
         "Colors, corners and room follow from a few numbers, in light and in dark. "
         Span("What a theme can say", href: "/reference/Base", use Lead)
       }
     }
-    Lines(program, theme: ink(look.dark), use Cells(12, 12, 7))
-    for look in looks key look.theme {
-      LookTile(look, says: "The same program", use Cells(12, 6, 3))
+    Dark { Lines(program) }
+    Grid(columns: if window.width >= tablet { 4 } else { 2 }, gap: raw 12px) {
+      for look in looks key look.theme { LookTile(look, says: "The same program") }
     }
   }
 }

@@ -44,11 +44,14 @@ impl Parser<'_> {
                 continue;
             }
             let before = self.pos;
+            // The next declaration ends such a list.
+            let is_in_list = std::mem::take(&mut self.recovery.is_in_list);
             if let Some(item) = self.item() {
                 items.push(item);
-                (body, loose) = (false, false);
                 self.end_item();
+                (body, loose) = (false, self.recovery.is_in_list);
             } else if self.pos == before {
+                self.recovery.is_in_list = is_in_list;
                 self.loose_stmt(loose);
                 loose = true;
             }
@@ -77,6 +80,7 @@ impl Parser<'_> {
                 ),
             )
         });
+        self.recovery.is_in_list = matches!(self.tok.kind, T::Comma | T::Colon);
         self.skip_line();
     }
 

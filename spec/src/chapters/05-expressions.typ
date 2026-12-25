@@ -10,11 +10,12 @@ The judgments and the conversions are those of #sec("types").
 A #term[constant expression] is what stands after `=` in a `const`, or anything else that #sec("types-refinements") evaluates while compiling.
 It has the same value as anywhere else. It must be pure and can't use `print`. It can use other constants and pure functions, but no foreign ones.
 
-Constants are evaluated while compiling, also those that nothing uses, with one exception: an implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use while the program runs, and only once.
+Constants are evaluated while compiling, also those that nothing uses, with one exception: an implementation may give up on an evaluation after 2 million calls and rounds of loops. The constant is then evaluated at its first use while the program runs, and only once.
 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
 #error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, or `print`. For a token of a theme it is `token.no_theme`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("const.too_much", severity: "warning")[A call of a `const` function that would be evaluated while compiling needs more work than an implementation does for one constant expression, so it runs when the program gets there. There is one warning for each function.]
 
 ```mosaic-part
 const size = 40_000
@@ -23,7 +24,7 @@ const a: int = b + 1               // error const.cycle
 const b: int = a - 1
 ```
 
-#limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+#limit("Work in a constant expression", "2 million")[An implementation evaluates every constant expression that needs at most 2 million calls and rounds of loops while compiling, and reports it if it stops.]
 
 === Calls that are computed while compiling <expressions-const-calls>
 

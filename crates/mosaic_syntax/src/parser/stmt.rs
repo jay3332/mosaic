@@ -194,6 +194,9 @@ impl Parser<'_> {
         if starts && !percent {
             return self.crowded_line();
         }
+        if matches!(self.tok.kind, T::Comma | T::Colon) && self.recovery.is_in_list {
+            return self.skip_line();
+        }
         if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
             return self.skip_line();
         }
