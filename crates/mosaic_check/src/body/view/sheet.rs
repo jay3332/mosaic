@@ -105,25 +105,6 @@ impl Sheet {
         self.rules.retain(|r| !r.attrs.is_empty());
     }
 
-    /// Makes everything depend on a condition.
-    pub fn when(self, cond: &StyleCond) -> Self {
-        let mut rules = Vec::with_capacity(self.rules.len() + 1);
-        if !self.attrs.is_empty() {
-            rules.push(Rule {
-                cond: cond.clone(),
-                attrs: self.attrs,
-            });
-        }
-        rules.extend(self.rules.into_iter().map(|rule| Rule {
-            cond: both(cond.clone(), rule.cond),
-            attrs: rule.attrs,
-        }));
-        Self {
-            attrs: Vec::new(),
-            rules,
-        }
-    }
-
     /// Lets a field for passwords hide them. This is weaker than everything that is said about `secure` itself.
     pub fn hide_passwords(&mut self, types: &TypeTable) {
         let secure = |attrs: &[Attr]| -> Vec<Attr> {
@@ -149,6 +130,25 @@ impl Sheet {
         }
         hidden.over(std::mem::take(self), types);
         *self = hidden;
+    }
+
+    /// Makes everything depend on a condition.
+    pub fn when(self, cond: &StyleCond) -> Self {
+        let mut rules = Vec::with_capacity(self.rules.len() + 1);
+        if !self.attrs.is_empty() {
+            rules.push(Rule {
+                cond: cond.clone(),
+                attrs: self.attrs,
+            });
+        }
+        rules.extend(self.rules.into_iter().map(|rule| Rule {
+            cond: both(cond.clone(), rule.cond),
+            attrs: rule.attrs,
+        }));
+        Self {
+            attrs: Vec::new(),
+            rules,
+        }
     }
 
     fn has(&self, prop: PropId) -> bool {
