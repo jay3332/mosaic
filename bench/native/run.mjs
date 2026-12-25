@@ -179,6 +179,7 @@ const idle = run => running(run, 'idle', async program => {
   return result;
 });
 
+const summed = values => ({ median: median(values), highest: Math.max(...values), values });
 const summary = values => values.length ? { mean: mean(values), median: median(values), high: quantile(values, 0.95), slowest: quantile(values, 0.99), highest: Math.max(...values) } : null;
 
 const scroll = run => running(run, 'scroll', async program => {
@@ -244,7 +245,6 @@ function put(run, part, result) {
 }
 
 const base = join(resolve(options.out), `${mac ? 'macos' : 'linux'}-${arch()}`);
-const earlier = options.add && existsSync(`${base}.json`) ? JSON.parse(readFileSync(`${base}.json`, 'utf8')) : null;
 const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
@@ -286,7 +286,7 @@ if (parts.includes('check') || isMeasured) {
       }
     }
     if (isMeasured) {
-      const right = runs.filter(run => run.right !== false), others = earlier?.others?.values ?? [];
+      const right = runs.filter(run => run.right !== false), others = [];
       const attempt = async (run, when, action) => {
         try {
           await action();
@@ -314,7 +314,7 @@ if (parts.includes('check') || isMeasured) {
         }
         console.log(`Measured ${sample} of ${samples}`);
       }
-      if (others.length) results.others = { median: median(others), highest: Math.max(...others), values: others };
+      if (others.length) results.others = summed(others);
       results.scale = right.flatMap(run => run.starts)[0]?.scale;
     }
   } finally {
@@ -328,6 +328,8 @@ if (!parts.includes('size') && !isMeasured) {
 }
 mkdirSync(dirname(base), { recursive: true });
 results.programs = runs.map(({ command, name, ...run }) => run);
+// Only now, because another run may have added its rounds meanwhile.
+const earlier = options.add && existsSync(`${base}.json`) ? JSON.parse(readFileSync(`${base}.json`, 'utf8')) : null;
 if (earlier) {
   for (const run of earlier.programs) {
     const now = results.programs.find(other => other.toolkit === run.toolkit && other.program === run.program);
@@ -342,7 +344,9 @@ if (earlier) {
     for (const what of ['size', 'libraries', 'right']) now[what] ??= run[what];
   }
   for (const what of ['versions', 'skipped']) results[what] = { ...earlier[what], ...results[what] };
-  for (const what of ['display', 'renderer', 'scale', 'others', 'note']) results[what] ??= earlier[what];
+  for (const what of ['display', 'renderer', 'scale', 'note']) results[what] ??= earlier[what];
+  const others = [...earlier.others?.values ?? [], ...results.others?.values ?? []];
+  if (others.length) results.others = summed(others);
 }
 results.toolkits = Object.keys(toolkits).filter(name => results.programs.some(run => run.toolkit === name));
 results.problems = [...earlier?.problems ?? [], ...problems];
