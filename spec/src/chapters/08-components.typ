@@ -21,7 +21,7 @@ They are often the same, but not for what is passed to another component: in `Ca
 
 Members can be written in any order and mixed with views. A member can be used before the place where it is declared; the first value of a `state` is the exception (#sec("components-state")).
 
-*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a group of tokens such as `color` (#sec("style-tokens")); a member; a name of the module (#sec("declarations-lookup")).
+*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a member; a group of tokens such as `color` (#sec("style-tokens")); a name of the module (#sec("declarations-lookup")). If a member has the name of a group, `color.accent` is still the token, provided that the group has one called `accent`. Everything else, such as `color` alone or `color.faded(50%)`, means the member.
 `self.name` always means the member. `self` alone isn't a value.
 
 #error-rule("component.duplicate_member")[Two members have the same name.]

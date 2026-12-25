@@ -107,6 +107,23 @@ fn members() {
     assert_eq!(show(&looked, first), "first computed string?");
 }
 
+/// A member can have the name of a group of tokens. Then both can go on behind it, and the tokens come first.
+#[test]
+fn members_named_like_groups() {
+    for typed in ["", "f"] {
+        let looked = at(&format!(
+            "component A {{\n  property color: Color\n  Text(\"x\", color: color.«{typed}»)\n}}"
+        ));
+        let kind = |name: &str| {
+            let at = looked.here.choices.iter().position(|c| c.name == name);
+            at.map(|at| (at, looked.here.choices[at].kind))
+        };
+        assert_eq!(kind("surface"), Some((0, ChoiceKind::Token)));
+        let faded = kind("faded").expect("a color has it");
+        assert_eq!(faded.1, ChoiceKind::Func);
+    }
+}
+
 #[test]
 fn ready_values() {
     let text = "enum Size { case small  case large(by: int)\n  static const usual: Size = .small }\n\
