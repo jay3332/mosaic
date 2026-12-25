@@ -1,26 +1,39 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 10:20 UTC
+Updated: 2026-12-25 11:30 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
-Steps 1 and 2 are built at the same time, in this worktree, by two agents. Each keeps a section here.
+Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
 
 ### Step 1, a thin way through everything
-Everything but `mosaic_3d`. The places that [step 1](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names are as it says. How it is built:
+Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built, and most of it isn't compiled yet, because the queue for builds is long. The last commits say so.
 
-- **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. `TextPart` adds a case to both. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type.
-- **Numbers.** A shape, a material, a place, a camera and an environment are one kind of value, `ValueKind::Numbers`: a number for each float, four for a color, and for an enum the number of its case and then its parts. So no layer between the language and `mosaic_space` knows what a material is.
-- **`mosaic_space`** keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi`, made of numbers, and gets it from the interpreter when the first scene is made. A program without a scene doesn't have it.
-- **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, and its picture is part of the node.
-- **Modules with an import** get the table that `pages-contents` has, in the same shape, because that branch isn't on the shared branch yet.
+- **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
+- **Which kind a component is** gets found by names alone, before any code is checked (`mosaic_check/src/comps/kinds.rs`). A view that comes out of a list or a field says nothing. A component with only such a root statement is flat; `Group { … }` around it makes it a thing. Chapter 21 says so.
+- **Numbers.** A place, a shape, a material, a camera and an environment are one kind of value, `ValueKind::Numbers`: the fields of a struct one after the other, for an enum the number of the case and then its parts, four numbers from 0 to 1 for a color, degrees for an angle. No layer between the language and `mosaic_space` knows what a material is.
+- **`mosaic_space`**, new, keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi/src/space.rs`, and gets it from the interpreter with `Scene::use_space`. A program without a scene has only a pointer to a function that is never set.
+- **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, at once and with the middle quality.
+- **`scene3d` needs an import**, as the board has decided. A name that is only known there gets the certain fix to import it (`mosaic_check/src/library.rs`).
+- **Messages**: `space.outside`, `space.flat`, `space.mixed` and `space.argument`, with their fixes, in `tests/cases/space.txt`.
+- **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows, and `run` and `build` refuse it for terminals, native programs and the web, with `program.unsupported`. `mosaic test` runs in the interpreter, which paints scenes.
+- **The language server** offers the names with their import, and a `Group` around a thing. **`mosaic docs`** says what to import, and leads from a thing to what all things take.
+- **The specification** has chapter 21 as far as this step goes, a table in appendix B that `spec/properties.py` makes from `std/ui/scene3d.mos`, and the sentences in the chapters 7, 8, 9, 11, 14 and 19.
 
-Not built in step 1: everything about hands, pins, labels, motion, light, models, and a graphics card.
+**Not in step 1:** everything about hands, hits, pins, labels of things, motion, light, models, and a graphics card.
 
-### Step 2, the renderer
-Only `crates/mosaic_3d`. **`local/nvidia` is taken in** (`4d5000bb`, merge `9022141d`), before anything else: it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too, so step 1 needn't do it.
+**Decided while building, so that somebody can object:**
 
-Nothing of the nine points is built yet.
+| What | Why |
+| --- | --- |
+| A `Layer` among things is `space.flat` for now | It needs the box of the picture of a thing, which comes with step 4 |
+| A flat view among things gets the fix to stand in front of the scene, in a `Box` | `Pin(at: …)` takes this place in step 4 |
+| `space.argument` is the code for every argument, event and state that things don't have, and for `self.width` | One text for `mosaic explain` says what things take |
+| Things in a scene are lines in `mosaic tree`, such as `Mesh in space`, without a box | Boxes of pictures come with step 4 |
+| The cylinder around everything becomes smaller only when something goes | So the design says it. It is forgotten then |
+| When the order of things changes, `mosaic_space` adds them all again | `mosaic_3d` has no function for an order (below) |
+| Padding that isn't equal: a larger picture is painted and cut | `mosaic_3d` has no offset for the projection (below) |
+| A picture has at most 16 million pixels, and is stretched above that | A window of 8K has 33 million, which take seconds without a card |
 
 ## Done
 The design, [`space.md`](../../design/space.md), is corrected after two reviews and the answers on the board. One reviewer wrote four programs with it, the other one read it as somebody who has to build it. **Nothing of it is built.** Beside it are:
