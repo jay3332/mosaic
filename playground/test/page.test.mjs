@@ -202,13 +202,13 @@ test('a fix says what it changes, does it, and can be undone', options, async ()
 });
 
 test('all certain fixes at once, in one step for undo', options, async () => {
-  const page = await visit(), text = 'export component App {\n  Text("a", width: 320)\n  Text("b", width: 32)\n}\n';
+  const page = await visit(), text = 'export component App {\n  state n = 0\n  Column {\n    Button("a", on click => n++)\n    Button("b", on click => n--)\n  }\n}\n';
   await paste(page, text);
   await page.waitForSelector('#fix-all:not([hidden])');
   assert.equal(await page.textContent('#fix-all'), 'Fix all 2');
   await page.click('#fix-all');
-  await page.waitForFunction(() => /320px/.test(/** @type {any} */ (document.getElementById('text')).value));
-  assert.match(await textOf(page), /320px[^]*32px/);
+  await page.waitForFunction(() => /\+= 1/.test(/** @type {any} */ (document.getElementById('text')).value));
+  assert.match(await textOf(page), /n \+= 1\)[^]*n -= 1\)/);
   await page.focus('#text');
   await page.keyboard.press('Control+z');
   assert.equal(await textOf(page), text);
@@ -627,7 +627,7 @@ test("somebody else's program waits for a press", options, async () => {
 test('without a generator the preview says so, and the rest works', options, async () => {
   const page = await visit();
   await page.click('#tab-preview');
-  await page.waitForFunction(() => /^Programs/.test(document.querySelector('.over')?.textContent ?? ''));
+  await page.waitForFunction(() => /^Web pages/.test(document.querySelector('.over')?.textContent ?? ''));
   assert.match(await page.textContent('.over'), /^Web pages are made by another part of the compiler, which isn't loaded\.$/);
   assert.ok(await page.isHidden('#run'));
   assert.ok(await page.isHidden('#tab-output'));
