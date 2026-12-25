@@ -8,8 +8,9 @@ func halves() -> Result<Map<int, string>, string> {
 }
 
 component App {
+  "App"
   mount {
-    print("${halves()}")
+    print(json.encode(halves().or([:])))
   }
 }
 

@@ -36,6 +36,7 @@ needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
 statement.key: remove it
+style.condition: write `…`
 syntax.argument: move it into the parentheses
 syntax.expected: add `…`
 syntax.expected: write `…`
