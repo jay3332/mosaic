@@ -1,6 +1,6 @@
 //! Layers that come and go.
 
-use mosaic_abi::{Anchor, PropId};
+use mosaic_abi::{Anchor, PropId, Role};
 
 use super::super::{Spec, World, block, column, view};
 use super::{BLUE, GREEN, RED, boxes, fade, linear, near, way};
@@ -66,8 +66,16 @@ fn hints() {
 #[test]
 fn dialogs() {
     let mut world = World::new(300.0, 200.0);
-    let node = world.add(column().with([block(50.0, 20.0, RED)]));
+    let button = Value::Enum(Role::Button as u8);
+    let node = world.add(column().with([block(50.0, 20.0, RED).p(PropId::Role, button)]));
     world.check();
+    // For assistive technology, and for tools.
+    let is_behind = |world: &World| {
+        let tree = world.scene.access_tree();
+        let is_behind = !tree.items.iter().any(|item| item.role == Role::Button);
+        assert_eq!(world.scene.dump(node).contains(" behind"), is_behind);
+        is_behind
+    };
     let dialog = layer(Anchor::Window)
         .p(PropId::Modal, Value::Bool(true))
         .p(PropId::Scrim, Value::Color(0x0000_0080))
@@ -92,12 +100,14 @@ fn dialogs() {
         near(f32::from(red), 255.0 - 127.5 * part, 2.0);
     }
     assert!(world.scene.is_at_rest());
+    assert!(is_behind(&world));
     world.scene.remove(dialog);
     for _ in 0..6 {
         world.check();
     }
     near(world.opacity(dialog), 0.5, 1e-5);
     // Nothing blocks what is behind it anymore.
+    assert!(!is_behind(&world));
     world.point_at(10.0, 10.0);
     world.check();
     let behind = world.child(node, 0);
