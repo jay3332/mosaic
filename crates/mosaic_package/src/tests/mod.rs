@@ -1,12 +1,17 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
+mod cache;
 mod changes;
 mod edits;
+mod graphs;
+mod locks;
 mod settings;
 mod stores;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
@@ -22,7 +27,7 @@ fn show(text: &str, error: &Diagnostic) -> (String, String, Option<String>) {
     let at = |span: mosaic_base::Span| span.start as usize..span.end as usize;
     let fixed = error.fixes.first().map(|fix| {
         let mut text = text.to_owned();
-        for edit in &fix.edits {
+        for edit in fix.edits.iter().rev() {
             text.replace_range(at(edit.span), &edit.text);
         }
         text
@@ -118,10 +123,16 @@ fn toml_mistakes() {
         ),
         ("a = \"x", "\"", "this is never closed: `\"` is missing"),
         ("a = [1, 2", "[", "this is never closed: `]` is missing"),
+        ("a = { b = 1", "{", "this is never closed: `}` is missing"),
         (
-            "a = { b = 1",
-            "{",
-            "this is never closed: `}` in the same line is missing",
+            "a = { b: 1 }",
+            ":",
+            "a key and its value are separated by `=`",
+        ),
+        (
+            "[a]\nb = 1\n[a.c\nd = 1\n[e]\nf = 1",
+            "",
+            "expected `]` at the end of the header",
         ),
         ("a = [1 2]", "2", "expected `,` or `]`"),
         ("a = \"\\q\"", "\\q", "this escape doesn't exist"),
@@ -131,6 +142,12 @@ fn toml_mistakes() {
         ("a = { b = 1 }\n[a]\nc = 2", "a", "`a` already has a value"),
         ("[a", "", "expected `]` at the end of the header"),
         ("= 1", "=", "expected a key"),
+        // What `git` writes when it can't merge, and nothing about each of the lines.
+        (
+            "a = 1\n<<<<<<< HEAD\nb = 1\n=======\nb = 2\n>>>>>>> other\n",
+            "<<<<<<< HEAD",
+            "two versions of this file were merged, and somebody has to choose here",
+        ),
     ] {
         let (_, errors) = toml::read(FILE, text);
         let found: Vec<_> = errors.iter().map(|error| show(text, error)).collect();
@@ -142,9 +159,307 @@ fn toml_mistakes() {
     let (table, errors) = toml::read(FILE, "a = ?\nb = 1\nc = [\n");
     assert_eq!(plain_table(&table), "{b: 1}");
     assert_eq!(errors.len(), 2);
-    // Nesting has an end.
-    let deep = format!("a = {}", "[".repeat(100_000));
-    assert_eq!(toml::read(FILE, &deep).1.len(), 1);
+    // Nobody knows which table these are in, and they aren't at the top.
+    let (table, _) = toml::read(FILE, "a = 1\n[b\nc = 1\n[d]\ne = 1");
+    assert_eq!(plain_table(&table), "{a: 1, d: {e: 1}}");
+}
+
+/// As TOML 1.1 has them.
+#[test]
+fn braces_over_lines() {
+    for (text, expected) in [
+        ("a = {\n}", "{a: {}}"),
+        ("a = { # none, or \"}\"\r\n\r\n\t}\nb = 1", "{a: {}, b: 1}"),
+        ("a = { b = 1, }", "{a: {b: 1}}"),
+        (
+            "a = {\n  b = 1, # one, }\n  c = 2\n}\nd = 3",
+            "{a: {b: 1, c: 2}, d: 3}",
+        ),
+        ("a = { b = 1\n, c.d = 2 # {\n  ,}", "{a: {b: 1, c: {d: 2}}}"),
+        (
+            "[x]\na = {\r\n  b = {\r\n    c = [\r\n      { d = 1,\r\n },\r\n    ],\r\n  },\r\n}\r\n[y]",
+            "{x: {a: {b: {c: [{d: 1}]}}}, y: {}}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        assert_eq!(errors, [], "{text}");
+        assert_eq!(plain_table(&table), expected, "{text}");
+    }
+    // Nothing else is different: what other versions of TOML refuse, and what only 1.1 has.
+    for text in [
+        "a = {,}",
+        "a = {\n  ,\n}",
+        "a = { b = 1,, c = 2 }",
+        "a = {\n  b = 1,,\n}",
+        "a = {\n  b\n  = 1\n}",
+        "a = {\n  b = \n  1\n}",
+        "a = {\n  b = 1,\n  b = 2,\n}",
+        "a = {\n  b = 1,\n}\n[a.c]",
+        "a = {\n} b = 1",
+        "a = {\n  b = \"\n\",\n}",
+        "a = {\n  [b]\n}",
+        r#"a = "\e""#,
+        r#"a = "\x41""#,
+        "a = 07:32",
+    ] {
+        let (_, errors) = toml::read(FILE, text);
+        assert!(!errors.is_empty(), "{text}");
+        show(text, &errors[0]);
+    }
+}
+
+/// Which brace is open is known only at the end of the file or at the next header. What comes after it is read all the
+/// same, and nothing is said about lines that are right.
+#[test]
+fn mistakes_in_braces_over_lines() {
+    let (open, comma) = (
+        "this is never closed: `}` is missing",
+        "expected `,` or `}`",
+    );
+    for (text, at, message, fixed, expected) in [
+        // Somebody writes in the first line of these.
+        ("a = { b = 1\nc = 2", 4, open, None, "{c: 2}"),
+        (
+            "a = { b = 1 # {\nc = { d = 2 }\n[e]",
+            4,
+            open,
+            None,
+            "{c: {d: 2}, e: {}}",
+        ),
+        (
+            "a = { b = { c = 1 }\nd = {\n  e = 1,\n}",
+            4,
+            open,
+            None,
+            "{d: {e: 1}}",
+        ),
+        (
+            "a = { b = { c = 1\nd = 2\n[e]",
+            10,
+            open,
+            None,
+            "{d: 2, e: {}}",
+        ),
+        ("a = {\n[b]\nc = 1", 4, open, None, "{b: {c: 1}}"),
+        (
+            "a = {\n  b = 1,\n\n  [b]\nc = 1",
+            4,
+            open,
+            None,
+            "{b: {c: 1}}",
+        ),
+        (
+            "a = { b = 1,\n  c = 2\n  d = 3\n[e]",
+            4,
+            open,
+            None,
+            "{e: {}}",
+        ),
+        ("a = {\n  b = {\n    c = 1,\n[d]", 12, open, None, "{d: {}}"),
+        // The brace in the last line isn't for `b`, although it is the next one.
+        (
+            "a = {\n  b = { c = 1\n  d = { e = 1 },\n}\n[f]",
+            12,
+            open,
+            None,
+            "{f: {}}",
+        ),
+        // Commas.
+        (
+            "a = { b = 1 c = 2 }",
+            11,
+            comma,
+            Some("a = { b = 1, c = 2 }"),
+            "{a: {b: 1, c: 2}}",
+        ),
+        (
+            "a = {\n  b = 1 # one\n  c = 2\n  d = 3\n}\ne = 4",
+            13,
+            comma,
+            Some("a = {\n  b = 1, # one\n  c = 2,\n  d = 3\n}\ne = 4"),
+            "{a: {b: 1, c: 2, d: 3}, e: 4}",
+        ),
+        (
+            "a = { b = 1\n      c = 2 }\nd = 3",
+            11,
+            comma,
+            Some("a = { b = 1,\n      c = 2 }\nd = 3"),
+            "{a: {b: 1, c: 2}, d: 3}",
+        ),
+        // Other mistakes in one of the lines.
+        (
+            "a = {\n  b = ?,\n  c = \"x,\n  d = 1,\n}\ne = 1",
+            12,
+            "expected a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = 1,\n  b = 2,\n  c = 3\n}\ne = 1",
+            17,
+            "`b` already has a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = 1 ? c = 2,\n  d = 1\n}\ne = 1",
+            14,
+            comma,
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = { c = ? },\n  d = 1\n}\ne = 1",
+            18,
+            "expected a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = ?, }\n[c]",
+            12,
+            "expected a value",
+            None,
+            "{c: {}}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        let found: Vec<_> = errors
+            .iter()
+            .map(|error| (error.span.start, &*error.message, show(text, error).2))
+            .collect();
+        assert_eq!(found, [(at, message, fixed.map(str::to_owned))], "{text}");
+        assert_eq!(plain_table(&table), expected, "{text}");
+    }
+    // Two mistakes, and both are of use.
+    let (table, errors) = toml::read(FILE, "a = { b = 1\nc = ?\nd = { e = 2\nf = 3");
+    let places: Vec<_> = errors.iter().map(|error| error.span.start).collect();
+    assert_eq!(
+        (&*plain_table(&table), &*places),
+        ("{f: 3}", &[4, 16, 22][..])
+    );
+}
+
+/// Editors and other programs refuse these files, so they are mistakes here too. Most are like ones in the tests of the
+/// format, <https://github.com/toml-lang/toml-test>.
+#[test]
+fn toml_that_others_refuse() {
+    let texts = [
+        "a = \"x\u{1}\"",
+        "a = 'x\u{7f}'",
+        "a = \"\"\"x\u{0}\"\"\"",
+        "a = '''x\ry'''",
+        "a = 1 # \u{8}",
+        "a = 1\rb = 2",
+        "\ra = 1",
+    ];
+    let tables = [
+        // A table in braces is complete.
+        "a = { b = 1 }\n[a.c]",
+        "a = { b = 1 }\na.c = 2",
+        "a.b = { c = 1 }\n[a.b.d]",
+        "a = { b = { c = 1 }, b.d = 2 }",
+        "a = [{ b = 1 }]\n[a.c]",
+        // One that keys with dots have made has all its keys there, and so has one with a header.
+        "a.b = 1\n[a]",
+        "[a]\nb.c = 1\n[a.b]",
+        "[a.b]\nc = 1\n[a]\nb.d = 2",
+        // A list in brackets is complete.
+        "a = []\n[[a]]",
+        "a = [{ b = 1 }]\n[[a]]",
+    ];
+    let numbers = [
+        "a = 1_e2", "a = 1e_2", "a = 1_.5", "a = 0b_1", "a = 0x_f", "a = 1__0", "a = 1_",
+        "a = 0b12",
+    ];
+    let strings = [r#"a = """x"""""""#, "a = '''x''''''", r#"a = """x\ y""""#];
+    for text in [&texts[..], &tables, &numbers, &strings].concat() {
+        let (_, errors) = toml::read(FILE, text);
+        assert_eq!(errors.len(), 1, "{text:?}: {errors:?}");
+        show(text, &errors[0]);
+    }
+    // These look similar, and are right.
+    for (text, expected) in [
+        ("a.b = 1\n[a.c]\nd = 2", "{a: {b: 1, c: {d: 2}}}"),
+        (
+            "[a.b.c]\n[a.b]\nd = 1\n[a]\ne.f = 1",
+            "{a: {b: {c: {}, d: 1}, e: {f: 1}}}",
+        ),
+        ("a = 0xf_f\nb = 1_0.0_1e0_1", "{a: 255, b: 100.1}"),
+        (
+            "a = \"\"\"x\"\"\"\"\"\nb = ''''x''''",
+            "{a: \"x\\\"\\\"\", b: \"'x'\"}",
+        ),
+        // Only blanks, tabs and line breaks go away after the backslash.
+        (
+            "a = \"\"\"x\\ \t\r\n\n \u{3000}y\"\"\"",
+            "{a: \"x\u{3000}y\"}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        assert_eq!(errors, [], "{text}");
+        let found: String = plain_table(&table).replace("\\u{3000}", "\u{3000}");
+        assert_eq!(found, expected, "{text}");
+    }
+}
+
+/// The language server reads in a thread with a small stack, and nothing catches the end of it.
+#[test]
+fn toml_has_an_end() {
+    let parts = "a.".repeat(100_000);
+    let inline = "{ a.a.a.a.a.a.a.a.a = ".repeat(2000);
+    for text in [
+        format!("a = {}", "[".repeat(100_000)),
+        format!("{parts}a = 1"),
+        format!("a = {{ {parts}a = 1 }}"),
+        format!("[{parts}a]"),
+        format!("[[{parts}a]]"),
+        format!("a = {inline}"),
+        "a = {\n".repeat(100_000),
+        "a = {b = 1,\nb.".repeat(100_000),
+        // As deep as it gets.
+        format!(
+            "[{0}a]\n{0}a = {1}{0}a = {2}",
+            "a.".repeat(63),
+            "{ ",
+            "[".repeat(100)
+        ),
+    ] {
+        let thread = thread::Builder::new().stack_size(256 << 10);
+        let count = thread.spawn(move || toml::read(FILE, &text).1.len());
+        assert_eq!(count.unwrap().join().unwrap(), 1);
+    }
+}
+
+/// Every key is looked up, and a file of a stranger can have many.
+#[test]
+fn toml_with_many_keys() {
+    let start = Instant::now();
+    let keys: String = (0..100_000).map(|n| format!("k{n} = 1\n")).collect();
+    let headers: String = (0..100_000).map(|n| format!("[link.l{n}]\n")).collect();
+    let (table, errors) = toml::read(FILE, &(keys + &headers));
+    assert_eq!((table.entries.len(), errors.len()), (100_001, 0));
+    let links = table.get("link").unwrap().as_table().unwrap();
+    assert!(links.get("l99999").is_some() && links.get("l100000").is_none());
+    let (_, errors) = toml::read(FILE, &"a = 1\n".repeat(1000));
+    assert_eq!(errors.len(), 999);
+    // A lock can have 16 MB, and all of it can be one line.
+    let line = format!("a = [{}]", "'',\"\",".repeat(400_000));
+    assert_eq!(toml::read(FILE, &line).1, []);
+    // The end of each of these is looked for.
+    for line in [
+        "a = { b = 1\n",
+        "a = {\n",
+        "a = { b = 1,\n",
+        "a = [{ b = 1\n",
+    ] {
+        for other in ["", "c = 1\n", "[d]\n", "}\n", "c = 1\n}\n"] {
+            let text = (line.to_owned() + &other.repeat(100)).repeat(4000 / (1 + other.len()));
+            assert_ne!(toml::read(FILE, &text).1, []);
+        }
+    }
+    // Much less, but computers can be busy.
+    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
@@ -158,9 +473,10 @@ fn toml_never_panics() {
     };
     let parts = [
         "a", "b", "[", "]", "[[", "{", "}", "=", " ", "\n", "\"", "'", "\"\"\"", "'''", "\\",
-        "u00", ".", ",", "#", "1", "-", "é", "\r", "x = ", "true", "_", "0x", "e",
+        "u00", ".", ",", "#", "1", "-", "é", "\r", "x = ", "true", "_", "0x", "e", "a = {",
+        "b = 1", "}\n",
     ];
-    for _ in 0..20_000 {
+    for _ in 0..40_000 {
         let text: String = (0..below(16)).map(|_| parts[below(parts.len())]).collect();
         let (_, errors) = toml::read(FILE, &text);
         for error in &errors {
@@ -305,6 +621,63 @@ fn mistakes_in_manifests() {
             "`charts` has no `version`",
             Some("dependencies.charts = { git = \"https://a.b/c\", version = \"1.0\" }"),
         ),
+        // Others would read 2.10 as 2.1, which is an older version.
+        (
+            "dependencies.charts = { git = \"https://a.b/c\", version = 2.10 }",
+            "2.10",
+            "a version is a string such as `\"2.1\"`, and this is a number",
+            Some("dependencies.charts = { git = \"https://a.b/c\", version = \"2.10\" }"),
+        ),
+        (
+            "[dependencies.charts]\ngit = \"https://a.b/c\" # ours\n\n[link.z]",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "[dependencies.charts]\ngit = \"https://a.b/c\" # ours\nversion = \"1.0\"\n\n[link.z]",
+            ),
+        ),
+        (
+            "[dependencies]\n  charts.git = \"https://a.b/c\"\r\n",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "[dependencies]\n  charts.git = \"https://a.b/c\"\r\n  charts.version = \"1.0\"\r\n",
+            ),
+        ),
+        (
+            "dependencies = { charts.git = \"https://a.b/c\" }",
+            "charts",
+            "`charts` has no `version`",
+            None,
+        ),
+        (
+            "dependencies.charts = {\r\n\tgit = \"https://a.b/c\", # ours, {\r\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "dependencies.charts = {\r\n\tgit = \"https://a.b/c\", # ours, {\r\n\tversion = \"1.0\",\r\n}",
+            ),
+        ),
+        (
+            "dependencies.charts = {\n  git = \"https://a.b/c\" # ours\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some("dependencies.charts = {\n  git = \"https://a.b/c\", version = \"1.0\" # ours\n}"),
+        ),
+        (
+            "dependencies = {\n  charts.git = \"https://a.b/c\",\n  b.path = \"../b\",\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "dependencies = {\n  charts.git = \"https://a.b/c\",\n  charts.version = \"1.0\",\n  b.path = \"../b\",\n}",
+            ),
+        ),
+        (
+            "dependencies = {\n  charts.git = \"https://a.b/c\" # {\n}",
+            "charts",
+            "`charts` has no `version`",
+            None,
+        ),
         (
             "dependencies.charts = { git = \"https://a.b/c\", branch = \"main\", version = \"1\" }",
             "branch",
@@ -375,6 +748,13 @@ fn mistakes_in_manifests() {
             "",
             "`name` is missing",
             Some("name = \"app\"\nversion = \"1.0.0\""),
+        ),
+        // Some editors put a mark in front, which has to stay there.
+        (
+            "\u{feff}version = \"1.0.0\"",
+            "",
+            "`name` is missing",
+            Some("\u{feff}name = \"app\"\nversion = \"1.0.0\""),
         ),
         (
             "name = \"a\"",
@@ -597,6 +977,127 @@ by = "ana"
     assert_eq!((lock.versions.len(), errors.len()), (0, 1));
 }
 
+/// The number is added where it belongs to no table, and nothing else changes.
+#[test]
+fn the_form_of_a_lock() {
+    let title =
+        "# Written by `mosaic`. Keep it with the sources, so that everybody builds the same.";
+    let entry = "[[package]]\ngit = \"https://a.b/c\"\nversion = \"1.2.0\"\ncommit = \"0123456789012345678901234567890123456789\"\nhash = \"sha256:00\"\n";
+    for (text, expected) in [
+        ("", format!("{title}\nformat = 1\n")),
+        (entry, format!("{title}\nformat = 1\n\n{entry}")),
+        // As it was until there was a number.
+        (
+            &format!("{title}\n\n{entry}"),
+            format!("{title}\nformat = 1\n\n{entry}"),
+        ),
+        (
+            &format!("{title}\r\n\r\n# More.\r\n\n{entry}"),
+            format!("{title}\r\nformat = 1\r\n\r\n# More.\n\n{entry}"),
+        ),
+        (
+            &format!("# Ours.\n{title}\n# More.\nby = \"x\"\n\n{entry}\n[format.x]\na = 1"),
+            String::new(),
+        ),
+        (
+            &format!("# Ours.\n{title}\n# More.\nby = \"x\"\n\n{entry}\n[kernel.x]\na = 1"),
+            format!(
+                "# Ours.\n{title}\nformat = 1\n# More.\nby = \"x\"\n\n{entry}\n[kernel.x]\na = 1\n"
+            ),
+        ),
+        (
+            &format!("by = \"\"\"\n{title}\n\"\"\"\n"),
+            format!("{title}\nformat = 1\n\nby = \"\"\"\n{title}\n\"\"\"\n"),
+        ),
+        // Somebody has written it in another way or place.
+        (
+            &format!("format = 0x1 # first\n\n{entry}"),
+            format!("{title}\n\nformat = 0x1 # first\n\n{entry}"),
+        ),
+        (
+            &format!("\u{feff}{entry}"),
+            format!("{title}\nformat = 1\n\n{entry}"),
+        ),
+    ] {
+        let (lock, errors) = lock::Lock::read(FILE, text);
+        if expected.is_empty() {
+            assert_eq!(errors.len(), 1, "{text}");
+            continue;
+        }
+        assert_eq!(errors, [], "{text}");
+        assert_eq!(lock.write(), expected);
+        let (again, errors) = lock::Lock::read(FILE, &expected);
+        assert_eq!((again.write(), errors), (expected, vec![]));
+    }
+    // A key of a table is something else.
+    let text = format!("{entry}format = 2\n[kernel]\nformat = 3\n");
+    assert_eq!(lock::Lock::read(FILE, &text).1, []);
+}
+
+/// Whatever else is in such a file can look wrong, and nothing of that is worth a word.
+#[test]
+fn a_lock_with_another_form() {
+    let newer = "`mosaic.lock` was written by a newer `mosaic`, so this one has to be updated";
+    let wrong = "`format` in `mosaic.lock` has to be 1, which stands for how the file is written";
+    for (value, expected, is_fixed) in [
+        ("2", newer, false),
+        ("9223372036854775807", newer, false),
+        ("0", wrong, true),
+        ("-1", wrong, true),
+        ("\"1\"", wrong, true),
+        ("1.0", wrong, true),
+        ("true", wrong, true),
+        ("[1]", wrong, false),
+        ("{ a = 1 }", wrong, false),
+    ] {
+        for rest in ["", "\n[[package]]\ngit = 5\n", "\npackage = 7\nx = = 1\n"] {
+            let text = format!("format = {value}\n{rest}");
+            let (lock, errors) = lock::Lock::read(FILE, &text);
+            assert_eq!(lock.versions, []);
+            assert_eq!(errors.len(), 1, "{errors:?}");
+            let fixed = is_fixed.then(|| format!("format = 1\n{rest}"));
+            assert_eq!(
+                show(&text, &errors[0]),
+                (value.to_owned(), expected.to_owned(), fixed)
+            );
+        }
+    }
+}
+
+/// Another version of these tools, or a person, may write the same in another way or more of it.
+#[test]
+fn a_lock_that_others_wrote_in_their_way() {
+    let entry = |version: &str| {
+        format!(
+            "git = \"https://a.b/c\"\nversion = \"{version}\"\ncommit = \"{}\"\nhash = \"sha256:00\"\n",
+            "0123456789".repeat(4)
+        )
+    };
+    let tables = "[kernel.blur]\nsizes = [\n[1, 2],\n[3, 4],\n]\nabout = '''\n[package]\n'''\n\n  [ \"kernel\" . x ] # [package]\na = 1\n";
+    let text = format!(
+        "[[ package ]] # one\n{}signed = \"x\"\n[package.signature]\nby = \"ana\"\n\n  [[\"package\"]]\n{}[package.signature]\nby = \"bob\"\n\n{tables}",
+        entry("1.0.0"),
+        entry("1.1.0"),
+    );
+    let (mut lock, errors) = lock::Lock::read(FILE, &text);
+    assert_eq!(errors, []);
+    assert_eq!(lock.versions.len(), 2);
+    let written = lock.write();
+    assert_eq!(written.matches("git = ").count(), 2, "{written}");
+    let (again, errors) = lock::Lock::read(FILE, &written);
+    assert_eq!(errors, [], "{written}");
+    assert_eq!(again.versions, lock.versions);
+    assert_eq!(again.write(), written);
+
+    assert_eq!(lock.section("kernel"), tables.trim());
+    lock.set_section("kernel", "");
+    assert_eq!(lock.section("kernel"), "");
+
+    // Nothing could be added to this list.
+    let (_, errors) = lock::Lock::read(FILE, "package = []\n");
+    assert_eq!(errors.len(), 1);
+}
+
 #[test]
 fn hashes_are_sha_256() {
     assert_eq!(
@@ -630,6 +1131,14 @@ fn addresses_of_the_same_repository() {
     assert_eq!(
         same("https://GitHub.com/ana/charts.git"),
         same("https://github.com/ana/charts/")
+    );
+    assert_eq!(
+        same("git@GitHub.com:ana/charts.git"),
+        same("git@github.com:ana/charts")
+    );
+    assert_ne!(
+        same("git@github.com:ana/charts"),
+        same("git@github.com:Ana/charts")
     );
     assert_ne!(
         same("https://github.com/ana/charts"),
