@@ -1,10 +1,10 @@
 # Corrections for chapters 7 and 8, parts 2 to 5
 
 Status: working
-Updated: NOW UTC
+Updated: 2026-12-25 19:47 UTC
 Paths: `crates/mosaic_check/src` (most of all `comps/services.rs`, `comps/rules/{endless,missing,views}.rs`, `services/{mod,needs}.rs`, `body/names.rs`, `finish.rs`), cases there, `crates/mosaic_interp/tests`, `crates/mosaic_ir/src/opt/evaluate.rs`, `crates/mosaic_package/src/graph.rs`, sentences in chapters 4 to 8, 10, 11, 15 and 20
 
-Begun by the eighth machine, taken over by [the third](machine-3.md) at 18:20 UTC on 25 December, and handed over again, because that one is switched off, too. It has `local/attack-7-8-fixes-2` to `-4` in it. The first three findings are in [`attack-7-8-fixes`](attack-7-8-fixes.md).
+Begun by the eighth machine, taken over by [the third](machine-3.md) at 18:20 UTC on 25 December, and handed over again, because that one is switched off, too. The Mac took it over at 19:47 UTC on 25 December. It has `local/attack-7-8-fixes-2` to `-4` in it. The first three findings are in [`attack-7-8-fixes`](attack-7-8-fixes.md).
 
 ## Done
 
