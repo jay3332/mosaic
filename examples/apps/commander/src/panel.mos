@@ -1,6 +1,6 @@
 //! One of the two lists. The other half of the program decides what the keys do with it.
 
-import disk.{Entry, disk, size_text}
+import disk.{Entry, size_text}
 
 /// How a panel is sorted. Folders always come first.
 export enum Sorting {

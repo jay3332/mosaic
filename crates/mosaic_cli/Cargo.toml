@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 mosaic_base.workspace = true
 mosaic_lsp.workspace = true
+mosaic_mcp.workspace = true
 mosaic_tools.workspace = true
 
 [lints]

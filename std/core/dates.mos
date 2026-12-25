@@ -194,7 +194,15 @@ export extend Instant {
   /// The day and the time, where clocks are `offset` from UTC: `Dec 24, 2026, 6:05 PM`.
   func text(style: DateStyle = .medium, offset: Duration = 0s) -> string {
     let (day, time) = (Date.at(self, offset), Time.at(self, offset))
-    return moment_text(day.year, day.month, day.day, time.hour, time.minute, style.number, Locale.current().tag)
+    return moment_text(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
+      style.number,
+      Locale.current().tag,
+    )
   }
 }
 
@@ -218,8 +226,12 @@ export func ago(moment: Instant, now: Instant, offset: Duration = 0s, length: Te
   let (day, today) = (Date.at(moment, offset), Date.at(now, offset))
   return ago_text(
     moment.since(now) / 1s,
-    day.year, day.month, day.day,
-    today.year, today.month, today.day,
+    day.year,
+    day.month,
+    day.day,
+    today.year,
+    today.month,
+    today.day,
     length.number,
     Locale.current().tag,
   )
@@ -227,21 +239,49 @@ export func ago(moment: Instant, now: Instant, offset: Duration = 0s, length: Te
 
 intrinsic func date_text(year: int, month: int, day: int, style: int, tag: string) -> string
 intrinsic func dates_text(
-  year: int, month: int, day: int, to_year: int, to_month: int, to_day: int, style: int, tag: string,
+  year: int,
+  month: int,
+  day: int,
+  to_year: int,
+  to_month: int,
+  to_day: int,
+  style: int,
+  tag: string,
 ) -> string
 intrinsic func time_text(hour: int, minute: int, second: int, seconds: bool, tag: string) -> string
 intrinsic func times_text(hour: int, minute: int, to_hour: int, to_minute: int, tag: string) -> string
 intrinsic func moment_text(
-  year: int, month: int, day: int, hour: int, minute: int, style: int, tag: string,
+  year: int,
+  month: int,
+  day: int,
+  hour: int,
+  minute: int,
+  style: int,
+  tag: string,
 ) -> string
 intrinsic func weekday_text(weekday: int, length: int, tag: string) -> string
 intrinsic func month_text(month: int, length: int, tag: string) -> string
 /// `seconds` are negative for the past. After them come the day and today.
 intrinsic func ago_text(
-  seconds: float, year: int, month: int, day: int, now_year: int, now_month: int, now_day: int, length: int, tag: string,
+  seconds: float,
+  year: int,
+  month: int,
+  day: int,
+  now_year: int,
+  now_month: int,
+  now_day: int,
+  length: int,
+  tag: string,
 ) -> string
 intrinsic func days_ago_text(
-  year: int, month: int, day: int, now_year: int, now_month: int, now_day: int, length: int, tag: string,
+  year: int,
+  month: int,
+  day: int,
+  now_year: int,
+  now_month: int,
+  now_day: int,
+  length: int,
+  tag: string,
 ) -> string
 
 test "dates go around months, years and leap days" {

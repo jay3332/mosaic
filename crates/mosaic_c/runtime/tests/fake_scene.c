@@ -792,6 +792,7 @@ static mos_str map_case(mos_str s, bool upper) {
   for (const char *p = s->text, *end = p + s->bytes; p < end;) {
     mos_char c = mos_char_next(&p);
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
+    if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);
@@ -800,7 +801,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000)); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || c == 0xFB01); }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
   const char *p = s->text, *end = p + s->bytes, *start = p;

@@ -56,9 +56,11 @@ pub enum Format {
 
 impl Format {
     /// The text of a custom property for a value that is missing. No distance is one of 0, which can also be a part of something longer.
-    pub(crate) const fn unset(&self) -> &'static str {
+    pub(crate) fn unset(&self) -> &'static str {
         match self {
             Self::Px | Self::SignedPx => "0px",
+            // `fit` and `border_style` begin with the first word, and in browsers with another one.
+            Self::Word([first @ ("cover" | "solid"), ..]) => first,
             _ => "initial",
         }
     }

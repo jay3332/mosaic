@@ -37,7 +37,7 @@ test "a form is filled in" {
 }
 
 test "the mouse" {
-  let view = render Form() at (300, 200)
+  let view = render Form() at (300px, 200px)
   let handle = view.by_id("handle")
   handle.drag(Point(30px, 10px))
   expect view.events == [.moved(Point(30px, 10px))]
@@ -75,4 +75,35 @@ draw Canvased() {
 test "a drawing" {
   let view = render Picture()
   expect !view.has(.button)
+}
+
+component Field {
+  property name: string
+  Column(role: .group, label: name) {
+    TextField(id: "inside", label: name, value: "", on change(v) => print(v))
+  }
+}
+
+component Focusing {
+  consume focus
+  state id = ""
+  Column {
+    Button(on click => focus.to(id)) { "Go" }
+    for choice in ["first", "own", "inside", "deep", "nowhere"] {
+      Button(on click => id = choice) { choice }
+    }
+    Field("First", id: "first")
+    Box(id: "own") { TextField(label: "Own", value: "", on change(v) => print(v)) }
+    Layer(anchor: .window) { Field("Deep", id: "deep") }
+  }
+}
+
+/// `focus.to` finds the views of the component, and the root views of those that it uses.
+test "the focus" {
+  for (id, name) in [("first", "First"), ("own", "Own"), ("deep", "Deep"), ("inside", ""), ("nowhere", "")] {
+    let view = render Focusing()
+    view.find(.button, id).click()
+    view.find(.button, "Go").click()
+    for field in view.find_all(.text_field) { expect field.focused == (field.label == name) }
+  }
 }

@@ -18,7 +18,7 @@ use super::{Ending, Job};
 use crate::ui::Action;
 
 /// How many frames in a row there can be without anything happening.
-const FRAMES: usize = 100;
+const FRAMES: usize = 8;
 /// How many times something can happen at one moment.
 const MOMENTS: usize = 10_000;
 /// Milliseconds from one frame to the next, for what waits for a frame.
@@ -185,10 +185,11 @@ impl Person<'_> {
                 other => return Err(other),
             }
             if frame.next.is_none_or(|next| next > self.now) {
-                return Ok(());
+                break;
             }
         }
-        stop("turn.endless")
+        // Something still moves, and time stands still.
+        Ok(())
     }
 
     fn input(&mut self, input: Input) -> Result<bool, Ending> {

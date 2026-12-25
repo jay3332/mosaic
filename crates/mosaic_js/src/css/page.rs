@@ -83,6 +83,9 @@ fn write(
     let Some(view) = ids.next().map(|id| &views[id]) else {
         return;
     };
+    if let Some(classes) = &view.around {
+        let _ = write!(out, "<div class=\"{classes}\">");
+    }
     let names = view.form.elements(node.kind);
     let last = names.len() - 1;
     let is_empty = matches!(names[last], "img" | "input" | "svg" | "canvas");
@@ -114,5 +117,8 @@ fn write(
         .filter(|name| !matches!(**name, "img" | "input"))
     {
         let _ = write!(out, "</{name}>");
+    }
+    if view.around.is_some() {
+        out.push_str("</div>");
     }
 }

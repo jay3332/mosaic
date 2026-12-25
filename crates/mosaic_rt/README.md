@@ -13,7 +13,7 @@ clang -Oz -flto -fuse-ld=lld -ffp-contract=off -fno-asynchronous-unwind-tables -
    libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -Wl,--icf=all -s -o app
 ```
 
-`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` leaves out the tables. For `size` it also builds the standard library anew without that.
+`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` takes out the tables, about 180 kB of a program for Linux. For `size` it also builds the standard library anew without that.
 
 `--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
 
@@ -70,7 +70,7 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 | the same and `terminal` | + 320 kB |
 | the same and `shaping,picture-emoji` | + 489 kB |
 
-The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
+The second one needs 8.1 MB of memory at most on X11 and 7.6 MB on Wayland, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
 
 On macOS for ARM 64, with `desktop,accessibility`, the same program has 1,045 kB, and 1,145 kB with `gpu`. `todo.c` has 1,112 kB. Most of the time and
 memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an M1 Max with macOS 26.3 that did other work too:

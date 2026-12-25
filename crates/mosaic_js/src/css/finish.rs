@@ -7,7 +7,7 @@ use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::StyleValue;
 use mosaic_ir::{CompId, Expr, ExprKind};
 
-use super::cascade::Cascade;
+use super::cascade::{AROUND, Cascade};
 use super::look::Setting;
 use super::motion::Transition;
 use super::names::Names;
@@ -29,6 +29,8 @@ const RESET: &str = include_str!("../../runtime/reset.css");
 
 /// Rules that belong to the elements but not to the browser's own look.
 const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
+/// The picture fills its place, and what is too much of it is cut.
+const IMAGE: &str = "img{object-fit:cover}";
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
@@ -293,6 +295,11 @@ impl Page<'_, '_, '_> {
                 }
             }
         }
+        for view in &self.web.boxed {
+            for around in &self.web.parents[view] {
+                used.add(AROUND, self.cascade.place_by_classes(*around));
+            }
+        }
         used
     }
 
@@ -339,6 +346,10 @@ impl Page<'_, '_, '_> {
         ViewCss {
             form: self.web.form(id),
             classes,
+            around: self.web.boxed.contains(&id).then(|| {
+                let names: Vec<String> = AROUND.needed(needed).names().collect();
+                names.join(" ")
+            }),
             toggles: toggles.collect(),
             values: values.collect(),
             has_gradient: view.base.is_none() && self.settings[&view.node].has_helper,
@@ -466,6 +477,7 @@ impl Page<'_, '_, '_> {
             }
         };
         more(ICON, has_kind(NodeKind::Icon));
+        more(IMAGE, has_kind(NodeKind::Image));
         more(EMPTY, has("e"));
         more(
             GRADIENT,

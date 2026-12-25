@@ -17,6 +17,8 @@ pub(super) struct Hvgl {
 
 /// Parts that a glyph can have. Real ones have less than a hundred; damaged ones could refer to each other forever.
 const MOST: u32 = 4096;
+/// Numbers that are read for the outlines of all parts together. Real glyphs need some thousands.
+const MOST_NUMBERS: usize = 1 << 22;
 const DEEPEST: u32 = 32;
 
 /// Little-endian, unlike the rest of the file.
@@ -105,6 +107,7 @@ impl Hvgl {
             index,
             count: table.u32(2)?,
             left: MOST,
+            numbers: MOST_NUMBERS,
             sink,
         };
         let part = tree.part(glyph)?;
@@ -131,6 +134,7 @@ struct Tree<'a, S> {
     /// Number of parts in the table.
     count: u32,
     left: u32,
+    numbers: usize,
     sink: &'a mut S,
 }
 
@@ -186,6 +190,8 @@ impl<'a, S: PathSink> Tree<'a, S> {
         let kinds = sizes.from(paths * 2)?;
         let numbers = part.from((8 + paths * 2 + segments).next_multiple_of(8))?;
         let columns: Vec<(usize, f32)> = columns(axes).collect();
+        let count = segments * 4 * (1 + columns.len());
+        self.numbers = self.numbers.checked_sub(count)?;
         // The point on the curve and the one after it that is not, for each segment.
         let mut points: Vec<[f32; 4]> = Vec::with_capacity(segments);
         for n in 0..segments {

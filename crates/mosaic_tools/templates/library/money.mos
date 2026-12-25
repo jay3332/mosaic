@@ -18,6 +18,4 @@ test "writes amounts" {
   expect Money(-1999).text == "-19.99"
 }
 
-test "adds amounts" {
-  expect Money(1250).plus(Money(50)) == Money(1300)
-}
+test "adds amounts" { expect Money(1250).plus(Money(50)) == Money(1300) }

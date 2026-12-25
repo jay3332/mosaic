@@ -15,11 +15,11 @@ impl Body<'_, '_> {
         left: Expr,
         right: Expr,
         span: Span,
-    ) -> Result<Expr, (Expr, Expr)> {
+    ) -> Result<Expr, Box<(Expr, Expr)>> {
         let ir = match op {
             Op::Add => BinaryOp::Add,
             Op::Sub => BinaryOp::Sub,
-            _ => return Err((left, right)),
+            _ => return Err(Box::new((left, right))),
         };
         let (moment, duration) = (left.ty, TypeTable::DURATION);
         let sum = |a: Expr, b: Expr| {
@@ -36,7 +36,7 @@ impl Body<'_, '_> {
             Expr::new(ExprKind::Field(Box::new(e), 0), TypeTable::FLOAT, at)
         };
         if !self.is_moment(moment) {
-            return Err((left, right));
+            return Err(Box::new((left, right)));
         }
         if op == Op::Sub && right.ty == moment {
             return Ok(retag(sum(number(left), number(right)), duration));
@@ -45,7 +45,7 @@ impl Body<'_, '_> {
             let ms = sum(number(left), retag(right, TypeTable::FLOAT));
             return Ok(Expr::new(ExprKind::Struct(vec![ms]), moment, span));
         }
-        Err((left, right))
+        Err(Box::new((left, right)))
     }
 
     fn is_moment(&self, ty: TyId) -> bool {

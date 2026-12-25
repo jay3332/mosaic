@@ -915,32 +915,3 @@ component Halves {
   }
 }
 ```
-
-# argument
-
-## pad, gap
-
-`pad` is the space inside the edge of a view, and `gap` that between the children of a container: views have no margin. What is around a view is up to the one that holds it. `pad_x`, `pad_y`, `pad_top` and others are for some sides.
-
-```mosaic
-component Quote {
-  Column(pad: space.lg, gap: space.sm) {
-    Text("There was a wall. It did not look important.")
-    Text("Ursula K. Le Guin", pad_start: space.lg, color: color.text_muted)
-  }
-}
-```
-
-## align, justify
-
-Where a container puts its children. `align` is across: `.start`, `.center`, `.end`, `.stretch`, `.baseline`, and in a `Box` also corners such as `.top_end`. `justify` shares out what is left along the way: `.center`, `.end`, `.between`. One child can have its own `align_self`.
-
-```mosaic
-component Bar {
-  event save()
-  Row(justify: .between, align: .center, width: .fill) {
-    Heading("Notes")
-    Button(on click => save()) { "Save" }
-  }
-}
-```

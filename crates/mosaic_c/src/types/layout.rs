@@ -1,9 +1,11 @@
 //! How each type looks in C.
 
-use crate::maps::HashMap;
+use crate::maps::{HashMap, HashSet};
 
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::{Case, Dim, EnumId, IntTy, OpaqueId, Program, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Case, Dim, EnumId, IntTy, LocalId, OpaqueId, Program, RefinedId, StructId, Ty, TyId, TypeTable,
+};
 
 use super::circles::circles;
 use crate::names::{self, Names};
@@ -151,6 +153,8 @@ pub struct Layouts {
     members: IndexVec<StructId, Vec<String>>,
     /// Types that look the same as an earlier one in C, such as `Color?` and `char?`: the earlier one, and a name of their own.
     twins: HashMap<TyId, (TyId, String)>,
+    /// Names for the functions of refinement types, which are the same types as what they refine.
+    refined: IndexVec<RefinedId, String>,
 }
 
 impl Layouts {
@@ -169,6 +173,7 @@ impl Layouts {
         let mut maker = Maker {
             program,
             names,
+            handles: handles(program),
             base: &base,
             by_value: Vec::new(),
             boxes: Vec::new(),
@@ -226,6 +231,9 @@ impl Layouts {
             .iter()
             .map(|s| members(s.fields.iter().map(|f| f.name.as_str())))
             .collect();
+        let refined = (program.refined.iter())
+            .map(|r| names.unique(names::plain(r.name.as_str())))
+            .collect();
         Self {
             of,
             base,
@@ -236,6 +244,7 @@ impl Layouts {
             enums,
             members,
             twins,
+            refined,
         }
     }
 
@@ -259,6 +268,10 @@ impl Layouts {
         self.twins
             .get(&self.base(id))
             .map_or_else(|| self.name(id), |twin| &twin.1)
+    }
+    /// The name of a refinement type, for functions that check its values.
+    pub fn refined_name(&self, id: RefinedId) -> &str {
+        &self.refined[id]
     }
     /// The type itself, or what a refinement type refines.
     pub fn base(&self, id: TyId) -> TyId {
@@ -352,9 +365,46 @@ fn parts(program: &Program, ty: &Ty, which: Parts) -> Vec<TyId> {
     }
 }
 
+/// The types of all values that can be in a value of a type, also in lists, and those that a function value takes and gives.
+pub(crate) fn values_in(program: &Program, ty: TyId) -> Vec<TyId> {
+    match program.types.get(ty) {
+        Ty::Refined(id) => vec![program.refined[*id].base],
+        other => parts(program, other, Parts::All),
+    }
+}
+
+/// The types whose values are handles of a library: those that a foreign function takes or gives, whatever they are called.
+fn handles(program: &Program) -> Vec<OpaqueId> {
+    let funcs = program
+        .externs
+        .raw
+        .iter()
+        .flat_map(|library| &library.funcs);
+    let mut waiting: Vec<TyId> = funcs
+        .flat_map(|entry| {
+            let func = &program.funcs[entry.func];
+            let params = (0..func.params).map(|p| func.locals[LocalId(func.captures + p)].ty);
+            params.chain([func.ret])
+        })
+        .collect();
+    let (mut seen, mut found) = (HashSet::default(), Vec::new());
+    while let Some(ty) = waiting.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        if let Ty::Opaque(id) = program.types.get(ty) {
+            found.push(*id);
+        }
+        waiting.extend(values_in(program, ty));
+    }
+    found
+}
+
 struct Maker<'a> {
     program: &'a Program,
     names: &'a mut Names,
+    /// Opaque types of foreign functions.
+    handles: Vec<OpaqueId>,
     base: &'a IndexVec<TyId, TyId>,
     /// For each type, the number of the group of types that contain each other by value; 0 for those that don't contain themselves.
     by_value: Vec<u32>,
@@ -668,6 +718,15 @@ impl Maker<'_> {
     fn opaque(&mut self, id: OpaqueId) -> Layout {
         let opaque = &self.program.opaques[id];
         let name = opaque.name.as_str();
+        if opaque.foreign.is_some() || opaque.close.is_some() || self.handles.contains(&id) {
+            return Layout {
+                name: "mos_foreign".into(),
+                repr: Repr::Foreign(id),
+                counted: true,
+                size: 8,
+                align: 8,
+            };
+        }
         if let Some(lane) = name
             .strip_prefix("Lanes<")
             .and_then(|n| n.strip_suffix('>'))
@@ -701,13 +760,6 @@ impl Maker<'_> {
                 counted: false,
                 size: 1,
                 align: 1,
-            },
-            _ if opaque.foreign.is_some() || opaque.close.is_some() => Layout {
-                name: "mos_foreign".into(),
-                repr: Repr::Foreign(id),
-                counted: true,
-                size: 8,
-                align: 8,
             },
             _ => Layout {
                 name: "uint8_t".into(),

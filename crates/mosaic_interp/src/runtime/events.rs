@@ -368,7 +368,7 @@ impl Runtime {
         };
         let window = caller.inst().window;
         let mut nodes = Vec::new();
-        nodes_made_by(&caller, &caller, &mut nodes);
+        nodes_of(&caller, &caller, &mut nodes);
         let scene = self.scene_of(window);
         let named =
             |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
@@ -388,11 +388,14 @@ fn phase_of(value: &Value) -> usize {
     }
 }
 
-/// The nodes that code of one instance has made, in the order of the tree, wherever they are inside of `scope`.
-fn nodes_made_by(instance: &Rc<Scope>, scope: &Rc<Scope>, found: &mut Vec<NodeId>) {
+/// The nodes that belong to one instance, in the order of the tree, wherever they are inside of `scope`: those that its
+/// code has made, and the root views of the components that it uses.
+fn nodes_of(instance: &Rc<Scope>, scope: &Rc<Scope>, found: &mut Vec<NodeId>) {
     fn look(instance: &Rc<Scope>, item: &Item, found: &mut Vec<NodeId>) {
         if let Item::Node(node) | Item::Slot(Shown::Text(node)) = item {
-            if Rc::ptr_eq(node.scope.instance(), instance) {
+            let is_of = |scope: &Rc<Scope>| Rc::ptr_eq(scope.instance(), instance);
+            let mut roots = node.root.iter().flat_map(|root| root.chain());
+            if is_of(&node.scope) || roots.any(|root| root.site.as_ref().is_some_and(is_of)) {
                 found.push(node.id);
             }
             node.children
@@ -400,7 +403,7 @@ fn nodes_made_by(instance: &Rc<Scope>, scope: &Rc<Scope>, found: &mut Vec<NodeId
                 .iter()
                 .for_each(|child| look(instance, child, found));
         } else {
-            item.scopes(&mut |inner| nodes_made_by(instance, inner, found));
+            item.scopes(&mut |inner| nodes_of(instance, inner, found));
         }
     }
     scope
