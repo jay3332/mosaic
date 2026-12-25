@@ -104,16 +104,46 @@ export extend int64 {
   static intrinsic func from(value: float) -> int64?
   /// Distance from zero.
   func abs() -> int64 = if self < 0 { -self } else { self }
+  /// Adds, and keeps only the bits that fit: after the greatest `int64` comes the least.
+  intrinsic func wrapping_add(other: int64) -> int64
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int64) -> int64
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int64) -> int64
+  /// Adds, and stops at the least or greatest `int64`.
+  intrinsic func saturating_add(other: int64) -> int64
+  /// Subtracts, and stops at the least or greatest `int64`.
+  intrinsic func saturating_sub(other: int64) -> int64
 }
 
 export extend int8 {
   /// The value, or `none` when it is outside -128 to 127.
   static intrinsic func from(value: int64) -> int8?
+  /// Adds, and keeps only the bits that fit: after the greatest `int8` comes the least.
+  intrinsic func wrapping_add(other: int8) -> int8
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int8) -> int8
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int8) -> int8
+  /// Adds, and stops at the least or greatest `int8`.
+  intrinsic func saturating_add(other: int8) -> int8
+  /// Subtracts, and stops at the least or greatest `int8`.
+  intrinsic func saturating_sub(other: int8) -> int8
 }
 
 export extend int16 {
   /// The value, or `none` when it is outside -32,768 to 32,767.
   static intrinsic func from(value: int64) -> int16?
+  /// Adds, and keeps only the bits that fit: after the greatest `int16` comes the least.
+  intrinsic func wrapping_add(other: int16) -> int16
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int16) -> int16
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int16) -> int16
+  /// Adds, and stops at the least or greatest `int16`.
+  intrinsic func saturating_add(other: int16) -> int16
+  /// Subtracts, and stops at the least or greatest `int16`.
+  intrinsic func saturating_sub(other: int16) -> int16
 }
 
 export extend uint8 {
@@ -121,16 +151,46 @@ export extend uint8 {
   static intrinsic func from(value: int64) -> uint8?
   /// The nearest value from 0 to 255.
   static intrinsic func clamped(value: int) -> uint8
+  /// Adds, and keeps only the bits that fit: after the greatest `uint8` comes the least.
+  intrinsic func wrapping_add(other: uint8) -> uint8
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint8) -> uint8
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint8) -> uint8
+  /// Adds, and stops at the least or greatest `uint8`.
+  intrinsic func saturating_add(other: uint8) -> uint8
+  /// Subtracts, and stops at the least or greatest `uint8`.
+  intrinsic func saturating_sub(other: uint8) -> uint8
 }
 
 export extend uint16 {
   /// The value, or `none` when it is outside 0 to 65,535.
   static intrinsic func from(value: int64) -> uint16?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint16` comes the least.
+  intrinsic func wrapping_add(other: uint16) -> uint16
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint16) -> uint16
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint16) -> uint16
+  /// Adds, and stops at the least or greatest `uint16`.
+  intrinsic func saturating_add(other: uint16) -> uint16
+  /// Subtracts, and stops at the least or greatest `uint16`.
+  intrinsic func saturating_sub(other: uint16) -> uint16
 }
 
 export extend uint32 {
   /// The value, or `none` when it is outside 0 to 4,294,967,295.
   static intrinsic func from(value: int64) -> uint32?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint32` comes the least.
+  intrinsic func wrapping_add(other: uint32) -> uint32
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint32) -> uint32
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint32) -> uint32
+  /// Adds, and stops at the least or greatest `uint32`.
+  intrinsic func saturating_add(other: uint32) -> uint32
+  /// Subtracts, and stops at the least or greatest `uint32`.
+  intrinsic func saturating_sub(other: uint32) -> uint32
 }
 
 export extend uint64 {
@@ -138,6 +198,16 @@ export extend uint64 {
   static intrinsic func from(value: int64) -> uint64?
   /// The value as an `int64`, or `none` when it is out of range.
   intrinsic func to_int64() -> int64?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint64` comes the least.
+  intrinsic func wrapping_add(other: uint64) -> uint64
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint64) -> uint64
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint64) -> uint64
+  /// Adds, and stops at the least or greatest `uint64`.
+  intrinsic func saturating_add(other: uint64) -> uint64
+  /// Subtracts, and stops at the least or greatest `uint64`.
+  intrinsic func saturating_sub(other: uint64) -> uint64
 }
 
 export extend float {

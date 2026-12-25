@@ -105,7 +105,8 @@ impl<'a> Eval<'a> {
         }
         match &func.body {
             FuncBody::Intrinsic(name) => {
-                let result = intrinsic::call(self, name.as_str(), args);
+                let result =
+                    intrinsic::call(self, name.as_str(), args, self.program.types.get(func.ret));
                 self.explain(name.as_str(), result)
             }
             FuncBody::Kernel(kernel) => self.call(self.program.kernels[*kernel].reference, args),

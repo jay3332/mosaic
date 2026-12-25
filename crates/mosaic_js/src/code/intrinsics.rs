@@ -316,9 +316,11 @@ impl<'p> Gen<'p> {
             "float.floored" => method(global("Math"), "floor", vec![next()]),
             "float.sqrt" => method(global("Math"), "sqrt", vec![next()]),
             "float.to_float32" => fround(next()),
-            "wrapping_add" => binary(Binary::BitOr, binary(Binary::Add, next(), next()), int(0)),
-            "wrapping_sub" => binary(Binary::BitOr, binary(Binary::Sub, next(), next()), int(0)),
-            "wrapping_mul" => method(global("Math"), "imul", vec![next(), next()]),
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let ty = self.types.int(ret).expect("only whole numbers have it");
+                self.fitting(name, ty, next(), next())
+            }
             "panic" => self.call("stop", vec![js::Expr::str("program.panic"), next()], at),
             // Colors
             "color.red" => binary(Binary::UShr, next(), int(24)),
@@ -521,8 +523,6 @@ fn direct(name: &str) -> Option<&'static str> {
         "uint8.clamped" => "byte",
         "float.parse" => "parseFloat64",
         "float.fixed" => "fixed",
-        "saturating_add" => "satAdd",
-        "saturating_sub" => "satSub",
         "print" => "print",
         "oklch" => "oklch",
         "color.from_channels" => "rgba",

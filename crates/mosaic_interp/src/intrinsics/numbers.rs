@@ -2,11 +2,11 @@
 //!
 //! What they give is defined by [`mosaic_ir::const_intrinsics`], which the compiler uses for constants, so both always agree.
 
-use mosaic_ir::{IntTy, const_intrinsics as c};
+use mosaic_ir::{IntTy, Ty, const_intrinsics as c};
 
 use super::Intrinsic::Now;
 use super::Table;
-use crate::{Code, Trap, Value};
+use crate::{Code, Cx, Trap, Value};
 
 pub(super) const TABLE: &Table = &[
     ("float.ceil", Now(|_, a| whole(c::ceil, "ceil", &a[0]))),
@@ -58,11 +58,11 @@ pub(super) const TABLE: &Table = &[
     ("int8.from", Now(|_, a| Ok(narrowed(IntTy::I8, &a[0])))),
     (
         "saturating_add",
-        Now(|_, a| Ok(saturated(a[0].as_int() + a[1].as_int()))),
+        Now(|cx, a| Ok(saturated(cx, a, |a, b| a + b))),
     ),
     (
         "saturating_sub",
-        Now(|_, a| Ok(saturated(a[0].as_int() - a[1].as_int()))),
+        Now(|cx, a| Ok(saturated(cx, a, |a, b| a - b))),
     ),
     ("uint16.from", Now(|_, a| Ok(narrowed(IntTy::U16, &a[0])))),
     ("uint32.from", Now(|_, a| Ok(narrowed(IntTy::U32, &a[0])))),
@@ -81,15 +81,15 @@ pub(super) const TABLE: &Table = &[
     ("uint8.from", Now(|_, a| Ok(narrowed(IntTy::U8, &a[0])))),
     (
         "wrapping_add",
-        Now(|_, a| Ok(wrapped(a[0].as_int() + a[1].as_int()))),
+        Now(|cx, a| Ok(wrapped(cx, a, |a, b| a + b))),
     ),
     (
         "wrapping_mul",
-        Now(|_, a| Ok(wrapped(a[0].as_int() * a[1].as_int()))),
+        Now(|cx, a| Ok(wrapped(cx, a, |a, b| a.wrapping_mul(b)))),
     ),
     (
         "wrapping_sub",
-        Now(|_, a| Ok(wrapped(a[0].as_int() - a[1].as_int()))),
+        Now(|cx, a| Ok(wrapped(cx, a, |a, b| a - b))),
     ),
 ];
 
@@ -130,10 +130,33 @@ fn narrowed(ty: IntTy, value: &Value) -> Value {
 }
 
 /// The `int` with the same low bits. Sums and products of two `int`s are exact in an `i64`.
-fn wrapped(value: i64) -> Value {
-    Value::from(value as i32)
+/// The type of the result, which is that of both numbers, and what `exact` gives for them.
+fn of_two(cx: &Cx<'_>, args: &[Value], exact: fn(i128, i128) -> i128) -> (IntTy, i128) {
+    let Ty::Int(ty) = *cx.ty(cx.func().ret) else {
+        unreachable!("only whole numbers have it");
+    };
+    let number = |value: &Value| match value {
+        Value::UInt64(value) => i128::from(*value),
+        value => i128::from(value.as_int()),
+    };
+    (ty, exact(number(&args[0]), number(&args[1])))
 }
 
-fn saturated(value: i64) -> Value {
-    Value::Int(value.clamp(i32::MIN.into(), i32::MAX.into()))
+fn number(ty: IntTy, value: i128) -> Value {
+    if ty == IntTy::U64 {
+        Value::UInt64(value as u64)
+    } else {
+        Value::Int(value as i64)
+    }
+}
+
+fn wrapped(cx: &Cx<'_>, args: &[Value], exact: fn(i128, i128) -> i128) -> Value {
+    let (ty, exact) = of_two(cx, args, exact);
+    number(ty, c::arithmetic::wrap(ty, exact))
+}
+
+fn saturated(cx: &Cx<'_>, args: &[Value], exact: fn(i128, i128) -> i128) -> Value {
+    let (ty, exact) = of_two(cx, args, exact);
+    let (least, greatest) = ty.range();
+    number(ty, exact.clamp(least, greatest))
 }

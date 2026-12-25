@@ -202,7 +202,8 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing.
-- `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic.
+- `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic: functions for `int`, as in `wrapping_mul(h, 31)`, and members of all other
+  whole numbers, as in `h.wrapping_mul(31)` for an `int64`.
 
 ## 5 Statements and functions
 

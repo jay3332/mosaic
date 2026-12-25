@@ -1,12 +1,12 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
 use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
-use crate::types::layout::Repr;
+use crate::types::layout::{Repr, int_suffix};
 use crate::types::owners::address;
 
 /// Functions of C that get the arguments as they are, borrowed.
@@ -41,8 +41,6 @@ const SAME: &[(&str, &str)] = &[
     ("int8.from", "mos_i8_from"),
     ("list.join", "mos_strs_join"),
     ("oklch", "mos_oklch"),
-    ("saturating_add", "mos_saturating_add"),
-    ("saturating_sub", "mos_saturating_sub"),
     ("string.chars", "mos_str_chars"),
     ("string.count", "mos_str_count"),
     ("string.from_bytes", "mos_str_from_bytes"),
@@ -62,9 +60,6 @@ const SAME: &[(&str, &str)] = &[
     ("uint64.to_int64", "mos_u64_to_i64"),
     ("uint8.clamped", "mos_clamped_u8"),
     ("uint8.from", "mos_u8_from"),
-    ("wrapping_add", "mos_wrapping_add"),
-    ("wrapping_mul", "mos_wrapping_mul"),
-    ("wrapping_sub", "mos_wrapping_sub"),
 ];
 
 /// The same with the place in the source behind the arguments, because they can stop the program.
@@ -115,6 +110,15 @@ impl<'p> Fun<'_, 'p> {
             return self.call_of(function, &vals, &at, e.ty, STOPS);
         }
         match name {
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let vals = self.looked(args);
+                let Ty::Int(ty) = *self.cx.program.types.get(e.ty) else {
+                    unreachable!("only whole numbers have it");
+                };
+                let function = format!("mos_{name}_{}", int_suffix(ty));
+                self.call_of(&function, &vals, "", e.ty, Fx::NONE)
+            }
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
