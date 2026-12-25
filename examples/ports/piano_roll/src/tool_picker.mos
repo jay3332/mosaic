@@ -1,0 +1,118 @@
+//! What both toolbars have: the tool, the parts of a measure that things snap to, and the switch to follow the player.
+
+import desk.{Tool, desk}
+import snap.{Feel, SnapChoice, parts}
+
+export component ToolPicker {
+  consume desk
+
+  Row(gap: space.xxs, role: .group, label: "Tool") {
+    IconButton(
+      icon: .pencil,
+      label: "Pencil Tool (1)",
+      active: desk.tool == .pencil,
+      on click => desk.choose_tool(.pencil),
+    )
+    IconButton(
+      icon: .square_dashed_mouse_pointer,
+      label: "Selection Tool (2)",
+      active: desk.tool == .selection,
+      on click => desk.choose_tool(.selection),
+    )
+  }
+}
+
+export component FollowButton {
+  consume desk
+
+  IconButton(
+    icon: .arrow_right_to_line,
+    label: "Auto-Scroll",
+    active: desk.time.follows,
+    on click => desk.set_follows(!desk.time.follows),
+  )
+}
+
+/// Turns snapping on and off, and chooses the parts of the measure.
+export component SnapPicker {
+  property choice: SnapChoice
+  event change(to: SnapChoice)
+
+  state is_open = false
+
+  Row(gap: space.xxs, role: .group, label: "Snap to Grid") {
+    IconButton(
+      icon: .magnet,
+      label: "Snap to Grid",
+      active: choice.is_on,
+      on click => change(choice.with(is_on: !choice.is_on)),
+    )
+    Button(
+      use Quiet,
+      label: "Parts of a measure: ${words(choice)}",
+      expanded: is_open,
+      on click => is_open = !is_open,
+      on wheel(w) => change(choice.stepped(if w.delta.y < 0px { 1 } else { -1 })),
+    ) {
+      Text(short(choice), font: font.body.numeric, min_width: 40px, text_align: .center)
+      if is_open {
+        Popover(on close => is_open = false) { SnapForm(choice: choice, on change(to) => change(to)) }
+      }
+    }
+  }
+}
+
+func short(choice: SnapChoice) -> string = match choice.feel {
+  case plain => "1/${choice.part}"
+  case dotted => "1/${choice.part}."
+  case triplet => "1/${choice.part} T"
+}
+
+func words(choice: SnapChoice) -> string = match choice.feel {
+  case plain => "${choice.part}"
+  case dotted => "${choice.part}, dotted"
+  case triplet => "${choice.part}, triplet"
+}
+
+component SnapForm {
+  property choice: SnapChoice
+  event change(to: SnapChoice)
+
+  Row(gap: space.lg, align: .center, pad: space.xs) {
+    Column(align: .center, role: .group, label: "Parts of a measure") {
+      IconButton(
+        use Small,
+        icon: .chevron_up,
+        label: "Smaller parts",
+        disabled: choice.part == parts.last,
+        on click => change(choice.stepped(1)),
+      )
+      Text("${choice.part}", font: font.title.numeric, min_width: 56px, text_align: .center, live: .polite)
+      IconButton(
+        use Small,
+        icon: .chevron_down,
+        label: "Larger parts",
+        disabled: choice.part == parts.first,
+        on click => change(choice.stepped(-1)),
+      )
+    }
+    Column(gap: space.sm) {
+      Checkbox(
+        label: "Triplet",
+        value: choice.feel == .triplet,
+        on change(is_on) => change(choice.with(feel: if is_on { .triplet } else { .plain })),
+      )
+      Checkbox(
+        label: "Dotted",
+        value: choice.feel == .dotted,
+        on change(is_on) => change(choice.with(feel: if is_on { .dotted } else { .plain })),
+      )
+    }
+  }
+}
+
+test "how the parts are shown" {
+  expect short(SnapChoice()) == "1/8"
+  expect short(SnapChoice(part: 4, feel: .triplet)) == "1/4 T"
+  expect words(SnapChoice(part: 16, feel: .dotted)) == "16, dotted"
+}

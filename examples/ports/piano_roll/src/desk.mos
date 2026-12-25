@@ -1,0 +1,233 @@
+//! How the song is seen and which tools are used. Nothing of this is undone, except what `editor` keeps.
+
+import axes.{KeyAxis, TimeAxis}
+import controllers.{PaneMode}
+import curves.{Curve}
+import editor.{editor}
+import roll_space.{BeatLine, RollSpace, beat_lines}
+import scales.{KeySignature}
+import snap.{Snap, SnapChoice}
+
+export enum Tool {
+  case pencil
+  case selection
+}
+
+/// What the pencil draws in the pane for controllers.
+export enum LineTool {
+  case free
+  case line
+  case curve
+
+  computed title: string = match self {
+    case free => "Free"
+    case line => "Line"
+    case curve => "Curve"
+  }
+}
+
+export enum Page {
+  case roll
+  case tempo
+
+  computed title: string = match self {
+    case roll => "Piano Roll"
+    case tempo => "Tempo"
+  }
+}
+
+/// The part that has the keyboard. Only this one has something chosen.
+export enum Pane {
+  case notes
+  case lane
+}
+
+/// What stands in front of the window.
+export enum Question {
+  case transpose
+  case velocity
+  case scale
+  case help
+  case lanes
+  case value(float)
+  /// A new time signature at a tick, or one that is there.
+  case signature(tick: int, id: int?)
+  case track(int)
+  case color(int)
+  case instrument(track: int, event: int?)
+}
+
+export service desk {
+  consume editor
+
+  state page: Page = .roll
+  state tool: Tool = .pencil
+  state line_tool: LineTool = .free
+  state curve: Curve = .ease_in
+  state time: TimeAxis = TimeAxis(end: editor.song.end)
+  /// The song that is there at the start goes up to E5.
+  state keys: KeyAxis = KeyAxis(top: 78.0)
+  state snap_choice: SnapChoice = SnapChoice()
+  state tempo_choice: SnapChoice = SnapChoice(part: 4)
+  /// Shown on the keys and on the lines of the roll.
+  state scale: KeySignature? = none
+  /// Tracks that aren't shown behind the notes.
+  state hidden: Set<int> = []
+  state last_duration: int? = none
+  state new_velocity: int = 100
+  state shows_tracks: bool = true
+  /// There is no room for the tracks beside the roll.
+  state is_narrow: bool = false
+  state pane: Pane = .notes
+  state mode: PaneMode = .velocity
+  /// Whether the keyboard is in a field of a bar. Letters are shortcuts otherwise.
+  state is_typing: bool = false
+  /// One more each time a field is done. The window takes the keyboard back then.
+  state done_typing: int = 0
+  state question: Question? = none
+
+  computed snap: Snap =
+    Snap(choice: snap_choice, measures: editor.song.measures, timebase: editor.song.timebase)
+  computed tempo_snap: Snap =
+    Snap(choice: tempo_choice, measures: editor.song.measures, timebase: editor.song.timebase)
+
+  /// Lines for the beats that are seen.
+  computed beats: List<BeatLine> = beat_lines(editor.song.measures, editor.song.timebase, time)
+  /// Where notes are in the roll.
+  computed place: RollSpace = RollSpace.of(time, keys)
+
+  watch editor.song.end { time.end = editor.song.end }
+
+  watch editor.opened {
+    time.scroll_to(0.0)
+    hidden = []
+    shows_tracks = !is_narrow
+  }
+
+  /// What was chosen on a page isn't any more when one comes back: nobody saw it in between.
+  func show_page(to: Page) {
+    if to != page {
+      page = to
+      editor.clear_notes()
+      editor.clear_lanes()
+    }
+  }
+
+  /// What was chosen with one tool isn't for the other.
+  func choose_tool(to: Tool) {
+    if to != tool {
+      tool = to
+      editor.clear_notes()
+    }
+  }
+
+  func toggle_tool() {
+    choose_tool(if tool == .pencil { .selection } else { .pencil })
+  }
+  func choose_line_tool(to: LineTool) { line_tool = to }
+  func choose_curve(to: Curve) { curve = to }
+
+  /// Only the part that is used last has something chosen.
+  func use_pane(to: Pane) {
+    if to != pane {
+      pane = to
+      if to == .notes { editor.clear_lanes() } else { editor.clear_notes() }
+    }
+  }
+
+  func show_mode(to: PaneMode) { mode = to }
+  func set_snap(to: SnapChoice) { snap_choice = to }
+  func set_tempo_snap(to: SnapChoice) { tempo_choice = to }
+  func set_scale(to: KeySignature?) { scale = to }
+  func remember_duration(ticks: int) { last_duration = ticks }
+  func remember_velocity(value: int) { new_velocity = value }
+  func toggle_tracks() { shows_tracks = !shows_tracks }
+
+  /// The tracks go away when there is no room for them, and come back with it.
+  func set_narrow(to: bool) {
+    if to == is_narrow { return }
+    is_narrow = to
+    shows_tracks = !to
+  }
+
+  func set_typing(to: bool) { is_typing = to }
+  func finish_typing() {
+    is_typing = false
+    done_typing += 1
+  }
+  func ask(what: Question) { question = what }
+  func close_question() { question = none }
+
+  // Tracks behind the notes
+
+  func toggle_ghost(track: int) { hidden.toggle(track) }
+
+  /// Shows all of them, or hides all when most are seen.
+  func toggle_all_ghosts() {
+    let all = editor.track_ids
+    hidden = if hidden.to_list().count > all.count / 2 { [] } else { Set.from(all) }
+  }
+
+  func forget_track(track: int) { hidden.remove(track) }
+
+  // Scrolling
+
+  func set_view(width: float, height: float) {
+    time.width = width
+    keys.height = height
+    // The edges stay inside of the song.
+    keys.scroll_by(0.0)
+  }
+
+  func set_width(width: float) {
+    time.width = width
+    time.scroll_by(0.0)
+  }
+
+  func scroll_by(x: float, y: float) {
+    if x != 0.0 { time.scroll_by(x) }
+    if y != 0.0 { keys.scroll_by(y) }
+  }
+
+  /// A wheel over the roll scrolls it. With Control or Alt it makes the time larger, and with Shift as well the keys.
+  func wheel(w: Wheel, at: Point) {
+    let turn = Point(w.delta.x, w.delta.y)
+    if w.modifiers.shift && (w.modifiers.control || w.modifiers.alt || w.modifiers.meta) {
+      let way = if turn.y != 0px { turn.y } else { turn.x }
+      zoom_keys(zoom_step(way), at.y / 1px)
+    } else if w.modifiers.shift || w.modifiers.control || w.modifiers.alt || w.modifiers.meta {
+      wheel_time(w, at)
+    } else {
+      scroll_by(turn.x / 1px, turn.y / 1px)
+    }
+  }
+
+  /// The same for what has only time.
+  func wheel_time(w: Wheel, at: Point) {
+    if w.modifiers.control || w.modifiers.alt || w.modifiers.meta {
+      zoom_time(zoom_step(w.delta.y), at.x / 1px)
+    } else if w.modifiers.shift && w.delta.x == 0px {
+      scroll_by(w.delta.y / 1px, 0.0)
+    } else {
+      scroll_by(w.delta.x / 1px, 0.0)
+    }
+  }
+
+  func scroll_to(x: float) { time.scroll_to(x) }
+  func scroll_keys_to(y: float) { keys.scroll_to(y) }
+  func zoom_time(change: float, x: float = 0.0) { time.zoom_by(change, x) }
+  func zoom_keys(change: float, y: float = 0.0) { keys.zoom_by(change, y) }
+  func reset_time_zoom() { time.reset_zoom() }
+  func reset_key_zoom() { keys.zoom = 1.0 }
+  func set_follows(to: bool) { time.follows = to }
+  func follow(tick: float) { time.follow(tick) }
+  func show_tick(tick: float) { time.show(tick) }
+}
+
+/// Fast wheels don't make it much larger at once.
+func zoom_step(turn: px) -> float = (turn / 1px * -0.01).clamp(-0.15, 0.15)
+
+test "a wheel makes the view a little larger at once" {
+  expect zoom_step(-5px) == 0.05
+  expect zoom_step(500px) == -0.15
+}

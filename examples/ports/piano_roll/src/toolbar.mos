@@ -1,0 +1,176 @@
+//! The bar over the roll: the track that is edited, how it sounds, and the tools.
+
+import commands.{commands}
+import desk.{desk}
+import editor.{editor}
+import instruments.{category_of, instrument_name}
+import midi.{pan, volume}
+import patch.{Patch}
+import playback.{playback}
+import tool_picker.{FollowButton, SnapPicker, ToolPicker}
+import track.{Track}
+import track_names.{track_name}
+
+export component Toolbar {
+  consume desk
+  consume editor
+  consume playback
+
+  computed patch: Patch = editor.track.patch_at(playback.position)
+  computed is_drum: bool = editor.is_rhythm
+
+  Flow(
+    width: .fill,
+    gap: space.md,
+    line_gap: space.xs,
+    pad_x: space.sm,
+    pad_y: space.xs,
+    align: .center,
+    border_bottom: color.line,
+    background: color.surface,
+    role: .toolbar,
+    label: "Track and tools",
+  ) {
+    Row(gap: space.sm, align: .center) {
+      IconButton(
+        icon: .panel_left,
+        label: "Tracks",
+        active: desk.shows_tracks,
+        on click => desk.toggle_tracks(),
+      )
+      TrackTitle()
+    }
+    Button(use Quiet, on click => desk.ask(.instrument(track: editor.track_id, event: none))) {
+      Icon(category_of(patch.program, is_drum).icon, size: control.icon, color: color.text_muted)
+      Text(instrument_name(patch, is_drum), max_lines: 1)
+    }
+    Row(gap: space.xl) {
+      TrackSlider(label: "Volume", controller: volume, usual: 100)
+      TrackSlider(label: "Pan", controller: pan, usual: 64)
+    }
+    Spacer()
+    Row(gap: space.sm, align: .center) {
+      ToolPicker()
+      SnapPicker(choice: desk.snap_choice, on change(to) => desk.set_snap(to))
+      FollowButton()
+    }
+  }
+}
+
+/// The name of the track. It can be changed after a double-click, or with the button beside it.
+component TrackTitle {
+  consume desk
+  consume editor
+
+  state draft: string? = none
+
+  func commit() {
+    let name = draft else { return }
+    editor.begin()
+    editor.edit_track(track => named(track, name))
+    draft = none
+    desk.finish_typing()
+  }
+
+  func enter() {
+    draft = editor.track.name ?? ""
+    desk.set_typing(true)
+  }
+
+  func leave() {
+    draft = none
+    desk.set_typing(false)
+  }
+
+  if let text = draft {
+    // A `TextField` doesn't pass `autofocus` on to the field inside.
+    TextInput(
+      value: text,
+      label: "Track Name",
+      autofocus: true,
+      width: 160px,
+      font: font.small,
+      pad: space.sm,
+      border: color.line_strong,
+      radius: radius.md,
+      background: color.surface_raised,
+      on change(t) => draft = t,
+      on submit => commit(),
+      on blur => leave(),
+      on key(k) {
+        if k.is(.escape) {
+          draft = none
+          desk.finish_typing()
+          return true
+        }
+        return false
+      },
+    )
+  } else {
+    Text(
+      track_name(editor.track),
+      font: font.body.semibold,
+      min_width: 48px,
+      max_width: 200px,
+      max_lines: 1,
+      overflow: .ellipsis,
+      role: .button,
+      label: "Track Name: ${track_name(editor.track)}",
+      focusable: true,
+      on double_click => enter(),
+      on key(k) {
+        if k.is(.enter) { enter() }
+        return k.is(.enter)
+      },
+    )
+  }
+}
+
+func named(track: Track, name: string) -> Track {
+  var changed = track
+  changed.set_name(name)
+  return changed
+}
+
+/// A controller of the track where the player is. A whole drag is one step to undo.
+component TrackSlider {
+  property label: string
+  property controller: int
+  property usual: int
+  consume editor
+  consume playback
+
+  state is_dragging = false
+
+  computed value: int = editor.track.value_at(controller, playback.position) ?? usual
+
+  func change(to: int) {
+    if !is_dragging { editor.begin() }
+    let tick = playback.position
+    editor.edit_track(track => {
+      var changed = track
+      changed.set_controller(controller, to, tick: tick)
+      return changed
+    })
+    playback.send(editor.track.channel ?? 0, .controller(number: controller, value: to))
+  }
+
+  Box(
+    width: 112px,
+    on double_click => change(usual),
+    on pointer_down {
+      editor.begin()
+      is_dragging = true
+    },
+    on pointer_up => is_dragging = false,
+    on pointer_cancel => is_dragging = false,
+  ) {
+    Slider(
+      label: label,
+      value: float(value),
+      high: 127.0,
+      name: v => "${v.round()}",
+      on change(v) => change(v.round()),
+    )
+  }
+}

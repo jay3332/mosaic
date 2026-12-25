@@ -1,0 +1,168 @@
+//! The bar at the bottom: playing, the loop, the metronome, the tempo, and where the player is.
+
+import desk.{desk}
+import editor.{editor}
+import measures.{position_text}
+import message_text.{message_text}
+import output.{output}
+import playback.{playback}
+
+export component Transport {
+  consume desk
+  consume editor
+  consume output
+  consume playback
+
+  computed position: string = position_text(editor.song.measures, playback.position, editor.song.timebase)
+
+  Row(
+    width: .fill,
+    height: 52px,
+    pad_x: if desk.is_narrow { space.xs } else { space.md },
+    gap: if desk.is_narrow { 0px } else { space.xs },
+    align: .center,
+    background: color.surface,
+    border_top: color.line,
+    role: .toolbar,
+    label: "Playing",
+  ) {
+    if !desk.is_narrow { Box(fill: true) }
+    IconButton(icon: .rewind, label: "Rewind", on click => playback.rewind())
+    IconButton(icon: .square, label: "Stop", on click => playback.stop())
+    PlayButton()
+    IconButton(icon: .fast_forward, label: "Fast Forward", on click => playback.fast_forward())
+    if let loop = playback.loop {
+      IconButton(icon: .repeat, label: "Loop", active: loop.is_on, on click => playback.toggle_loop())
+    }
+    Mark()
+    IconButton(
+      icon: .metronome,
+      label: "Metronome",
+      active: playback.has_metronome,
+      on click => playback.toggle_metronome(),
+    )
+    TempoField()
+    if !desk.is_narrow { Mark() }
+    Text(position, font: font.code, color: color.text_muted, pad_start: space.xs, label: "Position $position")
+    Box(fill: true, align: .end) { OutputLine() }
+  }
+}
+
+component Mark {
+  Box(width: 1px, height: 16px, background: color.line)
+}
+
+component PlayButton {
+  consume playback
+
+  Box(
+    size: 36px,
+    align: .center,
+    radius: radius.full,
+    background: color.accent,
+    color: color.on_accent,
+    role: .button,
+    label: if playback.is_playing { "Pause" } else { "Play" },
+    focusable: true,
+    cursor: .pointer,
+    when hovered { set background = color.accent_strong },
+    on click => playback.play_or_pause(),
+  ) {
+    Icon(if playback.is_playing { .pause } else { .play }, size: 18px)
+    Tooltip("Play/Pause", keys: "Space")
+  }
+}
+
+/// The tempo where the player is. It changes when Enter is pressed or the field is left.
+component TempoField {
+  consume desk
+  consume editor
+  consume playback
+
+  state draft: string? = none
+
+  computed bpm: float = editor.song.bpm_at(playback.position)
+
+  func commit() {
+    let text = draft else { return }
+    draft = none
+    if let bpm = read_bpm(text), bpm_text(bpm) != bpm_text(self.bpm) { playback.set_bpm(bpm) }
+  }
+
+  Row(gap: space.sm, align: .center) {
+    if !desk.is_narrow {
+      Text("BPM", font: font.caption, color: color.text_muted, hidden: true)
+    }
+    TextField(
+      value: draft ?? bpm_text(bpm),
+      label: "Tempo in beats per minute",
+      hide_label: true,
+      input: .decimal,
+      width: if desk.is_narrow { 64px } else { 76px },
+      on change(text) => draft = text,
+      on submit {
+        commit()
+        desk.finish_typing()
+      },
+      on focus => desk.set_typing(true),
+      on blur {
+        commit()
+        desk.set_typing(false)
+      },
+      on key(k) {
+        if k.is(.escape) {
+          draft = none
+          desk.finish_typing()
+        }
+        return k.is(.escape)
+      },
+    )
+  }
+}
+
+/// With as many decimals as it needs, but never more than two.
+func bpm_text(bpm: float) -> string {
+  let text = bpm.fixed(2)
+  return if text.ends_with(".00") { text.trim_suffix(".00") } else { text.trim_suffix("0") }
+}
+
+/// From 1 to 512. Anything that isn't a number changes nothing.
+func read_bpm(text: string) -> float? = float.parse(text.trim()).map(v => v.clamp(1.0, 512.0))
+
+/// Nothing is heard, so one can read what would be played.
+component OutputLine {
+  consume desk
+  consume output
+
+  Row(gap: space.sm, align: .center, font: font.caption, color: color.text_muted, pad_start: space.sm) {
+    if let last = output.recent.first, !desk.is_narrow {
+      Text(
+        message_text(last.message),
+        font: font.caption.numeric,
+        max_lines: 1,
+        overflow: .ellipsis,
+        hidden: true,
+        fill: true,
+        text_align: .end,
+      )
+    }
+    Icon(.volume_off, size: 14px, label: output.name)
+    if !desk.is_narrow { Text(output.name) }
+  }
+}
+
+test "the tempo in the field" {
+  expect bpm_text(120.0) == "120"
+  expect bpm_text(98.7654) == "98.77"
+  expect bpm_text(98.5) == "98.5"
+  // The fastest that a file can ask for.
+  expect bpm_text(60000000.0) == "60000000"
+}
+
+test "reading a tempo" {
+  expect read_bpm(" 140 ") == 140.0
+  expect read_bpm("99.5") == 99.5
+  expect read_bpm("0") == 1.0
+  expect read_bpm("5000") == 512.0
+  expect read_bpm("fast") == none
+}

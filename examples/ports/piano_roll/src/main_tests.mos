@@ -1,0 +1,62 @@
+//! The whole window, used as a person does.
+
+import main.{Main}
+
+test "it opens with the prelude and nothing to undo" {
+  let view = render Main()
+  expect view.has(.list_item, "Piano")
+  expect view.has(.image, "Notes of Piano: 549")
+  expect view.find(.button, "Undo").disabled
+  expect view.find(.button, "Redo").disabled
+}
+
+test "tracks are chosen with a click and with letters" {
+  let view = render Main()
+  view.find(.list_item, "Cello").click()
+  expect view.has(.image, "Notes of Cello: 17")
+  view.type("w")
+  expect view.has(.image, "Notes of Strings: 96")
+}
+
+test "all notes are cut and come back" {
+  let view = render Main()
+  view.shortcut("a")
+  view.shortcut("x")
+  expect view.has(.image, "Notes of Piano: 0")
+  view.shortcut("z")
+  expect view.has(.image, "Notes of Piano: 549")
+  expect view.find(.button, "Undo").disabled
+}
+
+test "letters in the field for the tempo aren't shortcuts" {
+  let view = render Main()
+  let field = view.find(.text_field, "Tempo in beats per minute")
+  field.focus()
+  view.type("s")
+  expect view.has(.image, "Notes of Piano: 549")
+  field.type("140")
+  view.press(.enter)
+  expect view.find(.text_field, "Tempo in beats per minute").value == "140"
+}
+
+test "a track is added and thrown away" {
+  let view = render Main()
+  view.find(.button, "Add Track").click()
+  expect view.has(.list_item, "Track 5")
+  view.shortcut("z")
+  expect !view.has(.list_item, "Track 5")
+}
+
+test "the page with the tempo" {
+  let view = render Main()
+  view.find(.radio, "Tempo").click()
+  expect !view.has(.tab, "Velocity")
+  expect view.has(.button, "Set the value 120")
+}
+
+test "in a narrow window the tracks come when they are called" {
+  let view = render Main() at (390px, 800px)
+  expect !view.has(.list_item, "Piano")
+  view.find(.button, "Tracks").click()
+  expect view.has(.list_item, "Piano")
+}

@@ -1,0 +1,180 @@
+//! Measures and beats: which tick is where in the time signatures of a song.
+
+/// From where on a time signature counts, and the number of the measure that begins there.
+export struct Measure {
+  tick: int = 0
+  number: int = 0
+  numerator: int = 4
+  denominator: int = 4
+}
+
+/// A measure as it is around a tick.
+export struct MeasureSpan {
+  tick: int
+  duration: int
+  beat: int
+  /// Where its time signature is written.
+  signature: int
+  numerator: int
+
+  computed end: int = tick + duration
+}
+
+export struct Beat {
+  measure: int
+  beat: int
+  tick: int
+}
+
+/// The measures of a song, from its time signatures in the order of their ticks. Without one it is 4/4.
+export func numbered(signatures: List<Measure>, timebase: int) -> List<Measure> {
+  if signatures.is_empty { return [Measure()] }
+  var result = signatures
+  for i in 0..<result.count {
+    if i == 0 {
+      result[0].number = 0
+    } else {
+      let last = result[i - 1]
+      result[i].number =
+        last.number + (result[i].tick - last.tick) / beat_length(last, timebase) / last.numerator
+    }
+  }
+  return result
+}
+
+/// The one that counts at a tick.
+func counting(measures: List<Measure>, tick: int) -> Measure =
+  measures.take_while(m => m.tick <= tick).last ?? Measure()
+
+/// How many ticks a beat has. One of 32nds can be shorter than a tick when the timebase is small.
+func beat_length(measure: Measure, timebase: int) -> int = max(timebase * 4 / measure.denominator, 1)
+
+export func measure_around(measures: List<Measure>, tick: int, timebase: int) -> MeasureSpan {
+  let measure = counting(measures, tick)
+  let beat = beat_length(measure, timebase)
+  let duration = beat * measure.numerator
+  let passed = (tick - measure.tick - (tick - measure.tick).modulo(duration)) / duration
+  return MeasureSpan(
+    tick: measure.tick + duration * passed,
+    duration: duration,
+    beat: beat,
+    signature: measure.tick,
+    numerator: measure.numerator,
+  )
+}
+
+/// Where "back" goes. It is the measure before when less than a beat of this one has passed, because otherwise one
+/// could never go back while the song plays.
+export func previous_measure(measures: List<Measure>, tick: int, timebase: int) -> int {
+  let start = measure_around(measures, tick, timebase)
+  if tick > start.tick + start.beat { return start.tick }
+  return measure_around(measures, start.tick - 1, timebase).tick
+}
+
+export func next_measure(measures: List<Measure>, tick: int, timebase: int) -> int =
+  measure_around(measures, tick, timebase).end
+
+/// The measure, the beat and the ticks after it, as in "0001:01:000".
+export func position_text(measures: List<Measure>, tick: int, timebase: int) -> string {
+  let measure = counting(measures, tick)
+  let beat = beat_length(measure, timebase)
+  let passed = tick - measure.tick
+  let number = measure.number + passed / (beat * measure.numerator) + 1
+  let beats = passed / beat % measure.numerator + 1
+  return "${number.padded(4)}:${beats.padded(2)}:${(passed % beat).padded(3)}"
+}
+
+/// The time signatures that count in a range, the one before its start too.
+func in_range(measures: List<Measure>, from: int, to: int) -> List<Measure> {
+  let first = measures.take_while(m => m.tick <= from).last ?? Measure()
+  return [first].concat(measures.filter(m => m.tick > from && m.tick <= to))
+}
+
+/// All beats from the one at `from` until just before `to`.
+export func beats_in(measures: List<Measure>, timebase: int, from: int, to: int) -> List<Beat> {
+  let parts = in_range(measures, from, to)
+  var beats: List<Beat> = []
+  for (index, part) in parts.enumerated() {
+    let length = beat_length(part, timebase)
+    let end = parts.get(index + 1)?.tick ?? to
+    var beat = max((from - part.tick) / length, 0)
+    while part.tick + beat * length < end {
+      beats.push(Beat(
+        measure: part.number + beat / part.numerator,
+        beat: beat % part.numerator,
+        tick: part.tick + beat * length,
+      ))
+      beat += 1
+    }
+  }
+  return beats
+}
+
+const quarter: int = 480
+
+test "should create beats" {
+  let measures = [
+    Measure(),
+    Measure(tick: quarter * 4, number: 1, numerator: 6, denominator: 8),
+    Measure(tick: quarter * 7, number: 2, numerator: 3),
+  ]
+  let beats = beats_in(measures, quarter, 0, quarter * 15)
+  expect beats.count == 18
+  expect beats.take(4) == (0..<4).map(i => Beat(measure: 0, beat: i, tick: quarter * i))
+  expect beats.slice(4, 10)
+    == (0..<6).map(i => Beat(measure: 1, beat: i, tick: quarter * 4 + quarter / 2 * i))
+  expect beats.slice(10, 13) == (0..<3).map(i => Beat(measure: 2, beat: i, tick: quarter * (7 + i)))
+  expect beats.drop(16) == (0..<2).map(i => Beat(measure: 4, beat: i, tick: quarter * (13 + i)))
+}
+
+test "should create default beats without the initial measure" {
+  let measures = [Measure(tick: quarter * 4, numerator: 5, denominator: 8)]
+  expect beats_in(measures, quarter, 0, quarter * 4)
+    == (0..<4).map(i => Beat(measure: 0, beat: i, tick: quarter * i))
+}
+
+test "beats begin at the one before the range" {
+  expect beats_in([Measure()], quarter, 500, 1400).map(b => b.tick) == [480, 960]
+}
+
+test "should restore measures when opening midi" {
+  // The numbers of the test of the original: 960 ticks for a quarter, and 3/4 from the second measure on.
+  let measures = numbered([Measure(), Measure(tick: 3840, numerator: 3)], 960)
+  expect measures.map(m => m.number) == [0, 1]
+}
+
+test "a time signature inside a measure doesn't make that one count twice" {
+  let measures =
+    numbered([Measure(), Measure(tick: quarter * 6, numerator: 3), Measure(tick: quarter * 12)], quarter)
+  expect measures.map(m => m.number) == [0, 1, 3]
+}
+
+test "the measure around a tick" {
+  let measures = [Measure(), Measure(tick: quarter * 4, number: 1, numerator: 6, denominator: 8)]
+  let span = measure_around(measures, quarter * 8, quarter)
+  expect span.tick == quarter * 7
+  expect span.duration == quarter * 3
+  expect span.beat == quarter / 2
+  expect span.signature == quarter * 4
+}
+
+test "back goes to the start of the measure, or to the one before" {
+  let measures = [Measure()]
+  expect previous_measure(measures, 1920 + 481, quarter) == 1920
+  expect previous_measure(measures, 1920 + 480, quarter) == 0
+  expect previous_measure(measures, 1920, quarter) == 0
+  // At the start it is one before the song; the player keeps its place from being below 0.
+  expect previous_measure(measures, 0, quarter) == -1920
+  expect next_measure(measures, 0, quarter) == 1920
+  expect next_measure(measures, 1919, quarter) == 1920
+  expect next_measure(measures, 1920, quarter) == 3840
+}
+
+test "the text of a place" {
+  let measures = [Measure(), Measure(tick: quarter * 4, number: 1, numerator: 6, denominator: 8)]
+  expect position_text(measures, 0, quarter) == "0001:01:000"
+  expect position_text(measures, 1919, quarter) == "0001:04:479"
+  expect position_text(measures, 1920 + 239, quarter) == "0002:01:239"
+  expect position_text(measures, 1920 + 240 * 5, quarter) == "0002:06:000"
+  expect position_text(measures, 1920 + 240 * 6, quarter) == "0003:01:000"
+}

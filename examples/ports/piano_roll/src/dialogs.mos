@@ -1,0 +1,218 @@
+//! Small dialogs that ask for a number or two.
+
+import commands.{commands}
+import controllers.{PaneMode}
+import desk.{Question, desk}
+import editor.{editor}
+import help.{Help}
+import instrument_browser.{InstrumentBrowser}
+import lane_settings.{LaneSettings}
+import lanes.{Lane}
+import note_editing.{VelocityChange}
+import numbers.{read_number, read_whole}
+import playback.{playback}
+import scales.{KeySignature, key_names, scales}
+import signatures.{denominators}
+import track_dialogs.{ColorDialog, TrackDialog}
+
+/// The dialog that is open, if there is one.
+export component Dialogs {
+  consume desk
+
+  if let question = desk.question {
+    match question {
+      case transpose => TransposeDialog()
+      case velocity => VelocityDialog(value: "${desk.new_velocity}")
+      case scale => ScaleDialog()
+      case help => Help()
+      case lanes => LaneSettings()
+      case value(value) => ValueDialog(start: value)
+      case signature(tick, id) => SignatureDialog(tick: tick, id: id)
+      case track(id) => TrackDialog(id: id)
+      case color(id) => ColorDialog(id: id)
+      case instrument(track, event) => InstrumentBrowser(track_id: track, event_id: event)
+    }
+  }
+}
+
+component TransposeDialog {
+  consume commands
+  consume desk
+  state text = ""
+
+  func finish() {
+    commands.transpose(read_whole(text) ?? 0)
+    desk.close_question()
+  }
+
+  Dialog(
+    title: "Transpose",
+    width: 360px,
+    on close => desk.close_question(),
+    actions: Button(use Primary, on click => finish()) { "OK" },
+  ) {
+    TextField(
+      label: "Half tones",
+      value: text,
+      placeholder: "0",
+      input: .number,
+      autofocus: true,
+      on change(t) => text = t,
+      on submit => finish(),
+    )
+  }
+}
+
+component VelocityDialog {
+  property value: string
+  consume commands
+  consume desk
+  state text = value
+  state change: VelocityChange = .set
+
+  func finish() {
+    if let number = read_number(text) { commands.change_velocity(change, number) }
+    desk.close_question()
+  }
+
+  Dialog(
+    title: "Velocity",
+    width: 360px,
+    on close => desk.close_question(),
+    actions: Button(use Primary, disabled: read_number(text) == none, on click => finish()) { "OK" },
+  ) {
+    TextField(
+      label: "Velocity",
+      hide_label: true,
+      value: text,
+      input: .decimal,
+      autofocus: true,
+      on change(t) => text = t,
+      on submit => finish(),
+    )
+    RadioGroup(
+      label: "How",
+      options: VelocityChange.cases,
+      name: c => match c {
+        case set => "Set"
+        case add => "Add"
+        case multiply => "Multiply"
+      },
+      value: change,
+      on change(c) => change = c,
+    )
+  }
+}
+
+component ScaleDialog {
+  consume desk
+
+  computed chosen: KeySignature = desk.scale ?? KeySignature()
+
+  Dialog(title: "Scale", width: 400px, cancel: "Close", on close => desk.close_question()) {
+    Row(gap: space.lg) {
+      Select(
+        label: "Key",
+        options: (0..<12).map(i => i),
+        name: i => key_names[i],
+        value: chosen.key,
+        width: 100px,
+        on change(key) => desk.set_scale(chosen.with(key: key)),
+      )
+      Select(
+        label: "Scale",
+        options: (0..<scales.count).map(i => i),
+        name: i => scales[i].name,
+        value: chosen.scale,
+        fill: true,
+        on change(scale) => desk.set_scale(chosen.with(scale: scale)),
+      )
+    }
+    Row(width: .fill, justify: .end) {
+      Button(use Primary, on click => desk.close_question()) { "Close" }
+    }
+  }
+}
+
+/// A value for all that are chosen in a lane. The middle of a pan or a pitch bend is 0 here.
+component ValueDialog {
+  property start: float
+  consume commands
+  consume desk
+
+  computed lane: Lane = commands.lane ?? .controller(0)
+  computed zero: float = float(lane.zero)
+  computed least: int = -lane.zero
+  computed most: int = lane.highest.round() - lane.zero
+
+  state text: string? = none
+  computed shown: string = text ?? "${(start - zero).round()}"
+
+  func finish() {
+    if let number = read_whole(shown) {
+      commands.set_value(lane, float(number.clamp(least, most)) + zero)
+    }
+    desk.close_question()
+  }
+
+  Dialog(
+    title: PaneMode.lane(lane).name,
+    width: 360px,
+    on close => desk.close_question(),
+    actions: Button(use Primary, disabled: read_whole(shown) == none, on click => finish()) { "OK" },
+  ) {
+    TextField(
+      label: "Value",
+      hide_label: true,
+      hint: "$least – $most",
+      value: shown,
+      input: .number,
+      autofocus: true,
+      on change(t) => text = t,
+      on submit => finish(),
+    )
+  }
+}
+
+component SignatureDialog {
+  property tick: int
+  property id: int?
+  consume desk
+  consume editor
+
+  state top: int = editor.song.signature(id).numerator
+  state bottom: int = editor.song.signature(id).denominator
+
+  func finish() {
+    var song = editor.song
+    if let id = id {
+      song.change_signature(id, top, bottom)
+    } else if song.add_signature(tick, top, bottom) == none {
+      desk.close_question()
+      return
+    }
+    editor.begin()
+    editor.set_song(song)
+    desk.close_question()
+  }
+
+  Dialog(
+    title: "Time Signature",
+    width: 400px,
+    on close => desk.close_question(),
+    actions: Button(use Primary, on click => finish()) { "OK" },
+  ) {
+    Row(gap: space.lg, align: .end) {
+      NumberField(label: "Beats", value: top, low: 1, high: 32, on change(v) => top = v)
+      Text("/", font: font.title, pad_bottom: space.xs, hidden: true)
+      Select(
+        label: "Beat unit",
+        options: denominators,
+        name: d => "$d",
+        value: bottom,
+        width: 110px,
+        on change(d) => bottom = d,
+      )
+    }
+  }
+}

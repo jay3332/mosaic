@@ -1,0 +1,142 @@
+//! Piano Roll, an editor for MIDI files.
+
+import commands.{commands}
+import desk.{desk}
+import dialogs.{Dialogs}
+import editor.{editor}
+import messages.{FileQuestions}
+import playback.{playback}
+import roll_view.{RollView}
+import shortcuts.{Action, Place, action_for}
+import song_files.{song_files}
+import tempo_view.{TempoView}
+import theme.{Studio}
+import toolbar.{Toolbar}
+import top_bar.{TopBar, title_of}
+import track_list.{TrackList}
+import transport.{Transport}
+
+app PianoRoll {
+  id = "com.example.piano-roll"
+  title = "Piano Roll"
+  theme = Studio
+  window Main(width: 1280px, height: 800px, min_width: 360px) { Main() }
+}
+
+/// Below this width, the list of tracks is in front of the roll and not beside it.
+const narrow: px = 760px
+
+export component Main {
+  consume commands
+  consume desk
+  consume editor
+  consume focus
+  consume playback
+  consume song_files
+  consume window
+
+  computed title: string = title_of(editor.song.name)
+
+  watch title { window.set_title("$title – Piano Roll") }
+
+  // The view that had the keyboard can be gone with its track.
+  watch editor.track_ids { focus.to("studio") }
+  watch desk.done_typing { focus.to("studio") }
+
+  func press(key: Key) -> bool {
+    let is_asking = desk.question != none || song_files.waiting != none || song_files.found != none
+    if desk.is_typing || is_asking { return false }
+    let action = action_for(key, Place(page: desk.page, pane: desk.pane, tool: desk.tool)) else {
+      return false
+    }
+    perform(action)
+    return true
+  }
+
+  func perform(action: Action) {
+    match action {
+      case play_or_pause => playback.play_or_pause()
+      case stop => playback.stop()
+      case rewind => playback.rewind()
+      case fast_forward => playback.fast_forward()
+      case undo => editor.undo()
+      case redo => editor.redo()
+      case help => desk.ask(.help)
+      case show(page) => desk.show_page(page)
+      case new_song => song_files.new_song()
+      case open_song => song_files.open_song()
+      case save_song => song_files.save()
+      case tool(tool) => desk.choose_tool(tool)
+      case scroll(x, y) => desk.scroll_by(x, y)
+      case next_track => editor.select_neighbor_track(1)
+      case previous_track => editor.select_neighbor_track(-1)
+      case solo => playback.toggle_solo(editor.track_id)
+      case mute => playback.toggle_mute(editor.track_id)
+      case ghost => desk.toggle_ghost(editor.track_id)
+      case select_all => commands.select_all()
+      case copy => commands.copy()
+      case cut => commands.cut()
+      case paste => commands.paste()
+      case duplicate => commands.duplicate()
+      case delete => commands.delete()
+      case clear => commands.clear()
+      case quantize => commands.quantize()
+      case transpose(by) => commands.transpose(by)
+      case ask_transpose => desk.ask(.transpose)
+      case neighbor(by) => commands.select_neighbor(by)
+    }
+  }
+
+  func take(items: List<DropItem>) {
+    for item in items {
+      if let .file(name, data) = item {
+        song_files.take(name, data)
+        return
+      }
+    }
+  }
+
+  Column(
+    id: "studio",
+    width: .fill,
+    height: .fill,
+    background: color.surface,
+    focusable: true,
+    autofocus: true,
+    on key(k) => press(k),
+    on drop(items) => take(items),
+    on resize(size) => desk.set_narrow(size.width < narrow),
+  ) {
+    TopBar()
+    match desk.page {
+      case roll {
+        Toolbar()
+        Box(fill: true, width: .fill) {
+          Row(width: .fill, height: .fill) {
+            if desk.shows_tracks && !desk.is_narrow { TrackPane(width: 288px) }
+            RollView(fill: true)
+          }
+          if desk.shows_tracks && desk.is_narrow {
+            Box(
+              width: .fill,
+              height: .fill,
+              background: color.scrim,
+              label: "Close the list of tracks",
+              on click => desk.toggle_tracks(),
+            )
+            TrackPane(width: 288px, shadow: shadow.lg)
+          }
+        }
+      }
+      case tempo => TempoView(fill: true)
+    }
+    Transport()
+    Dialogs()
+    FileQuestions()
+    Toasts()
+  }
+}
+
+component TrackPane {
+  Column(height: .fill, background: color.surface, border_end: color.line) { TrackList() }
+}
