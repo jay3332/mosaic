@@ -162,6 +162,7 @@ impl<'a> Checker<'a> {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
         }
         let mut generics = std::mem::take(&mut self.program.structs[id].generics);

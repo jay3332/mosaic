@@ -399,6 +399,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
             if let Some(default) = &field.default {
                 self.defaults.insert((name, i), default.clone());
