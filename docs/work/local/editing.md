@@ -54,7 +54,7 @@ Linux with x86-64, 4 cores.
 - **`mosaic_js`**: `zone_offset` gives `NaN` in JavaScript for `NaN`, both infinities and very large numbers, and 0 in the interpreter. This alone lets all 15 tests of `--test library` fail (8 answers are wrong, and all of them are this function).
 
 - **`mosaic_js`: whether the keyboard is Apple's.** In a browser, `system.platform()` is `web`, so `Shortcut.label` writes `Ctrl+S` on a Mac too. The keys themselves are right there, because `event.js` has `isApple()`. A proposal, which I haven't tried: a function `has_command_key` of the service `system`, whose value is `platform() is "macos" | "ios"` everywhere except in browsers, where it is `isApple()`. Then `label` asks it in place of the platform, which is one line in `commands.mos`. `is_apple` in `sqlime` and `drawing_board` could ask it too.
-- **`system-look`**: `text_scale` in `mosaic_shell/src/event.rs` is only used on Linux, so `clippy -D warnings` fails for `mosaic_shell` on macOS, Android and Windows (`function text_scale is never used`). It came with `a73f092e`, which says that it is unfinished.
+- **`language-3`**: one correction in `crates/mosaic_ir/src/mono/target.rs`, which is its file. A program without an implementation of `system` of its own keeps only what its target needs. A service `for system` that only a test makes, such as the one in the tests of the library here, counted as one of the program's own, and then everything stayed. Now only those count that the running program makes. `a_system_that_only_tests_make` in `crates/mosaic_check/tests/targets.rs` looks at it.
 
 ## To go on
 
