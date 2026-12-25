@@ -37,6 +37,9 @@ fn names() {
 /// What the compiler has its own instructions for.
 const BUILT_IN: &[&str] = &["list.map_async"];
 
+/// What only the `pixel` of an effect can call. The interpreter doesn't run that, and paints nothing for an effect.
+const IN_EFFECTS: &[&str] = &["layer.at"];
+
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
 #[test]
 fn everything_in_the_library_is_there() {
@@ -82,7 +85,8 @@ fn everything_in_the_library_is_there() {
     );
     let missing: Vec<_> = declared
         .iter()
-        .filter(|name| find(name).is_none() && !BUILT_IN.contains(&&***name))
+        .filter(|name| find(name).is_none())
+        .filter(|name| !BUILT_IN.contains(&&***name) && !IN_EFFECTS.contains(&&***name))
         .collect();
     assert!(missing.is_empty(), "without an implementation: {missing:?}");
 
