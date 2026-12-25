@@ -328,6 +328,13 @@ fn look(plan: &mut Plan, index: &mut Index<'_>, effects: &Effects, wanted: Wante
         return Next::Stop(span, What::Other);
     }
     if let Some(step) = plan.given(func) {
+        if let How::Given(mention, _) = &plan.steps[step].how
+            && !mention.gives(local)
+        {
+            // The lambda has captured something else in the path, and gets this one when it is called.
+            let what = What::Given(func, local);
+            return Next::Around(mention.around(), mention.piece.e.span, what);
+        }
         return give(plan, index, effects, step, local);
     }
     if local.0 >= declared.captures && index.is_run(func) {

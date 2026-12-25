@@ -61,6 +61,7 @@ func in_a_match(place: Place) -> int = match place {
 }
 
 func usual(name: string = "cat") -> image = asset("photos/$name.png")
+func texts_in(folder: string) -> List<string> = asset.names(folder).map(name => asset.text("$folder/$name"))
 func draw<T: Drawn>(item: T) -> image = item.drawn()
 func shown<T>(item: T, file: (T) -> string) -> Shown<T> = Shown(item: item, picture: asset("photos/${file(item)}"))
 func noted(photo: Photo) -> string? {
@@ -120,6 +121,9 @@ test "a parameter is a path" {
   expect usual() == asset("photos/cat.png") && usual("dog") == asset("photos/dog.png")
   expect shown(cat, p => p.file).picture == usual() && shown("dog.png", name => name).picture == usual("dog")
   expect titled("Cat") == usual() && titled("Cow") == none
+  expect texts_in("texts") == texts
+  let small = (name: string) => asset("$folder/$name.png")
+  expect small("cat") == usual() && small("dog") == usual("dog")
 }
 
 test "a path comes from a value" {
