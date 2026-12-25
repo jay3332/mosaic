@@ -664,3 +664,15 @@ component App {
     Box(focusable: true, label: "b", on key(k) { return k == .enter }) { "x" }
   }
 }
+>> type.unknown_implied 3:23 `lion_cub`: `Animal` has nothing named `.lion_cub`
+>>   note: some of what it has: `.lion`, `.sea_lion`, `.ant`, `.bear`, `.cat`, `.dog`, `.eagle`, `.fox`, `.goat`, `.horse`, `.ibex` and `.jaguar`
+>> type.unknown_implied 4:23 `zeal`: `Animal` has nothing named `.zeal`
+>>   note: some of what it has: `.zebra`, `.sea_lion`, `.bear`, `.eagle`, `.koala`, `.ant`, `.cat`, `.dog`, `.fox`, `.goat`, `.horse` and `.ibex`
+>> type.unknown_implied 5:39 `bear`: `Seen` has nothing named `.bear`
+>>   note: the `animal` of a `Seen` can be `.bear`
+>> type.unknown_implied 6:39 `bee`: `Seen` has nothing named `.bee`
+>>   note: a `Seen` has no cases or constants
+>> type.unknown_implied 9:22 `foo`: `Role` has nothing named `.foo`
+>>   note: some of what it has: `.footer`, `.form`, `.toolbar`, `.tooltip`, `.alert`, `.alert_dialog`, `.article`, `.aside`, `.banner`, `.button`, `.cell` and `.checkbox`
+>> type.unknown_implied 10:63 `enter`: `Key` has nothing named `.enter`
+>>   note: `is(.enter)` of a `Key` says whether it is that
