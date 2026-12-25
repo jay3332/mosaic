@@ -265,7 +265,7 @@ fn tidy(scene: &mut Scene, ix: u32) -> bool {
 
 /// Puts everything together that changes how a node looks on top of its style.
 fn apply(scene: &mut Scene, ix: u32) {
-    let (now, rtl) = (scene.now, scene.rtl);
+    let (now, rtl) = (scene.now, scene.nodes[ix].is_rtl());
     let still = scene.motion.still;
     let mut extra = Extra::default();
     if let Some(moving) = moving(scene, ix) {

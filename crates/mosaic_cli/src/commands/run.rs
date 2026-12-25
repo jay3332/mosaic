@@ -9,7 +9,7 @@ use crate::arguments::{Call, Opt, Value};
 use crate::output::Output;
 
 /// Its options. Of those for what is around a program, it has the ones that make sense for a real window.
-pub const OPTIONS: [Opt; 10] = [
+pub const OPTIONS: [Opt; 11] = [
     Opt {
         name: "target",
         letter: Some('t'),
@@ -21,6 +21,12 @@ pub const OPTIONS: [Opt; 10] = [
         letter: None,
         about: "The port for `--target web`. Without it, a free one from 4400 on",
         value: Some(Value::Word("number", Vec::new)),
+    },
+    Opt {
+        name: "hidden",
+        letter: None,
+        about: "Shows it to nobody but tools: `mosaic tree`, `try`, `render` and `state`. It needs no display then",
+        value: None,
     },
     Opt {
         about: "Values for properties: '{\"count\": 3}'. The others get samples",
@@ -76,6 +82,7 @@ pub fn run(call: &Call, _: &mut Output) -> Result<Exit, Failure> {
         around,
         json: call.json,
         color: call.color,
+        is_hidden: call.has("hidden"),
     };
     crate::on_main_thread(move || mosaic_preview::run(run))
 }

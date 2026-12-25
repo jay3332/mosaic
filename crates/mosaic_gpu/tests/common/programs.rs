@@ -13,6 +13,8 @@ pub struct Function {
     pub key: u64,
     pub glsl: [String; 2],
     pub metal: String,
+    /// For Vulkan, or nothing.
+    pub spirv: [Vec<u32>; 2],
     pub is_effect: bool,
     pub values: Vec<f32>,
     pub reference: Reference,
@@ -55,6 +57,7 @@ impl Function {
             key: self.key,
             glsl: [vertex, fragment],
             metal: &self.metal,
+            spirv: [&self.spirv[0], &self.spirv[1]],
             runner: &mosaic_gpu::SHADERS,
         });
         computed.values = &self.values;
@@ -136,6 +139,7 @@ pub fn functions() -> Vec<Function> {
             key: i as u64 + 1,
             glsl: [vertex.into(), fragment.into()],
             metal: String::new(),
+            spirv: Default::default(),
             is_effect: fragment.contains("t0"),
             // After the name.
             values: head

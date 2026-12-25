@@ -15,7 +15,7 @@ Constants are evaluated while compiling, also those that nothing uses, with one 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
 #error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, or `print`. For a token of a theme it is `token.no_theme`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
-#error-rule("const.too_much", severity: "warning")[A call of a `const` function that would be evaluated while compiling needs more work than an implementation does for one constant expression, so it runs when the program gets there. There is one warning for each function.]
+#error-rule("const.too_much", severity: "warning")[A constant, or a call of a `const` function that would be evaluated while compiling, needs more work than an implementation does for one constant expression, so it is evaluated when the program gets there. There is one warning for each constant, and one for each function that is called.]
 
 ```mosaic-part
 const size = 40_000

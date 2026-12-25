@@ -77,7 +77,7 @@ impl<'p> Gen<'p> {
         let up = self.var("up");
         let o = self.var("o");
         let outer = self.open(comp, o);
-        let made = self.call("child", vec![up.into()], Span::default());
+        let made = self.new_instance(comp, up);
         self.out.push(Stmt::constant(o, made));
         let mut own = of.cells.iter().filter(|cell| cell.block.is_none());
         // Changes matter where somebody follows them, and for what the instance computes itself.
@@ -172,7 +172,7 @@ impl<'p> Gen<'p> {
 
     /// The places that were visited, if this is the router of a page. The browser has the same list, and the first place is that of the page.
     /// A router that the program has written itself only hears of links.
-    pub(super) fn history_of(&self, comp: CompId) -> Option<CellId> {
+    pub(in crate::code) fn history_of(&self, comp: CompId) -> Option<CellId> {
         let program = self.program;
         let (service, _) = FromOutside::Push.find(program)?;
         if self.options.entry != crate::Entry::App || self.defaults[service] != Some(comp) {

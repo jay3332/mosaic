@@ -25,6 +25,12 @@ const fn word(text: &'static str, insert: &'static str, about: &'static str) -> 
     }
 }
 
+const CONST_FUNC: Word = word(
+    "const func",
+    "const func $0",
+    "A function that is called before the program runs if its arguments are known",
+);
+
 const ITEMS: &[Word] = &[
     word("component", "component $0", "A part of the interface"),
     word("import", "import $0", "Names from other modules"),
@@ -42,6 +48,7 @@ const ITEMS: &[Word] = &[
         "const $0",
         "A value that is known before the program runs",
     ),
+    CONST_FUNC,
     word(
         "service",
         "service $0",
@@ -239,6 +246,12 @@ const TYPE: &[Word] = &[
     ),
     word("computed", "computed $0", "What follows from the value"),
     word("const", "const $0", "A constant of the type"),
+    CONST_FUNC,
+    word(
+        "static const func",
+        "static const func $0",
+        "The same as a function of the type itself",
+    ),
 ];
 
 const CODE: &[Word] = &[
@@ -464,6 +477,8 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Next(Next::For) => vec![IN],
         Place::Next(Next::Key) => vec![KEY],
         Place::Next(Next::Async) => vec![FUNC, COMPUTED],
+        Place::Next(Next::Const) => vec![FUNC],
+        Place::Next(Next::Static) => vec![FUNC, &CONST_FUNC],
         Place::Next(Next::Signature) => vec![NEEDS],
         Place::Next(Next::Name) => vec![FOR],
         Place::Next(Next::Rendered { with, at }) => {

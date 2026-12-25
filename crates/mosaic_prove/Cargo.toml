@@ -43,6 +43,10 @@ name = "library"
 required-features = ["check"]
 
 [[test]]
+name = "direction"
+required-features = ["check"]
+
+[[test]]
 name = "locale"
 required-features = ["check"]
 

@@ -407,13 +407,11 @@ impl<'a> Painters<'a> {
                 }
                 r.device().submit();
                 let commands = since(start);
-                let card = match &self.timer {
-                    Some(timer) => timer.wait(),
-                    None => {
-                        finish(r, self.target);
-                        None
-                    }
-                };
+                let ask = || self.timer.as_ref().and_then(Timer::wait);
+                let card = ask().or_else(|| {
+                    finish(r, self.target);
+                    ask()
+                });
                 if i >= FIRST {
                     times.commands.add(commands);
                     times.whole.add(since(start));

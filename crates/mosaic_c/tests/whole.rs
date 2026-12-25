@@ -3,6 +3,10 @@
 //! What they are linked with is built from the source, which takes some minutes the first time. `MOSAIC_LIBRARY` names a finished one for this system,
 //! with the features `headless,bundled-fonts,shaping,images`, and `MOSAIC_LIBRARY_AARCH64_LINUX` and the like one for another.
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
+use left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -223,14 +227,14 @@ fn other_systems() {
                 .is_ok_and(|done| done.status.success())
         });
         if !has_runner {
-            eprintln!("{name}: nothing here runs it");
+            left_out(format_args!("nothing here runs programs for {name}"));
             continue;
         }
         let target = Target::parse(name).expect("a target");
         let options = Options::release(target, Optimize::Balanced);
         let program = match build(name, &options, &[]) {
             Err(Error::Build(mosaic_c::driver::Error::NoCompiler { .. })) => {
-                eprintln!("{name}: there is no compiler for it");
+                left_out(format_args!("there is no compiler for {name}"));
                 continue;
             }
             built => built.expect("it is built"),

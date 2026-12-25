@@ -12,6 +12,8 @@ use mosaic_gpu::device::{
 use mosaic_gpu::{Device, Gpu, Info, Load, Target};
 use mosaic_paint::IRect;
 
+use super::common::through;
+
 /// What was seen so far.
 #[derive(Default, Debug)]
 pub struct Seen {
@@ -371,8 +373,6 @@ impl Device for Checked {
 /// A graphics processor whose every call is checked, and whose textures have at most `limit` pixels on a side.
 pub fn checked(limit: u32) -> Option<(Gpu, Rc<RefCell<Seen>>)> {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let gpu = Gpu::offscreen_through(|device| Box::new(Checked::new(device, limit, seen.clone())))
-        .inspect_err(|reason| eprintln!("skipped: {reason}"))
-        .ok()?;
+    let gpu = through(|device| Box::new(Checked::new(device, limit, seen.clone())))?;
     Some((gpu, seen))
 }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 use super::{Size, Woken};
-use crate::app::now;
+use crate::app::{interrupts, now};
 
 /// Signals that arrived, one bit each: see [`NOTED`].
 static ARRIVED: AtomicU32 = AtomicU32::new(0);
@@ -317,8 +317,7 @@ impl Wake {
             && has_input(input.as_raw_fd())
             && matches!(read(input.as_raw_fd(), &mut early), Ok(true))
         {}
-        // The second is what terminals send that tell all keys apart.
-        let is_there = early.contains(&3) || early.windows(7).any(|keys| keys == b"\x1b[99;5u");
+        let is_there = interrupts(&early) > 0;
         let has_more = early.len() > before;
         drop(early);
         if has_more {

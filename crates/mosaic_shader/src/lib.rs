@@ -19,14 +19,16 @@
 //!
 //! # What isn't
 //!
-//! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares.
+//! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares. Only what is made of constants alone is
+//!   computed with 64, when translating.
 //! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
-//!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
+//!   the last digits can differ, and dividing by more than 8e37 can give 0. HLSL has a way for the first, `/Gis`, but Direct3D also divides by
+//!   multiplying. `%` is exact everywhere.
 //! - GLSL and WGSL let the compiler assume that arithmetic never gives NaN, and GLSL has 0 without a sign. So `0.0 / 0.0`, the difference of
 //!   two infinities and the root of a negative number can be any number there, and so can what comes of them, such as a color that is
 //!   mixed with them. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`.
-//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA.
+//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA. Direct3D does so if its compiler isn't asked for something else.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
@@ -34,11 +36,14 @@
 //! - With CUDA, though, `float32.sin`, `exp` and `pow` give the same bits as on the processor. They take two to seven times as long as the
 //!   card's, and up to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
 //!   a `float32`. So a function whose floating-point numbers are all `float32` gives the same with CUDA, and [`is_exact_with_cuda`] finds these.
-//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
+//! - A run stops with [`Stop::TooLong`] if its loops take more than [`MOST_ROUNDS`] rounds together, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
-//!   until [`MOST_KERNEL_ROUNDS`].
+//!   until [`MOST_KERNEL_ROUNDS`]. Every round counts that has begun, also in loops in loops, in functions that are called, and in what makes a
+//!   constant list. It may be noticed up to about 2,000 rounds late. If something else stops in between, or in the same function or round,
+//!   either of the two can be what is told.
 #![forbid(unsafe_code)]
 
+mod branches;
 mod dialect;
 mod exact;
 mod kernel;
@@ -55,8 +60,7 @@ pub use exact::is_exact_with_cuda;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
-/// How many rounds the loops of one run can take together. Loops aren't counted if their number of rounds, and that of all loops in them, is
-/// known when translating and small.
+/// How many rounds the loops of one run can take together.
 pub const MOST_ROUNDS: u32 = 65_536;
 
 /// The same for an item of a [`Kernel`], which may go through a long list.
@@ -133,6 +137,12 @@ pub(crate) struct Site {
 #[derive(Clone, Debug)]
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
+    ///
+    /// In WGSL, functions may call `mo_zero()` and `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their products and branches right. Who
+    /// writes the shader around them has to give these too. The first one is a number that is always 0, which compilers must not know, and the
+    /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`. Whole numbers among the arguments have to be as they were read from a
+    /// buffer, or the number of the item, and not something that the shader adds constants to.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,
@@ -307,11 +317,21 @@ fn translate_for(
     sight: Option<lower::Sight>,
     has_buffers: bool,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut lower = lower::Lower::new(program, sight.is_some());
-    lower.has_buffers = has_buffers;
-    // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
-    lower.has_own = language == Language::Cuda && sight.is_none();
-    let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+    let translated = |counts| {
+        let mut lower = lower::Lower::new(program, sight.is_some());
+        lower.has_buffers = has_buffers;
+        // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
+        lower.has_own = language == Language::Cuda && sight.is_none();
+        lower.hides_factors = language.can_mix_up();
+        lower.counts = counts;
+        let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+        (lower, functions)
+    };
+    let (mut lower, mut functions) = translated(false);
+    // Most shaders have few loops, and those need no count. Only now is that known.
+    if lower.most > rounds {
+        (lower, functions) = translated(true);
+    }
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }

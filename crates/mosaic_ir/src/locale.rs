@@ -73,13 +73,14 @@ impl Program {
     }
 
     /// Whether `direction` is `.left_to_right` wherever the program reads it: no language of the program is written from right to left, and no
-    /// test wants to see it so.
+    /// test and no view wants it so.
     pub fn is_left_to_right(&self) -> bool {
         self.directions() == Directions::LeftToRight
             && !self
                 .contexts
                 .iter()
                 .any(|context| context.name == DIRECTION)
+            && self.has_no_turned_view()
     }
 }
 
