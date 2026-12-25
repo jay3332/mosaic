@@ -95,7 +95,7 @@ Release builds of 13:05 UTC on a Xeon w5-2465X, while others compiled on five to
 - That is a script that says the words of `mosaic_live` to `mosaic run --hidden` over its socket. `cargo test --release -p mosaic_preview -- --ignored --nocapture how_long_answers_take` measures nearly the same in the repository, but with the time that the tool needs to read the answer: 0.03, 7.3, 17.2 and 9.3 ms.
 - **The task asks for `tree` of 1,000 views in under 5 ms, and that isn't reached yet**: it is about 8 ms for 1,000. More than half of it is looking for problems, which paints the window three times to measure contrasts. `try` with a click has its answer in under a frame.
 - Whole commands, with the start of the process (60 times each): `mosaic --version` 3.4 ms, `apps` 4.3 ms, `state 1` 6.9 ms, `tree 1` 40.7 ms, `try 1 'click button "Add"'` 45.3 ms. So the tool itself needs longer than the program. Nothing was done about that yet.
-- While nobody is attached, and after the last tool has gone, the thread of the door wakes 0 times in 10 s (counted in `/proc/<pid>/task/*/status`).
+- While nobody is attached, and after the last tool has gone, the thread of the door wakes 0 times in 10 s (counted in `/proc/<pid>/task/*/status`). Two other threads do wake up, as without this branch: the one that looks for changed files 167 times (`PAUSE` of 60 ms in `mosaic_tools/src/watch.rs`), and the watchdog 20 times.
 
 ## Questions
 Both are about what comes after this part. Until there is an answer, the parts that need nobody else are built: `log`, `wait`, passwords, terminals, `mosaic mcp`.

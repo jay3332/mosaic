@@ -168,11 +168,16 @@ impl Screen {
 
     fn pass(&mut self, ms: f64) {
         let end = self.now + ms;
-        while let Some(next) = self.shown.next().filter(|next| *next <= end) {
-            self.now = next.max(self.now + 1000.0 / 60.0);
+        while let Some(due) = self.shown.next() {
+            // What moves asks for each picture of the display, and not for a time.
+            let next = due.max(self.now + 1000.0 / 60.0);
+            if next > end {
+                break;
+            }
+            self.now = next;
             self.frame();
         }
-        self.now = self.now.max(end);
+        self.now = end;
     }
 
     fn place(&mut self, role: Role, label: &str) -> Point {
