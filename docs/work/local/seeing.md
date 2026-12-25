@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 06:47 UTC
+Updated: 2026-12-25 07:12 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -46,6 +46,22 @@ Where the instructions go, in percent:
 - Parsing the library on two threads was left, by an estimate and not by a measurement: it would save about 6 ms, and names would get other numbers in each run, although `Symbol` is ordered by number.
 - The next step would be not to parse the drawings of all icons: `std/icons/lucide.mos` was 630 of 821 kB when this was counted.
 
+### What `render` costs
+Release build with symbols, 25 Dec, 07:03. The load was 34 on 4 cores, so the clock says little: what counts are the time of the processor and the instructions. The best of 40 runs, from the start of the process, with `-o`:
+
+| `mosaic render …` | Clock | Processor | Instructions |
+|---|---|---|---|
+| `examples/invite_row.mos` | 118 ms | 43 ms | 189 million |
+| `examples/counter.mos` | 123 ms | 43 ms | |
+| `examples/invite_row.mos --size 390x844,1280x800 --dark both` | 167 ms | 71 ms | |
+| `examples/mail` | 153 ms | 82 ms | 402 million |
+| `examples/mail`, three sizes, light and dark | 334 ms | 167 ms | 1067 million |
+| `tree examples/invite_row.mos`, to compare | 69 ms | 38 ms | |
+
+- The goal of 100 ms is reached in time of the processor. On the clock it was not seen, because the machine was never quiet.
+- The largest part was the PNG file: 118 of 286 million instructions for `invite_row`. `mosaic_paint::png` compared five filters byte by byte for each row, also for rows that are the same as the one above. Now a sheet of 658x740 takes 9 ms and not 55, and one of 1452x1544 takes 62 ms and not 249, with files of the same size (within 1 %). Pictures with at most 256 colors have a palette.
+- What is left for `invite_row` is almost all parsing the library and checking, as for `tree`.
+
 ## To go on
 ### `render`
 - **Finished**: `mosaic render <what>` makes one picture, or a sheet with a label for each of several sizes, themes, languages, sizes of text, sets of properties, light and dark, and states. `--out` (`-o`) names a file, a folder with one file for each, or `-`. Without it, the picture goes into `.mosaic` of the package, and is shown at once in terminals with pictures (Kitty, iTerm2, Sixel). `--json` says what was made, where each picture is on the sheet, and which problems there are.
@@ -76,6 +92,8 @@ Where the instructions go, in percent:
 - Clippy and the format of `mosaic_tools`, `mosaic_cli`, `mosaic_scene`, `mosaic_interp` and `mosaic_check`.
 - `cargo check -p mosaic_tools --target wasm32-unknown-unknown` passes. Nothing was run in WebAssembly, and the size of the playground with the stage in it wasn't measured.
 
+- `render`: tests of the sheets in `stage/render/tests.rs`, and of the command in `crates/mosaic_cli/tests/program/render.rs`, one of them in a terminal that says that it is Kitty, iTerm2 or foot. By hand, and looked at: one and up to twelve combinations, light, dark and both, 12 px and 5304 px high, long properties, hover and focus, `ar`, a program that stops, one with errors, one that shows nothing, two windows, `mail` in six, and Sixel in xterm.
+
 Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
 
 ## Questions
@@ -98,4 +116,7 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
 - **`mosaic_ir`**: `split_dark` in `opt` needs an `app`. Without one, values of the light theme are written into the program, and `dark` changes no colors. The stage gives each program an app for this.
 - **`playground`**: the joined `used.rs` is here. The merge is the same work there: `checker.rs`, `comps/members.rs`, `look.rs`, `templates.rs`, `themes/shades.rs`.
 - **tools.md**, to propose for `try`: the actions `focus` and `back`; `--from`, `--go-on`, `--tree`, `--render end` or `each`, `--out`.
+- **tools.md**, to propose for `render`: `--after`, for `tree` too; several `--theme`, `--locale`, `--text-scale` and `--props`; `--out` with a folder or `-`; the folder `.mosaic`; pictures in terminals; at most 1568 pixels, columns, and what is left out if it is empty. For `mosaic mcp`: `Shots::take` and `Shots::sheet(None)` make its picture.
+- **`mosaic_paint`**: `png::encode` is new inside, see *What `render` costs*. It is used by many tests, and gives the same pixels.
+- **Windows of an app** (`mosaic_interp`): `Session::resize` gives all windows one size, so a second window is shown as large as the first, whatever it says itself.
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
