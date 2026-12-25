@@ -12,6 +12,7 @@ use ios as system;
 
 mod frames;
 mod keys;
+mod notes;
 mod run_loop;
 mod surface;
 

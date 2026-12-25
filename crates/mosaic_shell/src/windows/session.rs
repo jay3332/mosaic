@@ -51,11 +51,13 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
         // It may still be called off.
         WM_QUERYENDSESSION => 1,
         WM_ENDSESSION => {
+            // Some installers end programs this way, and wait for their end.
             if w != 0
                 && let Some(state) = state()
                 && !state.quit.replace(true)
             {
                 tell(Notice::Ending);
+                state.wake.post();
             }
             0
         }

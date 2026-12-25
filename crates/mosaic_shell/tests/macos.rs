@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -724,6 +724,90 @@ fn the_program_ends_from_its_menu() {
     probe.wait_for(&["event 1 CloseRequested"]);
     probe.wait_for(&["end frames="]);
     until("it has ended", || probe.child.try_wait().unwrap().is_some());
+}
+
+#[test]
+fn sleep_and_the_end_of_the_session() {
+    let _alone = alone();
+    // Without being asked, nothing listens.
+    let mut unwatched = probe(&[("PROBE_TOLD", "1")]);
+    unwatched.tell("play sleep");
+    let soon = Duration::from_millis(700);
+    assert_eq!(unwatched.wait(&["notice Sleep"], soon), None);
+    drop(unwatched);
+    let mut probe = probe(&[("PROBE_TOLD", "1"), ("PROBE_SESSION", "300")]);
+    probe.tell("play sleep");
+    probe.wait_for(&["notice Sleep"]);
+    probe.wait_for(&["saved"]);
+    probe.tell("play wake");
+    probe.wait_for(&["notice Wake"]);
+    probe.tell("play logout");
+    probe.wait_for(&["notice Ending"]);
+    probe.wait_for(&["saved"]);
+    until("it has ended", || probe.child.try_wait().unwrap().is_some());
+    let lines = probe.lines();
+    assert_eq!(lines.iter().filter(|l| *l == "notice Ending").count(), 1);
+    assert!(!lines.iter().any(|l| l.contains("CloseRequested")));
+}
+
+/// The probe as an installed program, with a name of its own so that the system asks about it.
+fn installed_probe(folder: &Folder) -> PathBuf {
+    let app = folder.join("Probe.app");
+    let programs = app.join("Contents/MacOS");
+    std::fs::create_dir_all(&programs).unwrap();
+    std::fs::copy(probe_path(""), programs.join("probe")).unwrap();
+    let id = format!("org.mosaic.Probe{}", std::process::id());
+    let list = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>{id}</string>
+  <key>CFBundleExecutable</key><string>probe</string>
+  <key>CFBundleName</key><string>Probe</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+</dict></plist>"#
+    );
+    std::fs::write(app.join("Contents/Info.plist"), list).unwrap();
+    output(
+        Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&app),
+    );
+    let register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    output(Command::new(register).arg(&app));
+    programs.join("probe")
+}
+
+#[test]
+fn notifications_have_numbers() {
+    let _alone = alone();
+    // One that isn't installed: a tool of the system shows them.
+    let mut loose = probe(&[("PROBE_TOLD", "1")]);
+    loose.tell("notify -e|--help \"<b>");
+    loose.wait_for(&["notice Notification(RequestId(1), Shown)"]);
+    drop(loose);
+    let folder = Folder::new("mac-notes");
+    let mut probe = Probe::start(
+        Command::new(installed_probe(&folder)),
+        &[("PROBE_TOLD", "1")],
+    );
+    probe.wait_for(&["frame 1 "]);
+    probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+    std::thread::sleep(Duration::from_secs(3));
+    if let Some(image) = screenshot(&folder) {
+        image.keep("question");
+    }
+    let center = output(Command::new("pgrep").args(["-x", "NotificationCenter"]));
+    let center = center.trim().parse().ok();
+    if let Some(center) = center.filter(|_| mac::allowed()) {
+        eprintln!("{}", mac::Element::program(center).describe(0));
+    }
+    let answer = probe.wait(
+        &["notice Notification(RequestId(1), "],
+        Duration::from_secs(5),
+    );
+    eprintln!("the answer: {answer:?}");
 }
 
 /// The main display, or nothing when that isn't allowed.

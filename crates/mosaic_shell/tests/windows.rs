@@ -10,12 +10,14 @@ use std::process::Command;
 use std::ptr::null_mut;
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{FILETIME, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::DataExchange::*;
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
 use windows_sys::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
-use windows_sys::Win32::System::Threading::GetProcessTimes;
+use windows_sys::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows_sys::Win32::UI::Controls::*;
 use windows_sys::Win32::UI::HiDpi::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1218,4 +1220,179 @@ Start-Sleep -Milliseconds 500
         assert!(said.contains(wanted), "no {wanted:?}");
     }
     d.probe.wait_for(&["Accessibility", "Click", "#2"]);
+}
+
+/// The window with which a program hears of the session. Nobody sees it.
+fn session_window(process: u32) -> Option<HWND> {
+    let class = wide("MosaicSession");
+    let (mut window, mut owner) = (null_mut(), 0);
+    loop {
+        // SAFETY: a class that ends with zero, and windows that come from the system.
+        unsafe {
+            window = FindWindowExW(null_mut(), window, class.as_ptr(), std::ptr::null());
+            if window.is_null() {
+                return None;
+            }
+            GetWindowThreadProcessId(window, &raw mut owner);
+        }
+        if owner == process {
+            return Some(window);
+        }
+    }
+}
+
+/// Lets the Restart Manager end a program, as installers do. It says the same to it as the system at the end of a session. False when it couldn't.
+fn end_for_an_update(process: u32) -> bool {
+    #[repr(C)]
+    struct Unique(u32, FILETIME);
+    type Start = unsafe extern "system" fn(*mut u32, u32, *mut u16) -> u32;
+    type Register = unsafe extern "system" fn(
+        u32,
+        u32,
+        *const *const u16,
+        u32,
+        *const Unique,
+        u32,
+        *const *const u16,
+    ) -> u32;
+    type Shutdown =
+        unsafe extern "system" fn(u32, u32, Option<unsafe extern "system" fn(u32)>) -> u32;
+    type End = unsafe extern "system" fn(u32) -> u32;
+    let time = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut program, mut rest) = (Unique(process, time), [time; 3]);
+    let (mut session, mut key) = (0, [0u16; 64]);
+    // SAFETY: the functions have these types, and get room for what they write.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process);
+        let [a, b, c] = &mut rest;
+        GetProcessTimes(handle, &raw mut program.1, a, b, c);
+        CloseHandle(handle);
+        let library = LoadLibraryA(c"rstrtmgr.dll".as_ptr().cast());
+        let find = |name: &std::ffi::CStr| GetProcAddress(library, name.as_ptr().cast()).unwrap();
+        type Found = unsafe extern "system" fn() -> isize;
+        let start: Start = std::mem::transmute::<Found, Start>(find(c"RmStartSession"));
+        let register = std::mem::transmute::<Found, Register>(find(c"RmRegisterResources"));
+        let shutdown = std::mem::transmute::<Found, Shutdown>(find(c"RmShutdown"));
+        let end = std::mem::transmute::<Found, End>(find(c"RmEndSession"));
+        assert_eq!(start(&raw mut session, 0, key.as_mut_ptr()), 0);
+        let nothing = std::ptr::null();
+        let registered = register(session, 0, nothing, 1, &raw const program, 0, nothing);
+        assert_eq!(registered, 0);
+        let result = shutdown(session, 0, None);
+        eprintln!("the Restart Manager says {result}");
+        end(session);
+        result == 0
+    }
+}
+
+#[test]
+fn sleep_and_the_end_of_the_session() {
+    let _alone = alone();
+    let d = Desktop::start(&[]);
+    assert_eq!(session_window(d.probe.child.id()), None, "nobody has asked");
+    drop(d);
+    let mut d = Desktop::start(&[("PROBE_SESSION", "300")]);
+    let window = session_window(d.probe.child.id()).expect("a window for it");
+    let tell = |message, w: u32| {
+        let mut answer = 0;
+        // SAFETY: a window, and room for the answer.
+        let sent = unsafe {
+            SendMessageTimeoutW(
+                window,
+                message,
+                w as usize,
+                0,
+                SMTO_NORMAL,
+                5000,
+                &raw mut answer,
+            )
+        };
+        assert_ne!(sent, 0, "no answer");
+        answer
+    };
+    // The system says so to every window, and to those that ask for it.
+    let before = std::time::Instant::now();
+    tell(WM_POWERBROADCAST, PBT_APMSUSPEND);
+    assert!(
+        before.elapsed() > Duration::from_millis(300),
+        "it didn't wait"
+    );
+    tell(WM_POWERBROADCAST, PBT_APMSUSPEND);
+    d.probe.wait_for(&["notice Sleep"]);
+    d.probe.wait_for(&["saved"]);
+    tell(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
+    tell(WM_POWERBROADCAST, PBT_APMRESUMESUSPEND);
+    d.probe.wait_for(&["notice Wake"]);
+    // Somebody else has kept the user here.
+    assert_eq!(tell(WM_QUERYENDSESSION, 0), 1);
+    tell(WM_ENDSESSION, 0);
+    let soon = Duration::from_millis(500);
+    assert_eq!(d.probe.wait(&["notice"], soon), None);
+    if in_wine() {
+        tell(WM_ENDSESSION, 1);
+    } else {
+        assert!(end_for_an_update(d.probe.child.id()));
+    }
+    d.probe.wait_for(&["notice Ending"]);
+    d.probe.wait_for(&["saved"]);
+    d.probe.wait_for(&["end frames="]);
+}
+
+/// What the system shows of the newest notification, or nothing when there is none.
+fn toast() -> Option<RECT> {
+    let class = wide("Windows.UI.Core.CoreWindow");
+    let name = wide("New notification");
+    let mut place = RECT::default();
+    // SAFETY: strings that end with zero, and room for the place.
+    unsafe {
+        let window = FindWindowW(class.as_ptr(), name.as_ptr());
+        let there = !window.is_null()
+            && IsWindowVisible(window) != 0
+            && GetWindowRect(window, &raw mut place) != 0;
+        there.then_some(place)
+    }
+}
+
+#[test]
+fn notifications_have_numbers() {
+    let _alone = alone();
+    if in_wine() {
+        eprintln!("skipped: Wine has no notifications");
+        return;
+    }
+    let mut d = Desktop::start(&[("PROBE_TOLD", "1")]);
+    d.probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+    let line = d.probe.wait_for(&["notice Notification(RequestId(1), "]);
+    std::thread::sleep(Duration::from_secs(2));
+    screen("toast");
+    assert!(line.contains("Shown"), "{line}");
+    d.probe.tell("renotify 1 Second|text");
+    d.probe
+        .wait_for(&["notice Notification(RequestId(1), Shown)"]);
+    std::thread::sleep(Duration::from_secs(2));
+    screen("toast-replaced");
+    eprintln!(
+        "the notification is at {:?}",
+        toast().map(|r| (r.left, r.top, r.right, r.bottom))
+    );
+    if let Some(place) = toast() {
+        move_to(
+            (place.left + place.right) / 2,
+            (place.top + place.bottom) / 2,
+        );
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+        d.probe
+            .wait_for(&["notice Notification(RequestId(1), Clicked)"]);
+    }
+    d.probe.tell("notify Third|text");
+    d.probe.wait_for(&["RequestId(2), Shown"]);
+    d.probe.tell("withdraw 2");
+    std::thread::sleep(Duration::from_secs(2));
+    screen("toast-withdrawn");
+    let soon = Duration::from_millis(500);
+    assert_eq!(d.probe.wait(&["notice"], soon), None);
 }

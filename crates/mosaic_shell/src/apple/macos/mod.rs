@@ -24,20 +24,21 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
     NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
-    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
+    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
+    NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
     NSString, NSURL, ns_string,
 };
 
-use super::language;
 use super::run_loop::{Timer, Wake};
+use super::{language, notes};
 use crate::app::App;
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -53,6 +54,7 @@ struct State {
     /// Draws where there are no display links.
     frames: Timer,
     quit: Cell<bool>,
+    session: Cell<Session>,
     next_window: Cell<u32>,
     windows: RefCell<Vec<Rc<Window>>>,
     /// Closed ones, which the system may still be using until it is done with the event.
@@ -62,6 +64,16 @@ struct State {
     appearance: RefCell<Appearance>,
     /// Waits for the start.
     app: RefCell<Option<Box<dyn App>>>,
+}
+
+/// What the program hears of the user's session.
+#[derive(Clone, Copy, PartialEq)]
+enum Session {
+    /// It hasn't asked.
+    Unwatched,
+    Watched,
+    /// It has heard that this ends.
+    Ended,
 }
 
 /// Something to do when the program has returned.
@@ -148,6 +160,16 @@ declare_class!(
 
         #[method(applicationShouldTerminate:)]
         fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            // The user leaves, and a program that has asked for it saves what matters now. No window can keep the user here then.
+            if let Some(state) = state()
+                && state.session.get() == Session::Watched
+                && is_logout()
+            {
+                state.session.set(Session::Ended);
+                reactor::post(Item::Notice(Notice::Ending));
+                reactor::end();
+                return NSApplicationTerminateReply::NSTerminateNow;
+            }
             // Closing the last window ends the program, if it agrees.
             let windows = state().map(|s| s.windows.borrow().clone()).unwrap_or_default();
             if windows.is_empty() {
@@ -186,6 +208,17 @@ declare_class!(
         #[method(mosaicSettings:)]
         fn settings_changed(&self, _: &NSNotification) {
             update_appearance();
+        }
+
+        // The computer sleeps when this returns, or after 30 seconds.
+        #[method(mosaicSleep:)]
+        fn sleeps(&self, _: &NSNotification) {
+            reactor::post(Item::Notice(Notice::Sleep));
+        }
+
+        #[method(mosaicWake:)]
+        fn wakes(&self, _: &NSNotification) {
+            reactor::post(Item::Notice(Notice::Wake));
         }
     }
 );
@@ -323,6 +356,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         timer: Timer::new(),
         frames: Timer::with(turn_for_timer),
         quit: Cell::new(false),
+        session: Cell::new(Session::Unwatched),
         next_window: Cell::new(0),
         windows: RefCell::new(Vec::new()),
         closed: RefCell::new(Vec::new()),
@@ -334,6 +368,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     // SAFETY: on the main thread, and only once at a time. It returns after `end_loop`.
     unsafe { ns.run() };
     reactor::end();
+    notes::finish();
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.close());
     state.timer.set(None);
@@ -388,6 +423,27 @@ impl State {
             .filter(|t| t.is_finite())
             .reduce(f64::min);
         self.frames.set(next);
+    }
+
+    /// Only from now on, the system waits for this program before it sleeps.
+    fn watch_session(&self) {
+        if self.session.get() != Session::Unwatched {
+            return;
+        }
+        self.session.set(Session::Watched);
+        // SAFETY: the methods exist and take a notification, and the delegate lives as long as the program.
+        unsafe {
+            let app = application(self.mtm);
+            let delegate: Option<Retained<NSObject>> = msg_send_id![&app, delegate];
+            let Some(delegate) = delegate else { return };
+            let center = NSWorkspace::sharedWorkspace().notificationCenter();
+            for (name, method) in [
+                (NSWorkspaceWillSleepNotification, sel!(mosaicSleep:)),
+                (NSWorkspaceDidWakeNotification, sel!(mosaicWake:)),
+            ] {
+                center.addObserver_selector_name_object(&delegate, method, Some(name), None);
+            }
+        }
     }
 
     fn is_done(&self) -> bool {
@@ -596,6 +652,18 @@ impl Backend for Native {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let owner = window.and_then(|w| self.0.window(w));
         dialog::open(self.0.mtm, owner.as_ref().map(|w| w.ns()), request, &dialog);
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        notes::show(&self.0.options.name, request, &notification);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        notes::withdraw(request);
+    }
+
+    fn watch_session(&mut self) {
+        self.0.watch_session();
     }
 
     fn appearance(&self) -> Appearance {

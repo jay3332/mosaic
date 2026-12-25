@@ -43,6 +43,10 @@ impl SourceContext {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C-unwind" {
     static kCFRunLoopCommonModes: Ref;
+    #[cfg(target_os = "macos")]
+    static kCFRunLoopDefaultMode: Ref;
+    #[cfg(target_os = "macos")]
+    fn CFRunLoopRunInMode(mode: Ref, seconds: f64, one: u8) -> i32;
     fn CFRunLoopGetMain() -> Ref;
     fn CFRunLoopWakeUp(run_loop: Ref);
     fn CFRunLoopAddSource(run_loop: Ref, source: Ref, mode: Ref);
@@ -60,6 +64,13 @@ unsafe extern "C-unwind" {
     ) -> Ref;
     fn CFRunLoopTimerSetNextFireDate(timer: Ref, fire: f64);
     fn CFAbsoluteTimeGetCurrent() -> f64;
+}
+
+/// Lets the main thread do what others have for it, for so many seconds or until one thing is done.
+#[cfg(target_os = "macos")]
+pub(super) fn wait(seconds: f64) {
+    // SAFETY: a constant of the system, and numbers.
+    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, 1) };
 }
 
 /// Reaches the main thread from others. There is one for the program.

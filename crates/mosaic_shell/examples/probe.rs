@@ -20,7 +20,8 @@
 //! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
 //!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
-//!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte.
+//!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
+//!   the system does.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -398,6 +399,8 @@ impl Probe {
                 let request = RequestId(request.parse().unwrap());
                 cx.replace_notification(request, notification(text));
             }
+            #[cfg(target_os = "macos")]
+            "play" => play(rest),
             "withdraw" => cx.withdraw_notification(RequestId(rest.parse().unwrap())),
             // Many of them at once.
             "titles" => {
@@ -790,6 +793,47 @@ impl App for Probe {
     fn accessibility(&mut self, cx: &mut Shell, id: WindowId) -> Option<accesskit::TreeUpdate> {
         log!("accessibility {}", id.0);
         Some(tree(cx.metrics(id), self.checked, &self.text))
+    }
+}
+
+/// Does what the system does when the computer sleeps, when it wakes up, and when the user logs out: nobody else can do that to one program.
+#[cfg(target_os = "macos")]
+fn play(what: &str) {
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send, msg_send_id};
+    use objc2_app_kit::{
+        NSWorkspace, NSWorkspaceDidWakeNotification, NSWorkspaceWillSleepNotification,
+    };
+    // SAFETY: the methods have these types.
+    unsafe {
+        let name = match what {
+            "sleep" => NSWorkspaceWillSleepNotification,
+            "wake" => NSWorkspaceDidWakeNotification,
+            _ => {
+                let word = |word: &[u8; 4]| u32::from_be_bytes(*word);
+                let own = std::process::id() as i32;
+                let target: Retained<AnyObject> = msg_send_id![class!(NSAppleEventDescriptor), descriptorWithProcessIdentifier: own];
+                let event: Retained<AnyObject> = msg_send_id![
+                    class!(NSAppleEventDescriptor),
+                    appleEventWithEventClass: word(b"aevt"),
+                    eventID: word(b"quit"),
+                    targetDescriptor: &*target,
+                    returnID: -1i16,
+                    transactionID: 0i32
+                ];
+                let logout: Retained<AnyObject> = msg_send_id![class!(NSAppleEventDescriptor), descriptorWithEnumCode: word(b"logo")];
+                let _: () =
+                    msg_send![&event, setAttributeDescriptor: &*logout, forKeyword: word(b"why?")];
+                const NO_REPLY: usize = 1;
+                let nothing = std::ptr::null_mut::<*mut AnyObject>();
+                let sent: Option<Retained<AnyObject>> = msg_send_id![&event, sendEventWithOptions: NO_REPLY, timeout: 5.0f64, error: nothing];
+                log!("played {}", sent.is_some());
+                return;
+            }
+        };
+        let center = NSWorkspace::sharedWorkspace().notificationCenter();
+        center.postNotificationName_object(name, None);
     }
 }
 

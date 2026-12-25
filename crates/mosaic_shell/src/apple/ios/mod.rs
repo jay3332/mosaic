@@ -32,13 +32,13 @@ use objc2_ui_kit::{
     UIWindowSceneDelegate,
 };
 
-use super::language;
 use super::run_loop::{Timer, Wake};
+use super::{language, notes};
 use crate::app::App;
 use crate::event::{Appearance, Event, Key, Notice, RequestId, WindowState, text_scale};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -631,6 +631,14 @@ impl Backend for Native {
             Some(picker) => self.0.pickers.borrow_mut().push(picker),
             None => reactor::queue(Item::Notice(Notice::Dialog(request, Vec::new()))),
         }
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        notes::show(&self.0.options.name, request, &notification);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        notes::withdraw(request);
     }
 
     fn appearance(&self) -> Appearance {

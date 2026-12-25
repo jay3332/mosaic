@@ -164,7 +164,7 @@ On Debian or Ubuntu everything is there after
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
     dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
     gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland breeze \
-    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
+    gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace dunst mako-notifier gjs
 ```
 
 The last two lines are for GNOME and KDE. `plasma-workspace` is only there for Klipper, KDE's clipboard manager.
