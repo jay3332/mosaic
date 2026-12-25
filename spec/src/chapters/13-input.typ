@@ -83,7 +83,7 @@ When a press starts:
 
 + `pointer_down` is offered to all.
 + With the primary button or a finger, and if nothing has claimed the press by now, `drag` with the phase `.started` is offered to the first. A view takes part in one drag at a time.
-+ If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it. With a finger, this waits until it has been held for 500ms or is lifted, which is before the click. If something claims the press earlier, the focus stays where it is.
++ If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it. With a finger, this waits until a long press does something, after 500ms, or until the finger is lifted, which is before the click. If something claims the press earlier, the focus stays where it is.
 
 When the pointer has moved during a press:
 

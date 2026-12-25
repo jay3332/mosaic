@@ -328,9 +328,11 @@ fn arrow_keys_in_wrapped_lines_with_both_directions() {
     let p = wrapped("ab אב 12", 6);
     assert_eq!(path(&p, 8, false), [8, 7, 6, 5, 4, 5, 2, 1, 0]);
     assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 4, 3, 6, 7, 8]);
-    // Seen as " ab בא" and "12". The space at the end is on the left.
+    // Seen as " ab בא" and "12". The space at the end is on the left. From there the caret comes to the right side of the
+    // number, which is its end.
     let p = wrapped("אב ab 12", 6);
-    assert_eq!(path(&p, 0, false), [0, 1, 2, 3, 4, 3, 6, 7, 8]);
+    assert_eq!(path(&p, 0, false), [0, 1, 2, 3, 4, 3, 6, 8, 7, 6]);
+    assert_eq!(path(&p, 6, true), [6, 7, 8, 6, 5, 4, 5, 2, 1, 0]);
     // Seen as "ab ־בא" and "דג". What is seen at the end of the first line isn't what the second one starts with.
     let p = wrapped("ab אב־גד", 6);
     assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 5, 4, 3, 8, 7, 6]);
