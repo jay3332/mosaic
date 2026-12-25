@@ -236,7 +236,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .pane .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .over { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: .75rem; padding: 1rem; background: var(--surface); text-align: center; }
 .over p { max-width: 26rem; color: var(--text-muted); }
-.size { margin-right: .5rem; font: var(--caption); }
+.size { margin-right: .5rem; font: var(--caption); white-space: nowrap; }
 .segments { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-sunken); }
 .segments label { position: relative; padding: 0 .625rem; border-radius: 6px; font: var(--caption); font-weight: 500; line-height: 1.5rem; cursor: pointer; }
 .segments input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
@@ -287,6 +287,8 @@ progress::-moz-progress-bar { background: var(--accent); }
   .along, main:not([data-pane=program]) > .program, main[data-pane=program] > .result { display: none; }
   .programs .columns { grid-template-columns: minmax(0, 1fr); }
 }
+/* A phone is narrow already. */
+@media (max-width: 34em) { #preview > .head .tools { display: none; } }
 @media (max-width: 34em), (min-width: 60em) and (max-width: 72em) { .roomy { display: none; } #share { width: 2.25rem; padding: 0; color: var(--text-muted); } .bar #share { padding: 0; } }
 /* Safari enlarges the page when a field has letters smaller than this. */
 @media (pointer: coarse) { :root { --code: 1rem/1.5rem var(--mono); } .change, .listing, .declared button, .explained pre, .console ol { font-size: .8125rem; line-height: 1.25rem; } }
