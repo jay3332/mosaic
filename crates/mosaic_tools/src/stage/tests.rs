@@ -240,7 +240,7 @@ fn errors_in_files_with_data_belong_to_who_reads_them() {
     );
     folder.write(
         "src/again.mos",
-        "struct Dish { name: string }\nexport const again: List<Dish> = asset.value(\"dishes.json\")\n",
+        "export struct Dish { name: string }\nexport const again: List<Dish> = asset.value(\"dishes.json\")\n",
     );
     assert!(workspace.refresh().unwrap());
     let left_out = open_one(&workspace, "Good", &[]).notes().left_out;

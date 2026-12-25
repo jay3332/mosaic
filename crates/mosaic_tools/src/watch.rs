@@ -95,6 +95,8 @@ impl Watcher {
             return;
         }
         let now = look(&places, &listed, self.filter, &self.known);
+        // What is still there, but isn't looked at any more, would seem to be gone.
+        (self.known).retain(|place, _| now.contains_key(place) || !place.exists());
         for (place, state) in now {
             self.known.entry(place).or_insert(state);
         }
@@ -364,5 +366,8 @@ mod tests {
         assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
         folder.write("b/y.mos", "two");
         assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);
+        // To stop looking at a file is no change.
+        watcher.look_at(vec![folder.join("a")], Vec::new());
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
     }
 }
