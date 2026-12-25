@@ -550,7 +550,7 @@ pub struct Op {
 pub struct Request {
     /// The address.
     pub url: TextRef,
-    /// GET, POST, PUT, PATCH, DELETE, HEAD.
+    /// GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
     pub method: u8,
     /// Names and values.
     pub headers: Dict,
@@ -558,18 +558,22 @@ pub struct Request {
     pub body: TextRef,
     /// In ms.
     pub timeout: f64,
+    /// Whether an answer that leads elsewhere is followed.
+    pub redirects: bool,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299.
+    /// 200 to 299, or that of a redirect which wasn't followed.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
     pub body: TextRef,
+    /// The address that answered.
+    pub url: TextRef,
 }
 
 /// `mos_http_error`

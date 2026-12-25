@@ -3,21 +3,66 @@
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
-use block2::RcBlock;
-use objc2::rc::autoreleasepool;
+use block2::{Block, RcBlock};
+use objc2::rc::{Retained, autoreleasepool};
+use objc2::runtime::ProtocolObject;
+use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability};
 use objc2_foundation::{
-    NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURL, NSURLResponse,
-    NSURLSession, NSURLSessionConfiguration,
+    NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSObject, NSObjectProtocol, NSString,
+    NSURL, NSURLRequest, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+    NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate,
 };
 
 use super::{Call, Reply};
 use crate::ops::{Dropped, HttpProblem};
 
+declare_class!(
+    /// Stays where it is when an answer leads elsewhere.
+    struct Stay;
+
+    // SAFETY: it has nothing, so that all threads can use it, and nothing is done when it is freed.
+    unsafe impl ClassType for Stay {
+        type Super = NSObject;
+        type Mutability = mutability::Immutable;
+        const NAME: &'static str = "MosaicStay";
+    }
+
+    impl DeclaredClass for Stay {}
+
+    unsafe impl NSObjectProtocol for Stay {}
+
+    unsafe impl NSURLSessionDelegate for Stay {}
+
+    // SAFETY: the types are those of the method.
+    unsafe impl NSURLSessionTaskDelegate for Stay {
+        #[method(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)]
+        fn redirect(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionTask,
+            _response: &NSHTTPURLResponse,
+            _request: &NSURLRequest,
+            go_on: &Block<dyn Fn(*mut NSURLRequest)>,
+        ) {
+            // Without another request, the answer itself is what the task gets.
+            go_on.call((std::ptr::null_mut(),));
+        }
+    }
+);
+
+impl Stay {
+    fn new() -> Retained<Self> {
+        let this = Self::alloc().set_ivars(());
+        // SAFETY: the initializer of `NSObject`.
+        unsafe { msg_send_id![super(this), init] }
+    }
+}
+
 /// Systems before 2023 only take addresses in ASCII.
 fn in_ascii(url: &str) -> String {
     let after_host = url.find("://").map_or(0, |at| at + 3);
     let path = url[after_host..]
-        .find('/')
+        .find(['/', '?', '#'])
         .map_or(url.len(), |at| after_host + at);
     let mut out = url[..path].to_owned();
     for byte in url[path..].bytes() {
@@ -88,6 +133,10 @@ unsafe fn read(
             body: data
                 .as_ref()
                 .map_or_else(Vec::new, |data| data.bytes().to_vec()),
+            url: response
+                .URL()
+                .and_then(|url| url.absoluteString())
+                .map_or_else(String::new, |url| url.to_string()),
         })
     }
 }
@@ -120,7 +169,17 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
                 how.setTimeoutIntervalForRequest(seconds);
                 how.setTimeoutIntervalForResource(seconds);
             }
-            let session = NSURLSession::sessionWithConfiguration(&how);
+            let session = if call.redirects {
+                NSURLSession::sessionWithConfiguration(&how)
+            } else {
+                // The session keeps it as long as it needs it.
+                let stay = Stay::new();
+                NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
+                    &how,
+                    Some(ProtocolObject::from_ref(&*stay)),
+                    None,
+                )
+            };
             let (answer, answers) = mpsc::channel();
             let done = RcBlock::new(move |data, response, error| {
                 // These are the arguments of the handler.
@@ -146,7 +205,16 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
 
 #[cfg(test)]
 mod tests {
-    use super::{as_bytes, from_bytes};
+    use super::{as_bytes, from_bytes, in_ascii};
+
+    #[test]
+    fn addresses_are_ascii() {
+        assert_eq!(
+            in_ascii("https://a.org/bär?q=ä"),
+            "https://a.org/b%C3%A4r?q=%C3%A4"
+        );
+        assert_eq!(in_ascii("https://a.org?q=ä"), "https://a.org?q=%C3%A4");
+    }
 
     #[test]
     fn headers_are_utf_8() {

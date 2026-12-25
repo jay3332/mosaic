@@ -180,13 +180,21 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, ...more });
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, $redirects: true, ...more });
 test('http', async () => {
   const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
   same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
   same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
+  same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+});
+test('http: answers that lead elsewhere', async () => {
+  const { _0: there } = await result(() => m.send(request('moved#a')));
+  same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
+  // Without following, a page isn't told more than that there is one.
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: '', $url: location.origin + '/echo/moved' } });
+  same((await result(() => m.send(request('404', { $redirects: false }))))._0._tag, 2);
 });
 test('http: cancelling aborts', async () => {
   let o;
