@@ -279,6 +279,9 @@ impl Parser<'_> {
             {
                 ItemKind::Test(self.test())
             }
+            T::Test if matches!(self.nth(1), T::LParen | T::Dot) && self.at_test_call() => {
+                ItemKind::Test(self.test_call()?)
+            }
             T::Explore if declares => ItemKind::Explore(self.explore()),
             T::App if declares || self.nth(1) == T::LBrace => ItemKind::App(self.app()),
             // `component` alone, while someone is typing.
@@ -518,7 +521,13 @@ impl Parser<'_> {
             let alias = if p.at(T::As) {
                 p.bump();
                 if p.tok.kind.is_name() {
-                    Some(p.ident())
+                    let alias = p.ident();
+                    // It stands for the same thing, so it has the same form.
+                    match p.slice(name.span).starts_with(char::is_uppercase) {
+                        true => p.declare(alias, Case::Upper, "type"),
+                        false => p.declare(alias, Case::Snake, "value"),
+                    }
+                    Some(alias)
                 } else {
                     p.expected("a name after `as`");
                     None
@@ -669,10 +678,15 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        self.in_test = true;
-        let body = self.beside(Self::block);
-        self.in_test = false;
+        let body = self.test_block();
         Test { name, with, body }
+    }
+
+    pub(super) fn test_block(&mut self) -> Block {
+        (self.in_test, self.gives_nothing) = (true, true);
+        let body = self.beside(Self::block);
+        (self.in_test, self.gives_nothing) = (false, false);
+        body
     }
 
     /// Reports that what declares `name` needs its type, and suggests that of `value` when it is a literal.
