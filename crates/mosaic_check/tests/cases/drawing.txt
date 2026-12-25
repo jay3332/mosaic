@@ -484,6 +484,10 @@ draw Library(level: int) {
   func pixel(at: Point, size: Size) -> Color = shade(level)
   func shade(level: int) -> Color = Color.from_channels(level.pow(2), 0, 0, 255)
 }
+>> gpu.unsupported 6:57 `level.pow(2)`: text can't be used on a graphics card
+>>   5:48 `shade(level)`: called from here
+>>   note: It has no memory for texts, and nothing that could show them.
+>>   note: it is in the function of the library that is called here
 >> gpu.unsupported 6:57 `level.pow(2)`: `while` can't be used on a graphics card
 >>   5:48 `shade(level)`: called from here
 >>   note: A loop that never ends would hang the screen. `for i in 0..<100` with `break` says how often it runs at most.
