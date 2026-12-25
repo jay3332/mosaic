@@ -91,13 +91,7 @@ impl Writer {
         let Focus { place, ty, .. } = self.foci[focus].clone();
         let is_name = place.vars.is_empty();
         let of_states = u32::from(!is_name);
-        let kind = self.rng.weighted([
-            2,
-            1,
-            2,
-            2 * of_states,
-            2 * of_states * u32::from(place.is_target),
-        ]);
+        let kind = self.rng.weighted([2, 1, 2, 2 * of_states, 2 * of_states]);
         let ways = match kind {
             2 if !is_name => Ways {
                 exits: true,
@@ -130,10 +124,17 @@ impl Writer {
                 let [good, bad] = [true, false].map(|fits| self.other_value(focus, fits));
                 let open = self.fresh("open");
                 state = format!("  state {open} = true\n");
-                format!(
-                    "if {open} {{ Text(\"\", on disappear => {{ {bad} }}) }}\n      Need{ty}(it: {ask})\n      \
-                     Runs(on ready => {{ {open} = false; {good} }})"
-                )
+                let leaving = format!("if {open} {{ Text(\"\", on disappear => {{ {bad} }}) }}");
+                // What stands behind it is made after the handler, or is there already and has to follow another change.
+                if self.rng.chance(50) {
+                    format!(
+                        "{leaving} else {{ Need{ty}(it: {ask}) }}\n      Runs(on ready => {{ {open} = false }})"
+                    )
+                } else {
+                    format!(
+                        "{leaving}\n      Need{ty}(it: {ask})\n      Runs(on ready => {{ {open} = false; {good} }})"
+                    )
+                }
             }
         };
         if !self.ways.has(ways) {

@@ -148,3 +148,13 @@ component App {
   Text("$page")
 }
 test "0" { let _ = render App() }
+
+=== - what is known about a `let` or a parameter is still known in a `defer`
+type Small = int where self < 10
+func need(it: Small) -> int = it
+func f(n: int) -> int {
+  if n >= 10 { return 0 }
+  defer { let _ = need(n) }
+  return 1
+}
+test "0" { let _ = f(5) }

@@ -377,3 +377,21 @@ component App {
   }
 }
 test "0" { (render App()).find(.button, "Close").click() }
+
+=== - disappearing
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Text("open", on disappear => { left = 100 }) } else { Few(left: left) }
+    }
+    Button(on click => { is_open = false }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
