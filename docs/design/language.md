@@ -142,7 +142,7 @@ A struct with a private field that has no default is made only in its module, wh
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
 (or a path into one, also through `?.`); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
-**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
+**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`. A part can have a default, `case heading(words: string, number: string = "")`, which `json.decode` uses as well.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
 `Step.cases`, the list of them, and `step.name`.
 
@@ -320,7 +320,7 @@ component TrackList {
 |---|---|
 | `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required, except for a `View`, which is empty then |
 | `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site. Only `click()` needs no handler where `href` is given |
-| `event name?(p: T)` | Optional event; calling it with no handler does nothing |
+| `event name?(p: T)` | Optional event; calling it with no handler does nothing. `name != none` says whether there is one; `on name => name()` hands on an event of the component around it, and counts only if that one is handled |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
 | `computed name[: T] = e` | Pure and cached; always up to date when read |
 | `async computed name = e` | `e` is a call to an async function. Gives `Load<T, E>` (`E` is `never` if the function returns no `Result`). Reruns when its inputs change, cancelling the old run. Has `.value` (the last `ready` value, kept while reloading) and `.reload()` |
@@ -367,7 +367,7 @@ component Rows {
 }
 ```
 
-- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
+- `for` needs `key` when anything in its body has something to lose: state, a transition, a text field. Otherwise, and for ranges of integers and the `indices` of a list, position is the key. Two items with the same key are told apart by their order, and the tools report them (`view.duplicate_key`).
 - `provide locale = "fr" { … }` sets a context for everything inside. The `{` after its value, also after a lambda, opens this block.
 - Views are data describing the screen. Building one twice makes two instances.
 
@@ -392,7 +392,7 @@ Every view accepts these, including your own components, where they apply to the
 |---|---|
 | Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
 | Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
-| Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
+| Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
@@ -459,7 +459,7 @@ component SaveBar {
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
   component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
-- `raw` marks deliberate exceptions so they are easy to find.
+- `raw` marks deliberate exceptions so they are easy to find. It stands in front of the whole value, or in front of that of one branch: `pad: if wide { raw 7px } else { space.sm }`.
 
 ## 10 Layout model
 
@@ -808,7 +808,7 @@ A file with no `app` runs its only exported component, or the one called `App`.
 Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
-`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build.
+`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build. Such code is the branches of an `if` or `match` that asks for it there, also with `!`, `&&` and `||`: what a state or `computed` was given isn't followed. A program with its own implementation of `system` keeps everything.
 
 **Fidelity** says how alike the targets must be:
 

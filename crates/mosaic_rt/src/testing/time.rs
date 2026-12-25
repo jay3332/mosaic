@@ -20,7 +20,7 @@ struct Timer {
     clock: *const Inst,
     due: f64,
     ticket: Ticket,
-    /// It gets the time since the frame before.
+    /// It gets the time from the call to the frame.
     is_frame: bool,
 }
 
@@ -49,7 +49,7 @@ impl Clocks {
         self.forget_dropped();
         let timed: HashSet<Ticket> = self.timers.iter().map(|timer| timer.ticket).collect();
         with(|rt| {
-            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|(ticket, _)| *ticket).collect();
+            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|wait| wait.ticket).collect();
             (rt.ops.all())
                 .filter(|ticket| !timed.contains(ticket) && !frames.contains(ticket))
                 .min()

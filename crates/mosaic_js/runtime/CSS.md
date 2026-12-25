@@ -121,7 +121,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
 | `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
-| `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
+| `border` | `border: 1px solid #abc`; edges `border-block-width: <top> <bottom>`, `border-inline-width: <start> <end>`, and the same for `-color` and `-style`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |
 | `opacity`, `blur` | `opacity`, `filter: blur()` |

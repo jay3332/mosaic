@@ -794,15 +794,8 @@ impl<'p> Builder<'_, '_, 'p> {
                 .any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
         if let ([Piece::For(piece)], true) = (children.as_mut_slice(), is_lazy) {
             let body = self.frames[piece.frame].views.as_slice();
-            let is_list = matches!(
-                self.cx
-                    .program
-                    .types
-                    .get(self.cx.layouts.base(piece.iter.expr.ty)),
-                mosaic_ir::Ty::List(_)
-            );
-            piece.lazy = (piece.range.is_some() || is_list)
-                && matches!(body, [Piece::Node(_) | Piece::Comp(_)])
+            // The scene counts one view for each item. Without a word from here it lays out all views that are there.
+            piece.lazy = matches!(body, [Piece::Node(_) | Piece::Comp(_)])
                 && self.frames[piece.frame].yields == Yield::One;
         }
         NodePiece {

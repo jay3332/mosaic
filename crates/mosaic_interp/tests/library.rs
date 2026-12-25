@@ -584,6 +584,11 @@ fn optional_views() {
 }
 
 #[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");

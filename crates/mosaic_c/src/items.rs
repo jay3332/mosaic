@@ -97,6 +97,8 @@ pub enum Item {
     MapList(TyId, MapPart, TyId),
     /// The value that a field gets when a JSON object doesn't have it.
     Default(StructId, u32),
+    /// The same for a part of a case, with the numbers of both.
+    PartDefault(EnumId, u32, u32),
     /// Constants for the cases of an enum.
     Cases(EnumId),
     /// A string that is written in the program.
@@ -141,6 +143,8 @@ pub enum Item {
     Computed(CompId, CellId),
     /// The function that gives a property of a component another value.
     Setter(CompId, CellId),
+    /// The function that gives the value which a property has when nobody says one, where that needs more than an expression.
+    Usual(CompId, CellId),
     /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
     Shown(CompId, u32),
     /// The same block, which has no parameters, as a function that gives the view.

@@ -75,6 +75,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
+    "crates/mosaic_js/tests/programs/views.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -109,7 +110,7 @@ const TESTED_TOO: &[&str] = &[
     "std/ui/dates.mos",
 ];
 
-/// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not.
+/// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
 fn test_blocks() {
     if !common::has_browser() {
@@ -117,8 +118,12 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
-        let app = build(path, &Entry::Tests, true);
+    let builds = TESTED
+        .iter()
+        .chain(more)
+        .flat_map(|path| [(path, true), (path, false)]);
+    for (path, is_dev) in builds {
+        let app = build(path, &Entry::Tests, is_dev);
         let program = Rc::clone(&app.program);
         let found = run_tests(&[app]).remove(0);
         assert_eq!(
@@ -139,7 +144,7 @@ fn test_blocks() {
             {
                 let error = found.error.as_deref().unwrap_or("it is right");
                 wrong.push(format!(
-                    "{path}, {:?}: {error}\nwanted: {end:?}\n",
+                    "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
                     found.name
                 ));
             }
@@ -438,6 +443,33 @@ fn platform_views() {
             assert_eq!(*found, wanted, "dev: {is_dev}");
         }
     }
+}
+
+/// What visitors of several kinds see before the script runs, and how much of it the script keeps.
+const PAGES: &str = include_str!("golden/pages.txt");
+
+#[test]
+fn first_screens() {
+    let app = build(
+        "crates/mosaic_js/tests/programs/pages.mos",
+        &Entry::App,
+        false,
+    );
+    // Nothing can ever happen in this one.
+    let hello = build("examples/hello.mos", &Entry::App, false);
+    let read = |app: &App| std::fs::read_to_string(app.folder.join("index.html")).expect("a page");
+    assert!(read(&hello).contains("Hello, world</p>"));
+    assert!(!read(&hello).contains("<script") && !hello.folder.join("app.js").exists());
+    if !common::has_browser() {
+        return;
+    }
+    let folder = app.folder.to_str().expect("a path that is text");
+    let found = browser("first.mjs", &[folder, "/", "/about", "/bird/Wren"]);
+    let wanted: Vec<_> = PAGES
+        .lines()
+        .map(|line| Json::parse(line).expect("a line of JSON"))
+        .collect();
+    assert_eq!(found, wanted, "{folder}");
 }
 
 /// The files in a folder, given from the folder of the project.
