@@ -9,9 +9,11 @@ use super::{Order, Outcome, STOP, lists};
 /// What the runtime needs of a kernel.
 pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
     let lists = kernel.params.iter().filter(|p| p.is_list());
+    let spirv = mosaic_spirv::kernel(&kernel.wgsl);
     Shader {
         metal: kernel.metal.clone().into(),
         compute: kernel.compute.clone().into(),
+        spirv: spirv.unwrap_or_else(|why| panic!("{why}")).into(),
         wgsl: kernel.wgsl.clone().into(),
         pixels: kernel.pixels.clone().into(),
         result: kernel.words(),
@@ -175,10 +177,52 @@ pub fn compare(compute: &mut Compute, judge: &mut Judge, program: &Program, case
     tasks.compare(judge, &outcomes);
 }
 
-/// Every way to a graphics card that there is here, with its name, and whether it is a real one, whose arithmetic also follows the
-/// standard exactly.
-pub fn cards() -> Vec<(&'static str, bool, Compute)> {
-    let mut all = vec![("this system's", true, Compute::new())];
+/// A way to a graphics card.
+pub struct Way {
+    pub name: &'static str,
+    /// Whether it is a real one, and not software that does its work.
+    pub is_card: bool,
+    /// Whether its arithmetic follows the standard, and whether its other functions are nearly exact: see [`Judge`].
+    pub strict: bool,
+    pub near: bool,
+    pub compute: Compute,
+}
+
+impl Way {
+    pub fn judge(&self) -> Judge {
+        Judge {
+            near: self.near,
+            ..Judge::new(self.name, self.strict)
+        }
+    }
+}
+
+/// Every way that there is here.
+pub fn cards() -> Vec<Way> {
+    let is_apple = cfg!(target_vendor = "apple");
+    let mut all = vec![Way {
+        name: if is_apple { "Metal" } else { "Vulkan" },
+        is_card: true,
+        strict: true,
+        near: is_apple,
+        compute: Compute::new(),
+    }];
+    if !is_apple {
+        all.push(Way {
+            name: "Vulkan without a card",
+            is_card: false,
+            strict: true,
+            near: false,
+            compute: Compute::with_vulkan(|card| card.is_software),
+        });
+    }
+    let opengl = |name, compute| Way {
+        name,
+        is_card: false,
+        strict: false,
+        near: false,
+        compute,
+    };
     // The context that paints.
     #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
     match mosaic_gpu::Gpu::offscreen() {
@@ -188,7 +232,7 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             let compute = unsafe {
                 Compute::with_opengl(move || gpu.make_current(), move |name| same.find(name))
             };
-            all.push(("OpenGL", false, compute));
+            all.push(opengl("OpenGL", compute));
         }
         Err(problem) => println!("OpenGL: {problem}"),
     }
@@ -197,15 +241,16 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
         // SAFETY: the context stays, and is made current whenever that is asked for.
         let compute =
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
-        all.push(("OpenGL ES", false, compute));
+        all.push(opengl("OpenGL ES", compute));
     }
-    all.retain_mut(|(name, is_card, compute)| {
-        let card = compute.card_name();
+    all.retain_mut(|way| {
+        super::block_on(super::look(&mut way.compute));
+        let card = way.compute.card_name();
         // The Macs of GitHub are virtual, and so is what they have as a card.
-        *is_card &= !card
+        way.is_card &= !card
             .as_ref()
             .is_some_and(|card| card.contains("Paravirtual"));
-        println!("{name}: {card:?} {:?}", compute.reports());
+        println!("{}: {card:?} {:?}", way.name, way.compute.reports());
         card.is_some()
     });
     all

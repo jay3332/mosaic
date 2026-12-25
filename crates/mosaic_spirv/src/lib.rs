@@ -1,0 +1,114 @@
+//! Translates the shaders that `mosaic_shader` writes into SPIR-V, the language of Vulkan.
+//!
+//! Only the tools need this. What programs get are the words, which every driver of Vulkan reads.
+//!
+//! Sums, differences and products are those of the processor, bit for bit, which other shaders don't promise. The one exception are numbers below
+//! 2^-126: a card may take them for zero. Drivers would also join a product and a sum into one operation with a single rounding, so each of them is
+//! marked. NaN, infinities and the sign of zero stay, and results are rounded to the nearest. The last one is only asked for if nothing is divided:
+//! quotients aren't exact on cards anyway, and drivers of NVIDIA (580.159.04) end the program if a module has both.
+
+use naga::back::spv;
+use naga::valid::{Capabilities, ValidationFlags, Validator};
+
+// Numbers from the specification of SPIR-V.
+const HEADER: usize = 5;
+const EXTENSION: u16 = 10;
+const ENTRY_POINT: u16 = 15;
+const EXECUTION_MODE: u16 = 16;
+const CAPABILITY: u16 = 17;
+const TYPE_FLOAT: u16 = 22;
+const DECORATE: u16 = 71;
+const MEMBER_DECORATE: u16 = 72;
+/// Sums, differences and products of numbers and vectors, also in larger pieces.
+const EXACT: [u16; 8] = [129, 131, 133, 142, 143, 144, 145, 146];
+const DOT: u16 = 148;
+/// Quotients and remainders.
+const DIVISIONS: [u16; 3] = [136, 140, 141];
+const NO_CONTRACTION: u32 = 42;
+/// The abilities to keep NaN, infinities and the sign of zero, and to round to the nearest. The mode for each has a number that is less by this.
+const KEEPS_ZERO_AND_NAN: u32 = 4466;
+const ROUNDS_TO_NEAREST: u32 = 4467;
+const FROM_ABILITY_TO_MODE: u32 = 5;
+
+/// Translates a kernel for Vulkan from 1.1 on: the text that `mosaic_shader::Kernel` has for WebGPU. Its function is still called `mo_main`.
+///
+/// # Errors
+/// If it isn't right, with the place.
+pub fn kernel(wgsl: &str) -> Result<Vec<u32>, String> {
+    let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
+    let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
+        .validate(&module)
+        .map_err(|e| e.emit_to_string(wgsl))?;
+    let options = spv::Options {
+        // What every Vulkan from 1.1 on reads.
+        lang_version: (1, 3),
+        flags: spv::WriterFlags::empty(),
+        // Functions of Mosaic look at every index themselves, and may count for a long time.
+        force_loop_bounding: false,
+        ..Default::default()
+    };
+    let words = spv::write_vec(&module, &info, &options, None).map_err(|e| e.to_string())?;
+    Ok(exactly(&words))
+}
+
+/// The instructions of a module: the number of each, and all its words.
+fn instructions(words: &[u32]) -> impl Iterator<Item = (u16, &[u32])> {
+    let mut rest = &words[HEADER..];
+    std::iter::from_fn(move || {
+        let first = *rest.first()?;
+        let (instruction, more) = rest.split_at((first >> 16) as usize);
+        rest = more;
+        Some((first as u16, instruction))
+    })
+}
+
+/// Adds an instruction.
+fn push(out: &mut Vec<u32>, operation: u16, operands: &[u32]) {
+    out.push((operands.len() as u32 + 1) << 16 | u32::from(operation));
+    out.extend(operands);
+}
+
+/// Asks for exact results.
+fn exactly(words: &[u32]) -> Vec<u32> {
+    let has = |wanted: &[u16]| instructions(words).any(|(op, _)| wanted.contains(&op));
+    let mut abilities = Vec::new();
+    if has(&[TYPE_FLOAT]) {
+        abilities.push(KEEPS_ZERO_AND_NAN);
+        if !has(&DIVISIONS) {
+            abilities.push(ROUNDS_TO_NEAREST);
+        }
+    }
+    let mut out = words[..HEADER].to_vec();
+    for &ability in &abilities {
+        push(&mut out, CAPABILITY, &[ability]);
+    }
+    let (mut needs_extension, mut needs_marks) = (!abilities.is_empty(), true);
+    for (op, instruction) in instructions(words) {
+        if op != CAPABILITY && needs_extension {
+            // A text ends with a zero byte, and fills whole words.
+            let name = b"SPV_KHR_float_controls\0\0";
+            let name = name
+                .chunks_exact(4)
+                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+            push(&mut out, EXTENSION, &name.collect::<Vec<u32>>());
+            needs_extension = false;
+        }
+        if matches!(op, DECORATE | MEMBER_DECORATE) && needs_marks {
+            for (op, instruction) in instructions(words) {
+                if EXACT.contains(&op) || op == DOT {
+                    push(&mut out, DECORATE, &[instruction[2], NO_CONTRACTION]);
+                }
+            }
+            needs_marks = false;
+        }
+        out.extend(instruction);
+        // A kernel has one entry point, which its modes follow.
+        if op == ENTRY_POINT {
+            for &ability in &abilities {
+                let mode = ability - FROM_ABILITY_TO_MODE;
+                push(&mut out, EXECUTION_MODE, &[instruction[2], mode, 32]);
+            }
+        }
+    }
+    out
+}

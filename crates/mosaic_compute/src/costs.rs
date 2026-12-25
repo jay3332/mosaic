@@ -144,13 +144,12 @@ fn hex(mut value: u64) -> String {
     out
 }
 
-/// A number that stands for some texts. It is the same in every run.
-pub(crate) fn key(texts: &[&str]) -> u64 {
+/// A number that stands for some texts and words. It is the same in every run.
+pub(crate) fn key(texts: &[&str], words: &[u32]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325u64;
-    for text in texts {
-        for byte in text.bytes().chain([0]) {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-        }
+    let texts = texts.iter().flat_map(|text| text.bytes().chain([0]));
+    for part in texts.map(u32::from).chain(words.iter().copied()) {
+        hash = (hash ^ u64::from(part)).wrapping_mul(0x0100_0000_01b3);
     }
     hash
 }
@@ -167,10 +166,11 @@ mod tests {
             many: 1.25,
             card: 0.031,
         };
-        costs.set(key(&["a", "b"]), cost);
+        costs.set(key(&["a", "b"], &[]), cost);
         costs.set(7, Cost::default());
         assert_eq!(Costs::read(&costs.write()), costs);
-        assert_ne!(key(&["a", "b"]), key(&["ab", ""]));
+        assert_ne!(key(&["a", "b"], &[]), key(&["ab", ""], &[]));
+        assert_ne!(key(&["a"], &[1]), key(&["a"], &[2]));
         let odd = "nonsense\n0000000000000009 1 2\n00000000000000a0 1000 -5 3\n0000000000000008 1000 2000 3000";
         let read = Costs::read(odd);
         assert_eq!(read.0.len(), 1);

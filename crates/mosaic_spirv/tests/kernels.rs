@@ -1,0 +1,144 @@
+//! Kernels of every function that the tests of `mosaic_shader` have, and of random ones.
+//!
+//! `spirv-val` of the SDK of Vulkan reads the result, if it is there. `SPIRV_VAL` says where, if it isn't in the usual places.
+
+#[path = "../../mosaic_shader/tests/common/mod.rs"]
+#[allow(dead_code)]
+mod common;
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use common::random::{random_cases, seeds};
+use common::{Case, cases};
+use mosaic_ir::Program;
+use mosaic_shader::Kernel;
+
+/// The instructions of a module: the number of each, and all its words.
+fn instructions(words: &[u32]) -> Vec<(u16, &[u32])> {
+    assert_eq!(words[0], 0x0723_0203, "every module begins with this");
+    let (mut rest, mut all) = (&words[5..], Vec::new());
+    while let Some(first) = rest.first() {
+        let (instruction, more) = rest.split_at((first >> 16) as usize);
+        all.push((*first as u16, instruction));
+        rest = more;
+    }
+    all
+}
+
+const FLOAT_TYPE: u16 = 22;
+const DECORATE: u16 = 71;
+/// Sums, differences and products.
+const EXACT: [u16; 3] = [129, 131, 133];
+/// Quotients and two kinds of remainders.
+const DIVISIONS: [u16; 3] = [136, 140, 141];
+
+/// What a module asks for: to keep NaN and the sign of zero, and to round to the nearest.
+fn abilities(words: &[u32]) -> (bool, bool) {
+    let has = |ability: u32| {
+        let all = instructions(words);
+        let asks = all.iter().any(|(_, i)| **i == [2 << 16 | 17, ability]);
+        let mode = all
+            .iter()
+            .any(|(op, i)| *op == 16 && i[2..] == [ability - 5, 32]);
+        assert_eq!(asks, mode);
+        asks
+    };
+    (has(4466), has(4467))
+}
+
+/// Looks whether a module is right.
+fn validate(name: &str, words: &[u32]) {
+    let all = instructions(words);
+    let has = |ops: &[u16]| all.iter().any(|(op, _)| ops.contains(op));
+    // Both together end the program that gives them to the driver of NVIDIA.
+    let divides = has(&DIVISIONS);
+    let floats = has(&[FLOAT_TYPE]);
+    assert_eq!(abilities(words), (floats, floats && !divides), "{name}");
+    let marked: Vec<u32> = all
+        .iter()
+        .filter(|(op, i)| *op == DECORATE && i[2] == 42)
+        .map(|(_, i)| i[1])
+        .collect();
+    for (op, i) in &all {
+        if EXACT.contains(op) {
+            assert!(marked.contains(&i[2]), "{name}");
+        }
+    }
+    let tool = std::env::var_os("SPIRV_VAL").unwrap_or("spirv-val".into());
+    let tool = Command::new(tool)
+        .args(["--target-env", "vulkan1.1", "-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut tool) = tool else {
+        return;
+    };
+    let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+    tool.stdin.take().unwrap().write_all(&bytes).unwrap();
+    let result = tool.wait_with_output().unwrap();
+    assert!(result.status.success(), "{name}: {result:?}");
+}
+
+/// Every function with lists as its arguments, and with a list and one value for all.
+fn translate(program: &Program, cases: &[Case]) -> usize {
+    let mut count = 0;
+    for case in cases {
+        let params = program.funcs[case.func].params as usize;
+        for all in [true, false] {
+            let each: Vec<_> = (0..params).map(|i| all || i == 0).collect();
+            let Ok(kernel) = Kernel::new(program, case.func, &each) else {
+                continue;
+            };
+            let words = mosaic_spirv::kernel(&kernel.wgsl)
+                .unwrap_or_else(|why| panic!("{}: {why}", case.name));
+            validate(&case.name, &words);
+            count += 1;
+        }
+    }
+    count
+}
+
+#[test]
+fn kernels_are_right() {
+    let (program, cases) = cases();
+    let count = translate(&program, &cases);
+    println!("{count} kernels");
+    assert!(count > 200);
+}
+
+#[test]
+fn random_kernels_are_right() {
+    for seed in seeds() {
+        let (program, cases) = random_cases(seed, 60, true);
+        assert!(translate(&program, &cases) > 60, "seed {seed}");
+    }
+}
+
+/// Only what is exact anyway asks for a way to round.
+#[test]
+fn what_modules_ask_for() {
+    let kernel = |function: &str| {
+        let program = common::compile(function);
+        let made = Kernel::new(&program, common::find(&program, "f"), &[true]).unwrap();
+        mosaic_spirv::kernel(&made.wgsl).unwrap()
+    };
+    let float = |body: &str| {
+        abilities(&kernel(&format!(
+            "export func f(x: float32) -> float32 = {body}"
+        )))
+    };
+    assert_eq!(
+        abilities(&kernel("export func f(x: int) -> int = x / 3")),
+        (false, false)
+    );
+    assert_eq!(float("x * 2 + 1"), (true, true));
+    assert_eq!(float("x / 3"), (true, false));
+}
+
+#[test]
+fn mistakes_have_a_place() {
+    let error = mosaic_spirv::kernel("fn f() -> i32 { return true; }").unwrap_err();
+    assert!(error.contains("wgsl:1:"), "{error}");
+}

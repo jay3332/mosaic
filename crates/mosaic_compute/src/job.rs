@@ -229,8 +229,11 @@ impl Job {
             return Ok(false);
         }
         let cost = all.costs.get(self.kernel.key);
-        // Whatever the card does, it isn't worth finding out if there is one.
-        if !forced && cost.processor(left, all.threads) < WORTH_THREADS / 2.0 {
+        let time = cost.processor(left, all.threads);
+        // Whatever the card does, it isn't worth finding out if there is one. If that takes long, kernels first have to have run for as long.
+        let is_worth_it =
+            time >= WORTH_THREADS / 2.0 && (all.card.is_some() || all.missed + time >= all.price);
+        if !forced && !is_worth_it {
             return Ok(false);
         }
         let Some(latency) = all.latency() else {
@@ -320,6 +323,9 @@ impl Job {
             )
         });
         let time = clock() - before;
+        if self.card && all.card.is_none() {
+            all.missed += time;
+        }
         if let Err((at, code)) = done {
             self.phase = Phase::Done;
             return Err(Error::Stopped { at, code });

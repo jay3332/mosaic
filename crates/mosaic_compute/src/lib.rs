@@ -44,6 +44,8 @@ mod opengl;
 mod processor;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "vulkan")]
+mod vulkan;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -59,15 +61,19 @@ use data::{Node, State, Trash, Waste};
 
 pub use data::Data;
 pub use job::Job;
+#[cfg(feature = "vulkan")]
+pub use mosaic_vulkan;
 pub use processor::{Column, Reference};
 
-/// A kernel for graphics cards: what `mosaic_shader::Kernel` has. Only the text for the system on which the program runs is needed.
+/// A kernel for graphics cards: what `mosaic_shader::Kernel` has. Only what is for the system on which the program runs is needed.
 #[derive(Clone, Debug, Default)]
 pub struct Shader {
     /// For macOS and iOS.
     pub metal: Cow<'static, str>,
     /// For OpenGL with compute shaders.
     pub compute: Cow<'static, str>,
+    /// For Vulkan: what `mosaic_spirv::kernel` makes of the text for WebGPU. Drivers don't look whether it is right.
+    pub spirv: Cow<'static, [u32]>,
     /// For WebGPU.
     pub wgsl: Cow<'static, str>,
     /// For WebGL 2.
@@ -86,6 +92,7 @@ impl Shader {
         Self {
             metal: Cow::Borrowed(""),
             compute: Cow::Borrowed(""),
+            spirv: Cow::Borrowed(&[]),
             wgsl: Cow::Borrowed(""),
             pixels: Cow::Borrowed(""),
             result,
@@ -94,11 +101,12 @@ impl Shader {
         }
     }
 
-    /// Whether there is a text for a system.
+    /// Whether there is something for a system.
     fn is_for(&self, system: System) -> bool {
         match system {
             System::Metal => !self.metal.is_empty(),
             System::OpenGl => !self.compute.is_empty(),
+            System::Vulkan => !self.spirv.is_empty(),
             System::Web => !self.wgsl.is_empty() || !self.pixels.is_empty(),
         }
     }
@@ -110,6 +118,7 @@ impl Shader {
 enum System {
     Metal,
     OpenGl,
+    Vulkan,
     Web,
 }
 
@@ -159,7 +168,8 @@ impl Kernel {
     }
 
     fn make(shader: Shader, reference: Box<Reference>, nearly: bool) -> Self {
-        let key = costs::key(&[&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels]);
+        let texts = [&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels];
+        let key = costs::key(&texts.map(|text| &**text), &shader.spirv);
         Self {
             shader,
             reference,
@@ -240,6 +250,9 @@ pub struct Compute {
     card: Option<Box<dyn Card>>,
     /// How often there will be another try to find one.
     tries: u32,
+    /// How long it takes to find one, in nanoseconds, and how long kernels have run on the processor that could have run on it.
+    price: f64,
+    missed: f64,
     /// Number of the card, and of the next one after it was lost.
     generation: u64,
     /// Kernels on the card, and those that it doesn't take.
@@ -265,8 +278,13 @@ const MOST_LOSSES: u32 = 3;
 impl Compute {
     /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it.
     ///
-    /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
+    /// On Linux, Windows and Android this needs the feature `vulkan`, and takes the first card that isn't only imitated by the processor. Without the
+    /// feature there is [`Compute::with_opengl`] for a context that the program has.
     pub fn new() -> Self {
+        #[cfg(feature = "vulkan")]
+        if !cfg!(any(target_vendor = "apple", target_arch = "wasm32")) {
+            return Self::with_vulkan(|card| !card.is_software);
+        }
         Self::with(
             System::HERE,
             Box::new(|| {
@@ -278,6 +296,20 @@ impl Compute {
                 Err("there is no way to a graphics card".into())
             }),
         )
+    }
+
+    /// Computes with Vulkan from 1.1 on, and the first card for which this is true. Another thread opens it, which takes more than a tenth of a second,
+    /// and until then kernels run on the processor.
+    #[cfg(feature = "vulkan")]
+    pub fn with_vulkan(
+        may_use: impl Fn(&mosaic_vulkan::Card) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut connect = vulkan::connect(std::sync::Arc::new(may_use));
+        let connect = move || Ok(connect()?.map(|card| Box::new(card) as Box<dyn Card>));
+        Self {
+            price: vulkan::PRICE,
+            ..Self::with(System::Vulkan, Box::new(connect))
+        }
     }
 
     /// Computes with OpenGL from 4.3 on, or OpenGL ES from 3.1 on. `enter` makes a context current, and returns `false` if it is gone. `find` finds
@@ -316,6 +348,8 @@ impl Compute {
             connect,
             card: None,
             tries: MOST_LOSSES,
+            price: 0.0,
+            missed: 0.0,
             generation: 0,
             programs: Vec::new(),
             costs: Costs::default(),

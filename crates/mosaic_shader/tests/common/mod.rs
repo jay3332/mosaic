@@ -407,9 +407,11 @@ fn put(
 /// How far floating-point results were off, in units in the last place, by function.
 pub struct Judge {
     pub language: &'static str,
-    /// Whether `+ - *` have to be exact, NaN has to be NaN, and the other functions nearly exact. GLSL, WGSL and HLSL allow the compiler
-    /// to compute `a * b + c` at once, to divide by multiplying, and to assume that nothing is NaN.
+    /// Whether `+ - *` have to be exact, and NaN has to be NaN. GLSL, WGSL and HLSL allow the compiler to compute `a * b + c` at once, to
+    /// divide by multiplying, and to assume that nothing is NaN.
     pub strict: bool,
+    /// Whether the other functions have to be nearly exact, which Vulkan doesn't promise either.
+    pub near: bool,
     pub problems: Vec<String>,
     pub runs: usize,
     pub stops: usize,
@@ -423,6 +425,7 @@ impl Judge {
         Self {
             language,
             strict,
+            near: strict,
             problems: Vec::new(),
             runs: 0,
             stops: 0,
@@ -450,7 +453,7 @@ impl Judge {
                     stopped.is_some_and(|s| s.reason.name() == *code && s.span == *span)
                 }
                 (End::Words(_), Some(_)) => false,
-                (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {
+                (End::Words(_), None) if self.is_unpromised(case, input, &kinds) => {
                     self.unpromised += 1;
                     true
                 }
@@ -508,7 +511,7 @@ impl Judge {
             let End::Words(expected) = &case.expected[*run] else {
                 panic!("it stops");
             };
-            if !self.strict && unpromised(case, &case.inputs[*run], &kinds) {
+            if self.is_unpromised(case, &case.inputs[*run], &kinds) {
                 self.unpromised += 1;
                 continue;
             }
@@ -529,7 +532,7 @@ impl Judge {
     /// How far off a value may be: in units in the last place, or in this part of 1 if the value is small.
     fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
         match (kind, case.alike) {
-            (Type::Float, Alike::Near) if self.strict => 6.0,
+            (Type::Float, Alike::Near) if self.near => 6.0,
             (Type::Float, Alike::Near) => match case.name.as_str() {
                 // WGSL only promises 2^-11, and the tangent is their quotient. `exp` may be off by 3 + 2 * |x|.
                 "small_near_sin" | "small_near_cos" => 4096.0,
@@ -594,6 +597,27 @@ impl Judge {
         }
     }
 
+    /// Whether the language leaves open what a function gives for these arguments.
+    fn is_unpromised(&self, case: &Case, input: &[u32], results: &[Type]) -> bool {
+        let has = |what: &dyn Fn(f32) -> bool| {
+            let floats = input.iter().zip(&case.kinds);
+            let mut floats = floats.filter(|(_, kind)| **kind == Type::Float);
+            floats.any(|(word, _)| what(f32::from_bits(*word)))
+        };
+        // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
+        let near = case.alike == Alike::Near
+            && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
+        // Except for what looks at the bits, a number can be equal to NaN.
+        let compares =
+            results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
+        // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
+        let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
+        // So do colors, and there infinity becomes NaN on the way.
+        let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
+        let special = mixes || (compares || chooses) && has(&|x| x.is_nan());
+        near && !self.near || special && !self.strict
+    }
+
     pub fn finish(mut self) {
         self.worst.sort_by(|a, b| b.1.total_cmp(&a.1));
         println!(
@@ -612,26 +636,6 @@ impl Judge {
             self.problems.join("\n")
         );
     }
-}
-
-/// Whether GLSL, WGSL and HLSL leave open what a function gives for these arguments.
-fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
-    let has = |what: &dyn Fn(f32) -> bool| {
-        let floats = input.iter().zip(&case.kinds);
-        let mut floats = floats.filter(|(_, kind)| **kind == Type::Float);
-        floats.any(|(word, _)| what(f32::from_bits(*word)))
-    };
-    // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
-    let near = case.alike == Alike::Near
-        && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
-    // Except for what looks at the bits, a number can be equal to NaN.
-    let compares =
-        results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
-    // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
-    let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
-    // So do colors, and there infinity becomes NaN on the way.
-    let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
-    near || mixes || (compares || chooses) && has(&|x| x.is_nan())
 }
 
 /// The types of the words of a value.

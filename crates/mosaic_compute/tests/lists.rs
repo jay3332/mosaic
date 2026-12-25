@@ -10,8 +10,8 @@ macro_rules! tests {
         $(#[test]
         fn $name() {
             let shaders = shaders();
-            for (name, is_card, mut compute) in cards() {
-                block_on(lists::$name(name, is_card, &mut compute, &shaders));
+            for mut way in cards() {
+                block_on(lists::$name(way.name, way.is_card, &mut way.compute, &shaders));
             }
         })*
     };

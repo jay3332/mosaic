@@ -5,15 +5,15 @@
 mod common;
 
 use common::orders::{cards, compare};
+use common::shader::cases;
 use common::shader::random::{random_cases, seeds};
-use common::shader::{Judge, cases};
 
 #[test]
 fn functions_do_the_same_as_in_the_interpreter() {
     let (program, cases) = cases();
-    for (name, strict, mut compute) in cards() {
-        let mut judge = Judge::new(name, strict);
-        compare(&mut compute, &mut judge, &program, &cases);
+    for mut way in cards() {
+        let mut judge = way.judge();
+        compare(&mut way.compute, &mut judge, &program, &cases);
         let (runs, stops) = (judge.runs, judge.stops);
         let is_all = ["MOSAIC_ONLY", "MOSAIC_SOURCE"]
             .iter()
@@ -28,11 +28,11 @@ fn random_functions_do_the_same() {
     let mut cards = cards();
     for seed in seeds() {
         println!("seed {seed}");
-        for (name, strict, compute) in &mut cards {
+        for way in &mut cards {
             // Without arithmetic of floating-point numbers where a language leaves open how it rounds.
-            let (program, cases) = random_cases(seed, 60, *strict);
-            let mut judge = Judge::new(name, *strict);
-            compare(compute, &mut judge, &program, &cases);
+            let (program, cases) = random_cases(seed, 60, way.strict);
+            let mut judge = way.judge();
+            compare(&mut way.compute, &mut judge, &program, &cases);
             judge.finish();
         }
     }
