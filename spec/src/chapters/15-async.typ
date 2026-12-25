@@ -465,19 +465,20 @@ These services are part of every target. Their functions without a body are call
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
   [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
-  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
-  [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
+  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
+  [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
   [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
-  [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
+  [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
+- `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
 - `print` isn't a service, and needs no declaration. It writes a line to the place for messages of developers.

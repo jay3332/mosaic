@@ -102,6 +102,7 @@ impl Runtime {
     /// Makes a frame of a window at a time of its own clock.
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
+        self.frame_count += 1;
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
@@ -234,6 +235,8 @@ impl Runtime {
                 scope.flag(Flags::LOADS);
             }
             self.just_sized.push(scope.clone());
+        } else {
+            inst.resized_in.set(self.frame_count);
         }
     }
 

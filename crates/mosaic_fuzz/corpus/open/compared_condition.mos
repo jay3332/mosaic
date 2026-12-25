@@ -1,0 +1,10 @@
+// Chapter 10, "Conditions": `hovered` and the others can't be compared. `hovered is true` is an error already, but with `==` nothing
+// is said, and the rule applies always.
+
+component App {
+  Row(when hovered == true { set opacity = 50% }) { "alpha" }
+}
+
+test "a" { render App() }
+
+// error style.condition in line 5

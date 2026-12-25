@@ -271,6 +271,8 @@ impl Shown {
             most_calls: 10_000,
             stack_limit: STACK,
             look: wanted.look,
+            // `pixel` of a drawing runs in the interpreter.
+            shaders: None,
         };
         let outside = Box::new(Outside::new(wanted));
         let session = Session::start(program, outside, setup, options)

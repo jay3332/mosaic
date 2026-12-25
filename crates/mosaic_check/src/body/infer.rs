@@ -191,6 +191,7 @@ impl<'a> Body<'_, 'a> {
         let mut known = callee.known.clone();
         known.resize(count, None);
         self.written_type_args(&sig, &mut known, given, &mut failed);
+        let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
 
         // The signature with unknowns.
         let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
@@ -204,6 +205,7 @@ impl<'a> Body<'_, 'a> {
         let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut without_none = None;
         if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
@@ -213,8 +215,10 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         if let Some(want) = without_none {
             self.result_without_none(&sig, want, given, marks_of_lambdas);
         }
@@ -224,7 +228,7 @@ impl<'a> Body<'_, 'a> {
             failed |= bad;
         }
         if let Some(missing) = known.iter().position(Option::is_none) {
-            if !failed {
+            if !failed && !self.does_not_follow(&sig, missing, &known, given) {
                 self.unknown_type_arg(&sig, missing, given);
             }
             failed = true;
@@ -242,6 +246,7 @@ impl<'a> Body<'_, 'a> {
         if self.c.diagnostics.len() >= marks + 2 {
             let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
             self.other_order(&sig, &args, &types, marks);
+            self.nothing_fits(&sig, &args, given.name, marks);
         }
 
         // Everything has its final type now.
@@ -274,6 +279,27 @@ impl<'a> Body<'_, 'a> {
             ret: self.c.fill(ret, &found),
             lambdas,
             failed,
+        }
+    }
+
+    /// Finds type arguments that follow from others. An argument whose parameter has another type by that isn't done.
+    fn follow_in(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        unknowns: &[TyId],
+        known: &mut [Option<TyId>],
+        fixed: &[bool],
+    ) {
+        for changed in self.follow(&sig.generics, unknowns, known, fixed) {
+            let mut others: Vec<Option<TyId>> =
+                unknowns.iter().map(|_| Some(TypeTable::INT)).collect();
+            others[changed] = None;
+            for arg in args.iter_mut().filter(|arg| arg.done) {
+                let ty = arg.param.map(|param| self.c.fill(types[param], &others));
+                arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
+            }
         }
     }
 
@@ -358,7 +384,10 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
-                        ArgMode::Raw if takes_raw => continue,
+                        ArgMode::Raw if takes_raw => {
+                            self.c.notes.raw(value);
+                            continue;
+                        }
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
@@ -427,10 +456,12 @@ impl<'a> Body<'_, 'a> {
         if want == TypeTable::ERROR || !self.c.is_open(ret) {
             return None;
         }
-        if !matches!(self.c.kind(ret), Ty::Optional(_))
-            && let Ty::Optional(inner) = *self.c.kind(want)
-        {
-            want = inner;
+        if !matches!(self.c.kind(ret), Ty::Optional(_)) {
+            want = match *self.c.kind(want) {
+                // Only one `?`: `none` can be a value for an `int??`.
+                Ty::Optional(inner) if matches!(self.c.kind(ret), Ty::Infer(_)) => inner,
+                _ => self.c.below_optionals(want),
+            };
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {

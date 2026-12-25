@@ -230,12 +230,7 @@ impl<'a> Locale<'a> {
         // Rounding can make a digit more, 999,999 is a million, so there is a second try.
         let mut magnitude = whole - 1;
         loop {
-            let (pattern, before) = self.compact_pattern(magnitude);
-            let power = if pattern.is_empty() {
-                0
-            } else {
-                magnitude.min(14) + 1 - before
-            };
+            let (pattern, power) = self.compact_pattern(magnitude);
             let keep = if whole == 0 {
                 2
             } else {
@@ -256,7 +251,14 @@ impl<'a> Locale<'a> {
         }
     }
 
-    /// The pattern for numbers with so many digits after the first, and how many digits stand before its point.
+    /// The power of ten and the digits after the point of short numbers with so many digits after the first.
+    #[cfg(feature = "data")]
+    pub(crate) fn compact_step(&self, magnitude: i32) -> (u32, u32) {
+        let (_, power) = self.compact_pattern(magnitude);
+        (power as u32, u32::from(magnitude - power < 1))
+    }
+
+    /// The pattern for numbers with so many digits after the first, and the power of ten that its word stands for.
     fn compact_pattern(&self, magnitude: i32) -> (&'a str, i32) {
         if magnitude < 3 {
             return ("", 0);
@@ -270,7 +272,10 @@ impl<'a> Locale<'a> {
         }
         let field = self.field(b'k', index as usize);
         match field.as_bytes().first() {
-            Some(digits @ b'1'..=b'9') => (&field[1..], i32::from(digits - b'0') + more),
+            Some(digits @ b'1'..=b'9') if field.len() > 1 => {
+                let before = i32::from(digits - b'0') + more;
+                (&field[1..], magnitude.min(14) + 1 - before)
+            }
             _ => ("", 0),
         }
     }

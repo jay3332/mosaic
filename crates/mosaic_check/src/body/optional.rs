@@ -457,13 +457,20 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
-        // Only what has no type of its own takes on what is expected.
-        let want = want.filter(|_| self.is_flexible(a));
-        let optional = want.map(|w| match self.c.kind(w) {
-            Ty::Optional(_) => w,
-            _ => self.c.optional(w),
-        });
-        let left = self.value(a, optional);
+        // The type of the left side is its own, and only what has none takes it from the place.
+        let left = match want.filter(|w| !self.c.has_error(*w)) {
+            Some(want) => {
+                let optional = match self.c.kind(want) {
+                    Ty::Optional(_) => want,
+                    _ => self.c.optional(want),
+                };
+                self.first_right(
+                    a.span,
+                    &[&|b| b.value(a, None), &|b| b.value(a, Some(optional))],
+                )
+            }
+            None => self.value(a, want),
+        };
         let left = self.without_refinement(left);
         if self.c.has_error(left.ty) {
             self.value(b, Some(TypeTable::ERROR));
@@ -514,6 +521,10 @@ impl<'a> Body<'_, 'a> {
             && !self.fits(right.ty, inner)
         {
             self.report(coalesced_last(a, b, tested, &self.show(inner)));
+            return self.error(span);
+        }
+        if self.c.has_error(right.ty) {
+            // Whether the whole is an optional depends on it.
             return self.error(span);
         }
         let has_value = is_choice && has_value(&right, is_double);

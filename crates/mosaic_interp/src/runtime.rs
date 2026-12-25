@@ -177,6 +177,8 @@ pub struct Runtime {
     frame_rounds: u32,
     /// The turn in which instances hear of new sizes has begun.
     is_sizing: bool,
+    /// How many frames there were.
+    frame_count: u64,
     just_sized: Vec<Rc<Scope>>,
 
     // Tests and tools
@@ -366,6 +368,7 @@ impl Runtime {
             spare: None,
             frame_rounds: 0,
             is_sizing: false,
+            frame_count: 0,
             just_sized: Vec::new(),
             usual: drive::Usual::default(),
             is_test: false,

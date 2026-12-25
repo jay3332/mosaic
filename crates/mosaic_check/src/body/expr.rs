@@ -184,6 +184,10 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
+            K::Raw(text) => {
+                self.c.notes.raw(text);
+                self.expr(text, want)
+            }
             K::Name(name) => {
                 let name = Ident { name: *name, span };
                 let target = self.named(name);

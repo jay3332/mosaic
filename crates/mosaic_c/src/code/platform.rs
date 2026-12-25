@@ -157,7 +157,7 @@ impl<'p> Fun<'_, 'p> {
         if name == "focus.to" {
             let id = self.wanted(&args[0], Want::Lent);
             return self.called(
-                format!("mos_focus_to(0, {})", id.text),
+                format!("mos_focus_to(0, 0, {})", id.text),
                 e.ty,
                 id.fx.and(ACTS),
             );

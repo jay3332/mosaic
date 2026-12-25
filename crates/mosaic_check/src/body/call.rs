@@ -364,12 +364,26 @@ impl<'a> Body<'_, 'a> {
         };
         if lang.encode == Some(func) || lang.decode == Some(func) {
             self.must_be_codable(called.type_args[0], given);
+            // The last parameter of both.
+            let names = called
+                .values
+                .last()
+                .filter(|_| called.given.last() == Some(&true));
+            let names = names.filter(|_| json.is_none());
+            self.must_have_different_names(called.type_args[0], names);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));
             let expr = Expr::new(ExprKind::Json(op, Box::new(value)), called.ret, span);
             return after(called.before, expr);
+        }
+        if self.c.is_by(func)
+            && let Some(wrong) = self
+                .c
+                .wrong_by(this.as_deref(), called.type_args[0], given.name)
+        {
+            self.report(wrong);
         }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);

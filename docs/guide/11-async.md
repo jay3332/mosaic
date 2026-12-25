@@ -82,8 +82,9 @@ export component App {
 ![Two long numbers to choose from, and below them a title and a number of pages](book-facts.png)
 
 - `async func` is a function that may wait.
-- The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain.
-- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest.
+- The `?` after the call means: if it failed, give the failure to whoever called me. After it, `answer` is certain. An answer with a status such as 404 has failed, too.
+- `json.decode<Book>` makes a `Book` of the text that came. It takes the parts whose names it knows, and ignores the rest. If the text can't be read, `map_error` makes an `HttpError` of the reason, so there is only one kind of error to show.
+- Many services write `coverImage` where Mosaic has `cover_image`: `json.decode<Book>(text, names: .camel)` reads that, and `json.encode(book, names: .camel)` writes it. A `Date` or an `Instant` in a struct is read from a text such as `"2026-12-25"`.
 - **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
 - `book.reload()` tries again.
 
@@ -138,34 +139,42 @@ export component App {
 
 ## Wait until somebody has finished typing
 
-A search shouldn't ask the server for every letter. `watch` runs when a value changes, and **stops its last run** when it changes again:
+A search shouldn't ask the server for every letter. So its function begins with a pause:
 
 ```mosaic
-const all = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
+const titles = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
+
+async func search(words: string) -> List<string> needs { clock } {
+  if words == "" { return titles }
+  await clock.sleep(300ms)
+  // A server would be asked here.
+  return titles.filter(title => title.lower().contains(words.lower()))
+}
 
 export component App {
   consume clock
   state query = ""
-  state found = all
+  async computed found = search(query)
 
   Column(pad: space.xl, gap: space.lg, max_width: 480px) {
     SearchField(value: bind query)
-    for title in found { Text(title) }
-    if found.is_empty { EmptyState(title: "Nothing found", icon: .search) }
-  }
-
-  watch query {
-    await clock.sleep(300ms)
-    found = all.filter(title => title.lower().contains(query.lower()))
+    if let titles = found.value {
+      for title in titles { Text(title) }
+      if titles.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+    }
   }
 }
 ```
 
 ![A field for searching with six titles below](search.png)
 
-While you type, each letter stops the pause that the one before has begun. Only when there is no new letter for 300 milliseconds, the search happens.
+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 
-`mount { … }` is similar. It runs once, when the component appears on the screen.
+## When a value changes
+
+`async computed` is for something that you show. If something has to *happen* when a value changes, use `watch`, as in [chapter 10](10-shared-state.md#keep-it-for-the-next-time). It can wait, too, and **a new change stops its last run**. So `watch text { await clock.sleep(1s); storage.set("draft", text) }` keeps a draft as soon as nobody has typed for a second.
+
+`mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
 
 ## Several at once
 
@@ -191,7 +200,7 @@ func count_words(text: string) -> int = text.split(" ").filter(word => word != "
 - It works with the values from the moment of the call. If `text` changes meanwhile, it doesn't notice, and `count` begins again by itself.
 - It can only compute. It can't change a `state` or ask a server. Do that before or after it.
 
-> **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` is left for the few other cases.
+> **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` and `mount` are left for the few other cases.
 
 ---
 

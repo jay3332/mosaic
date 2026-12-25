@@ -176,6 +176,7 @@ impl<'p> Compiler<'p> {
                 self.emit(Op::Foreign { func: id, v, n });
                 self.result_from_value(start, v, ty, want)
             }
+            _ if self.sorts_by_key(id, args) => self.sort_by_key(id, args, ty, want),
             _ => {
                 let window = self.window(args.iter());
                 self.emit_call(Op::Call {
@@ -187,6 +188,63 @@ impl<'p> Compiler<'p> {
                 self.result_at(window, 0, ty, want)
             }
         }
+    }
+
+    /// Whether this is what `list.sorted(by: …)` does in the library, with keys that can be worked out before: a call of `List.sorted_with` with
+    /// its function `(a, b) => by(a).compare(by(b))`. It has another form after optimizing, so it is known by its name.
+    fn sorts_by_key(&self, id: FuncId, args: &[Expr]) -> bool {
+        let program = self.program;
+        let sort = &program.funcs[id];
+        let [_, order] = args else { return false };
+        let ExprKind::Closure(order, captures) = &order.kind else {
+            return false;
+        };
+        let order = &program.funcs[*order];
+        let [by] = &captures[..] else { return false };
+        let Ty::Func { ret: key, .. } = program.types.get(by.ty) else {
+            return false;
+        };
+        // Nobody else can put functions into the file of the library.
+        sort.name.as_str().split('<').next() == Some("List.sorted_with")
+            && order.name.as_str().split('<').next() == Some("List.sorted.lambda")
+            && sort.span.file == order.span.file
+            && intrinsics::sorting::has_order(program, *key)
+    }
+
+    /// Sorts at once if the function that gives the keys allows it, and lets the library do it otherwise.
+    fn sort_by_key(
+        &mut self,
+        id: FuncId,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
+        let window = self.window(args.iter());
+        let above = self.top;
+        let (v, _) = (self.new_value(), self.new_value());
+        for i in 0..2 {
+            self.copy(Register::V(v + i), Register::V(window.1 + i));
+        }
+        let k = self.library_index(id, intrinsics::sorting::BY_KEY);
+        self.emit(Op::Library { k, v, n: 2 });
+        let (by_library, done) = (self.label(), self.label());
+        self.emit(Op::IfNone {
+            s: v,
+            to: by_library.0,
+        });
+        let result = Register::V(window.1);
+        self.shift(result, Register::V(v));
+        self.emit(Op::Jump { to: done.0 });
+        self.place(by_library);
+        self.top = above;
+        self.emit_call(Op::Call {
+            func: id,
+            hops: 0,
+            n: window.0,
+            v: window.1,
+        });
+        self.place(done);
+        self.result_at(window, 0, ty, want)
     }
 
     /// How many blocks the code of a function is outside of here.
@@ -499,6 +557,7 @@ impl<'p> Compiler<'p> {
                     d,
                     block: *block,
                     hops,
+                    is_view: !matches!(self.program.types.get(e.ty), Ty::Func { .. }),
                 });
             }
             ExprKind::MakeService(comp, props) => {

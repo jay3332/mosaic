@@ -269,7 +269,7 @@ Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are l
 
 The #term[baseline] of a view is the distance from its top to the line on which text stands. It is defined for a view that has its size, with everything in it in place:
 
-- `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it.
+- `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it. With `multiline` it isn't below the bottom of the visible part, as for a `Scroll`.
 - Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow`, `Grid` or horizontal `Scroll`, or if there is none, the first child.
 - `Scroll`: the same as if it weren't scrolled, but not above the lower edge of its top border, and not below the bottom of its visible part. That counts as at least as high as its padding here.
 - Everything else, a `layout`, and containers without children: the height of the view, that is, its bottom edge. A `Scroll` limits this in the same way.
@@ -531,9 +531,15 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
 - When something behind an effect changes, the effect is painted again.
 - In a terminal, an effect shows nothing, and what is behind it stays.
 
+`pixel` can read pictures: parameters of the `draw` with the type `image`, also inside of structs and tuples.
+
+- `picture.at(x, y)` is the color at a place, where `x` and `y` are parts of the width and the height of the picture, from 0 to 1. Beyond its edges, its outermost pixels go on. The color is mixed from those of the four pixels whose middles are nearest, in proportion to their distances, and with `smooth: false` it is that of the pixel at the place. Of a picture made with `image.values`, it is a gray, from 0 for black to 1 for white.
+- `picture.value(x, y)` is the number at a place of a picture made with `image.values`, found in the same way. Of other pictures it is the red of `at`, divided by 255.
+- As long as a picture isn't loaded, and if it can't be, `at` is clear and `value` is 0. When it is loaded, the view is painted again.
+
 `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
 
-#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer or a color takes two. Or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
+#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, pictures, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer, a color or a picture takes two, or there are more than 4 pictures. It makes a picture, or compares some. Or `at` or `value` of a picture is used anywhere else than in such functions, or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
 
 A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
 

@@ -450,3 +450,83 @@ b appears
 "#,
     );
 }
+
+/// Something that is assigned again, or put together from the same parts, isn't a change, so nothing is worked out again. What has a function in
+/// it is never identical to anything, not even to itself.
+#[test]
+fn the_same_again_is_no_change() {
+    check(
+        "the same again",
+        r#"
+struct Pair {
+  n: int
+  list: List<int>
+}
+struct Action {
+  name: string
+  run: (int) -> int
+}
+func slow(list: List<int>) -> int {
+  print("worked out")
+  return list.count
+}
+component App {
+  state pair = Pair(n: 1, list: [1, 2])
+  state action = Action(name: "a", run: n => n + 1)
+  state numbers: List<float> = [0.0]
+  computed large: int = slow(pair.list)
+  watch action { print("another action") }
+  watch pair { print("another pair") }
+  watch numbers { print("other numbers") }
+  Column {
+    Button(on click => pair = pair) { "same" }
+    Button(on click => pair = Pair(n: 1, list: pair.list)) { "new" }
+    Button(on click => pair = Pair(n: 1, list: [1, 2])) { "equal" }
+    Button(on click => pair = Pair(n: 1, list: [1, 3])) { "other" }
+    Button(on click => action = action) { "action" }
+    Button(on click => numbers = [-0.0]) { "zero" }
+    Button(on click { let nan = 0.0 / 0.0; numbers = [nan]; print("${numbers == numbers}") }) { "nan" }
+    Text("$large")
+  }
+}
+
+test "the same again" {
+  let view = render App()
+  print("same")
+  view.find(.button, "same").click()
+  print("new")
+  view.find(.button, "new").click()
+  print("equal")
+  view.find(.button, "equal").click()
+  print("other")
+  view.find(.button, "other").click()
+  print("action")
+  view.find(.button, "action").click()
+  print("zero")
+  view.find(.button, "zero").click()
+  print("nan")
+  view.find(.button, "nan").click()
+  view.find(.button, "nan").click()
+}
+
+/* log
+worked out
+same
+new
+equal
+worked out
+other
+another pair
+worked out
+action
+another action
+zero
+other numbers
+nan
+false
+other numbers
+false
+*/
+"#,
+    );
+}

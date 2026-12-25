@@ -8,7 +8,7 @@ use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId
 
 use super::component::{Bound, Maker, Shape};
 use super::html::{self, Element, NodeRef, Part};
-use super::plan::address;
+use super::plan::{What, address};
 use crate::code::{Gen, Missing, Order, Want};
 use crate::css::{Reading, Test};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -109,11 +109,6 @@ impl<'p> Gen<'p> {
             .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
             .collect();
         mosaic_base::Symbol::new(&format!("_{clean}")).as_str()
-    }
-
-    /// `look.dark` of the theme here.
-    pub(super) fn is_dark_here(&mut self) -> js::Expr {
-        self.theme_here().member("_dark")
     }
 
     /// A value of a token that a style has, and the cells that it depends on.
@@ -221,6 +216,9 @@ impl<'p> Gen<'p> {
         let css = plan.text.map(|view| &plan.views[view]);
         let mut element = Element::new("p");
         element.set("class", css.map_or("", |css| css.classes[0].as_str()));
+        if self.options.entry == crate::Entry::Tests {
+            element.set("data-text", "");
+        }
         let [b, v, new] = ["b", "v", "v"].map(|name| self.var(name));
         let node = NodeRef::default();
         let t = node.var(&mut self.script.vars);
@@ -249,7 +247,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Adds something to the top of the script.
-    pub(super) fn constant_item(&mut self, var: Var, value: js::Expr) {
+    pub(in crate::code) fn constant_item(&mut self, var: Var, value: js::Expr) {
         self.count += 1;
         let item = Item {
             var,
@@ -316,8 +314,20 @@ impl<'p> Gen<'p> {
         if !names.is_empty() {
             bound.shape = Shape::List((0..names.len()).map(Some).collect());
         }
-        let maker = self.block_maker(id, bound);
+        let program = self.program;
+        let is_root = self
+            .plan()
+            .has_root(comp, &program.comps[comp].blocks[id].views);
+        let maker = self.as_value(is_root, |g| g.block_maker(id, bound));
         self.show_view(var, maker);
+    }
+
+    /// Generates views that are a value. They are outermost views of the component if a place for those shows that value, wherever it is written.
+    fn as_value<T>(&mut self, is_root: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+        let around = std::mem::replace(&mut self.frame().at_root, is_root);
+        let made = f(self);
+        self.frame().at_root = around;
+        made
     }
 
     fn show_view(&mut self, var: Var, maker: Maker) {
@@ -337,9 +347,13 @@ impl<'p> Gen<'p> {
         if self.is_in_views() {
             let var = self.var("view");
             let id = self.frame().block;
-            let maker = self.maker_of(id, Bound::default(), |g, b| {
-                let parts = vec![g.comp_use(usage, None)];
-                g.finish_parts(b, parts)
+            let (comp, plan) = (self.current_comp(), self.plan());
+            let is_root = plan.is_root(comp, What::Use(plan.use_at(usage)));
+            let maker = self.as_value(is_root, |g| {
+                g.maker_of(id, Bound::default(), |g, b| {
+                    let parts = vec![g.comp_use(usage, None)];
+                    g.finish_parts(b, parts)
+                })
             });
             self.show_view(var, maker);
             self.views.made.insert(address(usage), var.into());
@@ -488,7 +502,7 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `dark`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
+    /// `dark`, `motion`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
@@ -518,6 +532,7 @@ impl<'p> Gen<'p> {
                     let mut values: Vec<_> = (props.iter().map(|(cell, _)| *cell).zip(values))
                         .map(|(cell, value)| (cell, self.stable("v", value)))
                         .collect();
+                    let up = self.var("up");
                     let outer = self.body.owner.replace(up.into());
                     let (mut stmts, made) = self.apart(|g| g.instance_with(*comp, &mut values));
                     self.body.owner = outer;
@@ -539,7 +554,7 @@ impl<'p> Gen<'p> {
             let name = program.contexts[*id].name;
             let is_setting = matches!(
                 name.as_str(),
-                "dark" | "reduced_motion" | "direction" | "theme"
+                "dark" | "motion" | "reduced_motion" | "direction" | "theme"
             );
             around.push(if is_setting {
                 self.setting(name.as_str(), value)
@@ -553,6 +568,10 @@ impl<'p> Gen<'p> {
             js::Expr::Array(sides)
         });
         let mut body: Vec<Stmt> = Vec::new();
+        if !render.services.is_empty() || !render.contexts.is_empty() {
+            let home = self.call("newHome", vec![up.into()], at);
+            body.push(Stmt::expr(home));
+        }
         if !makes.is_empty() {
             let serve = self.call("serve", vec![up.into(), js::Expr::Object(makes)], at);
             body.push(Stmt::expr(serve));
@@ -583,7 +602,6 @@ impl<'p> Gen<'p> {
         let maker = self.component_maker(render.comp);
         let made = js::Expr::call(maker.into(), args, at);
         body.push(Stmt::new(Js::Return(Some(made))));
-        self.views.listens_to_all = true;
         let make = js::Func::arrow(vec![up, events], body);
         let owner = self.owner();
         let mut all = vec![owner, make.into()];
@@ -721,6 +739,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.resize" => "resizeTo",
         "testview.spoken" => "spokenBy",
         "testview.matches_picture" => "matchesPicture",
+        "testview.settle" => "settleAll",
         "found.click" => "clickOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",
@@ -736,6 +755,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.disabled" => "isOff",
         "found.focused" => "isFocused",
         "found.bounds" => "boundsOf",
+        "found.shown" => "shownOf",
         _ => return None,
     })
 }

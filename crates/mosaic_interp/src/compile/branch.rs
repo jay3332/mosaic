@@ -167,7 +167,8 @@ impl<'p> Compiler<'p> {
                 (None, Const::Str(text)) => {
                     let (a, b, d) = (self.value(s), self.new_value(), self.new_number());
                     self.load(b, Value::str(text.as_str()));
-                    self.emit(Op::EqV { d, a, b });
+                    let by_memory = true;
+                    self.emit(Op::EqV { d, a, b, by_memory });
                     self.emit(Op::IfNot { s: d, to: fail.0 });
                 }
                 _ => {}

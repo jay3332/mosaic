@@ -1,7 +1,7 @@
 //! Stack, a game of falling pieces: with keys, with swipes on a phone, and in a terminal.
 
 import game.{Game, new_game, shuffled}
-import well.{Preview, Well, heights, name}
+import well.{Preview, Well, heights, in_cells, name}
 
 theme Arcade {
   look {
@@ -113,6 +113,12 @@ export component Main {
   state game: Game = new_game()
   state phase: Phase = .ready
   state best: int = int.parse(storage.get("best") ?? "") ?? 0
+  /// In a terminal, squares are two cells wide, or a multiple of that, and the border takes cells of its own.
+  computed well_width: px = if in_cells() {
+    160px * max(1, ((self.height - 64px) / 320px).floor()) + 16px
+  } else {
+    min((self.height - 120px) * 0.5, self.width - 160px)
+  }
 
   /// Falls for as long as it is played. The pace is another one after each level.
   watch (phase, game.pace) {
@@ -185,8 +191,8 @@ export component Main {
     Row(gap: space.lg, align: .start, pad: space.lg) {
       Box(
         use Swipe(on move(way) => play(way)),
-        width: min((self.height - 120px) * 0.5, self.width - 160px),
-        aspect: 0.5,
+        width: well_width,
+        height: if in_cells() { (well_width - 16px) * 2.0 + 32px } else { well_width * 2.0 },
         id: "well",
         focusable: true,
         autofocus: true,

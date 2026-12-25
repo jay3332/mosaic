@@ -557,10 +557,12 @@ impl<'p> Compiler<'p> {
         }
         let (a, b) = (self.value(a), self.value(b));
         match op {
-            BinaryOp::Eq => self.emit(Op::EqV { d, a, b }),
-            BinaryOp::Ne => {
-                self.emit(Op::EqV { d, a, b });
-                self.emit(Op::Not { d, s: d });
+            BinaryOp::Eq | BinaryOp::Ne => {
+                let by_memory = self.source.facts.equals_itself[ty];
+                self.emit(Op::EqV { d, a, b, by_memory });
+                if op == BinaryOp::Ne {
+                    self.emit(Op::Not { d, s: d });
+                }
             }
             _ => self.emit(Op::Compare { op, d, a, b }),
         }

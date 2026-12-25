@@ -407,7 +407,7 @@ mayClaim(n0);                                      // if one of them calls `clai
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
@@ -463,7 +463,7 @@ n0._motion = settle;                               // animate
 
 ## 14. Links and the router
 
-- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser.
+- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser. A link with controls in it is `<div role=link tabindex=0 href>` and not `<a>`, because HTML allows no control in a link; `onClick` follows it as the browser follows an `<a>`.
 - A program that lives below the root of its site begins with `site._path = '/shop'`. The places that the program sees, as in `router`, are without it. Addresses in the page have it: `setLink` adds it, and the generator writes it into the HTML.
 - The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
@@ -473,12 +473,12 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
-| `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
+| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
@@ -558,9 +558,6 @@ What several modules use counts for none of them. Everything together is 23.9 kB
 
 Remove a line when it is done.
 
-- `FOLLOW` in `../src/runtime.rs` lacks `DEEP` -> `EXIT` and `THEME` -> `SCOPE`.
-- `ELEMENT_NAMES` in `../src/js/names.rs` has only `x y z r d`. Names of two letters are made too, and `id`, `at`, `as`, `cx` and others clash with elements, lists, sets and maps. The list `reserved` in `names.js` is complete.
-- Classes of components must not be one of `m s h w p R C B X Y Z L`.
 - Tokens inside of values that come from outside of a part with another theme have to be set by the program.
 - There is no helper for classes of a parent that follow from children that change (`fx`, `fy`, `s`): see *Classes that change* in [`CSS.md`](CSS.md).
 - A `Text` that is the only child of a `Box` needs no element of its own.

@@ -90,6 +90,7 @@ impl<'a> Checker<'a> {
             ("Ratio", TypeTable::RATIO),
             ("ByteSize", TypeTable::BYTES),
             ("View", TypeTable::VIEW),
+            (crate::language::NAME, TypeTable::STR),
             ("ViewFacts", TypeTable::VIEW_REF),
         ] {
             add(name, TypeDef::Plain(ty));
@@ -395,6 +396,10 @@ impl<'a> Checker<'a> {
             }
             return;
         }
+        // `app.duplicate` says it.
+        if self.is_app(def) && self.is_app(old.def) {
+            return;
+        }
         self.report(
             Diagnostic::error(
                 "name.duplicate",
@@ -406,6 +411,13 @@ impl<'a> Checker<'a> {
             )
             .label(old.span, "the first one is here"),
         );
+    }
+
+    fn is_app(&self, def: Def) -> bool {
+        match def {
+            Def::Other(id) => matches!(self.others[id].item.kind, ItemKind::App(_)),
+            _ => false,
+        }
     }
 
     fn is_template(&self, def: Def) -> bool {

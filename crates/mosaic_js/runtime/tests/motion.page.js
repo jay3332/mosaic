@@ -120,6 +120,15 @@ test('exit: a list that changes twice in one turn: each view goes from where it 
   await frames(3), change(['b', 'c'], ['c']), same(seen(), ['a0 goes', 'b20 goes', 'c0']), finish(), await frames();
   change(['x', 'c'], ['c']), same(seen(), ['c0']), change(['x', 'c'], ['x']), same(seen(), ['c0 goes', 'x0']), finish();
 });
+test('exit: worked out once more when the view goes, also from none', async () => {
+  let to, runs = 0;
+  const { set, of } = column((n, v) => n._goes = () => { runs++, n._exit = to && { _look: { opacity: 0, transform: `translate(${to}px)` }, _motion: slow } });
+  set(['a', 'b', 'c']), same(runs, 0);
+  turn(() => { to = 40, set.items(['a', 'c']) }), same([runs, of('b').length], [1, 1]);
+  seek(500), near(new DOMMatrix(getComputedStyle(of('b')[0]).transform).e, 20, .1), finish(), await until(() => !of('b').length);
+  // And back to none.
+  turn(() => { to = 0, set.items(['c']) }), same(of('a').length, 0);
+});
 test('exit: several nodes, of which some stay, and one that comes back takes over the one it was', async () => {
   let o, shown = true;
   const stage = page('<div style="display:flex;flex-direction:column"><!></div>', p => {

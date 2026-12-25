@@ -948,6 +948,9 @@ pub enum ExprKind {
     Await(Box<Expr>),
     /// `spawn e`
     Spawn(Box<Expr>),
+    /// `raw "GitHub"`: a text that is the same in every language. `raw` before any other argument is an
+    /// [`ArgMode::Raw`].
+    Raw(Box<Expr>),
     /// `x => e`, `(a, b: T) => { … }`
     Lambda(Box<Lambda>),
     /// `if c { … } else { … }`; `else if` is an `else` block holding one `if` expression.

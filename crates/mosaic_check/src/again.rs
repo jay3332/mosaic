@@ -49,7 +49,8 @@ impl Checker<'_> {
     pub fn take_back_names(&mut self, before: Before, code: Span) {
         let outside = |s: Span| !is_inside(s, code);
         keep(&mut self.diagnostics, before.diagnostics, |d| {
-            outside(d.span)
+            // A circle is only found once, while the type of a cell isn't known yet.
+            outside(d.span) || matches!(d.code, "computed.cycle" | "state.order")
         });
         let index = &mut self.index;
         keep(&mut index.references, before.references, |r| outside(r.0));

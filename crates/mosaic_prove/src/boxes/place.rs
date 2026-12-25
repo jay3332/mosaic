@@ -264,20 +264,34 @@ impl Geometry {
         self.remember(id, Metric::Baseline, |g| g.find_baseline(id))
     }
 
+    /// Distance from the top of a view that scrolls to its bottom edge inside.
+    fn bottom_of_scroll(&mut self, id: NodeId) -> Term {
+        let style = self.style(id);
+        let height = self.height(id) - style.border_y();
+        let pad = &style.pad.top + &style.pad.bottom;
+        &style.border.top + self.cx.max([height, pad])
+    }
+
     fn find_baseline(&mut self, id: NodeId) -> Term {
         let style = self.style(id);
         if self.is_unknown(id) {
             return self.anywhere();
         }
-        if let Content::Text(text) | Content::Field(text, _) = self.node(id).content.clone() {
-            return text.ascent.clone() + style.lead_y();
+        let content = self.node(id).content.clone();
+        if let Content::Text(text) | Content::Field(text, _) = &content {
+            let own = text.ascent.clone() + style.lead_y();
+            let Content::Field(_, multiline) = content else {
+                return own;
+            };
+            // One with several lines scrolls them.
+            let bottom = self.bottom_of_scroll(id);
+            let lower = self.cx.min([own.clone(), bottom]);
+            return self.cx.ite(&multiline, lower, own);
         }
         let model = self.model(id);
         let children = self.inside(id);
         let bottom = if model.scrolls() {
-            let height = self.height(id) - style.border_y();
-            let pad = &style.pad.top + &style.pad.bottom;
-            &style.border.top + self.cx.max([height, pad])
+            self.bottom_of_scroll(id)
         } else {
             self.height(id)
         };

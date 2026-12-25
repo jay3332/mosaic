@@ -11,7 +11,7 @@ use crate::context::Outside;
 use crate::exec::to_text;
 use crate::instance::{GIVEN, Scope};
 use crate::plan::{Environment, Part, Quick};
-use crate::value::identical;
+use crate::value::identical_in;
 use crate::views::Root;
 use crate::{Code, Trap, Value};
 
@@ -117,7 +117,7 @@ impl Runtime {
         if ran == 0 {
             // Whoever has read it saw this value.
             slot.value.replace(value);
-        } else if !identical(&slot.value.borrow(), &value) {
+        } else if !identical_in(home.is_opaque(index), &slot.value.borrow(), &value) {
             slot.value.replace(value);
             slot.changed.set(self.now.next());
         }

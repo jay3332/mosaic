@@ -355,6 +355,14 @@ impl<'a> Body<'_, 'a> {
                     brace,
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
+                let mut slots = call.sig.sig.params.iter();
+                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
+                {
+                    let slot = slot.name;
+                    diagnostic = diagnostic.note(format!(
+                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                    ));
+                }
                 if block.stmts.is_empty() {
                     let space = Span::new(brace.file, call.head_end(), block.span.end);
                     let parens = if call.given.parens.is_some() {

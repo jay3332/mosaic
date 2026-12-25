@@ -66,6 +66,19 @@ pub fn local(text: &str) -> String {
     name
 }
 
+/// The name of a parameter that gives a property to the functions that make a component. These have parameters of their own.
+pub fn property(text: &str) -> String {
+    let mut name = local(text);
+    let ours = [
+        "b", "before", "cx", "dress", "given", "of", "on", "out", "parent", "pos", "self", "up",
+        "v",
+    ];
+    if ours.contains(&name.as_str()) {
+        name.push('_');
+    }
+    name
+}
+
 /// FNV-1a, for names that have to be the same in every run.
 pub fn hash(text: &str) -> u64 {
     text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {

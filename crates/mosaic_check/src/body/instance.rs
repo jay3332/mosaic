@@ -13,6 +13,7 @@ use crate::checker::Checker;
 use crate::comps::{
     CellInfo, CellState, Change, CodeRole, InstanceKind, InstanceName, Noted, Sort,
 };
+use crate::consts::{CONSTANT, SERVICE};
 use crate::decl::{FuncInfo, ModuleId, Need, Needed, Owner, Structural};
 use crate::effects::EffectKind;
 use crate::hash::Set;
@@ -221,7 +222,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether the code belongs to a service.
-    fn is_service(&self) -> bool {
+    pub(super) fn is_service(&self) -> bool {
         self.comp()
             .is_some_and(|c| matches!(self.c.comps[c].sort, Sort::Service(_)))
     }
@@ -536,9 +537,9 @@ impl<'a> Body<'_, 'a> {
         let what = if self.theme.is_some() {
             return true;
         } else if self.is_constant {
-            "a constant has its value before there is a theme"
+            CONSTANT
         } else if self.is_service() {
-            "a service belongs to no place on the screen, so it has no theme"
+            SERVICE
         } else {
             return true;
         };

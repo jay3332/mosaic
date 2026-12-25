@@ -6,7 +6,10 @@ const STATE: &str = "Declare what a component remembers with `state count = 0`, 
 const DERIVED: &str = "Declare it with `computed total = …`. It is always up to date, and only computed when something in it changed.";
 const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 pub(super) const CHANNELS: &str = "A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.";
+const GRADIENT: &str = "`gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line, and `.linear`, `.radial` and `.conic` take the place of each one: `Stop(color.accent, at: 0%)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";
+/// Where the values of a theme are.
+pub(crate) const OWN_THEME: &str = "a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.";
 const PAINT: &str = "what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.";
 const EFFECT: &str = "`watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.";
 const LEAVES: &str =
@@ -78,6 +81,31 @@ pub(super) const VALUES: &[Foreign] = &[
     near("derived", "computed", DERIVED),
     near("derivedStateOf", "computed", DERIVED),
     near("hsl", "oklch(0.6, 0.15, 250.0)", OKLCH),
+    near(
+        "linearGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "radialGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "conicGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "LinearGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "RadialGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
     gone("vec3", CHANNELS),
     gone("vec4", CHANNELS),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
@@ -102,6 +130,13 @@ pub(super) const VALUES: &[Foreign] = &[
     gone("forwardRef", REFERENCE),
     near("useContext", "consume", CONTEXT),
     near("createContext", "context", CONTEXT),
+    near("useTheme", "color.accent", OWN_THEME),
+    near("theme", "color.accent", OWN_THEME),
+    near(
+        "lightDark",
+        "if look.dark { … } else { … }",
+        "`look.dark` tells whether the theme is dark: `if look.dark { #ffffff } else { #000000 }`.",
+    ),
     near("useId", "random.id()", ""),
     near("useRouter", "router", PAGES),
     near("useNavigate", "router", PAGES),
@@ -147,6 +182,31 @@ pub(super) const VALUES: &[Foreign] = &[
     gone(
         "styled",
         "Declare a look with `template Quiet for Button { set … }`, and use it by `Button(use Quiet)`.",
+    ),
+    near(
+        "wrapping_add",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_add(b)`.",
+    ),
+    near(
+        "wrapping_sub",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_sub(b)`.",
+    ),
+    near(
+        "wrapping_mul",
+        "",
+        "Whole numbers have it as a member: `a.wrapping_mul(b)`.",
+    ),
+    near(
+        "saturating_add",
+        "",
+        "Whole numbers have it as a member: `a.saturating_add(b)`.",
+    ),
+    near(
+        "saturating_sub",
+        "",
+        "Whole numbers have it as a member: `a.saturating_sub(b)`.",
     ),
     // Globals of browsers
     near("Math", "", MATH),
@@ -264,6 +324,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("null", "none", NOTHING),
     near("undefined", "none", NOTHING),
     same("this", "self"),
+    same("rgba", "rgb"),
 ];
 
 const FOR: &str =
@@ -441,6 +502,8 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("rev", "reversed"),
     near("enumerate", "enumerated()", ""),
     same("withIndex", "enumerated"),
+    same("indexed", "enumerated"),
+    same("eachWithIndex", "enumerated"),
     same("joined", "join"),
     same("joinToString", "join"),
     same("minBy", "min_by"),
@@ -649,6 +712,16 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "drawText",
         "text(\"…\", at: p, font: font.body, color: color.text)",
         "",
+    ),
+    near(
+        "fillRect",
+        "fill_rect(rect, paint)",
+        "`canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.",
+    ),
+    near(
+        "strokeRect",
+        "stroke_rect(rect, stroke)",
+        "`canvas.stroke_rect(Rect(0px, 0px, 10px, 10px), Stroke(2px, color.line))` draws the line around one.",
     ),
     near(
         "drawRect",

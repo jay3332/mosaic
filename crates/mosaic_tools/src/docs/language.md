@@ -214,7 +214,7 @@ extend int {
 
 ## trait
 
-Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves.
+Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves. In `<P, S: Puzzle<P>>`, `P` follows from `S` if that has one `Puzzle<…>` only.
 
 ```mosaic
 trait Priced {

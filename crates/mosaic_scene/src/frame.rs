@@ -39,8 +39,6 @@ impl Scene {
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
-        // Nodes with someone who was told a size, which happens once in a frame.
-        let mut told = Vec::new();
         let mut scrolls_told = false;
         let mut looks = 0;
         let mut endless = false;
@@ -50,7 +48,7 @@ impl Scene {
                 // Something changes back and forth, like a view that is wide only while it is narrow.
                 break;
             }
-            if self.tell_sizes(&mut told, host, now) {
+            if self.tell_sizes(host, now) {
                 continue;
             }
             host.mounted(self, now);
@@ -74,7 +72,7 @@ impl Scene {
                 break;
             }
         }
-        for ix in told {
+        for ix in std::mem::take(&mut self.told) {
             if let Some(own) = &mut self.nodes[ix].own {
                 let watchers = own.watchers.iter_mut().chain(&mut own.listener);
                 watchers.for_each(|watcher| watcher.told = false);
@@ -99,6 +97,14 @@ impl Scene {
 
     /// When something will be different without anything happening.
     fn next_frame(&self, host: &dyn Host) -> Option<f64> {
+        [motion::next(self), self.next_besides_motion(host)]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    }
+
+    /// The same as [`Frame::next`], but not because something moves. For tests, whose time only passes when they say so.
+    pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
             || !self.resized.is_empty()
@@ -107,7 +113,6 @@ impl Scene {
         [
             waiting.then_some(self.now),
             host.wake_at(),
-            motion::next(self),
             input::next(self),
             edit::next(self),
         ]
@@ -361,7 +366,7 @@ impl Scene {
 
     /// Tells those about a new size that watch it, except who heard about one in this frame already. The first size doesn't
     /// count for that. True if someone was told something.
-    fn tell_sizes(&mut self, told: &mut Vec<u32>, host: &mut dyn Host, now: f64) -> bool {
+    fn tell_sizes(&mut self, host: &mut dyn Host, now: f64) -> bool {
         let mut list = std::mem::take(&mut self.resized);
         list.retain(|&ix| self.nodes[ix].has(Flags::RESIZED));
         self.sort_by_tree(&mut list);
@@ -385,7 +390,7 @@ impl Scene {
             }
             let mut all = own.watchers.iter().chain(&own.listener);
             if all.clone().any(|watcher| watcher.told) {
-                told.push(ix);
+                self.told.push(ix);
             }
             if all.any(|watcher| watcher.has_news(size)) {
                 // They hear about it in the next frame.
@@ -490,6 +495,10 @@ impl Scene {
                 self.find_backdrop(ix);
                 self.mark_paint(ix, Flags::REPAINT);
             }
+        }
+        // Pictures that the host has at hand are in this frame. Otherwise a drawing with a new one for each frame would never show any.
+        for image in std::mem::take(&mut self.pictures.wanted) {
+            host.image_wanted(self, image);
         }
     }
 }

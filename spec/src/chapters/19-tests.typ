@@ -14,7 +14,7 @@ Neither is part of a program that is built. A test has the same outcome on every
 
 #algorithm("Run a test", takes: [a test], gives: [_passed_ or _failed_])[
   + Make a new program without windows. Nothing from other tests is in it. Its services are those that the test has after `with`, and for all others the ones in the table below.
-  + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns.
+  + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns. If it changes something itself, such as through a function of a service, that is the cause of a turn before the next thing that it does with the program, and before the end.
   + If the body waits, let the program go on with what is ready, one turn after the other. If nothing is left to do and the body still waits, the test fails.
   + When the body ends, remove what the test has rendered, the last first, and then its services, like at the end of a program.
   + The test has passed if nothing in these steps failed.
@@ -49,7 +49,7 @@ The body of a test can call functions with `needs`, without a declaration. A fun
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
 
 *Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that `with` gives at the outermost place, or else the one in the table.
-Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start.
+Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start. With `motion: true` it takes its time, as in #sec("tests-moments").
 
 === The test clock <tests-clock>
 
@@ -98,7 +98,7 @@ If two rendered components are given the same clock, its time passes in both, an
 
 - The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands.
 - The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
-- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion` and `direction` can be given too. `theme` sets the theme.
+- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `direction` and `motion` can be given too. `theme` sets the theme.
 - An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.
 
 It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum with one case for each event of `C`, in the order of declaration, whose payload has the parameters of the event. If `C` has type parameters, the enum has the ones that the call infers.
@@ -144,9 +144,36 @@ The value `v` that `render` gives has these members:
   [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
+  [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
   [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
 )
+
+== Moments of a motion <tests-moments>
+
+With `motion: true` after `with`, motion in a test takes its time (#sec("views-motion")). That time is the one of the test clock. It passes only in `clock.advance`, `v.settle()` and `f.drag` with `over`.
+
+"Advance a test clock" makes more frames then. While something moves, there is one each 16ms from the time at which it begins, in one order with the timers, and one at its end. Views that repeat their motion get only the last of these, because what they look like follows from the time alone.
+In "Run until idle", a frame isn't needed because something moves.
+
+`v.settle()` advances the clock by 16ms as long as a transition, `enter`, `exit`, a view on its way to its place, or a scroll isn't at its end. Repeating motion doesn't count. After 10s the test fails with `test.waits`, and the message names what still moves.
+
+`f.shown` is what is painted as of the last frame:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`box`], [The box in the window with all that moves, scales and turns it. If it is turned, the smallest box around it],
+  [`opacity`], [That of the view times those of all views around it, up to the layer that it is in],
+  [`scale` `rotate`], [Those of the view itself, with its `enter` or `exit`],
+)
+
+`f.bounds` is the box that the view has when all that moves is at its end, repeating motion is at its start, and views on their way out are gone. Conditions about widths hold as they do at the moment.
+
+A view on its way out isn't found any more, but `shown` of one that was found before works until it is gone.
+
+#error-rule("test.motion")[`motion` is given and isn't `false`, and neither this `with` nor that of the test gives a `TestClock` as `clock`.]
+#limit("Time that `settle` waits", "10s")[A motion that takes longer needs `clock.advance`.]
 
 == Finding views <tests-finding>
 
@@ -195,13 +222,14 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.hover()`], [The mouse goes there],
   [`f.focus()`], [The view gets the focus as from code. If it can't have it, that is `test.gone`],
   [`f.type(s)`], [For a text field: gives it the focus, selects all of its text, and types `s` over it. With `""` the text is deleted],
-  [`f.drag(by: p)`], [The mouse goes to the middle, presses, moves by `p` in ten equal steps, and lets go],
+  [`f.drag(by: p, over: d)`], [The mouse goes to the middle, presses, moves by `p` in ten equal steps, and lets go. With an `over` that isn't `0ms`, there is a step for each 16ms or part of that, and before each of them the clock goes on by an equal part of `d`],
   [`f.scroll(by: p)`], [The wheel turns by `p` while the mouse is over the middle],
   [`f.find(r, l)` `f.find_all(r)`], [The same as for the whole screen, among the items inside this view. The view itself isn't one of them],
   [`f.text`], [All texts inside it, or its own],
   [`f.label` `f.value`], [As in the accessibility tree],
   [`f.checked` `f.selected` `f.disabled` `f.focused`], [Whether it is. `.mixed` counts as not checked],
-  [`f.bounds`], [Its box in the window, before rounding],
+  [`f.bounds`], [Its box in the window, before rounding, where it is without motion (#sec("tests-moments"))],
+  [`f.shown`], [How it is painted at the moment, as in #sec("tests-moments")],
 )
 
 Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
