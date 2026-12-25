@@ -1,7 +1,7 @@
 # Hunting with random tests
 
-Status: working
-Updated: 2026-12-25 09:40 UTC
+Status: ready
+Updated: 2026-12-25 12:20 UTC
 Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 3, 5, 6, 7, 10, 15 and 20 (the answers to the questions), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
 On [the third machine](machine-3.md). It uses numbers from 1,000,000 on.
@@ -128,10 +128,22 @@ Linux with x86-64, 4 cores, other work running at the same time.
 - Each round: `mosaic-fuzz run <kind> --from N --count M` with the counts in the table, in 97 to 104 s for `mistakes`, 37 s for `grammar`, 246 to 282 s for `ui` and 860 s for `pure`.
 - 10,000 random programs in JavaScript, built with `dev`: 140,077 lines, 298 programs that stop, 99 that it refuses, and none that does something else than the interpreter.
 - 4,000 in C with the sanitizer: one finding, corrected. After it, 40 programs around that number pass. The 4,000 weren't run again.
-- On this branch, with the shared one of 09:04 in it, one after the other, while other tests ran:
-  - `cargo test -p mosaic_check`: all pass.
-  - `cargo clippy -p mosaic_syntax -p mosaic_check -p mosaic_fuzz -p mosaic_tools --all-targets --no-deps -- -D warnings`: nothing.
-  - `cargo test` of `mosaic_fuzz`, `mosaic_tools --lib` and `mosaic_interp --features check` runs now, and what it says follows here. All three passed before the last merge, at 09:10.
+- `ports/fluid`: its 57 tests pass, and so do 4 of 4 runs in the terminal, in 25 to 27 s each.
+
+From 11:28 to 12:22 on a common state of the shared branch of 11:25 (`6cefacd06`), `hunt`, `editing`, `stops`, `messages-5` and `stacks`, on Linux with x86-64 and 4 cores, while others of these tests ran:
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p mosaic_check` | All pass except `every_name_is_there_once`, `certain_fixes_are_what_was_meant` and seven cases of `golden` |
+| `cargo test -p mosaic_fuzz` | All pass |
+| `cargo test -p mosaic_ir -p mosaic_syntax` | All pass |
+| `cargo test -p mosaic_interp --features check` | All pass, with all examples |
+| `cargo test -p mosaic_cli` | All pass except `the_table_is_complete`, `thousands_of_fixes`, `commands_that_are_not_there_say_what_is` and `gallery::choices`. `every_example_runs` passes |
+| `cargo test -p mosaic_tools --lib` | All pass except `an_example_is_of_the_thing_itself`, `one_check_is_enough_for_many` and `what_nobody_gives_is_made_up` |
+| `cargo test -p mosaic_scene -p mosaic_shell -p mosaic_play -p mosaic_tui` | All pass |
+| `cargo clippy … --all-targets --no-deps -- -D warnings` | For `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli`: only the closure in `mosaic_tools/src/bind.rs:121`, which another branch has corrected |
+
+The same tests fail on the shared branch alone, in its own `Whole` of 11:25. `local/join` has corrected the first two of `mosaic_check` and `gallery::choices`.
 
 ## Questions
 
