@@ -1,6 +1,6 @@
 # Foreign functions: what the board answered to `bind`
-Status: working
-Updated: 2026-12-25 11:38 UTC
+Status: ready
+Updated: 2026-12-25 12:50 UTC
 Paths: `crates/mosaic_check/src/externs/block.rs`, `crates/mosaic_check/src/effects.rs`, `crates/mosaic_bind/src/js/held.rs`, `spec/src/chapters/{06-statements,18-interop}.typ`
 
 ## Done
