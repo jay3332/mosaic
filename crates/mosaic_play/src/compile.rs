@@ -9,7 +9,7 @@ use crate::play::{Play, place, problems};
 /// What a browser gets.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Page {
-    /// What is in the `<body>` before the script runs: the first screen.
+    /// The file `index.html`. It asks for the other two as `app.css` and `app.js`. Empty if a function runs, which needs no page.
     pub html: String,
     /// The style sheet.
     pub css: String,
@@ -20,6 +20,11 @@ pub struct Page {
     /// The function that the script exports and the document calls, if it isn't an app that starts by itself.
     pub run: Option<String>,
 }
+
+/// How `index.html` asks for the style sheet.
+const SHEET: &str = "<link rel=stylesheet href=app.css>";
+/// How `index.html` asks for the script.
+const SCRIPT: &str = "<script type=module src=app.js></script>";
 
 impl Page {
     /// All of it as one document that needs nothing else, for the `srcdoc` of a frame.
@@ -42,12 +47,28 @@ impl Page {
         let js = js
             .replace("</script", "<\\/script")
             .replace("<!--", "<\\!--");
-        format!(
-            "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
-             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-             <style>{css}</style>\n</head>\n<body>{}<script type=\"module\">{js}</script></body>\n</html>\n",
-            self.html
-        )
+        let (style, script) = (
+            format!("<style>{css}</style>"),
+            format!("<script type=\"module\">{js}</script>"),
+        );
+        if self.html.is_empty() {
+            return format!(
+                "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
+                 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+                 {style}\n</head>\n<body>{script}</body>\n</html>\n"
+            );
+        }
+        // A document by itself has no address, so its paths can't begin with one, and the program has to be told that it begins at `/`.
+        let html = match self.html.split_once("<title>") {
+            Some((start, rest)) if start.contains("<base ") => {
+                let before = start.split("<base ").next().unwrap_or_default();
+                format!("{before}<script>history.replaceState(['/'], '')</script><title>{rest}")
+            }
+            _ => self.html.clone(),
+        };
+        // Both stand in the head, before all texts of the program.
+        let html = html.replacen(SHEET, &style, 1);
+        html.replacen(SCRIPT, &script, 1)
     }
 
     fn json(&self) -> Json {
@@ -184,8 +205,7 @@ impl Play {
         })?;
         let text = |path| output.text(path).unwrap_or_default().to_owned();
         Ok(Page {
-            // The generator doesn't make them yet.
-            html: String::new(),
+            html: text("index.html"),
             css: text("app.css"),
             js: text("app.js"),
             packages: output.packages.iter().map(ToString::to_string).collect(),

@@ -299,16 +299,42 @@ fn compiling() {
     assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
     let hello = include_str!("../../../examples/hello.mos");
     let answer = about(&mut play, "compile", &[("main.mos", hello)], Json::Null);
-    if cfg!(feature = "web") && is_ok(&answer) {
-        assert_eq!(string(&answer, "js").len(), number(&answer, "sizes.js"));
-        assert!(string(&answer, "page").starts_with("<!doctype html>"));
-    } else {
-        assert!(
-            !is_ok(&answer) && !string(&answer, "reason").is_empty(),
-            "{answer}"
-        );
-        list(&answer, "missing");
+    if !cfg!(feature = "web") {
+        assert!(!is_ok(&answer), "{answer}");
+        assert!(!string(&answer, "reason").is_empty(), "{answer}");
+        assert!(list(&answer, "missing").is_empty());
+        return;
     }
+    assert!(is_ok(&answer), "{answer}");
+    for part in ["html", "css", "js"] {
+        let size = number(&answer, &format!("sizes.{part}"));
+        assert_eq!(string(&answer, part).len(), size);
+        assert!(size > 0, "{part}");
+    }
+    let page = string(&answer, "page");
+    assert!(page.starts_with("<!doctype html>"), "{page}");
+    // It needs nothing else, and only its own end closes the script.
+    assert!(!page.contains("app.js") && !page.contains("app.css"));
+    assert_eq!(page.matches("</script").count(), 1);
+    assert!(answer.at("run").is_none_or(Json::is_null), "{answer}");
+}
+
+/// A document in a frame has no address, so the first place is said, and no paths begin with one.
+#[test]
+#[cfg(feature = "web")]
+fn routes_without_an_address() {
+    let text = "app Site {\n  routes {\n    \"/\" => Home()\n  }\n}\n\ncomponent Home() { Text(\"<base href='/x'>\") }\n";
+    let answer = about(
+        &mut Play::new(),
+        "compile",
+        &[("main.mos", text)],
+        Json::Null,
+    );
+    assert!(is_ok(&answer), "{answer}");
+    assert!(string(&answer, "html").contains("<base href=\"/\">"));
+    let page = string(&answer, "page");
+    assert!(!page.contains("<base href=\"/\">"), "{page}");
+    assert_eq!(page.matches("history.replaceState(['/'], '')").count(), 1);
 }
 
 #[test]
