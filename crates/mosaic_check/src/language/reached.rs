@@ -47,8 +47,8 @@ impl Reached {
             reached.service_id(service);
             reached.provided(provided);
         }
-        for (title, _) in &notes.titles {
-            reached.code(title);
+        for title in &notes.titles {
+            reached.code(&title.code);
         }
         while let Some(todo) = reached.todo.pop() {
             match todo {

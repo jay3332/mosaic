@@ -87,17 +87,22 @@ impl Checker<'_> {
             blocks: 0,
             new_blocks: Vec::new(),
         };
-        // Titles are known when the program is built, so they stay as they are.
+        // Arguments of windows are known when the program is built, so they stay as they are.
         let mut app = program.app.take();
         write::walk_program(&mut speak, program);
         for (_, provided) in app.iter_mut().flat_map(|app| &mut app.provides) {
             speak.provided(provided);
+        }
+        let mut titles = std::mem::take(&mut self.notes.titles);
+        for title in &mut titles {
+            speak.code(&mut title.code);
         }
         let (types, made) = (speak.types, speak.made);
         program.app = app;
         program.types = types;
         program.funcs.raw.extend(made.funcs);
         mosaic_ir::effects::compute(program);
+        self.say_titles(&titles);
     }
 
     /// The texts that aren't the same in all languages of the program.

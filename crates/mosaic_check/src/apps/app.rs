@@ -82,6 +82,7 @@ impl<'a> Checker<'a> {
             name,
             id: usual_id(&package.name),
             title: name.to_string(),
+            titles: Vec::new(),
             version: package.version.clone(),
             icon: None,
             targets: Vec::new(),
@@ -126,6 +127,7 @@ impl<'a> Checker<'a> {
                 name,
                 comp,
                 args: Vec::new(),
+                titles: Vec::new(),
             });
         }
     }
@@ -195,7 +197,7 @@ impl<'a> Checker<'a> {
                 });
             } else if is_known && !crate::body::has_errors(&code.expr) {
                 if text == "title" {
-                    self.notes.title(&code, "title of the program");
+                    self.notes.title(&code, None);
                 }
                 self.apps.constants.push(Constant {
                     effects,

@@ -235,3 +235,41 @@ fn others_stay_as_they_are() {
     let with_languages = shown(&format!("{source}# file: languages/en.toml\n"));
     assert_eq!(plain, with_languages);
 }
+
+/// Systems and stores show titles without running the program.
+#[test]
+fn titles_are_worked_out_for_each_language() {
+    let source = r#"
+# file: main.mos
+const product = raw "Mosaic"
+func manual() -> Words = "The manual of $product"
+component Shown { Text(manual()) }
+app A {
+  title = "Files in $product"
+  window Main { Shown() }
+  window Help(title: manual()) { Shown() }
+  window Other(title: "Other", width: 300px) { Shown() }
+}
+# file: languages/de.toml
+"Files in $product" = "Dateien in $product"
+"The manual of $product" = "Das Handbuch von $product"
+"Other" = "Other"
+# file: languages/fr.toml
+"The manual of $product" = "Le manuel de $product"
+"Other" = "Autres"
+"Files in $product" = ""
+"#;
+    let checked = check_all(&common::project(source.trim_start()));
+    assert!(checked.is_ok());
+    let app = checked.program.app.expect("an app");
+    let shown = |titles: &[(mosaic_base::Symbol, String)]| {
+        let titles = titles.iter().map(|(tag, title)| format!("{tag}: {title}"));
+        titles.collect::<Vec<_>>().join(", ")
+    };
+    assert_eq!(app.title, "Files in Mosaic");
+    // What isn't translated yet is said in the program's own language.
+    assert_eq!(shown(&app.titles), "de: Dateien in Mosaic");
+    let windows: Vec<String> = app.windows.iter().map(|w| shown(&w.titles)).collect();
+    let help = "de: Das Handbuch von Mosaic, fr: Le manuel de Mosaic";
+    assert_eq!(windows, ["", help, "fr: Autres"]);
+}

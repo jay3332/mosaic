@@ -20,6 +20,7 @@ mod stmts;
 mod strings;
 mod tag;
 mod texts;
+mod titles;
 mod views;
 
 use mosaic_base::Span;
@@ -30,6 +31,7 @@ use crate::decl::{ModuleId, TypeParams};
 use crate::hash::Map;
 use crate::project::Project;
 use mark::{WrittenType, beginning};
+use titles::Title;
 
 /// The name of the type.
 pub(crate) const NAME: &str = "Words";
@@ -45,8 +47,8 @@ pub(crate) struct Notes<'a> {
     strings: Map<Span, &'a [StrPart]>,
     /// What is the same in every language.
     raw: Vec<Span>,
-    /// Titles of the program and its windows, which are evaluated while compiling, and what they are.
-    titles: Vec<(Code, &'static str)>,
+    /// Titles of the program and its windows, which are evaluated while compiling.
+    titles: Vec<Title>,
 }
 
 impl<'a> Notes<'a> {
@@ -70,9 +72,17 @@ impl<'a> Notes<'a> {
         }
     }
 
-    pub fn title(&mut self, code: &Code, what: &'static str) {
+    /// Keeps the title of the program or of a window.
+    pub fn title(&mut self, code: &Code, window: Option<usize>) {
         if self.is_on {
-            self.titles.push((code.clone(), what));
+            self.titles.push(Title {
+                code: code.clone(),
+                what: match window {
+                    Some(_) => "title of a window",
+                    None => "title of the program",
+                },
+                window,
+            });
         }
     }
 

@@ -95,8 +95,8 @@ impl<'c, 'a> Flow<'c, 'a> {
                 }
             }
         }
-        for (title, of) in &c.notes.titles {
-            flow.code(title, &To::words(Role::Title(of)));
+        for title in &c.notes.titles {
+            flow.code(&title.code, &To::words(Role::Title(title.what)));
         }
         // Whatever else was made, such as handlers of a gesture.
         for (id, _) in c.program.funcs.iter_enumerated() {

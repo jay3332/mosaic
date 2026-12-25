@@ -432,6 +432,8 @@ pub struct App {
     pub id: String,
     /// Title for people.
     pub title: String,
+    /// The title in other languages of the program, by their tags, where it is another one.
+    pub titles: Vec<(Symbol, String)>,
     /// Version for people.
     pub version: String,
     /// Icon, as a path to an image.
@@ -469,6 +471,8 @@ pub struct Window {
     pub comp: CompId,
     /// `title`, `width`, `min_width`, … as constant expressions.
     pub args: Vec<(Symbol, Expr)>,
+    /// The title in other languages of the program, by their tags, where it is another one.
+    pub titles: Vec<(Symbol, String)>,
 }
 
 /// How alike targets must be.
