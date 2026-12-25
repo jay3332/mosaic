@@ -661,6 +661,7 @@ fn read_again(
     move |b: &mut Builder| {
         let ty = ty(b);
         let result = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
+        b.program.lang.enums.push(("Result".into(), result));
         let result = b.enum_ty(result);
         let read = ExprKind::Json(JsonOp::Decode, Box::new(string(text)));
         encoded(b, make(read, result), false)
@@ -793,6 +794,7 @@ fn deep_json_is_read() {
             let ty = b.enum_ty(id);
             b.program.enums[id].cases[1].payload[0].1 = ty;
             let result = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
+            b.program.lang.enums.push(("Result".into(), result));
             let result = b.enum_ty(result);
             let read = make(
                 ExprKind::Json(JsonOp::Decode, Box::new(string(&text))),
