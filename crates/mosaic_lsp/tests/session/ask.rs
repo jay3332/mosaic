@@ -494,9 +494,17 @@ fn more_letters_of_a_word_find_the_same_as_the_whole_word() {
                     answers.give(project(&[("main.mos", &whole)]).into());
                     at(answers, "completion", "play:///main.mos", &place)
                 };
+                // The number of the list and of the definition are only for the server itself.
+                let without_data = |list: Json| {
+                    let list = list.to_string();
+                    let parts = list.split(",\"data\":[");
+                    let parts =
+                        parts.map(|part| part.split_once(']').map_or(part, |(_, rest)| rest));
+                    parts.collect::<String>()
+                };
                 let (found, expected) = (ask(&mut answers), ask(&mut fresh));
                 assert!(labels(&expected).contains(&word), "{code}");
-                assert_eq!(found, expected, "{code}");
+                assert_eq!(without_data(found), without_data(expected), "{code}");
                 // Another question between them changes nothing.
                 at(&mut answers, "hover", "play:///main.mos", &place);
             }
