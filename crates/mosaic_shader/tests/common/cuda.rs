@@ -111,9 +111,9 @@ fn for_clang(option: &str) -> Vec<String> {
         "-ftz=true" => "-fgpu-flush-denormals-to-zero",
         "-prec-div=false" => "-mllvm -nvptx-prec-divf32=1",
         "-ftz=false" | "-prec-div=true" => "",
-        // What `QUIET` says, and that it doesn't know all of a new version of CUDA.
+        // What `QUIET` says, `x = x`, `x == x`, and that it doesn't know all of a new version of CUDA.
         _ if option.starts_with("-diag-suppress") => {
-            "-Wno-unused-function -Wno-unused-but-set-variable -Wno-unknown-cuda-version"
+            "-Wno-unused-function -Wno-unused-variable -Wno-unused-but-set-variable -Wno-self-assign -Wno-tautological-compare -Wno-unknown-cuda-version"
         }
         _ => return vec![option.replace("-arch=compute_", "--cuda-gpu-arch=sm_")],
     };
