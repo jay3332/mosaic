@@ -63,6 +63,83 @@ private func f() {}
 ---
 func f() {}
 
+=== a word that hides a member
+export struct Token { private secret: string  public name: string  private func show() -> string = secret }
+service store { private state count = 0 }
+---
+1:23 error syntax.visibility at `private`: members have no visibility such as `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+1:47 error syntax.visibility at `public`: members have no visibility such as `public`
+    fix (Certain): remove `public`
+1:68 error syntax.visibility at `private`: members have no visibility such as `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+2:17 error syntax.visibility at `private`: members have no visibility such as `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+---
+export struct Token { secret: string  name: string  func show() -> string = secret }
+service store { state count = 0 }
+
+=== a word that hides what nobody sees
+component A { private state x = 0  private func f() -> int = x  private property y: int  Text("$x ${f()} $y") }
+---
+1:15 error syntax.visibility at `private`: members have no visibility such as `private`
+    fix (Certain): remove `private`
+1:36 error syntax.same_line at `private`: expected an operator or a new line, but found `private`
+    fix (Likely): separate the statements
+1:36 error syntax.visibility at `private`: members have no visibility such as `private`
+    fix (Certain): remove `private`
+1:65 error syntax.visibility at `private`: members have no visibility such as `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+---
+component A { state x = 0;  func f() -> int = x;  property y: int;  Text("$x ${f()} $y") }
+
+=== words that hide less than here
+internal func a() {}
+protected struct B { x: int }
+fileprivate func c() {}
+---
+1:1 error syntax.visibility at `internal`: there is no `internal`
+    note: Only declarations with `export` can be used in other modules.
+    fix (Likely): remove `internal`
+2:1 error syntax.visibility at `protected`: there is no `protected`
+    note: Only declarations with `export` can be used in other modules.
+    fix (Likely): remove `protected`
+3:1 error syntax.visibility at `fileprivate`: there is no `fileprivate`
+    note: Only declarations with `export` can be used in other modules.
+    fix (Certain): remove `fileprivate`
+---
+func a() {}
+struct B { x: int }
+func c() {}
+
+=== words that forbid something
+struct A { readonly x: int  final y: int  final func f() -> int = x }
+final class B { x: int }
+sealed class C { x: int }
+---
+1:12 error syntax.modifier at `readonly`: nothing here can be `readonly`
+    fix (Likely): remove `readonly`
+1:29 error syntax.modifier at `final`: nothing here can be `final`
+    fix (Likely): remove `final`
+1:43 error syntax.modifier at `final`: nothing here can be `final`
+    fix (Likely): remove `final`
+2:1 error syntax.modifier at `final`: `final` has no meaning here
+    fix (Certain): remove `final`
+2:7 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+3:1 error syntax.modifier at `sealed`: nothing here can be `sealed`
+    fix (Likely): remove `sealed`
+3:8 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+---
+struct A { x: int  y: int  func f() -> int = x }
+struct B { x: int }
+struct C { x: int }
+
 === let mut
 func f() { let mut x = 1; x += 1 }
 ---
@@ -1379,8 +1456,8 @@ const a: int = 1
 === abstract
 abstract class A { x: int }
 ---
-1:1 error syntax.modifier at `abstract`: `abstract` has no meaning here
-    fix (Certain): remove `abstract`
+1:1 error syntax.modifier at `abstract`: nothing here can be `abstract`
+    fix (Likely): remove `abstract`
 1:10 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
 ---

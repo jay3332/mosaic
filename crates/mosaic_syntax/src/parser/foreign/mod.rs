@@ -71,13 +71,29 @@ impl Parser<'_> {
     }
 
     /// Reports the current word as meaningless and passes over it. The fix removes it with the space after it.
-    #[cold]
     pub(super) fn drop_word(&mut self, code: &'static str, message: String, note: Option<&str>) {
+        self.drop_word_with(FixStatus::Certain, code, message, note);
+    }
+
+    /// The same for a word that says something which nothing here can say. Without it, the program would mean less than
+    /// was written, so only somebody who looks can remove it.
+    pub(super) fn drop_meaning(&mut self, code: &'static str, message: String, note: Option<&str>) {
+        self.drop_word_with(FixStatus::Likely, code, message, note);
+    }
+
+    #[cold]
+    fn drop_word_with(
+        &mut self,
+        status: FixStatus,
+        code: &'static str,
+        message: String,
+        note: Option<&str>,
+    ) {
         let span = self.tok.span;
         let end = self.nth_token(1).span.start.max(span.end);
         let edit = self.edit(span.start, end, "");
         let mut diagnostic = Diagnostic::error(code, span, message).fix_edits(
-            FixStatus::Certain,
+            status,
             format!("remove `{}`", self.word()),
             vec![edit],
         );

@@ -79,7 +79,7 @@ impl Parser<'_> {
 
     fn extern_item(&mut self) -> Option<ExternItem> {
         let docs = self.docs();
-        self.member_words();
+        self.member_words(false);
         let modifiers = self.modifiers(Modifiers::default());
         self.foreign_func_word();
         if self.at(T::Func) || modifiers.start.is_some() {

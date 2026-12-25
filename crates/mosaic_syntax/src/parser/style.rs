@@ -222,7 +222,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Use(template, target));
             return;
         }
-        self.member_words();
+        self.member_words(false);
         let modifiers = self.modifiers(Modifiers::default());
         self.foreign_func_word();
         if self.at(T::Func) {

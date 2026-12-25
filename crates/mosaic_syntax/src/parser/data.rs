@@ -34,7 +34,7 @@ impl Parser<'_> {
         self.conformance(name);
         self.members("a field, a function or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             let labeled = match p.nth(1) {
                 T::Colon => true,
                 T::Question => p.nth(2) == T::Colon,
@@ -203,7 +203,7 @@ impl Parser<'_> {
                 }
                 return;
             }
-            p.member_words();
+            p.member_words(false);
             if let Some(member) = p.type_member(docs.clone()) {
                 members.push(member);
             } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
@@ -269,7 +269,7 @@ impl Parser<'_> {
         let mut funcs = Vec::new();
         self.members("`func` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             let modifiers = p.modifiers(Modifiers::default());
             if p.at(T::Ident) {
                 p.foreign_func_word();
@@ -308,7 +308,7 @@ impl Parser<'_> {
         let mut members = Vec::new();
         self.members("`func`, `const`, `computed` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            p.member_words(false);
             members.extend(p.type_member(docs));
         });
         Extend {
