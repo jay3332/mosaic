@@ -299,3 +299,5 @@ func f(val: int, auto: int?, private: int, a: List<int>) -> bool {
 }
 ---
 theme A { b { c: List<int>= [1, 2] d: Map<int, List<int>>= e } }
+---
+func f(x: (int, int)?) -> int? = x ? .0

@@ -210,10 +210,13 @@ impl Lexer<'_> {
         match last.kind {
             T::RParen | T::RBracket | T::RBrace | T::Number | T::Char | T::Color => true,
             T::Str | T::StrEnd | T::True | T::False | T::None => true,
-            // `x? .0`, but `c ? .5 : 1`
+            // `x? .0` and `x ? .0`, but `c ? .5 : 1`
             T::Question => {
                 let start = last.span.start;
-                touches || before.next().is_some_and(|t| t.span.end == start)
+                let mut line = self.bytes[at..].iter().take_while(|b| **b != b'\n');
+                touches
+                    || before.next().is_some_and(|t| t.span.end == start)
+                    || !line.any(|b| *b == b':')
             }
             T::Not => touches,
             // `raw .5`
