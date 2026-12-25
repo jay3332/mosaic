@@ -29,7 +29,12 @@ const browser = await chromium.launch();
 const open = async name => {
   const server = serve(join(root, name));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const page = await browser.newPage();
+  const page = await inTime(browser.newPage(), () => null);
+  if (!page) {
+    server.close();
+    console.log(JSON.stringify([name, "the browser doesn't answer"]));
+    return;
+  }
   const wrong = [];
   page.on('pageerror', error => wrong.push(error.message));
   page.on('response', answer => {
