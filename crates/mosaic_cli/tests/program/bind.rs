@@ -1,6 +1,7 @@
 //! `mosaic bind`: declarations for foreign libraries.
 
 use crate::common::{Folder, MANIFEST};
+use crate::left_out::left_out;
 
 const HEADER: &str =
     "/* Adds two numbers. */\nint tiny_add(int a, int b);\nint tiny_old(int a, ...);\n";
@@ -9,7 +10,7 @@ fn folder() -> Option<Folder> {
     // Headers are read with the preprocessor of the system.
     let compiler = std::process::Command::new("cc").arg("--version").output();
     if compiler.is_err() {
-        eprintln!("skipped: there is no C compiler");
+        left_out("there is no C compiler");
         return None;
     }
     Some(Folder::new(&[

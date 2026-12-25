@@ -6,6 +6,8 @@
 //! those that fail is in `target/tmp/programs`, with the pictures of both when they differ, and with `KEEP=1` that of all.
 
 mod blocks;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 mod monkey;
 mod native;
 mod person;

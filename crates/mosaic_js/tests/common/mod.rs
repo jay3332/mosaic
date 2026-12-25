@@ -4,10 +4,13 @@
 
 pub mod app;
 pub mod interp;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 pub mod module;
 pub mod run;
 pub mod values;
 
+pub use left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -62,7 +65,7 @@ pub fn has_browser() -> bool {
     let wanted = std::env::var_os("MOSAIC_BROWSER").is_some_and(|value| value == "1");
     assert!(found || !wanted, "Playwright isn't installed");
     if !found {
-        eprintln!("not tested: Playwright isn't installed");
+        left_out("Playwright isn't installed");
     }
     found
 }
