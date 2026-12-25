@@ -573,11 +573,22 @@ const EACH: f64 = 2400.0;
 /// Runs the kernel for a long list, for a program that asks again after so many nanoseconds, or that waits if that is nothing. How long the longest
 /// piece took, and all of it, in milliseconds.
 fn long_list(fate: &Fate, compute: &mut Compute, kernel: &Rc<Kernel>, rest: f64) -> (f64, f64) {
+    long_list_with(fate, compute, kernel, rest, NEVER)
+}
+
+/// The same with another number for all items.
+fn long_list_with(
+    fate: &Fate,
+    compute: &mut Compute,
+    kernel: &Rc<Kernel>,
+    rest: f64,
+    same: u32,
+) -> (f64, f64) {
     NOW.set(Some(1e9));
     fate.busy.set(0.0);
     fate.pieces.borrow_mut().clear();
     let list = compute.list(1, vec![5; MANY]);
-    let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([same]))];
     let mut job = compute.over(kernel, args).unwrap();
     if rest == 0.0 {
         compute.wait(job).unwrap();
@@ -732,6 +743,35 @@ fn expensive_items_make_few_long_pieces() {
         let pieces = fate.pieces.borrow();
         let long = pieces.iter().filter(|(_, time)| *time > 9e6).count();
         assert!(long <= 3, "{pieces:?}");
+    }
+}
+
+/// A number for all items may say how often something is done for each. If it is a thousand times as large, a piece is not a thousand times as long.
+#[test]
+fn a_larger_number_makes_no_piece_longer() {
+    for is_silent in [false, true] {
+        for rest in RESTS {
+            let fate = Rc::new(Fate::default());
+            fate.is_silent.set(is_silent);
+            let (mut compute, kernel) = (compute(&fate), kernel());
+            compute.only(Some(Place::Card));
+            for times in [1000, 1_000_000, 1000, 1_000_000] {
+                fate.each.set(EACH * f64::from(times) / 1e6);
+                let (longest, _) = long_list_with(&fate, &mut compute, &kernel, rest, times);
+                let most = if is_silent { 24.2 } else { 6.2 };
+                assert!(
+                    longest < most,
+                    "{longest} ms for {times}, asked every {rest} ns"
+                );
+            }
+            // One that changes a little, like a time, is no reason to begin with small pieces again.
+            long_list_with(&fate, &mut compute, &kernel, rest, 1_100_000);
+            let first = fate.pieces.borrow()[0].0;
+            assert!(
+                first > 64 || is_silent,
+                "{first} items, asked every {rest} ns"
+            );
+        }
     }
 }
 

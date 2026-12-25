@@ -287,13 +287,15 @@ impl Job {
         }
         match all.room(self.items, self.kernel.shader.result) {
             Ok((card, out)) => {
+                let mut pace = all.pace(self.kernel.key).cloned().unwrap_or_default();
+                pace.next(same(&self.args));
                 self.phase = Phase::There(Flight {
                     card,
                     out: Some(out),
                     next: 0,
                     pieces: VecDeque::new(),
                     looks: Looks::default(),
-                    pace: all.pace(self.kernel.key).copied().unwrap_or_default(),
+                    pace,
                     // The items may take longer than those of the last lists.
                     wish: PIECE / 4.0,
                     trash: self.trash.clone(),
@@ -410,7 +412,7 @@ impl Job {
             }
             all.costs.set(key, cost);
             if let Some(known) = all.pace(key) {
-                *known = flight.pace;
+                *known = flight.pace.clone();
             }
         }
         flight.looks.not_done(look);
@@ -459,18 +461,14 @@ impl Job {
         };
         let program = all.program(kernel)?;
         let mut numbers = vec![flight.next as u32, count as u32, 0, 0];
+        numbers.extend(same(&self.args));
+        numbers.resize(numbers.len().next_multiple_of(4), 0);
         let mut lists = Vec::new();
         for arg in &self.args {
-            match arg {
-                Arg::Each(data) => lists.push(all.send(data.node())?),
-                Arg::Same(words) => numbers.extend_from_slice(words),
-                Arg::Whole(data) => {
-                    lists.push(all.send(data.node())?);
-                    numbers.push(data.len() as u32);
-                }
+            if let Arg::Each(data) | Arg::Whole(data) = arg {
+                lists.push(all.send(data.node())?);
             }
         }
-        numbers.resize(numbers.len().next_multiple_of(4), 0);
         let start = clock();
         if flight.pieces.is_empty() {
             flight.looks.start(start);
@@ -486,6 +484,19 @@ impl Job {
         flight.next += count;
         Ok(true)
     }
+}
+
+/// The numbers that all items get: values, and how long the lists are that every item can read.
+fn same(args: &[Arg]) -> Vec<u32> {
+    let mut numbers = Vec::new();
+    for arg in args {
+        match arg {
+            Arg::Each(_) => {}
+            Arg::Same(words) => numbers.extend_from_slice(words),
+            Arg::Whole(data) => numbers.push(data.len() as u32),
+        }
+    }
+    numbers
 }
 
 /// Gives the arguments, which have to be here, as the processor takes them.

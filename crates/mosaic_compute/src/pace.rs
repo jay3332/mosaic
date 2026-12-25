@@ -18,7 +18,7 @@ pub(crate) const GLANCE: f64 = 300_000.0;
 const MOST: f64 = 4.0 * PIECE;
 
 /// What is known about the time that a card needs for a kernel, in nanoseconds.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Pace {
     /// How many items the last piece had, and how long it took for each of them. That is between these two, which are the same if the card says it.
     items: usize,
@@ -28,6 +28,8 @@ pub(crate) struct Pace {
     floor: f64,
     /// The same for deciding where a list goes, where a busy moment of the card must change little.
     pub start: f64,
+    /// The numbers that all items of the last list got.
+    same: Vec<u32>,
 }
 
 impl Default for Pace {
@@ -38,11 +40,27 @@ impl Default for Pace {
             most: f64::INFINITY,
             floor: 0.0,
             start: 0.0,
+            same: Vec::new(),
         }
     }
 }
 
 impl Pace {
+    /// All items of the next list get these numbers. One of them may say how often something is done for each item. So where they have grown, pieces
+    /// have fewer items by as much, until the card has shown how long they take.
+    pub fn next(&mut self, same: Vec<u32>) {
+        for (old, new) in self.same.iter().zip(&same) {
+            let [old, new] = [old, new].map(|word| f64::from((*word as i32).unsigned_abs()));
+            // From 0 to a very large one: that is a number with a point.
+            if old > 0.0 || new < 8_388_608.0 {
+                let times = (new / old.max(1.0)).max(1.0);
+                self.least *= times;
+                self.most *= times;
+            }
+        }
+        self.same = same;
+    }
+
     /// The card took a time between these two for so many items. It can't do fewer at once if `is_smallest`.
     pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
         let floor = if is_smallest { least } else { 0.0 };
@@ -137,6 +155,30 @@ mod tests {
         // The next items are short ones.
         pace.learn(108, false, 1e6, 1e6);
         assert_eq!(pace.items(PIECE), 648);
+    }
+
+    /// A count that grows may make every item longer. The sign and numbers with a point say nothing.
+    #[test]
+    fn larger_numbers_give_shorter_pieces() {
+        let mut pace = Pace::default();
+        for (count, point, length, items) in [
+            (10, 0.0_f32, 5, 6000),
+            (20, 1.5, 5, 3000),
+            (-20, 1.5, 5, 6000),
+            (20, 0.0, 50, 600),
+            (1, -1.5, 5, 6000),
+            (3, -1.5, 20, 500),
+        ] {
+            pace.learn(1000, false, 1e6, 1e6);
+            assert_eq!(pace.items(PIECE), 6000);
+            pace.next(vec![count as u32, point.to_bits(), length]);
+            assert_eq!(pace.items(PIECE), items, "{count}, {point}, {length}");
+        }
+        // The other sign is hardly another number.
+        pace.learn(1000, false, 1e6, 1e6);
+        pace.next(vec![3, 1.5_f32.to_bits(), 20]);
+        pace.next(vec![3, (-1.5_f32).to_bits(), 20]);
+        assert!(pace.items(PIECE) > 5900);
     }
 
     /// What decisions need is the time of the shortest work, and a busy moment of the card changes it little.
