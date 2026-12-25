@@ -1,0 +1,31 @@
+// Kernels with lists that every item reads where it likes.
+
+export struct Cell { height: float32  kind: uint8  is_wall: bool }
+
+export kernel blurred(at: int, field: List<int>) -> int {
+  reference {
+    let last = field.count - 1
+    return (item(field, max(at - 1, 0)) + field[at] * 2 + item(field, min(at + 1, last))) / 4
+  }
+}
+func item(list: List<int>, at: int) -> int = list[at]
+
+export kernel strict(at: int, field: List<int>) -> int { reference = field[at - 1] + field[at + 1] }
+
+export kernel chosen(cells: List<Cell>, at: int, scale: int, order: List<uint16>) -> (float32, bool, int) {
+  reference {
+    let cell = cells[int(order[at])]
+    return (cell.height, cell.is_wall, int(cell.kind) * scale + order.count)
+  }
+}
+
+export kernel nearest(x: int, places: List<int>) -> int {
+  reference {
+    var best = -1
+    for place in places {
+      if place == x { continue }
+      if best < 0 || (place - x).abs() < (best - x).abs() { best = place }
+    }
+    return best
+  }
+}

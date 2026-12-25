@@ -230,3 +230,56 @@ component App {{
     }
     assert!(colors.len() > 200, "{}", colors.len());
 }
+
+/// A hole is a second outline, and a clip stays until `restore`.
+#[test]
+fn paths_with_holes() {
+    let source = "
+func square(from: px, to: px) -> Path {
+  var path = Path()
+  path.move_to(Point(from, from))
+  path.line_to(Point(to, from))
+  path.line_to(Point(to, to))
+  path.line_to(Point(from, to))
+  path.close()
+  return path
+}
+draw Frames(rule: FillRule) {
+  func paint(canvas: Canvas, size: Size) {
+    var ring = square(2px, 18px)
+    ring.commands = ring.commands.concat(square(6px, 14px).commands)
+    canvas.fill_path(ring, #ff0000, fill_rule: rule)
+    canvas.save()
+    canvas.translate(Point(20px, 0px))
+    canvas.clip(ring, fill_rule: rule)
+    canvas.clip(Rect(0px, 0px, 20px, 10px))
+    canvas.fill_rect(Rect(0px, 0px, 20px, 20px), #00ff00)
+    canvas.restore()
+    canvas.fill_rect(Rect(0px, 20px, 40px, 4px), #0000ff)
+  }
+}
+component App {
+  Row(align: .start) {
+    Frames(rule: .even_odd, width: 40px, height: 24px)
+    Frames(rule: .nonzero, width: 40px, height: 24px)
+  }
+}";
+    let mut session = start(source, Some("App"));
+    let picture = session.picture();
+    // As `0xAABBGGRR`.
+    let (red, blue, green) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00);
+    let empty = picture.get(0, 0);
+    for (left, middle) in [(0, None), (40, Some(()))] {
+        let inside = |color: u32| middle.map_or(empty, |()| color);
+        for (x, y, color) in [
+            (4, 4, red),
+            (10, 8, inside(red)),
+            (24, 4, green),
+            (30, 8, inside(green)),
+            (24, 12, empty),
+            (24, 22, blue),
+        ] {
+            assert_eq!(picture.get(left + x, y), color, "{left} {x} {y}");
+        }
+    }
+}

@@ -22,6 +22,8 @@ pub(crate) enum Shape {
     Case,
     /// What is behind an effect. There is only one, so the value says nothing.
     Layer,
+    /// A list of any length in the memory of the card, by its number in [`Shapes`]. The value says nothing.
+    Buffer(u32),
     /// A structure, by its number in [`Shapes`].
     Made(u32),
 }
@@ -44,6 +46,8 @@ pub(crate) struct Made {
 #[derive(Default)]
 pub(crate) struct Shapes {
     pub made: Vec<Made>,
+    /// The items of lists in the memory of the card.
+    pub buffers: Vec<Shape>,
     numbers: HashMap<Kind, u32>,
 }
 
@@ -108,6 +112,11 @@ impl Shapes {
         self.add(Kind::List(item, count), |n| format!("L{n}"), Vec::new())
     }
 
+    pub fn buffer(&mut self, item: Shape) -> Shape {
+        self.buffers.push(item);
+        Shape::Buffer(self.buffers.len() as u32 - 1)
+    }
+
     pub fn get(&self, shape: Shape) -> Option<&Made> {
         match shape {
             Shape::Made(number) => Some(&self.made[number as usize]),
@@ -143,12 +152,25 @@ impl Shapes {
         }
     }
 
+    /// Whether it is or has a list in the memory of the card.
+    pub fn has_buffer(&self, shape: Shape) -> bool {
+        match self.get(shape).map(|made| &made.kind) {
+            Some(Kind::Struct(_, parts)) => parts.iter().any(|part| self.has_buffer(*part)),
+            Some(Kind::List(item, _)) => self.has_buffer(*item),
+            None => matches!(shape, Shape::Buffer(_)),
+        }
+    }
+
     /// What it is called in the dialect.
     pub fn name(&self, shape: Shape) -> &str {
         match shape {
             Shape::Error | Shape::Never | Shape::Void => "void",
             Shape::Bool => "bool",
-            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case | Shape::Layer => "uint",
+            Shape::Int(IntTy::U32)
+            | Shape::Color
+            | Shape::Case
+            | Shape::Layer
+            | Shape::Buffer(_) => "uint",
             Shape::Int(_) => "int",
             Shape::Float => "float",
             Shape::Made(number) => &self.made[number as usize].name,
@@ -160,7 +182,11 @@ impl Shapes {
         match shape {
             Shape::Error | Shape::Never | Shape::Void => String::new(),
             Shape::Bool => "false".into(),
-            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case | Shape::Layer => "0u".into(),
+            Shape::Int(IntTy::U32)
+            | Shape::Color
+            | Shape::Case
+            | Shape::Layer
+            | Shape::Buffer(_) => "0u".into(),
             Shape::Int(_) => "0".into(),
             Shape::Float => "0.0".into(),
             Shape::Made(number) => {
@@ -241,6 +267,9 @@ impl Shapes {
             Shape::Color => Type::Color,
             Shape::Case => Type::Case,
             Shape::Layer => Type::Layer,
+            Shape::Buffer(number) => Type::Buffer {
+                item: Box::new(self.public(self.buffers[number as usize])),
+            },
             Shape::Made(number) => {
                 let made = &self.made[number as usize];
                 let name = made.name.clone();

@@ -6,8 +6,8 @@ use std::slice::from_ref;
 use mosaic_abi::{Extent, NodeKind, PropId};
 use mosaic_paint::{Cap, Path, Pixmap, Point as PathPoint, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Heard, Host, Input, NodeId, Paint, Point, Rect, Scene,
-    Size, Stop, Str, Stroke, StyleDef, StyleValue,
+    ArrangeCx, Canvas, EventData, FillRule, Font, Heard, Host, Input, NodeId, Paint, Point, Rect,
+    Scene, Size, Stop, Str, Stroke, StyleDef, StyleValue,
 };
 
 use super::*;
@@ -297,6 +297,7 @@ fn every_step_of_a_canvas() {
                 vec![
                     shape.clone(),
                     case(3, vec![0.5.into(), 0.25.into(), 90.0.into(), stops()]),
+                    case(1, vec![]),
                 ],
             )],
             Box::new(|c| {
@@ -308,7 +309,18 @@ fn every_step_of_a_canvas() {
                         angle: 90.0,
                         stops: scene_stops(),
                     },
+                    FillRule::EvenOdd,
                 )
+            }),
+        ),
+        (
+            vec![
+                ("clip_path", vec![shape.clone(), case(1, vec![])]),
+                painted(),
+            ],
+            Box::new(|c| {
+                c.clip_path(scene_shape(), FillRule::EvenOdd);
+                fill_all(c);
             }),
         ),
         (
@@ -332,7 +344,7 @@ fn every_step_of_a_canvas() {
             }),
         ),
         (
-            vec![("clip", vec![area.clone(), 8.0.into()]), painted()],
+            vec![("clip_rect", vec![area.clone(), 8.0.into()]), painted()],
             Box::new(|c| {
                 c.clip(rect, 8.0);
                 fill_all(c);

@@ -211,7 +211,9 @@ pub fn random(rng: &mut Rng, ty: &Type, small: bool, words: &mut Vec<u32>) -> Va
                 .collect();
             Value::Struct(parts.into())
         }
-        Type::Case | Type::Layer | Type::List { .. } => panic!("no arguments of this type"),
+        Type::Case | Type::Layer | Type::Buffer { .. } | Type::List { .. } => {
+            panic!("no arguments of this type")
+        }
     }
 }
 
@@ -380,7 +382,7 @@ fn put(
         *next += 1;
     };
     match ty {
-        Type::Void | Type::Layer => {}
+        Type::Void | Type::Layer | Type::Buffer { .. } => {}
         Type::Bool => {
             *out += &format!("uint w{next} = 0u;\nif ({value}) {{ w{next} = 1u; }}\n");
             *out += &write(*next, &format!("w{next}"));

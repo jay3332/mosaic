@@ -579,7 +579,7 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *s) { draws(c, "stroke_circle", (double[]){center.x, center.y, radius}, 3), with_stroke(s); }
 void mos_canvas_line(mos_canvas *c, mos_point a, mos_point b, const mos_stroke *s) { draws(c, "line", (double[]){a.x, a.y, b.x, b.y}, 4), with_stroke(s); }
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *s) { draws(c, "arc", (double[]){center.x, center.y, radius, start, sweep}, 5), with_stroke(s); }
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p) { MOS_UNUSED(path), draws(c, "fill_path", NULL, 0), with_paint(p); }
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "fill_path even_odd" : "fill_path", NULL, 0), with_paint(p); }
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *s) { MOS_UNUSED(path), draws(c, "stroke_path", NULL, 0), with_stroke(s); }
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
@@ -591,7 +591,8 @@ void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL,
 void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
 void mos_canvas_rotate(mos_canvas *c, double degrees) { draws(c, "rotate", &degrees, 1), printf("\n"); }
 void mos_canvas_scale(mos_canvas *c, double by) { draws(c, "scale", &by, 1), printf("\n"); }
-void mos_canvas_clip(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "clip_path even_odd\n" : "clip_path\n", NULL, 0); }
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height) {
   printf("  place %u at ", child), out_number(x), printf(" "), out_number(y);
   if (width.has) printf(" width "), out_number(width.value);

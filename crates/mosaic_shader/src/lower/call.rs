@@ -153,6 +153,9 @@ impl<'a> Body<'a, '_> {
                 self.pin(Val::new(text, Shape::Color))
             }
             ("list.at", [list, position]) => self.item(list.clone(), position),
+            ("list.count", [list]) if let Shape::Buffer(number) = list.shape => {
+                Val::new(format!("int(run.mo_n{number})"), INT)
+            }
             ("list.count", [list]) => match self.cx.shapes.as_list(list.shape) {
                 Some((_, count)) => super::expr::int(count.into(), IntTy::I32),
                 None => Val::error(),

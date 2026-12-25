@@ -272,7 +272,7 @@ fn put(ty: &Type, value: &Value, all: &mut Vec<Number>) -> Option<()> {
         Type::Float => Number::Float(value.as_float() as f32),
         Type::Color => Number::Color(value.as_color()),
         Type::Case => Number::Case(value.as_case()),
-        Type::Layer => return None,
+        Type::Layer | Type::Buffer { .. } => return None,
         Type::Struct { fields, .. } => {
             let parts = value.as_struct();
             return fields
