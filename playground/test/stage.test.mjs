@@ -211,6 +211,25 @@ test('the rules of the page allow it', options, async () => {
   assert.deepEqual(await page.evaluate(() => said.filter(what => what.broken)), []);
 });
 
+test('an app is shown as a whole', options, async () => {
+  const app = `service greeter { func greet() -> string = "hello" }
+service Loud for greeter { func greet() -> string = "HELLO" }
+component Main {
+  consume greeter
+  Button(on click { print(greeter.greet()) }, width: 300px, height: 200px) { "Go" }
+}
+app Harbour {
+  provide greeter = Loud()
+  window Home { Main() }
+}
+`;
+  const shown = await show(app);
+  assert.deepEqual([shown.ok, shown.component, shown.components], [true, null, ['main.Main']]);
+  await page.waitForTimeout(300);
+  await page.mouse.click(200, 100);
+  await printed('HELLO');
+});
+
 test('programs with mistakes, without components, and with several', options, async () => {
   assert.equal((await show('component A { Text(b) }\n')).diagnostics[0].code, 'name.unknown');
   assert.match((await show('func f() { print("a") }\n')).reason, /no component/);

@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, Symbol, obj};
-use mosaic_interp::data::Data;
-use mosaic_interp::tools::{Lost, Recording, Session, Setup};
+use mosaic_interp::tools::{Lost, Session, Setup};
 use mosaic_interp::{Look, Options, Trap};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -37,7 +36,8 @@ pub(crate) struct Shown {
     session: Session,
     /// For the places of mistakes. The texts can be newer.
     sources: SourceMap,
-    component: String,
+    /// Its path, or nothing for the app of the program.
+    component: Option<String>,
     /// When it was started, on the clock of the page.
     start: f64,
     renderer: Renderer,
@@ -109,16 +109,23 @@ impl Play {
         }
         let all = self.components();
         // What was shown goes on, if it is still there.
-        let before = self.shown.as_ref().map(|shown| &*shown.component);
+        let before = self
+            .shown
+            .as_ref()
+            .and_then(|shown| shown.component.as_deref());
         let find = |name: &str| {
             let is_it = |path: &&String| *path == name || path.rsplit('.').next() == Some(name);
             all.iter().rfind(is_it)
         };
         let component = match wanted.component {
-            Some(name) => find(name)
-                .ok_or_else(|| Failure::usage(format!("the program has no component `{name}`")))?,
+            Some(name) => {
+                Some(find(name).ok_or_else(|| {
+                    Failure::usage(format!("the program has no component `{name}`"))
+                })?)
+            }
+            None if self.workspace.checked().program.app.is_some() => None,
             None => match before.and_then(find).or(all.last()) {
-                Some(component) => component,
+                Some(component) => Some(component),
                 None => {
                     let reason = "there is nothing to see, because the program has no component";
                     return Ok(
@@ -127,6 +134,7 @@ impl Play {
                 }
             },
         };
+        let component = component.map(String::as_str);
         let sources = self.workspace.sources();
         let program = match self.runnable(component) {
             Ok(program) => program,
@@ -138,7 +146,7 @@ impl Play {
         };
         let sources = sources.clone();
         let lost = match &mut self.shown {
-            Some(shown) if shown.component == *component && shown.fits(&wanted) => {
+            Some(shown) if shown.component.as_deref() == component && shown.fits(&wanted) => {
                 shown.go_on(program, sources)?
             }
             shown => {
@@ -147,7 +155,7 @@ impl Play {
             }
         };
         Ok(
-            obj! { "ok" => true, "component" => component.as_str(), "components" => all, "lost" => lost },
+            obj! { "ok" => true, "component" => component.map(str::to_owned), "components" => all, "lost" => lost },
         )
     }
 
@@ -190,8 +198,14 @@ impl Play {
     /// such a thing: one that others can use, and that comes after what it is made of.
     fn components(&self) -> Vec<String> {
         let own: Vec<_> = self.workspace.files().collect();
-        let comps = self.workspace.checked().program.comps.iter();
-        let mut all: Vec<_> = comps
+        let program = &self.workspace.checked().program;
+        // The first window is what the app shows. Others can only be seen by their names.
+        let app = program.app.as_ref().and_then(|app| app.windows.first());
+        let mut all: Vec<_> = program
+            .comps
+            .iter_enumerated()
+            .filter(|(id, _)| app.is_none_or(|window| window.comp != *id))
+            .map(|(_, comp)| comp)
             .filter(|comp| own.contains(&comp.span.file) && comp.generics.is_empty())
             .filter(|comp| {
                 matches!(
@@ -204,11 +218,14 @@ impl Play {
         all.iter().map(|comp| comp.path.to_string()).collect()
     }
 
-    /// The code of a component and of what it needs.
-    fn runnable(&self, component: &str) -> std::result::Result<Rc<Program>, Box<Diagnostic>> {
+    /// The code of the app, and of a component, with all that they need.
+    fn runnable(
+        &self,
+        component: Option<&str>,
+    ) -> std::result::Result<Rc<Program>, Box<Diagnostic>> {
         let program = self.workspace.checked().program.clone();
         let keep = MonoOptions {
-            roots: vec![Symbol::new(component)],
+            roots: component.map(Symbol::new).into_iter().collect(),
             ..MonoOptions::app()
         };
         Ok(Rc::new(opt(
@@ -226,15 +243,14 @@ impl Shown {
     fn start(
         program: Rc<Program>,
         sources: SourceMap,
-        component: &str,
+        component: Option<&str>,
         wanted: &Wanted<'_>,
     ) -> Result<Self> {
         let setup = Setup {
-            component: Some(component.to_owned()),
+            component: component.map(str::to_owned),
             size: wanted.size,
             scale: wanted.scale,
             look: wanted.look,
-            tokens: tokens(&program, wanted.look.dark),
             still: false,
             ..Setup::default()
         };
@@ -253,7 +269,7 @@ impl Shown {
         Ok(Self {
             session,
             sources,
-            component: component.to_owned(),
+            component: component.map(str::to_owned),
             start: wanted.now,
             renderer: Renderer::new(),
             picture: Pixmap::default(),
@@ -397,27 +413,4 @@ fn asked(ask: Ask) -> (String, Json) {
         }
     };
     (name.to_owned(), json)
-}
-
-/// The values of the theme for programs in which the checker doesn't compile themes yet. `build.rs` makes them.
-fn tokens(program: &Program, dark: bool) -> Vec<(String, Data)> {
-    if !program.themes.is_empty() {
-        return Vec::new();
-    }
-    let text = if dark {
-        include_str!(concat!(env!("OUT_DIR"), "/dark.json"))
-    } else {
-        include_str!(concat!(env!("OUT_DIR"), "/light.json"))
-    };
-    let all = Recording::from_text(text)
-        .expect("`build.rs` has written it")
-        .setup
-        .tokens;
-    let is_used = |(name, _): &(String, Data)| {
-        program
-            .tokens
-            .iter()
-            .any(|token| token.name.as_str() == name)
-    };
-    all.into_iter().filter(is_used).collect()
 }

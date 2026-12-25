@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 # The generator for the web. Without it, `compile` says that it isn't there.
 web = ["dep:mosaic_js", "dep:mosaic_ir"]
 # The interpreter and the engine: programs run and are painted here, with `show`, `input` and `frame`.
-show = ["dep:mosaic_interp", "dep:mosaic_ir", "dep:mosaic_paint", "dep:mosaic_scene", "dep:mosaic_text", "dep:mosaic_check"]
+show = ["dep:mosaic_interp", "dep:mosaic_ir", "dep:mosaic_paint", "dep:mosaic_scene", "dep:mosaic_text"]
 
 [dependencies]
 mosaic_base.workspace = true
@@ -26,11 +26,6 @@ mosaic_interp = { path = "../mosaic_interp", optional = true }
 mosaic_paint = { workspace = true, optional = true }
 mosaic_scene = { workspace = true, optional = true }
 mosaic_text = { workspace = true, optional = true }
-
-[build-dependencies]
-mosaic_check = { workspace = true, optional = true }
-mosaic_interp = { path = "../mosaic_interp", optional = true }
-mosaic_ir = { workspace = true, optional = true }
 
 [dev-dependencies]
 mosaic_check.workspace = true

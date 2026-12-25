@@ -181,3 +181,49 @@ fn text_that_is_typed() {
         "hi"
     );
 }
+
+#[test]
+fn an_app_has_its_theme_and_its_services() {
+    let mut play = Play::new();
+    let text = |accent: &str| {
+        format!(
+            r##"
+service greeter {{ func greet() -> string = "hello" }}
+service Loud for greeter {{ func greet() -> string = "HELLO" }}
+theme Sea {{ color {{ accent = {accent} }} }}
+component Card {{ Box(width: 200px, height: 100px, background: color.accent) }}
+component Main {{
+  consume greeter
+  state times = 0
+  mount {{ times += 1; print("${{greeter.greet()}} $times") }}
+  Card()
+}}
+app Harbour {{
+  theme = Sea
+  provide greeter = Loud()
+  window Home {{ Main() }}
+}}
+"##
+        )
+    };
+    let shown = show(&mut play, &text("#0a5f7a"), "");
+    assert_eq!(shown.get("component"), Some(&Json::Null), "{shown}");
+    assert_eq!(strings(&shown, "components"), ["main.Card", "main.Main"]);
+    assert_eq!(strings(&frame(&mut play, 0), "printed"), ["HELLO 1"]);
+    let middle = |play: &Play| play.picture()[(50 * 200 + 100) * 4..][..4].to_vec();
+    assert_eq!(middle(&play), [0x0a, 0x5f, 0x7a, 0xff]);
+
+    // After a change it is made anew, and has its state.
+    show(&mut play, &text("#7a5f0a"), "");
+    assert_eq!(strings(&frame(&mut play, 10), "printed"), ["HELLO 2"]);
+    assert_eq!(middle(&play), [0x7a, 0x5f, 0x0a, 0xff]);
+
+    // One of its components, with the same theme.
+    let shown = show(&mut play, &text("#7a5f0a"), r#", "component": "Card""#);
+    assert_eq!(
+        shown.get("component").and_then(Json::as_str),
+        Some("main.Card")
+    );
+    frame(&mut play, 20);
+    assert_eq!(middle(&play), [0x7a, 0x5f, 0x0a, 0xff]);
+}

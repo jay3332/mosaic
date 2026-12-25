@@ -112,7 +112,7 @@ const INTERFACE = 1;
  * A program that runs.
  * @typedef {object} Shown
  * @property {true} ok
- * @property {string} component The path of the component that is shown: `cards.row.Row`.
+ * @property {string | null} component The path of the component that is shown: `cards.row.Row`. `null` if it is the `app`.
  * @property {string[]} components Those of the program that can be shown.
  * @property {{ name: string, why: string }[]} lost States that begin again, because the changed text has no place for them.
  */

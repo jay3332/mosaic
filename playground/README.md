@@ -187,17 +187,17 @@ const stage = new Stage(element, { heard: ({ printed, stopped, stuck }) => { /* 
 const answer = await stage.show(files, { dark: true });
 ```
 
-`show` runs a component of the program inside of `element`, painted into a canvas that is always as large as it. The interpreter runs it and the engine paints it, the same as in tests and in windows of a desktop, so every view and every component of the library works today, without the generator for the web. `show.wasm` is only loaded when somebody makes a `Stage`.
+`show` runs the `app` of the program, or one of its components, inside of `element`, painted into a canvas that is always as large as it. The interpreter runs it and the engine paints it, the same as in tests and in windows of a desktop, so every view and every component of the library works today, without the generator for the web. `show.wasm` is only loaded when somebody makes a `Stage`.
 
 | `show(files, { component, dark })` gives | When |
 |---|---|
-| `{ ok: true, component, components, lost }` | It runs. `component` is the one that is shown, and `components` are all that can be, by their paths, such as `cards.row.Row`. `lost` are states that had to begin again: `[{ name, why }]` |
+| `{ ok: true, component, components, lost }` | It runs. `component` is the one that is shown, or `null` for the app, and `components` are all that can be, by their paths, such as `cards.row.Row`. `lost` are states that had to begin again: `[{ name, why }]` |
 | what `check` gives | It has errors. What was shown before goes on |
-| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no component |
+| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no `app` and no component |
 | `undefined` | `show` was called again meanwhile, as with [`check`](#what-is-out-of-date) |
 
-- **Without `component`** it is the one from before, or else the last one that is exported, or else the last one. Properties that need a value get one that fits their type.
-- **A changed program goes on** where it was: call `show` again with the new texts after every change, and everything that a component remembers stays, as long as the state has the same name and type. With another `dark` it begins anew.
+- **Without `component`** it is the `app`, with its themes, its services and its first window. A program without an `app` shows the component from before, or else the last one that is exported, or else the last one. Properties that need a value get one that fits their type.
+- **A changed program goes on** where it was: call `show` again with the new texts after every change, and everything that a component remembers stays, as long as the state has the same name and type. What it loads is loaded again, and each `mount` runs again. With another `dark` it begins anew.
 - **`heard`** gets what the program says, whenever there is something: `printed`, a list of lines; `stopped`, the reason why it doesn't go on, `{ message, file, line, column, from, to }`; `stuck`, if it was ended because it didn't answer for 4 seconds; `open`, an address that it wants to open, which the page can show or leave; `title`, the name of its window. After `stopped` and `stuck` the last picture stays or is gone, and the next `show` begins anew.
 - **It can reach nothing.** The program is data for the interpreter and not code of the page: no network, no files, no storage, no cookies, no DOM, whatever it tries. So it needs no frame, and a program out of an address can do no more than paint and print. A copy to the clipboard only happens within a second after a key or a click in it.
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.

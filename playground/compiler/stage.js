@@ -71,8 +71,8 @@ export class Stage {
   /**
    * Shows a program, or goes on with its changed text: state stays where it still fits. `undefined` if there is a newer question.
    * @param {import('./index.js').Files} files
-   * @param {{ component?: string, dark?: boolean }} [options] `component`: which one, if not the last one or the one before the change. `dark`: how the
-   *   program looks. Another look begins anew.
+   * @param {{ component?: string, dark?: boolean }} [options] `component`: one of them, in place of the `app`; without one
+   *   it is the component from before, or the last one. `dark`: how the program looks. Another look begins anew.
    */
   async show(files, { component, dark } = {}) {
     const { width, height } = this.#place.getBoundingClientRect();
