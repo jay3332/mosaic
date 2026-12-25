@@ -56,8 +56,10 @@ pub(super) fn path(uri: &[u8]) -> Option<PathBuf> {
         Some(rest) => &rest[rest.iter().position(|&b| b == b'/')?..],
         None => rest,
     };
-    path.starts_with(b"/")
-        .then(|| PathBuf::from(OsString::from_vec(decode(path))))
+    let path = decode(path);
+    // No name of a file has a zero byte.
+    let is_path = path.starts_with(b"/") && !path.contains(&0);
+    is_path.then(|| PathBuf::from(OsString::from_vec(path)))
 }
 
 /// Replaces `%20` and the like by the byte they stand for.
@@ -111,7 +113,7 @@ mod tests {
                 Path::new("/c%zz")
             ]
         );
-        assert!(files(b"file://nopath\nrelative").is_empty());
+        assert!(files(b"file://nopath\nrelative\nfile:///a%00b").is_empty());
     }
 
     #[test]
