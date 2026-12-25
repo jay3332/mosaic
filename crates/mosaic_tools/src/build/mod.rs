@@ -52,6 +52,9 @@ pub struct Options {
 /// The files with their sizes, or what is wrong with the program.
 type Files = Result<Vec<(String, u64)>, Vec<Diagnostic>>;
 
+/// The same, with what else there is to say about them, one sentence each.
+type Said = Result<(Vec<(String, u64)>, Vec<String>), Vec<Diagnostic>>;
+
 /// What came out.
 #[derive(Debug)]
 pub enum Ended {
@@ -83,6 +86,8 @@ pub struct Made {
     pub folder: PathBuf,
     /// The files in it, by their paths with `/`, with their sizes in bytes.
     pub files: Vec<(String, u64)>,
+    /// What isn't as good as it could be, one sentence each.
+    pub notes: Vec<String>,
 }
 
 /// Why nothing was built.
@@ -141,15 +146,17 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
             Some(out) => out.join(target),
             None => usual_folder(workspace).join(target),
         };
-        let files = match *target {
-            "web" => web::build(workspace, &checked, options, &place),
-            _ => native::build(workspace, &checked, options, target, &place),
+        let said = match *target {
+            "web" => web::build(workspace, &checked, options, &place)?,
+            _ => native::build(workspace, &checked, options, target, &place)?
+                .map(|files| (files, Vec::new())),
         };
-        match files? {
-            Ok(files) => made.push(Made {
+        match said {
+            Ok((files, notes)) => made.push(Made {
                 target,
                 folder: place,
                 files,
+                notes,
             }),
             Err(found) => return wrong(found),
         }
@@ -273,6 +280,9 @@ impl Built {
             let rows = made.files.iter();
             let rows = rows.map(|(path, bytes)| (printable(path).into_owned(), size(*bytes)));
             out.push_str(&table(&rows.collect::<Vec<_>>(), style, 2));
+            for note in &made.notes {
+                let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
+            }
         }
         if !self.left_out.is_empty() {
             let left = list(&self.left_out);
@@ -292,6 +302,7 @@ impl Built {
                 "target" => made.target,
                 "folder" => made.folder.to_string_lossy().into_owned(),
                 "files" => Json::Arr(files.collect()),
+                "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });
         obj! {

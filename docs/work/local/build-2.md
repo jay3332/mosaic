@@ -1,7 +1,7 @@
 # `mosaic build`: programs
 
 Status: ready
-Updated: 2026-12-25 09:33 UTC
+Updated: 2026-12-25 09:37 UTC
 Paths: `crates/mosaic_tools/src/build/`, `crates/mosaic_cli/src/commands/build.rs`
 
 ## Done
@@ -11,10 +11,12 @@ The second step, on top of `local/build`, which is in it: join this one instead.
 - macOS: `.app` and `.dmg`, with `--develop` only the `.app`. Windows: `.exe`, or `.msi` if the program has files. Linux and terminals: the program, its files in `assets`, and `licenses.txt`.
 - Notices of everything inside go with each. Icon, name, version and `LICENSE` come from the app and the package. A file without an `app` gets its own name instead of "App".
 - The library with windows is built from the source of Mosaic once and kept in the cache. Computers without the source take `MOSAIC_LIBRARY` or `../lib/mosaic/<target>/libmosaic_rt.a` beside the tool, for whoever makes the installer.
+- For the web, it says which first screens aren't in the page and what they need, such as `localStorage`.
 - Messages for a missing C compiler, a missing C library, a program that uses JavaScript, and a line after five seconds that it is still building.
 
 ## How it was tested
-- `mosaic_cli` `program`: 59 of 59, with the one that is left out usually, `makes_programs`. This was before the last join, after which everything was compiled for macOS, Windows and Linux, and clippy said nothing about these files.
+- The seven tests of `build` in `mosaic_cli`, with the one that is left out usually, `makes_programs`. All 59 of `program` passed before the last join. It compiles for macOS, Windows and Linux, and clippy says nothing about these files.
+- The web once more after the last join: 27 of 40 examples are built, and all but `ray_weekend` start in Chromium.
 - All 40 examples on a Mac: 33 were built as `.app`, and 33 for terminals. Not built: `compass`, `drawing_board` and `jetsnack` ("`canvas.clip_rect` needs a component"), those without something to show, and those that aren't made for the target.
 - All 33 for terminals were started in a pseudoterminal, showed their screen and ended with Ctrl+C. `sheet`, `orca` and `piano_roll` didn't end at the first one; I didn't press it twice.
 - **Not tested:** no `.app` was opened, because no windows may appear here. Nothing was run on Windows or Linux, and nothing with a certificate.

@@ -6,7 +6,7 @@ use mosaic_base::json::Json;
 
 use crate::common::{Folder, MANIFEST};
 
-const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  \"Hello\"\n}\n";
+const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
 
 #[test]
 fn makes_a_page() {
@@ -67,7 +67,7 @@ fn leaves_the_last_one_when_something_is_wrong() {
     folder.write("src/main.mos", APP.replace("\"Hello\"", "Text(1 + true)"));
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(1));
-    assert!(ran.out.contains("src/main.mos:6"), "{}", ran.out);
+    assert!(ran.out.contains("src/main.mos:8"), "{}", ran.out);
     assert_eq!(folder.read("dist/web/app.js"), before);
     assert_eq!(
         fs::read_dir(folder.path().join("dist"))
