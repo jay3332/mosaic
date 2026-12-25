@@ -2,7 +2,6 @@
 //!
 //! Every piece of work is a submission of its own: what was written before, and the kernel.
 
-use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::mem::MaybeUninit;
 use std::ptr::null;
@@ -35,9 +34,8 @@ const PARTS: usize = 2;
 /// How long one question may be busy with parts. The program perhaps paints, too.
 const BUSY: Duration = Duration::from_millis(3);
 
-/// The numbers of two instructions in SPIR-V, with their lengths: one that asks for an ability, and the barrier that only drivers of NVIDIA need.
+/// The number of the instruction in SPIR-V that asks for an ability, with its length.
 const CAPABILITY: u32 = 2 << 16 | 17;
-const BARRIER: u32 = 3 << 16 | 225;
 
 /// How long it takes to open a card, in nanoseconds: 160 to 260 ms with the driver of NVIDIA, and 30 to 45 ms with Mesa's for the processor.
 pub(crate) const PRICE: f64 = 200_000_000.0;
@@ -174,8 +172,6 @@ struct Limits {
     keeps_zero_and_nan: bool,
     /// Whether it rounds to the nearest, if a shader asks for that.
     rounds_to_nearest: bool,
-    /// Whether its compiler needs barriers in branches: `BARRIER` in `mosaic_spirv` says why.
-    needs_barriers: bool,
     /// Which bits of its times count. None if it has no clock for kernels.
     clock: u64,
     /// How many nanoseconds one more means.
@@ -193,7 +189,6 @@ impl Limits {
             bytes: limits.max_storage_buffer_range as usize,
             keeps_zero_and_nan: floats.shader_signed_zero_inf_nan_preserve_float32 != 0,
             rounds_to_nearest: floats.shader_rounding_mode_rte_float32 != 0,
-            needs_barriers: matches!(card.driver, 0 | vk::DRIVER_ID_NVIDIA_PROPRIETARY),
             clock: match card.queues[queue as usize].timestamp_valid_bits {
                 0 => 0,
                 bits => u64::MAX >> 64u32.saturating_sub(bits),
@@ -214,21 +209,6 @@ impl Limits {
             _ => true,
         })
     }
-}
-
-/// The same module without barriers. All that kernels have are for drivers of NVIDIA, and others would only be slower with them.
-fn without_barriers(spirv: &[u32]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(spirv.len());
-    // First there are five words about the module. The upper half of the first word of an instruction is its length.
-    let (mut length, mut rest) = (5, spirv);
-    while let Some((instruction, more)) = rest.split_at_checked(length) {
-        if instruction[0] != BARRIER {
-            out.extend(instruction);
-        }
-        let Some(next) = more.first() else { break };
-        (length, rest) = ((next >> 16).max(1) as usize, more);
-    }
-    out
 }
 
 /// A graphics card.
@@ -394,10 +374,7 @@ impl Vulkan {
         kernel: &mut Kernel,
     ) -> Result<(), Error> {
         let (vk, device) = (&self.device.vk, self.device.handle);
-        let mut spirv = Cow::Borrowed(&*shader.spirv);
-        if !self.limits.needs_barriers {
-            spirv = without_barriers(&spirv).into();
-        }
+        let spirv = self.device.card.module(&shader.spirv);
         let code = vk::ShaderModuleCreateInfo {
             code_size: size_of_val(&*spirv),
             p_code: spirv.as_ptr(),
@@ -928,19 +905,6 @@ mod tests {
             card
         };
         cards.iter().map(open).collect()
-    }
-
-    #[test]
-    fn only_drivers_of_nvidia_get_barriers() {
-        let with = DOUBLE.replace(
-            "let at = mo_c[0].x + mo_g.x;",
-            "var at = mo_c[0].x; if mo_g.x > 0u { at += mo_g.x; }",
-        );
-        let [plain, with] = [DOUBLE, &with].map(|text| mosaic_spirv::kernel(text).unwrap());
-        assert_eq!(without_barriers(&plain), plain);
-        assert!(with.contains(&BARRIER));
-        assert_eq!(without_barriers(&with).len(), with.len() - 3);
-        assert_eq!(without_barriers(&[]), [0; 0]);
     }
 
     /// A list with these numbers, and one for the results.
