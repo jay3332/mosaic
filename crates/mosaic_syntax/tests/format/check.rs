@@ -94,7 +94,17 @@ fn same_comments(
 ) -> Result<(), String> {
     let list = |text: &str, parsed: &Parsed| -> Vec<String> {
         let one = |span: mosaic_base::Span| {
-            text[span.start as usize..span.end as usize].replace("\r\n", "\n")
+            let comment = text[span.start as usize..span.end as usize].replace("\r\n", "\n");
+            // Stars at the start of all lines move with the first.
+            let moved: Vec<_> = comment
+                .lines()
+                .map(|l| l.trim_start_matches([' ', '\t']))
+                .collect();
+            if moved.iter().skip(1).all(|l| l.starts_with('*')) {
+                moved.join("\n")
+            } else {
+                comment
+            }
         };
         parsed.comments.iter().map(|c| one(c.span)).collect()
     };
