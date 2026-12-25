@@ -59,7 +59,7 @@ For whoever takes over. Nothing is half done: everything that is said under *Don
 
 **What comes next, in this order:**
 
-1. **The generator into `show.wasm`**, as the board has decided. `node playground/build.mjs --web --show` makes that module already, and it answers `compile` and `show`. What is left: `--show` always takes `web` too, and the page asks the second module for `compile`. In `playground/page/` that is where `compile` is called and `preview.js`.
+1. **The page asks `Stage` for `compile`.** The generator is in `show.wasm` now, as the board has decided: `node playground/build.mjs --show` takes it in, and `stage.compile(files)` asks it, with a test in Chromium. The page still asks `mosaic.wasm`, which says "not yet": `mosaic.compile` in `playground/page/main.js`. As long as the generator can't make views, there is nothing more to see in the page after this change.
 2. **`Stage` into the page**, in place of the frame in `preview.js`, with a line that says once how much is loaded (2.5 to 2.7 MB with brotli). [`playground/README.md`](../../../playground/README.md#programs-that-run) says how a page uses it, and `playground/test/stage.test.mjs` has small examples of everything.
 3. **The page at `/mosaic/play/`.** It works from any folder. `node playground/page.mjs --out <folder>` copies what a server needs, and takes `show.wasm` along if it is there.
 4. `mosaic_tools::stage`, which `seeing` has made, in place of the choice of component, size and theme in `crates/mosaic_play/src/show.rs`.
