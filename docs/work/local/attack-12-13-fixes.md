@@ -1,6 +1,6 @@
 # Corrections for chapters 12 and 13: carets in wrapped lines, keys in gestures, passwords, and the sentences
-Status: working
-Updated: 2026-12-25 18:46 UTC
+Status: ready
+Updated: 2026-12-25 19:13 UTC
 Paths: `crates/mosaic_text/src/paragraph` and `src/style.rs`, `crates/mosaic_check/src/body` (`gesture.rs`, `assigned.rs`, `async_.rs`, `view/answer.rs`, `view/handler.rs`, `view/sheet.rs`, one line in `view/call.rs`), `crates/mosaic_scene/src/edit/texts.rs`, their tests, `spec/src/chapters/12-text.typ` and `13-input.typ`, one line in `crates/mosaic_js/runtime/src/event.js`, a few in `crates/mosaic_shell/src/windows/input.rs`, sentences in `docs/design/language.md`, `std/core/style.mos` and `std/ui/views.mos`, and this report
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
@@ -67,6 +67,10 @@ These differ from what the report proposed:
 
 **With the shared branch of 18:20 UTC, on the fourth machine** (4 cores, Linux, other builds beside it): `cargo test -p mosaic_text -p mosaic_scene -p mosaic_interp --features mosaic_interp/check` and `cargo test -p mosaic_check` are green, `cargo clippy --all-targets -- -D warnings` for these four and `cargo fmt --check` too. `mosaic_shell` is checked for Windows with `cargo check --target x86_64-pc-windows-msvc`. The wheel was not tried by hand: no machine here has one.
 
+**On Windows** (`Try` 51831575311, `mosaic_text mosaic_check mosaic_shell`): `mosaic_text` and `mosaic_shell` are green, with the tests of its windows. In `mosaic_check`, 11 tests in `package::tests` are red and all others green. This branch changes nothing in `src/package`. The tests make the path of their folder with `fs::canonicalize`, which begins with `\\?\` on Windows, and `git` can't read its settings from there. `CI` doesn't notice, because it doesn't test `mosaic_check` on Windows.
+
+**On GitHub's Linux** (`Try` 51831572950, `mosaic_js mosaic_c`): all green but `rules_between_the_parts` in `mosaic_js/tests/seams.rs`, whose page with pictures isn't ready after 30 s. It is red on the shared branch too, in `Whole` 51827584302, job *Web*.
+
 ## Questions
 
 None.
@@ -74,4 +78,5 @@ None.
 ## For others
 
 - **Not begun, all from [`chapter-12-13.md`](../findings/chapter-12-13.md):** the serious ones 12-13.2, 4, 32, 57 and 63, then 12-13.5 to 7, 9 to 13, 15, 16, 18, 28 to 31, 33 to 35, 51, 56, 58, 61, 66 and 67. That is a second branch, in this order, for the machine that takes this over.
-- **Proposals for passwords:** a field with `input: .password` needs no `secure` any longer. The library, the examples and the guide have none that is too much.
+- **For whoever has `mosaic_check`:** the 11 tests in `src/package/tests.rs` that are red on Windows, see above. `Folder::new` is the place.
+- **Passwords:** a field with `input: .password` needs no `secure` any longer. The library, the examples and the guide have none that is too much.
