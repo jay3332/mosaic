@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 17:33 UTC
+Updated: 2026-12-25 18:40 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`). Both work. It goes on from `local/editor-preview`.
@@ -37,7 +37,7 @@ More about the answers:
 - **Code that isn't finished**: names are offered in texts without an end (`"${it`, `"$c` before more text). They are also known in handlers and children of components that don't exist yet, in handlers of events that nothing has, and in assignments among views, where the checker didn't look before. Its messages are the same as before. `state a = ` doesn't offer `a`.
 - **The library in `mosaic.wasm` has the documentation of what a program can use**, so hover and completion show it: `MOSAIC_STD_TEXT=docs` in place of `names`. Without it for private things, and without the words by which icons are found, which would be 22 kB.
 
-**Size** of `mosaic.wasm` with brotli: **1,677 kB, and 1,554 kB** when the same sources are built without `ask` and without documentation. That is 123 kB more: 59 of code, 64 of texts. With the shared branch of 17:13 it is 1,700 kB, and the limit is 2 MB.
+**Size** of `mosaic.wasm` with brotli: **1,677 kB, and 1,554 kB** when the same sources are built without `ask` and without documentation. That is 123 kB more: 59 of code, 64 of texts. With the shared branch of 18:10 it is 1,702 kB, and the limit is 2 MB.
 
 ## How the server was tested
 
@@ -45,7 +45,7 @@ On a machine with 4 cores, with a load of 20 to 40 from other builds.
 
 - `crates/mosaic_lsp/tests/session/ask.rs` asks without a thread. A table has 47 beginnings of statements, each with three endings of the file, and a name that has to be among the first ten offers. Others type the examples word by word, begin a line at every place of an example, and compare a page with an editor after random edits, and one checked declaration with the whole check.
 - `playground/test/questions.test.mjs` asks the module in Node, also while a program is typed from its first letter to its last. The table went through the module once, too: 141 cases, none wrong.
-RESULTS
+- `golden`, `look` and `random` of `mosaic_check` run at `e881288ac` while this is written.
 
 **Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 22). It is the time of the processor in ms, median and 95 %. The clock said two to three times as much, because so many programs waited for the same cores.
 
@@ -100,7 +100,7 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 ## To go on
 
 1. **Take in `local/editor-preview`**, and see that `Answers` stays without `Instant`, a thread or a folder (`crates/mosaic_lsp/src/answers.rs`, `requests.rs`), and that `playground/build.mjs` builds `mosaic.wasm` with `ask` and `MOSAIC_STD_TEXT=docs`. Then build both modules and run all tests of the page once, with `show.wasm`.
-2. **The last look**, as at the top. Mistakes in what is offered belong as a line into the table `UNFINISHED` in `crates/mosaic_lsp/tests/session/ask.rs`, those of the page into `playground/test/ask.test.mjs`. For Safari and Firefox begin with `playground/page/match.js` and the card and list over the text.
+2. **The last look**, as at the top. Mistakes in what is offered belong as a line into the table `UNFINISHED` in `crates/mosaic_lsp/tests/session/ask.rs`, those of the page into `playground/test/ask.test.mjs`. For Safari and Firefox begin with `editor.js`, `complete.js` and `hover.js` in `playground/page/`.
 3. **Make the names and types of the library once.** They are most of an answer: `signatures` in `crates/mosaic_check/src/signatures.rs` takes 55 to 59 % of it. `local/race-editor-2` does it for `mosaic lsp` (`get_ready`, `LibraryCode`). `Answers::ask` and `Look::code` have to use the same.
 
 After that: let the parser end arguments at a line that begins a member of a component (`crates/mosaic_syntax`, a proposal, not a path of this task), and several places in snippets (`crates/mosaic_lsp/src/completion/words.rs`).
