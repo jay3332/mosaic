@@ -2,10 +2,13 @@ Every kind of certain fix that a program in `cases` gets, by the code of its mes
 without anybody looking. `certain.rs` says what to ask before a line is added.
 
 app.setting: put it in quotes
+asset.content: add the space
+asset.content: leave the comma out
 assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
 async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
+async.operand: call the lambda, which starts it
 async.operand: remove `…`
 background.effect: do it here, without `…`
 budget.form: turn it around
@@ -20,6 +23,7 @@ context.not_consumed: let `…` use `…`
 event.unknown: use `…`
 explore.target: use `…`
 function.missing_return: return it
+gesture.claim: call it
 gesture.claim: call it in a lambda
 import.unknown_item: import it from `…`
 import.unused: remove `…` from the import

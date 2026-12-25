@@ -186,6 +186,8 @@ pub struct Stats {
 pub struct GpuPainter {
     frame: u64,
     pipelines: HashMap<How, Pipeline>,
+    /// Those that the device can't make, and why. Compiling takes long, so it isn't asked again in every frame.
+    refused: HashMap<How, String>,
     meshes: HashMap<u64, Kept<Triangles>>,
     /// Vertices of meshes that were bent.
     poses: HashMap<u64, Kept<Buffer>>,
@@ -246,6 +248,23 @@ fn same_textures(a: &Material, b: &Material) -> bool {
         }
         _ => false,
     })
+}
+
+/// A number for the textures of a material: the same for the same ones, and hardly ever for others.
+fn textures_key(m: &Material) -> u64 {
+    let mut key = 0_u64;
+    let mut add = |v: u64| key = (key.rotate_left(5) ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    for laid in textures(m) {
+        add(laid.map_or(0, |l| l.texture.id()));
+        if let Some(laid) = laid {
+            for v in laid.rows.as_flattened() {
+                // There are two zeros, which are equal.
+                add(u64::from((v + 0.0).to_bits()));
+            }
+            add(u64::from(laid.second));
+        }
+    }
+    key
 }
 
 impl Draw<'_> {
@@ -344,6 +363,11 @@ impl<'a> Group<'a> {
         }
     }
 
+    /// How many triangles one of its passes has.
+    fn triangles(&self) -> u64 {
+        u64::from(self.count) * self.first.mesh.triangles() as u64
+    }
+
     /// Whether something can be painted together with it.
     fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
         // All passes for one thing have to be done before something is in front of it.
@@ -363,27 +387,31 @@ fn grouped<'d, 'a: 'd>(
     copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
 ) -> Vec<Group<'a>> {
     let mut groups: Vec<Group> = Vec::new();
-    // Where groups with a mesh are. Those that are bent are different ones: there can be as many as things.
-    let mut places: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
+    // Where groups with a mesh and textures are. Those that are bent are different meshes. There can be as many as things.
+    let mut places: HashMap<(u64, u64, u64), Vec<usize>> = HashMap::new();
     for draw in draws {
-        let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id));
         let how = how(draw);
         let with_textures = !matches!(how.0, Kind::Caster { holes: false });
-        let found = if ordered {
-            groups.len().checked_sub(1)
-        } else {
-            let places = places.get(&key).into_iter().flatten();
-            let mut places = places.copied();
-            places.find(|&i| groups[i].takes(draw, how, with_textures))
-        };
-        let index = match found {
-            Some(i) if groups[i].takes(draw, how, with_textures) => i,
-            _ => {
-                groups.push(Group::new(*draw, how));
-                places.entry(key).or_default().push(groups.len() - 1);
-                groups.len() - 1
+        let takes = |i: &usize| groups[*i].takes(draw, how, with_textures);
+        // Often the same comes several times in a row.
+        let mut found = groups.len().checked_sub(1).filter(takes);
+        if found.is_none() && !ordered {
+            let textures = if with_textures {
+                textures_key(draw.material)
+            } else {
+                0
+            };
+            let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id), textures);
+            let places = places.entry(key).or_default();
+            found = places.iter().copied().find(takes);
+            if found.is_none() {
+                places.push(groups.len());
             }
-        };
+        }
+        let index = found.unwrap_or(groups.len());
+        if index == groups.len() {
+            groups.push(Group::new(*draw, how));
+        }
         copy(draw, &mut groups[index].bytes);
         groups[index].count += 1;
     }
@@ -459,6 +487,7 @@ impl GpuPainter {
         for pipeline in self.pipelines.drain() {
             device.free_pipeline(pipeline.1);
         }
+        self.refused.clear();
         for (buffer, _) in self.streams.iter_mut().flat_map(|s| s.drain(..)) {
             device.free_buffer(buffer);
         }
@@ -571,7 +600,10 @@ impl GpuPainter {
             0.0,
         ];
         for (g, offset) in groups.into_iter().zip(copies.1) {
-            let mut own = [None, None, None, Some(sheet), shadows];
+            // Every name that the shader has gets a texture, also if it doesn't look at it. One of an earlier call could be
+            // painted on now, and browsers don't draw then.
+            let mut own = [Some(sheet); 5];
+            own[4] = shadows.or(own[4]);
             for (i, laid) in textures(g.first.material).into_iter().enumerate() {
                 if let Some(laid) = laid {
                     own[i] = self.textures.get(&laid.texture.id()).map(|t| t.it);
@@ -581,6 +613,7 @@ impl GpuPainter {
             for how in g.passes(samples) {
                 self.call(device, g, how, &uniforms, &own, (copies.0, offset), area);
                 self.stats.calls += 1;
+                self.stats.triangles += g.triangles();
             }
         }
         device.end();
@@ -673,7 +706,8 @@ impl GpuPainter {
         let bytes = vertices(mesh.vertices());
         let vertices = device.buffer(BufferKind::Vertices, bytes.len() as u32);
         device.write_buffer(vertices, 0, &bytes);
-        let large = mesh.vertices().len() > 65536;
+        // In WebGL 2, the largest number of 16 bits isn't a vertex: it always begins something new.
+        let large = mesh.vertices().len() > 65_535;
         let bytes: Vec<u8> = if large {
             mesh.indices()
                 .iter()
@@ -867,6 +901,8 @@ impl GpuPainter {
                 ..TextureInfo::new(size, size, Format::Depth)
             });
             self.shadows = Some((depth, size));
+            // Nothing is on it yet, also if the device refuses something before that.
+            self.shadows_id = None;
         }
         let how = |d: &Draw| {
             let holes = d.material.cover != Cover::Whole;
@@ -952,7 +988,7 @@ impl GpuPainter {
                     clip,
                 );
                 self.stats.shadow_calls += 1;
-                self.stats.triangles += u64::from(g.count) * g.first.mesh.triangles() as u64;
+                self.stats.triangles += g.triangles();
             }
         }
         device.end();
@@ -964,6 +1000,9 @@ impl GpuPainter {
     fn pipeline(&mut self, device: &mut dyn Device, how: How) -> Result<(), Error> {
         if self.pipelines.contains_key(&how) {
             return Ok(());
+        }
+        if let Some(reason) = self.refused.get(&how) {
+            return Err(Error::Device(reason.clone()));
         }
         let (text, layouts): (Text, &[Layout]) = match how.kind {
             Kind::Solid { .. } | Kind::Clear | Kind::Glass | Kind::Tint => (
@@ -1050,7 +1089,10 @@ impl GpuPainter {
                 },
                 samples: how.samples,
             })
-            .map_err(Error::Device)?;
+            .map_err(|reason| {
+                self.refused.insert(how, reason.clone());
+                Error::Device(reason)
+            })?;
         self.pipelines.insert(how, pipeline);
         Ok(())
     }

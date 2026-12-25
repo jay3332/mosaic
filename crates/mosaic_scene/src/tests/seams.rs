@@ -8,6 +8,7 @@ use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Repeat};
 use mosaic_text::FontDb;
 
 use super::{Call, Spec, World, block, column, fonts, string, text, view};
+use crate::look::Fill;
 use crate::node::Extra;
 use crate::{
     Cond, EventData, Input, Key, Modifiers, Motion, NodeId, Point, PointerAction, PointerKind,
@@ -766,6 +767,30 @@ fn what_is_selected_has_the_color_of_a_new_theme() {
     world.scene.set_theme(vec![Value::Color(0xff00_00ff)], true);
     world.check();
     assert!(super::difference(&before, &world.pixels).is_some());
+}
+
+/// One backend gives a color as a token, and another one computes it. A view that is leaving gets no new value from either.
+#[test]
+fn what_leaves_keeps_the_colors_of_its_theme() {
+    let mut world = World::new(200.0, 100.0);
+    world
+        .scene
+        .set_theme(vec![Value::Color(0x0000_ffff)], false);
+    let leaves = block(20.0, 20.0, BLUE).p(PropId::Exit, fade(500.0));
+    let stays = column().size(20.0, 20.0).token(PropId::Background, 0);
+    let list = world.add(column().with([leaves.token(PropId::Background, 0), stays]));
+    let (leaves, stays) = (world.child(list, 0), world.child(list, 1));
+    world.check();
+    world.scene.remove(leaves);
+    world.check();
+    world.scene.set_theme(vec![Value::Color(0xff00_00ff)], true);
+    world.check();
+    let color = |node| {
+        let ix = world.scene.nodes.find_any(node).expect("on the screen");
+        world.scene.nodes[ix].look.background.clone()
+    };
+    assert_eq!(color(leaves), Fill::Color(0x0000_ffff));
+    assert_eq!(color(stays), Fill::Color(0xff00_00ff));
 }
 
 /// A blur stays as wide as it is while the view that has it is stretched from the box of another one.

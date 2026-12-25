@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{
     geometry::Rect,
+    style::Direction,
     unicode::{Graphemes, WordBreaker, WordKind},
 };
 use std::ops::Range;
@@ -139,8 +140,8 @@ impl Paragraph {
         }
     }
 
-    /// Left edge of a caret on a line.
-    fn caret_x(&self, line: &Line, cursor: Cursor) -> f32 {
+    /// Where a caret is on a line. At spaces that hang, this is outside of the text.
+    pub(super) fn caret_x(&self, line: &Line, cursor: Cursor) -> f32 {
         let at = cursor.index.min(line.range().end).max(line.range().start) as u32 - line.first;
         let (mut lead, mut trail) = (None, None);
         self.visit_line(line, |c| {
@@ -157,12 +158,11 @@ impl Paragraph {
             Affinity::Upstream => trail.or(lead),
         };
         // An empty line.
-        let x = x.unwrap_or(if line.rtl {
+        x.unwrap_or(if line.rtl {
             line.x + line.width
         } else {
             line.x
-        });
-        self.keep_inside(x)
+        })
     }
 
     /// Spaces at the end of a wrapped line can hang far out; the caret stays at the edge.
@@ -180,7 +180,7 @@ impl Paragraph {
             return Rect::default();
         };
         Rect {
-            x: self.caret_x(line, cursor),
+            x: self.keep_inside(self.caret_x(line, cursor)),
             y: line.top,
             width: 0.0,
             height: line.height,
@@ -295,7 +295,7 @@ impl Paragraph {
                 && (range.start..range.end).contains(&shown.end)
                 && !self.truncated_at(n)
             {
-                let end = self.caret_x(line, Cursor::after(shown.end));
+                let end = self.keep_inside(self.caret_x(line, Cursor::after(shown.end)));
                 let strip = self.tab / 8.0;
                 let (a, b) = if line.rtl {
                     (end - strip, end)
@@ -488,8 +488,10 @@ impl Paragraph {
         self.sideways(cursor, true)
     }
 
+    /// Goes over the next character on the screen. At the end of a line, it goes on with the one after it or before it.
     fn sideways(&self, cursor: Cursor, right: bool) -> Cursor {
-        let Some(line) = self.lines.get(self.line_of(cursor)) else {
+        let n = self.line_of(cursor);
+        let Some(line) = self.lines.get(n) else {
             // What is to the right isn't known before the text is laid out. Mostly it is what comes next.
             let index = cursor.index.min(self.len());
             return Cursor::new(if right {
@@ -499,46 +501,71 @@ impl Paragraph {
             });
         };
         let from = self.caret_x(line, cursor);
-        let mut best: Option<(f32, Cursor)> = None;
-        let mut consider = |x: f32, cursor: Cursor| {
-            let x = self.keep_inside(x);
-            let further = if right {
-                x > from + 0.001
-            } else {
-                x < from - 0.001
-            };
-            let closer =
-                best.is_none_or(|(b, _)| if right { x < b - 0.001 } else { x > b + 0.001 });
-            if further && closer {
-                best = Some((x, cursor));
+        // The nearest place, and how far away the last one on the line is.
+        let (mut best, mut last) = (None::<(f32, Cursor)>, 0f32);
+        self.visit_sides(line, right, |x, at| {
+            let far = if right { x - from } else { from - x };
+            last = last.max(far);
+            if far > 0.001 && best.is_none_or(|(b, _)| far < b - 0.001) {
+                best = Some((far, at));
             }
-        };
+        });
+
+        // A line without characters is read like the text before it, so that the caret comes past it.
+        let mut around = self.lines[..=n].iter().rev().chain(&self.lines[n + 1..]);
+        let rtl = around.find(|l| l.start < l.end).map_or_else(
+            || self.direction_at(cursor.index) == Direction::RightToLeft,
+            |l| l.rtl,
+        );
+        let forward = right != rtl;
+        let beyond = if forward { n + 1 } else { n.wrapping_sub(1) };
+        let edge = self
+            .lines
+            .get(beyond)
+            .map(|l| self.edge(l, l.rtl == forward));
+        match (best, edge) {
+            // The end of a wrapped line is the start of the next one, unless both directions are in them.
+            (Some((far, at)), Some(edge))
+                if forward && !line.hard && far > last - 0.001 && edge.index == at.index =>
+            {
+                edge
+            }
+            (Some((_, at)), _) => self.settle(line, at),
+            (None, Some(edge)) if edge.index == cursor.index => self.sideways(edge, right),
+            (None, Some(edge)) => edge,
+            (None, None) if forward => Cursor::new(self.next(cursor.index.max(line.range().end))),
+            (None, None) => Cursor::new(self.previous(cursor.index.min(line.range().start))),
+        }
+    }
+
+    /// Visits the right or the left sides of the characters on a line. Where directions meet, two positions are at the
+    /// same place, and this gives that of the character on this side.
+    fn visit_sides(&self, line: &Line, right: bool, mut visit: impl FnMut(f32, Cursor)) {
         let first = line.first as usize;
-        // Where directions meet, two positions are at the same place. The one of the character moved over wins, which
-        // is the one whose far side is there.
-        let forward = right != line.rtl;
-        let mut cells = Vec::new();
-        self.visit_line(line, |c| cells.push(c));
-        for c in &cells {
-            let far = if right {
-                c.lead.max(c.trail)
+        self.visit_line(line, |c| {
+            let ends = if right {
+                c.trail > c.lead
             } else {
-                c.lead.min(c.trail)
+                c.trail < c.lead
             };
-            let at = if far == c.trail && c.trail != c.lead {
-                Cursor::after(first + c.end as usize)
+            if ends {
+                visit(c.trail, Cursor::after(first + c.end as usize));
             } else {
-                Cursor::new(first + c.start as usize)
-            };
-            consider(far, at);
-        }
-        match best {
-            // The end of a wrapped line is the start of the next.
-            Some((_, at)) if !line.hard && at.index == line.range().end => Cursor::new(at.index),
-            Some((_, at)) => self.settle(line, at),
-            None if forward => Cursor::new(self.next(cursor.index.max(line.range().end))),
-            None => Cursor::new(self.previous(cursor.index.min(line.range().start))),
-        }
+                visit(c.lead, Cursor::new(first + c.start as usize));
+            }
+        });
+    }
+
+    /// The last place to the right or to the left on a line.
+    fn edge(&self, line: &Line, right: bool) -> Cursor {
+        let mut best = (f32::NEG_INFINITY, Cursor::new(line.range().start));
+        self.visit_sides(line, right, |x, at| {
+            let x = if right { x } else { -x };
+            if x > best.0 + 0.001 {
+                best = (x, at);
+            }
+        });
+        self.settle(line, best.1)
     }
 
     /// Prefers the character after a position if the caret is in the same place either way.

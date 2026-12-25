@@ -217,6 +217,20 @@ A share of two whole numbers needs a `float` first, `float(done) / float(count) 
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
+*Rounding.* `px`, `deg` and `Duration` have three functions that go to a multiple of a step $s$ of the same type, which is `1px`, `1deg` or `1s` if it isn't given. In this table $t$ is $|s|$, and $q$ is $d \/ t$, rounded like any quotient.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Function][Value],
+  [`d.floor(to: s)`], [$t dot.c floor(q)$],
+  [`d.ceil(to: s)`], [$t dot.c ceil(q)$],
+  [`d.rounded(to: s)`], [$t$ times the whole number nearest to $q$; a half goes away from zero],
+)
+
+If that is no finite number, as with a step of 0, the result is $d$.
+
+#example[`50min.rounded(to: 15min)` is `45min`, and `(-1.5s).rounded()` is `-2s`. `clock_text()` drops what is left of a second, so a countdown shows `left.ceil().clock_text()`.]
+
 *Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
@@ -265,6 +279,10 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.upper()`, `s.lower()`], [the full default case conversion of Unicode, without a language: `"ß".upper()` is `"SS"`],
   [`s.graphemes()`], [the pieces between the boundaries of extended grapheme clusters],
   [`s.to_bytes()`, `string.from_bytes(b)`], [the UTF-8 encoding, and the text with this encoding, or `none` if there isn't one],
+  [`b.base64()`, `b.hex()`], [bytes as Base64 by RFC 4648, section 4, with `=` at the end, and as two digits for each byte in lower case],
+  [`Bytes.from_base64(s)`], [the bytes of a text in Base64, or `none`. It also reads `-` and `_` in place of `+` and `/`, and texts without `=`. It reads no white space, and ignores bits that are left over at the end],
+  [`Bytes.from_hex(s)`], [the bytes of a text with two digits for each, in upper or lower case, or `none`],
+  [`url.encode(s)`, `url.decode(s)`], [$s$ as a piece of an address, and the way back, see #sec("async-addresses")],
   [`list.join(p)`], [the texts of a list with $p$ between each two],
 )
 
@@ -346,6 +364,9 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
 #infer(name: "T-None", $Gamma tack code("none") arrow.l.double T#code("?")$)
 
 There are several ways to get at the value: `if let` and `let … else` (#sec("expressions-conditions")), `??`, `?.` and `?` (#sec("expressions-operators")), `match`, and the functions `or`, `map` and `ok_or` of the library.
+
+`x.map(f)` is `none` if $x$ is, and otherwise what $f$ gives for its value. If $f$ gives a `U?`, then so does `map`, and not a `U??`: `words.get(1).map(n => int.parse(n))` is an `int?`, which is `none` without a second word and also if that is no number.
+
 Comparing with `none` doesn't change the type of a name:
 
 #error-rule("type.optional")[A member of `T` is used on a `T?`, or a `T?` is given where a `T` is expected. The message suggests `?.`, `??` or `if let`.]
@@ -397,6 +418,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.contains(v)`], [whether $v$ is in the set],
   [`s.insert(v)` `s.remove(v)`], [adds or takes out $v$; `true` if this changed the set],
   [`s.to_list()`], [the items as a list, in order],
+  [`Map.from(ps)`], [the map made by adding the pairs of a list from first to last],
 )
 
 *Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
@@ -669,7 +691,9 @@ A `_` of a name counts if the character before it is there and is no `_`, and th
 - `.pascal`: the same, and the first character of the name is in upper case too if it is a letter from `a` to `z`: `TagList`.
 - `.kebab`: a `_` that counts is written as `-`: `tag-list`.
 
-Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. A call of `encode` or `decode` with such a type in its value is an error (`json.same_name`), and if `names` isn't written as one of the four, with any of them.
+Two fields of a struct, two cases of an enum or two parts of a case can have the same name afterwards, as `line_2` and `line2` have with `.camel`. Then nobody could tell them apart when the text is read.
+
+#error-rule("json.same_name")[The value of a call of `encode` or `decode` has a type in it of which two fields, two cases or two parts of a case get the same name in JSON from `names`. If `names` isn't written as one of its four values, any of these counts.]
 
 #choice[In a generic function, where the type isn't known, `encode` writes both, and which of them `decode` gives to which field is open.]
 
@@ -722,7 +746,7 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
 
 === What follows <types-entailment>
 
@@ -784,6 +808,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`Ratio`], [`float`], [its number: `50%` is 0.5],
   [`px` #h(0.4em) `Ratio` #h(0.4em) `fr`], [`Extent`], [`.length(v)` #h(0.4em) `.part(v)` #h(0.4em) `.weight(v)`],
   [`int`, `List<Extent>`], [`Tracks`], [`.count(v)` #h(0.4em) `.list(v)`],
+  [`int`], [`ColumnSpan`], [`.count(v)`],
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`bool`], [`Tristate`], [`.on` or `.off`],

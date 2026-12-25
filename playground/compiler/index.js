@@ -115,6 +115,51 @@ const INTERFACE = 1;
  * @property {string | null} component The path of the component that is shown: `cards.row.Row`. `null` if it is the `app`.
  * @property {string[]} components Those of the program that can be shown.
  * @property {{ name: string, why: string }[]} lost States that begin again, because the changed text has no place for them.
+ * @property {Choices} [choices] What can be chosen. This and the rest are only there with `stage`.
+ * @property {boolean} [has_app] Whether there is an app, too.
+ * @property {{ service: string, by: string | null }[]} [stand_ins] What is played, and by whom. Without `by` nobody answers.
+ * @property {string[]} [left_out] Files with errors, which the component doesn't need.
+ * @property {{ name: string, why: string }[]} [wrong] Properties that couldn't have the value that was chosen.
+ */
+/**
+ * What a program is shown with. Only `component`, `dark` and `language` are for every program; the rest is for a page that lets somebody choose, and says `stage`.
+ * @typedef {object} Showing
+ * @property {string | null} [component] One of them, in place of the `app`. Without one it is the `app`, or else the component from before, or the last one. `null` is the `app`.
+ * @property {boolean} [dark]
+ * @property {number} [width]
+ * @property {number} [height]
+ * @property {number} [scale]
+ * @property {boolean} [reduced_motion]
+ * @property {string} [language]
+ * @property {boolean} [stage] Stand-ins play what isn't there, such as the network, and the answer says which, and what can be chosen.
+ * @property {any} [packages] What the language server says about them.
+ * @property {string} [theme]
+ * @property {string} [locale]
+ * @property {number} [text_scale]
+ * @property {Record<string, any>} [props]
+ * @property {Record<string, string>} [with] What plays a service.
+ */
+/**
+ * A property that can have another value.
+ * @typedef {object} Prop
+ * @property {string} name
+ * @property {string} type As in the language: `string?`.
+ * @property {'bool' | 'number' | 'text' | 'case' | 'json'} kind What it is chosen with.
+ * @property {string[]} [options] For a `case`.
+ * @property {any} [value] What it has now. Not there if JSON can't say it, as for a function.
+ * @property {boolean} [is_given]
+ * @property {boolean} [is_made_up] Nobody has said a value, and the component has none of its own.
+ */
+/** @typedef {{ themes: string[], languages: string[], props: Prop[], services: { name: string, by: string[] }[] }} Choices */
+/**
+ * A view in the text of the program.
+ * @typedef {object} View
+ * @property {string} file
+ * @property {number} line
+ * @property {number} column
+ * @property {number} from
+ * @property {number} to
+ * @property {[number, number, number, number]} area Where it is, in px: from the left, from the top, how wide and how high.
  */
 /**
  * What the module is.
@@ -123,7 +168,7 @@ const INTERFACE = 1;
  * @property {number} interface
  * @property {boolean} web Whether `compile` can give a page.
  * @property {boolean} show Whether `show` can run a program.
- * @property {string[]} requests
+ * @property {string[]} requests Every `do` that there is. The function `ask` needs `ask`.
  */
 
 /**
@@ -156,7 +201,10 @@ export class CompilerError extends Error {
  */
 export const start = options => new Compiler(options);
 
-/** @typedef {{ question: object, kind?: string, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
+/** A question that has a newer one of its kind behind it isn't given up before so many milliseconds. */
+const PATIENCE = 2000;
+
+/** @typedef {{ question: object, kind?: string, isUrgent?: boolean, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
 
 export class Compiler {
   /** Not asked yet. @type {Asked[]} */
@@ -171,8 +219,13 @@ export class Compiler {
   /** Why nothing works any more. @type {CompilerError | undefined} */
   #failure;
   #count = 0;
+  /** How many messages the language server got. */
+  #messages = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   #clock;
+  #begun = 0;
+  /** How long the slowest answer to a kind of question took. Without one nobody knows whether this machine is slow. @type {Map<string | undefined, number>} */
+  #slowest = new Map();
   #options;
   /** What the module is, once it is there. Rejects if it can't be loaded. @type {Promise<Version>} */
   ready;
@@ -230,11 +283,20 @@ export class Compiler {
   /**
    * Runs a program, or goes on with its changed text. Only `show.wasm` can do this, and `stage.js` does the rest.
    * @param {Files} files
-   * @param {{ component?: string, width?: number, height?: number, scale?: number, dark?: boolean, reduced_motion?: boolean, language?: string }} [options]
+   * @param {Showing} [options]
    * @returns {Promise<Shown | Problems | NotYet | undefined>}
    */
   show(files, options = {}) {
     return this.#ask({ do: 'show', files: list(files), ...options }, 'show');
+  }
+
+  /**
+   * The view at a place of the program that runs, or without one the view with the focus. `file` isn't there if there is none.
+   * @param {number} [x] @param {number} [y]
+   * @returns {Promise<{ ok: true } & Partial<View> | undefined>}
+   */
+  at(x, y) {
+    return this.#ask({ do: 'at', x, y }, 'at');
   }
 
   /**
@@ -276,6 +338,20 @@ export class Compiler {
     return this.#ask({ do: 'explain', code });
   }
 
+  /**
+   * Asks the language server, in the words of its protocol, about files with the address `play:///<path>` and those of the library, `mosaic-std:/…`. It comes
+   * before all other questions that still wait, because somebody waits for it. `undefined` if there is a newer question with the same method, or no answer.
+   * @param {Files} files
+   * @param {string} method Such as `textDocument/hover`.
+   * @param {object} params
+   * @param {{ isLast?: boolean }} [options] `isLast: false` if older questions with this method still count.
+   * @returns {Promise<any>}
+   */
+  async ask(files, method, params, { isLast = true } = {}) {
+    const id = ++this.#messages, answer = await this.#ask({ do: 'ask', files: list(files), message: { jsonrpc: '2.0', id, method, params } }, isLast ? method : undefined, true);
+    return answer?.said?.find((/** @type {any} */ message) => message.id === id && !message.method)?.result ?? undefined;
+  }
+
   /** What is loaded, for another `Compiler`. There once `ready` is. */
   get module() {
     return this.#module;
@@ -307,17 +383,23 @@ export class Compiler {
   /**
    * @param {object} question
    * @param {string} [kind] Of those of a kind, only the last one counts.
+   * @param {boolean} [isUrgent] It comes before those that aren't.
    * @returns {Promise<any>}
    */
-  #ask(question, kind) {
+  #ask(question, kind, isUrgent) {
     if (this.#failure) return Promise.reject(this.#failure);
     return new Promise((done, failed) => {
       if (kind) {
         // Nobody needs the answers to older questions any more.
         this.forget(kind);
-        if (this.#asked?.kind === kind) this.#asked.done();
+        if (this.#asked?.kind === kind) {
+          this.#asked.done();
+          // It may never end, and then the newer one, which perhaps corrects that, would wait for nothing.
+          this.#limit(Math.max(PATIENCE, 2 * (this.#slowest.get(kind) ?? Infinity)));
+        }
       }
-      this.#waiting.push({ question, kind, done, failed });
+      const after = this.#waiting.findIndex(other => !other.isUrgent);
+      this.#waiting.splice(isUrgent && after >= 0 ? after : this.#waiting.length, 0, { question, kind, isUrgent, done, failed });
       this.#next();
     });
   }
@@ -340,13 +422,22 @@ export class Compiler {
   #next() {
     if (this.#asked || !this.#isReady || !this.#waiting.length) return;
     const asked = this.#asked = this.#waiting.shift();
-    const { longest } = this.#options;
-    this.#clock = setTimeout(() => {
-      this.#worker?.terminate();
-      this.#answered()?.failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
-      this.#open();
-    }, longest);
+    this.#begun = performance.now();
+    this.#limit(Infinity);
     this.#worker?.postMessage({ id: ++this.#count, question: asked?.question });
+  }
+
+  /** The question that is being answered may take so many milliseconds, and never more than `longest`. @param {number} time */
+  #limit(time) {
+    const { longest } = this.#options, most = Math.min(time, longest);
+    clearTimeout(this.#clock);
+    this.#clock = setTimeout(() => {
+      const asked = this.#answered();
+      if (!this.#slowest.has(asked?.kind)) this.#slowest.set(asked?.kind, 0);
+      this.#worker?.terminate();
+      asked?.failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
+      this.#open();
+    }, this.#begun + most - performance.now());
   }
 
   #answered() {
@@ -364,8 +455,9 @@ export class Compiler {
       this.#module = module;
       this.#isReady = true;
     } else if (id === this.#count && this.#asked) {
-      const { done, failed } = this.#asked;
+      const { kind, done, failed } = this.#asked;
       this.#answered();
+      this.#slowest.set(kind, Math.max(this.#slowest.get(kind) ?? 0, performance.now() - this.#begun));
       if (stopped !== undefined) failed(new CompilerError('stopped', stopped));
       else if (answer.error !== undefined) failed(new CompilerError('question', answer.error, answer.hints));
       else done(answer);

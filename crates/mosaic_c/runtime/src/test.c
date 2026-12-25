@@ -24,7 +24,8 @@ static level *opening;
 
 typedef struct {
   mos_frame *main;
-  uint32_t events;
+  const mos_test_level *of;
+  mos_view shown;
 } view;
 static view *views;
 static uint32_t view_count;
@@ -34,7 +35,7 @@ static level *level_of(mos_frame *f, uint32_t *pos) {
   for (level *l = levels; f && l; l = l->next)
     if (l->main == f) return l;
   // Services have no node around them, so this is a window that is still being made.
-  if (f && f->parent && opening && !opening->main) opening->main = f, opening->in = (mos_inst *)(void *)f;
+  if (f && f->parent && !(f->flags & MOS_FRAME_REMOVED) && opening && !opening->main) opening->main = f, opening->in = (mos_inst *)(void *)f;
   return f && opening && opening->main == f ? opening : &whole;
 }
 
@@ -84,6 +85,38 @@ mos_inst *mos_test_own(mos_inst *service) {
   return service;
 }
 
+// Which instances use which services.
+typedef struct {
+  const mos_inst *service;
+  mos_frame *user;
+} use;
+static use *uses;
+static uint32_t use_count, use_room;
+
+mos_frame *mos_test_keep(mos_inst *service, mos_inst *user) {
+  if (use_count == use_room) {
+    uint32_t stay = 0;
+    for (uint32_t i = 0; i < use_count; i++) {
+      if (uses[i].user->flags & MOS_FRAME_REMOVED) mos_frame_drop(uses[i].user);
+      else uses[stay++] = uses[i];
+    }
+    use_count = stay;
+    if (use_count >= use_room / 2) {
+      size_t size = use_room * sizeof *uses;
+      use_room = use_room ? use_room * 2 : 16;
+      uses = uses ? mos_realloc(uses, size, use_room * sizeof *uses) : mos_alloc(use_room * sizeof *uses);
+    }
+  }
+  uses[use_count++] = (use){service, mos_frame_keep(&user->frame)};
+  return mos_frame_keep(&service->frame);
+}
+
+static bool is_used(const mos_inst *service) {
+  for (uint32_t i = 0; i < use_count; i++)
+    if (uses[i].service == service && !(uses[i].user->flags & MOS_FRAME_REMOVED)) return true;
+  return false;
+}
+
 const mos_inst *mos_test_clock_of(const mos_frame *window) {
   const uint32_t number = mos_test_all->clock;
   const level *l = &whole;
@@ -105,28 +138,85 @@ const mos_inst *mos_test_clock_for(mos_frame *window) {
 
 // Windows -------------------------------------------------------------------------------------------------------------
 
+// Shows it in a window, which has `opening` for itself if that is there.
+static mos_frame *show(mos_view shown, mos_node root, const mos_surroundings *around) {
+  mos_frame *main = mos_window_show(shown, root, around);
+  if (opening) {
+    opening->main = main, opening->in = (mos_inst *)(void *)main;
+    opening->next = levels, levels = opening, opening = NULL;
+  }
+  // The list of its events can be looked at after it has closed.
+  return mos_frame_keep(main);
+}
+
 mos_frame *mos_test_open(mos_view shown, const mos_test_level *of, mos_node root, const mos_surroundings *around) {
   if (of->is_own) {
     opening = mos_alloc(sizeof *opening);
     *opening = (level){.of = of};
   }
-  mos_frame *main = mos_window_show(shown, root, around);
-  mos_view_drop(shown);
-  if (opening) {
-    opening->main = main, opening->in = (mos_inst *)(void *)main;
-    opening->next = levels, levels = opening, opening = NULL;
-  }
+  mos_frame *main = show(shown, root, around);
   size_t size = view_count * sizeof *views;
   views = views ? mos_realloc(views, size, size + sizeof *views) : mos_alloc(sizeof *views);
-  // The list of its events can be looked at after it has closed.
-  views[view_count++] = (view){mos_frame_keep(main), of->events};
+  views[view_count++] = (view){main, of, shown};
+  return main;
+}
+
+// The place in the list of the level that a window has for itself, or that of the end.
+static level **own_level(const mos_frame *main) {
+  level **at = &levels;
+  while (*at && (*at)->main != main) at = &(*at)->next;
+  return at;
+}
+
+void mos_test_end_services(mos_test_view of) {
+  level *l = *own_level(views[of].main);
+  if (!l) l = &whole;
+  for (uint32_t end = UINT32_MAX;;) {
+    mos_test_service **last = NULL;
+    for (mos_test_service **at = &l->services; *at; at = &(*at)->next) {
+      const mos_test_service *s = *at;
+      const mos_kind *kind = s->usual && s->made ? s->made->frame.kind : NULL;
+      if (kind && kind != mos_test_all->test_clock && kind != mos_test_all->test_random && s->made->frame.index < end
+          && (!last || s->made->frame.index > (*last)->made->frame.index))
+        last = at;
+    }
+    if (!last) return;
+    mos_test_service *s = *last;
+    end = s->made->frame.index;
+    if (is_used(s->made)) continue;
+    *last = s->next;
+    mos_global_end(s->made);
+    mos_free(s, sizeof *s);
+    mos_settle();
+  }
+}
+
+mos_frame *mos_test_open_again(mos_test_view of, mos_node root, const mos_surroundings *around) {
+  mos_frame *old = views[of].main;
+  level **at = own_level(old), *l = *at;
+  if (l) *at = l->next, l->main = NULL, opening = l;
+  mos_frame *main = show(views[of].shown, root, around);
+  views[of].main = main;
+  // What the test has given is around this window now.
+  for (mos_test_service *s = l ? l->services : NULL; s; s = s->next) {
+    if (s->up == old) s->up = main;
+    if (s->made && s->made->frame.up == old) s->made->frame.up = main;
+  }
+  mos_frame_drop(old);
   return main;
 }
 
 const void *mos_test_events(mos_test_view of) {
   static const mos_list *const none = &mos_no_items;
   mos_test_follow();
-  return views[of].events ? (const void *)((const char *)views[of].main + views[of].events) : (const void *)&none;
+  uint32_t events = views[of].of->events;
+  return events ? (const void *)((const char *)views[of].main + events) : (const void *)&none;
+}
+
+mos_str mos_test_title(mos_test_view of, mos_at at) {
+  MOS_UNUSED(at);
+  mos_test_follow();
+  return mos_title_in(views[of].main);
 }
 
 // The start and the end -----------------------------------------------------------------------------------------------
@@ -167,9 +257,12 @@ static void services_free(mos_test_service *s) {
 void mos_test_end(void) {
   if (whole.in) mos_frame_remove(&whole.in->frame, false);
   if (tasks) mos_frame_remove(&tasks->frame, false), tasks = NULL;
-  for (uint32_t i = 0; i < view_count; i++) mos_frame_drop(views[i].main);
+  for (uint32_t i = 0; i < view_count; i++) mos_frame_drop(views[i].main), mos_view_drop(views[i].shown);
   if (views) mos_free(views, view_count * sizeof *views);
   views = NULL, view_count = 0;
+  for (uint32_t i = 0; i < use_count; i++) mos_frame_drop(uses[i].user);
+  if (uses) mos_free(uses, use_room * sizeof *uses);
+  uses = NULL, use_count = use_room = 0;
   services_free(whole.services);
   while (levels) {
     level *next = levels->next;

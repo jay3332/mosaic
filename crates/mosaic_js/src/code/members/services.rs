@@ -253,7 +253,7 @@ impl<'p> Gen<'p> {
         args: &'p [Expr],
     ) -> js::Expr {
         let service = &self.program.services[id];
-        if self.tasks.is_direct(id) {
+        if self.tasks.is_direct(id, method) {
             let default = self.defaults[id].expect("those have one");
             let of = self.program.comps[default].implements.as_ref();
             let func = of.expect("it implements the service").methods[method as usize];

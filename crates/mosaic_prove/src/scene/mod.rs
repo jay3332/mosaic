@@ -59,6 +59,10 @@ pub struct Scene {
     pub(crate) may_stop: bool,
     /// The same, once they are known.
     pub(crate) sized: Vec<(Rc<Instance>, bool, Term)>,
+    /// The size of an instance may depend on itself. If there is an input for which no size fits, anything would be proved about it.
+    pub(crate) has_circle: bool,
+    /// Sizes of instances, and what they are made from.
+    size_links: Vec<(mosaic_solver::Var, Term)>,
     is_complete: bool,
     /// Instances around the one that is being made.
     inside: Vec<CompId>,
@@ -174,6 +178,7 @@ impl Machine<'_> {
     pub fn show(&mut self, comp: CompId) -> Scope {
         let instance = Rc::new(Instance::new(comp, "", Rc::default()));
         let scope = Scope::root(instance, BlockId(0));
+        self.shown = Some(comp);
         let inherited = Rc::new(self.window_look());
         let at = At {
             parent: None,
@@ -684,6 +689,10 @@ impl Machine<'_> {
         self.scene.nodes.push(seen);
         for instance in at.root_of.iter() {
             instance.roots.borrow_mut().push(id);
+            let uses = self.program.comps[instance.comp].uses_size;
+            let node = self.g.node_mut(id);
+            node.uses_width |= uses.is_some_and(|sides| sides.width);
+            node.uses_height |= uses.is_some_and(|sides| sides.height);
         }
         id
     }
@@ -732,6 +741,18 @@ impl Machine<'_> {
                     self.g.height(*root)
                 };
                 let there = self.g.there(*root);
+                if let [(var, _)] = size.parts() {
+                    let links = &self.scene.size_links;
+                    let is_circle = self.g.cx.solver.is_made_from(&own, *var, links);
+                    self.scene.has_circle |= is_circle;
+                    if is_circle && self.limits.cuts_circles {
+                        let why = self.g.cx.note("a size that depends on itself");
+                        let any = self.g.cx.loose_real(why, crate::math::Range::from(0));
+                        self.g.cx.fact_when(&there, size.eq(any));
+                        continue;
+                    }
+                    self.scene.size_links.push((*var, own.clone()));
+                }
                 self.g.cx.fact_when(&there, size.eq(own));
             }
             self.scene.sized.push((instance, sideways, size));

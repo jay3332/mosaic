@@ -8,7 +8,7 @@ use mosaic_base::source::{is_code, is_code_at, without_ending};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
-    Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version, canonical,
+    AssetFolder, Here, Link, Lock, Package, Publish, Resolver, Sources, Store, Version, canonical,
     default_cache, read_manifest,
 };
 
@@ -63,7 +63,8 @@ pub struct Loaded {
 impl Loaded {
     /// Where a file is, except for those of the standard library.
     pub fn place(&self, file: FileId) -> Option<&Path> {
-        self.places.get(&file).map(PathBuf::as_path)
+        let found = || self.project.sources().place_of_found(file);
+        self.places.get(&file).map(PathBuf::as_path).or_else(found)
     }
 
     /// The file at a place.
@@ -239,7 +240,8 @@ impl Loading {
             .out
             .project
             .add_package(&name, self.here.show_folder(&folder));
-        self.out.project.set_place(id, &folder);
+        let shown = self.here.show_folder(&folder);
+        self.out.project.set_place(id, &folder, shown);
         self.out.packages.push(LoadedPackage {
             id,
             name,
@@ -282,7 +284,7 @@ impl Loading {
             };
             let project = &mut self.out.project;
             project.set_version(id, &package.manifest.version.to_string());
-            project.set_place(id, &package.folder);
+            project.set_place(id, &package.folder, self.here.show_folder(&package.folder));
             self.out.packages.push(LoadedPackage {
                 id,
                 name: name.clone(),
@@ -302,6 +304,7 @@ impl Loading {
                 let on = self.out.packages[*on].id;
                 self.out.project.add_dependency(id, name, on);
             }
+            self.asset_folders(id, package, at == 0);
             self.modules(id, package);
             if let Some((tag, span)) = &package.manifest.language {
                 self.out.project.set_language(id, tag, *span);
@@ -356,6 +359,60 @@ impl Loading {
             }
         }
         self.out.diagnostics.extend(files::check_names(&added));
+    }
+
+    /// Adds the folders of `[assets]`, which only the package that is built can have.
+    fn asset_folders(&mut self, id: PackageId, package: &Package, is_built: bool) {
+        let folders = &package.manifest.assets;
+        if !is_built {
+            if let Some(first) = folders.first() {
+                let remote = package.origin.as_ref().map(|origin| origin.span);
+                let message = "a package that others use can't read files outside of its folder";
+                let error =
+                    Diagnostic::error("asset.outside", remote.unwrap_or(first.span), message).note(
+                        "only the package that is built can have `[assets]`; it can read the files, and hand them to this one",
+                    );
+                self.out.diagnostics.push(error);
+            }
+            return;
+        }
+        // Some systems don't tell upper from lower case.
+        let own = fs::read_dir(&package.folder).into_iter().flatten();
+        let own = own.filter_map(|entry| Some(entry.ok()?.file_name().to_str()?.to_lowercase()));
+        let own: Vec<String> = own.collect();
+        for AssetFolder {
+            name,
+            span,
+            path,
+            path_span,
+        } in folders
+        {
+            if own.contains(&name.to_lowercase()) {
+                let message = format!(
+                    "the package has a `{name}` itself, so nobody could say which of the two is meant"
+                );
+                let error = Diagnostic::error(CODE, *span, message)
+                    .note("Give the folder outside of the package another name.");
+                self.out.diagnostics.push(error);
+                continue;
+            }
+            match canonical(&package.folder.join(path)) {
+                Ok(place) if place.is_dir() => {
+                    let shown = self.here.show_folder(&place);
+                    let project = &mut self.out.project;
+                    project.add_asset_folder(id, name, place, shown);
+                }
+                found => {
+                    let message = match found {
+                        Ok(_) => format!("`{path}` is a file, and not a folder"),
+                        Err(_) => format!("there is no folder `{path}`"),
+                    };
+                    self.out
+                        .diagnostics
+                        .push(Diagnostic::error(CODE, *path_span, message));
+                }
+            }
+        }
     }
 
     /// Adds the files in `languages`, next to `mosaic.toml`.

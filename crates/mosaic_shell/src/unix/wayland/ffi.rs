@@ -442,9 +442,14 @@ impl Connection {
 
     /// Files that came with an event nobody will read.
     fn close_descriptors(&self, event: &Incoming) {
-        use super::protocol::{WL_DATA_SOURCE, WL_KEYBOARD, wl_data_source, wl_keyboard};
+        use super::protocol::{
+            WL_DATA_SOURCE, WL_KEYBOARD, ZWP_PRIMARY_SELECTION_SOURCE_V1, wl_data_source,
+            wl_keyboard, zwp_primary_selection_source_v1,
+        };
         let fd = if event.is(&WL_KEYBOARD) && event.opcode == wl_keyboard::ON_KEYMAP
             || event.is(&WL_DATA_SOURCE) && event.opcode == wl_data_source::ON_SEND
+            || event.is(&ZWP_PRIMARY_SELECTION_SOURCE_V1)
+                && event.opcode == zwp_primary_selection_source_v1::ON_SEND
         {
             event.int(1)
         } else {

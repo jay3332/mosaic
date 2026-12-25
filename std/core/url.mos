@@ -1,0 +1,407 @@
+//! Addresses on the web, taken apart and put together as browsers do it, and the `%` signs in them.
+//!
+//! `Url.parse` follows the URL standard (url.spec.whatwg.org) for an address without another one that it could be relative to. It
+//! differs in four things. A `?` or `#` with nothing behind it is dropped. A host with letters outside of ASCII stays as it is, in
+//! lower case, and isn't turned into its `xn--` form. The letters of drives in `file:` addresses are ordinary names of folders. And
+//! the pairs of a query keep a piece as it stands when its bytes are no text.
+
+/// Parts of an address: `Url.parse("https://ada.dev/notes?page=2")?.path` is `/notes`.
+///
+/// All parts stand here as they stand in the address, so a space in a path is `%20`. `url.decode` gives the text of one. `text()` puts
+/// them together, and takes care of what can't stand in a part, so `address.with(path: "/my notes")` works. Others take an address as a
+/// text: `http.get(address.text())`.
+export struct Url {
+  /// `https`, in lower case and without its colon.
+  scheme: string
+  /// `ada.dev`, in lower case. An IPv6 address keeps its brackets: `[::1]`. Empty in an address without one, such as `mailto:`.
+  host: string
+  /// The port when the address has another one than its scheme says: `none` in `https://ada.dev:443/`.
+  port: int? = none
+  /// `/notes/first`, or `/` for the start of a site.
+  path: string = "/"
+  /// What stands behind the `?`: `address.query.get("page")`.
+  query: UrlQuery = UrlQuery("")
+  /// What stands behind the `#`.
+  fragment: string = ""
+  /// The name in front of the host, as in `ftp://ada@files.dev`.
+  user: string = ""
+  /// The password behind the name.
+  password: string = ""
+  /// Whether `//` stands behind the scheme. `mailto:ada@ada.dev` and `tel:112` have none, and everything in them is the path.
+  slashes: bool = true
+
+  /// Takes an address apart, or gives `none` when browsers don't take the text for one. Upper case in the scheme and the host, `..` in
+  /// the path and the port that the scheme has anyway don't get into the parts, so equal addresses are equal values.
+  ///
+  /// The text needs a scheme: `ada.dev` alone is no address.
+  static func parse(text: string) -> Url? = parsed_url(text)
+
+  /// The whole address.
+  func text() -> string {
+    let kind = scheme.lower()
+    let is_special = default_port(kind) != none
+    let has_slashes = slashes || is_special || host != ""
+    var out = "${escaped(kind, " \"#%/:<>?@[\\]^`{|}")}:"
+    if has_slashes {
+      out += "//"
+      if user != "" || password != "" { out += escaped(user, user_signs) }
+      if password != "" { out += ":${escaped(password, user_signs)}" }
+      if user != "" || password != "" { out += "@" }
+      out += parsed_host(host, is_special) ?? escaped(host, host_signs)
+      if let port = port, port != default_port(kind) { out += ":$port" }
+      out += clean_path(if path == "" || path.starts_with("/") { path } else { "/$path" }, is_special)
+    } else if path.starts_with("/") {
+      let path = clean_path(path, false)
+      // Without this, two slashes at the start would be a host.
+      out += if path.starts_with("//") { "/.$path" } else { path }
+    } else {
+      out += loose_path(escaped(path, "?#"))
+    }
+    if query.text != "" {
+      out += "?${escaped(query.text, if is_special { " \"#<>'" } else { " \"#<>" })}"
+    }
+    if fragment != "" { out += "#${escaped(fragment, " \"<>`")}" }
+    return out
+  }
+}
+extend Url: Describable {
+  func describe() -> string = text()
+}
+
+/// The part of an address behind the `?`, which is mostly pairs of a name and a value: `page=2&sort=name`.
+export struct UrlQuery {
+  /// As it stands in the address.
+  text: string = ""
+
+  /// A query of names with their values: `UrlQuery.from([("page", "2"), ("sort", "name")])`. They can have any characters.
+  static func from(pairs: List<(string, string)>) -> UrlQuery =
+    UrlQuery(pairs.map(pair => "${encode(pair.0)}=${encode(pair.1)}").join("&"))
+
+  /// All names with their values, in order. A `+` is a space, as in the forms of browsers.
+  computed pairs: List<(string, string)> = text.split("&").filter(part => part != "").map(part => {
+    let equals = part.index_of("=") ?? part.count
+    return (query_text(part.slice(0, equals)), query_text(part.slice(equals + 1)))
+  })
+  /// The value of the first pair with this name.
+  func get(name: string) -> string? = pairs.find(pair => pair.0 == name)?.1
+  /// The values of all pairs with this name, as in `tag=red&tag=blue`.
+  func all(name: string) -> List<string> = pairs.filter(pair => pair.0 == name).map(pair => pair.1)
+}
+
+/// A text as a piece of an address: `url.encode("a & b")` is `a%20%26%20b`. Only letters and digits of ASCII and `-`, `.`, `_` and `~` stay
+/// as they are, so it can stand in a path, in a query and everywhere else.
+export func encode(text: string) -> string {
+  let bytes = text.to_bytes()
+  if bytes.all(byte => is_plain(int(byte))) { return text }
+  return escaped_bytes(bytes, code => is_plain(code))
+}
+
+/// The text of a piece of an address, the way back from `url.encode`: `url.decode("a%20b")` is `"a b"`. `none` when there is a `%` without two
+/// hexadecimal digits behind it, or when the bytes are no UTF-8.
+///
+/// A `+` stays a `+`. In a query it is a space: ask `Url.parse(address)?.query` for its values.
+export func decode(text: string) -> string? {
+  if !text.contains("%") { return text }
+  let bytes = unescaped(text)
+  return if bytes.is_whole { string.from_bytes(bytes.bytes) } else { none }
+}
+
+const user_signs: string = " \"#/:;<=>?@[\\]^`{|}"
+const host_signs: string = " \"#%/:<>?@[\\]^`{|}"
+
+/// The port that a scheme has when none is written. The schemes that have one are those that the standard treats in their own way, and `file`.
+func default_port(scheme: string) -> int? = match scheme {
+  case "http" | "ws" => 80
+  case "https" | "wss" => 443
+  case "ftp" => 21
+  case "file" => 0
+  case _ => none
+}
+
+func parsed_url(text: string) -> Url? {
+  let chars = text.chars()
+  let is_space = (c: char) => c.code <= 32
+  let start = chars.find_index(c => !is_space(c)) else { return none }
+  let ends = chars.count - (chars.reversed().find_index(c => !is_space(c)) ?? 0)
+  let whole = string.from_chars(chars.slice(start, ends).filter(c => c != '\t' && c != '\n' && c != '\r'))
+
+  let colon = whole.index_of(":") else { return none }
+  let scheme = whole.slice(0, colon).lower()
+  if !is_scheme(whole.slice(0, colon)) { return none }
+  let is_special = default_port(scheme) != none
+
+  // From the back: the fragment, the query, and what is left.
+  let all = whole.slice(colon + 1)
+  let hash = all.index_of("#") ?? all.count
+  let fragment = escaped(all.slice(hash + 1), " \"<>`")
+  let before = all.slice(0, hash)
+  let mark = before.index_of("?") ?? before.count
+  let query = UrlQuery(escaped(before.slice(mark + 1), if is_special { " \"#<>'" } else { " \"#<>" }))
+  let rest = if is_special { before.slice(0, mark).replace("\\", "/") } else { before.slice(0, mark) }
+
+  if !is_special && !rest.starts_with("//") {
+    let path = if rest.starts_with("/") { clean_path(rest, false) } else { loose_path(escaped(rest, "")) }
+    return Url(scheme, host: "", path: path, query: query, fragment: fragment, slashes: false)
+  }
+  // Those of the web need no slashes, and take any number of them.
+  let place = if !is_special || rest.starts_with("//") && scheme == "file" {
+    rest.slice(2)
+  } else if scheme == "file" {
+    if rest.starts_with("/") { rest } else { "/$rest" }
+  } else {
+    string.from_chars(rest.chars().drop_while(c => c == '/'))
+  }
+  let slash = place.index_of("/") ?? place.count
+  let (authority, path) = (place.slice(0, slash), clean_path(place.slice(slash), is_special))
+  if scheme == "file" {
+    let host = parsed_host(authority, true) else { return none }
+    return Url(
+      scheme,
+      host: if host == "localhost" { "" } else { host },
+      path: path,
+      query: query,
+      fragment: fragment,
+    )
+  }
+  let pieces = authority.split("@")
+  let (login, address) = (pieces.take(pieces.count - 1).join("@"), pieces.last ?? "")
+  let named = login.index_of(":") ?? login.count
+  let end = if address.starts_with("[") {
+    (address.index_of("]") ?? address.count) + 1
+  } else {
+    address.index_of(":") ?? address.count
+  }
+  let port = parsed_port(address.slice(end)) else { return none }
+  if end == 0 && (is_special || authority != "") { return none }
+  let host = parsed_host(address.slice(0, end), is_special) else { return none }
+  if is_special && host == "" { return none }
+  return Url(
+    scheme,
+    host: host,
+    port: if port < 0 || port == default_port(scheme) { none } else { port },
+    path: path,
+    query: query,
+    fragment: fragment,
+    user: escaped(login.slice(0, named), user_signs),
+    password: escaped(login.slice(named + 1), user_signs),
+  )
+}
+
+/// A letter, and then letters, digits, `+`, `-` and `.`, all of ASCII.
+func is_scheme(text: string) -> bool {
+  let codes = text.to_bytes().map(byte => int(byte))
+  return codes.count > 0
+    && is_letter(codes[0])
+    && codes.all(c => is_letter(c) || is_number(c) || c == 43 || c == 45 || c == 46)
+}
+
+/// The number behind a colon, -1 when there is none, or `none` when something else stands there.
+func parsed_port(text: string) -> int? {
+  if text == "" || text == ":" { return -1 }
+  let digits = text.slice(1)
+  if !text.starts_with(":") || !digits.chars().all(c => c.is_digit()) { return none }
+  let port = float.parse(digits) ?? 0.0
+  return if port <= 65535.0 { port.round() } else { none }
+}
+
+// Hosts
+
+/// A host as it stands in the parts, or `none` when it can't be one.
+func parsed_host(text: string, is_special: bool) -> string? {
+  if text.starts_with("[") {
+    if !text.ends_with("]") { return none }
+    let pieces = parsed_ip6(text.slice(1, text.count - 1)) else { return none }
+    return "[${ip6_text(pieces)}]"
+  }
+  if !is_special {
+    return if has_any(text, "\0\t\n\r #/:<>?@[\\]^|") { none } else { escaped(text, "") }
+  }
+  let decoded = string.from_bytes(unescaped(text).bytes) else { return none }
+  let host = decoded.lower()
+  // No spaces and no signs that nobody sees, also not those behind ASCII.
+  if host.chars().any(c => c.code <= 32 || c.code >= 127 && c.code <= 160)
+      || has_any(host, "#%/:<>?@[\\]^|") {
+    return none
+  }
+  let parts = host.split(".")
+  // A dot at the end belongs to the name, and doesn't count for a number.
+  let labels = if parts.count > 1 && parts.last == "" { parts.take(parts.count - 1) } else { parts }
+  let last = labels.last ?? ""
+  let is_number = last != "" && last.chars().all(c => c.is_digit()) || ip4_number(last) != none
+  return if is_number { parsed_ip4(labels) } else { host }
+}
+
+/// `1.2.3.4` from the forms that have been allowed since long ago, such as `0x7f.1`.
+func parsed_ip4(labels: List<string>) -> string? {
+  if labels.count > 4 { return none }
+  var value = 0.0
+  for (i, label) in labels.enumerated() {
+    let number = ip4_number(label) else { return none }
+    let is_last = i == labels.count - 1
+    // The last one fills all places that are left.
+    let places = if is_last { 4 - i } else { 1 }
+    let limit = float(256.pow(places - 1)) * 256.0
+    if number >= limit { return none }
+    value = value * limit + number
+  }
+  return [16777216.0, 65536.0, 256.0, 1.0].map(place => "${(value / place).floored() % 256.0}").join(".")
+}
+
+/// A decimal number, a hexadecimal one behind `0x`, or an octal one behind `0`.
+func ip4_number(text: string) -> float? {
+  if text == "" { return none }
+  let (base, digits) = if text.starts_with("0x") {
+    (16, text.slice(2))
+  } else if text.count > 1 && text.starts_with("0") {
+    (8, text.slice(1))
+  } else {
+    (10, text)
+  }
+  var value = 0.0
+  for c in digits.chars() {
+    let digit = int.parse("$c", base: base) else { return none }
+    if c == '+' || c == '-' { return none }
+    value = value * float(base) + float(digit)
+  }
+  return value
+}
+
+/// The eight numbers of an IPv6 address.
+func parsed_ip6(text: string) -> List<int>? {
+  let sides = text.split("::")
+  if sides.count > 2 { return none }
+  let left = ip6_side(sides[0], sides.count == 1) else { return none }
+  if sides.count == 1 {
+    return if left.count == 8 { left } else { none }
+  }
+  let right = ip6_side(sides[1], true) else { return none }
+  let missing = 8 - left.count - right.count
+  // `::` stands for at least one of them.
+  return if missing > 0 { left.concat(List.filled(missing, 0)).concat(right) } else { none }
+}
+
+/// The numbers on one side of the `::`. The last two of an address can be an IPv4 address.
+func ip6_side(text: string, is_last: bool) -> List<int>? {
+  if text == "" { return [] }
+  let parts = text.split(":")
+  var out: List<int> = []
+  for (i, part) in parts.enumerated() {
+    if is_last && i == parts.count - 1 && part.contains(".") {
+      let numbers = part.split(".").compact_map(small => {
+        let is_right = small.count > 0 && small.count < 4 && small.chars().all(c => c.is_digit())
+        let number = int.parse(small) ?? 256
+        return if is_right && number < 256 && "$number" == small { number } else { none }
+      })
+      if numbers.count != 4 || part.split(".").count != 4 { return none }
+      out.append([numbers[0] * 256 + numbers[1], numbers[2] * 256 + numbers[3]])
+    } else {
+      if part.count > 4 || part.starts_with("+") || part.starts_with("-") { return none }
+      let number = int.parse(part, base: 16) else { return none }
+      out.push(number)
+    }
+  }
+  return out
+}
+
+/// The shortest form: the longest row of zeros, the first of several, becomes `::`.
+func ip6_text(numbers: List<int>) -> string {
+  var (best, length) = (0, 1)
+  for start in 0..<8 {
+    let zeros = numbers.drop(start).take_while(n => n == 0).count
+    if zeros > length {
+      best = start
+      length = zeros
+    }
+  }
+  let hex = (part: List<int>) => part.map(n => n.text(base: 16)).join(":")
+  if length == 1 { return hex(numbers) }
+  return "${hex(numbers.take(best))}::${hex(numbers.drop(best + length))}"
+}
+
+// Paths
+
+/// A path without `.` and `..`, that starts with a slash unless it is empty in an address that can have none.
+func clean_path(path: string, is_special: bool) -> string {
+  if path == "" {
+    return if is_special { "/" } else { "" }
+  }
+  let parts = (if is_special { path.replace("\\", "/") } else { path }).slice(1).split("/")
+  var out: List<string> = []
+  for (i, part) in parts.enumerated() {
+    let dots = part.lower().replace("%2e", ".")
+    if dots == ".." { out.pop() }
+    if dots != "." && dots != ".." {
+      out.push(escaped(part, " \"#<>?^`{}"))
+    } else if i == parts.count - 1 {
+      out.push("")
+    }
+  }
+  return "/${out.join("/")}"
+}
+
+/// The path of an address such as `mailto:`, where a space at the end would get lost.
+func loose_path(path: string) -> string =
+  if path.ends_with(" ") { "${path.slice(0, path.count - 1)}%20" } else { path }
+
+// Percent signs
+
+/// What a text with `%41` in it stands for.
+struct Unescaped {
+  bytes: Bytes
+  /// Whether every `%` has two digits behind it. Those that don't stay as they are.
+  is_whole: bool
+}
+
+func unescaped(text: string) -> Unescaped {
+  let codes = text.to_bytes()
+  var (out, is_whole, i): (Bytes, bool, int) = ([], true, 0)
+  while i < codes.count {
+    let byte = if codes[i] == 37 { byte_at(codes, i + 1) } else { none }
+    is_whole = is_whole && (codes[i] != 37 || byte != none)
+    out.push(byte ?? codes[i])
+    i += if byte == none { 1 } else { 3 }
+  }
+  return Unescaped(out, is_whole: is_whole)
+}
+
+/// The byte of the two hexadecimal digits from here on.
+func byte_at(codes: Bytes, i: int) -> uint8? =
+  Bytes.from_hex(string.from_bytes(codes.slice(i, i + 2)) ?? "")?.first
+
+/// A piece of a query as a text. What is no UTF-8 stays as it is.
+func query_text(piece: string) -> string {
+  let spaced = piece.replace("+", " ")
+  return string.from_bytes(unescaped(spaced).bytes) ?? piece
+}
+
+/// With `%41` for each byte of everything outside of ASCII, of what can't be printed, and of the signs in `these`.
+func escaped(text: string, these: string) -> string {
+  let bytes = text.to_bytes()
+  let taken = these.to_bytes()
+  let is_kept = (code: int) => code >= 32 && code < 127 && !taken.any(byte => int(byte) == code)
+  if bytes.all(byte => is_kept(int(byte))) { return text }
+  return escaped_bytes(bytes, is_kept)
+}
+
+func escaped_bytes(bytes: Bytes, is_kept: (int) -> bool) -> string {
+  let digits = "0123456789ABCDEF".chars()
+  var out: List<char> = []
+  for byte in bytes {
+    let code = int(byte)
+    if is_kept(code) {
+      out.push(char.from_code(code) ?? ' ')
+    } else {
+      out.push('%')
+      out.push(digits[code >> 4])
+      out.push(digits[code & 15])
+    }
+  }
+  return string.from_chars(out)
+}
+
+func is_letter(code: int) -> bool = code >= 65 && code <= 90 || code >= 97 && code <= 122
+func is_number(code: int) -> bool = code >= 48 && code <= 57
+/// What means nothing special anywhere in an address, `unreserved` in RFC 3986.
+func is_plain(code: int) -> bool =
+  is_letter(code) || is_number(code) || code == 45 || code == 46 || code == 95 || code == 126
+func has_any(text: string, signs: string) -> bool = signs.chars().any(c => text.contains("$c"))

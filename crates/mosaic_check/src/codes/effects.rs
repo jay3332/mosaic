@@ -24,10 +24,37 @@ async func twice() needs { clock } {
 }
 "#,
     ),
+    warning(
+        "async.no_pause",
+        "Nothing waits here",
+        "`clock.sleep(2s)` makes only that code wait that has `await` in front of it. Without it, the next line runs at once. The same goes for a `while true` that starts tasks: if nothing in it waits, no time passes, and it starts more and more of them until the memory is full.",
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
+}
+"#,
+        r#"
+component Copy {
+  consume clock
+  state copied = false
+  Button(on click {
+    copied = true
+    await clock.sleep(2s)
+    copied = false
+  }) { if copied { "Copied" } else { "Copy" } }
+}
+"#,
+    ),
     error(
         "async.no_wait",
         "This code can't wait",
-        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once. That includes the handler of a `key` that answers with `return`: `save()` without `await` starts there and goes on by itself.",
+        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once. That includes the handler of a `key` that answers, with `return` or with a `bool` after `=>`: `save()` without `await` starts there and goes on by itself.",
         r#"
 func pause() needs { clock } {
   await clock.sleep(1s)

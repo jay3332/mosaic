@@ -243,32 +243,27 @@ impl<'p> Gen<'p> {
             let Some((_, code)) = given else {
                 let value = match &prop.default {
                     Some(default) if !super::super::members::reads_cells(default) => {
-                        let (stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
-                        self.frame().make.extend(stmts);
-                        value
+                        self.apart(|g| g.code(None, default, Want::Keep))
                     }
-                    _ => js::Expr::Null,
+                    _ => (Vec::new(), js::Expr::Null),
                 };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             };
             let bits = self.bits_of(code);
             if bits == 0 || !is_moving || out.bits == 0 {
-                let value = self.making(|g| g.code(comp, code, Want::Keep));
-                let value = if is_moving && !self.is_stable(&value) {
-                    let var = self.var(of.cells[prop.cell].name.as_str());
-                    self.make(Stmt::constant(var, value));
-                    var.into()
-                } else {
-                    value
-                };
-                if is_moving {
-                    out.set.push(value.clone());
-                }
-                out.args.push(value);
+                let value = self.apart(|g| g.code(comp, code, Want::Keep));
+                self.add_fixed(
+                    &mut out,
+                    of.cells[prop.cell].name.as_str(),
+                    value,
+                    is_moving,
+                );
                 continue;
             }
             let (stmts, value) = self.apart(|g| g.code(comp, code, Want::Keep));
@@ -309,6 +304,41 @@ impl<'p> Gen<'p> {
             out.bits = 0;
         }
         out
+    }
+
+    /// Adds a value that never changes, with the statements that it needs. Other calls of the component may have others, so if it is `moving`, the
+    /// updates of this one have it too.
+    fn add_fixed(
+        &mut self,
+        out: &mut UseValues,
+        name: &str,
+        (mut stmts, value): (Vec<Stmt>, js::Expr),
+        is_moving: bool,
+    ) {
+        let owner = self.frame().owner;
+        // It can ask its owner for the theme, and the call that comes later is in a block of its own.
+        let is_late = self.frame().late_owners.contains(&owner);
+        let is_named = is_moving && !self.can_repeat(&value) || is_late && !stmts.is_empty();
+        let value = if is_named && is_late {
+            let var = self.changing_var(name);
+            self.make(Stmt::variable(var, None));
+            stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
+            self.piece(0, stmts);
+            var.into()
+        } else {
+            self.frame().make.extend(stmts);
+            if is_named {
+                let var = self.var(name);
+                self.make(Stmt::constant(var, value));
+                var.into()
+            } else {
+                value
+            }
+        };
+        if is_moving {
+            out.set.push(value.clone());
+        }
+        out.args.push(value);
     }
 }
 

@@ -352,6 +352,31 @@ test('Space and Enter press what is no button', async () => {
   page(`<div id=a role=button tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._click = (e, el) => log.push(m.pointer(e, el).$position) });
   a.focus(), await input('press', 'Space'), await input('press', 'Enter'), same(taken(), [{ $x: 50, $y: 25 }, { $x: 50, $y: 25 }]);
 });
+test('a click says whether it came from the keyboard', async () => {
+  listen();
+  let a, b;
+  const kind = (e, el) => log.push(m.pointer(e, el).$kind);
+  page(`<div><div id=a role=button tabindex=0 ${size}></div><button id=b ${size}><i>B</i></button></div>`, (o, find) => { a = find('#a'), b = find('#b'), a._click = b._click = kind, a._menu = kind });
+  for (const el of [a, b]) {
+    el.focus(), await input('press', 'Enter'), await input('press', 'Space'), same(taken(), [3, 3]);
+    // As a screen reader does it, also when the key before it went elsewhere.
+    el.click(), await input('press', 'x'), el.click(), same(taken(), [4, 4]);
+    await click(el), same(taken(), [0]);
+  }
+  a.focus(), await input('press', 'Enter'), b.click(), same(taken(), [3, 4]);
+  await input('press', 'ContextMenu'), await frames(2), same(taken(), [3]);
+  await click(a, { button: 'right' }), same(taken(), [0]);
+});
+test('Enter and Space press what has the focus when the handlers have run', async () => {
+  listen();
+  const stage = page(`<div tabindex=-1><button id=a>A</button><button id=b>B</button></div>`, (o, find) => {
+    for (const n of [o._n, find('#a'), find('#b')]) n._click = say(n.id || 'root');
+    find('#a')._key = () => find('#b').focus();
+  }), a = stage.querySelector('#a');
+  a.focus(), await input('press', 'Enter'), a.focus(), await input('press', 'Space'), await frames(), same(taken(), ['b', 'b']);
+  // Without a focus there is nothing to press.
+  document.activeElement.blur(), await input('press', 'Enter'), await input('press', 'Space'), await frames(), same(taken(), []);
+});
 test('focus and blur, for things inside too', async () => {
   listen();
   let a, b, c;
@@ -375,6 +400,13 @@ test('focus.to, focus.clear, autofocus', async () => {
   page(`<div id=a><input id=b><div id=c><button id=in>x</button></div><input id=e></div>`, (p, find) => { o = p, a = find('#a'), find('#b')._by = find('#c')._by = o, m.mount(o, () => {}, a), m.autofocus(find('#e')) });
   same(document.activeElement.id, 'e'), turn(() => m.focusTo(o, 'b')), same(document.activeElement.id, 'b'), turn(() => m.focusTo(o, 'c')), same(document.activeElement.id, 'in');
   turn(() => m.focusTo(o, 'nowhere')), same(document.activeElement.id, 'in'), turn(() => m.clearFocus()), same(document.activeElement, document.body);
+});
+test('focus.to and autofocus leave out what a layer in the view shows', () => {
+  listen();
+  let o, layer;
+  page(`<div><div id=a><div popover=manual id=l class=L><button id=in>x</button></div><button id=next>y</button></div></div>`, (p, find) => { o = p, layer = find('#l'), find('#a')._by = layer._by = o });
+  turn(() => m.openLayer(o, layer, { _anchor: 7, _gap: 0 }));
+  turn(() => m.focusTo(o, 'a')), same(document.activeElement.id, 'next'), turn(() => m.focusTo(o, 'l')), same(document.activeElement.id, 'in');
 });
 test('a key without a focus is for the layer in front, or else for the root, not for a service', async () => {
   listen();
@@ -460,6 +492,20 @@ test('surroundings', async () => {
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);
+});
+test('lists in which several can be chosen', async () => {
+  const lists = [['true', null, null], ['true', 'false'], ['true', 'true'], [null, null], ['mixed', null]].map(given => {
+    const list = page('<ul role=listbox>' + '<li><p role=option></p></li>'.repeat(given.length) + '</ul>').firstChild;
+    return given.forEach((is, i) => m.setChosen(list.children[i].firstChild, is)), list;
+  });
+  const alone = page('<p role=checkbox></p>').firstChild;
+  m.setChosen(alone, 'false'), await pause(0);
+  same(lists.map(list => list.ariaMultiSelectable), [null, 'true', 'true', null, 'true']);
+  same([lists[1].children[1].firstChild.ariaChecked, lists[3].children[0].firstChild.ariaChecked, alone.ariaChecked], ['false', null, 'false']);
+  // The program stops asking for several, and what isn't an entry of this list doesn't count.
+  m.setChosen(lists[1].children[1].firstChild, null), await pause(0), same(lists[1].ariaMultiSelectable, null);
+  lists[1].children[1].innerHTML = '<p role=checkbox aria-checked=true></p><ul role=listbox><li role=option aria-checked=true></ul>';
+  m.setChosen(lists[1].children[0].firstChild, 'true'), await pause(0), same(lists[1].ariaMultiSelectable, null);
 });
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));

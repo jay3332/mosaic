@@ -85,7 +85,7 @@ component StatusLine {
       kept(" ? Help "),
       role: .button,
       label: "Help",
-      expanded: if pager.shows_help { .on } else { .off },
+      expanded: pager.shows_help,
       cursor: .pointer,
       color: if has_message { glow.message_help } else { glow.bar_text },
       background: if has_message { glow.message_help_background } else { glow.help_button },

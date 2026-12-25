@@ -27,6 +27,10 @@ mosaic_syntax.workspace = true
 mosaic_text.workspace = true
 
 [[test]]
+name = "honest"
+required-features = ["check"]
+
+[[test]]
 name = "programs"
 required-features = ["check"]
 

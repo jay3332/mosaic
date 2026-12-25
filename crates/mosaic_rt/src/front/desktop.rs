@@ -6,8 +6,8 @@ mod library;
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
-    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, Options, PixelFormat, PxRect,
-    RequestId, Shell, Shift, Target, WindowId, WindowOptions,
+    App, Damage, Dialog, DialogKind, Event, Metrics, Notice, NotificationEvent, Options,
+    PixelFormat, PxRect, RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
@@ -26,6 +26,8 @@ enum Waiting {
     Paste,
     Files(Ticket),
     Save(Ticket, Vec<u8>),
+    /// Whether somebody will see it.
+    Notification(Ticket),
 }
 
 /// A window of the program.
@@ -269,7 +271,10 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
-            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Copy { ticket, text } => {
+                cx.write_clipboard(&text);
+                finish(ticket, &Answer::Done(true));
+            }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
@@ -315,11 +320,20 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
+            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
                 ticket,
                 title,
                 text,
-            } => super::notify(ticket, title, text),
+            } => {
+                let request = cx.show_notification(mosaic_shell::Notification {
+                    title,
+                    text,
+                    ..mosaic_shell::Notification::default()
+                });
+                self.waiting
+                    .push((request, 0, Waiting::Notification(ticket)));
+            }
             Wish::Share {
                 ticket,
                 text,
@@ -374,6 +388,19 @@ impl Program {
                     arrive(Arrival::Answer(ticket, Answer::Done(done)));
                 }),
             },
+            Waiting::Notification(ticket) => finish(ticket, &Answer::Done(false)),
+        }
+    }
+
+    /// The first word about a notification answers the operation that has shown it.
+    fn notified(&mut self, request: RequestId, shown: bool) {
+        let at = self.waiting.iter().position(|(other, _, what)| {
+            *other == request && matches!(what, Waiting::Notification(_))
+        });
+        if let Some(at) = at
+            && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
+        {
+            finish(ticket, &Answer::Done(shown));
         }
     }
 
@@ -663,8 +690,22 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
+            Notice::Notification(request, event) => {
+                if event == NotificationEvent::Clicked
+                    && let Some(view) = self.views.first()
+                {
+                    cx.focus_window(view.window);
+                }
+                self.notified(request, event != NotificationEvent::Refused);
+            }
             Notice::Open(_) => super::places::show(),
-            Notice::Resumed => {}
+            // Programs have no way to ask for the last five yet.
+            Notice::Resumed
+            | Notice::Sleep
+            | Notice::Wake
+            | Notice::Ending
+            | Notice::ClipboardForms(..)
+            | Notice::ClipboardContent(..) => {}
         }
         self.views
             .iter()

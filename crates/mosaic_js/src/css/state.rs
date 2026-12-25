@@ -181,7 +181,15 @@ pub(crate) struct State<'a, 'p> {
     pub children_fill_y: bool,
     /// Whether a child can be cut short if this view stretches it.
     pub children_cut_stretched: bool,
+    /// Whether this is the root of a component that uses its own width.
+    pub by_width: bool,
+    /// The same for the height.
+    pub by_height: bool,
+    /// Whether this is a `Box` with nothing in it.
+    pub is_empty: bool,
     pub place: Place,
+    /// Whether the view is directly in a `Scroll`.
+    pub in_scroll: bool,
 }
 
 impl<'a, 'p> State<'a, 'p> {
@@ -192,7 +200,11 @@ impl<'a, 'p> State<'a, 'p> {
             inside: Inside::default(),
             children_fill_y: false,
             children_cut_stretched: false,
+            by_width: false,
+            by_height: false,
+            is_empty: false,
             place: Place::default(),
+            in_scroll: false,
         }
     }
 
@@ -240,6 +252,22 @@ impl<'a, 'p> State<'a, 'p> {
     /// Whether a view is across more than one column.
     pub fn is_wide(&self) -> bool {
         self.test(PropId::ColumnSpan) == Some(Test::Many)
+    }
+
+    /// Whether a view is across all columns, however many there are.
+    pub fn is_across_all(&self) -> bool {
+        let span = self.get(PropId::ColumnSpan);
+        let span = span.and_then(|val| self.read.known(val, Part::Whole));
+        span.is_some_and(|n| n >= f64::from(i32::MAX))
+    }
+
+    /// The distance between columns is a part of their text.
+    pub fn has_limited_columns(val: &Val) -> bool {
+        match val {
+            Val::Const(constant) => case(constant.expr())
+                .is_some_and(|(_, parts)| parts.get(1).and_then(value::most_columns).is_some()),
+            Val::Token(_) | Val::Slot { .. } => true,
+        }
     }
 
     fn measure(&self, val: &Val, part: Part, format: Format) -> Length {
@@ -306,14 +334,16 @@ impl<'a, 'p> State<'a, 'p> {
     /// The columns of a grid, and how many there are if that is given.
     pub fn columns(&self) -> Option<(String, Columns)> {
         let val = self.get(PropId::Columns)?;
+        if let Some(Test::Tag(case)) = self.test(PropId::Columns) {
+            return Some((
+                self.columns_that_fit(val, case == value::FILL),
+                Columns::Fit,
+            ));
+        }
         let text = self
             .read
             .text(val, Reading::new(Part::Whole, Format::Columns))?;
-        let known = |e: &Expr| match (case(e).map(|(case, _)| case), value::columns(e).1) {
-            (Some(1), _) => Columns::Fit,
-            (_, Some(n)) => Columns::Count(n),
-            _ => Columns::Unknown,
-        };
+        let known = |e: &Expr| Columns::Count(value::columns(e).1);
         let columns = match val {
             Val::Const(constant) => known(constant.expr()),
             Val::Token(id) => {
@@ -326,10 +356,37 @@ impl<'a, 'p> State<'a, 'p> {
                     Columns::Unknown
                 }
             }
-            Val::Slot { test, .. } if *test == Some(Test::Tag(1)) => Columns::Fit,
             Val::Slot { .. } => Columns::Unknown,
         };
         Some((text, columns))
+    }
+
+    /// As many equal columns as fit. `fills` leaves out those in which nothing stands.
+    fn columns_that_fit(&self, val: &Val, fills: bool) -> String {
+        let least = self.measure(val, Part::Payload, Format::Px);
+        let most = match self.read.known(val, Part::Second) {
+            Some(n) if n <= 0.0 => None,
+            _ => {
+                let reading = Reading::new(Part::Second, Format::MostColumns);
+                let most = self.read.text(val, reading);
+                most.map(|n| match n.parse::<u32>() {
+                    Ok(n) => format!("{n}.5"),
+                    Err(_) => format!("({n} + .5)"),
+                })
+            }
+        };
+        value::as_many(&least, most, &self.length(PropId::Gap), fills)
+    }
+
+    /// The rows of a grid that are written out.
+    pub fn rows(&self) -> Option<String> {
+        let rows = self.text(PropId::Rows, Format::Rows);
+        rows.filter(|rows| rows != "none")
+    }
+
+    /// Whether a row of a grid takes what is free.
+    pub fn rows_fill(&self) -> bool {
+        self.test(PropId::Rows) == Some(Test::Sharing)
     }
 
     /// Whether a column of a grid takes what is free.

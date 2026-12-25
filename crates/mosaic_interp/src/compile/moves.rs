@@ -218,6 +218,7 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
         | Op::IfNotCase { s, .. }
         | Op::Count { s, .. }
         | Op::TextCount { s, .. }
+        | Op::Proved { s, .. }
         | Op::Panic { s } => f(s, Read),
         Op::EqV { a, b, .. } | Op::Compare { a, b, .. } => {
             f(a, Read);

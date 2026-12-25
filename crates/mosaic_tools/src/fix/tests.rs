@@ -214,6 +214,7 @@ fn a_fix_that_brings_back_its_problem_is_made_once() {
             useless: Vec::new(),
             changed: BTreeMap::new(),
             manifests: HashSet::new(),
+            data: BTreeMap::new(),
         };
         let chosen = Chosen {
             code: "name.unknown",

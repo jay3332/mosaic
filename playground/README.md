@@ -13,8 +13,9 @@ node playground/page.mjs --out site          # puts what a server needs into the
 
 | Place | What it is |
 |---|---|
-| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--parts` says where the bytes are |
-| `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--fast` makes it for speed instead of size, for the preview in an editor, `--parts` says where the bytes are |
+| `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons` (a few for the page, and all of them for whoever looks at one), the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `preview-speed.mjs` | Says how long a changed letter takes until its picture is there, in the package of about 50 files that `many.mjs` makes out of the examples |
 | `serve.mjs` | A small server for trying it |
 | `index.html`, `style.css`, `page/` | [The page](#the-page) |
 | `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
@@ -28,6 +29,7 @@ node playground/page.mjs --out site          # puts what a server needs into the
 | `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
 | `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
 | `typing.mjs` | Says how long a key takes until it is painted, in Chromium |
+| `asking.mjs` | Says how long hover, completion and signatures take in the module after a letter, in programs with 50, 500 and 5,000 lines |
 | `test/` | Tests of the module, of `compiler/` and of the page, in Node and in Chromium |
 
 Everything here is served as it is, from any folder: there are no packages. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.
@@ -44,6 +46,12 @@ The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Pla
 | `history.js` | Undo. That of the browser forgets everything when a fix changes the text |
 | `colors.js` | Colors with the grammar for Prism. After a change it only looks at the lines that can be different |
 | `problems.js`, `fixes.js` | The list of problems, and what a fix changes, in one line |
+| `complete.js`, `match.js` | [The list of what can stand here](#what-the-page-knows-about-a-place), on a phone the row above the keyboard, and which names the typed letters fit |
+| `snippet.js`, `places.js` | Texts with places to fill in, and going from one to the next |
+| `signature.js` | The arguments of the call that the caret is in |
+| `hover.js`, `links.js` | The card about a name, and names as links while Ctrl or Command is held |
+| `library.js` | Files of the library, for reading |
+| `words.js`, `drawings.js`, `near.js` | Documentation as elements of the page, the pictures of icons, and where a card has room |
 | `preview.js` | [The program that runs](#programs-in-the-page), with its console |
 | `result.js` | Outline, formatted text, and what the generator makes |
 | `programs.js`, `keep.js` | The menu of programs, and what stays in this browser |
@@ -53,6 +61,20 @@ The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Pla
 **Without `show.wasm`** the page has no *Preview* and no *Output*, and the rest works. `made/about.js` says how large it is, or 0, so run `node page.mjs` after building it.
 
 **Typing** never waits for the compiler. The program is checked with every key, and the list and the lines under mistakes change 0.4 s after the last one, because half a word is always a mistake. Until then the marks move with the text. After a fix they change at once.
+
+### What the page knows about a place
+
+Hover, definitions, completion and signatures are answers of the language server, which is in `mosaic.wasm`: [`ask`](#the-compiler-in-the-page) puts its messages into the same queue as the checks, before those that wait. Without `ask` in the module, the page has none of this, and the rest works.
+
+- **A key never waits for an answer.** Of the questions of a kind only the last one is asked. The list that is there gets shorter with each letter without asking.
+- **Nobody gets a word that they didn't choose.** *Enter* only takes an entry that was chosen with the arrows or that came with Ctrl+Space, and is a line break otherwise. *Tab* takes the first one, which has a quiet mark. The documentation is only there beside an entry that was chosen.
+- *Escape* closes the list, and then it stays away for this word. One undo takes back an entry together with its import.
+- **While an input method writes**, for example Japanese or an accent, there is no list on a computer. Keyboards on a phone write every word in this way, so there it counts as typing.
+- **On a phone** the entries are a row at the lower edge, above the keyboard, in place of the head of the problems. A list at the caret would cover most of what is left of the text. There is no card about a name: a long press selects a word there, and the menu of the system would lie over it.
+- **The card** is above or below the word and never over it. It comes after a rest of the pointer and stays while the pointer is in it. Ctrl+K Ctrl+I opens it at the caret, and once more goes into it. The words are also read aloud.
+- **Definitions in the library** open the file over the program, for reading only. *Back*, the way back of the browser and its gestures go through the places one by one, and *Escape* goes to the program at once.
+- **Documentation is Markdown, and none of it ever becomes HTML.** Pictures in it are SVG in a `data:` address, which the page isn't allowed to load. `words.js` makes elements out of the few parts of SVG that it knows.
+- **Icons** have no drawings in `mosaic.wasm`, so it stays small. The page loads `made/drawings.js` when somebody looks at the first one.
 
 **What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. If one is changed in two tabs, both are kept. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
 
@@ -102,6 +124,7 @@ if (found) for (const { message, line, from, to, fixes } of found.diagnostics) {
 | `format(files, { file })` | `{ ok, changed }`, and what `check` gives if there are syntax errors. Files that have some stay as they are |
 | `outline(files, { file })` | What the program declares: `{ name, files: [{ file, declarations: [{ kind, name, signature, line, from, to, parts }] }] }` |
 | `compile(files, { dev, run, component })` | The page that the program becomes: see [below](#compile) |
+| `ask(files, method, params, { isLast })` | The answer of the language server to one question, such as `textDocument/hover`, as its protocol has it. A file is `play:///<path>`. `undefined` if there is none, or if there is a newer question with the same method, unless `isLast` is `false` |
 | `explain(code)` | What a code such as `type.mismatch` means: `{ title, text, wrong, right }` |
 | `interrupt()` | Ends whatever the thread does, and starts another one |
 | `close()` | Ends the thread |
@@ -141,7 +164,7 @@ If somebody has typed while the answer was on its way, it is about a text that i
 
 ### What is out of date
 
-`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked.
+`check`, `outline` and `compile` are asked again with every key. Only the last question of each kind counts: the promises of those before it give `undefined`, at once, and the compiler skips those that it hasn't begun yet. So a page can ask whenever something changes, without a timer, and only has to look whether there is an answer. `fix`, `apply` and `format` are always done, in the order in which they were asked. One that takes much longer than others did, and at least 2 seconds, is given up for the newer one: its program may be in a loop that the newer one corrects.
 
 ### When there is no answer
 
@@ -204,6 +227,7 @@ const answer = await stage.show(files, { dark: true });
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
 - **`compile(files, { dev, run, component })`** makes HTML, CSS and JavaScript of a program: see [above](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`. It has a thread of its own, which begins with the first question, so the program that runs doesn't wait. If the generator stops or takes longer than 10 s, which a few large programs still cause, the answer has a `reason`, and the program goes on.
+- **For editors**: [the panel in Visual Studio Code](../editors/vscode/README.md#preview) uses the same `Stage`. With `stage: true`, `show` has stand-ins for what isn't there, takes what somebody can choose, such as `theme` and `props`, and says what there is to choose: `Showing` and `Choices` in `compiler/index.js`. `at(x, y)` gives the view at a place, with its line and its area. `zoom` is for a page that shows the program smaller than it is. And a page that can't load files as threads gives `thread` and `module` to `new Stage`.
 - `stop()` ends the program. What is loaded stays, and the next `show` begins anew.
 - `close()` takes everything away.
 

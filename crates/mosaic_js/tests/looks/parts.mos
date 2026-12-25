@@ -1,0 +1,66 @@
+//! Themes for a part of the window, inside of each other and in layers, and what comes from around: colors, edges, the ring, room. There is no text.
+
+theme Day: Base {
+  color { surface = #ffece9  text = #402020  line = #cc8877  accent = #aa0000 }
+  motion { quick = linear(200ms) }
+}
+theme Dusk: Day {
+  color { surface = #e5eeff  text = #102030  accent = #006655 }
+  space { sm = 20px }
+}
+theme Warm: Base {
+  color { accent = #ee6600  line = #eecc00  focus = #cc00cc }
+}
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 24px, on click => click())
+}
+
+/// Its colors change with a motion, and `computed` reads the theme too.
+component Swatch {
+  computed mixed = color.accent.mix(color.surface, 50%)
+  let edge = color.line
+  Row(pad: space.sm, gap: 4px, background: color.surface, border: Border(edge, 2px), animate: linear(200ms)) {
+    Box(size: 16px, background: color.accent)
+    Box(size: 16px, background: mixed, animate: linear(200ms))
+    Box(size: 16px, background: color.text)
+  }
+}
+
+export component App {
+  state dusk = false
+  state warm = 0
+  state open = false
+  state window_dark = false
+  Column(pad: 10px, gap: 10px, align: .start, theme: if window_dark { Dusk } else { Base }, background: color.surface) {
+    Row {
+      Press("dusk", on click => dusk = !dusk)
+      Press("warm", on click => warm += 1)
+      Press("open", on click => open = !open)
+      Press("all", on click => window_dark = !window_dark)
+    }
+    Swatch()
+    Column(theme: if dusk { Dusk } else { Day }, gap: 10px, align: .start, background: color.surface, pad: space.sm) {
+      Swatch()
+      Swatch(theme: if warm % 3 == 1 { Warm } else if warm % 3 == 2 { Dusk } else { Base })
+      Box(size: 10px) {
+        if open {
+          // A layer has the theme of the place where it stands, wherever it is shown.
+          Layer(anchor: .window_end, width: 200px, height: 300px, background: color.surface, pad: space.sm, scrim: color.accent.faded(30%)) {
+            Swatch()
+            Column(theme: Warm, gap: 4px) {
+              Swatch()
+              Swatch(theme: if dusk { Day } else { Dusk })
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+app Parts {
+  window Main(title: "Parts", width: 500px, height: 500px) { App() }
+}

@@ -755,6 +755,9 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(entry.def, name.span);
                 Prefix::Error
             }
+            Def::Func(func) if self.c.lang.asset == Some(func) => {
+                Prefix::Module(self.c.lang.asset_members?)
+            }
             // The name of a theme is a value.
             Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,
             Def::Other(id) => Prefix::Other(id),

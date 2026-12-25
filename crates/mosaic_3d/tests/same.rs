@@ -254,6 +254,39 @@ fn small_triangles() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+/// As many vertices as 16 bits can count, and the last of them in the first triangles: whatever goes wrong there is wrong in
+/// all others.
+#[test]
+fn as_many_vertices_as_16_bits_count() {
+    let Some(gpu) = gpu() else { return };
+    let corners = (0..256).flat_map(|y| (0..256).map(move |x| [x, y]));
+    let positions = corners.map(|p| {
+        let [x, y] = p.map(|v| v as f32 / 255.0 * 1.6 - 0.8);
+        vec3(x, y, 0.0)
+    });
+    let positions: Vec<Vec3> = positions.collect();
+    let square = |i: u32| {
+        let a = i / 255 * 256 + i % 255;
+        [a, a + 1, a + 257, a, a + 257, a + 256]
+    };
+    let mesh = Mesh::new(Parts {
+        normals: vec![Vec3::Z; positions.len()],
+        indices: (0..255 * 255).rev().flat_map(square).collect(),
+        positions,
+        ..Parts::default()
+    });
+    let mesh = mesh.unwrap();
+    assert_eq!((mesh.vertices().len(), mesh.indices()[2]), (65536, 65535));
+    let mut scene = Scene::new();
+    let gray = Material::new(0x90_9090);
+    scene.add((Arc::new(mesh), Arc::new(gray)), Place::ORIGIN);
+    scene.add(Light::sun(-Vec3::Z, 2.0), Place::ORIGIN);
+    let camera = Camera::looking(vec3(0.0, 0.0, 3.0), Vec3::ZERO);
+    let view = View::new(200, 200, camera);
+    let wrong = check(&gpu, "many vertices", &mut scene, &view, 0.01);
+    assert_eq!(wrong, None);
+}
+
 /// Copies of a mesh that are seen through each other, and each of them through itself.
 #[test]
 fn clear_things_in_a_row() {

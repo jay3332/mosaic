@@ -134,12 +134,26 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
-/// The same in a cell, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
-pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+/// The same in a `Box`, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
+pub(crate) fn up_and_down_in_box(align: Align) -> Place {
     match align {
         Align::Start | Align::End => Place::Center,
         _ => up_and_down(align),
     }
+}
+
+/// The part that places things sideways in a `Grid`, where only the names of corners and edges say something about that.
+fn sideways_in_grid(align: Align) -> Place {
+    match align {
+        Align::Start | Align::Center | Align::End | Align::Baseline => Place::Stretch,
+        _ => sideways(align),
+    }
+}
+
+/// Whether one of these columns or rows shares what is free.
+pub(crate) fn has_share(list: &[Cases<Ext>]) -> bool {
+    let is_share = |(_, e): (&Formula, &Ext)| matches!(e, Ext::Fill(_));
+    list.iter().any(|cases| cases.iter().any(is_share))
 }
 
 impl Geometry {
@@ -245,7 +259,15 @@ impl Geometry {
             )
         };
         let asked_x = with_fill(sideways, &style.width);
-        let asked_y = with_fill(upwards, &style.height);
+        let mut asked_y = with_fill(upwards, &style.height);
+        if self.is_image(id) && self.node(id).uses_height {
+            // The picture doesn't decide the height that it goes by, and asks for the same before it is there.
+            let by_itself = !&self.cx.lt(&Term::zero(), &style.aspect);
+            asked_y = asked_y.then(|e| match e {
+                Ext::Auto | Ext::Hug => Cases::either(&by_itself, Ext::Fill(1.into()), e.clone()),
+                other => Cases::one(other.clone()),
+            });
+        }
         let has_auto = |cases: &Cases<Ext>| cases.iter().any(|(_, e)| *e == Ext::Auto);
         let fills_x = if has_auto(&asked_x) {
             self.fills(id, true)
@@ -259,7 +281,9 @@ impl Geometry {
         };
         let own_width = {
             let content = style.width.is(|e| matches!(e, Ext::Auto | Ext::Hug));
-            if sideways {
+            if self.node(id).uses_width {
+                Formula::FALSE
+            } else if sideways {
                 content & !&filled
             } else {
                 content
@@ -354,17 +378,23 @@ impl Geometry {
             return known.clone();
         }
         let model = self.model(id);
-        let fills = if self.is_unknown(id) {
+        let node = self.node(id);
+        let uses_side = if sideways {
+            node.uses_width
+        } else {
+            node.uses_height
+        };
+        let fills = if uses_side {
+            Formula::TRUE
+        } else if self.is_unknown(id) {
             let why = self.cx.note("whether something unknown fills its parent");
             self.cx.loose_truth(why)
         } else {
             match model {
                 Model::Leaf | Model::Free => Formula::FALSE,
                 Model::Grid if sideways => self.node(id).style.columns.is(|tracks| match tracks {
-                    Tracks::Count(_) | Tracks::Fit(_) => true,
-                    Tracks::List(list) => list
-                        .iter()
-                        .any(|t| t.iter().any(|(_, e)| matches!(e, Ext::Fill(_)))),
+                    Tracks::Count(_) | Tracks::Fit { .. } => true,
+                    Tracks::List(list) => has_share(list),
                 }),
                 Model::Grid | Model::ScrollBoth => Formula::FALSE,
                 Model::ScrollX if sideways => Formula::FALSE,
@@ -478,13 +508,16 @@ impl Geometry {
         if let Some(known) = self.scrolls_inside.get(&id) {
             return known.clone();
         }
-        let scrolls = if self.is_unknown(id) {
+        let scrolls = if self.node(id).uses_height {
+            Formula::TRUE
+        } else if self.is_unknown(id) {
             let why = self.cx.note("whether something unknown scrolls");
             self.cx.loose_truth(why)
         } else {
             match self.model(id) {
                 Model::ScrollY | Model::ScrollBoth => Formula::TRUE,
-                Model::Leaf | Model::Free | Model::Flow | Model::Grid => Formula::FALSE,
+                Model::Leaf | Model::Free | Model::Flow => Formula::FALSE,
+                _ if is_false(&self.passes_height_on(id)) => Formula::FALSE,
                 _ => {
                     let mut any = Vec::new();
                     for child in self.nodes_inside(id) {
@@ -492,7 +525,7 @@ impl Geometry {
                         let scrolls = self.if_flexible(child, scrolls);
                         any.push(self.node(child).when.clone() & scrolls);
                     }
-                    Formula::or(any)
+                    self.passes_height_on(id) & Formula::or(any)
                 }
             }
         };
@@ -500,12 +533,22 @@ impl Geometry {
         scrolls
     }
 
+    /// Whether what is inside can become lower with a container. In a `Grid` only a row that shares the height does.
+    fn passes_height_on(&self, id: NodeId) -> Formula {
+        match self.model(id) {
+            Model::Grid => self.node(id).style.rows.is(|rows| has_share(rows)),
+            _ => Formula::TRUE,
+        }
+    }
+
     /// It cuts or scrolls what doesn't fit, or holds something that does, so it can take less height than its content.
     fn shrinks(&mut self, id: NodeId) -> Formula {
         if let Some(known) = self.shrinks.get(&id) {
             return known.clone();
         }
-        let shrinks = if self.is_unknown(id) {
+        let shrinks = if self.node(id).uses_height {
+            Formula::TRUE
+        } else if self.is_unknown(id) {
             let why = self.cx.note("whether something unknown can shrink");
             let scrolls = self.scrolls_inside(id);
             self.cx.loose_truth(why) | scrolls
@@ -513,7 +556,8 @@ impl Geometry {
             let inside = match (&self.node(id).content, self.model(id)) {
                 (Content::Field(_, several), _) => several.clone(),
                 (_, Model::ScrollY | Model::ScrollBoth) => Formula::TRUE,
-                (_, Model::Leaf | Model::Free | Model::Flow | Model::Grid) => Formula::FALSE,
+                (_, Model::Leaf | Model::Free | Model::Flow) => Formula::FALSE,
+                _ if is_false(&self.passes_height_on(id)) => Formula::FALSE,
                 (_, model) => {
                     let mut any = Vec::new();
                     for child in self.nodes_inside(id) {
@@ -526,7 +570,7 @@ impl Geometry {
                         }
                         any.push(self.node(child).when.clone() & gives);
                     }
-                    Formula::or(any)
+                    self.passes_height_on(id) & Formula::or(any)
                 }
             };
             if self.is_image(id) || self.is_icon(id) {
@@ -556,9 +600,13 @@ impl Geometry {
 
     /// How low it can be in a column if it can shrink, before its limits.
     pub(crate) fn least_height(&mut self, id: NodeId) -> Term {
-        let Content::Field(text, several) = self.node(id).content.clone() else {
+        let node = self.node(id);
+        let Content::Field(text, several) = node.content.clone() else {
             return Term::zero();
         };
+        if node.uses_height {
+            return Term::zero();
+        }
         let height = &text.line + self.frame_y(id);
         self.cx.only_if(&several, height)
     }
@@ -598,7 +646,11 @@ impl Geometry {
     }
 
     pub(crate) fn place_x(&self, id: NodeId) -> Cases<Place> {
-        self.align_in(id).map(|align| sideways(*align)).merged()
+        let node = self.node(id);
+        let in_grid = node.kind != NodeKind::Layer
+            && (node.parent).is_some_and(|parent| self.model(parent) == Model::Grid);
+        let place = if in_grid { sideways_in_grid } else { sideways };
+        self.align_in(id).map(|align| place(*align)).merged()
     }
 
     pub(crate) fn place_y(&mut self, id: NodeId) -> Cases<Place> {

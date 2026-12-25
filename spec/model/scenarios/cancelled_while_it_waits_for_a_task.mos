@@ -1,0 +1,40 @@
+/// The next run takes the place of the first one while that waits for a task by its name. The task belongs to the component and goes on,
+/// but nothing goes on after it in the run that was cancelled.
+component App {
+  consume clock
+  state n = 1
+  async computed data = fetch(n)
+  Button(on click => n += 1) { "next" }
+  watch data { print("now it is ${name(data)}") }
+
+  async func fetch(n: int) -> int {
+    let pause = spawn rest(n)
+    await pause
+    print("fetched $n")
+    return n
+  }
+  async func rest(n: int) {
+    await clock.sleep(100ms)
+    print("rested for $n")
+  }
+}
+
+func name(load: Load<int, never>) -> string = match load {
+  case ready(n) => "ready with $n"
+  case _ => "loading"
+}
+
+test "a run is cancelled while it waits for a task" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(50ms)
+  view.find(.button, "next").click()
+  clock.advance(100ms)
+}
+
+/* log
+rested for 1
+rested for 2
+fetched 2
+now it is ready with 2
+*/

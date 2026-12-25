@@ -276,14 +276,19 @@ export extend px {
   func abs() -> px = if self < 0px { -self } else { self }
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: px, high: px) -> px = max(low, min(self, high))
-  /// The nearest whole pixel.
-  func rounded() -> px = px(float((self / 1px).round()))
+  /// The largest multiple of `to` that isn't above it: `10.7px.floor()` is `10px`, and `30px.floor(to: 8px)` is `24px`.
+  func floor(to: px = 1px) -> px = 1px * floored_to(self / 1px, to / 1px)
+  /// The smallest multiple of `to` that isn't below it: `10.2px.ceil()` is `11px`, and `30px.ceil(to: 8px)` is `32px`.
+  func ceil(to: px = 1px) -> px = 1px * ceiled_to(self / 1px, to / 1px)
+  /// The nearest multiple of `to`: `10.5px.rounded()` is `11px`, and `30px.rounded(to: 8px)` is `32px`. Halves go away from zero.
+  func rounded(to: px = 1px) -> px = 1px * rounded_to(self / 1px, to / 1px)
 }
 
 export extend Duration {
   /// In whole seconds, rounded down.
   computed whole_seconds: int = (self / 1s).floor()
-  /// `m:ss`, or `h:mm:ss` from one hour.
+  /// `m:ss`, or `h:mm:ss` from one hour. What is left of a second is dropped, so `59.9s` is `"0:59"`. A countdown that shows `0:00`
+  /// only at the end takes `left.ceil().clock_text()`.
   func clock_text() -> string {
     let total = whole_seconds
     let (h, m, sec) = (total / 3600, total / 60 % 60, total % 60)
@@ -291,11 +296,45 @@ export extend Duration {
   }
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: Duration, high: Duration) -> Duration = max(low, min(self, high))
+  /// The largest multiple of `to` that isn't above it: `1.7s.floor()` is `1s`, and `50min.floor(to: 15min)` is `45min`.
+  func floor(to: Duration = 1s) -> Duration = 1ms * floored_to(self / 1ms, to / 1ms)
+  /// The smallest multiple of `to` that isn't below it: `1.2s.ceil()` is `2s`, and `50min.ceil(to: 15min)` is `1h`.
+  func ceil(to: Duration = 1s) -> Duration = 1ms * ceiled_to(self / 1ms, to / 1ms)
+  /// The nearest multiple of `to`: `1.5s.rounded()` is `2s`, and `50min.rounded(to: 15min)` is `45min`. Halves go away from zero.
+  func rounded(to: Duration = 1s) -> Duration = 1ms * rounded_to(self / 1ms, to / 1ms)
+}
+
+export extend deg {
+  /// The largest multiple of `to` that isn't above it: `100deg.floor(to: 45deg)` is `90deg`.
+  func floor(to: deg = 1deg) -> deg = 1deg * floored_to(self / 1deg, to / 1deg)
+  /// The smallest multiple of `to` that isn't below it: `100deg.ceil(to: 45deg)` is `135deg`.
+  func ceil(to: deg = 1deg) -> deg = 1deg * ceiled_to(self / 1deg, to / 1deg)
+  /// The nearest multiple of `to`: `100deg.rounded(to: 45deg)` is `90deg`. Halves go away from zero.
+  func rounded(to: deg = 1deg) -> deg = 1deg * rounded_to(self / 1deg, to / 1deg)
 }
 
 export extend Ratio {
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: Ratio, high: Ratio) -> Ratio = max(low, min(self, high))
+}
+
+/// The largest multiple of `step` that isn't above `value`. The sign of `step` doesn't matter, and a step of 0 changes nothing.
+func floored_to(value: float, step: float) -> float {
+  let size = step.abs()
+  let found = size * (value / size).floored()
+  // Without a finite number of steps there is no multiple to go to. Then `found` is no number, or infinite, and so is this difference.
+  return if found - found == 0.0 { found } else { value }
+}
+/// The smallest one that isn't below it. The subtraction from 0 makes no `-0`, unlike a sign.
+func ceiled_to(value: float, step: float) -> float = 0.0 - floored_to(-value, step)
+/// The nearest one, away from zero from the middle between two.
+func rounded_to(value: float, step: float) -> float {
+  let size = step.abs()
+  let steps = value.abs() / size
+  let whole = steps.floored()
+  let found = size * if steps - whole < 0.5 { whole } else { whole + 1.0 }
+  if found - found != 0.0 { return value }
+  return if value < 0.0 { 0.0 - found } else { found }
 }
 
 extend int: Comparable {

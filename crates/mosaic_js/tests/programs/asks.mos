@@ -1,0 +1,19 @@
+//! Asks what pressed, and whether anything can be stored.
+
+export component App {
+  consume storage
+  state last: PointerKind = .mouse
+  Column {
+    Box(
+      role: .button,
+      label: "Write",
+      focusable: true,
+      on click(p) {
+        last = p.kind
+        storage.set("last", last.name)
+      },
+    ) { Text("Write") }
+    if last == .keyboard { Text("by a key") }
+    if storage.problem == .full { Text("There is no room.") }
+  }
+}

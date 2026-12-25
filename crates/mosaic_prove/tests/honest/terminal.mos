@@ -1,0 +1,18 @@
+export component App {
+  Column {
+    Box(width: space.md, height: control.height, background: color.accent)
+    Text("${space.md} ${control.height} ${space.md >= 10px}")
+  }
+  spec {
+    assert self.children[0].width == 12px  // refuted
+    assert self.children[0].height >= 24px  // refuted
+    assert space.md >= 10px  // refuted
+  }
+}
+app Demo {
+  id = "demo.mosaic.example"
+  title = "Demo"
+  targets { terminal }
+  window Main { App() }
+}
+

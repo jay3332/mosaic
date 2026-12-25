@@ -599,6 +599,7 @@ impl<'p> Walker<'p> {
                 let count = s.as_str().chars().count() as i64;
                 self.items(Lin::constant(count))
             }
+            Const::Bytes(bytes) => self.items(Lin::constant(bytes.len() as i64)),
             _ => Val::Any,
         }
     }

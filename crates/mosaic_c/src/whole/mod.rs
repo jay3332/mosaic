@@ -14,7 +14,7 @@ pub use card::Card;
 pub use library::{Front, Library};
 
 use crate::context::{Linked, Options, Renderer};
-use crate::driver::{self, Build, Built, Links};
+use crate::driver::{self, Build, Built, Compiler, Links};
 use crate::file::File;
 use crate::target::System;
 use crate::views::Roots;
@@ -70,6 +70,8 @@ pub enum Error {
         /// What it said.
         message: String,
     },
+    /// The program needs the renderer for graphics cards, and [`Library::Ready`] has none.
+    NoRenderer,
     /// A compiler, a linker or a file.
     Build(driver::Error),
 }
@@ -94,6 +96,9 @@ impl fmt::Display for Error {
             } => write!(f, "`{component}` needs a value for `{property}`"),
             Self::Library { command, message } => {
                 write!(f, "`{command}` didn't work:\n{message}")
+            }
+            Self::NoRenderer => {
+                f.write_str("this program needs the renderer for graphics cards, which this Mosaic doesn't have")
             }
             Self::Build(error) => write!(f, "{error}"),
         }
@@ -394,10 +399,14 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
 }
 
 fn level(options: &Options) -> opt::OptOptions {
-    if options.develop {
-        opt::OptOptions::default()
-    } else {
-        opt::OptOptions::release(options.optimize)
+    opt::OptOptions {
+        // The program finds its pictures by their names.
+        address_of: Some(str::to_owned),
+        ..if options.develop {
+            opt::OptOptions::default()
+        } else {
+            opt::OptOptions::release(options.optimize)
+        }
     }
 }
 
@@ -407,6 +416,15 @@ fn level(options: &Options) -> opt::OptOptions {
 ///
 /// When a compiler or the library isn't there, or the parts don't fit together.
 pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
+    link_with(output, whole, &Compiler::find(whole.options.target)?)
+}
+
+/// The same with this compiler.
+///
+/// # Errors
+///
+/// As [`link`].
+pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<Built, Error> {
     let target = whole.options.target;
     let level = match whole.options.optimize {
         _ if whole.options.develop => Optimize::Balanced,
@@ -437,5 +455,5 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         cache: whole.cache,
         program: whole.program,
     };
-    Ok(built.run()?)
+    Ok(built.run_with(compiler)?)
 }

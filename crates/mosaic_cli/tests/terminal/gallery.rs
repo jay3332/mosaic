@@ -466,7 +466,7 @@ fn marked_things() {
         let (left, y) = at(play.screen(), "Volume");
         let thumb = |play: &Play| (left..120).find(|x| play.screen().cell(*x, y + 1).text == "●");
         play.click_at((thumb(&play).expect("a thumb"), y + 1));
-        play.press("Right Right");
+        play.press("Right Right Tab Shift+Tab");
         play.rest(300);
         let x = thumb(&play).expect("a thumb");
         let page = behind(&play, "Volume");

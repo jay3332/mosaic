@@ -145,6 +145,41 @@ fn changes_while_it_runs() {
     assert_eq!(told.matches("small.mos:11:").count(), 1, "{told}");
 }
 
+/// Files that the program reads while it is compiled are as much a part of it as its modules.
+#[test]
+fn changes_in_files_that_it_reads() {
+    let program = "app Notes { window Main(width: 480px, height: 256px) { App() } }
+component App {
+  state count = 0
+  Column(pad: space.lg) {
+    Button(on click => count += 1) { \"More $count\" }
+    Text(asset.text(\"note.md\"))
+    for name in asset.names(\"notes\") { Text(name) }
+  }
+}
+";
+    let files = [
+        ("notes.mos", program),
+        ("note.md", "First"),
+        ("notes/a.md", ""),
+    ];
+    let folder = Folder::new(&files);
+    let mut play = Play::new(&folder.path().join("notes.mos"), KINDS[0], SIZE);
+    play.wait_for("First");
+    play.sees("a.md");
+    play.click("More", 0);
+    play.wait_for("More 1");
+    folder.write("note.md", "Second");
+    play.wait_for("Second");
+    folder.write("notes/more/b.md", "");
+    play.wait_for("more/b.md");
+    play.sees("More 1");
+    // Both changes are told where the terminal was before.
+    let told = play.quit();
+    let kept = "Changed, with the 1 value that it had.";
+    assert_eq!(told.matches(kept).count(), 2, "{told}");
+}
+
 /// A program can be wrong from the start.
 #[test]
 fn corrected_before_it_runs() {
@@ -218,6 +253,22 @@ fn prints_at_the_end() {
 }
 
 /// What a program stores is there when it runs again, and the clipboard is that of the terminal.
+/// As in the built program, there is only the first window, and nothing of the others runs.
+#[test]
+fn an_app_with_several_windows() {
+    let more = "  window More { Other() }\n}\n\ncomponent Other {\n  mount { print(\"nobody sees this\") }\n  Text(\"other\")\n}\n\ncomponent App";
+    let text = PROGRAM.replacen("}\n\ncomponent App", more, 1);
+    let folder = Folder::new(&[("small.mos", &text)]);
+    let mut play = Play::new(&folder.path().join("small.mos"), KINDS[0], SIZE);
+    play.wait_for("You have 0 trips");
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    let told = play.quit();
+    let note = told.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(note.contains("an app has only its first window"), "{told}");
+    assert!(!note.contains("nobody"), "{told}");
+}
+
 #[test]
 fn storage_and_clipboard() {
     const KEEPS: &str = r#"

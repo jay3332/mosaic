@@ -10,7 +10,7 @@ use mosaic_ir::{CompId, Expr, ExprKind};
 use super::Css;
 use super::form::Form;
 use super::layout::frame;
-use super::look::{self, Setting, moved, would_move};
+use super::look::{self, Setting, moved};
 use super::motion::{Normal, Opacity, Transition};
 use super::slot::Part;
 use super::state::{Hole, State, Val};
@@ -91,7 +91,7 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
             continue;
         };
         let is_same = frames.all(|frame| frame == Some(first));
-        if is_same && roots().all(|root| is_container(root) && web.has_given_width(root)) {
+        if is_same && roots().all(is_container) {
             out.insert(*comp, first);
         }
     }
@@ -153,19 +153,20 @@ fn normal(web: &Web<'_, '_>, group: &[ViewId], flips: bool) -> Normal {
 
 /// Whether `enter` or `exit` of these views need the opacity that they have by themselves as a custom property.
 fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
+    let is_played = |prop: &PropId| matches!(prop, PropId::Enter | PropId::Exit);
     let entries = group.iter().flat_map(|view| {
         let style = &css.views[*view].own.style;
-        style
-            .rules
-            .iter()
-            .flat_map(|rule| &rule.values)
-            .chain(&style.base)
+        let rules = style.rules.iter().flat_map(|rule| &rule.values);
+        // The runtime makes the look for those with a condition.
+        let when = rules.clone().any(|(prop, _)| is_played(prop));
+        rules.chain(&style.base).map(move |entry| (when, entry))
     });
-    let mut played = entries.filter(|(prop, _)| matches!(prop, PropId::Enter | PropId::Exit));
-    played.any(|(_, value)| {
+    let mut played = entries.filter(|(_, (prop, _))| is_played(prop));
+    played.any(|(when, (_, value))| {
         let constant = match value {
-            // The runtime makes the look for this one.
+            // And for this one.
             StyleValue::Slot(_) => return true,
+            _ if when => return true,
             StyleValue::Const(constant) => Some(constant.clone()),
             StyleValue::Token(id) => css.read.themes.constant(*id),
         };
@@ -407,14 +408,20 @@ fn given(css: &Css<'_>, wanted: PropId) -> Vec<Option<Expr>> {
     out
 }
 
-/// The properties that `animate` moves, if a browser would also move others that change.
-fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Option<Vec<&'static str>> {
+/// The properties that `animate` moves: those of the views themselves that change.
+fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Vec<&'static str> {
     let group = &web.group[&node];
     let blocks = || group.iter().flat_map(|view| &web.blocks[view.index()]);
     let has_motion = blocks().any(|b| b.values.iter().any(|(prop, _)| *prop == PropId::Animate));
     if !has_motion {
-        return None;
+        return Vec::new();
     }
+    // A `layout` writes the size that it gives to each of its children.
+    let mut around = group
+        .iter()
+        .filter_map(|view| web.parents.get(view))
+        .flatten();
+    let is_placed = around.any(|view| web.kind(*view) == NodeKind::Custom);
     let has_modes = css.read.themes.modes.len() > 1;
     let mut changing: BTreeSet<PropId> = BTreeSet::new();
     for block in blocks() {
@@ -429,14 +436,15 @@ fn moves(css: &Css<'_>, web: &Web<'_, '_>, node: ViewId) -> Option<Vec<&'static 
             }
         }
     }
-    if !changing.iter().any(|prop| would_move(*prop)) {
-        return None;
+    if is_placed {
+        changing.remove(&PropId::Width);
+        changing.remove(&PropId::Height);
     }
-    let mut names: Vec<&str> = changing
-        .iter()
-        .flat_map(|prop| moved(*prop))
-        .copied()
-        .collect();
-    names.dedup();
-    Some(names)
+    let mut names = Vec::new();
+    for name in changing.iter().flat_map(|prop| moved(*prop)) {
+        if !names.contains(name) {
+            names.push(*name);
+        }
+    }
+    names
 }

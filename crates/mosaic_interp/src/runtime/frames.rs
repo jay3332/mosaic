@@ -90,7 +90,9 @@ impl Runtime {
         if self.sliced_at < self.time {
             self.slice_works();
         }
-        self.make_frame(window, self.time)
+        let frame = self.make_frame(window, self.time);
+        self.windows[window as usize].is_stale = false;
+        frame
     }
 
     /// The time of the platform's clock has come this far. It never goes back.
@@ -104,6 +106,8 @@ impl Runtime {
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
         self.frame_count += 1;
+        self.notice_storage();
+        self.notice_fonts(window);
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {

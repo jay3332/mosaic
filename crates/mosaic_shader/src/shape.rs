@@ -64,7 +64,12 @@ pub(crate) fn plain(name: &str) -> String {
         }
     }
     let out = out.trim_end_matches('_');
-    if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit()) || out.starts_with("gl_") {
+    // What GLSL and WebGL keep for themselves, and what stands for a function of the language in the helpers.
+    let first = out.split('_').next().unwrap_or(out);
+    if first.is_empty()
+        || first.starts_with(|c: char| c.is_ascii_digit())
+        || matches!(first, "gl" | "webgl" | "native")
+    {
         format!("v{out}")
     } else {
         out.into()
@@ -352,6 +357,10 @@ mod tests {
             ("Pair<int, string>", "Pair_int_string"),
             ("a__b_", "a_b"),
             ("gl_x", "vgl_x"),
+            ("gl", "vgl"),
+            ("_webgl", "vwebgl"),
+            ("native_int", "vnative_int"),
+            ("glow", "glow"),
             ("größe", "gr_e"),
             ("1st", "v1st"),
             ("ü", "v"),

@@ -38,6 +38,7 @@ fn tree(seed: u64) -> Arena {
         nodes: 60,
         programs: false,
         layers: false,
+        grids: seed % 3 == 1,
     };
     let mut arena = random_tree(seed, choices);
     if seed % 2 == 1 {

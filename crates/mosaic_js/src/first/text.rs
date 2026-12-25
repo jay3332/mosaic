@@ -44,6 +44,7 @@ impl<'a> Browser<'a> {
     }
 
     pub fn text_method(&self, own: &str, name: &str, args: &[V<'a>]) -> Result<'a> {
+        self.go_through(own.len())?;
         let text = |i: usize| match args.get(i) {
             Some(v) => self.text(v),
             None => Ok("undefined".into()),

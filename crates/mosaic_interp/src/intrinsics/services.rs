@@ -24,7 +24,7 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "clipboard.write_text",
-        act!(|cx, a| cx.platform().copy_text(a[0].as_str())),
+        Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
     (
         "files.changed",
@@ -62,6 +62,10 @@ pub(super) const TABLE: &Table = &[
         act!(|cx, a| cx.focus(Some(a[0].as_str().clone()))),
     ),
     ("http.send", Later(send)),
+    (
+        "notifications.ask",
+        Later(|_, _| wait(Request::AskToNotify, agreed)),
+    ),
     ("notifications.show", Later(notify)),
     (
         "random.float",
@@ -78,11 +82,11 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "storage.remove",
-        act!(|cx, a| cx.platform().store(a[0].as_str(), None)),
+        act!(|cx, a| cx.runtime.store(a[0].as_str(), None)),
     ),
     (
         "storage.set",
-        act!(|cx, a| cx.platform().store(a[0].as_str(), Some(a[1].as_str()))),
+        act!(|cx, a| cx.runtime.store(a[0].as_str(), Some(a[1].as_str()))),
     ),
     (
         "system.language",
@@ -92,12 +96,14 @@ pub(super) const TABLE: &Table = &[
         "system.platform",
         Now(|cx, _| Ok(cx.platform().name().into())),
     ),
-    ("window.close", act!(|cx, _a| cx.platform().close_window(0))),
-    ("window.open_url", Now(open_url)),
     (
-        "window.set_title",
-        act!(|cx, a| cx.platform().set_title(0, a[0].as_str())),
+        "window.close",
+        act!(|cx, _a| {
+            let window = cx.window();
+            cx.platform().close_window(window);
+        }),
     ),
+    ("window.open_url", Now(open_url)),
 ];
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {
@@ -139,9 +145,9 @@ fn open_url(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     Ok(Value::Void)
 }
 
-/// `Request` is `url`, `method`, `headers`, `body` and `timeout`.
+/// `Request` is `url`, `method`, `headers`, `body`, `timeout` and `redirects`.
 fn send(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
-    const METHODS: [&str; 6] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
+    const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
     let request = args[0].as_struct();
     let headers = request[2].as_map().iter();
     let mut headers: Vec<(Str, Str)> = headers
@@ -153,27 +159,45 @@ fn send(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         let text = "text/plain;charset=UTF-8";
         headers.push((Str::new("content-type"), Str::new(text)));
     }
+    let redirects = request[5].as_bool();
     let request = Request::Http {
         method: METHODS[request[1].as_case() as usize],
         url: request[0].as_str().clone(),
         headers,
         body,
         timeout: request[4].as_float(),
+        redirects,
     };
-    wait(request, |_, answer| match answer {
-        Answer::Http(answer) => Ok(response(answer)),
-        other => wrong(&other),
-    })
+    // Somebody who doesn't follow redirects wants to see them.
+    let finish: Finish = if redirects {
+        |_, answer| Ok(response(answer, |_| false))
+    } else {
+        |_, answer| Ok(response(answer, leads_on))
+    };
+    wait(request, finish)
 }
 
-fn response(answer: std::result::Result<HttpResponse, HttpFailure>) -> Value {
+/// Whether an answer names another address, where the program should ask.
+fn leads_on(answer: &HttpResponse) -> bool {
+    let has_place = |(name, _): &(Str, Str)| name.eq_ignore_ascii_case("location");
+    matches!(answer.status, 301 | 302 | 303 | 307 | 308) && answer.headers.iter().any(has_place)
+}
+
+/// The result of `http.send`: an error for all statuses outside 200 to 299, but for answers that are `wanted` too.
+fn response(answer: Answer, wanted: fn(&HttpResponse) -> bool) -> Value {
+    let answer = match answer {
+        Answer::Http(answer) => answer,
+        other => wrong(&other),
+    };
     // The cases of `HttpError`.
     match answer {
-        Ok(HttpResponse {
-            status,
-            headers,
-            body,
-        }) if (200..300).contains(&status) => {
+        Ok(answer) if (200..300).contains(&answer.status) || wanted(&answer) => {
+            let HttpResponse {
+                status,
+                headers,
+                body,
+                url,
+            } = answer;
             let mut map = Map::default();
             for (name, value) in headers {
                 // Upper and lower case mean the same in HTTP, and browsers give lower case.
@@ -189,6 +213,7 @@ fn response(answer: std::result::Result<HttpResponse, HttpFailure>) -> Value {
                 Value::Int(status.into()),
                 map.into(),
                 body.into(),
+                url.into(),
             ]))
         }
         Ok(HttpResponse { status, body, .. }) => {
@@ -221,7 +246,7 @@ fn text_of_file(_: &mut Cx<'_>, answer: Answer) -> Result {
     };
     file(answer, |bytes| match String::from_utf8(bytes) {
         Ok(text) => Ok(Value::ok(text.into())),
-        Err(_) => Ok(failed("the file isn't text in UTF-8")),
+        Err(_) => Ok(failed("The file isn't text in UTF-8")),
     })
 }
 

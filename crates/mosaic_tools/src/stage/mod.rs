@@ -2,7 +2,8 @@
 //!
 //! Everything that shows a program begins here: `mosaic tree`, `render`, `try`, editors, and the server for agents.
 //!
-//! 1. [`open`] finds what somebody means with `counter.mos`, `InviteRow` or `/message/1`: a [`Workspace`] and a [`Subject`].
+//! 1. [`open`] finds what somebody means with `counter.mos`, `InviteRow` or `/message/1`: a [`Workspace`] and a [`Subject`]. [`open_test`]
+//!    finds a test, of which the stage shows the end.
 //! 2. [`Surroundings`] say what is around it: properties, size, dark, theme, language, stand-ins for services, time.
 //! 3. [`Stage::open`] checks the program, starts it, and lets it go on until it waits for something.
 //!
@@ -63,7 +64,6 @@
 //!
 //! - `mosaic run` has windows and a world outside of its own, so it takes the [`Play`] and not the stage.
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
-//! - A test called `sample` is to give values for properties, in place of those made from types.
 
 mod fonts;
 mod notes;
@@ -75,6 +75,7 @@ mod seen;
 mod states;
 mod subject;
 mod surroundings;
+mod tested;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -83,12 +84,14 @@ mod trying;
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::tools::{Action, Restored, Session, sample};
-use mosaic_interp::{Code, Options};
+use mosaic_interp::{Code, Look, Options};
 use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Until, Wait};
+use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
 pub use notes::Notes;
+pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
@@ -97,10 +100,13 @@ pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
+pub use tested::{open_test, test_names};
 pub use tree::{More, Tree, TreeLine};
 pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
+pub(crate) use trying::{called, parts};
 
 use self::outside::Known;
+use self::tested::Section;
 use crate::answer::{Answer, Failure};
 use crate::live::{self, Journal, Origin};
 use crate::report::View;
@@ -113,6 +119,9 @@ pub(crate) const MOST: f32 = 16_384.0;
 
 /// Steps of the program after which it counts as endless. That is about a second.
 const STEPS: u64 = 100_000_000;
+
+/// How much of its stack a program may use: enough for the deepest of programs. The command and the server for agents give their threads 128 MB.
+const STACK_LIMIT: usize = 32 << 20;
 
 /// How long motion has to come to rest before a look, in ms. What still moves then moves for ever.
 const REST: f64 = 1000.0;
@@ -182,9 +191,136 @@ impl Stage {
             known: Known::default(),
             journal: Journal::default(),
         };
-        stage.fit();
+        match stage.has_test() {
+            true => stage.show_end()?,
+            false => stage.fit(),
+        }
         stage.prepare()?;
         Ok(stage)
+    }
+
+    /// Whether this is the end of a test.
+    pub(crate) fn has_test(&self) -> bool {
+        matches!(self.play.subject, Subject::Test { .. })
+    }
+
+    /// Whether this is a test that has failed. It stays where that was, whatever is around it.
+    pub fn has_failed_test(&self) -> bool {
+        self.has_test() && self.session.stopped().is_some()
+    }
+
+    /// Gives the windows that a test has left what somebody wants to see around them. The test had what it has with `mosaic test`, so this
+    /// doesn't change whether it passes.
+    fn show_end(&mut self) -> Result<(), Failure> {
+        let windows = self.session.windows();
+        let Some(first) = windows.first() else {
+            let trap = self.session.stopped();
+            return Err(tested::nothing(&self.play, trap, &self.play.sources));
+        };
+        let around = self.play.around.clone();
+        if self.has_failed_test() {
+            // None of its code runs any more, so nothing can change.
+            self.play.around = Surroundings {
+                theme: around.theme,
+                text_scale: around.text_scale,
+                scale: around.scale,
+                touch: around.touch,
+                ..Surroundings::default()
+            };
+        } else {
+            for (image, picture) in outside(&mut self.session).take_wanted() {
+                self.session.runtime().set_picture(image, picture);
+            }
+            self.session.set_look(Look {
+                dark: around.dark,
+                reduced_motion: around.reduced_motion,
+                rtl: around.rtl,
+                can_hover: !around.touch,
+            });
+            if let Some(size) = around.size {
+                let height = size.height.unwrap_or(HIGH);
+                self.session.resize(Size::new(size.width, height));
+                self.fit();
+            }
+        }
+        // It can have asked for dark colors itself.
+        self.play.around.dark = windows.iter().all(|window| {
+            self.session.use_window(*window);
+            self.session.is_dark()
+        });
+        self.session.use_window(*first);
+        if self.windows().is_empty()
+            && let Subject::Test { name, inside, .. } = &mut self.play.subject
+            && let Some((_, component)) = inside.take()
+            && self.session.stopped().is_none()
+        {
+            let message =
+                format!("`{component}` isn't on the screen at the end of the test `{name}`");
+            return Err(Failure::usage(message).hint("Without a component, all of it is shown."));
+        }
+        Ok(())
+    }
+
+    /// The windows that there is something to be seen of: all, or of a test those that have the component that is meant.
+    pub fn windows(&mut self) -> Vec<u32> {
+        let mut windows = self.session.windows();
+        if matches!(
+            self.play.subject,
+            Subject::Test {
+                inside: Some(_),
+                ..
+            }
+        ) {
+            let now = self.session.window();
+            windows.retain(|window| {
+                self.session.use_window(*window);
+                self.part().is_some()
+            });
+            self.session.use_window(now);
+        }
+        windows
+    }
+
+    /// The width and the height of what is shown of the window of the session.
+    pub fn size(&mut self) -> (f32, f32) {
+        match self.part() {
+            Some(part) => (part.width, part.height),
+            None => {
+                let size = self.session.scene().window_size();
+                (size.width, size.height)
+            }
+        }
+    }
+
+    /// The picture of that as a PNG file, with so many pixels for each px.
+    pub fn png(&mut self, scale: f32) -> Vec<u8> {
+        mosaic_paint::png::encode(&self.picture(scale, None))
+    }
+
+    /// The picture of what is shown of the window of the session, all of it or down to a height in px.
+    fn picture(&mut self, scale: f32, down_to: Option<f32>) -> Pixmap {
+        self.session.rescale(scale);
+        let part = self.part();
+        let (_, height) = self.size();
+        let height = down_to.unwrap_or(height);
+        match part {
+            Some(part) => {
+                let picture = self.session.picture_down_to(part.down_to(height));
+                part.cut(&picture, scale, height)
+            }
+            None => self.session.picture_down_to(height),
+        }
+    }
+
+    /// Where the component is that is meant of a test, in the window of the session.
+    fn part(&mut self) -> Option<Section> {
+        match &self.play.subject {
+            Subject::Test {
+                inside: Some(inside),
+                ..
+            } => Section::of(&mut self.session, &self.play.sources, inside),
+            _ => None,
+        }
     }
 
     /// Does what is to be done before anybody looks, and lets what moves because of it come to rest.
@@ -212,7 +348,9 @@ impl Stage {
             return Ok(());
         }
         let end = self.session.now() + REST;
-        while let Some(next) = self.session.next()
+        // What moves in a test goes by a clock of its own, and is told where it comes to rest anyway.
+        while !self.has_test()
+            && let Some(next) = self.session.next()
             && self.session.next_code().is_none_or(|code| next < code)
             && next < end
         {
@@ -228,14 +366,18 @@ impl Stage {
         Ok(())
     }
 
-    /// Makes the window as high as what is in it, if nobody said how high it is.
+    /// Makes the window as high as what is in it, if nobody said how high it is. Several get the height of the highest.
     fn fit(&mut self) {
         if self.play.size().height.is_none() {
             let most = (MOST / self.play.around.scale).floor();
-            let size = Size::new(
-                self.play.setup.size.width,
-                height(&mut self.session).min(most),
-            );
+            let now = self.session.window();
+            let mut highest: f32 = 1.0;
+            for window in self.session.windows() {
+                self.session.use_window(window);
+                highest = highest.max(height(&mut self.session));
+            }
+            self.session.use_window(now);
+            let size = Size::new(self.play.setup.size.width, highest.min(most));
             self.session.resize(size);
         }
     }
@@ -244,6 +386,10 @@ impl Stage {
     /// [`Session::reload`]. If this fails, nothing has happened to the stage.
     pub fn reload(&mut self, workspace: &Workspace) -> Result<Restored, Refusal> {
         let play = Play::new(workspace, &self.play.subject, &self.play.around)?;
+        if self.has_test() {
+            *self = Self::of(play)?;
+            return Ok(Restored::default());
+        }
         let restored = self.session.reload(play.program.clone());
         let restored = restored.map_err(|wrong| Failure::usage(wrong.to_string()))?;
         self.journal.clear();
@@ -288,6 +434,20 @@ impl Stage {
         Tree::of(&self.answer(&question).views)
     }
 
+    /// The same with a line for each of several views in a row that are the same.
+    pub(crate) fn every_view(&mut self) -> Tree {
+        let question = Question {
+            look: Some(seen::ALL),
+            ..Question::default()
+        };
+        Tree::with_all(&self.answer(&question).views)
+    }
+
+    /// Whether a place is in the program, or in the file that somebody looks at, and not in the library.
+    pub(crate) fn is_own(&self, span: Span) -> bool {
+        origin(&self.play).is_own(span)
+    }
+
     /// What is wrong on that window, and what isn't as it would be outside.
     pub fn notes(&mut self) -> Notes {
         let question = Question {
@@ -301,6 +461,14 @@ impl Stage {
     pub fn stop(&self) -> Option<Stop> {
         let trap = self.session.stopped()?;
         let stop = origin(&self.play).stop(trap);
+        if self.has_test() {
+            let (message, hint) = tested::why(trap);
+            return Some(Stop {
+                message,
+                hint,
+                ..stop
+            });
+        }
         let hint = match trap.code() {
             Code::Unsupported => self.play.missing(&stop.message),
             _ => None,
@@ -318,8 +486,17 @@ impl Stage {
             news = self.known.news(outside(&mut self.session));
         }
         self.journal.add(turns, news);
+        let part = self.part();
+        let mut question = question.clone();
+        if let (Some(part), Some(look)) = (&part, &mut question.look) {
+            look.inside = Some(part.view.to_u64());
+        }
         let origin = origin(&self.play);
-        let mut moment = live::tell(&mut self.session, origin, &self.journal, question);
+        let mut moment = live::tell(&mut self.session, origin, &self.journal, &question);
+        if let Some(part) = &part {
+            part.narrow(&mut moment, &mut self.session);
+        }
+        self.name_windows(&mut moment);
         moment.is_still = true;
         moment.stop = self.stop();
         moment.name = match (&self.play.subject, &self.play.program.app) {
@@ -343,6 +520,31 @@ impl Stage {
             moment.left_out_files.clone_from(&self.play.left_out);
         }
         moment
+    }
+
+    /// Leaves only the windows that there is something to be seen of, with the size of that, and tells those apart that a test has made of the
+    /// same component.
+    fn name_windows(&mut self, moment: &mut Moment) {
+        if !self.has_test() {
+            return;
+        }
+        let shown = self.windows();
+        moment.windows.retain(|one| shown.contains(&one.number));
+        let now = self.session.window();
+        let mut names: Vec<String> = Vec::new();
+        for window in &mut moment.windows {
+            self.session.use_window(window.number);
+            if let Some(part) = self.part() {
+                window.size = [part.width, part.height];
+                window.bottom = window.bottom.map(|_| part.height);
+            }
+            let same = names.iter().filter(|name| **name == window.name).count();
+            names.push(window.name.clone());
+            if same > 0 {
+                window.name.push_str(&format!(" {}", same + 1));
+            }
+        }
+        self.session.use_window(now);
     }
 
     /// Gets ready for somebody who does something with the program and wants to know what comes of it. If nobody said how high the window
@@ -437,7 +639,7 @@ impl Stage {
 impl Program for Stage {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
         let act = question.act.as_ref();
-        let first = self.session.windows().first().copied();
+        let first = self.windows().first().copied();
         if let Some(window) = question.window.or(first)
             && !self.session.use_window(window)
             && window != self.session.window()
@@ -470,10 +672,7 @@ impl Program for Stage {
         moment.refused = refused;
         if let Some(paint) = &question.paint {
             let scale = paint.scale.unwrap_or(self.play.around.scale);
-            self.session.rescale(scale);
-            let whole = self.session.scene().window_size().height;
-            let height = paint.down_to.unwrap_or(whole);
-            let picture = self.session.picture_down_to(height);
+            let picture = self.picture(scale, paint.down_to);
             moment.picture = Some(Pixels {
                 width: picture.width(),
                 height: picture.height(),
@@ -494,7 +693,7 @@ fn outside(session: &mut Session) -> &mut Offstage {
 fn origin(play: &Play) -> Origin<'_> {
     let looked_at = match &play.subject {
         Subject::Component { file, .. } => Some(file.as_str()),
-        Subject::App(_) => None,
+        Subject::App(_) | Subject::Test { .. } => None,
     };
     Origin {
         sources: &play.sources,
@@ -536,23 +735,30 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let usual = Options::default();
     let options = Options {
         step_limit: Some(STEPS),
+        stack_limit: STACK_LIMIT,
         fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
         ..usual
     };
+    if let Subject::Test { .. } = play.subject {
+        return tested::run(play, options);
+    }
     let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);
     session.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
-/// How high the window has to be for what is in it. In front of it can be anything, which gets the usual height.
-fn height(session: &mut Session) -> f32 {
+/// How high the window has to be for what is in it, for an [`Extent`] without a height. In front of it can be anything, which gets the
+/// usual height. The window should have [`Setup::size`](mosaic_interp::tools::Setup::size) of the [`Play`] while this is asked: what
+/// fills it is as high as it is.
+pub fn height(session: &mut Session) -> f32 {
     match live::bottom(session) {
         Some(lowest) if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
     }
 }
 
-/// The tokens for text and controls with larger sizes.
-fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
+/// The tokens for text and controls with larger sizes, for [`Setup::tokens`](mosaic_interp::tools::Setup::tokens). The program has to
+/// have its own ones when this is asked.
+pub fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
     let program = session.program().clone();
     let names = program.tokens.iter().map(|token| token.name.as_str());
     let scale = |value: &mut Data| {

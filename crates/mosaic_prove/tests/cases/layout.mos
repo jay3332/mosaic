@@ -160,6 +160,60 @@ component TwoColumns {
   }
 }
 
+/// Few cards share the line, and there are never more than three beside each other.
+component FewCards {
+  property has_third: bool
+  Grid(columns: .fill(min: 100px, most: 3), gap: 10px) {
+    Box(height: 50px)
+    Box(height: 70px)
+    if has_third { Box(height: 30px) }
+  }
+  spec {
+    given self.width in 210px..2000px
+    assert self.children[1].right == self.width || has_third  // proved
+    assert self.width < 320px || self.children[0].top == self.children[1].top  // proved
+    assert forall v in self.children { v.width >= 100px }  // proved
+    assert self.children[0].width <= 660px  // refuted
+  }
+}
+
+/// A head, something that scrolls, and a foot.
+component Screen {
+  property count: int
+  Grid(columns: [120px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: .fill) {
+    Box(height: 40px, column_span: .all)
+    Box()
+    Scroll { Column { for i in 0..<count { Box(height: 20px) } } }
+    Box(height: 30px, column_span: .all)
+  }
+  spec {
+    given self.width in 300px..2000px
+    given self.height in 100px..2000px
+    assert self.children[2].height == self.height - 70px  // proved
+    assert self.children[3].bottom == self.height  // proved
+    assert self.children[0].width == self.width  // proved
+    assert self.children[2].width == self.width - 120px  // proved
+    assert self.children[2].height >= 40px  // refuted
+  }
+}
+
+/// Where children stand in the cells of a grid.
+component InCells {
+  Grid(columns: 2, align: .center) {
+    Box(height: 20px)
+    Box(height: 60px)
+    Box(height: 10px, align_self: .end)
+    Box(height: 30px)
+  }
+  spec {
+    given self.width in 100px..1000px
+    assert self.children[0].top == 20px  // proved
+    assert self.children[0].width == self.children[1].width  // proved
+    assert self.children[2].bottom == 90px  // proved
+    assert self.children[0].top == 0px  // refuted
+  }
+}
+
 /// Lines of things that fit.
 component Wrapping {
   Flow(gap: 8px) {

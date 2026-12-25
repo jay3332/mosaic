@@ -12,9 +12,7 @@ export component Page {
   property title: string
   property widest: px = 680px
   property children: View
-  consume window
-  mount { window.set_title("$title - $app_name") }
-  watch title { window.set_title("$title - $app_name") }
+  page(title: "$title - $app_name")
 
   Scroll(width: .fill, height: .fill, role: .main) {
     Column(align: .center) {

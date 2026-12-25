@@ -3,6 +3,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mosaic_base::Severity;
+
 use super::{NOT_SHOWN, loaded};
 use crate::Project;
 use crate::codes::{Entry, all, files};
@@ -20,6 +22,7 @@ const FIX_NOT_YET: &[&str] = &[];
 /// Codes that something else than the checker gives, and what does.
 const ELSEWHERE: &[(&str, &str)] = &[
     ("app.missing", "running or building"),
+    ("asset.outside", "the loader"),
     ("export.name", "building a library"),
     ("export.type", "building a library"),
     ("extern.library", "building for a target"),
@@ -42,12 +45,15 @@ const ELSEWHERE: &[(&str, &str)] = &[
 
 /// What the checker says about an example, as `code` for errors and `code?` for warnings, with the messages.
 fn found(name: &str, example: &str) -> Vec<(String, String)> {
-    let project = if matches!(files(example)[..], [("main.mos", _)]) {
-        Project::single("main.mos", example)
+    if matches!(files(example)[..], [("main.mos", _)]) {
+        said(&Project::single("main.mos", example))
     } else {
-        loaded(name, example).project
-    };
-    let diagnostics = crate::check(&project).diagnostics;
+        loaded(name, example, |loaded| said(&loaded.project))
+    }
+}
+
+fn said(project: &Project) -> Vec<(String, String)> {
+    let diagnostics = crate::check(project).diagnostics;
     // The library has tests of its own.
     let own = diagnostics
         .iter()
@@ -102,7 +108,10 @@ fn examples_give_their_code() {
         let found = found(code, entry.wrong);
         // Exactly this one, but the mistake can leave something unused.
         let own = |found: &str| found.trim_end_matches('?') == code;
-        let given = found.iter().any(|(found, _)| own(found));
+        // The entry says whether it is an error or a warning.
+        let is_warning = entry.severity == Severity::Warning;
+        let given =
+            (found.iter()).any(|(found, _)| own(found) && found.ends_with('?') == is_warning);
         let others = found
             .iter()
             .any(|(found, _)| !own(found) && !found.ends_with('?'));

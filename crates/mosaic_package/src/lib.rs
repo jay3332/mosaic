@@ -48,8 +48,8 @@ pub use git::Moved;
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
-    CATEGORIES, Dependency, Link, LinkSettings, Manifest, PERMISSIONS, Publish, RENDERERS, Source,
-    read_manifest,
+    AssetFolder, CATEGORIES, Dependency, Link, LinkSettings, Manifest, PERMISSIONS, Publish,
+    RENDERERS, Source, read_manifest,
 };
 pub use names::{is_module_name, is_package_name, snake_case};
 pub use problem::Problem;

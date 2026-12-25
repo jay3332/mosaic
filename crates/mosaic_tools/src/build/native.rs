@@ -11,15 +11,18 @@ use mosaic_c::whole::{self, Card, Front, Library, Whole};
 use mosaic_c::{Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::FuncBody;
 use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{FuncBody, Optimize};
+use mosaic_rt::notices::Notice;
 
 use super::about::about;
 use super::folder::Folder;
-use super::fonts::native_files;
+use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
+use crate::fonts::{Fonts as OfPackage, Shown};
 use crate::workspace::Workspace;
 
 /// The license texts of everything in a program, in a file beside it.
@@ -38,7 +41,25 @@ pub fn build(
     };
     let in_terminal = target == "terminal";
     let cache = Loader::default().cache.join("build");
-    let (files, notes) = native_files(workspace, checked, in_terminal, &cache)?;
+    let optimize = options.optimize.as_deref().map_or(app.optimize, level);
+    let shown = if in_terminal || options.develop {
+        None
+    } else {
+        shown_letters(workspace, checked, target, optimize)
+    };
+    let how = Fonts {
+        in_terminal,
+        develop: options.develop,
+        letters: shown.as_ref().and_then(Shown::only),
+    };
+    let mut taken = native_files(workspace, checked, how, &cache)?;
+    if let Some(why) = shown.and_then(|shown| shown.others)
+        && !taken.families.is_empty()
+    {
+        let note = format!("The fonts have all of their letters, because {why}.");
+        taken.notes.push(note);
+    }
+    let files = &taken.all;
     let kinds: &[Kind] = match target {
         // Whoever looks for mistakes gives nothing away.
         "macos" if options.develop => &[Kind::MacApp],
@@ -53,7 +74,6 @@ pub fn build(
     };
     let mut about = about(workspace, checked, app)?;
     let goals = goals(target, options.develop);
-    about.notices = notices(goals[0], in_terminal);
     if target == "android" && uses_network(checked) {
         about
             .permissions
@@ -61,13 +81,12 @@ pub fn build(
     }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
-        about.files.clone_from(&files);
+        about.files.clone_from(files);
     }
     if let Some(error) = about.check(kinds).into_iter().next() {
         return Err(refused(&error));
     }
     let mut folder = Folder::new(place)?;
-    let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
@@ -100,7 +119,7 @@ pub fn build(
             renderer: renderer(workspace),
             ..how
         };
-        let ready = ready_library(*goal, front);
+        let ready = Ready::of(*goal, front);
         let wanted = list.iter().filter(|_| programs.is_empty());
         let link: Vec<String> = wanted
             .filter_map(|list| wish_for_list(*goal, list))
@@ -109,7 +128,7 @@ pub fn build(
             options: &how,
             component: None,
             fronts: &[front],
-            library: runtime(ready.as_deref(), &source)?,
+            library: runtime(ready.as_ref(), &source)?,
             extra: &[],
             link: &link,
             links: &links(workspace, *goal),
@@ -126,9 +145,10 @@ pub fn build(
         }
         programs.push(program);
     }
+    about.notices = notices(goals[0], in_terminal, card.is_some(), &taken.notices);
     let program = &programs[0];
     let mut content = Content {
-        notes,
+        notes: taken.notes.clone(),
         ..Content::default()
     };
     if let Some(list) = list {
@@ -142,7 +162,7 @@ pub fn build(
             content.notes.push(note.to_owned());
         }
         content.notes.extend(card.map(|card| why(card, workspace)));
-        content.parts = parts::with_files(content.parts, &files);
+        content.parts = parts::with_files(content.parts, &taken);
     }
     if let Some(work) = work {
         let programs = programs
@@ -162,14 +182,14 @@ pub fn build(
     } else {
         let size = fs::metadata(program).map_err(|e| unwritable(place, &e))?;
         folder.has(&name, size.len());
-        take_along(&files, &mut folder)?;
+        take_along(files, &mut folder)?;
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
     if target == "linux" && !options.develop {
         for_linux(
             workspace,
             about,
-            files,
+            taken.all,
             program,
             options,
             &mut folder,
@@ -241,6 +261,25 @@ fn goals(target: &str, develop: bool) -> Vec<Target> {
 pub fn has_tools(target: &str) -> bool {
     let mut goals = goals(target, false).into_iter();
     goals.all(|goal| Compiler::find(goal).is_ok())
+}
+
+/// What a program with fonts of its own shows, on the systems of a target. What is wrong with it is found when it is built.
+fn shown_letters(
+    workspace: &Workspace,
+    checked: &Checked,
+    target: &str,
+    optimize: Optimize,
+) -> Option<Shown> {
+    // Nothing else needs to know it, and it takes as long as a part of the build.
+    if OfPackage::of(workspace).all.is_empty() {
+        return None;
+    }
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program.clone(), &only).ok()?;
+    Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
 
 /// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
@@ -326,10 +365,10 @@ fn wish_for_list(host: Target, list: &Path) -> Option<String> {
 }
 
 /// What every program is linked with: the finished one, or its source.
-pub fn runtime<'a>(ready: Option<&'a Path>, source: &'a Path) -> Result<Library<'a>, Failure> {
+pub fn runtime<'a>(ready: Option<&'a Ready>, source: &'a Path) -> Result<Library<'a>, Failure> {
     let script = source.join("crates/mosaic_rt/tools/build.py");
     match ready {
-        Some(library) => Ok(Library::File(library)),
+        Some(ready) => Ok(Library::Ready(&ready.plain, ready.card.as_deref())),
         None if script.is_file() => Ok(Library::Source(source)),
         None => Err(Failure::tool(
             "what native programs of this kind are linked with isn't installed",
@@ -363,30 +402,54 @@ pub fn has_source() -> bool {
         .is_file()
 }
 
-/// A finished library, for computers without the source of Mosaic. `tools/libraries.py` makes them.
-fn ready_library(target: Target, front: Front) -> Option<PathBuf> {
-    if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
-        return Some(named.into());
-    }
-    let program = env::current_exe().ok()?;
-    let name = match front {
-        Front::Terminal => "libmosaic_rt_terminal.a",
-        _ => "libmosaic_rt.a",
-    };
-    // The second one is for Windows, where a program has a folder of its own.
-    let mut places = ["../lib/mosaic", "lib/mosaic"].into_iter().map(|below| {
-        let folder = program.parent()?.join(below).join(target.rust_name());
-        Some(folder.join(name)).filter(|library| library.is_file())
-    });
-    places.find_map(|library| library)
+/// Finished libraries, for computers without the source of Mosaic. `tools/libraries.py` makes them.
+pub struct Ready {
+    plain: PathBuf,
+    /// With the renderer for graphics cards.
+    card: Option<PathBuf>,
 }
 
-pub fn notices(host: Target, in_terminal: bool) -> String {
+impl Ready {
+    /// One for everything. Whoever names it knows what is in it.
+    pub fn named(library: PathBuf) -> Self {
+        Self {
+            card: Some(library.clone()),
+            plain: library,
+        }
+    }
+
+    /// Those for a target, if they are installed.
+    fn of(target: Target, front: Front) -> Option<Self> {
+        if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
+            return Some(Self::named(named.into()));
+        }
+        let program = env::current_exe().ok()?;
+        // The second one is for Windows, where a program has a folder of its own.
+        let places = ["../lib/mosaic", "lib/mosaic"];
+        places.into_iter().find_map(|below| {
+            let folder = program.parent()?.join(below).join(target.rust_name());
+            let one = |name: &str| Some(folder.join(name)).filter(|library| library.is_file());
+            Some(match front {
+                Front::Terminal => Self {
+                    plain: one("libmosaic_rt_terminal.a")?,
+                    card: None,
+                },
+                _ => Self {
+                    plain: one("libmosaic_rt.a")?,
+                    card: one("libmosaic_rt_gpu.a"),
+                },
+            })
+        })
+    }
+}
+
+/// The licenses of everything in a program, with those of the fonts that it brings.
+pub fn notices(host: Target, in_terminal: bool, has_card: bool, fonts: &[Notice]) -> String {
     // As `mosaic_c::whole` makes the library.
-    let features: &[&str] = if in_terminal {
-        &["images", "terminal"]
+    let mut features = if in_terminal {
+        vec!["images", "terminal"]
     } else {
-        &[
+        vec![
             "images",
             "shaping",
             "picture-emoji",
@@ -396,8 +459,12 @@ pub fn notices(host: Target, in_terminal: bool) -> String {
             "wayland",
         ]
     };
+    if has_card {
+        features.push("gpu");
+    }
     // Icons are a part of the usual controls.
-    let all = mosaic_rt::notices::notices(host.rust_name(), features, true);
+    let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);
+    all.extend_from_slice(fonts);
     mosaic_rt::notices::as_text(&all)
 }
 
@@ -433,6 +500,9 @@ pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
             });
             Ok(found.collect())
         }
+        whole::Error::NoRenderer => Err(Failure::tool(error.to_string()).hint(format!(
+            "`renderer = \"software\"` in `mosaic.toml` builds it without. With Rust, `{FROM_SOURCE}` has everything."
+        ))),
         whole::Error::Build(driver::Error::Library { span, .. }) => {
             let text = error.to_string();
             let mut lines = text.lines();

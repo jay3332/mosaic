@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -52,6 +52,9 @@ pub struct Checked {
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
     pub translations: Vec<File>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
 }
 
 impl Checked {
@@ -114,6 +117,8 @@ pub(crate) struct Checker<'a> {
     pub project: &'a Project,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The declarations that [`Look::code`] is about.
+    pub only: Option<Span>,
     /// The answer.
     pub here: Here,
     pub program: Program,
@@ -180,6 +185,8 @@ pub(crate) struct Checker<'a> {
     pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
+    /// Values of services without a written type that need their own types, and where one is used that isn't known yet.
+    pub service_value_cycles: Vec<(Symbol, Span)>,
     /// Definitions of all members of services, by their names in the text.
     pub service_defs: Map<Span, DefinitionId>,
     /// The enums of the events of components.
@@ -190,6 +197,9 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
+    pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
     pub struct_sigs: Map<StructId, Arc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -220,6 +230,8 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// For each quantifier, what its condition and body do.
+    pub quantified: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
     pub works: Vec<crate::background::Work>,
     /// The functions after `await` and `spawn` in works. The word before them is reported.
@@ -249,7 +261,7 @@ pub(crate) struct Checker<'a> {
     /// Mistakes in how files are written.
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
-    pub used: crate::used::Used,
+    pub used: crate::used::Used<'a>,
     /// Members of extensions of types that don't exist. They are missing where they were meant to be.
     pub homeless: Set<Symbol>,
     /// How many parts each type has.
@@ -284,9 +296,11 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
+            only: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -330,12 +344,15 @@ impl<'a> Checker<'a> {
             trait_names: IndexVec::new(),
             implemented: Vec::new(),
             service_cells: Map::default(),
+            service_value_cycles: Vec::new(),
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -353,6 +370,7 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            quantified: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
             does: Vec::new(),
@@ -381,6 +399,7 @@ impl<'a> Checker<'a> {
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
+        self.find_only();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
         self.signatures();
@@ -392,6 +411,10 @@ impl<'a> Checker<'a> {
         self.theme_values();
         self.used_code();
         self.component_bodies();
+        if self.is_for_show() {
+            // Then it is known whether somebody shows the routes of the app.
+            self.used_code();
+        }
         self.apps_and_tests();
         self.used_code();
         if self.is_stopped() {
@@ -411,15 +434,20 @@ impl<'a> Checker<'a> {
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
-            self.unused_imports();
+            if !self.is_for_show() {
+                self.unused_imports();
+            }
             self.drop_shapes();
             self.drop_template_shapes();
             mosaic_ir::effects::compute(&mut self.program);
-            self.stale_lambdas();
-            self.lost_changes();
+            if !self.is_for_show() {
+                // These only warn.
+                self.stale_lambdas();
+                self.lost_changes();
+                self.idle_watches();
+                self.unheard_events();
+            }
             self.check_themes();
-            self.idle_watches();
-            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -430,10 +458,13 @@ impl<'a> Checker<'a> {
         self.index.finish();
         self.leave_out_uses_of_misfits();
         self.consume_for_all();
-        if self.look.files.is_none() {
+        if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        if self.used.lacks_icons {
+            return None;
+        }
         self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
@@ -442,6 +473,7 @@ impl<'a> Checker<'a> {
             assets: self.assets,
             texts: self.texts,
             translations: self.translations,
+            seen: self.seen,
         };
         let here = self.here;
         Some(Looked { checked, here })

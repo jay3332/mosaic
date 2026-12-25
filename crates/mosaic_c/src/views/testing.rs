@@ -403,8 +403,12 @@ impl<'c, 'p> Views<'c, 'p> {
             .and_then(|(id, _)| self.plan_of(id))
             .map_or(String::new(), |plan| {
                 out.need(cx, Item::Inst(plan.id));
+                out.need(cx, Item::Frame(plan.id, 0));
                 let seed = self.own_value(out, plan, "seed", "", "int32_t", "1");
-                format!(", .random_seed = {seed}")
+                format!(
+                    ", .test_random = &{}_kind, .random_seed = {seed}",
+                    plan.name
+                )
             });
         let all = if entries.is_empty() {
             "NULL"

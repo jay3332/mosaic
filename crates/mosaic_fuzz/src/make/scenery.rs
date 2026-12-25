@@ -153,6 +153,10 @@ impl Gen {
         if self.chance(8) {
             all.push(format!("aspect: {}.0", self.rng.below(3) + 1));
         }
+        if self.chance(8) {
+            let span = self.one_of(&["column_span: .all", "column_span: 2", "row_span: 2"]);
+            all.push(span.into());
+        }
         all
     }
 
@@ -171,7 +175,7 @@ impl Gen {
             args.push(format!("{side}: {}", self.one_of(SPACES)));
         }
         let name = self.one_of(&[
-            "Row", "Row", "Column", "Column", "Box", "Grid", "Flow", "Scroll",
+            "Row", "Row", "Column", "Column", "Box", "Grid", "Grid", "Flow", "Scroll",
         ]);
         if !matches!(name, "Box" | "Scroll") && self.chance(60) {
             args.push(format!("gap: {}", self.one_of(SPACES)));
@@ -190,13 +194,22 @@ impl Gen {
                 ])
             ));
         }
+        let mut is_open = false;
         if name == "Grid" {
-            let columns = match self.rng.below(3) {
+            let columns = match self.rng.below(5) {
                 0 => format!("{}", self.rng.below(3) + 1),
-                1 => format!(".fit(min: {})", self.length(5, 30)),
+                1..=3 => {
+                    let most = self.one_of(&["", ", most: 2", ", most: 0"]);
+                    let case = self.one_of(&["fit", "fill"]);
+                    format!(".{case}(min: {}{most})", self.length(5, 30))
+                }
                 _ => format!("[{}, {}]", self.extent(), self.length(5, 20)),
             };
+            is_open = columns.starts_with('.');
             args.push(format!("columns: {columns}"));
+            if self.chance(40) {
+                args.push(format!("rows: [{}, {}]", self.extent(), self.extent()));
+            }
         }
         if name == "Scroll" {
             args.push(format!(
@@ -205,7 +218,13 @@ impl Gen {
             ));
         }
         let count = self.rng.below(4) + 1;
-        let children: Vec<String> = (0..count).map(|_| self.tree(depth - 1, ids)).collect();
+        let mut children: Vec<String> = (0..count).map(|_| self.tree(depth - 1, ids)).collect();
+        // Nobody knows how many columns such a grid has.
+        for child in children.iter_mut().filter(|_| is_open) {
+            let own = child.find(" {").unwrap_or(child.len());
+            let args = child[..own].replace("column_span: 2", "column_span: .all");
+            child.replace_range(..own, &args);
+        }
         format!("{name}({}) {{ {} }}", args.join(", "), children.join("; "))
     }
 
@@ -730,7 +749,7 @@ impl Gen {
              Text(\"{other}\", level: {}, hidden: {})\n    \
              Box(role: .slider, label: \"{other}\", focusable: true, value_now: float({word}), value_max: 10.0, height: 24px, \
              on increment => {word} += 1, on decrement => {word} -= 1)\n    \
-             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: .off, hint: \"{other}\")\n  }}\n}}",
+             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: false, hint: \"{other}\")\n  }}\n}}",
             self.rng.below(5),
             self.one_of(&["group", "form", "main", "list", "generic"]),
             self.rng.below(3),

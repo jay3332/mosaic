@@ -1,16 +1,20 @@
 //! Running tests: what they render, their clock, and going on until nothing is left to do.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use mosaic_ir::{CompId, FuncId, ServiceId};
+use mosaic_abi::EventId;
+use mosaic_ir::{CellId, CompId, FuncId, ServiceId};
 use mosaic_scene::{Scene, Size};
 
+use super::remove::own_nodes;
 use super::time::{TEST_FRAME, TestTime};
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
 use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope, service_in};
 use crate::value::{Handle, Theme};
+use crate::views::scopes_in;
 use crate::{Code, Trap, Value};
 
 /// How many frames in a row a test may need, and how often things may go on at one time of its clock.
@@ -26,6 +30,16 @@ const USUAL: Size = Size::new(1280.0, 800.0);
 /// What test programs have in place of built-in services: the name of the service and of the implementation.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock"), ("random", "TestRandom")];
 
+/// What `render` was given, for a `restart`.
+pub(super) struct Rendered {
+    comp: CompId,
+    props: Vec<(CellId, Value)>,
+    level: Rc<Level>,
+    look: Look,
+    theme: Option<Theme>,
+    is_still: bool,
+}
+
 impl Runtime {
     /// Runs one of the tests of the program, which needs a new runtime for each. The platform should be one like
     /// [`Memory`](crate::platform::Memory), which has nothing outside.
@@ -33,6 +47,13 @@ impl Runtime {
     /// # Errors
     /// With the reason why the test failed.
     pub fn run_test(&mut self, test: usize) -> Result<(), Trap> {
+        self.run_test_until_end(test);
+        self.end();
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// The same without the end: what the test has rendered stays, as its last line has left it.
+    pub(crate) fn run_test_until_end(&mut self, test: usize) {
         self.enter();
         let program = self.program.clone();
         for (service, stand_in) in STAND_INS {
@@ -63,8 +84,63 @@ impl Runtime {
         if let Err(trap) = done {
             self.stop(trap);
         }
-        self.end();
-        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// Whether this runtime runs a test.
+    pub(crate) fn has_test(&self) -> bool {
+        self.is_test
+    }
+
+    /// Whether something of the program runs when a test ends, which can fail then too: what `defer` has kept, tasks that are under way,
+    /// and views that listen to `disappear`.
+    pub(crate) fn has_last_words(&self) -> bool {
+        let mut work = self.tops();
+        while let Some(scope) = work.pop() {
+            let is_busy = scope.inst.as_ref().is_some_and(|inst| {
+                !inst.tasks.borrow().is_empty() || !inst.mounted.borrow().is_empty()
+            });
+            let mut nodes = Vec::new();
+            let items = scope.contents.borrow();
+            items.iter().for_each(|item| own_nodes(item, &mut nodes));
+            if is_busy || nodes.iter().any(|node| node.listens(EventId::Disappear)) {
+                return true;
+            }
+            work.extend(scopes_in(&scope));
+        }
+        !self.loose.is_empty()
+    }
+
+    /// Ends the test with a failure that came after its last line.
+    pub(crate) fn fail_test(&mut self, trap: Trap) {
+        self.stop(trap);
+    }
+
+    /// What the person prefers, but for what the test has said itself about a window: `with { dark: true }`.
+    pub(super) fn look_in(&self, window: u32, look: Look) -> Look {
+        let top = self.windows[window as usize].top.as_ref();
+        let Some(top) = top.filter(|_| self.is_test) else {
+            return look;
+        };
+        let given = |name: &str| {
+            let mut contexts = self.program.contexts.iter_enumerated();
+            let (context, _) = contexts.find(|(_, context)| context.name.as_str() == name)?;
+            let cell = top.level.context(context)?;
+            let value = cell.value.borrow().clone();
+            Some(value)
+        };
+        let is_on = |name, usual| match given(name) {
+            Some(Value::Bool(is_on)) => is_on,
+            _ => usual,
+        };
+        Look {
+            dark: is_on("dark", look.dark),
+            reduced_motion: is_on("reduced_motion", look.reduced_motion),
+            can_hover: is_on("can_hover", look.can_hover),
+            rtl: match given("direction") {
+                Some(Value::Enum(direction, _)) => Some(direction == 1),
+                _ => look.rtl,
+            },
+        }
     }
 
     /// Evaluates what a test has after `with`. It is around everything that the test does.
@@ -167,7 +243,8 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known()
+            let answered = self.notice_storage()
+                || self.go_on_with_known()
                 || {
                     let finished = self.platform.finished();
                     finished.is_some_and(|(id, answer)| {
@@ -360,34 +437,78 @@ impl Runtime {
         } else {
             Level::outermost(Some(around), entries)
         };
-        let window = self.new_window(size, look, theme);
-        self.scene_of(window).set_still(is_still);
-        self.windows[window as usize].is_moving = !is_still;
+        let rendered = Rc::new(Rendered {
+            comp: plan.comp,
+            props,
+            level,
+            look,
+            theme,
+            is_still,
+        });
+        let window = self.show_window(&rendered, size)?;
+        Ok(Value::Handle(Rc::new(Handle::TestView(window.into()))))
+    }
+
+    /// `view.restart()`: closes the program and opens it again. The new window is as large as the old one was.
+    pub(crate) fn restart(&mut self, view: &Cell<u32>) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let old = &self.windows[view.get() as usize];
+        let size = Size::new(old.around.width as f32, old.around.height as f32);
+        let rendered = old.rendered.clone().expect("a test has rendered it");
+        self.close_window(view.get());
+        self.windows[view.get() as usize].heard = None;
+        self.end_own_services(&rendered.level);
+        self.stopped.clone().map_or(Ok(()), Err)?;
+        view.set(self.show_window(&rendered, size)?);
+        Ok(())
+    }
+
+    /// Removes the services that the program has for itself and that nothing on another screen uses, the last made first. What the test has given
+    /// belongs to the test, and so do the clock and the random numbers.
+    fn end_own_services(&mut self, level: &Rc<Level>) {
+        let (_, defaults) = level.defaults();
+        for service in self.services.clone().into_iter().rev() {
+            let at = defaults.borrow().iter().position(|entry| match entry {
+                Entry::Service(of, provided) => {
+                    let is_it = provided.instance.get();
+                    is_it.is_some_and(|instance| Rc::ptr_eq(instance, &service))
+                        && self.stand_ins.iter().all(|(stand_in, _)| stand_in != of)
+                }
+                Entry::Context(..) => false,
+            });
+            let Some(at) = at else { continue };
+            let is_used = !service.inst().users.living().is_empty();
+            if self.stopped.is_none() && !is_used {
+                defaults.borrow_mut().remove(at);
+                self.turn("the end of a service", |rt| rt.end_service(&service));
+            }
+        }
+    }
+
+    /// Opens a window with what a test has rendered, and gives its number.
+    fn show_window(&mut self, rendered: &Rc<Rendered>, size: Size) -> Result<u32, Trap> {
+        let window = self.new_window(size, rendered.look, rendered.theme);
+        self.scene_of(window).set_still(rendered.is_still);
+        let state = &mut self.windows[window as usize];
+        state.is_moving = !rendered.is_still;
+        state.rendered = Some(rendered.clone());
         let resize = mosaic_scene::Input::Resize {
             size,
             scale: 1.0,
             insets: [0.0; 4],
         };
         self.with_host(window, |scene, host| scene.input(resize, host));
-        self.start_rendered(window, plan.comp, &props, level);
-        if !is_still && self.stopped.is_none() {
+        self.turn("the start", |rt| {
+            let level = rendered.level.clone();
+            rt.fill_window(window, rendered.comp, &rendered.props, level, true)
+        });
+        if !rendered.is_still && self.stopped.is_none() {
             // Its time has to be known from the first frame on.
             self.clock_of(window)?;
         }
         self.run_until_idle()?;
-        Ok(Value::Handle(Rc::new(Handle::TestView(window))))
-    }
-
-    fn start_rendered(
-        &mut self,
-        window: u32,
-        comp: CompId,
-        props: &[(mosaic_ir::CellId, Value)],
-        level: Rc<Level>,
-    ) {
-        self.turn("the start", |rt| {
-            rt.fill_window(window, comp, props, level, true)
-        });
+        Ok(window)
     }
 
     /// Lets time pass on a `TestClock`, and runs everything that was waiting for it, in order.
@@ -423,6 +544,13 @@ impl Runtime {
         let moving = self.moving_by(clock, |_| true);
         self.need_frames(&moving);
         self.run_until_idle()
+    }
+
+    /// Lets time pass on a `TestClock` in one step, as after a computer has slept. What was waiting goes on after it.
+    pub(crate) fn skip(&mut self, clock: &Rc<Scope>, by: f64) -> Result<(), Trap> {
+        self.run_until_idle()?;
+        self.set_time(clock, self.time_of(Some(clock)) + by.max(0.0));
+        self.advance(clock, 0.0)
     }
 
     /// The windows that go by a clock, have motion that takes time, and are what `is_wanted` says.

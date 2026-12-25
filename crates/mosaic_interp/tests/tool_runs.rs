@@ -11,8 +11,8 @@ use mosaic_interp::Code;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Memory, Platform};
 use mosaic_interp::tools::{
-    Changes, Dimension, Exploration, Explored, Limits, Outcome, Report, Setup, TestOptions,
-    explore, run_tests, variants,
+    Changes, Dimension, Exploration, Explored, Limits, Outcome, Report, Session, Setup,
+    TestOptions, explore, run_tests, variants,
 };
 use mosaic_ir::Program;
 use mosaic_scene::Size;
@@ -378,4 +378,86 @@ test "locks" { expect [Lock(code: 1)] == [] }
         !text.contains("uses:") && !text.contains("code: 1)]\n"),
         "{text}"
     );
+}
+
+#[test]
+fn a_thousand_values_that_need_each_other() {
+    let mut source = "component App {\n  state v0 = 1\n  Text(\"$v1000\")\n".to_owned();
+    for i in 1..=1000 {
+        source += &format!("  computed v{i} = v{} + 1\n", i - 1);
+    }
+    source += "}\ntest \"the last one\" {\n  let view = render App()\n  expect view.text() == \"1001\"\n}\n";
+    let report = run(&source, &TestOptions::default());
+    assert_eq!(report.failed(), 0, "{}", report.to_text());
+}
+
+const ENDS: &str = r#"
+context dark: bool = false
+component Counter {
+  state count: int = 1
+  Column(on disappear => print("${10 / (count - 3)}")) {
+    Text("$count")
+    Button(on click => count += 1) { "More" }
+  }
+}
+test "ends with two" {
+  let view = render Counter() with { dark: true } at (60px, 80px)
+  view.find(.button, "More").click()
+}
+test "fails before three" {
+  let view = render Counter() at (60px, 80px)
+  view.find(.button, "More").click()
+  expect view.has(.text, "Three")
+  view.find(.button, "More").click()
+}
+test "fails when it goes" {
+  let view = render Counter() at (60px, 80px)
+  view.find(.button, "More").click()
+  view.find(.button, "More").click()
+}
+test "shows nothing" { expect 1 == 1 }
+"#;
+
+/// What a test has on the screen stays there for whoever looks at it, and it passes or fails as it does with [`run_tests`].
+#[test]
+fn the_end_of_a_test_can_be_seen() {
+    let program = Rc::new(common::lower(ENDS));
+    let names: Vec<_> = program.tests.iter().map(|test| &*test.name).collect();
+    let report = run(ENDS, &TestOptions::default());
+    let after = |name: &str| {
+        let at = names.iter().position(|one| *one == name).unwrap();
+        let options = common::options();
+        let session =
+            Session::after_test(program.clone(), at, &world, Setup::default(), options).unwrap();
+        let has_failed = matches!(report.results[at].outcome, Outcome::Failed(_));
+        assert_eq!(session.stopped().is_some(), has_failed, "{name}");
+        session
+    };
+    let mut two = after("ends with two");
+    assert!(
+        two.tree().to_string().contains("Text \"2\""),
+        "{}",
+        two.tree()
+    );
+    assert_eq!(two.scene().window_size(), Size::new(60.0, 80.0));
+    assert!(two.is_dark());
+    // What the test said about its window stays, and the rest is up to whoever looks.
+    two.resize(Size::new(90.0, 40.0));
+    assert_eq!(two.scene().window_size(), Size::new(90.0, 40.0));
+    let early = after("fails before three");
+    assert_eq!(early.stopped().unwrap().code(), Code::TestExpect);
+    assert!(
+        early.tree().to_string().contains("Text \"2\""),
+        "{}",
+        early.tree()
+    );
+    // Only what runs when it goes away divides by zero, so it is still to be seen.
+    let late = after("fails when it goes");
+    assert_eq!(late.stopped().unwrap().code(), Code::IntDivideByZero);
+    assert!(
+        late.tree().to_string().contains("Text \"3\""),
+        "{}",
+        late.tree()
+    );
+    assert_eq!(after("shows nothing").windows(), []);
 }

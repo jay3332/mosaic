@@ -68,6 +68,7 @@ fn hash(e: &Expr, state: &mut impl Hasher) {
             Const::Char(c) => c.hash(state),
             Const::Str(s) => s.hash(state),
             Const::Color(c) => c.hash(state),
+            Const::Bytes(bytes) => bytes.hash(state),
             Const::Void => {}
         },
         ExprKind::Some(v) | ExprKind::Convert(_, v) => hash(v, state),

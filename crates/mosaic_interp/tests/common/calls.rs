@@ -3,7 +3,7 @@
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, discard, make};
 use mosaic_ir::{
-    BinaryOp, Const, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
+    BinaryOp, CellKind, Const, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
     TypeTable as T,
 };
 use mosaic_syntax::ast::{self, ArgKind};
@@ -79,6 +79,12 @@ impl Lower {
     pub(super) fn call(&mut self, env: &mut Env, call: &ast::Call, want: Option<TyId>) -> Expr {
         let args = plain(call.args.as_ref());
         match &call.callee.kind {
+            // What `mono` makes of it in the service of the library.
+            ast::ExprKind::Name(name) if name.as_str() == "storage_problem" => {
+                let (comp, ty) = (env.comp.expect("a service"), want.expect("a type"));
+                let cell = self.special(comp, name.as_str(), ty, CellKind::Environment(*name));
+                make(ExprKind::Cell(cell), ty)
+            }
             ast::ExprKind::Name(name) => {
                 if let Some(value) = self.name(env, *name) {
                     // A function that is there by name is called directly.

@@ -15,6 +15,7 @@ pub(crate) struct Before {
     unused: usize,
     stale: usize,
     passed: usize,
+    quantified: usize,
     works: usize,
     proofs: usize,
 }
@@ -29,6 +30,7 @@ impl Checker<'_> {
             unused: self.pending_unused.len(),
             stale: self.pending_stale.len(),
             passed: self.passed.len(),
+            quantified: self.quantified.len(),
             works: self.works.len(),
             proofs: self.pending_proofs.len(),
         }
@@ -50,7 +52,7 @@ impl Checker<'_> {
         let outside = |s: Span| !is_inside(s, code);
         keep(&mut self.diagnostics, before.diagnostics, |d| {
             // A circle is only found once, while the type of a cell isn't known yet.
-            outside(d.span) || matches!(d.code, "computed.cycle" | "state.order")
+            outside(d.place_in_code()) || matches!(d.code, "computed.cycle" | "state.order")
         });
         let index = &mut self.index;
         keep(&mut index.references, before.references, |r| outside(r.0));
@@ -62,6 +64,9 @@ impl Checker<'_> {
             outside(p.diagnostic.span)
         });
         keep(&mut self.passed, before.passed, |p| outside(p.span));
+        keep(&mut self.quantified, before.quantified, |effects| {
+            effects.iter().all(|e| outside(e.span))
+        });
         keep(&mut self.works, before.works, |w| outside(w.call));
         keep(&mut self.pending_proofs, before.proofs, |p| {
             outside(p.value.span)

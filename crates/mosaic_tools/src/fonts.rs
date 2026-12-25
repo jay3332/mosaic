@@ -2,6 +2,9 @@
 //!
 //! [`Fonts::of`] is asked by everything that shows a program or builds one. A program without fonts costs one question to the system for each package.
 
+mod kept;
+mod letters;
+
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
@@ -9,6 +12,8 @@ use mosaic_font::{FaceInfo, FontFile, Known, License, Opened, Problem};
 use mosaic_text::{FontData, FontDb};
 
 use crate::workspace::Workspace;
+pub use kept::{ending, kept, kept_smaller};
+pub use letters::{Shown, letters, usual};
 
 /// The files that were read before in this process.
 fn known() -> MutexGuard<'static, Known> {
@@ -73,7 +78,15 @@ impl Fonts {
                 continue;
             }
             let (files, problems) = mosaic_font::read(&package.folder, &mut known);
-            fonts.problems.extend(problems);
+            fonts
+                .problems
+                .extend(problems.into_iter().map(|mut problem| {
+                    if at > 0 {
+                        // Whoever reads it has no such file, and looks for the package.
+                        problem.message += &format!(" (in the package `{}`)", package.name);
+                    }
+                    problem
+                }));
             let before = fonts.all.len();
             for file in files {
                 let mut name = format!("{}/{}", mosaic_font::FOLDER, file.name);
@@ -146,7 +159,7 @@ impl Fonts {
 }
 
 /// As [`FontDb::family`] compares names.
-fn is_same(a: &str, b: &str) -> bool {
+pub fn is_same(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 

@@ -5,9 +5,13 @@
 
 mod bus;
 mod dl;
+mod exchange;
+mod forms;
 mod locale;
 mod memory;
+mod notes;
 mod portal;
+mod session;
 mod settings;
 mod uri;
 mod wake;
@@ -29,12 +33,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::app::{App, PixelFormat, Target};
-use crate::event::{Appearance, Event, Notice};
+use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
-use crate::options::{Options, WindowId};
+use crate::options::{Notification, Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
+use exchange::{Copied, Done, TypesDone};
+pub(crate) use forms::{clipboard_forms, offer_clipboard, read_clipboard_as};
 use memory::Memory;
+use notes::Notes;
 use portal::Portal;
+use session::Session;
 use settings::Settings;
 pub(crate) use wake::Wake;
 
@@ -73,6 +81,18 @@ fn restore_time(low: u32, now: f64) -> f64 {
     }
 }
 
+/// What the name of a type begins with that says that a copy is ours.
+const MARK: &str = "application/x-mosaic-copy-";
+
+/// Where text is pasted from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// What was copied by a command.
+    Clipboard,
+    /// What was selected with the mouse, for its middle button.
+    Primary,
+}
+
 /// What the loop has to tell the program.
 pub(crate) enum Item {
     Event(WindowId, Event),
@@ -80,6 +100,60 @@ pub(crate) enum Item {
     /// An assistive program needs the tree of a window.
     #[cfg(feature = "accessibility")]
     Tree(WindowId),
+}
+
+/// Something that has connections of its own to a message bus, because the program uses it. The loop only knows it by this, so that its code isn't even
+/// there in programs that never ask for it.
+trait Service {
+    /// What to wait for. Negative descriptors are nothing.
+    fn descriptors(&self) -> [libc::pollfd; 2];
+
+    /// Whether something has arrived already, so that nobody may sleep now.
+    fn has_waiting(&self) -> bool;
+
+    /// When to look again, even if nothing arrives.
+    fn deadline(&self) -> Option<f64> {
+        None
+    }
+
+    /// Handles what arrived.
+    fn pump(&mut self, queue: &mut VecDeque<Item>);
+}
+
+/// Hears of sleep and of the end of the session.
+trait Watching: Service {
+    /// Whether the program doesn't know yet that this is the end.
+    fn ends(&mut self) -> bool;
+
+    /// The program has heard of sleep or of the end, and has done what it wanted to do.
+    fn heard(&mut self, end: bool);
+
+    /// Whether the program is to end now.
+    fn is_over(&self) -> bool;
+}
+
+/// Shows notifications.
+trait Showing: Service {
+    fn show(&mut self, request: RequestId, notification: Notification, queue: &mut VecDeque<Item>);
+
+    fn withdraw(&mut self, request: RequestId);
+
+    /// What lets a window have the focus after a click.
+    fn take_token(&mut self) -> Option<String>;
+
+    /// Sends what is still to be sent before the program ends.
+    fn finish(&mut self);
+}
+
+fn poll_for(bus: Option<&bus::Bus>) -> libc::pollfd {
+    libc::pollfd {
+        fd: bus.map_or(-1, bus::Bus::descriptor),
+        events: match bus {
+            Some(bus) if bus.wants_to_write() => libc::POLLIN | libc::POLLOUT,
+            _ => libc::POLLIN,
+        },
+        revents: 0,
+    }
 }
 
 /// What X11 and Wayland share.
@@ -92,8 +166,42 @@ pub(crate) struct Common {
     next_window: u32,
     appearance: Appearance,
     portal: Portal,
+    /// Hears of sleep and of the end of the session, if the program wants that.
+    session: Option<Box<dyn Watching>>,
+    /// The program's notifications, from the first one on.
+    notes: Option<Box<dyn Showing>>,
+    /// Lets one of our windows have the focus, because the user has clicked something of ours that isn't a window.
+    token: Option<String>,
     #[cfg(feature = "accessibility")]
     access: access::Access,
+}
+
+pub(crate) fn watch_session(backend: &mut dyn Backend) {
+    let common = backend.common();
+    if common.session.is_none() {
+        let session = Session::new(&common.options, common.wake.clone());
+        common.session = Some(Box::new(session));
+    }
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(
+    backend: &mut dyn Backend,
+    request: RequestId,
+    notification: Notification,
+) {
+    let common = backend.common();
+    let options = &common.options;
+    let notes = common
+        .notes
+        .get_or_insert_with(|| Box::new(Notes::new(options)));
+    notes.show(request, notification, &mut common.queue);
+}
+
+pub(crate) fn withdraw_notification(backend: &mut dyn Backend, request: RequestId) {
+    if let Some(notes) = &mut backend.common().notes {
+        notes.withdraw(request);
+    }
 }
 
 impl Common {
@@ -108,6 +216,9 @@ impl Common {
         Ok(Self {
             #[cfg(feature = "accessibility")]
             access: access::Access::new(&options),
+            session: None,
+            notes: None,
+            token: None,
             options,
             queue: VecDeque::new(),
             wake,
@@ -128,6 +239,15 @@ impl Common {
         self.queue.push_back(Item::Event(window, event));
     }
 
+    fn notice(&mut self, notice: Notice) {
+        self.queue.push_back(Item::Notice(notice));
+    }
+
+    /// Whether the middle button pastes: when the program takes part in it, and the user hasn't turned it off in GNOME.
+    fn pastes_primary(&self) -> bool {
+        self.options.primary_selection && !self.portal.settings.no_primary
+    }
+
     /// Reads what arrived from the message buses.
     fn pump(&mut self) {
         self.portal.pump(&mut self.appearance, &mut self.queue);
@@ -138,11 +258,29 @@ impl Common {
             }
             self.access.pump(&mut self.queue);
         }
+        if let Some(session) = &mut self.session {
+            session.pump(&mut self.queue);
+            self.quit |= session.is_over();
+        }
+        if let Some(notes) = &mut self.notes {
+            notes.pump(&mut self.queue);
+            if let Some(token) = notes.take_token() {
+                self.token = Some(token);
+            }
+        }
     }
 
-    /// Gets files that were dropped as keys.
-    fn retrieve(&mut self, dropped: &mut Vec<portal::Keyed>) {
-        for files in dropped.drain(..) {
+    /// What listens to more than the portal does.
+    fn services(&self) -> impl Iterator<Item = &dyn Service> {
+        let session = self.session.as_deref().map(|s| s as &dyn Service);
+        session
+            .into_iter()
+            .chain(self.notes.as_deref().map(|n| n as &dyn Service))
+    }
+
+    /// Gets files that came as keys.
+    fn retrieve(&mut self, keyed: &mut Vec<exchange::Keyed>) {
+        for files in keyed.drain(..) {
             self.portal.retrieve_files(files, &mut self.queue);
         }
     }
@@ -203,8 +341,6 @@ impl Canvas {
 
 /// What the loop needs from X11 or Wayland besides what programs ask for.
 pub(crate) trait Desktop: Backend {
-    fn common(&mut self) -> &mut Common;
-
     /// The connection to the display server.
     fn descriptor(&self) -> i32;
 
@@ -213,6 +349,15 @@ pub(crate) trait Desktop: Backend {
 
     /// Sends what was requested. True when events are already waiting in memory, so that `poll` wouldn't notice them.
     fn flush(&mut self) -> bool;
+
+    /// Puts something of ours on the clipboard.
+    fn copy(&mut self, what: Rc<dyn Copied>);
+
+    /// Asks which types are on the clipboard.
+    fn read_types(&mut self, done: TypesDone);
+
+    /// Asks for the first of these types that is on the clipboard.
+    fn read_as(&mut self, names: Vec<String>, done: Done);
 
     /// Pipes to other programs that text goes through.
     fn transfers(&self) -> Vec<libc::pollfd> {
@@ -253,9 +398,19 @@ pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> 
     let mut shell = Shell::new(connect(options)?);
     app.start(&mut shell);
     let result = turn_until_done(&mut shell, &mut *app);
+    // The display server has ended, and with it the session.
+    if result.is_err()
+        && let Some(session) = &mut shell.backend.common().session
+        && session.ends()
+    {
+        app.notice(&mut shell, Notice::Ending);
+    }
     // While there are still windows, which a GPU library may have to let go of.
     drop(app);
     if result.is_ok() {
+        if let Some(notes) = &mut shell.backend.common().notes {
+            notes.finish();
+        }
         shell.backend.finish();
     }
     result
@@ -334,7 +489,12 @@ fn deliver(shell: &mut Shell, app: &mut dyn App, item: Item) {
             if notice == Notice::Appearance {
                 shell.backend.theme_changed();
             }
+            let is_end = notice == Notice::Ending;
+            let is_awaited = is_end || notice == Notice::Sleep;
             app.notice(shell, notice);
+            if is_awaited && let Some(session) = &mut shell.backend.common().session {
+                session.heard(is_end);
+            }
         }
         #[cfg(feature = "accessibility")]
         Item::Tree(window) => {
@@ -361,6 +521,10 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
     };
     soonest(common.wake_at);
     soonest(common.portal.deadline());
+    for service in common.services() {
+        fds.extend(service.descriptors());
+        soonest(service.deadline());
+    }
     let ours = [
         display,
         common.wake.descriptor(),
@@ -385,7 +549,9 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
             fds[3].events |= libc::POLLOUT;
         }
     }
-    let busy = !common.queue.is_empty() || common.portal.has_waiting();
+    let busy = !common.queue.is_empty()
+        || common.portal.has_waiting()
+        || common.services().any(Service::has_waiting);
     #[cfg(feature = "accessibility")]
     let busy = busy || common.access.has_waiting();
     // Last, because everything above may have sent something, and waiting for answers may have read events.

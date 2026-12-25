@@ -50,7 +50,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, everything that can be read | `text`, `value`, `label` |
 | `press(.enter)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
-| `spoken`, what is read aloud | `bounds`, where it is without motion |
+| `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
 
@@ -130,6 +130,10 @@ test "searches when nobody types any more" {
 ```
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
+
+`TestRandom(seed: 7)` does the same for `random`: it gives numbers that look like chance and are the same ones every time.
+
+`clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
 
 Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:
 
@@ -236,13 +240,47 @@ test "still has the books of yesterday" {
 
 A test may use services directly, without `consume`.
 
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
+
+## Closing and opening again
+
+Does your program remember what it should? `view.restart()` closes it and opens it again. Every `state` begins anew, and what is in `storage` and `files` is still there:
+
+```mosaic
+component Notepad {
+  consume storage
+  state text = storage.get("note") ?? ""
+  TextInput(
+    label: "Note",
+    value: text,
+    on change(new) {
+      text = new
+      storage.set("note", new)
+    },
+  )
+}
+
+test "the note is still there" {
+  let view = render Notepad()
+  view.find(.text_field, "Note").type("Buy milk")
+  view.restart()
+  expect view.find(.text_field, "Note").value == "Buy milk"
+}
+```
+
+A view that you have found before is gone after it. Find it again.
+
 ## Other sizes
 
 `render App() at (390px, 844px)` makes a screen of the size of a phone. If there are services too, they come first: `render App() with { clock } at (390px, 844px)`. Without a size it is 1280 by 800.
 
+## See what a test sees
+
+`mosaic render --test "a long name" -o out.png` makes a picture of what this test has on the screen at its end, or where it fails, and `mosaic tree --test "a long name"` lists it. So a test is also a sample: `mosaic render BookRow --test "a long name"` shows the row in that state.
+
 ## What not to test
 
-- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff` compares looks, layout and pictures with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.

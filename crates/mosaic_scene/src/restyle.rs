@@ -105,7 +105,7 @@ impl Scene {
     }
 
     /// The rules that hold for a node, by its bits.
-    fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
+    pub(crate) fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
         stack.all_holding(node.rules, |rule| self.facts(node, ix, stack).hold(rule))
     }
 
@@ -651,7 +651,7 @@ impl Scene {
     fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
         let mut made = (**from).clone();
         self.build(ix, Group::Inherited, |scene, prop, value| {
-            made.set(prop, value, from, scene.fonts.get_mut());
+            made.set(prop, value, from, &mut scene.fonts.borrow_mut());
         });
         made
     }
@@ -825,6 +825,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         gap,
         line_gap,
         columns,
+        rows,
         column_span,
         row_span,
         align,
@@ -850,7 +851,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && (align, align_self) == (&b.align, &b.align_self)
         && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
         && (clip, beside) == (&b.clip, &b.beside)
-        && columns == &b.columns
+        && (columns, rows) == (&b.columns, &b.rows)
 }
 
 #[cfg(test)]

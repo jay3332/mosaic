@@ -53,7 +53,8 @@ impl<'a> Checker<'a> {
             // Which one is the first doesn't depend on what somebody looks at.
             let earlier = first;
             first = first.or(Some(ast.name.span));
-            if !self.is_looked_at(module) {
+            let place = self.others[id].item.span;
+            if !self.is_code_looked_at(module, Some(place)) {
                 self.partial.insert(module);
                 continue;
             }
@@ -103,9 +104,20 @@ impl<'a> Checker<'a> {
         self.settings_of_app(module, ast);
         let targets = self.targets(ast);
         let provides = self.services_of_app(module, ast);
-        let routes = self.routes(module, ast);
-        let windows = self.windows(module, ast);
-        let on_stop = self.on_stop(module, ast);
+        let is_shown = !self.is_out_of_sight(module);
+        let shows_routes = self.apps.router.is_some_and(|(comp, _)| self.is_used(comp));
+        let routes = match is_shown || shows_routes {
+            true => self.routes(module, ast),
+            false => Vec::new(),
+        };
+        let windows = match is_shown {
+            true => self.windows(module, ast),
+            false => Vec::new(),
+        };
+        let on_stop = match is_shown {
+            true => self.on_stop(module, ast),
+            false => None,
+        };
         if let Some(app) = &mut self.program.app {
             app.on_stop = on_stop;
             app.targets = targets;
@@ -133,6 +145,8 @@ impl<'a> Checker<'a> {
                 args: Vec::new(),
                 titles: Vec::new(),
             });
+            // No view of the program mentions it.
+            self.uses_comp(comp);
         }
     }
 

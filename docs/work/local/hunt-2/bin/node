@@ -1,0 +1,4 @@
+#!/bin/bash
+# Stands in front of the real `node` in PATH, and keeps the page that the fuzzer plays: KEEP=<folder> PATH=<this folder>:$PATH.
+if [ -f app.js ] && [ -n "$KEEP" ]; then rm -rf "$KEEP/page"; cp -r . "$KEEP/page"; fi
+PATH=${PATH#*:} exec node "$@"

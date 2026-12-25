@@ -35,7 +35,7 @@ use mosaic_text::unicode::{Graphemes, Props};
 use crate::abi::{App, Frame, slice};
 use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, Sharing};
 use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
@@ -63,6 +63,7 @@ pub(crate) struct Tests {
     clock: u32,
     test_clock: *const c_void,
     clock_starts: Option<unsafe extern "C" fn(*const Inst) -> f64>,
+    test_random: *const c_void,
     random_seed: Option<unsafe extern "C" fn(*const Inst) -> i32>,
     language: *const c_char,
 }
@@ -186,6 +187,8 @@ struct State {
     at: At,
     /// What windows have around them, unless a `render` says something else.
     look: Look,
+    /// The window of each `TestView`, which is another one after a `restart`.
+    views: Vec<usize>,
     windows: Vec<Shown>,
     /// What `mos_found` stands for: a window and a view in it.
     found: Vec<(usize, NodeId)>,
@@ -303,6 +306,9 @@ fn do_what_is_left() -> Result<bool, Trap> {
 }
 
 fn needs_frame(window: usize) -> bool {
+    if !with(|rt| rt.windows[window].is_open()) {
+        return false;
+    }
     let next = state(|state| {
         let shown = &state.windows[window];
         if shown.is_stale || shown.seen != turn() {
@@ -332,6 +338,7 @@ fn give_answer() -> bool {
             Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, &answer),
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
+            Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..)) => {}
             None if first.is_some() || with(|rt| rt.images.are_coming()) => {
@@ -349,15 +356,16 @@ fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
-            Wish::Copy(text) => {
+            Wish::Copy { ticket, text } => {
                 state(|state| state.clipboard = Some(text));
-                continue;
+                (ticket, Answer::Done(true))
             }
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
             Wish::Choose { ticket, .. } => (ticket, Answer::Files(Vec::new())),
             Wish::SaveAs { ticket, .. }
-            | Wish::Notify { ticket, .. }
-            | Wish::Share { ticket, .. } => (ticket, Answer::Done(false)),
+            | Wish::AskToNotify(ticket)
+            | Wish::Notify { ticket, .. } => (ticket, Answer::Done(false)),
+            Wish::Share { ticket, .. } => (ticket, Answer::Shared(Sharing::Cancelled)),
         };
         state(|state| state.arrived.push(Arrival::Answer(ticket, answer)));
     }
@@ -402,6 +410,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             motion: -1,
             theme: -1,
         },
+        views: Vec::new(),
         windows: Vec::new(),
         found: Vec::new(),
         clipboard: None,

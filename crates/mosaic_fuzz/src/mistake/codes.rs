@@ -33,6 +33,14 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "asset.font",
         "it depends on the fonts of the package, and `family` with another name is right with `.native`",
     ),
+    (
+        "asset.kind",
+        "the right program needs a file in its package",
+    ),
+    (
+        "asset.missing",
+        "the right program needs a file in its package",
+    ),
     ("export.name", "only building a library says it"),
     ("export.type", "only building a library says it"),
     (
@@ -85,8 +93,4 @@ pub const NOT_COVERED: &[(&str, &str)] = &[
         "all tokens of the standard groups have values in `Base`, and a new one has a value where it is declared",
     ),
     ("view.duplicate_key", "it is reported while a program runs"),
-    (
-        "type.too_large",
-        "it needs a type with thousands of parts, which the tests of the checker have",
-    ),
 ];

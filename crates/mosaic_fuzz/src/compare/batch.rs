@@ -41,6 +41,9 @@ pub(super) trait Batch {
         found.map(|(id, _)| id)
     }
 
+    /// Hears of programs that were checked together, before they are built.
+    fn prepare(&mut self, _: &Accepted) {}
+
     /// Makes a program that can call each of these functions, which have no parameters.
     fn build(&mut self, program: &Rc<Program>, mains: &[FuncId]) -> Result<(), Unbuilt>;
 
@@ -59,7 +62,7 @@ pub(super) trait Batch {
     }
 }
 
-fn broken(why: impl Into<String>) -> Outcome {
+pub(super) fn broken(why: impl Into<String>) -> Outcome {
     Outcome {
         lines: Vec::new(),
         trees: Vec::new(),
@@ -126,6 +129,7 @@ pub(super) fn run(
                 None => out[i] = Some(broken("the function that does everything is gone")),
             }
         }
+        batch.prepare(first);
         go(batch, &speaking(program, &mut mains), &mains, &mut out);
     }
     out

@@ -34,6 +34,12 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Order.* Declarations in a module may have any order, and use each other freely. Nothing runs when a module is imported.
 
+*Pictures.* `asset("photos/cat.png")` is a picture in the package of the module where this is written. It comes with the program, on every target.
+The path starts at the folder of the package, has `/` between its parts, and is written like the file, also in upper and lower case. Its ending says what the file is: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, in upper or lower case.
+
+#error-rule("asset.missing")[The package has no file with the path in `asset(path)`. Or the path is empty, is an address, has a `\`, starts with `/` or `./`, or leads out of the package.]
+#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of the endings of pictures.]
+
 === Dependencies and versions <declarations-dependencies>
 
 A dependency is a table with one of these two forms:
@@ -123,10 +129,12 @@ So a new version of a dependency or of the library never changes which module an
 === The prelude <declarations-prelude>
 
 The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except for those of the standard modules with a name:
-- `json` is `core/json.mos`. Its functions are `json.encode` and `json.decode`. Its name belongs to the prelude, so they work everywhere; `import json` is allowed and changes nothing. Its other items are in the prelude.
+- `json` is `core/json.mos`, and `url` is `core/url.mos`. Their names belong to the prelude, so `json.encode(x)` and `url.encode(s)` work everywhere; `import json` and `import url` are allowed and change nothing. The other items of `core/json.mos` and `core/url.mos` are in the prelude.
 - `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
+- `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 
+The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
 The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>

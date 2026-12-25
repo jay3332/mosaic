@@ -1,0 +1,4854 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 50265edef..f93f48b49 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -866,6 +866,7 @@ dependencies = [
+  "mosaic_syntax",
+  "mosaic_text",
+  "mosaic_tui",
++ "mosaic_watch",
+  "terminal_size",
+  "unicode-width",
+ ]
+@@ -890,6 +891,14 @@ dependencies = [
+  "mosaic_vulkan",
+ ]
+ 
++[[package]]
++name = "mosaic_watch"
++version = "0.1.0"
++dependencies = [
++ "libc",
++ "windows-sys",
++]
++
+ [[package]]
+ name = "naga"
+ version = "27.0.3"
+diff --git a/crates/mosaic_preview/src/source.rs b/crates/mosaic_preview/src/source.rs
+index c6d29b49a..d922579f0 100644
+--- a/crates/mosaic_preview/src/source.rs
++++ b/crates/mosaic_preview/src/source.rs
+@@ -4,7 +4,7 @@ use std::cell::Cell;
+ use std::collections::HashMap;
+ use std::path::PathBuf;
+ use std::sync::mpsc::{Receiver, Sender, channel};
+-use std::sync::{Arc, OnceLock};
++use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+ use std::thread;
+ use std::time::{SystemTime, UNIX_EPOCH};
+ 
+@@ -18,7 +18,7 @@ use mosaic_syntax::ast::ItemKind;
+ use mosaic_tools::fix::fix;
+ use mosaic_tools::run::system::folder_for;
+ use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
+-use mosaic_tools::watch::Watcher;
++use mosaic_tools::watch::{Waker, Watcher};
+ use mosaic_tools::{Answer, Failure, Workspace};
+ 
+ use crate::preview::PATIENCE;
+@@ -79,12 +79,20 @@ pub enum Order {
+ 
+ /// The way to the thread that knows the files.
+ #[derive(Clone)]
+-pub struct Orders(Sender<Order>);
++pub struct Orders {
++    orders: Sender<Order>,
++    /// That thread sleeps while no file changes. This is there once it has files to wait for.
++    waker: Arc<Mutex<Option<Waker>>>,
++}
+ 
+ impl Orders {
+     pub fn give(&self, order: Order) {
+         // It has ended if nobody watches.
+-        let _ = self.0.send(order);
++        let _ = self.orders.send(order);
++        let waker = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
++        if let Some(waker) = &*waker {
++            waker.wake();
++        }
+     }
+ }
+ 
+@@ -103,6 +111,8 @@ pub fn ring(bell: &Bell) {
+ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
+     let (sender, receiver) = channel();
+     let (orders, orders_here) = channel();
++    let waker = Arc::new(Mutex::new(None));
++    let wakes = waker.clone();
+     let bell = Bell::default();
+     let window = bell.clone();
+     let send = move |news| {
+@@ -118,6 +128,7 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
+             around,
+         } = source;
+         let mut watcher = Watcher::for_sources(workspace.watched());
++        *wakes.lock().unwrap_or_else(PoisonError::into_inner) = Some(watcher.waker());
+         let mut is_first = true;
+         // Pictures and fonts matter as much as the code that names them.
+         let mut assets = HashMap::new();
+@@ -160,7 +171,7 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
+     };
+     let thread = thread::Builder::new().stack_size(STACK).spawn(work);
+     thread.expect("the system gives a thread");
+-    (receiver, Orders(orders), bell)
++    (receiver, Orders { orders, waker }, bell)
+ }
+ 
+ /// The files of the program that shows what is wrong.
+diff --git a/crates/mosaic_tools/Cargo.toml b/crates/mosaic_tools/Cargo.toml
+index bbd004102..e0ede0b10 100644
+--- a/crates/mosaic_tools/Cargo.toml
++++ b/crates/mosaic_tools/Cargo.toml
+@@ -23,6 +23,7 @@ mosaic_interp.workspace = true
+ mosaic_paint.workspace = true
+ mosaic_prove = { path = "../mosaic_prove" }
+ mosaic_text.workspace = true
++mosaic_watch = { path = "../mosaic_watch" }
+ # Both are small, and have no unsafe code that we would have to write otherwise.
+ terminal_size = "0.4"
+ unicode-width = { version = "0.2", default-features = false }
+diff --git a/crates/mosaic_tools/src/run/watchdog.rs b/crates/mosaic_tools/src/run/watchdog.rs
+index 138d65557..a17ae5f87 100644
+--- a/crates/mosaic_tools/src/run/watchdog.rs
++++ b/crates/mosaic_tools/src/run/watchdog.rs
+@@ -12,18 +12,22 @@ const LAST: Duration = Duration::from_secs(1);
+ /// How many times as long as its patience a watchdog waits for a program that gets hardly any time from a busy machine.
+ const SLOWEST: u32 = 4;
+ 
+-/// Looks from another thread how long the program has been busy.
++/// Looks from another thread how long the program has been busy, and sleeps while the program waits.
+ #[derive(Debug)]
+ pub struct Watchdog {
+     shared: Arc<Shared>,
+     begun: Instant,
+-    /// The thread ends when this is gone.
+-    _is_needed: Sender<()>,
++    /// Wakes the thread, which ends when this is gone.
++    wake: Sender<()>,
+ }
+ 
+ struct Shared {
+     /// When the program began with something, in ms and never 0. 0 when it waits.
+     since: AtomicU64,
++    /// The thread has seen that the program waits, and sleeps until somebody wakes it.
++    sleeps: AtomicBool,
++    #[cfg(test)]
++    looks: AtomicU64,
+     /// What stops it.
+     cancel: Mutex<Arc<AtomicBool>>,
+     /// Says whether somebody wants it to end.
+@@ -48,17 +52,31 @@ impl Watchdog {
+     fn measured(patience: Duration, computed: fn() -> Option<Duration>) -> std::io::Result<Self> {
+         let shared = Arc::new(Shared {
+             since: AtomicU64::new(0),
++            sleeps: AtomicBool::new(false),
++            #[cfg(test)]
++            looks: AtomicU64::new(0),
+             cancel: Mutex::default(),
+             is_over: Mutex::default(),
+             was_ended: AtomicBool::new(false),
+         });
+         let begun = Instant::now();
+-        let (needed, is_needed) = channel();
++        let (wake, woken) = channel();
+         let of_thread = shared.clone();
+         let look = move || {
+             // What it is busy with, and how long it had computed when that was first seen.
+             let mut seen = (0, None);
+-            while is_needed.recv_timeout(patience / 20) == Err(RecvTimeoutError::Timeout) {
++            loop {
++                // Each side writes its own value before it reads the other one's, so one of them sees that there is something to do.
++                of_thread.sleeps.store(true, Ordering::SeqCst);
++                if of_thread.since.load(Ordering::SeqCst) == 0 && woken.recv().is_err() {
++                    return;
++                }
++                of_thread.sleeps.store(false, Ordering::SeqCst);
++                if woken.recv_timeout(patience / 20) == Err(RecvTimeoutError::Disconnected) {
++                    return;
++                }
++                #[cfg(test)]
++                of_thread.looks.fetch_add(1, Ordering::Relaxed);
+                 let since = of_thread.since.load(Ordering::Acquire);
+                 let now = begun.elapsed().as_millis() as u64;
+                 let busy = Duration::from_millis(now.saturating_sub(since));
+@@ -94,7 +112,7 @@ impl Watchdog {
+         Ok(Self {
+             shared,
+             begun,
+-            _is_needed: needed,
++            wake,
+         })
+     }
+ 
+@@ -136,7 +154,13 @@ impl Watchdog {
+     /// The program does something, which has to end.
+     pub fn during<R>(&self, work: impl FnOnce() -> R) -> R {
+         let now = self.begun.elapsed().as_millis() as u64;
+-        self.shared.since.store(now.max(1), Ordering::Release);
++        self.shared.since.store(now.max(1), Ordering::SeqCst);
++        if self.shared.sleeps.load(Ordering::SeqCst)
++            && self.shared.sleeps.swap(false, Ordering::SeqCst)
++        {
++            // It only fails if the thread is gone, and then nobody has to be told.
++            let _ = self.wake.send(());
++        }
+         let result = work();
+         self.shared.since.store(0, Ordering::Release);
+         result
+@@ -189,6 +213,30 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn sleeps_while_the_program_waits() {
++        let dog = Watchdog::new(Duration::from_millis(200)).unwrap();
++        let looks = || dog.shared.looks.load(Ordering::Relaxed);
++        let begun = Instant::now();
++        thread::sleep(Duration::from_millis(300));
++        assert_eq!(looks(), 0);
++        for _ in 0..3 {
++            let mut seen = looks();
++            dog.during(|| {
++                while looks() == seen {
++                    assert!(begun.elapsed() < Duration::from_secs(60));
++                    thread::sleep(Duration::from_millis(5));
++                }
++            });
++            // It sees that the program waits again, and then nothing more.
++            while seen != looks() {
++                assert!(begun.elapsed() < Duration::from_secs(60));
++                seen = looks();
++                thread::sleep(Duration::from_millis(300));
++            }
++        }
++    }
++
+     #[test]
+     fn stops_only_what_is_too_long() {
+         let dog = Watchdog::new(Duration::from_millis(400)).unwrap();
+diff --git a/crates/mosaic_tools/src/watch.rs b/crates/mosaic_tools/src/watch.rs
+index b513ce124..d3795af47 100644
+--- a/crates/mosaic_tools/src/watch.rs
++++ b/crates/mosaic_tools/src/watch.rs
+@@ -1,28 +1,43 @@
+ //! Waiting for changes to files.
+ //!
+-//! This looks at all files again and again, which works everywhere: in containers, on network disks, and for editors that
+-//! replace files instead of writing them. A look at a thousand files takes a few milliseconds, and the pause between two
+-//! grows with the time that one takes, so that waiting needs about two percent of a processor at most.
++//! The system tells when something happens to a file, and then this looks at it. What was told is only a reason to look: what counts is what is
++//! found. So a change is noticed a few milliseconds after a file was saved, however many there are, and nothing is done while nothing happens.
++//!
++//! Not everything is told everywhere, such as on network disks. There this also looks at all files again and again. A look at a thousand files
++//! takes a few milliseconds, and the pause between two grows with the time that one takes, so that waiting needs about two percent of a
++//! processor at most.
++//!
++//! No system says everything that it doesn't tell. So this also looks where everything should be told, but rarely. When it finds something twice
++//! that nobody has told, it doesn't rely on the system any more.
+ 
+ use std::collections::BTreeMap;
+-use std::fs::{self, Metadata};
++use std::fs::{self, FileType, Metadata};
+ use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
++use std::ops::Bound;
+ use std::path::{Path, PathBuf};
+-use std::thread;
+ use std::time::{Duration, Instant, SystemTime};
+ 
+ use mosaic_base::source::is_code_at;
+ use mosaic_check::package::LANGUAGES;
++pub use mosaic_watch::Waker;
++use mosaic_watch::{Heard, Listener, Place};
+ 
+-/// The shortest pause between two looks.
++/// The shortest pause between two looks at all files.
+ const PAUSE: Duration = Duration::from_millis(60);
+ 
++/// The same while everything is told. This is only for what nobody has thought of.
++const RARELY: Duration = Duration::from_secs(2);
++
+ /// How long nothing must change before a change counts as complete: editors and version control write many files at once.
+ const QUIET: Duration = Duration::from_millis(30);
+ 
+-/// The same while one of the changed files is empty. Many programs empty a file before they write it, and an empty file has no mistakes.
++/// The same while one of the changed files is empty, or while a program still has it open to write it. Many programs empty a file before they
++/// write it, and an empty file has no mistakes.
+ const BETWEEN: Duration = Duration::from_millis(250);
+ 
++/// A file that is open longer than this isn't waited for any more. Some programs only close it when they end.
++const PATIENCE: Duration = Duration::from_secs(2);
++
+ /// Some systems only remember to the second or two when a file was changed. So a file that was changed a moment ago is
+ /// also compared by what is in it.
+ const RECENT: Duration = Duration::from_millis(2500);
+@@ -30,11 +45,24 @@ const RECENT: Duration = Duration::from_millis(2500);
+ /// Notices when files change.
+ #[derive(Debug)]
+ pub struct Watcher {
+-    /// Files and folders to look at.
++    /// Files and folders to look at, sorted. A program can have thousands of them, and for each message this looks for the few that it is about.
+     places: Vec<PathBuf>,
+     /// Which files in folders count.
+     filter: fn(&Path) -> bool,
+     known: BTreeMap<PathBuf, State>,
++    /// Hears from the system what happens to the files.
++    listener: Listener,
++    /// The listener has these places by now. It has nothing before somebody waits.
++    is_listening: bool,
++    /// Something has happened, and nobody knows where. So this has to look at all files soon.
++    must_look: bool,
++    /// What the last rare look has found although nobody had told it. That may still come: a message can be on its way during a look.
++    untold: Vec<PathBuf>,
++    /// It never came. So the system doesn't tell everything here, whatever it says.
++    is_deaf: bool,
++    /// When this has looked at all files for the last time, and how long that took.
++    looked: Instant,
++    took: Duration,
+ }
+ 
+ #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+@@ -43,16 +71,27 @@ struct State {
+     size: u64,
+     /// Of what is in the file, if it was changed a moment ago.
+     content: Option<u64>,
++    /// It has more than one name (a hard link). Nobody tells when it is written by another one.
++    is_shared: bool,
+ }
+ 
+ impl Watcher {
+     /// Remembers how the files are now. `filter` says which files in folders count; hidden ones never do.
+-    pub fn new(places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
++    pub fn new(mut places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
++        let start = Instant::now();
++        places.sort();
+         let known = look(&places, filter, &BTreeMap::new());
+         Self {
+             places,
+             filter,
+             known,
++            listener: Listener::new(),
++            is_listening: false,
++            must_look: false,
++            untold: Vec::new(),
++            is_deaf: false,
++            looked: Instant::now(),
++            took: start.elapsed(),
+         }
+     }
+ 
+@@ -70,7 +109,8 @@ impl Watcher {
+     }
+ 
+     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
+-    pub fn set_places(&mut self, places: Vec<PathBuf>) {
++    pub fn set_places(&mut self, mut places: Vec<PathBuf>) {
++        places.sort();
+         if places == self.places {
+             return;
+         }
+@@ -79,58 +119,196 @@ impl Watcher {
+             self.known.entry(place).or_insert(state);
+         }
+         self.places = places;
++        self.is_listening = false;
++    }
++
++    /// Something for other threads that ends the sleep in [`Watcher::wait`], so that it asks `go_on` again.
++    pub fn waker(&self) -> Waker {
++        self.listener.waker()
+     }
+ 
+     /// What has changed since the last time, without waiting: files that are new, different or gone, sorted.
+     pub fn changes(&mut self) -> Vec<PathBuf> {
++        let start = Instant::now();
+         let now = look(&self.places, self.filter, &self.known);
+-        let is_other = |(place, state): &(&PathBuf, &State)| match self.known.get(*place) {
+-            Some(before) => before.differs(state),
+-            None => true,
+-        };
+-        let mut changed: Vec<PathBuf> = now
+-            .iter()
+-            .filter(is_other)
+-            .map(|(p, _)| p.clone())
+-            .collect();
+-        let gone = self.known.keys().filter(|place| !now.contains_key(*place));
+-        changed.extend(gone.cloned());
+-        changed.sort();
++        let changed = different(&self.known, &now);
+         self.known = now;
++        self.must_look = false;
++        self.looked = Instant::now();
++        self.took = start.elapsed();
++        changed
++    }
++
++    /// The same for these files only, and for everything below those that are folders. They are sorted.
++    fn changes_at(&mut self, told: &[PathBuf]) -> Vec<PathBuf> {
++        let mut changed = Vec::new();
++        let mut last: Option<&PathBuf> = None;
++        for there in told {
++            // What is below a folder was looked at with it.
++            if last.is_some_and(|last| there.starts_with(last)) {
++                continue;
++            }
++            last = Some(there);
++            let from = (Bound::Included(there.as_path()), Bound::Unbounded);
++            let before = self.known.range::<Path, _>(from);
++            let before = before.take_while(|(place, _)| place.starts_with(there));
++            let before: BTreeMap<_, _> = before.map(|(p, state)| (p.clone(), *state)).collect();
++            let mut now = BTreeMap::new();
++            let from = self.places.partition_point(|place| place < there);
++            let below = self.places[from..].iter();
++            for place in below.take_while(|place| place.starts_with(there)) {
++                at(place, self.filter, &before, &mut now);
++            }
++            let is_place = |path: &Path| {
++                let found = self.places.binary_search_by(|p| p.as_path().cmp(path));
++                found.is_ok()
++            };
++            if there.ancestors().skip(1).any(is_place)
++                && let Ok(data) = fs::symlink_metadata(there)
++            {
++                inside(
++                    there.clone(),
++                    data.file_type(),
++                    self.filter,
++                    &before,
++                    &mut now,
++                );
++            }
++            changed.extend(different(&before, &now));
++            for place in before.keys() {
++                self.known.remove(place);
++            }
++            self.known.extend(now);
++        }
+         changed
+     }
+ 
+     /// Waits until something changes, and then until nothing changes any more. Gives nothing if that takes longer than
+-    /// `limit`, or if `go_on`, which is asked between two looks, says no.
++    /// `limit`, or if `go_on` says no. That is asked each time before this sleeps, so whoever changes its answer wakes this
++    /// with a [`Waker`].
+     pub fn wait(&mut self, limit: Option<Duration>, go_on: &dyn Fn() -> bool) -> Vec<PathBuf> {
+         let start = Instant::now();
++        let mut changed = Vec::new();
++        if self.is_listening && self.hears_all() {
++            // What was told since the last time.
++            changed = self.next(Some(Duration::ZERO), PAUSE);
++        }
++        if changed.is_empty() {
++            self.listen();
++            // For what has happened before that. It is done each time, so that a missing message would only mean that a change is noticed later.
++            changed = self.changes();
++        }
++        while changed.is_empty() {
++            let rest = limit.map(|limit| limit.saturating_sub(start.elapsed()));
++            if rest == Some(Duration::ZERO) || !go_on() {
++                return changed;
++            }
++            changed = self.next(rest, PAUSE.max(self.took * 50));
++        }
++        self.complete(&mut changed);
++        changed
++    }
++
++    /// Adds what else changes, until nothing does any more. Sorts it.
++    fn complete(&mut self, changed: &mut Vec<PathBuf>) {
++        let start = Instant::now();
++        let mut last = start;
+         loop {
+-            let look = Instant::now();
+-            let mut changed = self.changes();
+-            if !changed.is_empty() {
+-                let mut last = Instant::now();
+-                loop {
+-                    thread::sleep(QUIET);
+-                    let more = self.changes();
+-                    if !more.is_empty() {
+-                        changed.extend(more);
+-                        last = Instant::now();
+-                        continue;
+-                    }
+-                    let is_empty = |place| self.known.get(place).is_some_and(|now| now.size == 0);
+-                    if last.elapsed() >= BETWEEN || !changed.iter().any(is_empty) {
+-                        break;
+-                    }
+-                }
++            let is_empty = |file: &PathBuf| self.known.get(file).is_some_and(|now| now.size == 0);
++            let is_open = |file: &PathBuf| self.listener.is_open(file);
++            let is_begun = changed.iter().any(is_empty)
++                || start.elapsed() < PATIENCE && changed.iter().any(is_open);
++            let enough = if is_begun { BETWEEN } else { QUIET };
++            let rest = enough.saturating_sub(last.elapsed());
++            let more = if rest.is_zero() {
+                 changed.sort();
+                 changed.dedup();
+-                return changed;
++                // Some systems only tell of a file again when it is closed, so it can have grown without a word.
++                self.changes_at(changed)
++            } else {
++                self.next(Some(rest), QUIET)
++            };
++            if !more.is_empty() {
++                changed.extend(more);
++                last = Instant::now();
++            } else if rest.is_zero() {
++                return;
+             }
+-            if limit.is_some_and(|limit| start.elapsed() >= limit) || !go_on() {
+-                return Vec::new();
++        }
++    }
++
++    /// Lets the listener follow the places, if it doesn't yet.
++    fn listen(&mut self) {
++        if !self.is_listening {
++            let place = |path: &PathBuf| Place {
++                path: path.clone(),
++                counts: self.filter,
++            };
++            let places = self.places.iter().map(place).collect();
++            self.listener.follow(places);
++            self.is_listening = true;
++        }
++    }
++
++    /// Whether every change is told.
++    fn hears_all(&self) -> bool {
++        let is_shared = |file: &State| file.is_shared;
++        !self.is_deaf && self.listener.hears_all() && !self.known.values().any(is_shared)
++    }
++
++    /// How long after a look at all files the next one is due. `usual` is what it is where not everything is told.
++    fn pause(&self, usual: Duration) -> Duration {
++        if self.must_look {
++            // This can go on, such as when something is mounted again and again.
++            usual.min(PAUSE.max(self.took * 10))
++        } else if self.hears_all() {
++            // Of a large program, half as often as where nothing is told.
++            RARELY.max(self.took * 100)
++        } else {
++            usual
++        }
++    }
++
++    /// Sleeps until something was told, or as long as this, and gives what is different then. It also looks at all files when that is due, which
++    /// is after the `usual` pause where not everything is told.
++    fn next(&mut self, limit: Option<Duration>, usual: Duration) -> Vec<PathBuf> {
++        let heard_all = self.hears_all();
++        let rest = self.pause(usual).saturating_sub(self.looked.elapsed());
++        let rest = limit.map_or(rest, |limit| limit.min(rest));
++        let told = match self.listener.wait(Some(rest)) {
++            Heard::Nothing => Vec::new(),
++            Heard::At(places) => places,
++            Heard::Anywhere => {
++                self.must_look = true;
++                self.untold.clear();
++                Vec::new()
+             }
+-            thread::sleep(PAUSE.max(look.elapsed() * 50));
++        };
++        // Sorted, a folder stands before what is in it.
++        let is_told = |file: &PathBuf| {
++            file.ancestors()
++                .any(|at| told.binary_search_by(|p| p.as_path().cmp(at)).is_ok())
++        };
++        self.untold.retain(|file| !is_told(file));
++        // What happened before, where nobody heard it, isn't told now either.
++        self.must_look |= !heard_all && self.hears_all();
++        if self.looked.elapsed() < self.pause(usual) {
++            return self.changes_at(&told);
++        }
++        let is_rare = !self.must_look && self.hears_all();
++        let changed = self.changes();
++        if is_rare {
++            self.is_deaf = !self.untold.is_empty();
++            self.untold = changed
++                .iter()
++                .filter(|file| !is_told(file))
++                .cloned()
++                .collect();
++        } else if !self.is_deaf && !changed.is_empty() && !self.hears_all() {
++            // A disk or a folder may be there now that wasn't before, so the listener tries it anew the next time.
++            self.is_listening = false;
+         }
++        changed
+     }
+ }
+ 
+@@ -148,6 +326,23 @@ impl State {
+     }
+ }
+ 
++/// Files that are new, different or gone, sorted.
++fn different(before: &BTreeMap<PathBuf, State>, now: &BTreeMap<PathBuf, State>) -> Vec<PathBuf> {
++    let is_other = |(place, state): &(&PathBuf, &State)| match before.get(*place) {
++        Some(before) => before.differs(state),
++        None => true,
++    };
++    let mut changed: Vec<PathBuf> = now
++        .iter()
++        .filter(is_other)
++        .map(|(p, _)| p.clone())
++        .collect();
++    let gone = before.keys().filter(|place| !now.contains_key(*place));
++    changed.extend(gone.cloned());
++    changed.sort();
++    changed
++}
++
+ /// The state of every file.
+ fn look(
+     places: &[PathBuf],
+@@ -156,18 +351,28 @@ fn look(
+ ) -> BTreeMap<PathBuf, State> {
+     let mut found = BTreeMap::new();
+     for place in places {
+-        match fs::metadata(place) {
+-            Ok(data) if data.is_dir() => below(place, filter, known, &mut found),
+-            Ok(data) => {
+-                let state = state(place, &data, known.get(place));
+-                found.insert(place.clone(), state);
+-            }
+-            Err(_) => {}
+-        }
++        at(place, filter, known, &mut found);
+     }
+     found
+ }
+ 
++/// Looks at a file, or at everything in a folder.
++fn at(
++    place: &Path,
++    filter: fn(&Path) -> bool,
++    known: &BTreeMap<PathBuf, State>,
++    found: &mut BTreeMap<PathBuf, State>,
++) {
++    match fs::metadata(place) {
++        Ok(data) if data.is_dir() => below(place, filter, known, found),
++        Ok(data) => {
++            let state = state(place, &data, known.get(place));
++            found.insert(place.to_owned(), state);
++        }
++        Err(_) => {}
++    }
++}
++
+ fn below(
+     folder: &Path,
+     filter: fn(&Path) -> bool,
+@@ -178,23 +383,32 @@ fn below(
+         if entry.file_name().to_string_lossy().starts_with('.') {
+             continue;
+         }
+-        let place = entry.path();
+-        let Ok(kind) = entry.file_type() else {
+-            continue;
+-        };
+-        if kind.is_dir() {
+-            below(&place, filter, known, found);
+-        } else if filter(&place)
+-            // For a link, what it leads to counts.
+-            && let Ok(data) = fs::metadata(&place)
+-            && data.is_file()
+-        {
+-            let state = state(&place, &data, known.get(&place));
+-            found.insert(place, state);
++        if let Ok(kind) = entry.file_type() {
++            inside(entry.path(), kind, filter, known, found);
+         }
+     }
+ }
+ 
++/// Looks at something that is in a folder.
++fn inside(
++    place: PathBuf,
++    kind: FileType,
++    filter: fn(&Path) -> bool,
++    known: &BTreeMap<PathBuf, State>,
++    found: &mut BTreeMap<PathBuf, State>,
++) {
++    if kind.is_dir() {
++        below(&place, filter, known, found);
++    } else if filter(&place)
++        // For a link, what it leads to counts.
++        && let Ok(data) = fs::metadata(&place)
++        && data.is_file()
++    {
++        let state = state(&place, &data, known.get(&place));
++        found.insert(place, state);
++    }
++}
++
+ fn state(place: &Path, data: &Metadata, before: Option<&State>) -> State {
+     let changed = data.modified().ok();
+     let size = data.len();
+@@ -213,11 +427,17 @@ fn state(place: &Path, data: &Metadata, before: Option<&State>) -> State {
+         changed,
+         size,
+         content,
++        is_shared: mosaic_watch::has_other_names(place, data),
+     }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
++    use std::cell::Cell;
++    use std::io::Write;
++    use std::sync::atomic::{AtomicBool, Ordering};
++    use std::thread;
++
+     use super::*;
+     use crate::testing::TestFolder;
+ 
+@@ -347,6 +567,346 @@ mod tests {
+         });
+     }
+ 
++    /// Whoever looks only where something was told knows as much as somebody who looks at everything.
++    #[test]
++    fn what_is_told_while_it_waits() {
++        const PATIENCE: Duration = Duration::from_secs(20);
++        let folder = TestFolder::new(&[
++            ("mosaic.toml", "one"),
++            ("src/a.mos", "one"),
++            ("src/deep/b.mos", "one"),
++            ("src/deep/er/c.mos", "one"),
++            ("src/note.txt", "one"),
++            ("else/d.mos", "one"),
++            ("else/logo.png", "one"),
++        ]);
++        let places = ["mosaic.toml", "src", "languages", "else/logo.png"];
++        let places = places.iter().map(|place| folder.join(place)).collect();
++        let mut watcher = Watcher::for_sources(places);
++        let mut after = |change: &(dyn Fn() + Sync), expected: &[&str]| {
++            let mut found = Vec::new();
++            thread::scope(|scope| {
++                scope.spawn(|| {
++                    // It sleeps by then.
++                    thread::sleep(Duration::from_millis(50));
++                    change();
++                });
++                let start = Instant::now();
++                // Some systems tell it in several parts.
++                while found.len() < expected.len() && start.elapsed() < PATIENCE {
++                    found.extend(names(&folder, &watcher.wait(Some(PATIENCE), &|| true)));
++                    found.sort();
++                    found.dedup();
++                }
++            });
++            assert_eq!(found, expected);
++            assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
++        };
++        let rename = |from: &str, to: &str| {
++            fs::rename(folder.join(from), folder.join(to)).unwrap();
++        };
++        after(&|| folder.write("src/a.mos", "two"), &["src/a.mos"]);
++        after(&|| folder.write("mosaic.toml", "two"), &["mosaic.toml"]);
++        after(&|| folder.write("else/logo.png", "two"), &["else/logo.png"]);
++        let replace = || {
++            folder.write("src/.new", "three");
++            rename("src/.new", "src/a.mos");
++        };
++        after(&replace, &["src/a.mos"]);
++        after(
++            &|| fs::remove_file(folder.join("src/a.mos")).unwrap(),
++            &["src/a.mos"],
++        );
++        after(&|| folder.write("src/new/a.mos", "one"), &["src/new/a.mos"]);
++        after(
++            &|| folder.write("languages/de.toml", "one"),
++            &["languages/de.toml"],
++        );
++        after(
++            &|| rename("src/deep", "src/other"),
++            &[
++                "src/deep/b.mos",
++                "src/deep/er/c.mos",
++                "src/other/b.mos",
++                "src/other/er/c.mos",
++            ],
++        );
++        after(
++            &|| folder.write("src/other/er/c.mos", "two"),
++            &["src/other/er/c.mos"],
++        );
++        // A file where a folder was, with the ending of code.
++        let other_kind = || {
++            fs::remove_dir_all(folder.join("src/other")).unwrap();
++            folder.write("src/other.mos/x.mos", "one");
++        };
++        after(
++            &other_kind,
++            &[
++                "src/other.mos/x.mos",
++                "src/other/b.mos",
++                "src/other/er/c.mos",
++            ],
++        );
++        let other_kind = || {
++            fs::remove_dir_all(folder.join("src/other.mos")).unwrap();
++            folder.write("src/other.mos", "one");
++        };
++        after(&other_kind, &["src/other.mos", "src/other.mos/x.mos"]);
++        // Both a place itself and a folder with it.
++        after(&|| rename("else", "gone"), &["else/logo.png"]);
++        after(&|| rename("gone", "else"), &["else/logo.png"]);
++        let many: Vec<String> = (0..300)
++            .map(|i| format!("src/many/{:02}/{i:03}.mos", i / 10))
++            .collect();
++        let write = || many.iter().for_each(|name| folder.write(name, "one"));
++        after(&write, &many.iter().map(String::as_str).collect::<Vec<_>>());
++    }
++
++    /// What a change is made of can come in steps, and whoever sees it half done compiles something that never was.
++    #[test]
++    fn a_change_is_told_when_it_is_complete() {
++        let folder = TestFolder::new(&[("a.mos", "0"), ("b.mos", "0"), ("c.mos", "0")]);
++        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
++        let append = |text: &str| {
++            let file = fs::File::options().append(true).open(folder.join("a.mos"));
++            file.unwrap().write_all(text.as_bytes()).unwrap();
++        };
++        let replace = |file: &str, text: &str| {
++            folder.write(".new", text.repeat(2));
++            fs::rename(folder.join(".new"), folder.join(file)).unwrap();
++        };
++        type Step<'a> = &'a (dyn Fn(&str) + Sync);
++        // One file in two steps, which is closed in between, and three files one after the other.
++        let changes: [(&[&str], &[Step]); 2] = [
++            (&["a.mos"], &[&|text| folder.write("a.mos", text), &append]),
++            (
++                &["a.mos", "b.mos", "c.mos"],
++                &[
++                    &|text| replace("a.mos", text),
++                    &|text| replace("b.mos", text),
++                    &|text| replace("c.mos", text),
++                ],
++            ),
++        ];
++        for (kind, (files, steps)) in changes.iter().enumerate() {
++            // On a busy machine there can be more time between two steps, and then this shows nothing.
++            let is_shown = (0..50).any(|turn| {
++                let text = format!("{kind} {turn} ");
++                let is_in_time = thread::scope(|scope| {
++                    let writer = scope.spawn(|| {
++                        thread::sleep(Duration::from_millis(50));
++                        let mut last = Instant::now();
++                        let mut longest = Duration::ZERO;
++                        for step in *steps {
++                            step(&text);
++                            longest = longest.max(last.elapsed());
++                            last = Instant::now();
++                            thread::sleep(Duration::from_millis(10));
++                        }
++                        longest < QUIET
++                    });
++                    watcher.wait(None, &|| true);
++                    let mut texts = files.iter().map(|file| folder.read(file));
++                    let is_whole = texts.all(|found| found == text.repeat(2));
++                    let is_in_time = writer.join().unwrap();
++                    assert!(!is_in_time || is_whole);
++                    is_in_time
++                });
++                // What came too late is another change.
++                thread::sleep(PAUSE);
++                watcher.changes();
++                is_in_time
++            });
++            assert!(is_shown);
++        }
++    }
++
++    /// Only Linux and macOS say that somebody has it open.
++    #[test]
++    #[cfg(any(target_os = "linux", target_os = "macos"))]
++    fn a_file_is_told_when_it_is_closed() {
++        let folder = TestFolder::new(&[("a.mos", "0")]);
++        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
++        let is_shown = (0..50).any(|_| {
++            let writer = |begun: Instant| {
++                let mut file = fs::File::create(folder.join("a.mos")).unwrap();
++                file.write_all(b"one").unwrap();
++                thread::sleep(Duration::from_millis(100));
++                file.write_all(b"two").unwrap();
++                begun.elapsed() < BETWEEN
++            };
++            thread::scope(|scope| {
++                let writer = scope.spawn(|| {
++                    thread::sleep(Duration::from_millis(50));
++                    writer(Instant::now())
++                });
++                let changed = watcher.wait(None, &|| true);
++                let found = fs::read(folder.join("a.mos")).unwrap();
++                let is_in_time = writer.join().unwrap();
++                assert_eq!(names(&folder, &changed), ["a.mos"]);
++                assert!(!is_in_time || found == b"onetwo");
++                thread::sleep(PAUSE);
++                watcher.changes();
++                folder.write("a.mos", "0");
++                watcher.changes();
++                is_in_time
++            })
++        });
++        assert!(is_shown);
++    }
++
++    /// Some programs write a file and only close it when they end.
++    #[test]
++    fn a_file_that_is_never_closed() {
++        let folder = TestFolder::new(&[("a.mos", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
++        watcher.wait(Some(PAUSE), &|| true);
++        let file = fs::File::options().append(true).open(folder.join("a.mos"));
++        let mut file = file.unwrap();
++        for _ in 0..3 {
++            thread::scope(|scope| {
++                let file = &mut file;
++                scope.spawn(move || {
++                    thread::sleep(Duration::from_millis(50));
++                    file.write_all(b"two").unwrap();
++                });
++                let changed = watcher.wait(Some(Duration::from_secs(60)), &|| true);
++                assert_eq!(names(&folder, &changed), ["a.mos"]);
++            });
++        }
++    }
++
++    /// Somebody writes the same again and again, and another file changes.
++    #[test]
++    fn others_do_not_hold_it_up() {
++        const BUSY: Duration = Duration::from_secs(4);
++        let folder = TestFolder::new(&[("src/a.mos", "one"), ("src/b.mos", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.join("src")]);
++        let is_over = AtomicBool::new(false);
++        thread::scope(|scope| {
++            scope.spawn(|| {
++                let start = Instant::now();
++                while !is_over.load(Ordering::Acquire) && start.elapsed() < BUSY {
++                    let _ = fs::create_dir(folder.join("src/folder"));
++                    let _ = fs::remove_dir(folder.join("src/folder"));
++                    thread::sleep(Duration::from_millis(5));
++                }
++                is_over.store(true, Ordering::Release);
++            });
++            thread::sleep(Duration::from_millis(100));
++            folder.write("src/a.mos", "two");
++            let changed = watcher.wait(None, &|| true);
++            assert_eq!(names(&folder, &changed), ["src/a.mos"]);
++            assert!(!is_over.swap(true, Ordering::AcqRel));
++        });
++    }
++
++    #[test]
++    fn nothing_is_done_while_nothing_changes() {
++        let folder = TestFolder::new(&[("src/a.mos", "one"), ("src/note.txt", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.join("src")]);
++        // Systems can still tell of what was just before it began.
++        watcher.wait(Some(Duration::from_millis(500)), &|| true);
++        assert!(watcher.hears_all());
++        let limit = Duration::from_millis(400);
++        let sleeps = Cell::new(0);
++        let count = || {
++            sleeps.set(sleeps.get() + 1);
++            true
++        };
++        // Reading is nothing that matters, nor are files that don't count.
++        let reads = || {
++            thread::sleep(Duration::from_millis(100));
++            fs::read(folder.join("src/a.mos")).unwrap();
++            folder.write("src/note.txt", "two");
++        };
++        let changed = thread::scope(|scope| {
++            scope.spawn(reads);
++            watcher.wait(Some(limit), &count)
++        });
++        assert_eq!(changed, Vec::<PathBuf>::new());
++        assert_eq!(sleeps.get(), 1);
++        // It has looked once, before it slept.
++        assert!(watcher.looked.elapsed() >= limit);
++    }
++
++    /// Nobody tells of a file that is written by another name, so this looks again and again.
++    #[test]
++    fn a_file_with_two_names() {
++        let folder = TestFolder::new(&[("src/a.mos", "one"), ("else/b.mos", "one")]);
++        fs::hard_link(folder.join("else/b.mos"), folder.join("src/b.mos")).unwrap();
++        let mut watcher = Watcher::for_sources(vec![folder.join("src")]);
++        thread::scope(|scope| {
++            scope.spawn(|| {
++                thread::sleep(Duration::from_millis(100));
++                folder.write("else/b.mos", "two");
++            });
++            let changed = watcher.wait(Some(Duration::from_secs(20)), &|| true);
++            assert_eq!(names(&folder, &changed), ["src/b.mos"]);
++        });
++        assert!(!watcher.hears_all());
++    }
++
++    /// The same if it gets its second name later. Nobody tells that either.
++    #[test]
++    fn a_file_that_gets_two_names() {
++        let folder = TestFolder::new(&[("src/a.mos", "one"), ("else/note.txt", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.join("src")]);
++        for text in ["two", "three"] {
++            thread::scope(|scope| {
++                scope.spawn(|| {
++                    thread::sleep(Duration::from_millis(100));
++                    let other = folder.join("else/b.mos");
++                    let _ = fs::hard_link(folder.join("src/a.mos"), &other);
++                    fs::write(other, text).unwrap();
++                });
++                let changed = watcher.wait(Some(Duration::from_secs(60)), &|| true);
++                assert_eq!(names(&folder, &changed), ["src/a.mos"]);
++            });
++        }
++        assert!(!watcher.hears_all());
++    }
++
++    /// A listener that says it hears everything, and doesn't.
++    #[test]
++    fn it_does_not_rely_on_messages() {
++        let folder = TestFolder::new(&[("a.mos", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
++        watcher.wait(Some(PAUSE), &|| true);
++        for text in ["two", "three", "four"] {
++            watcher.listener.follow(Vec::new());
++            assert!(watcher.listener.hears_all());
++            thread::scope(|scope| {
++                scope.spawn(|| {
++                    thread::sleep(Duration::from_millis(100));
++                    folder.write("a.mos", text);
++                });
++                let changed = watcher.wait(Some(Duration::from_secs(60)), &|| true);
++                assert_eq!(names(&folder, &changed), ["a.mos"]);
++            });
++        }
++        // The first time it could have been told a moment later.
++        assert!(!watcher.hears_all());
++    }
++
++    #[test]
++    fn others_wake_it() {
++        let folder = TestFolder::new(&[("a.mos", "one")]);
++        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
++        let waker = watcher.waker();
++        let is_over = AtomicBool::new(false);
++        thread::scope(|scope| {
++            scope.spawn(|| {
++                thread::sleep(Duration::from_millis(100));
++                is_over.store(true, Ordering::Release);
++                waker.wake();
++            });
++            let go_on = || !is_over.load(Ordering::Acquire);
++            assert_eq!(watcher.wait(None, &go_on), Vec::<PathBuf>::new());
++        });
++    }
++
+     #[test]
+     fn other_places() {
+         let folder = TestFolder::new(&[("a/x.mos", "one"), ("b/y.mos", "one")]);
+@@ -356,5 +916,19 @@ mod tests {
+         assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
+         folder.write("b/y.mos", "two");
+         assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);
++        // The same while it listens, for a folder that isn't there yet.
++        let moment = Some(Duration::from_millis(50));
++        assert_eq!(watcher.wait(moment, &|| true), Vec::<PathBuf>::new());
++        watcher.set_places(vec![folder.join("a"), folder.join("b"), folder.join("c")]);
++        for (place, text) in [("c/z.mos", "one"), ("b/y.mos", "three")] {
++            thread::scope(|scope| {
++                scope.spawn(|| {
++                    thread::sleep(Duration::from_millis(100));
++                    folder.write(place, text);
++                });
++                let changed = watcher.wait(Some(Duration::from_secs(20)), &|| true);
++                assert_eq!(names(&folder, &changed), [place]);
++            });
++        }
+     }
+ }
+diff --git a/crates/mosaic_watch/Cargo.toml b/crates/mosaic_watch/Cargo.toml
+new file mode 100644
+index 000000000..399909741
+--- /dev/null
++++ b/crates/mosaic_watch/Cargo.toml
+@@ -0,0 +1,22 @@
++[package]
++name = "mosaic_watch"
++description = "The system tells when files change"
++version.workspace = true
++edition.workspace = true
++rust-version.workspace = true
++license.workspace = true
++repository.workspace = true
++
++[target.'cfg(unix)'.dependencies]
++libc = "0.2"
++
++[target.'cfg(windows)'.dependencies]
++windows-sys = { version = "0.61", features = [
++    "Win32_Foundation",
++    "Win32_Security",
++    "Win32_Storage_FileSystem",
++    "Win32_System_IO",
++] }
++
++[lints]
++workspace = true
+diff --git a/crates/mosaic_watch/README.md b/crates/mosaic_watch/README.md
+new file mode 100644
+index 000000000..1ee1d8922
+--- /dev/null
++++ b/crates/mosaic_watch/README.md
+@@ -0,0 +1,34 @@
++# mosaic_watch
++
++The system tells when files change, so that nobody has to look at them again and again.
++
++```rust
++use mosaic_watch::{Heard, Listener, Place};
++
++let mut listener = Listener::new();
++listener.follow(vec![Place { path: "src".into(), counts: |path| path.extension().is_some_and(|e| e == "mos") }]);
++// Now look at everything once: what happened before this line may never be told.
++match listener.wait(None) {
++    Heard::At(paths) => {}   // Look at these files, and at everything below those that are folders.
++    Heard::Anywhere => {}    // Look at everything.
++    Heard::Nothing => {}     // The time was over, or a `Waker` ended it.
++}
++```
++
++What is told is only a reason to look. A message too much does no harm, and what somebody finds when he looks is the truth.
++
++| | It is told by |
++|---|---|
++| Linux, Android | inotify, with a watch for each folder |
++| macOS | FSEvents, with one stream for all places |
++| Windows | `ReadDirectoryChangesW`, once for each folder that was named |
++| others | nothing |
++
++`Listener::hears_all` is `false` where not every change is told: on network disks, where the system allows fewer watches than there are folders,
++and on systems that tell nothing. Then whoever listens has to look again and again as well.
++
++Two things aren't told anywhere. A program can write to a file through memory after it has closed it. And a file can have a second name in a
++folder that nobody follows (a hard link), and be written by that one: `mosaic_tools` finds those files on Unix, and goes on looking at them.
++
++`MOSAIC_RANDOM=200 cargo test -p mosaic_watch random` does random things with files 200 times, and compares each time what is known from the
++messages with what is there.
+diff --git a/crates/mosaic_watch/src/follow.rs b/crates/mosaic_watch/src/follow.rs
+new file mode 100644
+index 000000000..a320ac7dc
+--- /dev/null
++++ b/crates/mosaic_watch/src/follow.rs
+@@ -0,0 +1,130 @@
++//! Which folders have to be followed so that every change of a place is told.
++
++use std::ffi::{OsStr, OsString};
++use std::fs;
++use std::path::{Component, Path, PathBuf};
++
++use crate::{Place, is_hidden};
++
++/// More links than this on the way to a file lead in a circle. Linux has the same limit.
++const LINKS: usize = 40;
++
++/// What follows the folders. It hears of each before anything in it is looked at, so nothing is lost in between.
++pub(crate) trait Follow {
++    /// The entry with this name matters, whether it is there or not: it is `place`, or a link or a missing folder on the way to it.
++    fn entry(&mut self, folder: &Path, name: &OsStr, place: &Place);
++    /// This folder is on the way to a place, which is somewhere else if the folder gets another name.
++    fn above(&mut self, folder: &Path);
++    /// Everything in this folder matters, which is told as if the folder were at `place`. Folders below it come in calls of their own.
++    fn inside(&mut self, folder: &Path, place: &Place, is_top: bool);
++}
++
++/// Follows everything that a place depends on.
++pub(crate) fn follow(place: &Place, by: &mut impl Follow) {
++    let whole = std::path::absolute(&place.path).unwrap_or_else(|_| place.path.clone());
++    let (root, rest) = split(&whole);
++    if let Some(folder) = lead(root, rest, place, by) {
++        below(folder, place, by);
++    }
++}
++
++/// The root of a path, and the names after it, the first one last.
++fn split(path: &Path) -> (PathBuf, Vec<OsString>) {
++    let mut root = PathBuf::new();
++    let mut names = Vec::new();
++    for part in path.components() {
++        match part {
++            Component::Prefix(_) | Component::RootDir => root.push(part),
++            Component::CurDir => {}
++            Component::ParentDir | Component::Normal(_) => names.push(part.as_os_str().to_owned()),
++        }
++    }
++    names.reverse();
++    (root, names)
++}
++
++/// What is at a path, without following a link.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Kind {
++    Nothing,
++    File,
++    Folder,
++    Link,
++}
++
++fn kind(path: &Path) -> Kind {
++    match fs::symlink_metadata(path) {
++        Err(_) => Kind::Nothing,
++        Ok(data) if data.is_symlink() => Kind::Link,
++        Ok(data) if data.is_dir() => Kind::Folder,
++        Ok(_) => Kind::File,
++    }
++}
++
++/// Goes from a folder without links along these names, the last one first. Gives the folder that is at the end, if there is one.
++fn lead(
++    mut folder: PathBuf,
++    mut rest: Vec<OsString>,
++    place: &Place,
++    by: &mut impl Follow,
++) -> Option<PathBuf> {
++    let mut links = 0;
++    while let Some(name) = rest.pop() {
++        if name == ".." {
++            folder.pop();
++            continue;
++        }
++        let path = folder.join(&name);
++        if !rest.is_empty() && kind(&path) == Kind::Folder {
++            by.above(&path);
++            folder = path;
++            continue;
++        }
++        by.entry(&folder, &name, place);
++        // Only now, because before that nobody would have told what happens to it.
++        match kind(&path) {
++            Kind::Folder => {
++                by.above(&path);
++                folder = path;
++            }
++            Kind::Link => {
++                links += 1;
++                let target = fs::read_link(&path).ok().filter(|_| links <= LINKS)?;
++                let (root, names) = split(&target);
++                if target.has_root() {
++                    folder.push(root);
++                }
++                rest.extend(names);
++            }
++            Kind::File | Kind::Nothing => return None,
++        }
++    }
++    Some(folder)
++}
++
++/// Follows everything below a folder. Links to files are followed, and links to folders aren't, because they could lead in a circle.
++pub(crate) fn below(folder: PathBuf, place: &Place, by: &mut impl Follow) {
++    let mut open = vec![(folder, place.clone())];
++    let mut is_top = true;
++    while let Some((folder, place)) = open.pop() {
++        by.inside(&folder, &place, std::mem::take(&mut is_top));
++        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
++            let name = entry.file_name();
++            let Ok(kind) = entry.file_type() else {
++                continue;
++            };
++            if is_hidden(&name) || kind.is_file() {
++                continue;
++            }
++            let there = Place {
++                path: place.path.join(&name),
++                counts: place.counts,
++            };
++            if kind.is_dir() {
++                open.push((folder.join(name), there));
++            } else if kind.is_symlink() && (there.counts)(&there.path) {
++                lead(folder.clone(), vec![name], &there, by);
++            }
++        }
++    }
++}
+diff --git a/crates/mosaic_watch/src/lib.rs b/crates/mosaic_watch/src/lib.rs
+new file mode 100644
+index 000000000..82146edd2
+--- /dev/null
++++ b/crates/mosaic_watch/src/lib.rs
+@@ -0,0 +1,223 @@
++//! The system tells when files change, so that nobody has to look at them again and again.
++//!
++//! A [`Listener`] follows files, and folders with everything below them. [`Listener::wait`] sleeps until something may have happened to one of
++//! them, and says where. It doesn't say what: whoever listens looks there, and what he finds is the truth. So a message too much does no harm.
++//!
++//! | | It is told by |
++//! |---|---|
++//! | Linux, Android | inotify, with a watch for each folder, and the kernel's list of what is mounted |
++//! | macOS | FSEvents, with one stream for all, and kqueue for the folders on the way to them |
++//! | Windows | `ReadDirectoryChangesW`, for as few folders as possible |
++//!
++//! Not every change is told. On a network disk others can change files, and this computer hears nothing of it. A system may also allow fewer
++//! watches than there are folders. [`Listener::hears_all`] says whether something of this is so. Then somebody has to look again and again as
++//! well.
++//!
++//! Some things are told late or never, and it can't say so: macOS and Windows may only tell of a file when the program that writes it closes it,
++//! and what somebody writes through memory isn't told anywhere. So whoever must not miss a change also looks when nothing is told, but rarely.
++
++// Where the system tells nothing, most of this isn't needed.
++#![cfg_attr(
++    not(any(
++        target_os = "linux",
++        target_os = "android",
++        target_os = "macos",
++        windows
++    )),
++    allow(dead_code)
++)]
++
++mod follow;
++mod system;
++#[cfg(test)]
++mod tests;
++
++use std::collections::BTreeSet;
++use std::fs::Metadata;
++use std::path::{Path, PathBuf};
++use std::time::{Duration, Instant};
++use std::{mem, thread};
++
++use system::{Bell, System};
++
++/// While messages come without an end, this many times as long as it took to understand the last ones, no others are read. They gather meanwhile,
++/// and many of them take hardly longer than one.
++const REST: u32 = 4;
++
++/// The shortest and the longest such rest.
++const SHORTEST: Duration = Duration::from_millis(5);
++const LONGEST: Duration = Duration::from_millis(250);
++
++/// A file, or a folder with everything below it. It doesn't have to be there yet.
++#[derive(Clone, Debug)]
++pub struct Place {
++    /// Where it is. This is also how it is told of, whatever links are on the way.
++    pub path: PathBuf,
++    /// Which files count, if this is a folder. Those that are hidden never do, nor what is in hidden folders.
++    pub counts: fn(&Path) -> bool,
++}
++
++/// What [`Listener::wait`] gives.
++#[derive(Clone, PartialEq, Eq, Debug)]
++pub enum Heard {
++    /// The time is over, or somebody has woken the listener.
++    Nothing,
++    /// Something may have happened to these files, and to everything below those that are folders. Sorted.
++    At(Vec<PathBuf>),
++    /// Something may have happened to any file.
++    Anywhere,
++}
++
++/// Hears from the system what happens to files.
++#[derive(Debug)]
++pub struct Listener {
++    system: System,
++    told: Told,
++    /// It was woken while it had something else to tell.
++    is_woken: bool,
++    /// Before this, it lets messages gather.
++    next: Instant,
++}
++
++/// Ends the wait of a [`Listener`] from any thread: the one that goes on, or otherwise the next one.
++#[derive(Clone, Debug)]
++pub struct Waker(Bell);
++
++impl Waker {
++    /// Ends the wait.
++    pub fn wake(&self) {
++        self.0.ring();
++    }
++}
++
++impl Listener {
++    /// Follows nothing yet.
++    pub fn new() -> Self {
++        Self {
++            system: System::new(),
++            told: Told::default(),
++            is_woken: false,
++            next: Instant::now(),
++        }
++    }
++
++    /// Follows these places from now on, and none of those before. What has happened until this returns may never be told, so whoever listens
++    /// looks at everything after that.
++    pub fn follow(&mut self, places: Vec<Place>) {
++        self.system.follow(places);
++    }
++
++    /// Whether everything that happens in the places is told, as far as this knows. This can become different while it waits, as when a folder
++    /// comes that is on another disk.
++    pub fn hears_all(&self) -> bool {
++        self.system.hears_all()
++    }
++
++    /// Whether a program has begun to write this file and hasn't closed it yet, as far as the system says that. Windows says nothing of it.
++    pub fn is_open(&self, file: &Path) -> bool {
++        self.told.open.contains(file)
++    }
++
++    /// Something that ends a wait.
++    pub fn waker(&self) -> Waker {
++        Waker(self.system.bell())
++    }
++
++    /// Sleeps until something may have happened, and gives nothing after `limit`, and when it is woken. A change of many files comes in parts, and
++    /// one of a single file can, too: so whoever listens also waits until nothing comes any more.
++    pub fn wait(&mut self, limit: Option<Duration>) -> Heard {
++        let start = Instant::now();
++        let left = || limit.map(|limit| limit.saturating_sub(start.elapsed()));
++        loop {
++            if mem::take(&mut self.is_woken) {
++                return Heard::Nothing;
++            }
++            let rest = self.next.saturating_duration_since(Instant::now());
++            let rest = left().map_or(rest, |left| left.min(rest));
++            if !rest.is_zero() {
++                thread::sleep(rest);
++            }
++            let left = left();
++            self.system.wait(left, &mut self.told);
++            self.is_woken = mem::take(&mut self.told.is_woken);
++            // Also after messages about something else, such as what a build writes beside the places.
++            self.next = Instant::now() + (self.told.took * REST).clamp(SHORTEST, LONGEST);
++            if mem::take(&mut self.told.is_new) {
++                return self.told.heard();
++            }
++            if left.is_some_and(|left| left.is_zero()) {
++                return Heard::Nothing;
++            }
++        }
++    }
++}
++
++impl Default for Listener {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++/// Whether a file has more names than this one (hard links). Nobody tells of it when it is written by another one.
++pub fn has_other_names(file: &Path, about: &Metadata) -> bool {
++    system::names(file, about) > 1
++}
++
++/// What the system has told since the last wait.
++#[derive(Debug, Default)]
++struct Told {
++    at: BTreeSet<PathBuf>,
++    is_anywhere: bool,
++    /// Something was added.
++    is_new: bool,
++    /// Somebody has rung the bell.
++    is_woken: bool,
++    /// How long it took to understand the messages.
++    took: Duration,
++    /// Files that a program has begun to write. They stay here until it has closed them.
++    open: BTreeSet<PathBuf>,
++}
++
++impl Told {
++    /// Something has happened at this place.
++    fn add(&mut self, place: PathBuf) {
++        self.open.retain(|file| !file.starts_with(&place));
++        self.at.insert(place);
++        self.is_new = true;
++    }
++
++    /// The same for a file that a program still writes.
++    #[cfg(not(windows))]
++    fn add_open(&mut self, file: PathBuf) {
++        self.open.insert(file.clone());
++        self.at.insert(file);
++        self.is_new = true;
++    }
++
++    /// Something has happened, and nobody knows where.
++    fn add_all(&mut self) {
++        self.open.clear();
++        self.is_anywhere = true;
++        self.is_new = true;
++    }
++
++    fn heard(&mut self) -> Heard {
++        let at = mem::take(&mut self.at);
++        if mem::take(&mut self.is_anywhere) {
++            Heard::Anywhere
++        } else {
++            Heard::At(at.into_iter().collect())
++        }
++    }
++}
++
++/// Whether a file is hidden, as its name says on Unix.
++fn is_hidden(name: &std::ffi::OsStr) -> bool {
++    name.as_encoded_bytes().starts_with(b".")
++}
++
++/// Names that only differ in upper and lower case are the same on some disks. Where they aren't, this only means a message too much.
++#[cfg(any(target_os = "linux", target_os = "android", windows))]
++fn small(name: &std::ffi::OsStr) -> std::ffi::OsString {
++    name.to_string_lossy().to_lowercase().into()
++}
+diff --git a/crates/mosaic_watch/src/system/linux.rs b/crates/mosaic_watch/src/system/linux.rs
+new file mode 100644
+index 000000000..e96213da1
+--- /dev/null
++++ b/crates/mosaic_watch/src/system/linux.rs
+@@ -0,0 +1,564 @@
++//! inotify, which follows single folders. So each folder below a place has a watch, and messages have the name of an entry in it.
++
++use std::collections::{HashMap, HashSet};
++use std::ffi::{CString, OsStr, OsString, c_int};
++use std::fs::File;
++use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++use std::os::unix::ffi::{OsStrExt, OsStringExt};
++use std::path::{Path, PathBuf};
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++use std::{fs, io, mem};
++
++use crate::follow::{Follow, below, follow};
++use crate::{Place, Told, is_hidden, small};
++
++/// What happens to the entries of a folder. Nothing of it happens when a file is only read.
++const ENTRIES: u32 = libc::IN_MODIFY
++    | libc::IN_CLOSE_WRITE
++    | libc::IN_ATTRIB
++    | libc::IN_CREATE
++    | libc::IN_DELETE
++    | libc::IN_MOVED_FROM
++    | libc::IN_MOVED_TO;
++
++/// What happens to a folder itself. When a folder above it gets another name, only that one is told. That it is deleted is only told once no
++/// program has it open any more, or as its current folder, so the folder around it has to tell that as well.
++const ITSELF: u32 = libc::IN_MOVE_SELF | libc::IN_DELETE_SELF | libc::IN_ATTRIB;
++
++/// How a folder on the way to a place goes, as the one around it tells it.
++const GOES: u32 = libc::IN_DELETE | libc::IN_MOVED_FROM;
++
++/// The kernel's list of what is mounted where. Nothing tells of a disk that takes the place of a folder, only this list.
++const MOUNTS: &str = "/proc/self/mountinfo";
++
++/// Where every change is one of this computer, so that it is told: numbers of `statfs`. On network disks, FUSE and what a virtual machine shares
++/// with its host, files also change without a message. A kind that nobody has thought of here counts as one of those.
++const LOCAL: [u32; 9] = [
++    0xEF53,      // ext2, ext3 and ext4
++    0x9123_683E, // Btrfs
++    0x5846_5342, // XFS
++    0xF2F5_2010, // F2FS
++    0x2FC1_2FC1, // ZFS
++    0xCA45_1A4E, // bcachefs
++    0xF15F,      // eCryptfs
++    0x0102_1994, // tmpfs
++    0x794C_7630, // overlayfs, as in containers
++];
++
++/// Errors for a folder that has another name by now, or is something else.
++const GONE: [c_int; 3] = [libc::ENOENT, libc::ENOTDIR, libc::ELOOP];
++
++/// Errors for a folder that this user may not read.
++const CLOSED: [c_int; 2] = [libc::EACCES, libc::EPERM];
++
++/// How often it begins anew when folders get other names while it follows them.
++const TRIES: usize = 5;
++
++#[derive(Debug)]
++pub(crate) struct System {
++    /// Where messages arrive. Nothing if the system doesn't give one, because the user has too many of them already.
++    queue: Option<OwnedFd>,
++    bell: Bell,
++    /// It can be waited for, and says when something is mounted or not any more.
++    mounts: Option<File>,
++    /// What it has said the last time.
++    list: Vec<u8>,
++    /// Single files that are mounted, as somebody does it for a container. Who writes one from outside does it in another folder.
++    mounted: Vec<PathBuf>,
++    places: Vec<Place>,
++    /// The folders by the numbers of their watches.
++    folders: HashMap<c_int, Folder>,
++    /// The numbers by the paths, with what each watch waits for.
++    numbers: HashMap<PathBuf, (c_int, u32)>,
++    hears_all: bool,
++    /// A folder was gone before it could be followed.
++    was_late: bool,
++    /// Folders that have come into those that are followed, or that can be read now, each with the place as which it is told.
++    new: Vec<(PathBuf, Place)>,
++    /// How often the system has let it go on, and how many messages it has had for that.
++    #[cfg(test)]
++    pub turns: usize,
++    #[cfg(test)]
++    pub messages: usize,
++    /// How many watches it may have.
++    #[cfg(test)]
++    pub most: usize,
++}
++
++/// A folder that is followed.
++#[derive(Debug, Default)]
++struct Folder {
++    path: PathBuf,
++    /// It is on the way to a place.
++    is_above: bool,
++    /// The folders in it that are on the way to a place.
++    above: HashSet<OsString>,
++    /// Everything in it counts, as if it were at these places.
++    inside: Vec<Place>,
++    /// The places that depend on single entries, by the names in small letters.
++    entries: HashMap<OsString, Vec<Place>>,
++}
++
++/// A number that `poll` waits for.
++#[derive(Clone, Debug)]
++pub(crate) struct Bell(Option<Arc<OwnedFd>>);
++
++impl Bell {
++    fn new() -> Self {
++        // SAFETY: it has no conditions, and the result is checked before it is used.
++        let number = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
++        Self(owned(number).map(Arc::new))
++    }
++
++    pub fn ring(&self) {
++        if let Some(bell) = &self.0 {
++            let one = 1u64;
++            // SAFETY: eight bytes can be read there. If it doesn't take them, it rings already.
++            unsafe { libc::write(bell.as_raw_fd(), (&raw const one).cast(), 8) };
++        }
++    }
++
++    /// Makes it silent again.
++    fn hush(&self) {
++        if let Some(bell) = &self.0 {
++            let mut count = 0u64;
++            // SAFETY: there is room for eight bytes, and it doesn't wait.
++            unsafe { libc::read(bell.as_raw_fd(), (&raw mut count).cast(), 8) };
++        }
++    }
++}
++
++/// Closes a new descriptor at the end, if it is one.
++fn owned(number: c_int) -> Option<OwnedFd> {
++    // SAFETY: the system has just made it, and nobody else has it.
++    (number >= 0).then(|| unsafe { OwnedFd::from_raw_fd(number) })
++}
++
++impl System {
++    pub fn new() -> Self {
++        // SAFETY: it has no conditions, and the result is checked before it is used.
++        let queue = owned(unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) });
++        let mounts = File::open(MOUNTS).ok();
++        // Only now, because what is mounted after that is told.
++        let list = fs::read(MOUNTS).unwrap_or_default();
++        Self {
++            queue,
++            bell: Bell::new(),
++            mounts,
++            mounted: mounted_files(&list),
++            list,
++            places: Vec::new(),
++            folders: HashMap::new(),
++            numbers: HashMap::new(),
++            hears_all: false,
++            was_late: false,
++            new: Vec::new(),
++            #[cfg(test)]
++            turns: 0,
++            #[cfg(test)]
++            messages: 0,
++            #[cfg(test)]
++            most: usize::MAX,
++        }
++    }
++
++    pub fn follow(&mut self, places: Vec<Place>) {
++        self.places = places;
++        self.follow_again();
++    }
++
++    pub fn hears_all(&self) -> bool {
++        self.hears_all
++    }
++
++    pub fn bell(&self) -> Bell {
++        self.bell.clone()
++    }
++
++    /// Finds all folders again. Those that are followed already stay so meanwhile, and nothing of them is lost.
++    fn follow_again(&mut self) {
++        let mut before = HashMap::new();
++        for turn in 1..=TRIES {
++            before.extend(self.folders.drain());
++            self.numbers.clear();
++            self.new.clear();
++            self.was_late = false;
++            // Without a bell nobody could end a wait, so there must be a limit for it.
++            self.hears_all = self.queue.is_some() && self.bell.0.is_some();
++            let places = mem::take(&mut self.places);
++            for place in &places {
++                follow(place, self);
++            }
++            self.places = places;
++            if !self.was_late {
++                break;
++            }
++            self.hears_all &= turn < TRIES;
++        }
++        for number in before.into_keys() {
++            if !self.folders.contains_key(&number) {
++                self.give_up(number);
++            }
++        }
++        self.look_for_mounted();
++    }
++
++    /// Follows the folders that have come, without looking at all others.
++    fn follow_new(&mut self) {
++        for (folder, place) in mem::take(&mut self.new) {
++            below(folder, &place, self);
++        }
++        self.look_for_mounted();
++    }
++
++    /// Nobody tells here when somebody writes to one of these files by its name outside.
++    fn look_for_mounted(&mut self) {
++        let is_ours = |file: &PathBuf| {
++            let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
++                return false;
++            };
++            let number = self.numbers.get(folder).map(|(number, _)| number);
++            let Some(folder) = number.and_then(|number| self.folders.get(number)) else {
++                return false;
++            };
++            let mut inside = folder.inside.iter();
++            folder.entries.contains_key(&small(name))
++                || !is_hidden(name) && inside.any(|place| (place.counts)(&place.path.join(name)))
++        };
++        self.hears_all &= !self.mounted.iter().any(is_ours);
++    }
++
++    /// How many folders are followed, which the system has to say as well.
++    #[cfg(test)]
++    pub fn folder_count(&self) -> usize {
++        let queue = self.queue.as_ref().expect("a queue").as_raw_fd();
++        let about = fs::read_to_string(format!("/proc/self/fdinfo/{queue}")).expect("a file");
++        let watches = about.lines().filter(|line| line.starts_with("inotify "));
++        assert_eq!(watches.count(), self.folders.len());
++        self.folders.len()
++    }
++
++    fn give_up(&self, number: c_int) {
++        if let Some(queue) = &self.queue {
++            // SAFETY: it only takes numbers. If the folder is gone, there is no such watch any more, and nothing happens.
++            unsafe { libc::inotify_rm_watch(queue.as_raw_fd(), number as _) };
++        }
++    }
++
++    /// Follows a folder, also for this. Otherwise it gives the number of the error.
++    fn watch(&mut self, path: &Path, what: u32) -> Result<&mut Folder, c_int> {
++        let known = self.numbers.get(path).copied();
++        let number = match known {
++            Some((number, all)) if all & what == what => number,
++            _ => {
++                let number = self.add(path, what)?;
++                let all = known.map_or(0, |(_, all)| all) | what;
++                self.numbers.insert(path.to_owned(), (number, all));
++                number
++            }
++        };
++        let folder = self.folders.entry(number).or_default();
++        if folder.path.as_os_str().is_empty() {
++            folder.path = path.to_owned();
++        } else if folder.path != path {
++            // One folder at two places, as with `mount --bind`. Messages only have the number, so nobody knows which path they are about.
++            self.hears_all = false;
++        }
++        Ok(folder)
++    }
++
++    fn add(&mut self, path: &Path, what: u32) -> Result<c_int, c_int> {
++        #[cfg(test)]
++        if self.folders.len() >= self.most {
++            self.hears_all = false;
++            return Err(libc::ENOSPC);
++        }
++        let queue = self.queue.as_ref().ok_or(libc::EMFILE)?;
++        let name = CString::new(path.as_os_str().as_bytes()).map_err(|_| libc::EINVAL)?;
++        let how =
++            libc::IN_ONLYDIR | libc::IN_DONT_FOLLOW | libc::IN_EXCL_UNLINK | libc::IN_MASK_ADD;
++        // SAFETY: the name ends with a zero, and is there until this returns.
++        let number =
++            unsafe { libc::inotify_add_watch(queue.as_raw_fd(), name.as_ptr(), what | how) };
++        if number >= 0 {
++            return Ok(number);
++        }
++        let error = io::Error::last_os_error().raw_os_error().unwrap_or(0);
++        if !GONE.contains(&error) && !CLOSED.contains(&error) {
++            // As many as the user may have, or no memory.
++            self.hears_all = false;
++        }
++        Err(error)
++    }
++
++    /// Reads all messages that are there.
++    fn read(&mut self, told: &mut Told) {
++        let Some(queue) = self.queue.as_ref().map(AsRawFd::as_raw_fd) else {
++            return;
++        };
++        let mut must_follow = false;
++        // As numbers of four bytes, because a message begins at a multiple of that.
++        let mut buffer = [0u32; 4096];
++        loop {
++            // SAFETY: there is room for as many bytes as it says.
++            let length =
++                unsafe { libc::read(queue, buffer.as_mut_ptr().cast(), mem::size_of_val(&buffer)) };
++            if length <= 0 {
++                if length < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
++                    continue;
++                }
++                break;
++            }
++            // SAFETY: the system has filled so many bytes of it.
++            let mut rest = unsafe {
++                std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), length as usize)
++            };
++            while let Some((message, name, after)) = first(rest) {
++                #[cfg(test)]
++                {
++                    self.messages += 1;
++                }
++                must_follow |= self.hear(message, name, told);
++                rest = after;
++            }
++        }
++        if !must_follow && !self.new.is_empty() {
++            self.follow_new();
++            must_follow = self.was_late;
++        }
++        if must_follow {
++            self.follow_again();
++        }
++    }
++
++    /// Understands one message. Gives whether folders have to be found again.
++    fn hear(&mut self, (number, what): (c_int, u32), name: &OsStr, told: &mut Told) -> bool {
++        if what & libc::IN_Q_OVERFLOW != 0 {
++            told.add_all();
++            return true;
++        }
++        let Some(folder) = self.folders.get(&number) else {
++            return false;
++        };
++        if what & libc::IN_IGNORED != 0 {
++            // Its number is never given again.
++            self.numbers.remove(&folder.path);
++            self.folders.remove(&number);
++            return false;
++        }
++        if name.is_empty() {
++            // About the folder itself, such as that it has another name, or who may read it. Those that aren't above a place are told by the one
++            // around them as well.
++            let matters = folder.is_above || what & libc::IN_UNMOUNT != 0;
++            if matters {
++                told.add_all();
++            }
++            return matters;
++        }
++        if what & GOES != 0 && folder.above.contains(name) {
++            told.add_all();
++            return true;
++        }
++        let is_folder = what & libc::IN_ISDIR != 0;
++        let is_new = what & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0;
++        let is_link = is_new
++            && !is_folder
++            && fs::symlink_metadata(folder.path.join(name)).is_ok_and(|data| data.is_symlink());
++        let is_open = what & (libc::IN_CREATE | libc::IN_MODIFY) != 0 && !is_folder && !is_link;
++        let mut tell = |path: PathBuf| {
++            // Others may read it now, which doesn't say whether somebody still writes.
++            if is_open || what & libc::IN_ATTRIB != 0 && told.open.contains(&path) {
++                told.add_open(path);
++            } else {
++                told.add(path);
++            }
++        };
++        let mut must_follow = false;
++        for place in folder.entries.get(&small(name)).into_iter().flatten() {
++            tell(place.path.clone());
++            must_follow |= is_folder || is_link;
++        }
++        if !is_hidden(name) {
++            for place in &folder.inside {
++                let path = place.path.join(name);
++                if is_folder {
++                    if what & (libc::IN_CREATE | libc::IN_ATTRIB) != 0 {
++                        let there = Place {
++                            path: path.clone(),
++                            counts: place.counts,
++                        };
++                        self.new.push((folder.path.join(name), there));
++                    } else {
++                        must_follow = true;
++                    }
++                    tell(path);
++                } else if (place.counts)(&path) {
++                    tell(path);
++                    must_follow |= is_link;
++                }
++            }
++        }
++        must_follow
++    }
++
++    /// Waits until something was told or the bell rings, or until `limit` is over.
++    pub fn wait(&mut self, limit: Option<Duration>, told: &mut Told) {
++        let of = |file: Option<c_int>, events| libc::pollfd {
++            // Negative ones are left out.
++            fd: file.unwrap_or(-1),
++            events,
++            revents: 0,
++        };
++        let queue = self.queue.as_ref().map(AsRawFd::as_raw_fd);
++        let mounts = self.mounts.as_ref().map(AsRawFd::as_raw_fd);
++        let mut files = [
++            of(queue, libc::POLLIN),
++            of(
++                self.bell.0.as_ref().map(|bell| bell.as_raw_fd()),
++                libc::POLLIN,
++            ),
++            // It can always be read. That it has changed is something else, which is told once.
++            of(mounts, libc::POLLPRI),
++        ];
++        let limit = limit.map_or(-1, |limit| {
++            c_int::try_from(limit.as_micros().div_ceil(1000)).unwrap_or(c_int::MAX)
++        });
++        // SAFETY: there are as many as it says. If a signal ends it, nothing was told, and whoever has called it goes on waiting.
++        unsafe { libc::poll(files.as_mut_ptr(), files.len() as _, limit) };
++        let start = Instant::now();
++        #[cfg(test)]
++        {
++            self.turns += 1;
++        }
++        if files[1].revents != 0 {
++            self.bell.hush();
++            told.is_woken = true;
++        }
++        if files[2].revents != 0 {
++            #[cfg(test)]
++            {
++                self.messages += 1;
++            }
++            let list = fs::read(MOUNTS).unwrap_or_default();
++            if list == self.list {
++                // A kernel that says it without a reason would never let this sleep.
++                self.mounts = None;
++            } else {
++                self.mounted = mounted_files(&list);
++                self.list = list;
++                self.follow_again();
++                told.add_all();
++            }
++        }
++        if files[0].revents != 0 {
++            self.read(told);
++        }
++        told.took = start.elapsed();
++    }
++}
++
++impl Follow for System {
++    fn entry(&mut self, folder: &Path, name: &OsStr, place: &Place) {
++        match self.watch(folder, ENTRIES | ITSELF) {
++            Ok(folder) => {
++                folder.is_above = true;
++                let places = folder.entries.entry(small(name)).or_default();
++                if !places.iter().any(|other| other.path == place.path) {
++                    places.push(place.clone());
++                }
++            }
++            // The folder around it tells that.
++            Err(error) if GONE.contains(&error) => {}
++            // Who may only go through a folder can still open a file in it whose name he knows.
++            Err(_) => self.hears_all = false,
++        }
++        self.hears_all &= is_local(folder);
++    }
++
++    fn above(&mut self, folder: &Path) {
++        if let (Some(around), Some(name)) = (folder.parent(), folder.file_name())
++            // If it can't be read, the folder itself still tells most of it.
++            && let Ok(around) = self.watch(around, GOES)
++        {
++            around.above.insert(name.to_owned());
++        }
++        match self.watch(folder, ITSELF) {
++            Ok(folder) => folder.is_above = true,
++            // Nobody has told that, if it was before the one around it was followed.
++            Err(error) if GONE.contains(&error) => self.was_late = true,
++            // Who can't read it, as `/home` on some computers, still hears from the one around it.
++            Err(_) => {}
++        }
++    }
++
++    fn inside(&mut self, folder: &Path, place: &Place, _: bool) {
++        // If it is gone by now, the folder that it was in tells. That one also tells when this one can be read, if it can't be yet. Until then
++        // nobody finds files in it.
++        if let Ok(folder) = self.watch(folder, ENTRIES)
++            && !folder.inside.iter().any(|other| other.path == place.path)
++        {
++            folder.inside.push(place.clone());
++        }
++        self.hears_all &= is_local(folder);
++    }
++}
++
++/// The first message, the name in it, and the rest.
++fn first(bytes: &[u8]) -> Option<((c_int, u32), &OsStr, &[u8])> {
++    let number = |at: usize| {
++        let bytes = bytes.get(at..at + 4)?;
++        Some(u32::from_ne_bytes(bytes.try_into().ok()?))
++    };
++    // Between them is a number that both messages of a move have.
++    let (watch, what, length) = (number(0)?, number(4)?, number(12)?);
++    let name = bytes.get(16..16 + length as usize)?;
++    // It is filled with zeros.
++    let end = name.iter().position(|byte| *byte == 0);
++    let name = OsStr::from_bytes(&name[..end.unwrap_or(name.len())]);
++    let rest = &bytes[16 + length as usize..];
++    Some(((watch as c_int, what), name, rest))
++}
++
++/// Whether nobody else can change files here.
++fn is_local(folder: &Path) -> bool {
++    let Ok(name) = CString::new(folder.as_os_str().as_bytes()) else {
++        return false;
++    };
++    // SAFETY: zeros are a value of it.
++    let mut about: libc::statfs = unsafe { mem::zeroed() };
++    // SAFETY: the name ends with a zero, and there is room for the answer.
++    let is_known = unsafe { libc::statfs(name.as_ptr(), &mut about) } == 0;
++    // A folder that isn't there any more says nothing about the others.
++    !is_known || LOCAL.contains(&(about.f_type as u32))
++}
++
++/// The single files among what is mounted.
++fn mounted_files(list: &[u8]) -> Vec<PathBuf> {
++    let places = list
++        .split(|byte| *byte == b'\n')
++        // `36 35 98:0 /from /where rw …`
++        .filter_map(|line| line.split(|byte| *byte == b' ').nth(4))
++        .map(unescaped);
++    let is_file = |path: &PathBuf| fs::symlink_metadata(path).is_ok_and(|data| data.is_file());
++    places.filter(is_file).collect()
++}
++
++/// A path in the list of mounts, where some characters are written as `\040`.
++fn unescaped(mut text: &[u8]) -> PathBuf {
++    let mut path = Vec::with_capacity(text.len());
++    while let Some((byte, rest)) = text.split_first() {
++        let digit = |at: usize| rest.get(at).filter(|byte| (b'0'..b'8').contains(byte));
++        if *byte == b'\\'
++            && let (Some(a), Some(b), Some(c)) = (digit(0), digit(1), digit(2))
++        {
++            let number = |digit: &u8| u32::from(digit - b'0');
++            path.push((number(a) * 64 + number(b) * 8 + number(c)) as u8);
++            text = &rest[3..];
++        } else {
++            path.push(*byte);
++            text = rest;
++        }
++    }
++    OsString::from_vec(path).into()
++}
+diff --git a/crates/mosaic_watch/src/system/macos.rs b/crates/mosaic_watch/src/system/macos.rs
+new file mode 100644
+index 000000000..0a6de5598
+--- /dev/null
++++ b/crates/mosaic_watch/src/system/macos.rs
+@@ -0,0 +1,761 @@
++//! FSEvents, with one stream for all places and everything below them, and kqueue for the folders on the way to them.
++//!
++//! A stream only has paths. It doesn't say that a folder above one of them has another name now, or that something else is mounted there. It can be
++//! asked for that, but then it opens each folder above each path, and a program in a terminal may only have 256 open files. Here each such folder
++//! is open once.
++
++use std::collections::BTreeSet;
++use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
++use std::fs::{File, Metadata};
++use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++use std::os::unix::ffi::OsStrExt;
++use std::os::unix::fs::MetadataExt;
++use std::path::{Path, PathBuf};
++use std::ptr::{null, null_mut};
++use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
++use std::time::{Duration, Instant};
++use std::{fs, mem, thread};
++
++use crate::follow::{Follow, follow};
++use crate::{Place, Told, is_hidden};
++
++type Object = *const c_void;
++type Callback =
++    unsafe extern "C" fn(Object, *mut c_void, usize, *mut c_void, *const u32, *const u64);
++
++/// What a stream knows of its owner.
++#[repr(C)]
++struct Context {
++    version: isize,
++    info: *const c_void,
++    retain: Option<unsafe extern "C" fn(*const c_void) -> *const c_void>,
++    release: Option<unsafe extern "C" fn(*const c_void)>,
++    describe: Object,
++}
++
++#[link(name = "CoreServices", kind = "framework")]
++unsafe extern "C" {
++    fn FSEventStreamCreate(
++        allocator: Object,
++        callback: Callback,
++        context: *const Context,
++        paths: Object,
++        since: u64,
++        latency: f64,
++        flags: u32,
++    ) -> *mut c_void;
++    fn FSEventStreamSetDispatchQueue(stream: *mut c_void, queue: *mut c_void);
++    fn FSEventStreamStart(stream: *mut c_void) -> u8;
++    fn FSEventStreamStop(stream: *mut c_void);
++    fn FSEventStreamInvalidate(stream: *mut c_void);
++    fn FSEventStreamRelease(stream: *mut c_void);
++}
++
++#[link(name = "CoreFoundation", kind = "framework")]
++unsafe extern "C" {
++    static kCFTypeArrayCallBacks: [usize; 5];
++    fn CFStringCreateWithFileSystemRepresentation(allocator: Object, path: *const c_char)
++    -> Object;
++    fn CFArrayCreate(
++        allocator: Object,
++        values: *const Object,
++        count: isize,
++        callbacks: *const [usize; 5],
++    ) -> Object;
++    fn CFRelease(object: Object);
++}
++
++unsafe extern "C" {
++    fn dispatch_queue_create(name: *const c_char, how: Object) -> *mut c_void;
++    fn dispatch_sync_f(
++        queue: *mut c_void,
++        with: *mut c_void,
++        work: unsafe extern "C" fn(*mut c_void),
++    );
++    fn dispatch_release(object: *mut c_void);
++}
++
++/// From now on, and not from an earlier message.
++const SINCE_NOW: u64 = u64::MAX;
++/// The first message comes at once, and messages are about files instead of folders.
++const HOW: u32 = 0x2 | 0x10;
++
++/// Messages were lost, or a disk came or went.
++const ANYTHING: u32 = 0x1 | 0x2 | 0x4 | 0x8 | 0x20 | 0x40 | 0x80;
++/// The end of messages from before, which nobody has asked for.
++const BEFORE_IS_DONE: u32 = 0x10;
++const CREATED: u32 = 0x100;
++/// It was emptied, or something about it is different, such as who may read it.
++const OTHER_DATA: u32 = 0x400;
++const RENAMED: u32 = 0x800;
++/// It comes when a program closes a file that it has written.
++const WRITTEN: u32 = 0x1000;
++const IS_FOLDER: u32 = 0x2_0000;
++const IS_LINK: u32 = 0x4_0000;
++
++/// What happens to a folder on the way to a place: it is somewhere else, or others may read it.
++const ITSELF: u32 = libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE | libc::NOTE_ATTRIB;
++/// An entry of a folder came, went or has another name.
++const ENTRIES: u32 = libc::NOTE_WRITE;
++/// A disk was mounted or isn't any more, anywhere: `VQ_MOUNT` and `VQ_UNMOUNT` in the headers of macOS.
++const MOUNTS: u32 = 0x8 | 0x10;
++
++/// The numbers of what others put into the queue: the stream has told something, and somebody has rung.
++const ARRIVED: usize = 0;
++const RUNG: usize = 1;
++
++/// More messages than this aren't kept while nobody listens.
++const MOST: usize = 16_384;
++
++/// More folders than this aren't followed on the way to places. Each needs an open file, and the rest of the program needs some as well.
++const MOST_FOLDERS: usize = 64;
++
++/// How often it begins anew when something changes while it looks for what to follow.
++const TRIES: usize = 5;
++
++/// Where every change is one of this computer, so that it is told. A kind that nobody has thought of here counts as one of the others, such as what
++/// a virtual machine shares with its host.
++const LOCAL: [&[u8]; 6] = [b"apfs", b"hfs", b"exfat", b"msdos", b"ntfs", b"tmpfs"];
++
++#[derive(Debug)]
++pub(crate) struct System {
++    bell: Bell,
++    stream: Option<Stream>,
++    places: Vec<Place>,
++    /// Sorted by their paths. There can be thousands of them, and for each message this looks for the few that it is about.
++    roots: Vec<Root>,
++    /// Those on the way to the places. They are in the queue as long as they are open.
++    folders: Vec<Folder>,
++    hears_all: bool,
++    /// A folder was gone, or another one, when it should be followed.
++    was_late: bool,
++    /// How often the system has let it go on.
++    #[cfg(test)]
++    pub turns: usize,
++}
++
++/// Something that the stream follows.
++#[derive(Debug)]
++struct Root {
++    /// As the disk spells it.
++    path: PathBuf,
++    place: Place,
++    /// What is below it counts. Otherwise only what happens to itself.
++    is_inside: bool,
++    what: What,
++}
++
++impl Root {
++    /// Whether a stream that follows the other one follows this, too. One that follows a file goes on when another file takes its place.
++    fn is_like(&self, other: &Self) -> bool {
++        let is_same = match (self.what, other.what) {
++            (What::File(..), What::File(..)) => true,
++            (one, other) => one == other,
++        };
++        is_same
++            && self.path == other.path
++            && self.place.path == other.place.path
++            && self.is_inside == other.is_inside
++    }
++}
++
++/// A folder on the way to a place.
++#[derive(Debug)]
++struct Folder {
++    path: PathBuf,
++    /// It only says what happens to it, and doesn't keep the disk from being ejected.
++    file: OwnedFd,
++    /// What this waits for.
++    what: u32,
++    /// The entries that matter.
++    entries: Vec<Entry>,
++}
++
++#[derive(Debug)]
++struct Entry {
++    path: PathBuf,
++    place: Place,
++    /// What it was, and how the disk spells its name.
++    was: (What, PathBuf),
++}
++
++/// What is at a path. No two things on a disk have the same numbers.
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum What {
++    Nothing,
++    File(u64, u64),
++    Folder(u64, u64),
++    Link(u64, u64),
++}
++
++impl What {
++    fn at(path: &Path) -> Self {
++        fs::symlink_metadata(path).map_or(Self::Nothing, |data| Self::of(&data))
++    }
++
++    fn of(data: &Metadata) -> Self {
++        let kind = if data.is_symlink() {
++            Self::Link
++        } else if data.is_dir() {
++            Self::Folder
++        } else {
++            Self::File
++        };
++        kind(data.dev(), data.ino())
++    }
++}
++
++/// What is there, and the path as the disk spells it: upper and lower case can be others there, and letters such as `ö` can be written in two ways.
++fn found(path: &Path) -> (What, PathBuf) {
++    let what = What::at(path);
++    let spelled = match what {
++        What::File(..) | What::Folder(..) => fs::canonicalize(path).ok(),
++        // It would be the path of what it leads to.
++        What::Link(..) | What::Nothing => None,
++    };
++    let is_there = |spelled: &PathBuf| spelled.parent() == path.parent();
++    let spelled = spelled.filter(is_there).unwrap_or_else(|| path.to_owned());
++    (what, spelled)
++}
++
++/// What the stream has told, and the queue of the system on which somebody waits for it.
++#[derive(Clone, Debug)]
++pub(crate) struct Bell(Arc<Arrived>);
++
++#[derive(Debug)]
++struct Arrived {
++    /// Nothing if the system doesn't give one, because the program has too many open files.
++    queue: Option<OwnedFd>,
++    messages: Mutex<Vec<(PathBuf, u32)>>,
++}
++
++impl Bell {
++    fn new() -> Self {
++        // SAFETY: it has no conditions, and the result is checked before it is used.
++        let queue = unsafe { libc::kqueue() };
++        // SAFETY: the system has just made it, and nobody else has it.
++        let queue = (queue >= 0).then(|| unsafe { OwnedFd::from_raw_fd(queue) });
++        let is_new = |number| {
++            let how = libc::EV_ADD | libc::EV_CLEAR;
++            change(queue.as_ref(), number, libc::EVFILT_USER, how, 0)
++        };
++        let is_ready = is_new(ARRIVED) && is_new(RUNG);
++        // If it isn't possible, somebody who looks rarely finds it as well.
++        change(
++            queue.as_ref(),
++            0,
++            libc::EVFILT_FS,
++            libc::EV_ADD | libc::EV_CLEAR,
++            MOUNTS,
++        );
++        Self(Arc::new(Arrived {
++            queue: queue.filter(|_| is_ready),
++            messages: Mutex::default(),
++        }))
++    }
++
++    pub fn ring(&self) {
++        self.0.signal(RUNG);
++    }
++}
++
++impl Arrived {
++    fn messages(&self) -> MutexGuard<'_, Vec<(PathBuf, u32)>> {
++        self.messages.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++
++    fn signal(&self, number: usize) {
++        change(
++            self.queue.as_ref(),
++            number,
++            libc::EVFILT_USER,
++            0,
++            libc::NOTE_TRIGGER,
++        );
++    }
++}
++
++/// Changes something that a queue waits for. Gives whether that was possible.
++fn change(queue: Option<&OwnedFd>, number: usize, filter: i16, how: u16, what: u32) -> bool {
++    let event = libc::kevent {
++        ident: number,
++        filter,
++        flags: how,
++        fflags: what,
++        data: 0,
++        udata: null_mut(),
++    };
++    // SAFETY: it reads one event, and there is no room for others, so it doesn't wait for any.
++    queue.is_some_and(|queue| unsafe {
++        libc::kevent(queue.as_raw_fd(), &event, 1, null_mut(), 0, null()) >= 0
++    })
++}
++
++impl System {
++    pub fn new() -> Self {
++        Self {
++            bell: Bell::new(),
++            stream: None,
++            places: Vec::new(),
++            roots: Vec::new(),
++            folders: Vec::new(),
++            hears_all: false,
++            was_late: false,
++            #[cfg(test)]
++            turns: 0,
++        }
++    }
++
++    pub fn follow(&mut self, places: Vec<Place>) {
++        self.places = places;
++        self.follow_again(&mut Told::default());
++    }
++
++    pub fn hears_all(&self) -> bool {
++        self.hears_all
++    }
++
++    pub fn bell(&self) -> Bell {
++        self.bell.clone()
++    }
++
++    /// How many streams and open folders there are.
++    #[cfg(test)]
++    pub fn folder_count(&self) -> usize {
++        usize::from(self.stream.is_some()) + self.folders.len()
++    }
++
++    /// Finds again what has to be followed. It begins anew with that, so it tells itself of what is different since the last time.
++    fn follow_again(&mut self, told: &mut Told) {
++        for _ in 0..TRIES {
++            // Those from before stay open until the new ones are.
++            let _folders = mem::take(&mut self.folders);
++            let roots = mem::take(&mut self.roots);
++            self.was_late = false;
++            // Without a queue nobody could end a wait, so there must be a limit for it.
++            self.hears_all = self.bell.0.queue.is_some();
++            let places = mem::take(&mut self.places);
++            for place in &places {
++                follow(place, self);
++            }
++            self.places = places;
++            self.roots.sort_by(|a, b| a.path.cmp(&b.path));
++            let pairs = || roots.iter().zip(&self.roots);
++            if roots.len() == self.roots.len() && pairs().all(|(a, b)| a.is_like(b)) {
++                let others = pairs().filter(|(before, now)| before.what != now.what);
++                others.for_each(|(_, root)| told.add(root.place.path.clone()));
++            } else {
++                // The stream follows what was before.
++                self.stream = None;
++                told.add_all();
++            }
++            if self.was_late {
++                continue;
++            }
++            if self.stream.is_some() || self.roots.is_empty() {
++                return;
++            }
++            // It tells what happens from now on, and another turn finds what has changed until now.
++            let paths = self.roots.iter().map(|root| root.path.as_path());
++            self.stream = Stream::new(paths, &self.bell);
++            told.add_all();
++        }
++        self.hears_all = false;
++    }
++
++    /// The roots with exactly this path.
++    fn roots_at(&self, path: &Path) -> &[Root] {
++        let from = self
++            .roots
++            .partition_point(|root| root.path.as_path() < path);
++        let rest = &self.roots[from..];
++        &rest[..rest.partition_point(|root| root.path == path)]
++    }
++
++    /// Understands one message. Gives whether the places have to be found again.
++    fn hear(&mut self, path: &Path, what: u32, told: &mut Told) -> bool {
++        if what & BEFORE_IS_DONE != 0 {
++            return false;
++        }
++        if what & ANYTHING != 0 {
++            told.add_all();
++            // It may still wait for what isn't there any more.
++            self.stream = None;
++            return true;
++        }
++        let is_folder = what & IS_FOLDER != 0;
++        // Of a file that is being written, nothing else comes until it is closed. What has happened to one file can come as one message.
++        let is_open = what & (CREATED | OTHER_DATA) != 0 && what & (WRITTEN | RENAMED) == 0;
++        let is_open = is_open && what & (IS_FOLDER | IS_LINK) == 0 && path.exists();
++        let mut must_follow = false;
++        for root in path.ancestors().flat_map(|path| self.roots_at(path)) {
++            let Ok(rest) = path.strip_prefix(&root.path) else {
++                continue;
++            };
++            let is_itself = rest.as_os_str().is_empty();
++            let told_as = if is_itself && !root.is_inside {
++                root.place.path.clone()
++            } else if !is_itself && root.is_inside && !rest.iter().any(is_hidden) {
++                let path = root.place.path.join(rest);
++                if !is_folder && !(root.place.counts)(&path) {
++                    continue;
++                }
++                path
++            } else {
++                continue;
++            };
++            // There can be links in a folder that comes from somewhere else, and nobody tells of what is in it.
++            let is_moved = is_folder && what & RENAMED != 0;
++            must_follow |= what & IS_LINK != 0 || is_moved || is_itself && is_folder;
++            if is_open {
++                told.add_open(told_as);
++            } else {
++                told.add(told_as);
++            }
++        }
++        must_follow
++    }
++
++    /// Something has happened to a folder on the way, or to an entry of it. Gives whether the places have to be found again.
++    fn hear_folder(&self, number: usize, what: u32, told: &mut Told) -> bool {
++        let is_it = |folder: &&Folder| folder.file.as_raw_fd() as usize == number;
++        let Some(folder) = self.folders.iter().find(is_it) else {
++            return false;
++        };
++        if what & ITSELF != 0 {
++            told.add_all();
++            return true;
++        }
++        let mut must_follow = false;
++        for entry in &folder.entries {
++            if found(&entry.path) != entry.was {
++                told.add(entry.place.path.clone());
++                must_follow = true;
++            }
++        }
++        must_follow
++    }
++
++    /// Waits until something was told or the bell rings, or until `limit` is over.
++    pub fn wait(&mut self, limit: Option<Duration>, told: &mut Told) {
++        // SAFETY: zeros are a value of it.
++        let mut events: [libc::kevent; 16] = unsafe { mem::zeroed() };
++        let count = match &self.bell.0.queue {
++            Some(queue) => {
++                let limit = limit.map(|limit| libc::timespec {
++                    // It refuses numbers that are much larger.
++                    tv_sec: limit.as_secs().min(100_000_000) as _,
++                    tv_nsec: limit.subsec_nanos() as _,
++                });
++                let limit = limit.as_ref().map_or(null(), |limit| limit as *const _);
++                let most = events.len() as c_int;
++                // SAFETY: there is room for so many events, and the limit is there until this returns. If a signal ends it, nothing was told,
++                // and whoever has called it goes on waiting.
++                unsafe {
++                    libc::kevent(
++                        queue.as_raw_fd(),
++                        null(),
++                        0,
++                        events.as_mut_ptr(),
++                        most,
++                        limit,
++                    )
++                }
++            }
++            None => {
++                thread::sleep(limit.unwrap_or(Duration::MAX));
++                0
++            }
++        };
++        let start = Instant::now();
++        #[cfg(test)]
++        {
++            self.turns += 1;
++        }
++        let mut must_follow = false;
++        for event in &events[..count.max(0) as usize] {
++            if event.filter == libc::EVFILT_FS {
++                must_follow = true;
++                told.add_all();
++            } else if event.filter == libc::EVFILT_VNODE {
++                must_follow |= self.hear_folder(event.ident, event.fflags, told);
++            } else if event.ident == RUNG {
++                told.is_woken = true;
++            } else {
++                let messages = mem::take(&mut *self.bell.0.messages());
++                for (path, what) in messages {
++                    must_follow |= self.hear(&path, what, told);
++                }
++            }
++        }
++        if must_follow {
++            self.follow_again(told);
++        }
++        told.took = start.elapsed();
++    }
++}
++
++impl Follow for System {
++    fn entry(&mut self, folder: &Path, name: &OsStr, place: &Place) {
++        // Links there, such as `/tmp`, are the system's own, and lead to folders in which others work.
++        if folder.parent().is_none() {
++            return;
++        }
++        let folder = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned());
++        self.hears_all &= is_local(&folder);
++        let path = folder.join(name);
++        // Before anybody looks what is there.
++        let of = self.follow_folder(&folder, ITSELF | ENTRIES);
++        let was = found(&path);
++        let (what, spelled) = was.clone();
++        if let Some(folder) = of {
++            let place = place.clone();
++            folder.entries.push(Entry { path, place, was });
++        }
++        if !matches!(what, What::Link(..)) {
++            self.roots.push(Root {
++                path: spelled,
++                place: place.clone(),
++                is_inside: false,
++                what,
++            });
++        }
++    }
++
++    fn above(&mut self, folder: &Path) {
++        self.follow_folder(folder, ITSELF);
++    }
++
++    fn inside(&mut self, folder: &Path, place: &Place, is_top: bool) {
++        self.hears_all &= is_local(folder);
++        if is_top {
++            self.roots.push(Root {
++                path: fs::canonicalize(folder).unwrap_or_else(|_| folder.to_owned()),
++                place: place.clone(),
++                is_inside: true,
++                what: What::at(folder),
++            });
++        }
++    }
++}
++
++impl System {
++    /// Waits for what happens to a folder.
++    fn follow_folder(&mut self, path: &Path, what: u32) -> Option<&mut Folder> {
++        let queue = self.bell.0.queue.as_ref();
++        // Once more with something else, it waits for that instead.
++        let wait = |file: &OwnedFd, what| {
++            let how = libc::EV_ADD | libc::EV_CLEAR;
++            let number = file.as_raw_fd() as usize;
++            change(queue, number, libc::EVFILT_VNODE, how, what)
++        };
++        if let Some(known) = self.folders.iter().position(|folder| folder.path == path) {
++            let folder = &mut self.folders[known];
++            if folder.what & what != what {
++                folder.what |= what;
++                self.hears_all &= wait(&folder.file, folder.what);
++            }
++            return Some(folder);
++        }
++        if self.folders.len() >= MOST_FOLDERS {
++            self.hears_all = false;
++            return None;
++        }
++        let name = CString::new(path.as_os_str().as_bytes()).ok()?;
++        let how = libc::O_EVTONLY | libc::O_SYMLINK | libc::O_CLOEXEC;
++        // SAFETY: the name ends with a zero, and the result is checked before it is used.
++        let file = unsafe { libc::open(name.as_ptr(), how) };
++        // SAFETY: the system has just made it, and nobody else has it.
++        let file = (file >= 0).then(|| unsafe { OwnedFd::from_raw_fd(file) });
++        let Some(file) = file.filter(|file| wait(file, what)) else {
++            // If it is gone, another turn finds that. Otherwise there are too many open files, or it is forbidden.
++            self.was_late |= What::at(path) == What::Nothing;
++            self.hears_all = false;
++            return None;
++        };
++        // It could have got another name before anybody waited for that.
++        let file = File::from(file);
++        let opened = file.metadata().map(|data| What::of(&data));
++        self.was_late |= !opened.is_ok_and(|opened| opened == What::at(path));
++        self.folders.push(Folder {
++            path: path.to_owned(),
++            file: file.into(),
++            what,
++            entries: Vec::new(),
++        });
++        self.folders.last_mut()
++    }
++}
++
++/// Whether nobody else can change files here.
++fn is_local(folder: &Path) -> bool {
++    let Ok(name) = CString::new(folder.as_os_str().as_bytes()) else {
++        return false;
++    };
++    // SAFETY: zeros are a value of it.
++    let mut about: libc::statfs = unsafe { mem::zeroed() };
++    // SAFETY: the name ends with a zero, and there is room for the answer.
++    let is_known = unsafe { libc::statfs(name.as_ptr(), &mut about) } == 0;
++    // A folder that isn't there any more says nothing about the others.
++    if !is_known {
++        return true;
++    }
++    let kind = about.f_fstypename.map(|letter| letter as u8);
++    let kind = kind.split(|letter| *letter == 0).next().unwrap_or_default();
++    about.f_flags & libc::MNT_LOCAL as u32 != 0 && LOCAL.contains(&kind)
++}
++
++/// A stream of messages, with the queue on which they arrive.
++#[derive(Debug)]
++struct Stream {
++    stream: *mut c_void,
++    queue: *mut c_void,
++}
++
++// SAFETY: both may be used from any thread, one after the other.
++unsafe impl Send for Stream {}
++
++impl Stream {
++    fn new<'a>(paths: impl Iterator<Item = &'a Path>, bell: &Bell) -> Option<Self> {
++        let names = paths.map(|path| CString::new(path.as_os_str().as_bytes()));
++        // Each only once.
++        let names: BTreeSet<CString> = names.collect::<Result<_, _>>().ok()?;
++        // SAFETY: the names end with a zero, and strings and arrays are given back. The stream takes a share of the bell for itself, and gives
++        // it back when it is gone, also if it can't be made after all.
++        unsafe {
++            let strings = names
++                .iter()
++                .map(|name| CFStringCreateWithFileSystemRepresentation(null(), name.as_ptr()));
++            let strings: Vec<Object> = strings.filter(|string| !string.is_null()).collect();
++            let all = strings.len() == names.len();
++            // It can crash without any, which also happens if no name can be written as a string.
++            if strings.is_empty() {
++                return None;
++            }
++            let list = CFArrayCreate(
++                null(),
++                strings.as_ptr(),
++                strings.len() as isize,
++                &raw const kCFTypeArrayCallBacks,
++            );
++            strings.into_iter().for_each(|string| CFRelease(string));
++            if list.is_null() {
++                return None;
++            }
++            let context = Context {
++                version: 0,
++                info: Arc::as_ptr(&bell.0).cast(),
++                retain: Some(share),
++                release: Some(give_back),
++                describe: null(),
++            };
++            let stream = FSEventStreamCreate(null(), arrive, &context, list, SINCE_NOW, 0.0, HOW);
++            CFRelease(list);
++            if stream.is_null() {
++                return None;
++            }
++            let queue = dispatch_queue_create(c"mosaic files".as_ptr(), null());
++            FSEventStreamSetDispatchQueue(stream, queue);
++            let is_started = FSEventStreamStart(stream) != 0;
++            let made = Self { stream, queue };
++            (all && is_started).then_some(made)
++        }
++    }
++}
++
++impl Drop for Stream {
++    fn drop(&mut self) {
++        // SAFETY: it is stopped where messages arrive, so none is on its way at that moment, and none comes later.
++        unsafe {
++            dispatch_sync_f(self.queue, self.stream, end);
++            dispatch_release(self.queue);
++        }
++    }
++}
++
++unsafe extern "C" fn end(stream: *mut c_void) {
++    // SAFETY: only `drop` calls this, and nobody uses the stream after it.
++    unsafe {
++        FSEventStreamStop(stream);
++        FSEventStreamInvalidate(stream);
++        FSEventStreamRelease(stream);
++    }
++}
++
++unsafe extern "C" fn share(bell: *const c_void) -> *const c_void {
++    // SAFETY: it is a pointer from an `Arc` that is there while this runs.
++    unsafe { Arc::increment_strong_count(bell.cast::<Arrived>()) };
++    bell
++}
++
++unsafe extern "C" fn give_back(bell: *const c_void) {
++    // SAFETY: `share` was called for it before.
++    unsafe { Arc::decrement_strong_count(bell.cast::<Arrived>()) };
++}
++
++unsafe extern "C" fn arrive(
++    _: Object,
++    bell: *mut c_void,
++    count: usize,
++    paths: *mut c_void,
++    what: *const u32,
++    _: *const u64,
++) {
++    // SAFETY: the stream has a share of the bell, and gives as many paths and numbers as it says.
++    let (bell, paths, what) = unsafe {
++        (
++            &*bell.cast::<Arrived>(),
++            std::slice::from_raw_parts(paths.cast::<*const c_char>(), count),
++            std::slice::from_raw_parts(what, count),
++        )
++    };
++    let mut messages = bell.messages();
++    for (path, what) in paths.iter().zip(what) {
++        if messages.len() >= MOST {
++            messages.clear();
++            messages.push((PathBuf::new(), ANYTHING));
++            break;
++        }
++        // SAFETY: each is a string that ends with a zero.
++        let path = unsafe { CStr::from_ptr(*path) };
++        messages.push((OsStr::from_bytes(path.to_bytes()).into(), *what));
++    }
++    drop(messages);
++    bell.signal(ARRIVED);
++}
++
++#[cfg(test)]
++mod tests {
++    use std::time::Instant;
++
++    use super::*;
++
++    /// Waits until this many have a share of the bell. The system may keep its own for a moment longer.
++    #[track_caller]
++    fn shares(bell: &Bell, wanted: usize) {
++        let start = Instant::now();
++        while Arc::strong_count(&bell.0) != wanted {
++            let count = Arc::strong_count(&bell.0);
++            assert!(start.elapsed().as_secs() < 20, "{count} have a share");
++            thread::sleep(Duration::from_millis(5));
++        }
++    }
++
++    #[test]
++    fn a_stream_gives_back_its_share() {
++        let bell = Bell::new();
++        let folder = std::env::temp_dir();
++        for _ in 0..50 {
++            let stream = Stream::new([folder.as_path()].into_iter(), &bell);
++            assert!(stream.is_some() && Arc::strong_count(&bell.0) > 1);
++            drop(stream);
++            shares(&bell, 1);
++        }
++        assert!(Stream::new(std::iter::empty(), &bell).is_none());
++        // Not UTF-8, as it can be on a disk of another computer.
++        let name = Path::new(OsStr::from_bytes(b"/tmp/\xff"));
++        let stream = Stream::new([name].into_iter(), &bell);
++        drop(stream);
++        shares(&bell, 1);
++    }
++}
+diff --git a/crates/mosaic_watch/src/system/mod.rs b/crates/mosaic_watch/src/system/mod.rs
+new file mode 100644
+index 000000000..e53def2e7
+--- /dev/null
++++ b/crates/mosaic_watch/src/system/mod.rs
+@@ -0,0 +1,38 @@
++//! How each system tells it.
++//!
++//! All have a `System` with the same functions, and a `Bell` that wakes it.
++
++#[cfg_attr(any(target_os = "linux", target_os = "android"), path = "linux.rs")]
++#[cfg_attr(target_os = "macos", path = "macos.rs")]
++#[cfg_attr(windows, path = "windows.rs")]
++#[cfg_attr(
++    not(any(
++        target_os = "linux",
++        target_os = "android",
++        target_os = "macos",
++        windows
++    )),
++    path = "nothing.rs"
++)]
++mod own;
++
++use std::fs::Metadata;
++use std::path::Path;
++
++pub(crate) use own::{Bell, System};
++
++/// How many names a file has.
++#[cfg(unix)]
++pub(crate) fn names(_: &Path, about: &Metadata) -> u64 {
++    std::os::unix::fs::MetadataExt::nlink(about)
++}
++
++#[cfg(windows)]
++pub(crate) fn names(file: &Path, _: &Metadata) -> u64 {
++    own::names(file)
++}
++
++#[cfg(not(any(unix, windows)))]
++pub(crate) fn names(_: &Path, _: &Metadata) -> u64 {
++    1
++}
+diff --git a/crates/mosaic_watch/src/system/nothing.rs b/crates/mosaic_watch/src/system/nothing.rs
+new file mode 100644
+index 000000000..02de564d5
+--- /dev/null
++++ b/crates/mosaic_watch/src/system/nothing.rs
+@@ -0,0 +1,54 @@
++//! A system that tells nothing, or of which nobody has written down how it does.
++
++use std::sync::{Arc, Condvar, Mutex, PoisonError};
++use std::time::Duration;
++
++use crate::{Place, Told};
++
++#[derive(Debug, Default)]
++pub(crate) struct System(Bell);
++
++/// Whether somebody has rung.
++#[derive(Clone, Debug, Default)]
++pub(crate) struct Bell(Arc<(Mutex<bool>, Condvar)>);
++
++impl Bell {
++    pub fn ring(&self) {
++        let (has_rung, waiting) = &*self.0;
++        *has_rung.lock().unwrap_or_else(PoisonError::into_inner) = true;
++        waiting.notify_one();
++    }
++}
++
++impl System {
++    pub fn new() -> Self {
++        Self::default()
++    }
++
++    pub fn follow(&mut self, _: Vec<Place>) {}
++
++    pub fn hears_all(&self) -> bool {
++        false
++    }
++
++    pub fn bell(&self) -> Bell {
++        self.0.clone()
++    }
++
++    pub fn wait(&mut self, limit: Option<Duration>, told: &mut Told) {
++        let (has_rung, waiting) = &*self.0.0;
++        let mut has_rung = has_rung.lock().unwrap_or_else(PoisonError::into_inner);
++        if !*has_rung {
++            has_rung = match limit {
++                None => waiting
++                    .wait(has_rung)
++                    .unwrap_or_else(PoisonError::into_inner),
++                Some(limit) => {
++                    let over = waiting.wait_timeout(has_rung, limit);
++                    over.unwrap_or_else(PoisonError::into_inner).0
++                }
++            };
++        }
++        told.is_woken = std::mem::take(&mut has_rung);
++    }
++}
+diff --git a/crates/mosaic_watch/src/system/windows.rs b/crates/mosaic_watch/src/system/windows.rs
+new file mode 100644
+index 000000000..20b57adcd
+--- /dev/null
++++ b/crates/mosaic_watch/src/system/windows.rs
+@@ -0,0 +1,764 @@
++//! `ReadDirectoryChangesW`, which follows a folder with or without everything below it. Its answers arrive at a port, where this waits.
++//!
++//! While a folder is open, none of those around it can get another name, also not by another program. So this opens as few as it can: if a project
++//! has files and folders that matter, it follows the whole project, and leaves out what doesn't matter.
++
++use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
++use std::ffi::{OsStr, OsString};
++use std::fs::File;
++use std::os::windows::ffi::{OsStrExt, OsStringExt};
++use std::os::windows::fs::OpenOptionsExt;
++use std::os::windows::io::AsRawHandle;
++use std::path::{Component, Path, PathBuf, Prefix};
++use std::ptr::{null, null_mut};
++use std::sync::Arc;
++use std::time::{Duration, Instant};
++use std::{env, fs, mem};
++
++use windows_sys::Win32::Foundation::{
++    CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, GetLastError,
++    HANDLE, INVALID_HANDLE_VALUE,
++};
++use windows_sys::Win32::Storage::FileSystem::{
++    BY_HANDLE_FILE_INFORMATION, CreateFileW, FILE_ACTION_MODIFIED, FILE_FLAG_BACKUP_SEMANTICS,
++    FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY, FILE_NOTIFY_CHANGE_DIR_NAME,
++    FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FILE_NOTIFY_CHANGE_SIZE,
++    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDriveTypeW,
++    GetFileInformationByHandle, GetVolumeInformationW, OPEN_EXISTING, ReadDirectoryChangesW,
++};
++use windows_sys::Win32::System::IO::{
++    CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
++    PostQueuedCompletionStatus,
++};
++
++use crate::follow::{Follow, follow};
++use crate::{Place, Told, is_hidden, small};
++
++/// What is told of a file. When a program only reads it, nothing is.
++const WHAT: u32 = FILE_NOTIFY_CHANGE_FILE_NAME
++    | FILE_NOTIFY_CHANGE_DIR_NAME
++    | FILE_NOTIFY_CHANGE_SIZE
++    | FILE_NOTIFY_CHANGE_LAST_WRITE;
++
++/// Others may do with a folder or a file what they want while it is open here.
++const SHARED: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
++
++/// Room for messages, in numbers of four bytes. A folder on another computer allows no more.
++const ROOM: usize = (64 << 10) / 4;
++
++/// What arrives when somebody rings, in the place of a folder's number.
++const RUNG: usize = 0;
++
++/// How long the end waits for the system to let go of the memory that it was given.
++const PATIENCE: u32 = 1000;
++
++/// How often it begins anew when something changes while it looks for what to follow, and how often in a row the messages of a folder may fail.
++const TRIES: usize = 5;
++
++/// The kinds of disks on which others can't change files without this computer: sticks, disks, and those in memory.
++const LOCAL: [u32; 3] = [2, 3, 6];
++
++/// The kinds of file systems that Windows has itself. Those that a program provides, such as what a virtual machine shares with its host, also say
++/// that they are disks, and files change there without a message.
++const OWN: [&str; 5] = ["NTFS", "ReFS", "FAT", "FAT32", "exFAT"];
++
++#[derive(Debug)]
++pub(crate) struct System {
++    bell: Bell,
++    places: Vec<Place>,
++    /// The open folders, by the numbers with which their answers arrive.
++    folders: HashMap<usize, Folder>,
++    /// Those that aren't followed any more, until the system has let go of their memory.
++    leaving: HashMap<usize, Request>,
++    next: usize,
++    /// How often in a row the messages of a folder have failed.
++    failures: HashMap<PathBuf, usize>,
++    wanted: Wanted,
++    hears_all: bool,
++    /// How often the system has let it go on.
++    #[cfg(test)]
++    pub turns: usize,
++    /// As a server that takes each request and answers it with an error.
++    #[cfg(test)]
++    pub refuses: bool,
++}
++
++/// What matters. The paths are those that `key` gives.
++#[derive(Debug, Default)]
++struct Wanted {
++    /// The places that depend on single files or folders.
++    entries: HashMap<PathBuf, Vec<Place>>,
++    /// Folders on the way to a place.
++    above: HashSet<PathBuf>,
++    /// Folders in which everything counts, as if they were at these places.
++    inside: HashMap<PathBuf, Vec<Place>>,
++    /// The folders that tell all this, and whether what is below one matters as well.
++    folders: Vec<(PathBuf, Depth)>,
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum Depth {
++    /// It has a folder on the way to a place, and nothing else that matters.
++    Around,
++    /// Entries of it matter.
++    Entries,
++    /// Everything below it does.
++    All,
++}
++
++/// A folder that is open.
++#[derive(Debug)]
++struct Folder {
++    handle: HANDLE,
++    path: PathBuf,
++    is_deep: bool,
++    request: Request,
++    #[cfg(test)]
++    refuses: bool,
++}
++
++/// Memory that the system writes into, until the answer has arrived.
++#[derive(Debug)]
++struct Request(*mut Answer);
++
++#[repr(C)]
++struct Answer {
++    overlapped: OVERLAPPED,
++    messages: [u32; ROOM],
++}
++
++/// The port where everything arrives.
++#[derive(Clone, Debug)]
++pub(crate) struct Bell(Option<Arc<Port>>);
++
++#[derive(Debug)]
++struct Port(HANDLE);
++
++// SAFETY: a port can be used from all threads at once.
++unsafe impl Send for Port {}
++// SAFETY: as above.
++unsafe impl Sync for Port {}
++// SAFETY: handles and the memory of answers belong to no thread.
++unsafe impl Send for System {}
++
++impl Drop for Port {
++    fn drop(&mut self) {
++        // SAFETY: nobody uses it any more.
++        unsafe { CloseHandle(self.0) };
++    }
++}
++
++impl Bell {
++    pub fn ring(&self) {
++        if let Some(port) = &self.0 {
++            // SAFETY: the port is open as long as this has it. The rest are only numbers.
++            unsafe { PostQueuedCompletionStatus(port.0, 0, RUNG, null()) };
++        }
++    }
++}
++
++/// What has arrived at the port.
++struct Arrival {
++    number: usize,
++    /// How many bytes of messages there are, or nothing if the request has failed.
++    length: Option<u32>,
++}
++
++impl System {
++    pub fn new() -> Self {
++        // SAFETY: this makes a new port, and only takes numbers.
++        let port = unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, null_mut(), 0, 1) };
++        Self {
++            bell: Bell((!port.is_null()).then(|| Arc::new(Port(port)))),
++            places: Vec::new(),
++            folders: HashMap::new(),
++            leaving: HashMap::new(),
++            next: RUNG + 1,
++            failures: HashMap::new(),
++            wanted: Wanted::default(),
++            hears_all: false,
++            #[cfg(test)]
++            turns: 0,
++            #[cfg(test)]
++            refuses: false,
++        }
++    }
++
++    pub fn follow(&mut self, places: Vec<Place>) {
++        self.places = places;
++        self.failures.clear();
++        self.follow_again(&mut Told::default());
++    }
++
++    pub fn hears_all(&self) -> bool {
++        self.hears_all
++    }
++
++    pub fn bell(&self) -> Bell {
++        self.bell.clone()
++    }
++
++    /// How many folders are followed, with those that the system hasn't let go yet.
++    #[cfg(test)]
++    pub fn folder_count(&self) -> usize {
++        self.folders.len() + self.leaving.len()
++    }
++
++    /// Finds again which folders to follow. Those that are followed already stay so, and nothing of them is lost. If others are followed now,
++    /// anything may have changed.
++    fn follow_again(&mut self, told: &mut Told) {
++        let mut is_same = false;
++        for _ in 0..TRIES {
++            self.hears_all = self.bell.0.is_some();
++            self.wanted = Wanted::default();
++            let places = mem::take(&mut self.places);
++            for place in &places {
++                follow(place, self);
++            }
++            self.places = places;
++            let folders = as_few_as_possible(mem::take(&mut self.wanted.folders));
++            let is_like = |folder: &Folder, needed: &Needed| {
++                folder.path == needed.path && folder.is_deep == needed.is_deep
++            };
++            let is_wanted = |folder: &Folder| folders.iter().any(|needed| is_like(folder, needed));
++            // Another folder can be at the path of an open one by now.
++            let old = self.folders.iter();
++            let old = old.filter(|(_, folder)| !is_wanted(folder) || !folder.is_still_there());
++            let old: Vec<usize> = old.map(|(number, _)| *number).collect();
++            is_same = old.is_empty();
++            for needed in &folders {
++                let mut all = self.folders.iter();
++                if !all.any(|(number, folder)| is_like(folder, needed) && !old.contains(number)) {
++                    is_same &= self.open(needed);
++                }
++            }
++            for number in old {
++                if let Some(folder) = self.folders.remove(&number) {
++                    self.leave(number, folder);
++                }
++            }
++            // Otherwise something may have changed before the new ones were open, and another turn finds that.
++            if is_same {
++                break;
++            }
++            told.add_all();
++        }
++        self.hears_all &= is_same;
++    }
++
++    fn leave(&mut self, number: usize, folder: Folder) {
++        // SAFETY: the handle is open until here. The memory stays until the answer to this has arrived.
++        unsafe {
++            CancelIoEx(folder.handle, null());
++            CloseHandle(folder.handle);
++        }
++        self.leaving.insert(number, folder.request);
++    }
++
++    /// Follows a folder that isn't open yet. Gives whether nothing is different by that: it can't be followed, and never will.
++    fn open(&mut self, needed: &Needed) -> bool {
++        let path = needed.path.as_path();
++        let Some(port) = self.bell.0.as_ref().map(|port| port.0) else {
++            return true;
++        };
++        if self.failures.get(path).is_some_and(|count| *count >= TRIES) {
++            // Such as on another computer that doesn't know this kind of request, and only says so afterwards.
++            self.hears_all = false;
++            return true;
++        }
++        let name = wide(path);
++        // SAFETY: the name ends with a zero.
++        let handle = unsafe {
++            CreateFileW(
++                name.as_ptr(),
++                FILE_LIST_DIRECTORY,
++                SHARED,
++                null(),
++                OPEN_EXISTING,
++                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
++                null_mut(),
++            )
++        };
++        if handle == INVALID_HANDLE_VALUE {
++            // SAFETY: it only asks for the number of the error.
++            let error = unsafe { GetLastError() };
++            // If it has gone at this moment, another turn finds the folder that it was in. If that one isn't there either, the whole disk isn't,
++            // and nobody tells when it is again.
++            let is_gone = [ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND].contains(&error);
++            // Who may not read what is around the folder of a project can still hear of everything in it.
++            self.hears_all &= needed.is_around && error == ERROR_ACCESS_DENIED;
++            return !is_gone;
++        }
++        let number = self.next;
++        self.next += 1;
++        let folder = Folder {
++            handle,
++            path: path.to_owned(),
++            is_deep: needed.is_deep,
++            request: Request(Box::into_raw(Box::new(Answer {
++                overlapped: OVERLAPPED::default(),
++                messages: [0; ROOM],
++            }))),
++            #[cfg(test)]
++            refuses: self.refuses,
++        };
++        // SAFETY: both handles are open.
++        let is_joined = !unsafe { CreateIoCompletionPort(handle, port, number, 0) }.is_null();
++        if is_joined && folder.ask() {
++            self.folders.insert(number, folder);
++            return false;
++        }
++        self.hears_all = false;
++        // SAFETY: there is no request, so nobody else has the memory.
++        unsafe {
++            CloseHandle(handle);
++            drop(Box::from_raw(folder.request.0));
++        }
++        true
++    }
++
++    /// Takes what is at the port, or waits for it so many milliseconds.
++    fn arrival(&self, limit: u32) -> Option<Arrival> {
++        let port = self.bell.0.as_ref()?.0;
++        let (mut length, mut number, mut request) = (0, 0, null_mut());
++        // SAFETY: there is room for all answers.
++        let is_right = unsafe {
++            GetQueuedCompletionStatus(port, &mut length, &mut number, &mut request, limit)
++        } != 0;
++        // Without a request, the time was over.
++        (is_right || !request.is_null()).then_some(Arrival {
++            number,
++            length: is_right.then_some(length),
++        })
++    }
++
++    /// Waits until something was told or the bell rings, or until `limit` is over.
++    pub fn wait(&mut self, limit: Option<Duration>, told: &mut Told) {
++        // The largest number stands for no limit.
++        let limit = limit.map_or(u32::MAX, |limit| {
++            let limit = u32::try_from(limit.as_micros().div_ceil(1000));
++            limit.unwrap_or(u32::MAX - 1).min(u32::MAX - 1)
++        });
++        let mut next = self.arrival(limit);
++        let start = Instant::now();
++        #[cfg(test)]
++        {
++            self.turns += 1;
++        }
++        if self.bell.0.is_none() {
++            std::thread::sleep(Duration::from_millis(limit.into()));
++        }
++        let mut must_follow = false;
++        // The rest of what has arrived, about once for each folder: while others go on, new messages can arrive without an end.
++        let mut most = self.folders.len() + self.leaving.len();
++        while let Some(arrival) = next {
++            must_follow |= self.take(&arrival, told);
++            next = (most > 0).then(|| self.arrival(0)).flatten();
++            most = most.saturating_sub(1);
++        }
++        if must_follow {
++            self.follow_again(told);
++        }
++        told.took = start.elapsed();
++    }
++
++    /// Understands an answer. Gives whether folders have to be found again.
++    fn take(&mut self, arrival: &Arrival, told: &mut Told) -> bool {
++        let number = arrival.number;
++        if number == RUNG {
++            told.is_woken = true;
++            return false;
++        }
++        if let Some(request) = self.leaving.remove(&number) {
++            // SAFETY: this was its last answer.
++            drop(unsafe { Box::from_raw(request.0) });
++            return false;
++        }
++        let Some(folder) = self.folders.get(&number) else {
++            return false;
++        };
++        if let Some(length) = arrival.length {
++            // SAFETY: the answer is there, so the system doesn't write until it is asked again.
++            let messages = unsafe { &(*folder.request.0).messages };
++            let messages: Vec<_> = Messages::new(messages, length as usize).collect();
++            // Before anything else, because the system only remembers so many of them meanwhile.
++            if folder.ask() {
++                let path = folder.path.clone();
++                self.failures.remove(&path);
++                // More has happened than there was room for.
++                let mut must_follow = length == 0;
++                if must_follow {
++                    told.add_all();
++                }
++                for (what, name) in messages {
++                    must_follow |= self.wanted.hear(&path, what, name, told);
++                }
++                return must_follow;
++            }
++        }
++        // Mostly the folder was deleted.
++        if let Some(folder) = self.folders.remove(&number) {
++            // SAFETY: there is no request, so nobody else has the handle and the memory.
++            unsafe {
++                CloseHandle(folder.handle);
++                drop(Box::from_raw(folder.request.0));
++            }
++            *self.failures.entry(folder.path).or_default() += 1;
++        }
++        told.add_all();
++        true
++    }
++}
++
++impl Drop for System {
++    fn drop(&mut self) {
++        for (number, folder) in mem::take(&mut self.folders) {
++            self.leave(number, folder);
++        }
++        // If one never comes, its memory stays the system's.
++        while !self.leaving.is_empty()
++            && let Some(arrival) = self.arrival(PATIENCE)
++        {
++            self.take(&arrival, &mut Told::default());
++        }
++    }
++}
++
++impl Folder {
++    /// Asks for the next messages. What happens until then isn't lost.
++    fn ask(&self) -> bool {
++        // SAFETY: the memory is there until the answer has arrived, and nobody else reads or writes it meanwhile.
++        let is_taken = unsafe {
++            (*self.request.0).overlapped = OVERLAPPED::default();
++            ReadDirectoryChangesW(
++                self.handle,
++                (&raw mut (*self.request.0).messages).cast(),
++                (ROOM * 4) as u32,
++                self.is_deep.into(),
++                WHAT,
++                null_mut(),
++                &raw mut (*self.request.0).overlapped,
++                None,
++            )
++        } != 0;
++        #[cfg(test)]
++        if self.refuses {
++            // SAFETY: the handle is open.
++            unsafe { CancelIoEx(self.handle, null()) };
++        }
++        is_taken
++    }
++
++    /// Whether this is what somebody finds at its path now.
++    fn is_still_there(&self) -> bool {
++        let there = open_to_ask(&self.path).and_then(|there| identity(there.as_raw_handle()));
++        there.is_some() && there == identity(self.handle)
++    }
++}
++
++impl Wanted {
++    /// Understands one message of this folder. Gives whether folders have to be found again.
++    fn hear(&self, folder: &Path, what: u32, name: OsString, told: &mut Told) -> bool {
++        let is_short = has_short_name(Path::new(&name));
++        let mut path = folder.join(name);
++        if is_short {
++            // It is one of the names that a file has for old programs, and nobody knows it by that.
++            match fs::canonicalize(&path) {
++                Ok(long) => path = long,
++                // Nobody can say any more which one it was.
++                Err(_) => {
++                    told.add_all();
++                    return true;
++                }
++            }
++        }
++        let own = key(&path);
++        let entries = self.entries.get(&own);
++        let mut inside = Vec::new();
++        for (top, places) in own
++            .ancestors()
++            .skip(1)
++            .filter_map(|at| Some((at, self.inside.get(at)?)))
++        {
++            // As the disk spells it, which only differs in the letters.
++            let count = own.components().count() - top.components().count();
++            let mut parts: Vec<_> = path.components().rev().take(count).collect();
++            parts.reverse();
++            let rest: PathBuf = parts.into_iter().collect();
++            if !rest.iter().any(is_hidden) {
++                inside.extend(
++                    places
++                        .iter()
++                        .map(|place| (place.path.join(&rest), place.counts)),
++                );
++            }
++        }
++        let is_above = self.above.contains(&own);
++        // Most of what happens in a project is somewhere else, such as in a folder for what is built.
++        if entries.is_none() && inside.is_empty() && !is_above {
++            return false;
++        }
++        let about = fs::symlink_metadata(&path).ok();
++        let is_folder = about.as_ref().is_some_and(|about| about.is_dir());
++        // What is in a folder tells by itself that it is different.
++        if is_folder && what == FILE_ACTION_MODIFIED {
++            return false;
++        }
++        let is_link = about.as_ref().is_some_and(|about| about.is_symlink());
++        let mut must_follow = is_above;
++        if is_above {
++            told.add_all();
++        }
++        for place in entries.into_iter().flatten() {
++            told.add(place.path.clone());
++            must_follow |= about.is_none() || is_folder || is_link;
++        }
++        for (there, counts) in inside {
++            if is_folder || counts(&there) {
++                must_follow |= is_folder || is_link;
++                told.add(there);
++            } else if about.is_none() {
++                // It was a folder, perhaps.
++                told.add(there);
++            }
++        }
++        must_follow
++    }
++}
++
++/// A folder that has to be open.
++#[derive(Debug)]
++struct Needed {
++    path: PathBuf,
++    is_deep: bool,
++    /// Only what happens to a folder in it matters.
++    is_around: bool,
++}
++
++/// Leaves out the folders that others tell of.
++fn as_few_as_possible(folders: Vec<(PathBuf, Depth)>) -> Vec<Needed> {
++    let home = env::home_dir().map(|home| key(&home));
++    // The disk, and what is around the folder of the user, have too much in them that is somebody else's.
++    let may_be_deep = |path: &Path| {
++        let own = key(path);
++        path.parent().is_some() && !home.as_ref().is_some_and(|home| home.starts_with(own))
++    };
++    let mut deep = BTreeSet::new();
++    for (path, depth) in &folders {
++        let has_others = || {
++            let mut others = folders.iter().filter(|(_, depth)| *depth != Depth::Around);
++            others.any(|(other, _)| other != path && other.starts_with(path))
++        };
++        let is_whole = *depth == Depth::Entries && may_be_deep(path) && has_others();
++        if *depth == Depth::All || is_whole {
++            deep.insert(path.clone());
++        }
++    }
++    let is_in = |path: &Path| path.ancestors().skip(1).any(|around| deep.contains(around));
++    // Whether there is nothing else in it that matters.
++    let mut few: BTreeMap<PathBuf, bool> = BTreeMap::new();
++    for (path, depth) in folders {
++        if !is_in(&path) {
++            *few.entry(path).or_insert(true) &= depth == Depth::Around;
++        }
++    }
++    let needed = few.into_iter().map(|(path, is_around)| Needed {
++        is_deep: deep.contains(&path),
++        path,
++        is_around,
++    });
++    needed.collect()
++}
++
++impl System {
++    /// This folder has to be where it is.
++    fn above_and(&mut self, folder: &Path, depth: Depth) -> PathBuf {
++        let folder = long(folder);
++        if let Some(around) = folder.parent() {
++            // Those further above can't get another name while this one is open.
++            self.wanted.above.insert(key(&folder));
++            self.wanted.folders.push((around.to_owned(), Depth::Around));
++        }
++        self.wanted.folders.push((folder.clone(), depth));
++        self.hears_all &= is_local(&folder);
++        folder
++    }
++}
++
++impl Follow for System {
++    fn entry(&mut self, folder: &Path, name: &OsStr, place: &Place) {
++        let folder = self.above_and(folder, Depth::Entries);
++        let mut path = folder.join(name);
++        if has_short_name(Path::new(name)) {
++            match fs::symlink_metadata(&path) {
++                Ok(about) if about.is_symlink() => {}
++                Ok(_) => path = long(&path),
++                // It can come by its long name, and nobody knows that yet.
++                Err(_) => self.hears_all = false,
++            }
++        }
++        let places = self.wanted.entries.entry(key(&path)).or_default();
++        if !places.iter().any(|other| other.path == place.path) {
++            places.push(place.clone());
++        }
++    }
++
++    fn above(&mut self, _: &Path) {}
++
++    fn inside(&mut self, folder: &Path, place: &Place, is_top: bool) {
++        if is_top {
++            let folder = self.above_and(folder, Depth::All);
++            let places = self.wanted.inside.entry(key(&folder)).or_default();
++            if !places.iter().any(|other| other.path == place.path) {
++                places.push(place.clone());
++            }
++        }
++    }
++}
++
++/// The messages of an answer: what has happened, and the name of the file.
++struct Messages<'a> {
++    rest: Option<&'a [u8]>,
++}
++
++impl<'a> Messages<'a> {
++    fn new(all: &'a [u32; ROOM], length: usize) -> Self {
++        // SAFETY: these are the same bytes, and a byte has no conditions.
++        let bytes = unsafe { std::slice::from_raw_parts(all.as_ptr().cast(), size_of_val(all)) };
++        Self {
++            rest: bytes.get(..length),
++        }
++    }
++}
++
++impl Iterator for Messages<'_> {
++    type Item = (u32, OsString);
++
++    fn next(&mut self) -> Option<Self::Item> {
++        let all = self.rest.take()?;
++        let number = |at: usize| {
++            let bytes = all.get(at..at + 4)?;
++            Some(u32::from_ne_bytes(bytes.try_into().ok()?))
++        };
++        // Where the next one begins, what has happened, and the length of the name, both in bytes.
++        let (next, what, length) = (number(0)?, number(4)?, number(8)?);
++        if next > 0 {
++            self.rest = all.get(next as usize..);
++        }
++        let name = all.get(12..12 + length as usize)?.chunks_exact(2);
++        let name: Vec<u16> = name
++            .map(|two| u16::from_ne_bytes([two[0], two[1]]))
++            .collect();
++        Some((what, OsString::from_wide(&name)))
++    }
++}
++
++/// For the system: with a zero at the end, and in the form in which a path can be longer than 260 letters.
++fn wide(path: &Path) -> Vec<u16> {
++    let text = path.as_os_str();
++    let (start, skipped) = match path.components().next() {
++        Some(Component::Prefix(prefix)) => match prefix.kind() {
++            Prefix::Disk(_) => (r"\\?\", 0),
++            // `\\computer\share`
++            Prefix::UNC(..) => (r"\\?\UNC\", 2),
++            _ => ("", 0),
++        },
++        _ => ("", 0),
++    };
++    let start = OsStr::new(start).encode_wide();
++    start
++        .chain(text.encode_wide().skip(skipped))
++        .chain([0])
++        .collect()
++}
++
++/// The path by which something is known here. Names that only differ in upper and lower case are the same, and so are the two forms of a path.
++fn key(path: &Path) -> PathBuf {
++    let text = small(path.as_os_str());
++    match text.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
++        Some(rest) => match rest.strip_prefix(r"unc\") {
++            Some(rest) => format!(r"\\{rest}").into(),
++            None => rest.into(),
++        },
++        None => text.into(),
++    }
++}
++
++/// The path with the whole names of folders that are given by their short ones. It has no links.
++fn long(path: &Path) -> PathBuf {
++    let is_short = has_short_name(path);
++    let whole = is_short.then(|| fs::canonicalize(path).ok()).flatten();
++    whole.unwrap_or_else(|| path.to_owned())
++}
++
++/// Whether a path can have a name that Windows has made for old programs, such as `MOSAIC~1.TOM`.
++fn has_short_name(path: &Path) -> bool {
++    let bytes = path.as_os_str().as_encoded_bytes();
++    let mut pairs = bytes.windows(2);
++    pairs.any(|pair| pair[0] == b'~' && pair[1].is_ascii_digit())
++}
++
++/// Opens a file or a folder only to ask about it.
++fn open_to_ask(path: &Path) -> Option<File> {
++    let mut how = File::options();
++    let how = how.access_mode(0).share_mode(SHARED);
++    how.custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path).ok()
++}
++
++/// What the system knows about something open.
++fn ask(handle: HANDLE) -> Option<BY_HANDLE_FILE_INFORMATION> {
++    let mut about = BY_HANDLE_FILE_INFORMATION::default();
++    // SAFETY: there is room for the answer, and a handle that isn't open would only give an error.
++    let is_known = unsafe { GetFileInformationByHandle(handle, &mut about) } != 0;
++    is_known.then_some(about)
++}
++
++/// The disk and the number on it. No other file or folder that is there at the same time has the same.
++fn identity(handle: HANDLE) -> Option<(u32, u32, u32)> {
++    let about = ask(handle)?;
++    let (disk, high, low) = (
++        about.dwVolumeSerialNumber,
++        about.nFileIndexHigh,
++        about.nFileIndexLow,
++    );
++    Some((disk, high, low))
++}
++
++/// How many names a file has.
++pub(crate) fn names(file: &Path) -> u64 {
++    let about = open_to_ask(file).and_then(|file| ask(file.as_raw_handle()));
++    about.map_or(1, |about| about.nNumberOfLinks.into())
++}
++
++/// Whether nobody else can change files here.
++fn is_local(path: &Path) -> bool {
++    let Some(Component::Prefix(prefix)) = path.components().next() else {
++        return false;
++    };
++    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
++        return false;
++    };
++    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
++    // SAFETY: the name ends with a zero.
++    if !LOCAL.contains(&unsafe { GetDriveTypeW(root.as_ptr()) }) {
++        return false;
++    }
++    let mut kind = [0; 32];
++    // SAFETY: the name ends with a zero, there is as much room as it says, and the other answers aren't wanted.
++    let is_known = unsafe {
++        GetVolumeInformationW(
++            root.as_ptr(),
++            null_mut(),
++            0,
++            null_mut(),
++            null_mut(),
++            null_mut(),
++            kind.as_mut_ptr(),
++            kind.len() as u32,
++        )
++    } != 0;
++    let length = kind.iter().position(|letter| *letter == 0);
++    let kind = OsString::from_wide(&kind[..length.unwrap_or(0)]);
++    // A disk that isn't there has no kind. Whoever opens a folder on it finds that out.
++    !is_known || OWN.iter().any(|own| kind.eq_ignore_ascii_case(own))
++}
+diff --git a/crates/mosaic_watch/src/tests.rs b/crates/mosaic_watch/src/tests.rs
+new file mode 100644
+index 000000000..86dcdeff1
+--- /dev/null
++++ b/crates/mosaic_watch/src/tests.rs
+@@ -0,0 +1,780 @@
++//! The same tests for every system. A message too much is no mistake, so they ask whether everything that has changed is covered by what is told.
++
++#[cfg(target_os = "linux")]
++mod mounts;
++mod random;
++
++use std::fs::{self, File};
++use std::io::Write;
++use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
++use std::thread;
++use std::time::SystemTime;
++
++use super::*;
++
++/// How long a message may take on a computer that is busy.
++const PATIENCE: Duration = Duration::from_secs(20);
++/// After this, nothing more comes.
++const SILENCE: Duration = Duration::from_millis(300);
++
++/// A folder that is there as long as this value.
++struct Folder(PathBuf);
++
++impl Folder {
++    fn new(files: &[&str]) -> Self {
++        static NEXT: AtomicU32 = AtomicU32::new(0);
++        let number = NEXT.fetch_add(1, Ordering::Relaxed);
++        let name = format!("mosaic watch é {} {number}", std::process::id());
++        let folder = std::env::temp_dir().join(name);
++        let _ = fs::remove_dir_all(&folder);
++        fs::create_dir_all(&folder).unwrap();
++        let folder = Self(fs::canonicalize(folder).unwrap());
++        for file in files {
++            folder.write(file, "one");
++        }
++        folder
++    }
++
++    fn at(&self, path: &str) -> PathBuf {
++        self.0.join(path)
++    }
++
++    fn write(&self, path: &str, text: &str) {
++        let path = self.at(path);
++        fs::create_dir_all(path.parent().unwrap()).unwrap();
++        fs::write(path, text).unwrap();
++    }
++
++    fn rename(&self, from: &str, to: &str) {
++        fs::rename(self.at(from), self.at(to)).unwrap();
++    }
++
++    /// Gives nothing where people may not make links, as on Windows without the mode for developers.
++    fn link(&self, to: &str, from: &str) -> Option<()> {
++        #[cfg(unix)]
++        let made = std::os::unix::fs::symlink(to, self.at(from));
++        #[cfg(windows)]
++        let made = std::os::windows::fs::symlink_file(to.replace('/', "\\"), self.at(from));
++        const NOT_ALLOWED: i32 = 1314;
++        match made {
++            Err(error) if cfg!(windows) && error.raw_os_error() == Some(NOT_ALLOWED) => None,
++            made => {
++                made.unwrap();
++                Some(())
++            }
++        }
++    }
++
++    /// Follows these places in it. It hears of nothing that has happened before.
++    fn listen(&self, places: &[&str]) -> Listener {
++        let mut listener = Listener::new();
++        listener.follow(self.places(places));
++        assert!(listener.hears_all());
++        while listener.wait(Some(SILENCE)) != Heard::Nothing {}
++        listener
++    }
++
++    fn places(&self, places: &[&str]) -> Vec<Place> {
++        let place = |path: &&str| Place {
++            path: self.at(path),
++            counts: is_code,
++        };
++        places.iter().map(place).collect()
++    }
++
++    /// Waits until it was told of all these files, by themselves or by a folder around them, and gives what else it was told of: also such folders.
++    #[track_caller]
++    fn hears(&self, listener: &mut Listener, files: &[&str]) -> Vec<String> {
++        let start = Instant::now();
++        let mut missing: Vec<PathBuf> = files.iter().map(|file| self.at(file)).collect();
++        let mut others = Vec::new();
++        loop {
++            let limit = if missing.is_empty() {
++                SILENCE
++            } else {
++                PATIENCE
++            };
++            match listener.wait(Some(limit)) {
++                Heard::At(places) => {
++                    missing.retain(|file| !places.iter().any(|place| file.starts_with(place)));
++                    let is_other =
++                        |place: &PathBuf| !files.iter().any(|file| self.at(file) == *place);
++                    others.extend(places.into_iter().filter(is_other));
++                }
++                Heard::Anywhere => {
++                    missing.clear();
++                    others.push(PathBuf::from("*"));
++                }
++                Heard::Nothing if missing.is_empty() => break,
++                Heard::Nothing => {}
++            }
++            let is_late = !missing.is_empty() && start.elapsed() > PATIENCE;
++            assert!(!is_late, "it wasn't told of {missing:?}, but of {others:?}");
++        }
++        let names = others.iter().map(|place| {
++            let inside = place.strip_prefix(&self.0).unwrap_or(place);
++            inside.to_string_lossy().replace('\\', "/")
++        });
++        names.collect()
++    }
++}
++
++impl Drop for Folder {
++    fn drop(&mut self) {
++        let _ = fs::remove_dir_all(&self.0);
++    }
++}
++
++fn is_code(path: &Path) -> bool {
++    path.extension().is_some_and(|ending| ending == "mos")
++}
++
++const NONE: [&str; 0] = [];
++
++#[test]
++fn a_file_is_written() {
++    let folder = Folder::new(&["mosaic.toml", "src/a.mos", "src/deep/b.mos", "note.txt"]);
++    let mut listener = folder.listen(&["mosaic.toml", "src"]);
++    for file in ["src/a.mos", "src/deep/b.mos", "mosaic.toml", "src/new.mos"] {
++        folder.write(file, "two");
++        assert_eq!(folder.hears(&mut listener, &[file]), NONE);
++    }
++    // Emptied first, and written a moment later.
++    fs::write(folder.at("src/a.mos"), "").unwrap();
++    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++    folder.write("src/a.mos", "three");
++    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++}
++
++#[test]
++fn a_file_changes_without_being_written() {
++    let folder = Folder::new(&["src/a.mos", "else/b.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    fs::hard_link(folder.at("else/b.mos"), folder.at("src/b.mos")).unwrap();
++    assert_eq!(folder.hears(&mut listener, &["src/b.mos"]), NONE);
++    // Only its time, as with `touch`. Windows wants to know that before.
++    let mut how = File::options();
++    let file = how.read(true).write(cfg!(windows));
++    let file = file.open(folder.at("src/a.mos")).unwrap();
++    file.set_modified(SystemTime::UNIX_EPOCH + PATIENCE)
++        .unwrap();
++    drop(file);
++    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++}
++
++#[test]
++fn a_file_takes_the_place_of_another() {
++    let folder = Folder::new(&["mosaic.toml", "src/a.mos"]);
++    let mut listener = folder.listen(&["mosaic.toml", "src"]);
++    for file in ["src/a.mos", "mosaic.toml", "src/a.mos", "mosaic.toml"] {
++        folder.write("src/.new", "two");
++        folder.rename("src/.new", file);
++        assert_eq!(folder.hears(&mut listener, &[file]), NONE);
++        folder.write(file, "three");
++        assert_eq!(folder.hears(&mut listener, &[file]), NONE);
++    }
++    // As with a backup: the old file gets another name first.
++    folder.rename("src/a.mos", "src/a.mos~");
++    folder.write("src/a.mos", "three");
++    fs::remove_file(folder.at("src/a.mos~")).unwrap();
++    folder.hears(&mut listener, &["src/a.mos"]);
++    folder.write("src/a.mos", "four");
++    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++}
++
++#[test]
++fn a_file_is_deleted() {
++    let folder = Folder::new(&["mosaic.toml", "src/a.mos", "src/deep/b.mos"]);
++    let mut listener = folder.listen(&["mosaic.toml", "src"]);
++    for file in ["src/a.mos", "src/deep/b.mos", "mosaic.toml"] {
++        fs::remove_file(folder.at(file)).unwrap();
++        folder.hears(&mut listener, &[file]);
++    }
++    folder.write("mosaic.toml", "two");
++    folder.hears(&mut listener, &["mosaic.toml"]);
++    folder.write("mosaic.toml", "three");
++    assert_eq!(folder.hears(&mut listener, &["mosaic.toml"]), NONE);
++}
++
++#[test]
++fn a_folder_comes_with_files_in_it() {
++    let folder = Folder::new(&["src/a.mos", "else/where/c.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    folder.write("src/new/deeper/b.mos", "one");
++    folder.hears(&mut listener, &["src/new/deeper/b.mos"]);
++    folder.write("src/new/deeper/b.mos", "two");
++    assert_eq!(folder.hears(&mut listener, &["src/new/deeper/b.mos"]), NONE);
++    // One that was full already.
++    folder.rename("else", "src/else");
++    folder.hears(&mut listener, &["src/else/where/c.mos"]);
++    folder.write("src/else/where/c.mos", "two");
++    assert_eq!(folder.hears(&mut listener, &["src/else/where/c.mos"]), NONE);
++}
++
++#[test]
++fn a_folder_gets_another_name() {
++    let folder = Folder::new(&["src/deep/er/a.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    folder.rename("src/deep", "src/other");
++    folder.hears(&mut listener, &["src/deep/er/a.mos", "src/other/er/a.mos"]);
++    folder.write("src/other/er/a.mos", "two");
++    folder.hears(&mut listener, &["src/other/er/a.mos"]);
++    // The old name again, for another folder.
++    folder.write("src/deep/er/a.mos", "three");
++    folder.hears(&mut listener, &["src/deep/er/a.mos"]);
++    folder.write("src/deep/er/a.mos", "four");
++    assert_eq!(folder.hears(&mut listener, &["src/deep/er/a.mos"]), NONE);
++    // Away, and what happens there is told no more.
++    folder.rename("src/other", "away");
++    folder.hears(&mut listener, &["src/other/er/a.mos"]);
++    folder.write("away/er/a.mos", "five");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++}
++
++#[test]
++fn a_place_goes_and_comes_back() {
++    let folder = Folder::new(&["mosaic.toml", "src/a.mos"]);
++    let mut listener = folder.listen(&["mosaic.toml", "src", "languages", "pictures/logo.mos"]);
++    folder.write("languages/de.mos", "one");
++    folder.hears(&mut listener, &["languages/de.mos"]);
++    folder.write("languages/de.mos", "two");
++    folder.hears(&mut listener, &["languages/de.mos"]);
++    folder.write("pictures/logo.mos", "one");
++    folder.hears(&mut listener, &["pictures/logo.mos"]);
++    folder.write("pictures/logo.mos", "two");
++    folder.write("pictures/other.mos", "two");
++    assert_eq!(folder.hears(&mut listener, &["pictures/logo.mos"]), NONE);
++
++    fs::remove_dir_all(folder.at("src")).unwrap();
++    folder.hears(&mut listener, &["src/a.mos"]);
++    folder.write("src/a.mos", "two");
++    folder.hears(&mut listener, &["src/a.mos"]);
++    folder.write("src/a.mos", "three");
++    folder.hears(&mut listener, &["src/a.mos"]);
++}
++
++/// The new one is there before anybody has heard that the old one is gone.
++#[test]
++fn another_folder_takes_the_name_of_a_place() {
++    let folder = Folder::new(&["src/a.mos", "pictures/logo.mos"]);
++    let mut listener = folder.listen(&["src", "pictures/logo.mos"]);
++    for (top, file) in [("src", "src/a.mos"), ("pictures", "pictures/logo.mos")] {
++        let old = format!("old {top}");
++        folder.rename(top, &old);
++        folder.write(file, "two");
++        folder.hears(&mut listener, &[file]);
++        folder.write(file, "three");
++        folder.hears(&mut listener, &[file]);
++        folder.write(&file.replace(top, &old), "four");
++        assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++        // It goes, and comes back later.
++        folder.rename(top, "else");
++        folder.hears(&mut listener, &[file]);
++        folder.rename("else", top);
++        folder.hears(&mut listener, &[file]);
++        folder.write(file, "five");
++        folder.hears(&mut listener, &[file]);
++        fs::remove_dir_all(folder.at(&old)).unwrap();
++    }
++}
++
++/// Windows allows it only while nobody follows a folder in it.
++#[test]
++#[cfg(not(windows))]
++fn a_folder_above_gets_another_name() {
++    let folder = Folder::new(&["top/app/mosaic.toml", "top/app/src/a.mos"]);
++    let mut listener = folder.listen(&["top/app/mosaic.toml", "top/app/src"]);
++    folder.rename("top", "old");
++    folder.hears(&mut listener, &["top/app/mosaic.toml", "top/app/src/a.mos"]);
++    folder.write("top/app/src/a.mos", "two");
++    folder.hears(&mut listener, &["top/app/src/a.mos"]);
++    folder.write("top/app/src/a.mos", "three");
++    folder.hears(&mut listener, &["top/app/src/a.mos"]);
++    folder.write("old/app/src/a.mos", "four");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++}
++
++#[test]
++fn many_files_at_once() {
++    let folder = Folder::new(&["src/a.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    let names: Vec<String> = (0..2000)
++        .map(|i| format!("src/f{}/n{i}.mos", i % 40))
++        .collect();
++    let names: Vec<&str> = names.iter().map(String::as_str).collect();
++    names.iter().for_each(|name| folder.write(name, "one"));
++    folder.hears(&mut listener, &names);
++    names.iter().for_each(|name| folder.write(name, "two"));
++    folder.hears(&mut listener, &names);
++    folder.write(names[1999], "three");
++    assert_eq!(folder.hears(&mut listener, &[names[1999]]), NONE);
++}
++
++#[test]
++fn a_link_to_a_file() {
++    let folder = Folder::new(&["src/a.mos", "src/deep/b.mos", "else/b.mos", "else/c.mos"]);
++    if folder.link("../else/b.mos", "src/link.mos").is_none() {
++        return;
++    }
++    folder
++        .link("../../else/b.mos", "src/deep/link.mos")
++        .unwrap();
++    let both = ["src/link.mos", "src/deep/link.mos"];
++    let mut listener = folder.listen(&["src"]);
++    folder.write("else/b.mos", "two");
++    folder.hears(&mut listener, &both);
++    folder.write("else/.new", "three");
++    folder.rename("else/.new", "else/b.mos");
++    folder.hears(&mut listener, &both);
++    // Nobody has asked for this one yet.
++    folder.write("else/c.mos", "two");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++    fs::remove_file(folder.at("src/link.mos")).unwrap();
++    folder.link("../else/c.mos", "src/link.mos").unwrap();
++    folder.hears(&mut listener, &["src/link.mos"]);
++    folder.write("else/c.mos", "three");
++    folder.hears(&mut listener, &["src/link.mos"]);
++}
++
++/// Then what the link leads to is told by its new name.
++#[test]
++fn a_folder_with_a_link_gets_another_name() {
++    let folder = Folder::new(&["src/deep/a.mos", "theme/a.mos", "shared/b.mos"]);
++    if folder
++        .link("../../shared/b.mos", "src/deep/b.mos")
++        .is_none()
++    {
++        return;
++    }
++    folder.link("../../shared/b.mos", "theme/c.mos").unwrap();
++    let mut listener = folder.listen(&["src"]);
++    folder.rename("src/deep", "src/other");
++    folder.hears(&mut listener, &["src/other/b.mos"]);
++    folder.write("shared/b.mos", "two");
++    folder.hears(&mut listener, &["src/other/b.mos"]);
++    // From outside, where nobody has listened.
++    fs::create_dir(folder.at("src/new")).unwrap();
++    folder.hears(&mut listener, &["src/new"]);
++    folder.rename("theme", "src/new/theme");
++    folder.hears(&mut listener, &["src/new/theme/c.mos"]);
++    // It leads there from one folder further down now.
++    folder.write("src/shared/b.mos", "one");
++    folder.hears(&mut listener, &["src/shared/b.mos"]);
++    folder.rename("src/new/theme", "src/theme");
++    folder.hears(&mut listener, &["src/theme/c.mos"]);
++    folder.write("shared/b.mos", "three");
++    folder.hears(&mut listener, &["src/theme/c.mos"]);
++}
++
++/// The folder in which a link is on the way gets another name, and a new one takes its place.
++#[test]
++#[cfg(unix)]
++fn a_folder_above_a_link_gets_another_name() {
++    let folder = Folder::new(&["one/src/a.mos", "two/src/a.mos", "work/note.txt"]);
++    folder.link("../one", "work/now").unwrap();
++    let mut listener = folder.listen(&["work/now/src"]);
++    folder.rename("work", "old");
++    fs::create_dir(folder.at("work")).unwrap();
++    folder.link("../two", "work/now").unwrap();
++    folder.hears(&mut listener, &["work/now/src/a.mos"]);
++    folder.write("two/src/a.mos", "two");
++    folder.hears(&mut listener, &["work/now/src/a.mos"]);
++}
++
++/// Linux only says that a folder is gone when nobody has it open any more, or as its current folder.
++#[test]
++#[cfg(unix)]
++fn a_folder_that_somebody_holds() {
++    let folder = Folder::new(&["top/app/mosaic.toml", "top/app/src/a.mos"]);
++    let mut listener = folder.listen(&["top/app/mosaic.toml", "top/app/src"]);
++    for text in ["two", "three"] {
++        let held = ["top", "top/app", "top/app/src"].map(|path| File::open(folder.at(path)));
++        // As version control does it: one after the other, so that somebody can listen in between.
++        fs::remove_dir_all(folder.at("top/app/src")).unwrap();
++        folder.hears(&mut listener, &["top/app/src/a.mos"]);
++        fs::remove_dir_all(folder.at("top")).unwrap();
++        folder.hears(&mut listener, &["top/app/mosaic.toml"]);
++        folder.write("top/app/src/a.mos", text);
++        folder.hears(&mut listener, &["top/app/src/a.mos"]);
++        folder.write("top/app/src/a.mos", "one");
++        folder.hears(&mut listener, &["top/app/src/a.mos"]);
++        folder.write("top/app/mosaic.toml", text);
++        folder.hears(&mut listener, &["top/app/mosaic.toml"]);
++        drop(held);
++    }
++}
++
++/// Whoever knows the name of a file can write it there, and nobody tells it.
++#[test]
++#[cfg(unix)]
++fn a_folder_that_may_only_be_entered() {
++    use std::os::unix::fs::PermissionsExt;
++    let folder = Folder::new(&["src/a.mos", "secret/b.mos"]);
++    let allow = |mode| {
++        let mode = fs::Permissions::from_mode(mode);
++        fs::set_permissions(folder.at("secret"), mode).unwrap();
++    };
++    allow(0o311);
++    // An administrator may read everything.
++    if fs::read_dir(folder.at("secret")).is_err() {
++        let mut listener = folder.listen(&["src"]);
++        listener.follow(folder.places(&["src", "secret/b.mos"]));
++        if listener.hears_all() {
++            folder.write("secret/b.mos", "two");
++            folder.hears(&mut listener, &["secret/b.mos"]);
++        }
++    }
++    allow(0o755);
++}
++
++/// A place that is reached through a link to a folder is told as it was named.
++#[test]
++#[cfg(unix)]
++fn a_link_on_the_way() {
++    let folder = Folder::new(&["one/src/a.mos", "two/src/a.mos"]);
++    folder.link("one", "app").unwrap();
++    let mut listener = folder.listen(&["app/src"]);
++    folder.write("one/src/a.mos", "two");
++    folder.hears(&mut listener, &["app/src/a.mos"]);
++    fs::remove_file(folder.at("app")).unwrap();
++    folder.link("two", "app").unwrap();
++    folder.hears(&mut listener, &["app/src/a.mos"]);
++    folder.write("two/src/a.mos", "two");
++    folder.hears(&mut listener, &["app/src/a.mos"]);
++}
++
++/// A place can be named in other letters than the disk has.
++#[test]
++#[cfg(any(target_os = "macos", windows))]
++fn upper_and_lower_case() {
++    let folder = Folder::new(&["mosaic.toml", "Src/a.mos"]);
++    if !folder.at("MOSAIC.toml").exists() {
++        // They are different names on this disk.
++        return;
++    }
++    let mut listener = folder.listen(&["MOSAIC.toml", "src"]);
++    for text in ["two", "three"] {
++        folder.write("mosaic.toml", text);
++        folder.hears(&mut listener, &["MOSAIC.toml"]);
++        folder.write("Src/a.mos", text);
++        folder.hears(&mut listener, &["src/a.mos"]);
++    }
++}
++
++/// A single file gets the same name in other letters, or comes back with it.
++#[test]
++#[cfg(any(target_os = "macos", windows))]
++fn a_name_in_other_letters() {
++    let folder = Folder::new(&["pictures/Logo.mos", "src/a.mos"]);
++    if !folder.at("pictures/logo.mos").exists() {
++        return;
++    }
++    let mut listener = folder.listen(&["pictures/Logo.mos", "pictures/ö.mos", "src"]);
++    folder.rename("pictures/Logo.mos", "pictures/logo.mos");
++    // Whether this is told or not, it is the same file.
++    while listener.wait(Some(SILENCE)) != Heard::Nothing {}
++    folder.write("pictures/logo.mos", "two");
++    folder.hears(&mut listener, &["pictures/Logo.mos"]);
++    fs::remove_file(folder.at("pictures/logo.mos")).unwrap();
++    folder.hears(&mut listener, &["pictures/Logo.mos"]);
++    for text in ["three", "four"] {
++        folder.write("pictures/LOGO.mos", text);
++        folder.hears(&mut listener, &["pictures/Logo.mos"]);
++    }
++    // Only a Mac takes one letter and the same one in two parts for the same.
++    if cfg!(target_os = "macos") {
++        for text in ["one", "two"] {
++            folder.write("pictures/o\u{308}.mos", text);
++            folder.hears(&mut listener, &["pictures/ö.mos"]);
++        }
++    }
++}
++
++/// Paths can be longer than what the functions of Windows take without a word about it, and than what any function of Linux takes.
++#[test]
++fn long_paths() {
++    let folder = Folder::new(&[]);
++    let mut place = String::from("app");
++    for length in [200, 300, if cfg!(target_os = "linux") { 3900 } else { 500 }] {
++        while folder.at(&place).as_os_str().len() < length {
++            place += "/a folder with a name that is quite long";
++        }
++        let (file, single) = (format!("{place}/src/a.mos"), format!("{place}/b.mos"));
++        folder.write(&file, "one");
++        folder.write(&single, "one");
++        let mut listener = folder.listen(&[&format!("{place}/src"), &single]);
++        for path in [&file, &single] {
++            folder.write(path, "two");
++            assert_eq!(folder.hears(&mut listener, &[path]), NONE);
++        }
++    }
++}
++
++/// Old programs know files by names such as `ALONGN~1.MOS`, where a disk has them.
++#[test]
++#[cfg(windows)]
++fn names_for_old_programs() {
++    let folder = Folder::new(&["src/a long name.mos", "src/a long folder/b.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    for (short, long) in [
++        ("src/ALONGN~1.MOS", "src/a long name.mos"),
++        ("src/ALONGF~1/b.mos", "src/a long folder/b.mos"),
++    ] {
++        if folder.at(short).exists() {
++            folder.write(short, "two");
++            folder.hears(&mut listener, &[long]);
++            // And a place itself can be named so.
++            let mut listener = folder.listen(&[short]);
++            for path in [short, long] {
++                folder.write(path, "three");
++                folder.hears(&mut listener, &[short]);
++            }
++        }
++    }
++}
++
++/// Renames of folders with pictures in them, while somebody waits: each folder that is open would forbid it to those around it.
++#[test]
++#[cfg(windows)]
++fn folders_in_a_project_can_be_renamed() {
++    let folder = Folder::new(&[
++        "mosaic.toml",
++        "src/a.mos",
++        "assets/icons/a.mos",
++        "assets/b.mos",
++    ]);
++    let places = ["mosaic.toml", "src", "assets/icons/a.mos", "assets/b.mos"];
++    let mut listener = folder.listen(&places);
++    folder.rename("assets", "pictures");
++    folder.hears(&mut listener, &["assets/icons/a.mos", "assets/b.mos"]);
++    folder.rename("pictures", "assets");
++    folder.hears(&mut listener, &["assets/icons/a.mos", "assets/b.mos"]);
++    folder.write("assets/icons/a.mos", "two");
++    folder.hears(&mut listener, &["assets/icons/a.mos"]);
++}
++
++/// Somebody has to look again and again until the disk is there.
++#[test]
++#[cfg(windows)]
++fn a_disk_that_is_not_there() {
++    let is_there = |letter: &char| Path::new(&format!("{letter}:\\")).exists();
++    let Some(letter) = ('D'..='Y').find(|letter| !is_there(letter)) else {
++        return;
++    };
++    let mut listener = Listener::new();
++    let place = |path: &str| Place {
++        path: format!("{letter}:\\{path}").into(),
++        counts: is_code,
++    };
++    listener.follow(vec![place("app\\mosaic.toml"), place("app\\src")]);
++    assert!(!listener.hears_all());
++}
++
++/// Some disks of other computers take every request, and only say afterwards that they can't do it.
++#[test]
++#[cfg(windows)]
++fn a_folder_that_answers_with_errors() {
++    let folder = Folder::new(&["app/mosaic.toml", "app/src/a.mos"]);
++    let mut listener = Listener::new();
++    listener.system.refuses = true;
++    listener.follow(folder.places(&["app/mosaic.toml", "app/src"]));
++    let start = Instant::now();
++    while listener.wait(Some(SILENCE)) != Heard::Nothing {
++        assert!(start.elapsed() < PATIENCE, "it asks again and again");
++    }
++    assert!(!listener.hears_all());
++}
++
++#[test]
++fn what_is_not_told() {
++    let folder = Folder::new(&["mosaic.toml", "src/a.mos", "src/note.txt", "src/.git/x.mos"]);
++    let mut listener = folder.listen(&["mosaic.toml", "src"]);
++    for file in ["src/a.mos", "mosaic.toml", "src/note.txt"] {
++        fs::read(folder.at(file)).unwrap();
++    }
++    fs::read_dir(folder.at("src")).unwrap().for_each(drop);
++    folder.write("src/note.txt", "two");
++    folder.write("src/.git/x.mos", "two");
++    folder.write("src/.hidden.mos", "two");
++    folder.write("other.mos", "two");
++    folder.write("build/deep/a.mos", "two");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++}
++
++#[test]
++fn it_sleeps_while_nothing_happens() {
++    // The folder around this one has those of the other tests, which come and go.
++    let folder = Folder::new(&["app/mosaic.toml", "app/src/a.mos"]);
++    let mut listener = folder.listen(&["app/mosaic.toml", "app/src"]);
++    let (turns, start) = (listener.system.turns, Instant::now());
++    #[cfg(any(target_os = "linux", target_os = "android"))]
++    let messages = listener.system.messages;
++    assert_eq!(listener.wait(Some(4 * SILENCE)), Heard::Nothing);
++    assert!(start.elapsed() >= 4 * SILENCE);
++    let turns = listener.system.turns - turns;
++    // On Linux, the folder for all temporary files tells when something in it is deleted.
++    #[cfg(any(target_os = "linux", target_os = "android"))]
++    let turns = turns.saturating_sub(listener.system.messages - messages);
++    // Once when the time is over, and once more to see whether something came at that moment.
++    assert!(turns <= 2, "{turns} turns");
++}
++
++/// Messages can come without an end, also about what changes nothing. Then a wait still ends.
++#[test]
++fn it_ends_while_messages_come() {
++    const BUSY: Duration = Duration::from_secs(20);
++    let folder = Folder::new(&["src/a.mos", "src/b.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    let waker = listener.waker();
++    let start = Instant::now();
++    let is_over = AtomicBool::new(false);
++    thread::scope(|scope| {
++        scope.spawn(|| {
++            while start.elapsed() < BUSY && !is_over.load(Ordering::Relaxed) {
++                folder.write("src/a.mos", "one");
++                let _ = fs::create_dir(folder.at("src/folder"));
++                let _ = fs::remove_dir(folder.at("src/folder"));
++                thread::sleep(Duration::from_millis(1));
++            }
++        });
++        // Something is told soon, and more often than once.
++        for _ in 0..3 {
++            assert_ne!(listener.wait(Some(PATIENCE)), Heard::Nothing);
++        }
++        waker.wake();
++        while listener.wait(Some(2 * BUSY)) != Heard::Nothing {}
++        assert!(start.elapsed() < BUSY, "it has waited for silence");
++        // It rests in between, and doesn't look at each message.
++        let (turns, start) = (listener.system.turns, Instant::now());
++        while start.elapsed() < SILENCE {
++            listener.wait(Some(SILENCE));
++        }
++        is_over.store(true, Ordering::Relaxed);
++        assert!(listener.system.turns - turns <= 80);
++    });
++}
++
++#[test]
++fn a_file_that_stays_open() {
++    let folder = Folder::new(&["src/a.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    let place = folder.at("src/a.mos");
++    let mut file = File::create(&place).unwrap();
++    for _ in 0..3 {
++        file.write_all(b"two").unwrap();
++        // Only Linux tells of it before it is closed.
++        #[cfg(any(target_os = "linux", target_os = "android"))]
++        {
++            assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++            assert!(listener.is_open(&place));
++        }
++    }
++    drop(file);
++    assert_eq!(folder.hears(&mut listener, &["src/a.mos"]), NONE);
++    assert!(!listener.is_open(&place));
++    // One that comes complete was never open.
++    folder.write("src/.new", "three");
++    folder.rename("src/.new", "src/a.mos");
++    folder.hears(&mut listener, &["src/a.mos"]);
++    assert!(!listener.is_open(&place));
++}
++
++#[test]
++fn others_wake_it() {
++    let folder = Folder::new(&["src/a.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    let waker = listener.waker();
++    waker.wake();
++    waker.wake();
++    assert_eq!(listener.wait(None), Heard::Nothing);
++    thread::scope(|scope| {
++        scope.spawn(|| {
++            thread::sleep(Duration::from_millis(50));
++            waker.wake();
++        });
++        assert_eq!(listener.wait(None), Heard::Nothing);
++    });
++    let start = Instant::now();
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++    assert!(start.elapsed() >= SILENCE, "it wakes only once");
++    // Both at once: nothing is lost.
++    folder.write("src/a.mos", "two");
++    waker.wake();
++    let mut heard = Vec::new();
++    while !heard.contains(&Heard::Nothing) || heard.len() < 2 {
++        heard.push(listener.wait(Some(PATIENCE)));
++    }
++    assert!(heard.contains(&Heard::At(vec![folder.at("src/a.mos")])));
++}
++
++#[test]
++fn other_places() {
++    let folder = Folder::new(&["one/a.mos", "two/a.mos"]);
++    let mut listener = folder.listen(&["one"]);
++    listener.follow(folder.places(&["two"]));
++    assert!(listener.hears_all());
++    while listener.wait(Some(SILENCE)) != Heard::Nothing {}
++    folder.write("one/a.mos", "two");
++    folder.write("two/a.mos", "two");
++    assert_eq!(folder.hears(&mut listener, &["two/a.mos"]), NONE);
++    listener.follow(Vec::new());
++    folder.write("two/a.mos", "three");
++    while listener.wait(Some(SILENCE)) != Heard::Nothing {}
++    folder.write("two/a.mos", "four");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++    assert_eq!(listener.system.folder_count(), 0, "all are given back");
++}
++
++/// Then somebody has to look again and again as well.
++#[test]
++#[cfg(target_os = "linux")]
++fn when_not_everything_is_told() {
++    let folder = Folder::new(&["src/a.mos", "src/deep/b.mos", "src/deep/er/c.mos"]);
++    let mut listener = folder.listen(&["src"]);
++    // As if the user had no more watches.
++    listener.system.most = listener.system.folder_count() - 1;
++    listener.follow(folder.places(&["src"]));
++    assert!(!listener.hears_all());
++    listener.system.most = usize::MAX;
++    listener.follow(folder.places(&["src"]));
++    assert!(listener.hears_all());
++    // The system itself writes there, and says nothing.
++    listener.follow(vec![Place {
++        path: "/proc/version".into(),
++        counts: is_code,
++    }]);
++    assert!(!listener.hears_all());
++}
++
++/// Linux keeps so many messages, 16,384 if nobody has changed it, and Windows 64 KB of them.
++#[test]
++#[cfg(any(target_os = "linux", windows))]
++fn more_than_the_system_remembers() {
++    let most = fs::read_to_string("/proc/sys/fs/inotify/max_queued_events");
++    let most: usize = most.map_or(4000, |most| most.trim().parse().unwrap());
++    if most > 100_000 {
++        return;
++    }
++    let folder = Folder::new(&["mosaic.mos", "src/a.mos"]);
++    let mut listener = folder.listen(&["mosaic.mos", "src"]);
++    for i in 0..most / 2 {
++        // Some in the folder itself, which Windows tells apart from those below it.
++        let top = if i % 2 == 0 { "src/" } else { "" };
++        folder.write(
++            &format!("{top}a file with a long name {}.mos", i % 1000),
++            "two",
++        );
++    }
++    // Nobody hears of these folders, but they are followed afterwards.
++    folder.rename("src", "old");
++    folder.write("src/late/b.mos", "one");
++    let start = Instant::now();
++    while listener.wait(Some(PATIENCE)) != Heard::Anywhere {
++        assert!(start.elapsed() < PATIENCE);
++    }
++    while listener.wait(Some(SILENCE)) != Heard::Nothing {}
++    folder.write("src/late/b.mos", "two");
++    assert_eq!(folder.hears(&mut listener, &["src/late/b.mos"]), NONE);
++    folder.write("old/a.mos", "two");
++    assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
++}
+diff --git a/crates/mosaic_watch/src/tests/mounts.rs b/crates/mosaic_watch/src/tests/mounts.rs
+new file mode 100644
+index 000000000..66ea5ae5b
+--- /dev/null
++++ b/crates/mosaic_watch/src/tests/mounts.rs
+@@ -0,0 +1,103 @@
++//! Disks that come and go, and single files that are mounted, as containers have them.
++//!
++//! Only an administrator may mount something. But anybody can be one in a space of his own, if the system allows that, and what he mounts there is
++//! gone with it. So each test starts itself again in such a space.
++
++use std::process::Command;
++
++use super::*;
++
++const INSIDE: &str = "MOSAIC_MOUNTS";
++
++/// Whether this is the inner one. Otherwise this starts it, and what is wrong there is wrong here.
++fn is_inside(test: &str) -> bool {
++    if std::env::var_os(INSIDE).is_some() {
++        return true;
++    }
++    let alone = || {
++        let mut command = Command::new("unshare");
++        command.args(["--user", "--map-root-user", "--mount"]);
++        command
++    };
++    let is_allowed = alone().arg("true").output();
++    if !is_allowed.is_ok_and(|output| output.status.success()) {
++        return false;
++    }
++    let mut again = alone();
++    again.arg(std::env::current_exe().unwrap());
++    again
++        .args(["--exact", test, "--nocapture"])
++        .env(INSIDE, "1");
++    let output = again.output().unwrap();
++    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
++    let is_right = output.status.success() && text(&output.stdout).contains("1 passed");
++    assert!(is_right, "{}{}", text(&output.stdout), text(&output.stderr));
++    false
++}
++
++#[track_caller]
++fn run(command: &str, args: &[&Path]) {
++    let status = Command::new(command).args(args).status().unwrap();
++    assert!(status.success(), "{command} {args:?}");
++}
++
++#[test]
++fn a_disk_goes_and_comes_back() {
++    if !is_inside("tests::mounts::a_disk_goes_and_comes_back") {
++        return;
++    }
++    let folder = Folder::new(&[]);
++    // Spaces are written in another way in the list of what is mounted.
++    let disk = folder.at("my disk");
++    fs::create_dir(&disk).unwrap();
++    let kind = Path::new("tmpfs");
++    let mount = || run("mount", &[Path::new("-t"), kind, kind, &disk]);
++    mount();
++    folder.write("my disk/app/mosaic.toml", "one");
++    folder.write("my disk/app/src/a.mos", "one");
++    let mut listener = folder.listen(&["my disk/app/mosaic.toml", "my disk/app/src"]);
++    for text in ["two", "three"] {
++        run("umount", &[&disk]);
++        folder.hears(&mut listener, &["my disk/app/src/a.mos"]);
++        mount();
++        folder.write("my disk/app/src/a.mos", text);
++        folder.hears(&mut listener, &["my disk/app/src/a.mos"]);
++        folder.write("my disk/app/src/a.mos", "four");
++        folder.hears(&mut listener, &["my disk/app/src/a.mos"]);
++        assert!(listener.hears_all());
++    }
++    // And over a folder in which there is something already.
++    let other = folder.at("my disk/app/src");
++    run("mount", &[Path::new("-t"), kind, kind, &other]);
++    folder.hears(&mut listener, &["my disk/app/src/a.mos"]);
++    folder.write("my disk/app/src/b.mos", "one");
++    folder.hears(&mut listener, &["my disk/app/src/b.mos"]);
++    run("umount", &[&other]);
++    run("umount", &[&disk]);
++}
++
++/// Who writes it by its other path does that in a folder that nobody follows.
++#[test]
++fn a_single_file_is_mounted() {
++    if !is_inside("tests::mounts::a_single_file_is_mounted") {
++        return;
++    }
++    let folder = Folder::new(&["host/a.mos", "app/src/a.mos", "app/src/note.txt"]);
++    let (host, app) = (folder.at("host/a.mos"), folder.at("app/src/a.mos"));
++    let mut listener = folder.listen(&["app/src"]);
++    let mount = |to: &Path| run("mount", &[Path::new("--bind"), &host, to]);
++    // One that doesn't count.
++    mount(&folder.at("app/src/note.txt"));
++    folder.hears(&mut listener, &["app/src"]);
++    assert!(listener.hears_all());
++    mount(&app);
++    folder.hears(&mut listener, &["app/src/a.mos"]);
++    assert!(!listener.hears_all());
++    // The same if it is named itself.
++    listener.follow(folder.places(&["app/src/a.mos"]));
++    assert!(!listener.hears_all());
++    run("umount", &[&app]);
++    folder.hears(&mut listener, &["app/src/a.mos"]);
++    assert!(listener.hears_all());
++    run("umount", &[&folder.at("app/src/note.txt")]);
++}
+diff --git a/crates/mosaic_watch/src/tests/random.rs b/crates/mosaic_watch/src/tests/random.rs
+new file mode 100644
+index 000000000..df3bacf2e
+--- /dev/null
++++ b/crates/mosaic_watch/src/tests/random.rs
+@@ -0,0 +1,173 @@
++//! Somebody does random things with files, and whoever looks only where it was told knows the same as somebody who looks at everything.
++
++use std::collections::BTreeMap;
++
++use super::*;
++
++/// What is in the files that count, by their paths.
++type Known = BTreeMap<PathBuf, Vec<u8>>;
++
++/// Random numbers that are the same each time.
++struct Random(u64);
++
++impl Random {
++    fn below(&mut self, end: usize) -> usize {
++        self.0 ^= self.0 << 13;
++        self.0 ^= self.0 >> 7;
++        self.0 ^= self.0 << 17;
++        (self.0 >> 16) as usize % end
++    }
++}
++
++/// Looks at a file, or at everything below a folder, as the tools of Mosaic do it.
++fn look(path: &Path, known: &mut Known) {
++    known.retain(|file, _| !file.starts_with(path));
++    let Ok(about) = fs::metadata(path) else {
++        return;
++    };
++    if about.is_file() {
++        if let Ok(text) = fs::read(path) {
++            known.insert(path.to_owned(), text);
++        }
++        return;
++    }
++    // Links to folders aren't followed.
++    if fs::symlink_metadata(path).is_ok_and(|about| about.is_symlink()) {
++        return;
++    }
++    for entry in fs::read_dir(path).into_iter().flatten().flatten() {
++        let path = entry.path();
++        let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
++        if !is_hidden(&entry.file_name()) && (is_folder || is_code(&path)) {
++            look(&path, known);
++        }
++    }
++}
++
++/// All paths that can be there. A few names are enough for things to happen to the same ones again and again.
++fn some_path(random: &mut Random) -> String {
++    let mut path = ["src", "src", "src", "src", "else"][random.below(5)].to_owned();
++    for _ in 0..random.below(3) {
++        path += ["/one", "/two", "/three"][random.below(3)];
++    }
++    path
++}
++
++fn some_file(random: &mut Random) -> String {
++    let names = [
++        "a.mos",
++        "b.mos",
++        "c.mos",
++        "d.mos",
++        "note.txt",
++        ".hidden.mos",
++    ];
++    format!("{}/{}", some_path(random), names[random.below(names.len())])
++}
++
++/// Does one thing. If it can't be done, nothing happens.
++fn act(folder: &Folder, random: &mut Random, turn: usize) -> String {
++    let (one, other) = (some_file(random), some_file(random));
++    let (from, to) = (some_path(random), some_path(random));
++    let text = format!("text {turn}");
++    let write = |path: &str, text: &str| {
++        let path = folder.at(path);
++        let _ = fs::create_dir_all(path.parent().unwrap());
++        let _ = fs::write(path, text);
++    };
++    match random.below(14) {
++        0..4 => {
++            write(&one, &text);
++            format!("write {one}")
++        }
++        4 => {
++            write(&one, "");
++            format!("empty {one}")
++        }
++        5 => {
++            write("else/.new", &text);
++            let _ = fs::create_dir_all(folder.at(&one).parent().unwrap());
++            let _ = fs::rename(folder.at("else/.new"), folder.at(&one));
++            format!("replace {one}")
++        }
++        6 => {
++            let _ = fs::remove_file(folder.at(&one));
++            format!("delete {one}")
++        }
++        7 => {
++            let _ = fs::rename(folder.at(&one), folder.at(&other));
++            format!("rename {one} to {other}")
++        }
++        8 | 9 if from.contains('/') && to.contains('/') => {
++            let _ = fs::rename(folder.at(&from), folder.at(&to));
++            format!("rename {from} to {to}")
++        }
++        10 if from != "else" => {
++            let _ = fs::remove_dir_all(folder.at(&from));
++            format!("delete {from}")
++        }
++        11 | 12 if cfg!(unix) => {
++            let _ = fs::remove_file(folder.at(&one));
++            let _ = fs::create_dir_all(folder.at(&one).parent().unwrap());
++            #[cfg(unix)]
++            let _ = std::os::unix::fs::symlink(folder.at(&other), folder.at(&one));
++            format!("link {one} to {other}")
++        }
++        _ => {
++            write(&one, &text);
++            write(&other, &text);
++            format!("write {one} and {other}")
++        }
++    }
++}
++
++fn run(seed: u64, turns: usize) {
++    let folder = Folder::new(&["src/a.mos", "src/one/b.mos", "else/c.mos"]);
++    let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
++    let mut listener = Listener::new();
++    listener.follow(folder.places(&["src", "else/one/a.mos"]));
++    let places = [folder.at("src"), folder.at("else/one/a.mos")];
++    let mut known = Known::new();
++    places.iter().for_each(|place| look(place, &mut known));
++    let mut done = Vec::new();
++    for turn in 0..turns {
++        for _ in 0..=random.below(5) {
++            done.push(act(&folder, &mut random, turn));
++        }
++        // A message may still be on its way when everything is quiet for the first time.
++        let start = Instant::now();
++        loop {
++            let limit = Duration::from_millis(if cfg!(target_os = "linux") { 1 } else { 100 });
++            match listener.wait(Some(limit)) {
++                Heard::At(told) => told.iter().for_each(|place| look(place, &mut known)),
++                Heard::Anywhere => places.iter().for_each(|place| look(place, &mut known)),
++                Heard::Nothing => {
++                    let mut all = Known::new();
++                    places.iter().for_each(|place| look(place, &mut all));
++                    if all == known {
++                        break;
++                    }
++                    let last = &done[done.len().saturating_sub(12)..];
++                    assert!(
++                        start.elapsed() < Duration::from_secs(5),
++                        "seed {seed}, turn {turn}: after {last:#?}\nit knows {known:#?}\nbut there is {all:#?}"
++                    );
++                }
++            }
++        }
++    }
++    assert!(listener.hears_all());
++}
++
++#[test]
++fn whoever_looks_where_it_is_told_knows_everything() {
++    let turns = if cfg!(target_os = "linux") { 150 } else { 40 };
++    let more = std::env::var("MOSAIC_RANDOM")
++        .ok()
++        .and_then(|n| n.parse().ok());
++    thread::scope(|scope| {
++        for seed in 0..more.unwrap_or(4) {
++            scope.spawn(move || run(seed, turns));
++        }
++    });
++}
+diff --git a/docs/design/architecture.md b/docs/design/architecture.md
+index 394e7bb24..606abdcd2 100644
+--- a/docs/design/architecture.md
++++ b/docs/design/architecture.md
+@@ -47,6 +47,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
+ | `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
+ | `mosaic_c` | IR → C, building with the system compiler | ir |
+ | `mosaic_js` | IR → JavaScript, HTML, CSS | ir |
++| `mosaic_watch` | The system tells when files change: inotify, FSEvents, `ReadDirectoryChangesW` | nothing |
+ | `mosaic_tools` | What the commands do: render, tree, try, test, build, bind, docs, diff, why, explore, bench | all of the above |
+ | `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
+ | `mosaic_play` | The compiler as a WebAssembly module, for the playground and for editors | tools, js, interp |
+@@ -59,7 +60,7 @@ Runtime crates (`abi layout text paint image scene tui shell rt gpu 3d`) end up
+ 
+ ## Conventions
+ 
+-- Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
++- Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, `mosaic_watch`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
+ - Public items have doc comments. Comments explain why, not what. No commented-out code, no TODOs left behind: finish it or record it in [`docs/work/board.md`](../work/board.md).
+ - `cargo fmt`, and `cargo clippy` without warnings, for every crate.
+ - Errors for people are `Diagnostic`s with a stable code, a precise span, and a fix whenever one is evident. A code is `area.problem`, for example `type.mismatch`.
+diff --git a/docs/work/local/race-watch.md b/docs/work/local/race-watch.md
+new file mode 100644
+index 000000000..fd9286166
+--- /dev/null
++++ b/docs/work/local/race-watch.md
+@@ -0,0 +1,37 @@
++# The system tells when a file changes
++Status: working
++Updated: 2026-12-25 15:45 UTC
++Paths: `crates/mosaic_watch` (new), `crates/mosaic_tools/src/watch.rs`, `Orders` in `crates/mosaic_preview/src/source.rs`, one line in `docs/design/architecture.md`
++
++Point 2 of [the report of `race`](https://github.com/jay3332/mosaic/blob/local/race/docs/work/local/race.md#for-others): `mosaic run` and `mosaic check --watch` looked at all files again and again, with a pause that is 50 times as long as a look. So they began up to a second and a half after a file was saved with 1,000 files, up to 7 seconds with 5,000, and they used the processor while nothing happened.
++
++## Done
++**A new crate, `mosaic_watch`**, without other dependencies than `libc` and `windows-sys`, which the repository has already. It gets a list of files and folders, sleeps, and says at which paths something may have happened:
++
++- Linux: inotify, with a watch for each folder below a place and for the folders above it. Folders and not files, because editors replace files.
++- macOS: FSEvents, with one stream for everything, and kqueue for links on the way to a place, which a stream follows without a word.
++- Windows: `ReadDirectoryChangesW`, once for each place and for the folder around it, on one completion port.
++
++**`Watcher` keeps its outside**, with one more function: `waker()`, for whoever wants to end its sleep. Before, it asked `go_on` at every look; now it asks before each sleep. `Orders::give` in the preview uses that, so an order such as "make all fixes" is taken at once as well.
++
++**What is told is only a reason to look.** The looks and what they compare are the same as before. So:
++
++- Before each sleep it looks at everything once, after it has begun to listen. What happens in between is told.
++- After a message it only looks at the files that the message names, and at everything below those that are folders. That is safe if the whole way to the file is followed under the names that the program uses, if no message was lost, and if everything on this disk is told. When one of these isn't so (a folder above has another name, the queue of the system ran over, a link leads somewhere else), it looks at everything.
++- Where not everything is told, it goes on looking again and again as before: on network disks, FUSE, folders that a virtual machine shares with its host, with fewer watches than folders, and for files with a second name (hard links). `Listener::hears_all` says it.
++
++**The pauses.** 5 ms after a file was closed or replaced, the change counts as complete. When more than one file changes, or a file isn't closed yet, 30 ms must pass without a message, as before: version control writes many files. An empty file still waits up to 250 ms for its text.
++
++## How it was tested
++
++On GitHub, `cargo test -p mosaic_watch` for `local/race-watch` as it was: Linux and Windows are green. **On macOS one of 20 fails** (run 51830873492):
++
++```text
++tests::another_folder_takes_the_name_of_a_place, src/tests.rs:270:
++it wasn't told of ["/private/var/folders/…/T/mosaic watch é 1379 11/pictures/logo.mos"], but of []
++```
++
++## Questions
++None yet.
++
++## For others

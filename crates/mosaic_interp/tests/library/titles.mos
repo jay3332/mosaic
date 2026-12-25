@@ -1,0 +1,164 @@
+//! `page(title: …)`: which component counts, whatever way it came to be there.
+
+component Chapter {
+  property name: string
+  page(title: name)
+  Box(width: 10px, height: 10px)
+}
+
+/// Has a title, and nothing to show.
+component Silent {
+  state is_open = false
+  page(title: if is_open { "Silent, but open" } else { "Silent" }, description: "Says little")
+  if is_open { Text("Now") }
+}
+
+/// Shows nothing at all.
+component Fragment {
+  state shown = false
+  if shown { Text("never") }
+}
+
+component Shell {
+  property children: View
+  page(title: "Shell")
+  Column { children }
+}
+
+component Switch {
+  state step = 0
+  Column {
+    if step == 1 { Chapter("one") }
+    Button("Next", on click => step += 1)
+    match step {
+      case 2 => Chapter("two")
+      case 3 => Text("no title")
+      case _ => Fragment()
+    }
+    if step == 4 {
+      Shell { Chapter("in the shell") }
+    }
+    if step == 5 {
+      Shell { Text("nothing to say") }
+    }
+    if step in 1..2 { Text("a line") }
+  }
+}
+
+test "the title of what is there now" {
+  let view = render Switch()
+  expect view.title == ""
+  let next = view.find(.button, "Next")
+  for title in ["one", "two", "", "in the shell", "Shell", ""] {
+    next.click()
+    expect view.title == title
+  }
+}
+
+component Shelf {
+  property names: List<string>
+  page(title: "Shelf")
+  Column {
+    for name in names key name { Chapter(name) }
+  }
+}
+
+component Sorter {
+  state names = ["a", "b", "c"]
+  Column {
+    Shelf(names)
+    Button("Turn", on click => names = names.reversed())
+    Button("Less", on click => names = names.take(names.count - 1))
+  }
+}
+
+test "the last one of a list, in whatever order they were made" {
+  let view = render Sorter()
+  expect view.title == "c"
+  view.find(.button, "Turn").click()
+  expect view.title == "a"
+  view.find(.button, "Less").click()
+  expect view.title == "b"
+  view.find(.button, "Turn").click()
+  expect view.title == "c"
+  view.find(.button, "Less").click()
+  view.find(.button, "Less").click()
+  expect view.title == "Shelf"
+}
+
+component Beside {
+  state step = 0
+  Row {
+    Chapter("first")
+    if step < 2 { Silent() }
+    Button("Go", on click => step += 1)
+    if step == 1 { Chapter("later") }
+  }
+}
+
+test "one that shows nothing has a place too" {
+  let view = render Beside()
+  expect view.title == "Silent"
+  view.find(.button, "Go").click()
+  expect view.title == "later"
+  view.find(.button, "Go").click()
+  expect view.title == "first"
+}
+
+service mail {
+  state unread = 2
+  func read() { unread -= 1 }
+}
+
+component Inbox {
+  consume mail
+  page(title: if mail.unread == 0 { "Mail" } else { "(${mail.unread}) Mail" })
+  Button("Read", on click => mail.read())
+}
+
+test "only the title reads the service" {
+  let view = render Inbox()
+  expect view.title == "(2) Mail"
+  view.find(.button, "Read").click()
+  expect view.title == "(1) Mail"
+  view.find(.button, "Read").click()
+  expect view.title == "Mail"
+}
+
+component Sized {
+  page(title: "${(self.width / 1px).round()} wide")
+  Box(width: .fill, height: 10px)
+}
+
+test "a title that needs the size" {
+  let view = render Sized() at (400px, 300px)
+  expect view.title == "400 wide"
+  view.resize(320px, 300px)
+  expect view.title == "320 wide"
+}
+
+component Counter {
+  state count = 0
+  computed twice = count * 2
+  computed label = "is $twice"
+  page(title: label)
+  Button("More", on click => count += 1)
+}
+
+test "from a computed value, and anew after a restart" {
+  let view = render Counter()
+  expect view.title == "is 0"
+  view.find(.button, "More").click()
+  expect view.title == "is 2"
+  view.restart()
+  expect view.title == "is 0"
+}
+
+test "each window has its own" {
+  let a = render Chapter("a")
+  let b = render Chapter("b")
+  let c = render Fragment()
+  expect a.title == "a"
+  expect b.title == "b"
+  expect c.title == ""
+}

@@ -28,10 +28,14 @@
 //!
 //! # Limits
 //!
-//! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
+//! - `animate` for a new place among siblings, and an `enter` that runs once, don't follow `hovered` and its like in the conditions around them.
 //! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states, and it isn't an icon that is
 //!   turned and mirrored.
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
+//! - A style can have so many conditions that depend on each other and on nothing else that no rules can be written for it. [`Sheet::too_much`] says for
+//!   which views that is so.
+//! - A view can be given very many views at different places in a program. A sheet that people read leaves out some rules for it then, and names it at the start:
+//!   it would have many megabytes otherwise.
 //! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
 //!   differs between themes, asks only whether such a theme is anywhere around.
 //!
@@ -39,6 +43,7 @@
 //! [`Styles::outer`]: mosaic_ir::style::Styles::outer
 
 mod cascade;
+mod cases;
 mod finish;
 mod form;
 mod layout;
@@ -80,7 +85,7 @@ pub use view::{Meaning, ViewId};
 pub use web::{Choice, Count};
 pub use when::What;
 
-pub(crate) use motion::motion_script;
+pub(crate) use motion::{is_animation, motion_script};
 pub(crate) use text::number;
 pub(crate) use theme::named_token;
 
@@ -133,6 +138,9 @@ pub struct Css<'p> {
     roots: Vec<(CompId, ViewId)>,
     elements: BTreeSet<String>,
 }
+
+/// Of a view that is in another one in more cases than this, nothing is known about them.
+const MOST_WAYS: usize = 256;
 
 impl<'p> Css<'p> {
     /// A page without views.
@@ -196,20 +204,26 @@ impl<'p> Css<'p> {
         self.put_where(parent, child, count, &[]);
     }
 
-    /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
-    /// numbers of the choices are up to the parent.
-    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
+    /// The same for a view that is there only in some cases, such as a branch. Each of `ways` has the cases in which it is there. Two views are never there
+    /// together if each two of their ways have other cases of the same choice. The numbers of the choices are up to the parent. Without any way, nothing is
+    /// known.
+    pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, ways: &[Vec<Choice>]) {
         let children = self.children.entry(self.views[parent].node).or_default();
-        match children.iter_mut().find(|c| c.view == child) {
-            Some(old) => {
-                old.count = Count::Many;
-                old.choices.retain(|choice| choices.contains(choice));
-            }
-            None => children.push(Child {
-                view: child,
-                count,
-                choices: choices.to_vec(),
-            }),
+        let new = Child {
+            view: child,
+            count,
+            ways: ways.to_vec(),
+        };
+        let Some(old) = children.iter_mut().find(|c| c.view == child) else {
+            children.push(new);
+            return;
+        };
+        let is_one = old.is_apart(&new) && old.count != Count::Many && count != Count::Many;
+        old.count = if is_one { Count::Maybe } else { Count::Many };
+        if ways.is_empty() || old.ways.len() > MOST_WAYS {
+            old.ways.clear();
+        } else if !old.ways.is_empty() {
+            old.ways.extend(new.ways);
         }
     }
 
@@ -228,7 +242,7 @@ impl<'p> Css<'p> {
     }
 
     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text
-    /// that is only there for assistive technology, `drag` for what can be dragged, and `e` for text that can be empty.
+    /// that is only there for assistive technology, `drag` for what can be dragged, `mirrored` for icons that follow the line, and `e` for text that can be empty.
     pub fn element(&mut self, name: &str) {
         if !self.elements.contains(name) {
             self.elements.insert(name.into());
@@ -253,6 +267,8 @@ pub struct Sheet {
     pub text: String,
     /// By [`ViewId`].
     pub views: IndexVec<ViewId, ViewCss>,
+    /// Views whose style has more conditions at once than rules can be written for. The sheet isn't right for these.
+    pub too_much: Vec<ViewId>,
 }
 
 /// What the elements of a view need. For a view that a call makes, only what the call adds.
@@ -271,7 +287,8 @@ pub struct ViewCss {
     pub values: Vec<Value>,
     /// There is a gradient that needs an element of its own.
     pub has_gradient: bool,
-    /// `enter`, as far as the runtime plays it.
+    /// `enter`, as far as the runtime plays it. This one and the next two aren't there if there are conditions around them: then the program finds out
+    /// which one holds.
     pub enter: Option<Played>,
     /// `exit`
     pub exit: Option<Played>,

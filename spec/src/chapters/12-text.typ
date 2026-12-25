@@ -27,7 +27,7 @@ With `.exact`, the fonts that come with the program are the only ones used, and 
 
 A `Font` describes how text looks. Its numbers are limited before they are used: `size` to 0px–10000px, `line` to 0px–100000px, `tracking` to 10000px on either side, and `weight` to 1–1000.
 
-*Finding a font.* The fonts that come with a program are those in the folder `fonts` beside `mosaic.toml`, of its package and of all that it depends on. `family` is the name of one of them, or of one that is installed, or one of these four: `system`, `system_mono`, `system_serif` and `system_rounded`. They stand for the platform's own fonts, and with `.exact` for fonts that come with the implementation.
+*Finding a font.* The fonts that come with a program are those in the folder `fonts` beside `mosaic.toml`, of its package and of all that it depends on. `family` is the name of one of them, or of one that is installed, or one of these four: `system`, `system_mono`, `system_serif` and `system_rounded`. They stand for the platform's own fonts, and with `.exact` for fonts that come with the implementation: one for `system_mono`, and another one for the other three.
 Names are compared without regard to case.
 
 + A font that comes with the program is used before one that is installed.
@@ -38,7 +38,7 @@ Names are compared without regard to case.
 #error-rule("asset.font", severity: "warning")[`family` in a theme is a constant that is neither one of the four names nor the family of a font that comes with the program, and the fidelity isn't `.native`.]
 
 *Shaping.* Glyphs and their widths come from the font by the rules of OpenType, for the script and language of the text, with the features that OpenType turns on by default.
-`tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29), also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
+`tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29) that has a width, also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
 `ligatures: false` turns off `liga`, `clig` and `calt`, as `font-variant-ligatures: none` does in CSS, so that `!=` in a font for code is drawn as two signs. What the script itself needs stays, such as `rlig`. `font.code` of `Base` has no ligatures.
 Widths aren't rounded to device pixels.
 
@@ -61,14 +61,15 @@ A tab is a break opportunity as UAX 14 says, and is as wide as it takes to get t
 
 #algorithm("Break a hard line", takes: [a hard line and a width $w$], gives: [lines])[
   + While characters are left:
-    + Take the longest sequence of whole segments whose width is at most $w$. Spaces at its end don't count. If it ends in a soft hyphen (U+00AD), a hyphen is shown there, and its width counts.
-    + If not even one segment fits, take as many grapheme clusters of the first segment as fit, but at least one. Spaces that follow are taken too.
+    + Take the longest sequence of whole segments whose width is at most $w$. Spaces at its end don't count. If it ends in a soft hyphen (U+00AD) and the hard line goes on, a hyphen is shown there, and its width counts.
+    + If not even one segment fits, take as many grapheme clusters of the first segment as fit, but at least one. Spaces that follow are taken too. No hyphen is shown then, also if it was only the hyphen that didn't fit.
     + This is a line.
 ]
 
 A segment that is wider than $w$ starts on a line of its own, because the sequence before it ends where it begins.
 The width that counts is that of the text as it is shown, shaped with nothing before and after it on the line. Where Chinese and Japanese punctuation is half as wide (#sec("text-punctuation")), that counts too.
 Spaces at the end of a line _hang_: they belong to the line, but don't count for its width, and can stick out. Those at the end of a hard line are different, because nobody put them there to divide two words: they count for the width of the line as far as they fit. So in a `Row`, the text `"Total: "` keeps its distance from a number after it. A soft hyphen in the middle of a line isn't shown.
+Spaces are here U+0020, the tab, U+1680, U+2000 to U+2006, U+2008 to U+200A, U+205F and U+3000, unless a mark stands on them. U+00A0, U+2007 and U+202F keep words together and aren't among them.
 
 `wrap` of a `Text` changes where lines end:
 
@@ -147,6 +148,25 @@ A `TextInput` with one line is as high as one line. If its content box is higher
 
 #example[In a font in which every character is 8px wide and `line` is 20px, `"one two three"` has a natural width of 104px and a least width of 40px. At 60px it has the lines "one two " and "three". The first is 56px wide, because its space hangs. The height is 40px.]
 
+=== In code <text-measure>
+
+`f.measure(s, width: w, max_lines: n)` is the `TextSize` of a `Text(s, font: f, width: w, max_lines: n)` that sets nothing else. Nothing is shown for it. The arguments are limited as those of a `Text` are.
+
+- `lines` is the number of lines that are shown, and `height` that number times `line`. A text without characters has one line.
+- `width` is the width of the widest of these lines, without spaces at its end. So it is at most $w$, unless one grapheme cluster is wider. Without `width`, or with $w = infinity$, a line ends only where a hard line ends.
+- At its own `width`, the text has the same lines again, unless a word was too wide for its line and had to be broken.
+
+`f.longest_word(s)` is a width at which no word of `s` is broken: the largest `width` of `f.measure` for its parts. A part ends at a space; behind a hyphen, a dash, a slash, a soft hyphen and U+200B that a letter follows; and behind every character from U+2E80 on.
+
+The answer depends on the arguments and on the fonts that are there. These are a cell of the window, like its size. When a font arrives, or the fonts of the system change, this cell gets another value, and whatever has measured a text follows, as #sec("execution-cells") says. The turn for it comes before the frame that shows the new fonts.
+So `measure` has no effects, and can be called in a `computed`, in a view and in functions that declare nothing. In a constant and in the body of a test, it uses the fonts with which the program starts.
+
+An implementation keeps the last answers, so that asking for the same again is cheap. This can't be seen in any other way than by time.
+
+#stop-rule("text.unmeasured")[`measure` is called where nothing can lay out a text, such as in a JavaScript program without a page.]
+
+#example[With the font of the example before, `f.measure("one two three")` is 104px wide and 20px high, with 1 line. `f.measure("one two three", width: 60px)` is 56px wide and 40px high, with 2 lines. With `max_lines: 1` it is 56px wide and 20px high, with 1 line.]
+
 == Overflow <text-overflow>
 
 `max_lines` is the greatest number of lines that are shown. `none`, the default, is one line with `.ellipsis` and any number otherwise. 0, or less, is any number in every case.
@@ -166,6 +186,7 @@ If a hard line follows the last line that is shown, the ellipsis counts for the 
 With `.clip`, what is wider than the content box is cut at its edge. With `.wrap` a line can only be too wide if one grapheme cluster is, or with `wrap: .off`. It isn't cut.
 
 What isn't shown is still there for assistive technology. `selectable` lets the user select what is shown, and copy it.
+A selection can go over several of these texts in the same layer, in the order of the tree. When it is copied, those beside each other are joined by a space, and the others by a line break.
 
 == Spans <text-spans>
 
@@ -206,6 +227,7 @@ An input method can also compose a word again that is in the text already. The w
 Keys that the input method uses reach no handler.
 
 *Caret and selection.* Positions are between grapheme clusters, and a caret moves over a whole cluster. At a place where a line is broken there are two positions on the screen for one in the text. The end of the line is shown after moving to it with End or by a press there, otherwise the start of the next line.
+Tab selects the whole text of a `TextInput` that it reaches. A field that gets the focus from code has the caret where it was last, and at the end if it never had one.
 A press puts the caret at the nearest position. Two presses select a word, run of spaces or punctuation mark (UAX 29), three a hard line, and moving the pointer after that extends the selection by these units.
 
 #table(
@@ -222,12 +244,13 @@ A press puts the caret at the nearest position. Two presses select a word, run o
   [redo], [Command Shift Z], [Control Shift Z, Control Y],
 )
 
+At the end of a line, Left and Right go on with the line after it or before it, as the direction of its hard line says. So each of them comes past every place once, unless hard lines of both directions follow each other. An empty hard line counts here like the text before it.
 Up on the first line goes to the start of the text, and Down on the last line to the end. If there is a selection, Left and Right without Shift go to its ends, and typing replaces it.
-Moving by a word goes to its end, or back to its start. On Windows it goes to the start of the next word.
+Moving by a word goes to its end, or back to its start. On Windows it goes to the start of the next word or punctuation mark, or to the end of the hard line.
 
 *Submit.* Enter calls `submit` if the view has a handler for it. With `multiline`, Enter inserts a line feed, and Enter with the shortcut key calls `submit`.
 
-*Secure.* With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
+*Secure.* `input: .password` and `.new_password` set `secure`, unless it is given. With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
 
 `input` says what kind of text is expected. It chooses the keyboard of a phone and what the system offers to fill in. It never rejects a character.
 A field with one line scrolls sideways to keep the caret in sight, and so does the nearest `Scroll` around any field.

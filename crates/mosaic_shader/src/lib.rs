@@ -8,7 +8,8 @@
 //! - [`Kernel`] is a whole program that runs a function for every item of lists, for `mosaic_compute`.
 //! - [`Pixel`] is a whole shader for the devices of `mosaic_gpu`, made of a function from a position to a color.
 //!
-//! The check is the translation without its result, so what passes it can be translated, into every language.
+//! The check is the translation without its result, so what passes it can be translated, into every language. Only a `Layer` and pictures pass it
+//! and are for a [`Pixel`] alone.
 //!
 //! # What is the same as in the interpreter
 //!
@@ -264,6 +265,8 @@ impl Type {
 /// Says what in a function can't run on a graphics card, and why: errors with the code `gpu.unsupported`, none if it can.
 ///
 /// Each names the construct and is where that is written, with the calls that lead there as labels.
+///
+/// A `Layer` and pictures are right here, because a [`Pixel`] can have them. Nothing else can, so for these there may still be an error later.
 pub fn check(program: &Program, func: FuncId) -> Vec<Diagnostic> {
     let mut lower = lower::Lower::new(program, true);
     lower.entry(func);
@@ -273,7 +276,7 @@ pub fn check(program: &Program, func: FuncId) -> Vec<Diagnostic> {
 /// Writes functions in a language, with everything that they use.
 ///
 /// # Errors
-/// What [`check`] says about them.
+/// What [`check`] says about them, and that something has a `Layer` or a picture.
 pub fn translate(
     program: &Program,
     funcs: &[FuncId],

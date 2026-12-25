@@ -75,11 +75,15 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
-            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Copy { ticket, text } => {
+                cx.write_clipboard(&text);
+                ops::finish(ticket, &Answer::Done(true));
+            }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.pastes.push((request, Some(ticket)));
             }
+            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
                 ticket,
                 title,

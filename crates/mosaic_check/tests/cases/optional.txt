@@ -403,6 +403,27 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
+## `map` gives one optional
+func parsed(text: string) -> int? = int.parse(text)
+func a(words: List<string>) -> int? = words.get(1).map(parsed)
+func b(words: List<string>) -> int? = words.get(1).map(word => parsed(word))
+func c(words: List<string>) -> int? = words.get(1).map(_ => none)
+func d(words: List<string>) -> int = words.get(1).map(parsed) ?? 0
+func e(words: List<string>) -> int? = words.get(1).map(word => word.count)
+func f<T, U>(value: T?, change: (T) -> U?) -> U? = value.map(change)
+
+## `map` with something else than what is expected
+func a(words: List<string>) -> int? = words.get(1).map(word => word.count > 2)
+func b(words: List<string>) -> int = words.get(1).map(word => int.parse(word))
+func c(n: int?) -> string? = n.map(int.parse)
+func d(words: List<string>) -> string? = words.get(1).map(int.parse)
+>> type.mismatch 1:64 `word.count > 2`: this is a `bool`, and an `int?` is expected
+>> type.optional 2:38 `words.get(1).map(word => int.parse(word))`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 3:36 `int.parse`: `change` must be a `(int) -> U`, and this is a `(string) -> int?`
+>>   collections.mos `change`: declared here
+>> type.mismatch 4:42 `words.get(1).map(int.parse)`: this is an `int?`, and a `string?` is expected
+
 ## `none` for a view that has no such state
 component Line {
   property is_open: bool?
@@ -537,11 +558,17 @@ func c(n: int?) -> string { return "${n ?? unknown}" }
 >>   note: an `int?` is expected
 >> name.unknown 3:44 `unknown`: there is no name `unknown` here
 
+## branches that give an optional on the right of `??`, for an optional in an optional
+func same<T>(value: T) -> T = value
+func arms(a: int???, b: bool?) -> int?? = a ?? (match b { case _ => b.map(_ => 6) })
+func branches(a: int??, b: bool?, is_big: bool) -> int? = a ?? if is_big { b.map(_ => 6) } else { none }
+func all_of_it(a: int??, b: int??, is_big: bool) -> int?? = a ?? if is_big { b } else { same(b) }
+
 ## a lambda that gives an optional on the right of `??`
 func main() {
   let first: List<int?> = [none, 2]
   let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
-  print("${found ?? 0}")
+  print("$found")
 }
 
 ## a mistake far inside of many `??`

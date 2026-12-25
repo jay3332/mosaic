@@ -15,7 +15,9 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use memory::{Files, Memory};
 pub(crate) use pictures::enlarged;
-pub use pictures::{compare_picture, decode_picture, picture_from, picture_of_values};
+pub use pictures::{
+    compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
+};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -63,8 +65,13 @@ pub trait Platform: Any {
     /// Stores a value, or removes it.
     fn store(&mut self, key: &str, value: Option<&Str>);
 
-    /// Puts text on the clipboard.
-    fn copy_text(&mut self, text: &str);
+    /// Why the last [`store`](Self::store) didn't work. The runtime asks after each one.
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        None
+    }
+
+    /// Puts text on the clipboard. False if that isn't possible.
+    fn copy_text(&mut self, text: &str) -> bool;
 
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
@@ -125,6 +132,26 @@ pub trait Platform: Any {
     }
 }
 
+/// Why a value can't be stored, in the order of the library's `StorageProblem`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StorageProblem {
+    /// There is no room.
+    Full,
+    /// It isn't allowed.
+    Refused,
+}
+
+impl StorageProblem {
+    /// What it means that a file can't be written.
+    pub fn of(error: &std::io::Error) -> Self {
+        use std::io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        match error.kind() {
+            StorageFull | QuotaExceeded | FileTooLarge => Self::Full,
+            _ => Self::Refused,
+        }
+    }
+}
+
 /// Something that takes time.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
@@ -140,6 +167,8 @@ pub enum Request {
         body: Str,
         /// How long to wait, in milliseconds.
         timeout: f64,
+        /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
+        redirects: bool,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
@@ -170,6 +199,8 @@ pub enum Request {
     },
     /// Lets the person choose where to save. The answer is [`Answer::Agreed`].
     SaveAs(Str, Vec<u8>),
+    /// Asks whether messages of the system may be shown. The answer is [`Answer::Agreed`].
+    AskToNotify,
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
@@ -242,6 +273,8 @@ pub struct HttpResponse {
     pub headers: Vec<(Str, Str)>,
     /// The content.
     pub body: Str,
+    /// The address that answered, which is another one after redirects.
+    pub url: Str,
 }
 
 /// Why there is no answer to an HTTP request.
@@ -295,7 +328,9 @@ impl Platform for Nowhere {
         None
     }
     fn store(&mut self, _: &str, _: Option<&Str>) {}
-    fn copy_text(&mut self, _: &str) {}
+    fn copy_text(&mut self, _: &str) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         "web"
     }

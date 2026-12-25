@@ -1,0 +1,88 @@
+//! Values that stand in files: `asset.value` gives what `json.decode` gives for the same text while the program runs.
+
+type Title = string where count <= 20
+type Stars = int where self >= 1 && self <= 5
+type Size = (int, float)
+
+enum Side { case left; case right }
+enum Kind { case plain; case spicy(int); case mixed(with: string, share: float = 0.5); case pair(int, int) }
+
+struct Author { name: string; site: string? }
+
+struct Article {
+  title: Title
+  price: float
+  count: uint8 = 3
+  kind: Kind = .plain
+  tags: List<string> = []
+  author: Author?
+  stars: Stars?
+  day: Date?
+  at: Instant?
+  opens: Time?
+  color: Color = #ff0000
+  letter: char = 'a'
+  size: Size = (1, 2)
+  more: Map<string, int> = [:]
+  by_number: Map<int, bool> = [:]
+  by_side: Map<Side, int> = [:]
+  sides: Set<Side> = []
+  wait: Duration = 2s
+  large: ByteSize?
+  data: Bytes = []
+  any: Json = .null
+}
+
+const articles: List<Article> = asset.value("articles.json")
+const settings: Article = asset.value("settings.toml")
+const shelf = asset.value<Map<string, Article>>("shelf.toml")
+
+func decoded() -> List<Article> = json.decode<List<Article>>(asset.text("articles.json")).value ?? []
+
+/// The first two of them are worth looking at, because NaN is no price.
+func is_same() -> bool = articles.slice(0, 2) == decoded().slice(0, 2)
+func same_text() -> bool = json.encode(articles) == json.encode(decoded())
+func in_a_table() -> bool = settings == articles[1]
+func whole() -> string = json.encode(articles)
+func one() -> string = json.encode(settings)
+func in_order() -> List<string> = shelf.keys
+func titles() -> List<string> = articles.map(article => article.title)
+func sum() -> float = shelf.values.map(article => article.price).sum()
+func kinds() -> List<Kind> = articles.map(article => article.kind)
+func any() -> Json = articles[1].any
+func large() -> int = articles.map(article => article.data.count).sum()
+func changed() -> string {
+  var other = articles
+  other[0].title = "Changed"
+  other.push(articles[1])
+  return json.encode(other.map(article => article.title)) + articles[0].title
+}
+
+test "the same as the text of the file while the program runs" {
+  expect is_same()
+  expect same_text()
+  expect decoded().count == 4
+}
+
+test "a table means what an object means" {
+  expect in_a_table()
+  expect in_order() == ["second", "first"]
+  expect sum() == 1.25
+}
+
+test "values and defaults" {
+  let first = articles[0]
+  expect first.count == 3 && first.kind == .plain && first.wait == 2s && first.any == .null
+  expect first.author == none && first.size == (1, 2.0)
+  let second = articles[1]
+  expect second.title.ends_with("\$x") && second.kind == .spicy(4) && second.author?.name == "Ana"
+  expect second.sides.count == 2 && second.data == [0, 255, 7] && second.by_number[-4] == true
+  expect second.letter == 'é' && second.color == #00ff00 && second.day == Date(2026, 12, 25)
+  expect articles[2].price.is_nan() && articles[3].kind == .pair(1, 2)
+  expect articles[2].kind == .mixed(with: "rice", share: 0.5)
+}
+
+test "it can be changed like any other value" {
+  expect changed().starts_with("[\"Changed\"")
+  expect changed().ends_with("]One")
+}

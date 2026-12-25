@@ -3,7 +3,7 @@
 use mosaic_abi::EventId;
 
 use crate::node::Flags;
-use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
+use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, PointerKind, Scene, edit};
 
 impl Scene {
     /// The layer in front that Escape closes, and that gets keys if nothing has the focus: a modal one, or one with a
@@ -105,7 +105,7 @@ impl Scene {
             && let Some(ix) = focused.filter(|&ix| self.can_click(ix))
         {
             if !key.repeated {
-                self.click_without_pointer(ix, key.modifiers, host);
+                self.click_without_pointer(ix, PointerKind::Keyboard, key.modifiers, host);
             }
             return true;
         }
@@ -165,7 +165,8 @@ impl Scene {
             return false;
         };
         // It opens at what has the focus, also if something around that has the handler.
-        let mut data = self.pointer_at_middle(from, Button::Secondary, modifiers);
+        let mut data =
+            self.pointer_at_middle(from, PointerKind::Keyboard, Button::Secondary, modifiers);
         if let EventData::Pointer(pointer) = &mut data
             && ix != from
         {

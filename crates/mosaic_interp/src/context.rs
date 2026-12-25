@@ -152,6 +152,11 @@ impl Cx<'_> {
         self.runtime.request_focus(id);
     }
 
+    /// The window that `window.close` is about.
+    pub fn window(&self) -> u32 {
+        self.runtime.window_of_caller()
+    }
+
     /// The canvas of the `paint` that runs.
     pub fn canvas<R>(&mut self, f: impl FnOnce(&mut Canvas<'_>) -> R) -> Result<R, Trap> {
         let Outside::Canvas(canvas) = &mut self.outside else {
@@ -253,6 +258,11 @@ impl Cx<'_> {
     /// Changes the size of the window of a test, and lets the program run until it is idle.
     pub fn resize(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.runtime.resize_test(window, size)
+    }
+
+    /// The title that the components of a window say with `page`, or an empty text.
+    pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
+        self.runtime.title(window)
     }
 
     /// The events that a rendered component told its parent, each as a case of `C.Event`.

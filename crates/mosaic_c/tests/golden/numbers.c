@@ -4,7 +4,7 @@
 
 MOS_LIST(List_int, int32_t, mos_plain4)
 
-int32_t f_sum(List_int xs) {
+int32_t f_sum_2(List_int xs) {
   int32_t total = 0;
   MOS_EACH(int32_t, x, xs) total = mos_add_i32(total, *x, MOS_AT(0, 3));
   return total;

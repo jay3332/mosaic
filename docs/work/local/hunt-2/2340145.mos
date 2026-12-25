@@ -1,0 +1,42 @@
+component App {
+  Scroll(pad: space.sm, shadow: shadow.sm, axis: .both) {
+    Ridge()
+    Nook()
+  }
+}
+
+func corners(r: Rect) -> string =
+  "${(r.x / 0.25px).round()} ${(r.y / 0.25px).round()} ${(r.width / 0.25px).round()} ${(r.height / 0.25px).round()}"
+
+component Nook {
+  state pear2 = false
+  Column(id: "apple3", pad: space.md, disabled: pear2, on pointer_cancel(_) => print("apple3 pointer_cancel"), on drag(d) => print("apple3 drag ${d.phase.name} ${(d.offset.x / 1px).round()}")) {
+    Box(id: "zinnia2", width: 120px, height: 40px, on pointer_up(_) => print("zinnia2 pointer_up"), on hover(inside) => print("zinnia2 hover $inside"), on double_click(_) => print("zinnia2 double_click"))
+    Row(label: "zinnia2", height: 40px, on click => print("zinnia2 row")) {
+      Button(on click { print("pear2"); pear2 = !pear2 }) { "pear2" }
+    }
+  }
+}
+
+component Ridge {
+  state juniper2 = true
+  Column(align: .start) {
+    Row {
+      Button(on click { print("straw"); juniper2 = !juniper2 }) { "straw" }
+      if juniper2 {
+        Layer(id: "nettle3", anchor: .below_center, modal: true, gap: space.xs, on dismiss { print("nettle3 closes"); juniper2 = false }) {
+          Column(width: 200px, height: 120px, on focus => print("nettle3 focus"), on blur => print("nettle3 blur")) {
+            Button(on click => print("juniper3")) { "juniper3" }
+          }
+        }
+      }
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.by_id("zinnia2").drag(by: Point(-65px, 0px))
+  view.find(.button, "Open").click()
+}
+

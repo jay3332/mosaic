@@ -158,6 +158,7 @@ const USUAL: &[(&str, &str)] = &[
 
 /// Names in other sets whose words alone lead somewhere else, without the endings of variants.
 const OTHER_NAMES: &[(&str, &str)] = &[
+    ("arrow_back", "arrow_backward"),
     ("arrow_down_up", "swap_vert"),
     ("at_sign", "at_symbol"),
     ("ban", "no_symbol not_interested do_not_disturb"),
@@ -376,7 +377,9 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
     // How exactly the question is the name of an icon, and of which.
     let mut exact = None;
     for (i, icon) in icons.iter().enumerate() {
+        // What names another icon isn't about this one.
         let words = icon.words.split([',', ';']).map(str::trim);
+        let words = words.filter(|word| !word.contains(['.', '`']) && !word.starts_with("while "));
         let mut old_names = words
             .clone()
             .filter_map(|word| word.strip_prefix("formerly "));
@@ -539,6 +542,8 @@ mod tests {
             ("share", "share"),
             ("download", "download"),
             ("money", "banknote"),
+            ("back", "arrow_back"),
+            ("next", "arrow_forward"),
         ] {
             let found = icons(&project, question).unwrap().found;
             let names: Vec<_> = found.iter().map(|icon| icon.name.as_str()).collect();

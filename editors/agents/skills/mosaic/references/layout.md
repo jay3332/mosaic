@@ -47,6 +47,7 @@ component Header {
 - Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
 - A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone.
 - Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
+- A head, columns that scroll, and a foot: `Grid(columns: [200px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: 100%) { … }`. A `Scroll` in the row with `1fr` scrolls. A child with `column_span: .all` goes across.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 - Messages that come in at the bottom, as in a chat: `Scroll(fill: true, stick_to_end: true)`.
 
@@ -54,7 +55,7 @@ component Header {
 
 ## Different sizes of screens
 
-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. In such a grid, `column_span: 2` is the whole line.
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. `.fill(min: 260px)` leaves out the empty ones, so three cards share the whole line. `most: 3` in either is the greatest number of columns. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children. A child with `column_span: .all` is the whole line, and any other number above 1 is a mistake here, because nobody knows how many columns there are.
 
 Otherwise ask for the space the component itself has, so it also works in a side panel:
 
@@ -79,7 +80,7 @@ component ProductPage {
 ```
 
 For small differences use a rule instead of two trees: `Row(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
-`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout`, `DetailLayout` and `Page` already adapt.
+`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed), and what the component shows doesn't count for the width around it: in a parent with `width: .hug` it gets none. `SidebarLayout`, `DetailLayout` and `Page` already adapt.
 
 What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. Look at the widths between the usual ones, too.
 
@@ -99,7 +100,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## When it looks wrong
 
-`mosaic tree` lists what is cut off, with a cure. What it doesn't say:
+`mosaic tree` lists what is cut off, with a cure, and `mosaic why src/main.mos:12 width` says how a view came to its size. What they don't say:
 
 | Symptom | Usual cause |
 |---|---|
@@ -107,7 +108,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
 | A `Scroll` doesn't scroll, or everything does | A height that isn't limited. See "A window in parts". `clip: true` alone doesn't limit it, `fill: true, min_height: 0px` does |
 | Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
-| The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
+| The cells of a `Grid` are narrower than its columns | `align: .top_start` and the like are places in the cell. `.start`, `.center`, `.end` and `.baseline` only move them up or down |
 | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |
 | Something in a `Card` with a height isn't in its middle | Give the height to a column in it: `Card { Column(min_height: 240px, justify: .center, align: .center) { … } }` |
 | Something `sticky` scrolls away | What it stands in is no higher than itself, or it is as high as that: give it `height: .hug` |

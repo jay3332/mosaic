@@ -4,6 +4,8 @@ mod common;
 
 use common::{check_all, sound};
 use mosaic_check::Project;
+use mosaic_ir::mono::MonoOptions;
+use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
     Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
@@ -38,6 +40,31 @@ fn nothing_is_said_about_the_library_that_a_program_does_not_use() {
     let said = mosaic_check::diagnose(&project).diagnostics;
     let messages: Vec<_> = said.iter().map(|d| &d.message).collect();
     assert_eq!(messages, [] as [&String; 0]);
+}
+
+/// A program that is run from what [`mosaic_check::check_for`] gives has all of its code, also where only the app itself uses
+/// something of the library and no view mentions it.
+#[test]
+fn what_only_an_app_uses_has_its_code() {
+    let main = "component Main { Text(\"Hello\") }\n";
+    for app in [
+        "app A { route \"/\" => Main() }",
+        "app A { route \"/\" => Main()  route \"/:id\" => Main() }",
+        "app A { route \"/\" => Main()  window B { Router() } }",
+        "app A { window B { Main() } }",
+        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", p.message) } }",
+        "app A { window B { Main() }  theme = Base }",
+        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", router.path) } }",
+        "app A { window B { Main() }  on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
+    ] {
+        let project = Project::single("main.mos", format!("{app}\n{main}"));
+        let checked = mosaic_check::check_for(&project, &[]);
+        assert!(checked.is_ok(), "{app}: {:?}", checked.diagnostics);
+        let program = mosaic_ir::mono::mono_with(checked.program, &MonoOptions::app());
+        let program = program.unwrap_or_else(|e| panic!("{app}: {e:?}"));
+        let problems = validate(&program, Stage::Mono);
+        assert!(problems.is_empty(), "{app}: {}", problems.join("\n"));
+    }
 }
 
 /// Puts types in the place of type parameters.
@@ -183,8 +210,12 @@ fn generic_functions_with_several_types() {
         .indices()
         .filter(|id| {
             let f = &program.funcs[*id];
-            // Closures are only made by the code around them, and functions of traits by `extend`.
-            let has_code = !matches!(f.body, FuncBody::None) && !f.name.as_str().contains("lambda");
+            // Closures are only made by the code around them, and functions of traits by `extend`. The checker puts
+            // what is in the files in the place of those that read some.
+            let reads_files = matches!(&f.body, FuncBody::Intrinsic(name) if matches!(name.as_str(), "files" | "found"));
+            let has_code = !matches!(f.body, FuncBody::None)
+                && !reads_files
+                && !f.name.as_str().contains("lambda");
             !f.generics.is_empty() && f.captures == 0 && has_code
         })
         .collect();
@@ -240,7 +271,7 @@ fn an_extend_changes_nothing_in_the_packages_below() {
 /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
 #[test]
 fn what_nobody_uses_may_be_impossible() {
-    let better = "type Stars = int where self >= 0 && self <= 5\n\
+    let better = "export type Stars = int where self >= 0 && self <= 5\n\
                   trait Steps { mutating func step() }\n\
                   extend int: Steps { mutating func step() { self += 1 } }\n\
                   func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }\n\

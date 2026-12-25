@@ -103,7 +103,8 @@ pub(crate) struct Load<'p> {
     /// `x.value`.
     last: CellId,
     is_asked: bool,
-    inputs: Vec<(CellId, Value)>,
+    /// What they were when the last run started: nothing for one whose code would have stopped the program.
+    inputs: Vec<(CellId, Option<Value>)>,
     run: Option<TaskId>,
 }
 

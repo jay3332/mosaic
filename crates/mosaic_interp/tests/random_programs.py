@@ -5,7 +5,8 @@
     PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
 `random_programs.txt` is made with `0 40 8000`, then `1000632 1`, where a height changes that nobody uses, and then `0 20 8000 --heights`, whose
-programs use `self.height` in about half of the places where the others use `self.width`. Each program is made once as data, and turned both into source and into what
+programs use `self.height` in about half of the places where the others use `self.width`. What a component shows has no say in a height
+that it uses, so its root view gets one from its state, with room for all that is in it. Each program is made once as data, and turned both into source and into what
 `spec/model/turns.py` runs. Everything random is decided before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 
@@ -15,15 +16,25 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
 
-from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
+from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, SceneNode, Slot, Use  # noqa: E402
 
 DEEPEST = 2
 SIDES = ("width", "height")
 WINDOW = (1280, 100000)
+HEIGHT = "height: {}px + 10px * a, "
+
+
+def least_height(depth):
+    """Of a component with so many others inside of each other in it."""
+    return 600 * 10**depth
 
 
 class TooLong(Exception):
     """The model needs minutes for some programs that go on and on without time passing."""
+
+
+class TooHigh(Exception):
+    """What is in a component is higher than that, so it would lie over the view below."""
 
 
 class Model(Machine):
@@ -37,6 +48,15 @@ class Model(Machine):
 
     def uses_size(self, comp):
         return getattr(comp, "sides", ())
+
+    def layout(self):
+        super().layout()
+
+        def high(x):
+            return sum(i.size[1] if isinstance(i, SceneNode) else high(i) for i in x.contents)
+
+        if any(high(node) > node.size[1] for w in self.windows for node in self.all_nodes(w)):
+            raise TooHigh
 
     def turn(self, cause):
         self.turns = getattr(self, "turns", 0) + 1
@@ -322,7 +342,7 @@ class Component:
                 case "leaf" | "slot":
                     parts.append(("leaf",))
                 case "if":
-                    cond = self.maker.limit(rng.randrange(1255, 1285)) if rng.random() < 0.3 else ("more", self.cell(items), rng.randrange(3))
+                    cond = self.maker.limit(rng.randrange(1255, 1285), self.depth) if rng.random() < 0.3 else ("more", self.cell(items), rng.randrange(3))
                     parts.append(("if", cond, self.parts(depth + 1, items), self.parts(depth + 1, items) if rng.random() < 0.5 else []))
                 case "let":
                     parts.append(("let", self.parts(depth + 1, (*items, f"v{depth}")), f"v{depth}"))
@@ -419,7 +439,8 @@ class Component:
         for body in self.mounts:
             lines += ["  mount {", *self.source(body, "    "), "  }"]
         bye = [", on disappear {", *self.source(self.bye, "    "), "  }"] if self.bye else [""]
-        lines += [f"  Column(width: 100%, pad: 1px * {expr_source(self.pad)}{bye[0]}", *bye[1:-1]]
+        height = HEIGHT.format(least_height(self.depth))
+        lines += [f"  Column(width: 100%, {height}pad: 1px * {expr_source(self.pad)}{bye[0]}", *bye[1:-1]]
         lines[-1] += ") {" if len(bye) == 1 else ""
         if len(bye) > 1:
             lines.append("  }) {")
@@ -428,7 +449,8 @@ class Component:
             lines += [f"  {'async ' if is_async else ''}func f{i}() {{", *self.source(body, "    "), "  }"]
         lines += ["  async func fetch(n: int) -> int {", f"    await f{self.load[0]}()", "    return n + 1", "  }"]
         lines += ["  async func rest(name: string, time: Duration) {", "    await clock.sleep(time)", "    print(name)", "  }", "}"]
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        return text.replace(height, height * ("self.height" in text))
 
     def model(self):
         if hasattr(self, "made"):
@@ -450,6 +472,9 @@ class Component:
 
             return run()
 
+        source = self.to_source()
+        sides = {side for side in SIDES if f"self.{side}" in source}
+        height = {"height": lambda x: least_height(self.depth) + 10 * x.a} if "height" in sides else {}
         self.made = Comp(
             self.name,
             uses=("clock", "shared"),
@@ -459,10 +484,9 @@ class Component:
             loads={"load": Load(tuple(inputs), self.sized(fetch, inputs))},
             watches=[(self.sized(lambda x, e=e: value(x, e), cells_of(e)), self.code(body)) for e, body in self.watches],
             mounts=[self.code(body, is_mount=True) for body in self.mounts],
-            view=[Node("box", {"pad": lambda x: value(x, self.pad)}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
+            view=[Node("box", {"pad": lambda x: value(x, self.pad), **height}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
         )
-        source = self.to_source()
-        self.made.sides = {side for side in SIDES if f"self.{side}" in source}
+        self.made.sides = sides
         return self.made
 
 
@@ -498,10 +522,10 @@ class Maker:
         """The side of the size that is used next."""
         return self.sides.choice(SIDES) if self.sides else "width"
 
-    def limit(self, width):
+    def limit(self, width, depth):
         if self.side() == "width":
             return ("more", "width", width)
-        return ("more", "height", self.sides.randrange(10, 400))
+        return ("more", "height", least_height(depth) + self.sides.randrange(-5, 35))
 
     def source(self):
         comps, comp = [], self.top
@@ -583,8 +607,8 @@ def main():
         made = Maker(seed, heights)
         try:
             log = "\n".join(made.log())
-        except TooLong:
-            print(f"{seed} takes too long", file=sys.stderr)
+        except (TooLong, TooHigh) as problem:
+            print(f"{seed}: {type(problem).__name__}", file=sys.stderr)
             continue
         text = f"=== {seed}{' --heights' * heights}\n{made.source()}\n/* log\n{log}\n*/"
         if len(text) < most:

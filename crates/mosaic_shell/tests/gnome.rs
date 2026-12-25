@@ -5,6 +5,7 @@ mod support;
 
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 use support::desk::{self, Desk, Found, LEFT, MIDDLE, RIGHT};
 use support::*;
@@ -320,6 +321,14 @@ fn preferences_come_without_a_portal() {
     probe.wait_for(&["appearance", "dark: true", "high_contrast: true"]);
     set(&desk, "interface", "color-scheme", "default");
     probe.wait_for(&["appearance", "dark: false", "high_contrast: true"]);
+    set(&desk, "interface", "text-scaling-factor", "1.25");
+    probe.wait_for(&["appearance", "text_scale: 1.25"]);
+    // GNOME has it from 47 on.
+    let mut keys = desk.command("gsettings");
+    if output(keys.args(["list-keys", "org.gnome.desktop.interface"])).contains("accent-color") {
+        set(&desk, "interface", "accent-color", "purple");
+        probe.wait_for(&["appearance", "accent: Some([145, 65, 172])"]);
+    }
     set(&desk, "wm.preferences", "button-layout", ":minimize,close");
     until("the buttons are on the other side", || {
         buttons(&mut desk, window, 480) == "....xx"
@@ -402,4 +411,58 @@ fn the_pointer_has_the_size_of_the_desktop() {
     );
     look(&mut desk, 1.0, usual * 32.0 / 24.0);
     look(&mut desk, 1.25, usual * 1.25 * 32.0 / 24.0);
+}
+
+/// Clicks at this place in what GNOME shows of a notification, from the middle of the upper edge of the screen.
+fn click_banner(desk: &mut Desk, x: f64, y: f64) {
+    // It comes a moment after GNOME has said that it has it.
+    std::thread::sleep(Duration::from_millis(700));
+    desk.picture(0).keep("notification");
+    desk.point(960.0 + x, y);
+    desk.click();
+}
+
+#[test]
+fn notifications_are_clicked_and_bring_the_window_to_the_front() {
+    let _alone = alone();
+    let Some(mut desk) = Desk::gnome("gnome-notes", &[1.0]) else {
+        return;
+    };
+    if !desk.show_notifications() {
+        return;
+    }
+    // GNOME has one of its own for users who are root, which mustn't come first.
+    let settings = desk.folder.join("config/glib-2.0/settings/keyfile");
+    let text = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(settings, text.replace("banners=false", "banners=true")).unwrap();
+    let mut probe = desk.probe(&[("PROBE_TOLD", "1")]);
+    probe.wait_for(&["Focus(true)"]);
+    let mut other = desk.probe(&[("PROBE_SIZE", "300x200")]);
+    other.wait_for(&["Focus(true)"]);
+    probe.wait_for(&["Focus(false)"]);
+    probe.tell("notify Hello|<b>bold</b> & &lt;more|Yes|No");
+    probe.wait_for(&["RequestId(1), Shown"]);
+    click_banner(&mut desk, 0.0, 90.0);
+    probe.wait_for(&["notice Notification(RequestId(1), Clicked)"]);
+    probe.wait_for(&["Focus(true)"]);
+    // The buttons come with the pointer, if that wasn't there before.
+    desk.point(960.0, 700.0);
+    probe.tell("notify Second||Yes|No");
+    probe.wait_for(&["RequestId(2), Shown"]);
+    std::thread::sleep(Duration::from_millis(700));
+    desk.point(960.0, 90.0);
+    click_banner(&mut desk, 150.0, 140.0);
+    probe.wait_for(&["notice Notification(RequestId(2), Action(1))"]);
+    // The cross closes it.
+    probe.tell("notify Third|text");
+    probe.wait_for(&["RequestId(3), Shown"]);
+    click_banner(&mut desk, 226.0, 58.0);
+    probe.wait_for(&["notice Notification(RequestId(3), Closed)"]);
+    // One that the program takes away is gone from the screen.
+    probe.tell("notify Fourth|");
+    probe.wait_for(&["RequestId(4), Shown"]);
+    probe.tell("withdraw 4");
+    click_banner(&mut desk, 0.0, 90.0);
+    let half = Duration::from_millis(500);
+    assert_eq!(probe.wait(&["notice"], half), None);
 }

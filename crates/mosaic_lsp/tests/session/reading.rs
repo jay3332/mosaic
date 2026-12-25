@@ -131,6 +131,18 @@ fn hovers_know_themes_templates_and_apps() {
 }
 
 #[test]
+fn hovers_know_what_is_read_while_compiling() {
+    let mut session = Session::new("const notes = asset.text(\"notes.md\")");
+    let found = hover(&mut session, "asset.te‸xt");
+    assert!(
+        found.contains("func text(path: string) -> string"),
+        "{found}"
+    );
+    let found = hover(&mut session, "ass‸et.text");
+    assert!(found.contains("asset(path: string) -> image"), "{found}");
+}
+
+#[test]
 fn hovers_explain_the_words_of_the_language() {
     let mut session = Session::new(
         r#"app Small {
@@ -484,6 +496,26 @@ fn formatting() {
     );
 }
 
+/// The breaks of Windows stay, also in the lines that are new.
+#[test]
+fn formatting_with_line_breaks_of_windows() {
+    let ugly =
+        "// a\r\nfunc f( a:int )->int{\r\nlet b=a\r\n\r\n\r\nreturn b}\r\nfunc   g()   {}\r\n";
+    let tidy =
+        "// a\r\nfunc f(a: int) -> int {\r\n  let b = a\r\n\r\n  return b\r\n}\r\nfunc g() {}\r\n";
+    let mut session = Session::new(ugly);
+    let answer = session.about("formatting");
+    let done = apply(ugly, list(&answer, ""));
+    assert_eq!(done, tidy);
+    let range = session.range("return b}");
+    let answer = session.ask("rangeFormatting", vec![("range", range)]);
+    let part = apply(ugly, list(&answer.expect("edits"), ""));
+    assert_eq!(part, tidy.replace("func g() {}", "func   g()   {}"));
+    // One edit for each line would move every cursor.
+    session.replace(&done);
+    assert_eq!(session.about("formatting"), Json::Arr(Vec::new()));
+}
+
 #[test]
 fn formatting_while_typing() {
     let mut session = Session::new("");
@@ -500,6 +532,15 @@ fn formatting_while_typing() {
         (
             "component A {\n  Row{\n  \"a\"\n  \"b\"\n  }‸\n}\n",
             "component A {\n  Row {\n    \"a\"\n    \"b\"\n  }\n}\n",
+        ),
+        (
+            "func f() {\r\n  if a {\r\n b\r\n\r\n\r\n   c }‸\r\n}\r\n",
+            "func f() {\r\n  if a {\r\n    b\r\n\r\n    c\r\n  }\r\n}\r\n",
+        ),
+        // What is around it is written in another way, and all of it stays.
+        (
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n  let c=x\n  c }‸)\n  a }\n",
+            "func f(\n  a: int) -> int {\n  let b = [1,\n    2].map(x => {\n      let c = x\n      c\n    })\n  a }\n",
         ),
     ] {
         let (text, at) = cursor(typed);

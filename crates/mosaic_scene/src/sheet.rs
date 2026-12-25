@@ -49,7 +49,7 @@ impl Group {
             P::PadTop | P::PadEnd | P::PadBottom | P::PadStart | P::Gap | P::LineGap => {
                 Self::Layout
             }
-            P::Align | P::Justify | P::Columns | P::Axis | P::Clip => Self::Layout,
+            P::Align | P::Justify | P::Columns | P::Rows | P::Axis | P::Clip => Self::Layout,
             P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => Self::Layout,
             P::OffsetX | P::OffsetY | P::Z | P::Background | P::Scrim | P::Shadow => Self::Look,
             P::BorderTopColor
@@ -111,6 +111,13 @@ pub(crate) struct Entry {
     pub prop: PropId,
     rule: u16,
     pub source: Source,
+}
+
+impl Entry {
+    /// Whether it counts for a node for which these rules hold.
+    pub fn applies(&self, holding: &Holding) -> bool {
+        self.rule == ALWAYS || holding.has(self.rule)
+    }
 }
 
 /// A condition, and which groups have entries under it.
@@ -297,9 +304,7 @@ impl Stack {
         group: Group,
         holding: &'a Holding,
     ) -> impl DoubleEndedIterator<Item = &'a Entry> {
-        self.entries(group)
-            .iter()
-            .filter(|e| e.rule == ALWAYS || holding.has(e.rule))
+        self.entries(group).iter().filter(|e| e.applies(holding))
     }
 
     /// Completes the bits from [`holding`](Self::holding) with the rules that have none.

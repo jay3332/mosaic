@@ -1,0 +1,75 @@
+/// A computed value is an input itself: with another space nothing is searched again, because `query` stays the same. The count of the searches is no
+/// input, though `next` is made from it, because the call writes it. What a function of the module names of a service is one. And the average of no
+/// marks stops the program only where somebody reads it.
+service session {
+  state name = "nobody"
+  func sign_in() { name = "Ana" }
+}
+
+component App {
+  consume session
+  state words = "a"
+  state searches = 0
+  state marks = [4]
+  computed query = words.trim()
+  computed next = searches + 1
+  computed average = marks.sum() / marks.count
+  async computed found = search()
+  async computed report = write_report()
+  async computed greeting = greet()
+  Column {
+    Button(on click => words += " ") { "space" }
+    Button(on click => words += "b") { "letter" }
+    Button(on click => marks.pop()) { "less" }
+    Button(on click => marks.push(2)) { "more" }
+    Button(on click => session.sign_in()) { "sign in" }
+    Button(on click => print("$average on average")) { "ask" }
+    Text("${found.value ?? "-"}, ${report.value ?? "-"}, ${greeting.value ?? "-"}")
+  }
+  async func search() -> string {
+    searches = next
+    print("search $searches: $query")
+    return query
+  }
+  async func write_report() -> string {
+    if marks.is_empty {
+      print("no marks")
+      return "no marks"
+    }
+    print("report $average")
+    return "average $average"
+  }
+}
+
+async func greet() -> string needs { session } {
+  print("hello ${session.name}")
+  return session.name
+}
+
+test "inputs that are computed" {
+  let view = render App()
+  for name in ["space", "letter", "space", "less", "sign in", "more", "less", "ask"] {
+    print(name)
+    view.find(.button, name).click()
+  }
+}
+
+/* log
+search 1: a
+report 4
+hello nobody
+space
+letter
+search 2: a b
+space
+less
+no marks
+sign in
+hello Ana
+more
+report 2
+less
+no marks
+ask
+stops: int.divide_by_zero
+*/

@@ -36,16 +36,17 @@ def identical(a, b, functions=None):
         return a == b and math.copysign(1, a) == math.copysign(1, b) or a != a and b != b
     if isinstance(a, (list, tuple)):
         return len(a) == len(b) and all(identical(x, y, functions) for x, y in zip(a, b))
-    return a == b
+    return isinstance(a, Stop) or a == b  # a cell without a value is like any other one
 
 
-def names_in(code):
-    """The names that stand in a function, and in those inside of it."""
+def names_in(code, texts=False):
+    """The names that stand in a function, and in those inside of it. With `texts` also its texts, because one names a service."""
     names, todo = set(), [getattr(code, "__code__", None)]
     while todo:
         c = todo.pop()
         if c:
             names.update(c.co_names)
+            names.update(k for k in c.co_consts if texts and isinstance(k, str))
             todo += [k for k in c.co_consts if hasattr(k, "co_names")]
     return names
 
@@ -88,6 +89,7 @@ class Comp:
 class Load:
     inputs: tuple  # names of cells; "cart.items" is a cell of a service
     call: object  # function of x that gives a generator, or a value when the function never waits
+    args: object = None  # function of x that evaluates the arguments and nothing else; only needed if they could stop the program
 
 
 @dataclass
@@ -186,11 +188,12 @@ class Cell:
 
 
 class Reaction:
-    """Pure code that is run again when a cell that it read has changed: a computed cell, a watched value, or view code."""
+    """Pure code that is run again when a cell that it depends on has changed: a computed cell, a watched value, or view code, which has
+    `apply`."""
 
     def __init__(self, code, x, apply=None):
         self.code, self.x, self.apply = code, x, apply
-        self.reads, self.due = {}, False
+        self.reads, self.due = {}, False  # cells and the versions that they had
         self.waits = None  # the instance whose size it waits for
 
 
@@ -384,29 +387,62 @@ class Machine:
 
     def read(self, cell):
         if isinstance(cell, Computed) and (not cell.known or self.stale(cell.reaction)):
-            value = self.evaluate(cell.reaction)
-            if not cell.known or not identical(cell.value, value):
-                cell.value, cell.known = value, True
-                cell.version += 1
+            self.compute(cell)
         if self.tracking:
             self.tracking[-1][cell] = cell.version
+        if isinstance(cell.value, Stop):
+            raise cell.value
         return cell.value
+
+    def compute(self, cell):
+        """Evaluates a computed cell. If its code stops, the cell has no value from then on, which stops only those who read it."""
+        try:
+            value = self.evaluate(cell.reaction)
+        except Stop as stop:
+            value = stop
+        if cell.known:
+            cell.set(value)
+        cell.value, cell.known = value, True  # the first value isn't a change
+
+    def version(self, cell):
+        """The version that a cell has now. One that was never evaluated has had no changes."""
+        if isinstance(cell, Computed) and cell.known and self.stale(cell.reaction):
+            self.compute(cell)
+        return cell.version
 
     def evaluate(self, reaction):
         self.tracking.append({})
         reaction.waits = None
-        value = reaction.code(reaction.x) if callable(reaction.code) else reaction.code
-        reaction.reads = self.tracking.pop()
-        return value
+        try:
+            return reaction.code(reaction.x) if callable(reaction.code) else reaction.code
+        finally:
+            reaction.reads = self.tracking.pop()
+            if reaction.apply and reaction.x:
+                for cell in self.named(reaction.x._frame, reaction.code):
+                    reaction.reads.setdefault(cell, cell.version)
+
+    def named(self, frame, code):
+        """The cells that the text of code names, directly or in functions of services that it calls, whatever ran last."""
+        names, links = names_in(code, texts=True), frame.inst.links
+        for name in names:
+            around = frame
+            while around and name not in around.cells:
+                around = around.outer
+            if around:
+                yield around.cells[name]
+            used = links.get(name)
+            if isinstance(used, Cell):
+                yield used
+            elif used:
+                yield from (used.cells[n] for n in names if n in used.cells)
+                for n in names & used.comp.funcs.keys():
+                    yield from self.named(used, used.comp.funcs[n])
 
     def stale(self, reaction):
-        """A cell that it read has another version now, or the size that it waited for is known."""
+        """A cell that it depends on has another version now, or the size that it waited for is known."""
         if reaction.waits:
             return reaction.waits.known
-        self.tracking.append({})  # looking isn't reading
-        found = any((self.read(c), c.version)[1] != v for c, v in reaction.reads.items())
-        self.tracking.pop()
-        return found
+        return any(self.version(c) != v for c, v in reaction.reads.items())
 
     def must_wait(self, i, *codes):
         """Waiting for a size: the size is unknown, and one of the pieces of code needs it."""
@@ -500,7 +536,7 @@ class Machine:
             t.told(value)
         for a in t.awaiters:
             a.left -= 1
-            if a.left == 0:
+            if a.left == 0 and a.state != "cancelled":
                 a.state = "ready"
                 self.ready.append(a)
 
@@ -794,7 +830,7 @@ class Machine:
 
     def settle(self):
         """Finishing a turn."""
-        for _ in range(ROUNDS):
+        for n in range(1, ROUNDS + 1):
             while self.ready:
                 self.resume(self.ready.pop(0))
             started = False
@@ -812,7 +848,11 @@ class Machine:
                 for top in self.services + self.windows:
                     self.update(top)
             if not self.unfinished():
-                return
+                late = self.first_put_off()
+                if not late:
+                    return
+                if n < ROUNDS:
+                    late()
         raise Stop("turn.endless")
 
     def unfinished(self):
@@ -823,15 +863,30 @@ class Machine:
             for i in self.instances()
         )
 
+    def first_put_off(self):
+        """What starts the first watch or async computed value that is put off. A watch stops the program then."""
+        for i in self.instances():
+            for w in i.watches:
+                if self.watch_is_due(w) is None:
+                    return lambda: self.start_watch(i, w)
+        for i in self.instances():
+            for name in i.comp.loads:
+                if self.load_is_due(i, name) is None:
+                    return lambda: self.start_load(i, name)
+
     def watch_is_due(self, w):
-        """The watched value differs from the one that it remembers."""
+        """The watched value differs from the one that it remembers. None if it can't be worked out: then the watch is put off."""
         if w.waits or not self.stale(w):
             return False
-        reads, value = w.reads, self.evaluate(w)
-        if identical(w.known, value):
-            return False
+        reads = w.reads
+        try:
+            if identical(w.known, self.evaluate(w)):
+                return False
+            due = True
+        except Stop:
+            due = None
         w.reads = reads
-        return True
+        return due
 
     def start_watch(self, i, w):
         w.known = self.evaluate(w)
@@ -845,13 +900,27 @@ class Machine:
             service, _, member = cell.rpartition(".")
             yield self.find(i.links[service] if service in i.links else i, member if service in i.links else cell)
 
+    def input_value(self, cell):
+        """The value of an input. If its code would stop the program, that stands in its place, and counts as another value than all others."""
+        try:
+            return self.read(cell)
+        except Stop as stop:
+            return stop
+
     def load_is_due(self, i, name):
+        """It was asked to reload, or an input differs. None if an input has no value then, or an argument: then it is put off."""
+        now = {c: self.input_value(c) for c in self.input_cells(i, name)}
         if name in i.late:
-            return i.known
-        if name in i.asked:
-            return True
-        seen = i.inputs[name]
-        return any(not identical(v, self.read(c), functions=True) for c, v in seen.items())
+            due = i.known
+        else:
+            due = name in i.asked or any(not identical(v, now[c], functions=True) for c, v in i.inputs[name].items())
+        if not due:
+            return False
+        try:
+            self.no_tracking(i.comp.loads[name].args or (lambda x: None), X(self, i))
+        except Stop:
+            return None
+        return None if any(isinstance(v, Stop) for v in now.values()) else True
 
     def start_load(self, i, name):
         """Starts an async computed cell, in place of the run before."""
@@ -860,7 +929,7 @@ class Machine:
         if i.runs.get(name):
             self.cancel(i.runs[name])
         i.cells[name].set("loading")
-        i.inputs[name] = {c: self.read(c) for c in self.input_cells(i, name)}
+        i.inputs[name] = {c: self.input_value(c) for c in self.input_cells(i, name)}
 
         def told(result):
             i.cells[name].set(result if isinstance(result, tuple) and result[0] == "failed" else ("ready", result))
@@ -871,9 +940,10 @@ class Machine:
 
     def no_tracking(self, code, x):
         kept, self.tracking = self.tracking, []
-        result = code(x)
-        self.tracking = kept
-        return result
+        try:
+            return code(x)
+        finally:
+            self.tracking = kept
 
     def view_code(self, i):
         """The view code of an instance, in all of its blocks, wherever they are shown."""

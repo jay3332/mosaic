@@ -28,6 +28,8 @@ pub(crate) struct Facts {
     /// Whether functions such as `float.sin` run as Rust, which gives the same bits: for pixels, of which there are many. Otherwise the code
     /// of the library runs, because it says what the functions are.
     pub quick_math: bool,
+    /// Whether code looks again at what the checker has proved.
+    pub checks_proofs: bool,
     /// The styles of the views that were prepared so far.
     pub styles: RefCell<Styles>,
 }
@@ -86,6 +88,7 @@ impl Facts {
             places,
             sizes,
             quick_math: false,
+            checks_proofs: false,
             styles: RefCell::new(Styles::new(program)),
         }
     }
@@ -180,7 +183,7 @@ fn repr(program: &Program, ty: TyId) -> Repr {
 }
 
 /// Whether there can be something of such a type inside.
-fn holds(program: &Program, ty: TyId, wanted: impl Fn(&Ty) -> bool) -> bool {
+pub(crate) fn holds(program: &Program, ty: TyId, wanted: impl Fn(&Ty) -> bool) -> bool {
     let (mut seen, mut todo) = (vec![ty], vec![ty]);
     let mut add = |todo: &mut Vec<TyId>, ty: TyId| {
         if !seen.contains(&ty) {

@@ -11,11 +11,21 @@ let ended_well = mosaic_lsp::run()?;
 `serve(input, output)` does the same with any other pair of streams, which is what the tests use. The program calls it on a thread with a
 large stack, because syntax trees can be deep.
 
+A page has no process and no threads, so it asks [`Answers`](src/answers.rs), which has the files of a program in memory. `mosaic_play` does that for
+the playground, and `serve` uses the same code for its answers:
+
+```rust
+let mut answers = Answers::new();
+answers.give(project.into());
+let said: Vec<Json> = answers.ask(message);
+```
+
 ## Parts
 
 | Module | Has |
 |---|---|
 | `server`, `transport`, `protocol` | Messages, requests that are canceled or out of date, when a package is checked |
+| `answers` | What answers need, without a thread, a clock or a disk |
 | `requests` | Which function answers which request |
 | `question` | What such a function gets: the document, the package as it is now, the parameters |
 | `packages`, `documents`, `library`, `uri` | Open packages and documents, files of the standard library, addresses |
@@ -26,16 +36,19 @@ large stack, because syntax trees can be deep.
 | `declared`, `facts`, `pictures`, `theme` | Signatures and documentation, what `spec` can ask about, squares of colors and pictures of icons, the colors of tokens |
 | `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |
 | `actions` | Fixes, imports, types, containers around one or several views |
-| `folding`, `selection`, `formatting`, `colors` | What only needs the syntax |
+| `folding`, `selection`, `formatting`, `closed`, `colors` | What only needs the syntax |
+| `preview` | What a panel beside the source shows |
 | `walk` | Every node of a syntax tree |
 
 ## How it works
 
 **What is checked when.** Checking a package takes longer the larger it is, and somebody who types waits for the next answer only. So there
-are two kinds of checks, both made by `mosaic_check::look`:
+are three kinds of checks, all made by `mosaic_check::look`:
 
-- A request about a document checks the code of that document and nothing else. Of other files it needs what can be seen from outside,
-  and the checker finds that out only for names that are used. The result is kept until something changes.
+- Hover, definitions, completion and signatures check the code of one declaration: that around the cursor. Of all others they need what can be seen from
+  outside, and the checker finds that out only for names that are used. Completion keeps the result while more letters of the same word are typed, and
+  the others keep it until something changes.
+- Other requests about a document, such as colors and hints, check all code of that document.
 - 25 ms after the last change, the whole package is checked on another thread. This gives the diagnostics of all files. A check that is out
   of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
 
@@ -62,14 +75,26 @@ their documentation; a test asks for it for every fact that the checker knows.
 on. Positions count UTF-16, as every client knows them. What isn't a message gets an error with the `id` that it had, or `null`. When messages can't
 be told apart any more, `run` ends with an error that says why, and `mosaic lsp` prints it.
 
-## What isn't there yet
+## A program beside its source
 
-`mosaic/preview` is answered with "no such method" until there is something to show a component with. The extension for Visual Studio Code has a
-message for that.
+Two messages aren't in the protocol. They are for a panel that runs `show.wasm` of `mosaic_play`, as the extension for Visual Studio Code has one.
+
+- `mosaic/preview`, a request with `textDocument`, `position` and `have`, says what to show: the files of the package and of those that it needs, as they are
+  in the editor, and the component that the cursor is in. Its answer has a `revision`. Whoever sends that as `have` the next time only gets the files that are different
+  since then, and in `gone` those that aren't there any more. With a `have` that the server doesn't know, it is everything again, without `gone`.
+  A file has `path`, `uri` and `text`. `component` is a path such as `cards.row.Row`, or `null` for the app, `package` the name of the package, or `null` for a
+  file without one, and `packages` is for `show`, as it is. Without anything to show, the whole answer is `null`.
+- `mosaic/previewChanged`, a notification without anything in it, says that files have changed on the disk. It is only sent after somebody has asked for a preview.
+
+`preview.rs` has both. Nothing is checked for them, and they pass by other requests that wait, so a check that runs is no reason to wait. Cursors that aren't in a
+component leave what was shown. Without anything from before, it is the next component that uses what the cursor is in, then the main component of the file,
+then that of a file that imports it, and at last the app.
 
 ## Tests
 
-`cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `random.rs` makes random edits and
-compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `speed.rs` measures answers in a
+`cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `src/closed/tests.rs`
+types `}` in random programs and all over the library. `random.rs` makes random edits and
+compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `ask.rs` asks without a server, mostly
+about programs that somebody is still writing: it types the examples again and looks whether the next word is offered. `speed.rs` measures answers in a
 package with 1,000 files: `cargo test --release -p mosaic_lsp --test session speed -- --nocapture`. The real process is tested in
 `mosaic_cli/tests/program/lsp.rs`, and together with the parts of the extension in `editors/vscode/test/server.test.mjs`.

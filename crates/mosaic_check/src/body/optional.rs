@@ -43,6 +43,21 @@ impl<'a> Body<'_, 'a> {
         choose(value, local, some, none, joined, span)
     }
 
+    /// The optional in an optional, or `none` without one.
+    pub(super) fn joined_optional(&mut self, value: Expr) -> Expr {
+        let Ty::Optional(ty) = *self.c.kind(value.ty) else {
+            return value;
+        };
+        if !matches!(self.c.kind(ty), Ty::Optional(_)) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(ty, span);
+        let some = Expr::new(ExprKind::Local(local), ty, span);
+        let none = Expr::new(ExprKind::None, ty, span);
+        choose(value, local, some, none, ty, span)
+    }
+
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
     pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
         let Some(first) = self.first_optional(e) else {
@@ -156,7 +171,7 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let returns_none = match self.frame().ret {
-            Ret::Known(ret) => matches!(self.c.kind(self.c.underlying(ret)), Ty::Optional(_)),
+            Ret::Known(ret) => matches!(self.c.kind(ret), Ty::Optional(_)),
             Ret::Open(_) => true,
             Ret::Nothing => false,
         };
@@ -314,7 +329,8 @@ impl<'a> Body<'_, 'a> {
             return false;
         }
         let ret = match self.frame().ret {
-            Ret::Known(ret) => self.c.kind(self.c.underlying(ret)).clone(),
+            // Whether `none` or an error fits a refinement type is another question.
+            Ret::Known(ret) => self.c.kind(ret).clone(),
             Ret::Open(_) => return error.is_none(),
             Ret::Nothing => return false,
         };
@@ -664,7 +680,7 @@ impl<'a> Body<'_, 'a> {
         let ret = match &self.frame().ret {
             Ret::Known(ret) => *ret,
             Ret::Open(_) if error.is_none() => {
-                self.frame().returns_none = true;
+                self.frame().returns_none.get_or_insert(mark);
                 return Some(None);
             }
             Ret::Open(_) => {
@@ -692,15 +708,20 @@ impl<'a> Body<'_, 'a> {
         }
         let returned = self.c.kind(self.c.underlying(ret)).clone();
         match (error, returned) {
-            (None, Ty::Optional(_)) => return Some(None),
+            (None, Ty::Optional(_)) => {
+                self.prove_left(None, ret, mark);
+                return Some(None);
+            }
             (Some(error), Ty::Enum(id, args)) if Some(id) == self.c.lang.result => {
                 let wanted = args[1];
                 if wanted == error {
+                    self.prove_left(Some((error, wanted, None)), ret, mark);
                     return Some(None);
                 }
                 if let Ty::Enum(id, args) = self.c.kind(wanted).clone()
                     && let Some(case) = self.wrapping_case(id, &args, error)
                 {
+                    self.prove_left(Some((error, wanted, Some(case))), ret, mark);
                     return Some(Some(case));
                 }
                 let (from, to) = (self.show(error), self.show(wanted));
@@ -726,11 +747,7 @@ impl<'a> Body<'_, 'a> {
         } else {
             "the error"
         };
-        let place = if self.frames.len() > 1 {
-            "this lambda"
-        } else {
-            "this function"
-        };
+        let place = self.lambda_or_function();
         let message = if ret == TypeTable::VOID {
             format!("`?` returns {what}, and {place} has no result")
         } else {
@@ -743,6 +760,65 @@ impl<'a> Body<'_, 'a> {
             "`match` says what happens with an error"
         }));
         None
+    }
+
+    fn lambda_or_function(&self) -> &'static str {
+        if self.frames.len() > 1 {
+            "this lambda"
+        } else {
+            "this function"
+        }
+    }
+
+    /// Reports it if what `?` returns isn't known to fit the refinement type `ret`, as at a `return`. An error comes with the type of
+    /// errors that is returned, and the case of that which wraps it.
+    fn prove_left(&mut self, error: Option<(TyId, TyId, Option<u32>)>, ret: TyId, mark: Span) {
+        let Ty::Refined(id) = *self.c.kind(ret) else {
+            return;
+        };
+        let base = self.c.underlying(ret);
+        let (left, what) = match error {
+            None => (Expr::new(ExprKind::None, base, mark), "`none`"),
+            Some((error, wanted, wrap)) => {
+                let mut value =
+                    Expr::new(ExprKind::Local(self.temporary(error, mark)), error, mark);
+                if let Some(case) = wrap {
+                    value = Expr::new(ExprKind::Variant(case, vec![value]), wanted, mark);
+                }
+                let case = self.c.case_number(base, "error").unwrap_or(1);
+                let left = Expr::new(ExprKind::Variant(case, vec![value]), base, mark);
+                (left, "the error")
+            }
+        };
+        let (reported, pending) = (self.c.diagnostics.len(), self.c.pending_proofs.len());
+        self.convert(left, ret, mark);
+        // What is returned isn't written anywhere, so the usual message has nothing to show.
+        let name = self.c.program.refined[id].name;
+        let condition = self.c.refined[id].ast.condition.as_ref();
+        let condition = condition.map_or("", |c| self.c.text(c.span));
+        let message = format!(
+            "`?` returns {what}, and {} gives a `{name}`, which is only for `{condition}`",
+            self.lambda_or_function()
+        );
+        for diagnostic in &mut self.c.diagnostics[reported..] {
+            *diagnostic = Diagnostic::error(diagnostic.code, mark, message.clone());
+        }
+        for proof in &mut self.c.pending_proofs[pending..] {
+            proof.otherwise = Diagnostic::error(proof.otherwise.code, mark, message.clone());
+            proof.wrong.clone_from(&message);
+        }
+    }
+
+    /// Reports the first `?` of a lambda that turns out to have no result.
+    pub(super) fn nothing_to_leave_with(&mut self, mark: Span) {
+        self.report(
+            Diagnostic::error(
+                "try.type",
+                mark,
+                "`?` returns `none`, and this lambda has no result",
+            )
+            .note("`let x = … else { … }` says what happens without a value"),
+        );
     }
 
     /// The only case with a single part of a type.

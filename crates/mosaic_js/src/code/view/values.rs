@@ -230,6 +230,7 @@ impl<'p> Gen<'p> {
         let css = plan.text.map(|view| &plan.views[view]);
         let mut element = Element::new("p");
         element.set("class", css.map_or("", |css| css.classes[0].as_str()));
+        element.set("class", "e");
         if self.options.entry == crate::Entry::Tests {
             element.set("data-text", "");
         }
@@ -473,6 +474,10 @@ impl<'p> Gen<'p> {
             return self.call(function, args, at);
         }
         if let Some(function) = in_test(name) {
+            let mut args = args;
+            if name == "testview.restart" {
+                args.push(self.names_of_stand_ins());
+            }
             return self.call(function, args, at);
         }
         let mut args = args.into_iter();
@@ -529,6 +534,21 @@ impl<'p> Gen<'p> {
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
+    }
+
+    /// The names of the services that a test has in place of the usual ones.
+    fn names_of_stand_ins(&mut self) -> js::Expr {
+        let services = self.program.services.iter_enumerated();
+        let others: Vec<_> = services
+            .filter(|(id, service)| self.defaults[*id] != service.default)
+            .map(|(id, _)| id)
+            .collect();
+        let names = others.into_iter();
+        js::Expr::Array(
+            names
+                .map(|id| js::Expr::Str(self.service_name(id).text))
+                .collect(),
+        )
     }
 
     /// `render Panel(open: true) with { … } at (300px, 200px)`
@@ -600,10 +620,11 @@ impl<'p> Gen<'p> {
             body.push(Stmt::expr(serve));
         }
         body.extend(around.into_iter().map(Stmt::expr));
-        // The component, whose events go into a list.
+        // The component, whose events go into a list. It is made again by a `restart`.
         let events = self.var("events");
         let mut args: Vec<js::Expr> = vec![up.into()];
-        args.extend(self.props_outside(of, &mut body, |prop| {
+        let mut again: Vec<Stmt> = Vec::new();
+        args.extend(self.props_outside(of, &mut again, |prop| {
             let at = render.props.iter().position(|(cell, _)| *cell == prop)?;
             Some(given[at].clone())
         }));
@@ -624,10 +645,12 @@ impl<'p> Gen<'p> {
         }
         let maker = self.component_maker(render.comp);
         let made = js::Expr::call(maker.into(), args, at);
-        body.push(Stmt::new(Js::Return(Some(made))));
-        let make = js::Func::arrow(vec![up, events], body);
+        again.push(Stmt::new(Js::Return(Some(made))));
+        let again = js::Func::arrow(Vec::new(), again);
+        body.push(Stmt::new(Js::Return(Some(again.into()))));
+        let prepare = js::Func::arrow(vec![up, events], body);
         let owner = self.owner();
-        let mut all = vec![owner, make.into()];
+        let mut all = vec![owner, prepare.into()];
         all.extend(size);
         self.call("renderTest", all, at)
     }
@@ -762,8 +785,10 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
         "testview.spoken" => "spokenBy",
+        "testview.title" => "titleBy",
         "testview.matches_picture" => "matchesPicture",
         "testview.settle" => "settleAll",
+        "testview.restart" => "restart",
         "found.click" => "clickOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",

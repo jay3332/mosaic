@@ -343,12 +343,49 @@ component A {
 >> style.rule_property 13:24 `children`: `children` is a property of the component, whose code can't know about the pointer and the focus
 >> warning style.overridden 15:24 `opacity`: this never has an effect: `opacity` is always set again
 >>   15:43 `opacity`: this comes later
->>   fix (likely): leave it out: 15:19 ` set opacity = 50%` -> ``
+>>   fix (likely): leave it out: 15:19 ` set opacity = 50%;` -> ``
 >> style.rule_property 16:24 `theme`: `theme` is one for the whole view, so it can't depend on a condition
 >> warning style.literal 17:30 `13px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.md`, which is `12px`
 >>   fix (likely): use `space.md`: 17:30 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 17:30 `` -> `raw `
+
+## `none` where a weaker value counts
+template Free for Text { set max_lines = none }
+template Short for Text { set max_lines = 1 }
+template Untitled for Named { set title = none }
+theme Tight { use Short for Text }
+component Named {
+  property title: string? = "x"
+  Text(title ?? "")
+}
+export component App {
+  state open = false
+  state most: int? = none
+  Column {
+    Text("a", max_lines: 1, when open { set max_lines = none })
+    Text("b", use Free)
+    Text("c", use Short, max_lines: none)
+    Column { Text("d", max_lines: none) Text("d", use Free, max_lines: none) }
+    Text("e", max_lines: 1, when open { set max_lines = most })
+    Text("f", max_lines: 1, when open { set max_lines = if most is none { none } else { 2 } })
+    Row(focus_group: .horizontal, when open { set focus_group = none; set gap = space.sm }) {
+      Button("g", on click => { open = !open; most = 1 })
+    }
+    Named(use Untitled)
+    Column(theme: Tight) { Text("h", max_lines: none) }
+  }
+}
+>> warning style.none 1:30 `max_lines`: this never has an effect: a value that is `none` counts as not given
+>>   fix (likely): write `0`, which is any number of lines: 1:42 `none` -> `0`
+>> warning style.none 13:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
+>>   fix (likely): write `0`, which is any number of lines: 13:57 `none` -> `0`
+>> warning style.none 15:37 `none`: this never has an effect: a value that is `none` counts as not given
+>>   15:19 `Short`: this gives `max_lines` a value, which counts
+>>   fix (likely): write `0`, which is any number of lines: 15:37 `none` -> `0`
+>> warning style.none 19:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
+>>   note: for `none` in some cases, write the condition where the value is given: `focus_group: if … { none } else { … }`
+>>   fix (likely): leave it out: 19:46 ` set focus_group = none;` -> ``
 
 ## what only rules know
 component A {
@@ -549,6 +586,94 @@ component A {
     Text("a", max_lines: 2, overflow: .ellipsis, selectable: true)
   }
 }
+
+## columns, rows, and views that cover them
+component A {
+  property count: int
+  property few: List<Extent>
+  Grid(columns: .fill(min: 200px, most: count), rows: [.hug, 1fr, 40px]) {
+    Text("a", column_span: .all)
+    Text("b", column_span: count)
+    Text("c", column_span: if count > 2 { .all } else { 1 })
+    Grid(columns: 2, rows: few, when hovered { set rows = [1fr] }) { "a" }
+    Grid(columns: .fit(min: 200px, most: 3), rows: if count > 2 { few } else { [] }) { "a" }
+  }
+}
+
+## how many columns a view covers where nobody knows how many there are
+const two = 2
+component Card {
+  property wide: bool = false
+  Text("$wide")
+}
+component A {
+  property count: int
+  property narrow: bool
+  property span: ColumnSpan
+  Column {
+    Grid(columns: .fit(min: 200px)) {
+      Text("a", column_span: 2)
+      Text("b", column_span: .count(3))
+      Text("c", column_span: 1)
+      Text("d", column_span: .all)
+      Text("e", column_span: count)
+      Text("f", column_span: span)
+      if narrow { Card(column_span: 2) } else { Card() }
+      for i in 0..<count { Card(column_span: if i == 0 { .count(2) } else { 1 }) }
+      Card(when narrow { set column_span = 2 })
+      Card(column_span: two)
+      Column { Text("inside", column_span: 2) }
+    }
+    Grid(columns: if narrow { .fill(min: 100px) } else { .fit(min: 200px) }) { Card(column_span: 2) }
+    Grid(columns: if narrow { .fill(min: 100px) } else { 4 }) { Card(column_span: 2) }
+    Grid(columns: .fit(min: 100px), when narrow { set columns = 4 }) { Card(column_span: 2) }
+    Grid(columns: 4) { Card(column_span: 2) }
+  }
+}
+>> layout.column_span 12:30 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 12:30 `2` -> `.all`
+>> layout.column_span 13:30 `.count(3)`: nobody knows whether the `Grid` around this has 3 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 13:30 `.count(3)` -> `.all`
+>> layout.column_span 18:37 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 18:37 `2` -> `.all`
+>> layout.column_span 19:58 `.count(2)`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 19:58 `.count(2)` -> `.all`
+>> layout.column_span 20:44 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 20:44 `2` -> `.all`
+>> layout.column_span 21:25 `two`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>> layout.column_span 24:98 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fill`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 24:98 `2` -> `.all`
+
+## columns, rows and spans that aren't
+component A {
+  Grid(columns: .fit, rows: 3) {
+    Text("a", column_span: .every)
+    Text("a", column_span: "all")
+    Text("a", row_span: .all)
+    Grid(columns: .fit(most: 3), rows: .fit(min: 20px)) { "a" }
+  }
+}
+>> name.not_a_value 2:17 `.fit`: the case `fit` of `Tracks` has a payload, so it needs one here
+>>   style.mos `min`: declared here
+>>   note: it takes `min: px`, `most: int`
+>> type.mismatch 2:29 `3`: this is an `int`, and a `List<Extent>` is expected
+>> type.unknown_implied 3:29 `every`: `ColumnSpan` has nothing named `.every`
+>>   note: it has `.all` and `.count`
+>> type.mismatch 4:28 `"all"`: this is a `string`, and a `ColumnSpan` is expected
+>>   fix (certain): use `.all`: 4:28 `"all"` -> `.all`
+>> type.unknown_implied 5:26 `all`: `int` has nothing named `.all`
+>>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
+>> call.arguments 6:31 `)`: `fit` also needs `min: px`
+>>   style.mos `min`: declared here
+>> type.unknown_implied 6:41 `fit`: `List<Extent>` has nothing named `.fit`
+>>   note: it has `.filled`
 
 ## a mistake in a constant, found by way of a token
 export theme Thin { edge { thin = width } }
@@ -812,6 +937,8 @@ component Around {
 }
 >> layout.cyclic 2:49 `self.width`: `self.width` is only known if the width of `Half` doesn't depend on what it shows
 >>   2:33 `.hug`: the width depends on what is inside here
+>> layout.cyclic 8:19 `.hug`: the width of `Part` can't depend on what it shows
+>>   5:66 `self.width`: it uses `self.width` here
 
 ## shortcuts that are texts
 component Page {

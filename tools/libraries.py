@@ -4,7 +4,7 @@
     tools/libraries.py FOLDER [--target aarch64-unknown-linux-gnu]
 
 FOLDER gets `<target>/libmosaic_rt.a` for programs with windows and `<target>/libmosaic_rt_terminal.a` for those in terminals: with both in one, a
-program for terminals would be twice as large. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
+program for terminals would be twice as large. `libmosaic_rt_gpu.a` is for windows that need the renderer for graphics cards. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
 """
 import argparse
 import subprocess
@@ -28,7 +28,8 @@ def main():
         lines = subprocess.run(["rustc", "-vV"], check=True, capture_output=True, text=True).stdout.splitlines()
         target = next(line.removeprefix("host: ") for line in lines if line.startswith("host: "))
     window = WINDOW_LINUX if "linux" in target else WINDOW
-    for name, features in ("libmosaic_rt.a", window), ("libmosaic_rt_terminal.a", TERMINAL):
+    libraries = {"libmosaic_rt.a": window, "libmosaic_rt_gpu.a": window + ",gpu", "libmosaic_rt_terminal.a": TERMINAL}
+    for name, features in libraries.items():
         out = options.folder.absolute() / target / name
         subprocess.run([sys.executable, BUILD, out, "--features", features, "--target", target], check=True)
 
