@@ -359,7 +359,9 @@ impl<'a> Body<'_, 'a> {
         ty: TyId,
     ) -> Code {
         let code = self.code(|b| b.check(value, ty));
-        if !raw {
+        if raw {
+            self.c.notes.raw(value);
+        } else {
             self.written_out(name, value, &code.expr);
         }
         code

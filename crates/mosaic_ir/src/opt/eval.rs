@@ -46,6 +46,8 @@ pub(super) struct Eval<'a> {
     pub cells: &'a [Option<Value>],
     /// Values of the tokens of the theme in use, when there is one.
     pub tokens: Option<&'a dyn Fn(crate::TokenId) -> Option<Value>>,
+    /// The tag of the language that is read, if that is known.
+    pub language: Option<&'a str>,
     /// Work that may still be done.
     pub fuel: u64,
     /// After [`Stop::Trap`], where the program would stop, and what that is in, innermost first.
@@ -78,6 +80,7 @@ impl<'a> Eval<'a> {
             globals,
             cells: &[],
             tokens: None,
+            language: None,
             fuel,
             trap: Vec::new(),
             why: None,
@@ -155,6 +158,12 @@ impl<'a> Eval<'a> {
             return Err(Stop::Unknown);
         }
         match &func.body {
+            FuncBody::Intrinsic(name)
+                if let Some(tag) = self.language
+                    && crate::intrinsics::normalized(name.as_str()) == crate::locale::CURRENT =>
+            {
+                Ok(Value::Parts(Rc::new(vec![Value::Str(tag.into())])))
+            }
             FuncBody::Intrinsic(name) => {
                 let result =
                     intrinsic::call(self, name.as_str(), args, self.program.types.get(func.ret));

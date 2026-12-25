@@ -368,6 +368,13 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Json(op, Box::new(value)), called.ret, span);
             return after(called.before, expr);
         }
+        if self.c.is_by(func)
+            && let Some(wrong) = self
+                .c
+                .wrong_by(this.as_deref(), called.type_args[0], given.name)
+        {
+            self.report(wrong);
+        }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);
         if let Some(this) = this {

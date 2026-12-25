@@ -151,6 +151,7 @@ impl Lower {
             ("int", Ty::Int(mosaic_ir::IntTy::I32)),
             ("float", Ty::Float),
             ("string", Ty::Str),
+            ("Words", Ty::Str),
             ("char", Ty::Char),
             ("bool", Ty::Bool),
             ("void", Ty::Void),

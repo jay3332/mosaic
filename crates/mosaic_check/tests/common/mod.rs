@@ -16,8 +16,13 @@ pub fn project(text: &str) -> Project {
     let mut project = Project::new();
     let package = project.add_package("example", "example/");
     for (path, text) in codes::files(text) {
+        let language = path
+            .strip_prefix("languages/")
+            .and_then(|name| name.strip_suffix(".toml"));
         if path.ends_with(".mos") {
             project.add_file(package, path, text);
+        } else if let Some(tag) = language {
+            project.add_translations(package, tag, path, text);
         } else {
             project.add_asset(package, path);
         }

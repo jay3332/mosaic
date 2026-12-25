@@ -77,7 +77,9 @@ impl Lower {
                 *self
                     .types
                     .iter()
-                    .find(|(name, known)| **known == ty && name.as_str() != "Bytes")?
+                    .find(|(name, known)| {
+                        **known == ty && !["Bytes", "Words"].contains(&name.as_str())
+                    })?
                     .0
             }
         };
@@ -256,6 +258,7 @@ impl Lower {
                 name: window.name.name,
                 comp,
                 args,
+                titles: Vec::new(),
             });
         }
         let (theme, dark_theme) = (
@@ -266,6 +269,7 @@ impl Lower {
             name: app.name.name,
             id: "org.example.app".into(),
             title: app.name.name.to_string(),
+            titles: Vec::new(),
             version: "1".into(),
             icon: None,
             targets: Vec::new(),

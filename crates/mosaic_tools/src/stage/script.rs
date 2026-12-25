@@ -373,6 +373,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         name: Symbol::new(""),
         id: String::new(),
         title: String::new(),
+        titles: Vec::new(),
         version: String::new(),
         icon: None,
         targets: Vec::new(),

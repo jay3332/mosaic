@@ -885,7 +885,7 @@ fn without_parens(e: &ast::Expr) -> &ast::Expr {
 /// Whether an expression looks like a view or a text, and not like a condition.
 fn is_shown(e: &ast::Expr) -> bool {
     match &without_parens(e).kind {
-        ast::ExprKind::Str(_) => true,
+        ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) => true,
         ast::ExprKind::Call(call) => match &call.callee.kind {
             ast::ExprKind::Name(name) => name.as_str().starts_with(char::is_uppercase),
             ast::ExprKind::Member { name, .. } => {

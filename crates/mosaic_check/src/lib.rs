@@ -26,7 +26,7 @@ mod index;
 mod kept;
 mod kernels;
 mod lang;
-mod languages;
+mod language;
 mod look;
 mod lost;
 mod members;

@@ -43,6 +43,7 @@ pub struct Evaluator<'a> {
     program: &'a Program,
     globals: Vec<Option<Value>>,
     steps: u64,
+    language: Option<&'a str>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -52,7 +53,14 @@ impl<'a> Evaluator<'a> {
             program,
             globals: vec![None; program.globals.len()],
             steps,
+            language: None,
         }
+    }
+
+    /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
+    pub fn in_language(mut self, tag: &'a str) -> Self {
+        self.language = Some(tag);
+        self
     }
 
     /// Evaluates constants and those that they need, and gives what comes out for each, in an order in which every constant
@@ -65,6 +73,7 @@ impl<'a> Evaluator<'a> {
         let outcomes = order.into_iter().map(|id| {
             let code = &self.program.globals[id].value;
             let mut eval = Eval::new(self.program, &self.globals, self.steps);
+            eval.language = self.language;
             let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
             let (outcome, value) = outcome(eval, result);
             self.globals[id.index()] = value;
@@ -83,6 +92,7 @@ impl<'a> Evaluator<'a> {
             .collect();
         self.globals(missing);
         let mut eval = Eval::new(self.program, &self.globals, self.steps);
+        eval.language = self.language;
         let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
         let (outcome, value) = outcome(eval, result);
         let (ty, span) = (code.expr.ty, code.expr.span);

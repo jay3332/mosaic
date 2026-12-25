@@ -369,6 +369,31 @@ fn json() {
     check("json", &Project::single("json.mos", source));
 }
 
+/// Texts with translations, which the checker puts into the program.
+#[test]
+fn words() {
+    let mut project = Project::new();
+    let package = project.add_package("words", "");
+    let source = include_str!(library!("words/main.mos"));
+    project.add_file(package, "words.mos", source);
+    for (tag, file) in [
+        ("en", include_str!(library!("words/languages/en.toml"))),
+        (
+            "en-GB",
+            include_str!(library!("words/languages/en-GB.toml")),
+        ),
+        ("de", include_str!(library!("words/languages/de.toml"))),
+        (
+            "de-AT",
+            include_str!(library!("words/languages/de-AT.toml")),
+        ),
+        ("ru", include_str!(library!("words/languages/ru.toml"))),
+    ] {
+        project.add_translations(package, tag, &format!("languages/{tag}.toml"), file);
+    }
+    check("words", &project);
+}
+
 #[test]
 fn drawing() {
     let source = functions_of_tests(include_str!(library!("drawing.mos")));

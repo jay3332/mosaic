@@ -9,7 +9,7 @@ use mosaic_package::toml::quote;
 
 use super::message::{Hole, Message, Part};
 use super::read::{Case, Entry, File, Forms, Said};
-use super::texts::{Texts, Used};
+use super::texts::{Shown, Texts, Used};
 use super::{FILE, FORM, MISSING, UNKNOWN, UNUSED, listed, plural};
 use crate::data;
 
@@ -61,11 +61,27 @@ fn chain<'a>(file: &'a File, files: &'a [File]) -> Vec<&'a File> {
 /// The translation that a place in the program gets in a language, from its file or from those that stand above it. Nothing if the text of
 /// the program is shown.
 pub fn translation<'a>(files: &'a [File], tag: &str, used: &Used) -> Option<&'a Said> {
-    let file = files.iter().find(|file| file.tag == tag)?;
-    chain(file, files)
-        .into_iter()
-        .find_map(|file| file.translation(used))
-        .map(|entry| &entry.said)
+    said(&files_for(files, tag), used)
+}
+
+/// The files that a language takes translations from, the nearest first. It needs none of its own: a library may have only `de.toml`, and
+/// the program speaks `de-AT`.
+pub fn files_for<'a>(files: &'a [File], tag: &str) -> Vec<&'a File> {
+    let plain = data::plain(tag);
+    let own = files.iter().find(|file| data::plain(&file.tag) == plain);
+    let near = || {
+        let tags: Vec<&str> = files.iter().map(|file| file.tag.as_str()).collect();
+        let near = data::above(tag, &tags)?;
+        files.iter().find(|file| file.tag == near)
+    };
+    own.or_else(near)
+        .map_or_else(Vec::new, |file| chain(file, files))
+}
+
+/// The first translation for a place in the program that one of [`files_for`] a language has.
+pub fn said<'a>(files: &[&'a File], used: &Used) -> Option<&'a Said> {
+    let mut found = files.iter().filter_map(|file| file.translation(used));
+    found.next().map(|entry| &entry.said)
 }
 
 /// Compares a file with the texts of a program. `files` are all of them, because `de-AT` has only what differs from `de`.
@@ -415,35 +431,38 @@ fn unused_problem(
 fn different_forms(texts: &Texts, files: &[File], problems: &mut Vec<Diagnostic>) {
     /// The language, the number and its exact forms, for each text with forms.
     type WithForms<'a> =
-        HashMap<(Option<&'a str>, &'a Message), Vec<(&'a str, &'a Hole, Vec<u64>)>>;
+        HashMap<(Option<&'a str>, &'a Message), Vec<(&'a str, &'a Hole, Shown, Vec<u64>)>>;
     let mut with_forms: WithForms = HashMap::new();
     for file in files {
         for entry in file.entries() {
-            if let Some((by, exact)) = number_forms(texts, entry) {
+            if let Some((by, shown, exact)) = number_forms(texts, entry) {
                 let key = (entry.scope.as_deref(), &entry.text);
                 with_forms
                     .entry(key)
                     .or_default()
-                    .push((&file.tag, by, exact));
+                    .push((&file.tag, by, shown, exact));
             }
         }
     }
-    let mut known: HashMap<(&str, &str, Vec<u64>), bool> = HashMap::new();
+    let mut known: HashMap<(&str, &str, Shown, Vec<u64>), bool> = HashMap::new();
     for file in files {
         for entry in file.entries() {
             let Said::Text(said) = &entry.said else {
                 continue;
             };
             let others = with_forms.get(&(entry.scope.as_deref(), &entry.text));
-            let other = others.into_iter().flatten().find(|(other, by, exact)| {
-                said.holes().any(|hole| hole == *by)
-                    && *known
-                        .entry((&file.tag, *other, exact.clone()))
-                        .or_insert_with(|| plural::needs_too(&file.tag, other, exact))
-            });
-            if let Some((other, by, _)) = other {
+            let other = others
+                .into_iter()
+                .flatten()
+                .find(|(other, by, shown, exact)| {
+                    said.holes().any(|hole| hole == *by)
+                        && *known
+                            .entry((&file.tag, *other, *shown, exact.clone()))
+                            .or_insert_with(|| plural::needs_too(&file.tag, other, *shown, exact))
+                });
+            if let Some((other, by, shown, _)) = other {
                 let name = |tag: &'_ str| data::english_name(tag).unwrap_or(tag).to_owned();
-                let forms = plural::needed(&file.tag);
+                let forms = plural::needed(&file.tag, *shown);
                 let forms = listed(forms.iter().map(|n| format!("`{}`", n.form.name())), "and");
                 let message = format!(
                     "in {}, `{by}` has forms here, and {} needs them too: {forms}",
@@ -456,20 +475,18 @@ fn different_forms(texts: &Texts, files: &[File], problems: &mut Vec<Diagnostic>
     }
 }
 
-/// The number that a translation has forms for, and its exact ones.
-fn number_forms<'a>(texts: &'a Texts, entry: &'a Entry) -> Option<(&'a Hole, Vec<u64>)> {
+/// The number that a translation has forms for, how it is shown, and the exact ones of the forms.
+fn number_forms<'a>(texts: &'a Texts, entry: &'a Entry) -> Option<(&'a Hole, Shown, Vec<u64>)> {
     let Said::Forms(Forms { by, cases }) = &entry.said else {
         return None;
     };
-    let by = match by {
-        Some(by) => by,
-        None => {
-            let mut places = texts.places(entry.scope.as_deref(), &entry.text);
-            places.find_map(|used| match used.numbers.as_slice() {
-                [only] => Some(only),
-                _ => None,
-            })?
-        }
+    let mut places = texts.places(entry.scope.as_deref(), &entry.text);
+    let (by, shown) = match by {
+        Some(by) => (by, places.find_map(|used| used.shown(by))?),
+        None => places.find_map(|used| match used.numbers.as_slice() {
+            [only] => Some((&only.hole, only.shown)),
+            _ => None,
+        })?,
     };
     let mut exact = Vec::new();
     let mut has_forms = false;
@@ -480,5 +497,5 @@ fn number_forms<'a>(texts: &'a Texts, entry: &'a Entry) -> Option<(&'a Hole, Vec
             Case::Named(_) => return None,
         }
     }
-    has_forms.then_some((by, exact))
+    has_forms.then_some((by, shown, exact))
 }

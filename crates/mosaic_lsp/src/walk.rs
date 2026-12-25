@@ -662,6 +662,7 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
             }
         }
         ExprKind::Paren(e)
+        | ExprKind::Raw(e)
         | ExprKind::Unary(_, e)
         | ExprKind::Try(e)
         | ExprKind::Await(e)

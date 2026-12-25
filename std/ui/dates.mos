@@ -2,7 +2,7 @@
 
 /// One month, for choosing a day. Its title leads to other months and years.
 export component Calendar {
-  property label: string = "Date"
+  property label: Words = "Date"
   property value: Date?
   /// Days before and after these can't be chosen. Where all of them are long ago or go back many years,
   /// as with a date of birth, it begins with the years as long as there is no value.
@@ -35,7 +35,7 @@ const across = 4
 
 /// The month itself. `takes_focus` is for one that opens: the keyboard goes to its day.
 component MonthView {
-  property label: string
+  property label: Words
   property value: Date?
   property earliest: Date?
   property latest: Date?
@@ -437,8 +437,8 @@ component MonthView {
 
 /// A day, a month or a year.
 component DateCell {
-  property text: string
-  property label: string
+  property text: Words
+  property label: Words
   property chosen: bool
   /// Today is in it.
   property today: bool
@@ -494,7 +494,7 @@ component DateCell {
 /// What a field shows of its value. A narrow one gives up the icon before it cuts the text: what
 /// wraps to a second line isn't seen.
 component Shown {
-  property text: string
+  property text: Words
   property icon: IconData
   property empty: bool
   Flow(
@@ -512,7 +512,7 @@ component Shown {
 
 /// A date, chosen from a calendar that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
 export component DateField {
-  property label: string
+  property label: Words
   property value: Date?
   /// As in a `Calendar`. With both of them a date of birth begins with the years.
   property earliest: Date? = none
@@ -523,9 +523,9 @@ export component DateField {
   property week_starts: Weekday? = none
   /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
   property clear: (() -> void)? = none
-  property placeholder: string = "Choose"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Choose"
+  property hint: Words = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   event change(value: Date)
@@ -592,7 +592,7 @@ export component DateField {
 
 /// A time of day, chosen from hours and minutes that open. With `hide_label` it is only as wide as it has to be.
 export component TimeField {
-  property label: string
+  property label: Words
   property value: Time?
   /// Times before and after these can't be chosen.
   property earliest: Time? = none
@@ -601,9 +601,9 @@ export component TimeField {
   property step: Duration = 5min
   /// Takes the time away. With it, there is a button for that below the times: `clear: () => reminder = none`.
   property clear: (() -> void)? = none
-  property placeholder: string = "Choose"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Choose"
+  property hint: Words = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   event change(value: Time)
@@ -737,9 +737,9 @@ func half_of_day(hour: int) -> string =
 
 /// Times to choose from. The arrow keys move between them.
 component TimeCells {
-  property label: string
+  property label: Words
   /// The half of the day that they are in, which is shown in place of the label.
-  property part: string = ""
+  property part: Words = ""
   property children: View
   Column(gap: space.xs) {
     Text(
@@ -761,8 +761,8 @@ component TimeCells {
 }
 
 component TimeCell {
-  property text: string
-  property name: string
+  property text: Words
+  property name: Words
   property chosen: bool
   event choose()
   Box(
