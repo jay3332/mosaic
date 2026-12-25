@@ -216,6 +216,31 @@ async func all(texts: List<string>) needs { store } {
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 25:32 `` -> `if let .error(e) = `, 25:52 `` -> ` { … }`
 
+## errors of a service that nobody waits for
+service store {
+  state items: List<string> = []
+  async func save() -> Result<void, string>
+  async func load() -> int
+}
+component A {
+  consume store
+  Column {
+    Button(on click { store.save(); store.load() }) { "Save" }
+    Button(on click { spawn store.save(); let _ = await store.save() }) { "Save" }
+  }
+  watch store.items.count => store.save()
+  mount { store.save() }
+}
+>> warning statement.lost_error 9:23 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 9:23 `` -> `if let .error(e) = await `, 9:35 `` -> ` { … }`
+>> warning statement.lost_error 12:30 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 12:30 `` -> `if let .error(e) = await `, 12:42 `` -> ` { … }`
+>> warning statement.lost_error 13:11 `store.save()`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = await …` says that it doesn't matter
+>>   fix (likely): say what happens then: 13:11 `` -> `if let .error(e) = await `, 13:23 `` -> ` { … }`
+
 ## what a state was before a wait
 struct Form { name: string, age: int }
 service http2 {
