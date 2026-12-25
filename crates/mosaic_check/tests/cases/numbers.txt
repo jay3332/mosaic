@@ -332,13 +332,13 @@ const q = 4000000000
 >>   note: `int64` holds larger numbers: `let n: int64 = …`
 >> number.range 3:18 `0xfff`: `0xfff` doesn't fit in `uint8`, which goes from 0 to 255
 >> number.range 4:11 `4000000000`: `4000000000` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
 
 ## sizes that are too large
 const a: ByteSize = 9223372036854775807b
 const b: ByteSize = -9223372036854775808b
 const c = 10000000000gb
 >> number.range 3:11 `10000000000gb`: `10000000000gb` doesn't fit in `ByteSize`, which goes from -9223372036854775808 to 9223372036854775807
->>   note: `int64` holds larger numbers: `let n: int64 = …`
 
 ## changing a place with a value of another type
 func whole(p: int, q: float, xs: List<int>) -> int {
