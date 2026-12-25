@@ -67,10 +67,10 @@ impl Runtime {
         let ran = slot.seen.get();
         let is_current = match &home.plan.lazy[cell] {
             Some(lazy) if ran != GIVEN => {
-                let checked = slot.checked.get();
-                let has_value = ran != 0 && checked & NO_VALUE == 0;
-                let is_checked = checked == self.now.now();
-                has_value && (is_checked || !self.any_since(home, &lazy.piece.deps, ran))
+                let is_checked = slot.checked.get() == self.now.now();
+                ran != 0
+                    && !slot.has_no_value()
+                    && (is_checked || !self.any_since(home, &lazy.piece.deps, ran))
             }
             _ => true,
         };
@@ -110,11 +110,10 @@ impl Runtime {
     /// Whether a computed value has none, and its code would stop again at the same place.
     fn still_stops(&mut self, home: &Rc<Scope>, cell: CellId, index: u16) -> Result<bool, Trap> {
         let slot = &home.cells[index as usize];
-        let checked = slot.checked.get();
-        if checked & NO_VALUE == 0 {
+        if !slot.has_no_value() {
             return Ok(false);
         }
-        if checked != self.now.now() | NO_VALUE {
+        if slot.checked.get() != self.now.now() | NO_VALUE {
             let lazy = home.plan.lazy[cell].clone();
             let deps = lazy.as_ref().map_or(&[][..], |lazy| &lazy.piece.deps);
             if self.has_changed(home, deps, slot.seen.get())? {
@@ -134,7 +133,7 @@ impl Runtime {
         let Some(lazy) = home.plan.lazy[cell].clone() else {
             return Ok(());
         };
-        let had_value = slot.checked.get() & NO_VALUE == 0;
+        let had_value = !slot.has_no_value();
         if ran != 0 && had_value && !self.has_changed(home, &lazy.piece.deps, ran)? {
             slot.checked.set(self.now.now());
             return Ok(());

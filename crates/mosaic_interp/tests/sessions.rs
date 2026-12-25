@@ -202,6 +202,24 @@ fn goes_back_to_a_state() {
 }
 
 #[test]
+fn a_value_that_would_stop_the_program_is_no_part_of_the_state() {
+    let source = r#"
+component App {
+  state shares = 3
+  computed part = 12 / shares
+  Column {
+    if shares > 0 { Text("$part each") }
+    Button(on click => shares = 0) { "None" }
+  }
+}
+"#;
+    let mut session = start(source, setup("App"));
+    assert_eq!(session.snapshot().cell("App", "part").unwrap().shown, "4");
+    act(&mut session, r#"click "None""#);
+    assert_eq!(session.snapshot().cell("App", "part"), None);
+}
+
+#[test]
 fn a_changed_program_keeps_the_state_that_still_fits() {
     let mut session = start(COUNTER, setup("App"));
     act(

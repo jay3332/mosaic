@@ -60,6 +60,13 @@ pub(crate) struct Slot {
 /// Added to [`Slot::checked`] while a computed value has no value, because its code stops. The program goes on until somebody reads it.
 pub(crate) const NO_VALUE: u64 = 1 << 63;
 
+impl Slot {
+    /// Whether this is a computed value whose code stopped when it ran last. What is in the slot then is old.
+    pub fn has_no_value(&self) -> bool {
+        self.checked.get() & NO_VALUE != 0
+    }
+}
+
 /// When a piece of code in a view ran.
 #[derive(Default)]
 pub(crate) struct Ran {
