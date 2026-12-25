@@ -28,11 +28,17 @@ export extend float {
     return sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
   }
   /// The angle between -90deg and 90deg whose sine this is. Exact for 0, 0.5, 1 and the same below 0. Not a number outside -1 to 1.
-  func asin() -> deg =
-    if self.abs() == 0.5 { 60deg * self } else { deg.radians(direction(self, ((1.0 - self) * (1.0 + self)).sqrt())) }
+  func asin() -> deg = if self.abs() == 0.5 {
+    60deg * self
+  } else {
+    deg.radians(direction(self, ((1.0 - self) * (1.0 + self)).sqrt()))
+  }
   /// The angle between 0deg and 180deg whose cosine this is. Exact for 0, 0.5, 1 and the same below 0. Not a number outside -1 to 1.
-  func acos() -> deg =
-    if self.abs() == 0.5 { 90deg - 60deg * self } else { deg.radians(direction(((1.0 - self) * (1.0 + self)).sqrt(), self)) }
+  func acos() -> deg = if self.abs() == 0.5 {
+    90deg - 60deg * self
+  } else {
+    deg.radians(direction(((1.0 - self) * (1.0 + self)).sqrt(), self))
+  }
   /// The angle between -90deg and 90deg whose tangent this is. Exact for 0, 1 and -1.
   func atan() -> deg = deg.radians(arc(self))
   /// The direction from the origin to the point (`x`, `self`), between -180deg and 180deg: `dy.atan2(dx)`. Exact along the axes and
