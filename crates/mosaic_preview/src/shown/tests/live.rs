@@ -221,6 +221,30 @@ fn states_are_read_and_set() {
 }
 
 #[test]
+fn a_tool_hears_where_an_app_is() {
+    let folder = Folder::new(
+        "places",
+        "app Mail {
+  route \"/\" => Column { Text(\"Inbox\"); Link(\"First\", href: \"/message/1\") }
+  route \"/message/:id\" => Message(id: route.id)
+  window Main { Router() }
+}
+component Message {
+  property id: string
+  Text(\"Message $id\")
+}
+",
+    );
+    let mut open = Open::new(&folder);
+    assert!(open.tree().starts_with("Mail 600x400"));
+    let tried = open.tried("click link \"First\"");
+    assert!(tried.contains("  went to /message/1\n"), "{tried}");
+    let tree = open.tree();
+    assert!(tree.starts_with("Mail /message/1 600x400"), "{tree}");
+    assert!(tree.contains("Message \"Message 1\""), "{tree}");
+}
+
+#[test]
 fn a_changed_program_has_the_same_door() {
     let folder = Folder::new("edited", NAMES);
     let mut open = Open::new(&folder);
