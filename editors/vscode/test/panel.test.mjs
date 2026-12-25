@@ -274,3 +274,119 @@ test('everything can be done with the keyboard, in 300 px', options, async () =>
   await page.keyboard.press('Tab');
   assert.notEqual(await page.evaluate(() => document.activeElement.localName), 'textarea');
 });
+
+const CARD = `import std.ui
+
+theme Wood {
+  color.accent = #0a5f7a
+}
+
+enum Size { small, large }
+
+component Row {
+  property name: string
+  Text("Row of $name")
+}
+
+export component Card {
+  property title: string
+  property count: int = 1
+  property loud = false
+  property size: Size = .small
+  property on_done: (() -> void)? = null
+  state pressed = 0
+  Column {
+    Box(width: 200px, height: 50px, background: raw #ff0000)
+    Row(name: title)
+    Button(on click { pressed += 1; print("$title $count $loud $size, pressed $pressed") }, width: 200px, height: 50px) { "Press" }
+  }
+}
+`;
+
+test('properties and theme can be chosen, and the program goes on', options, async () => {
+  page = await editor.open({ height: 700 });
+  await say(page, { 'main.mos': CARD }, { component: 'main.Card' });
+  await shows('main.Card');
+  const more = page.locator('#more'), form = page.locator('#choices');
+  assert.equal(await form.isVisible(), false);
+  await more.click();
+  assert.deepEqual(await form.locator('label > span').allTextContents(), ['title', 'count', 'loud', 'size', 'Theme']);
+  const box = await page.locator('#window').boundingBox();
+  const press = () => page.mouse.click(box.x + 20, box.y + 90);
+  await press();
+  await printed('1 false small, pressed 1');
+  await form.getByLabel('title').fill('Tea');
+  await form.getByLabel('count').fill('7');
+  await form.getByLabel('loud').check();
+  await form.getByLabel('size').selectOption('large');
+  await page.waitForTimeout(500);
+  await press();
+  await printed('Tea 7 true large, pressed 2');
+  const { chosen } = (await heard('choose')).at(-1);
+  assert.deepEqual(chosen, { isOpen: true, props: { 'main.Card': { title: 'Tea', count: 7, loud: true, size: 'large' } } });
+  // Back to what the component says.
+  await form.getByRole('button', { name: 'count' }).click();
+  await page.waitForTimeout(500);
+  assert.equal(await form.getByLabel('count', { exact: true }).inputValue(), '1');
+  assert.equal(await page.evaluate(() => document.activeElement.type), 'number');
+  await form.getByLabel('Theme').selectOption('Wood');
+  await until(() => heard.findLast(({ type }) => type === 'choose').chosen.theme === 'Wood');
+  // Another package has no such theme, and is shown with its own.
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  assert.equal(await line().isVisible(), false);
+});
+
+test('a view leads to its line with Alt, and is marked before', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': CARD }, { component: 'main.Card' });
+  await shows('main.Card');
+  const box = await page.locator('#window').boundingBox(), mark = page.locator('#mark');
+  await page.mouse.move(box.x + 20, box.y + 20);
+  assert.equal(await mark.isVisible(), false);
+  await page.keyboard.down('Alt');
+  await mark.waitFor();
+  assert.deepEqual(await mark.boundingBox(), { x: box.x, y: box.y, width: 200, height: 50 });
+  await page.mouse.click(box.x + 20, box.y + 20);
+  const { place } = await next('goto');
+  assert.deepEqual([place.file, place.line, CARD.slice(place.from, place.from + 4)], ['main.mos', 22, 'Box(']);
+  // The program doesn't hear of it.
+  await page.mouse.click(box.x + 20, box.y + 90);
+  assert.equal((await next('goto')).place.line, 24);
+  await page.keyboard.up('Alt');
+  await mark.waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#printed').isVisible(), false);
+  await page.mouse.click(box.x + 20, box.y + 90);
+  await printed('pressed 1');
+  // The same with the keyboard, for the view that has the focus.
+  await page.keyboard.press('Alt+Enter');
+  assert.equal((await next('goto')).place.line, 24);
+});
+
+test('the panel says who plays services', options, async () => {
+  page = await editor.open({ width: 800 });
+  await say(page, { 'main.mos': `service weather { func now() -> string }
+service Sunny for weather { func now() -> string = "sunny" }
+service Rainy for weather { func now() -> string = "rainy" }
+export component Sky {
+  consume weather
+  consume http
+  async computed page = await http.get("https://example.com/sky")
+  mount { print(weather.now()) }
+  match page { .ok => "There", .error => "Failed", .loading => "Loading" }
+}
+` });
+  await printed('sunny');
+  await until(() => document.querySelector('#played').textContent.includes('GET https://example.com/sky'));
+  assert.match(await page.locator('#played').textContent(), /^Stand-ins: weather \(Sunny\), http \(nobody answers\)/);
+  await page.locator('#more').click();
+  await page.getByLabel('weather').selectOption('Rainy');
+  await printed('rainy');
+});
+
+test('files that the component does not need may have errors', options, async () => {
+  page = await editor.open();
+  await say(page, { 'a.mos': 'export component A { "a" }', 'b.mos': 'const b: int = "b"' }, { component: 'a.A' });
+  await shows('a.A');
+  assert.match(await line().textContent(), /Shown without b\.mos/);
+});

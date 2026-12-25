@@ -13,7 +13,7 @@
 The panel shows the component that the cursor is in, or the app. It runs, so you can click and type in it, and after each change it goes on where it was, saved or not. While there are errors, the last picture goes on, and a line below says so.
 
 - **Another component**: choose it at the top left. The pin beside it makes the panel stay with its component instead of following the cursor. *Mosaic: Open Another Preview for This Component* opens one more panel that stays.
-- **From the picture to the source**: hold `Alt` and click a view, and the cursor goes to its line. With the keyboard, `Alt+Enter` does this for the view that has the focus.
+- **From the picture to the source**: hold `Alt` (`Option` on a Mac) and click a view, and the cursor goes to its line. With the keyboard, `Alt+Enter` does this for the view that has the focus.
 - **Size, light and dark** are at the top right. A phone or a tablet that is larger than the panel is shown smaller.
 - **Properties, theme, language and services**, if the program has any to choose, are behind the button beside them. Values that nobody has given are made up, and are in italics.
 - **The keyboard** belongs to the program while it has the focus. `Esc` and then `Tab` leave it.
