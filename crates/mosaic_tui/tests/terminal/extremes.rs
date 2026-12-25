@@ -119,6 +119,38 @@ fn check_halves(terminal: &Emulator, about: &str) {
 
 const WIDE: &str = "漢👩‍🚀🇳🇱漢漢👩‍🚀漢";
 
+/// Tmux gives marks for the letter in the last column to the one before, unless lines wrap. Nothing may wrap, though.
+#[test]
+fn marks_in_the_last_column() {
+    let can = Abilities {
+        joins: false,
+        slips: true,
+        ..Abilities::default()
+    };
+    let letters = [
+        ("e\u{301}", 1),
+        ("か\u{3099}", 2),
+        ("ก\u{E34}", 1),
+        ("क\u{94D}", 1),
+        ("e\u{301}\u{323}", 1),
+        ("👩", 2),
+    ];
+    for (letter, wide) in letters {
+        for (before, first) in [("x", 1), ("漢", 2), ("e\u{301}", 1)] {
+            for room in 0..3 {
+                let columns = first + wide + room;
+                let mut world = World::with(columns, 2, can, |c| c);
+                let line = format!("{before}{letter}");
+                world.add(&column().with([text(&line), text(&line).named("words")]));
+                world.check();
+                for y in 0..2 {
+                    assert_eq!(world.terminal.line(y), line, "{room} columns are left");
+                }
+            }
+        }
+    }
+}
+
 /// Cut by the edges of a box, which moves over them.
 #[test]
 fn cut_by_edges() {
@@ -148,6 +180,40 @@ fn cut_by_edges() {
                 ")",
                 "{about}"
             );
+        }
+    }
+}
+
+/// The spaces of justified text are wide too. Their line can be seen, and what is behind goes away, also where only a
+/// part of them is left.
+#[test]
+fn wide_spaces_are_cut() {
+    for x in 0..4_usize {
+        let words = text("a b c dddddddd a b c dddddddd")
+            .size(96.0, 64.0)
+            .p(PropId::TextAlign, Value::Enum(TextAlign::Justify as u8))
+            .yes(PropId::Underline)
+            .set(PropId::OffsetX, 1, Value::F32(0.0))
+            .named("words");
+        let layer = view(NodeKind::Layer)
+            .p(PropId::Anchor, Value::Enum(Anchor::WindowStart as u8))
+            .p(PropId::OffsetX, Value::F32(x as f32 * 8.0))
+            .with([boxed().size(80.0, 64.0).yes(PropId::Clip).with([words])]);
+        let mut world = World::new(20, 4);
+        world.add(&column().with((0..4).map(|_| text(WIDE))));
+        world.add(&layer);
+        world.check();
+        let line = world.terminal.line(0);
+        assert!(line.contains("a    "), "{line}");
+        for from in (-7..=2).chain((-7..=2_i32).rev()) {
+            world
+                .scene
+                .set(world.names["words"], 0, 1, Value::F32(from as f32 * 8.0));
+            world.check();
+            let about = format!("at {x}, from {from}");
+            check_halves(&world.terminal, &about);
+            let edge = &world.terminal.cell(x + from.max(0) as usize, 0).pen;
+            assert!(edge.underline, "{about}\n{}", world.terminal.text());
         }
     }
 }

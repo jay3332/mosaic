@@ -18,11 +18,12 @@ use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
+use crate::shaders::pixel_of;
 use crate::syms::sym;
 use crate::types::TypeScope;
 
 /// The members that were declared so far, with where.
-type Members = Map<Symbol, (InstanceName, Span)>;
+pub(super) type Members = Map<Symbol, (InstanceName, Span)>;
 
 impl<'a> Checker<'a> {
     /// Resolves what everything with instances declares.
@@ -45,6 +46,7 @@ impl<'a> Checker<'a> {
                     self.primitive_signature(id, ast, module, def)
                 }
                 ItemKind::Platform(ast) => self.platform_signature(id, ast, module, def),
+                ItemKind::Gesture(ast) => self.gesture_signature(id, ast, module, def),
                 _ => continue,
             };
             self.views.insert(id, Rc::new(sig));
@@ -282,15 +284,24 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether an item of a module can be used outside of its package.
-    fn is_exported(&self, module: ModuleId, name: Symbol, def: Def) -> bool {
+    pub(super) fn is_exported(&self, module: ModuleId, name: Symbol, def: Def) -> bool {
         let entry = self.modules[module].names.get(&name);
         entry.is_some_and(|e| e.exported && e.def == def)
     }
 
     /// Makes cells, events and functions of the members, and the names by which code finds them.
     pub(super) fn declare_members(&mut self, comp: CompId, parent: DefinitionId) -> Declared {
-        let mut members = Members::default();
-        let mut declared = Declared::default();
+        self.declare_others(comp, parent, Members::default(), Declared::default())
+    }
+
+    /// The same, next to what is declared already.
+    pub(super) fn declare_others(
+        &mut self,
+        comp: CompId,
+        parent: DefinitionId,
+        mut members: Members,
+        mut declared: Declared,
+    ) -> Declared {
         let written = self.comps[comp].written.clone();
         for of in &written {
             let before = self.before();
@@ -425,11 +436,17 @@ impl<'a> Checker<'a> {
             self.check_reserved(name);
             return;
         }
-        if let Some((_, first)) = members.get(&name.name) {
+        if let Some((before, first)) = members.get(&name.name) {
             let word = self.comp_word(comp);
+            let is_platform = matches!(self.program.comps[comp].kind, CompKind::Platform(_));
+            let is_event = |what: &InstanceName| matches!(what.kind, InstanceKind::Event(..));
+            let code = match is_platform && is_event(before) != is_event(&what) {
+                true => "platform.name",
+                false => "component.duplicate_member",
+            };
             self.report(
                 Diagnostic::error(
-                    "component.duplicate_member",
+                    code,
                     name.span,
                     format!("this {word} already has a member `{}`", name.name),
                 )
@@ -615,13 +632,13 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         let is_layout = matches!(self.others[id].item.kind, ItemKind::Layout(_));
-        let node = match is_layout {
-            true => NodeKind::Custom,
-            false => NodeKind::Canvas,
+        let (node, wanted) = match is_layout {
+            true => (NodeKind::Custom, "arrange"),
+            false => (NodeKind::Canvas, "paint"),
         };
         let scope = TypeScope::module(module);
         let names = TypeParams::from([]);
-        // `primitives` finds its function when all types are known.
+        // Its function is known after the others, which it can call.
         let nowhere = mosaic_ir::FuncId(u32::MAX);
         let kind = match is_layout {
             true => CompKind::Layout(nowhere),
@@ -631,11 +648,79 @@ impl<'a> Checker<'a> {
         let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
         self.comps[comp].def = Some(def);
         self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        self.comps[comp].specs = &ast.specs;
         let mut members = Members::default();
         let mut declared = Declared::default();
-        for param in &ast.params {
+        self.declare_params(comp, &ast.params, def, &mut members, &mut declared);
+        let (mut main, mut shader) = (None, None);
+        let pixel = pixel_of(ast).filter(|_| !is_layout);
+        for ast in &ast.funcs {
+            let of = self.index.define(
+                ast.name.name,
+                DefinitionKind::Func,
+                ast.name.span,
+                ast.docs.as_deref(),
+                Some(def),
+            );
+            let info = FuncInfo::written(ast, module, Owner::Component(comp), of, false);
+            let full = format!("{}.{}", self.comps[comp].name, ast.name.name);
+            let func = self.new_func(Symbol::new(&full), ast.name.span, info);
+            self.index.definitions[of].meaning = Meaning::Func(func);
+            let is_pixel = pixel.is_some_and(|pixel| std::ptr::eq(pixel, ast));
+            self.behind_at = self
+                .after_params(ast)
+                .filter(|_| is_pixel)
+                .map(|end| Span::new(end.file, ast.name.span.end, end.start));
+            self.function(func, &scope, &[], None);
+            self.behind_at = None;
+            self.program.funcs[func].owner = Some((comp, BlockId(0)));
+            self.program.comps[comp].funcs.push((ast.name.name, func));
+            if ast.name.name == wanted {
+                main = Some(func);
+            }
+            if is_pixel {
+                shader = Some(func);
+            }
+            let kind = InstanceKind::Func(func);
+            self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
+        }
+        if let Some(func) = shader {
+            main = self.paint_of_shader(comp, func);
+            self.comps[comp].used.insert(Symbol::new("pixel"));
+        }
+        if let Some(main) = main {
+            self.program.comps[comp].kind = match is_layout {
+                true => CompKind::Layout(main),
+                false => CompKind::Draw(main),
+            };
+            self.comps[comp].used.insert(Symbol::new(wanted));
+        }
+        let names = members.into_iter().map(|(name, (what, _))| (name, what));
+        self.comps[comp].members = Rc::new(names.collect());
+        ViewSig {
+            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            prop_defs: declared.prop_defs,
+            cells: declared.cells,
+            events: Vec::new(),
+            def,
+            target: ViewTarget::Canvas(comp, node),
+        }
+    }
+
+    /// The parameters of a layout, drawing or gesture, which are its properties.
+    pub(super) fn declare_params(
+        &mut self,
+        comp: CompId,
+        params: &'a [ast::Param],
+        parent: DefinitionId,
+        members: &mut Members,
+        declared: &mut Declared,
+    ) {
+        let module = self.comps[comp].module;
+        let scope = TypeScope::module(module);
+        for param in params {
             let ty = self.declared_type(param, &scope, "a parameter");
-            let cell_def = self.define_member(param.name, None, def, ty);
+            let cell_def = self.define_member(param.name, None, parent, ty);
             let cell = Cell {
                 name: param.name.name,
                 ty,
@@ -668,67 +753,7 @@ impl<'a> Checker<'a> {
                 def: cell_def,
                 kind,
             };
-            self.add_member(comp, param.name, what, &mut members);
-        }
-        for ast in &ast.funcs {
-            let of = self.index.define(
-                ast.name.name,
-                DefinitionKind::Func,
-                ast.name.span,
-                ast.docs.as_deref(),
-                Some(def),
-            );
-            let info = FuncInfo::written(ast, module, Owner::Component(comp), of, false);
-            let full = format!("{}.{}", self.comps[comp].name, ast.name.name);
-            let func = self.new_func(Symbol::new(&full), ast.name.span, info);
-            self.index.definitions[of].meaning = Meaning::Func(func);
-            self.function(func, &scope, &[], None);
-            self.program.funcs[func].owner = Some((comp, BlockId(0)));
-            self.program.comps[comp].funcs.push((ast.name.name, func));
-            let kind = InstanceKind::Func(func);
-            self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
-        }
-        let names = members.into_iter().map(|(name, (what, _))| (name, what));
-        self.comps[comp].members = Rc::new(names.collect());
-        ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
-            prop_defs: declared.prop_defs,
-            cells: declared.cells,
-            events: Vec::new(),
-            def,
-            target: ViewTarget::Canvas(comp, node),
-        }
-    }
-
-    fn platform_signature(
-        &mut self,
-        id: OtherId,
-        ast: &'a ast::Platform,
-        module: ModuleId,
-        def: DefinitionId,
-    ) -> ViewSig {
-        let impls = ast.impls.iter();
-        let impls = impls.map(|(target, path)| (target.name, path.value.clone()));
-        let kind = CompKind::Platform(impls.collect());
-        let env = Env::module(module);
-        let names = TypeParams::from([]);
-        let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
-        self.comps[comp].def = Some(def);
-        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
-        let written = ast.members.iter().map(|member| Written {
-            member,
-            module,
-            quiet: false,
-        });
-        self.comps[comp].written = written.collect();
-        let declared = self.declare_members(comp, def);
-        ViewSig {
-            sig: view_sig(ast.name.name, Vec::new(), declared.params),
-            prop_defs: declared.prop_defs,
-            cells: declared.cells,
-            events: declared.events,
-            def,
-            target: ViewTarget::Canvas(comp, NodeKind::Platform),
+            self.add_member(comp, param.name, what, members);
         }
     }
 

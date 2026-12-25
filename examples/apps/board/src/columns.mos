@@ -356,7 +356,7 @@ test "adds a card" {
 
 test "moves a card with the keyboard, and takes it back" {
   let view = render Columns()
-  view.find(.button, "Pick the date").focus()
+  view.find(.button, "Launch Pick the date").focus()
   view.press(.left, modifiers: Modifiers(alt: true))
   expect view.has(.group, "Review, 2 cards")
   view.shortcut("z")
@@ -365,7 +365,7 @@ test "moves a card with the keyboard, and takes it back" {
 
 test "drags a card to the next column" {
   let view = render Columns() at (1400px, 900px)
-  view.find(.button, "A name for the shared list").drag(Point(300px, 0px))
+  view.find(.button, "Words A name for the shared list").drag(Point(300px, 0px))
   expect view.has(.group, "In progress, 3 cards")
 }
 

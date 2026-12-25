@@ -48,6 +48,9 @@ pub struct App {
     pub url_schemes: Vec<String>,
     /// What it asks people for, each with the reason that they see. iOS and macOS show it, so it should be a sentence.
     pub permissions: Vec<(Permission, String)>,
+    /// Its sound goes on when nobody looks at it, as in a program for music. iOS and Android have to know. Stores ask what it is for, and refuse
+    /// it to apps that don't need it.
+    pub plays_in_background: bool,
     /// The license of the app itself. Part of every package, in front of the notices.
     pub license: String,
     /// The licenses of everything in the program that others have written.

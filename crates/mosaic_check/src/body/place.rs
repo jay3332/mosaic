@@ -11,7 +11,8 @@ use mosaic_syntax::ast::{self, PatternKind};
 use super::members::Object;
 use super::names::Root;
 use super::{Body, ItemOf, VarId, VarKind};
-use crate::comps::{Change, InstanceKind};
+use crate::checker::Checker;
+use crate::comps::{Change, InstanceKind, Sort};
 use crate::effects::EffectKind;
 use crate::kept::PendingStale;
 
@@ -26,6 +27,14 @@ pub(super) enum Use {
     Change,
     /// `place.name(…)`, for a mutating function with this name.
     Mutate(Symbol),
+}
+
+/// `place = value`, or `place += e` if the value is `place + e`.
+pub(super) fn assigning(place: Place, value: Expr, is_change: bool) -> StmtKind {
+    match value.kind {
+        ExprKind::Binary(op, _, right) if is_change => StmtKind::AssignOp(op, place, *right),
+        _ => StmtKind::Assign(place, value),
+    }
 }
 
 /// How a value that is a copy can be changed.
@@ -49,6 +58,9 @@ impl<'a> Body<'_, 'a> {
         } else {
             Use::Assign
         };
+        if let Some(link) = self.first_optional(target) {
+            return self.assign_optional(link, target, op, value, span);
+        }
         let outer = self.assigning.replace(target.span);
         let mut read = self.expr(target, None);
         self.assigning = outer;
@@ -68,11 +80,12 @@ impl<'a> Body<'_, 'a> {
             self.c.kind(read.ty),
             Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_)
         );
-        if op.is_some() && !is_number {
+        if op.is_some() && (!is_number || !self.chain.is_empty()) {
             // The place is read by the value, which is then assigned, so its positions must be evaluated first.
             self.name_positions(&mut read, &mut before);
         }
         let place = self.place(read.clone(), Object::Written(target), how);
+        let place = place.and_then(|p| Some((self.behind(&p, target.span, how)?, p)));
         let growing = match read.kind {
             ExprKind::Local(local) => Some(local),
             _ => None,
@@ -81,7 +94,7 @@ impl<'a> Body<'_, 'a> {
         let ast_value = value;
         let value = match op {
             None => {
-                let Some(ty) = place.as_ref().map(|p| p.ty) else {
+                let Some(ty) = place.as_ref().map(|(_, p)| p.ty) else {
                     self.expr(value, Some(TypeTable::ERROR));
                     self.growing = outer;
                     return Vec::new();
@@ -109,18 +122,23 @@ impl<'a> Body<'_, 'a> {
             }
         };
         self.growing = outer;
-        let Some(place) = place else {
+        let Some((behind, place)) = place else {
             return Vec::new();
         };
+        let is_change = how == Use::Change && is_number;
+        if let Some(behind) = behind {
+            if behind.is_in_state() {
+                self.held_over_wait(&place, target, op, ast_value, &value, span);
+            }
+            before.extend(self.assign_behind(place, &behind, value, is_change, span));
+            return before;
+        }
         self.wrote(&place, target.span);
         self.assigned_part(&place, &read, &value);
-        self.held_over_wait(&place, target, op, ast_value, &value, span);
-        let kind = match value.kind {
-            ExprKind::Binary(op, _, right) if how == Use::Change && is_number => {
-                StmtKind::AssignOp(op, place, *right)
-            }
-            _ => StmtKind::Assign(place, value),
-        };
+        if matches!(place.root, PlaceRoot::Cell(_)) {
+            self.held_over_wait(&place, target, op, ast_value, &value, span);
+        }
+        let kind = assigning(place, value, is_change);
         before.push(Stmt { kind, span });
         before
     }
@@ -186,17 +204,21 @@ impl<'a> Body<'_, 'a> {
     /// Reports `map[key].push(value)` and `map[key].field = value`.
     pub(super) fn change_in_entry(&mut self, entry: Span, step: Span) {
         let place = self.c.text(entry);
-        self.report(
-            Diagnostic::error(
-                "assign.map_entry",
-                entry,
-                "an entry of a map can't be changed in its place, because it may be missing",
-            )
-            .label(step, "this would change it")
-            .note(format!(
-                "take it out, change it and put it back: `var entry = {place} ?? …`, and `{place} = entry` in the end"
-            )),
-        );
+        let mut diagnostic = Diagnostic::error(
+            "assign.map_entry",
+            entry,
+            "an entry of a map can't be changed in its place, because it may be missing",
+        )
+        .label(step, "this would change it")
+        .note(format!(
+            "to have an entry in any case, take it out, change it and put it back: `var entry = {place} ?? …`, and `{place} = entry` in the end"
+        ));
+        let between = Span::new(entry.file, entry.end, step.start);
+        if self.c.text(between).trim() == "." {
+            let title = "change the entry only if there is one";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, between, "?.");
+        }
+        self.report(diagnostic);
     }
 
     /// Reports `map[key] += value`.
@@ -250,16 +272,16 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Evaluates the positions in the path of a place now.
-    fn name_positions(&mut self, read: &mut Expr, before: &mut Vec<Stmt>) {
+    pub(super) fn name_positions(&mut self, read: &mut Expr, before: &mut Vec<Stmt>) {
         match &mut read.kind {
             ExprKind::Field(of, _) | ExprKind::Convert(_, of) => self.name_positions(of, before),
-            ExprKind::Call(func, _, values) if Some(*func) == self.c.lang.list_at => {
+            ExprKind::Call(func, _, values)
+                if [self.c.lang.list_at, self.c.lang.map_get].contains(&Some(*func)) =>
+            {
                 if let [list, index] = &mut values[..] {
                     self.name_positions(list, before);
-                    let value = std::mem::replace(
-                        index,
-                        Expr::new(ExprKind::Error, TypeTable::INT, index.span),
-                    );
+                    let value =
+                        std::mem::replace(index, Expr::new(ExprKind::Error, index.ty, index.span));
                     *index = self.name_value(value, before);
                 }
             }
@@ -315,17 +337,44 @@ impl<'a> Body<'_, 'a> {
 
     /// Finds the place that an expression reads, or reports why it isn't one.
     pub(super) fn place(&mut self, read: Expr, at: Object<'a>, how: Use) -> Option<Place> {
-        let ty = read.ty;
-        if self.c.has_error(ty) {
-            return None;
-        }
         let span = match at {
             Object::Written(e) => e.span,
             Object::SelfValue => read.span,
         };
+        self.place_with(read, span, how, how == Use::Assign)
+    }
+
+    /// Finds the place of an optional from which `?.` takes the value that is changed. It can be an entry of a map.
+    pub(super) fn place_of_optional(&mut self, read: Expr, whole: Span, how: Use) -> Option<Place> {
+        let is_named = |c: &Checker<'_>, mut e: &Expr| loop {
+            e = match &e.kind {
+                ExprKind::Local(_) | ExprKind::Cell(_) => return true,
+                ExprKind::Field(of, _) | ExprKind::Convert(_, of) => of,
+                ExprKind::Call(func, _, values)
+                    if [c.lang.list_at, c.lang.map_get].contains(&Some(*func)) =>
+                {
+                    &values[0]
+                }
+                _ => return false,
+            };
+        };
+        let span = if is_named(self.c, &read) {
+            whole
+        } else {
+            read.span
+        };
+        self.place_with(read, span, how, true)
+    }
+
+    /// `entry` says whether it can be an entry of a map.
+    fn place_with(&mut self, read: Expr, span: Span, how: Use, entry: bool) -> Option<Place> {
+        let ty = read.ty;
+        if self.c.has_error(ty) {
+            return None;
+        }
         let mut path = Vec::new();
         let mut of_entry = ty;
-        let root = self.steps_to(read, span, how, true, &mut path, &mut of_entry)?;
+        let root = self.steps_to(read, span, how, entry, &mut path, &mut of_entry)?;
         path.reverse();
         Some(Place {
             root,
@@ -340,7 +389,7 @@ impl<'a> Body<'_, 'a> {
         read: Expr,
         whole: Span,
         how: Use,
-        is_last: bool,
+        entry: bool,
         path: &mut Vec<PlaceStep>,
         ty: &mut TyId,
     ) -> Option<PlaceRoot> {
@@ -348,6 +397,9 @@ impl<'a> Body<'_, 'a> {
         match read.kind {
             ExprKind::Local(local) => {
                 let Some(var) = self.frame().vars[local.0 as usize] else {
+                    if self.link_with(local).is_some() {
+                        return Some(PlaceRoot::Local(local));
+                    }
                     self.not_a_place(whole, how, "the result of an expression");
                     return None;
                 };
@@ -378,7 +430,7 @@ impl<'a> Body<'_, 'a> {
                 self.steps_to(list, whole, how, false, path, ty)
             }
             ExprKind::Call(func, args, mut values) if Some(func) == self.c.lang.map_get => {
-                if !is_last || how != Use::Assign {
+                if !entry {
                     self.map_entry(span, whole, how);
                     return None;
                 }
@@ -418,7 +470,9 @@ impl<'a> Body<'_, 'a> {
                     self.c.funcs[func].source,
                     crate::decl::Source::Value(_) | crate::decl::Source::Intrinsic
                 );
-                let what = if is_computed {
+                let what = if self.c.is_foreign_const(func) {
+                    "a constant"
+                } else if is_computed {
                     "a computed value"
                 } else {
                     "the result of a call"
@@ -496,15 +550,21 @@ impl<'a> Body<'_, 'a> {
             Some((_, Change::Assigned)) => return true,
             Some((_, Change::Property)) => {
                 let shown = self.show(ty);
+                let note = match self.c.comps[comp].sort {
+                    Sort::Primitive => {
+                        format!("let a variable begin with it, as in `var next = {name}`")
+                    }
+                    _ => format!(
+                        "tell the parent with an event, such as `event change({name}: {shown})`, or keep a value of your own in a `state`"
+                    ),
+                };
                 self.report(
                     Diagnostic::error(
                         "component.assign_property",
                         whole,
                         format!("`{name}` is a property, which only the parent changes"),
                     )
-                    .note(format!(
-                        "tell the parent with an event, such as `event change({name}: {shown})`, or keep a value of your own in a `state`"
-                    )),
+                    .note(note),
                 );
                 return false;
             }

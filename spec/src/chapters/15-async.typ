@@ -407,7 +407,7 @@ These services are part of every target. Their functions without a body are call
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
-  [`system`], [`platform()`: fixed when the program is built. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
+  [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 

@@ -1,20 +1,20 @@
-=== gesture.phase open
+=== gesture.phase
 gesture Alpha { event end(); when idle { on pointer_down => go ‹held¦taken› } when held { on pointer_up => end() } }
-=== gesture.phase open
+=== gesture.phase
 gesture Alpha { event end(); when idle { on pointer_down => go held } when held { on pointer_up => end() }‹¦ when held { on pointer_move => end() }› }
-=== gesture.phase open
+=== gesture.phase
 «gesture Alpha { event end();‹ when idle { on pointer_down => end() }¦› }»
-=== gesture.unreachable warning open
+=== gesture.unreachable warning
 gesture Alpha { event end(); when idle { on pointer_down => ‹go held¦end()› } «when held { on pointer_up => end() }» }
-=== gesture.handler open
+=== gesture.handler
 gesture Alpha { event end(); when idle { on ‹pointer_down¦click› => end() } }
-=== gesture.handler open
+=== gesture.handler
 gesture Alpha { event end(); when idle { on pointer_down => end()‹¦; on pointer_down => end()› } }
-=== gesture.handler open
+=== gesture.handler
 gesture Alpha { consume clock; event end(); when idle { on pointer_down => { ‹¦await clock.sleep(1ms); ›end() } } }
-=== gesture.go stmt open
+=== gesture.go stmt
 ‹print("alpha")¦go idle›
-=== gesture.claim stmt open
+=== gesture.claim stmt
 ‹print("alpha")¦claim()›
 === async.no_wait
 async func alpha() -> int { return 1 }
@@ -56,28 +56,33 @@ service Bravo for ‹alpha¦Charlie› { func up() -> int = 2 }
 === service.cycle
 service alpha { ‹¦consume bravo; ›state n = 1; func up() -> int = ‹n¦n + bravo.up()› }
 service bravo { consume alpha; state m = alpha.n; func up() -> int = m }
-=== spec.given open
+=== spec.given
 component Alpha { property a: int; state n = 0; Button("$a $n", on click => { n += 1 }); spec { given ‹a¦n› > 0 } }
-=== spec.given open
+=== spec.given
 component Alpha { property a: int; "$a"; spec { given «self.‹width¦children.count›» > ‹1px¦1› } }
-=== spec.outside open
+=== spec.outside
 component Alpha { state n = 0; "$n ${«‹n¦self.children.count›»}" }
-=== spec.which_state open
+=== spec.which_state
 component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }, on click => { a = 1 }); spec { assert exists s in self.states { «s is ‹none¦.nothing›» } } }
-=== spec.fact open
+=== spec.fact
 component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
 === access.small_target view prove
 Button("alpha", «‹min_width¦width›: 20px», on click => {})
-=== budget.form open
+=== budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
-=== budget.form open
+=== budget.form
 component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
-=== budget.form open
+=== budget.form
 component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
 === kernel.type
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning
 kernel alpha(n: bool) -> bool { reference = !n; ‹impl portable = !n; ¦›verify exhaustive }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { «‹n¦alpha(n - 1)›» } else { 0 } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = «‹n¦bravo(n)›» }
+func bravo(n: int) -> int = alpha(n)
 === kernel.over
 kernel alpha(n: int) -> int { reference = n }
 const seventeen = alpha.«over»(‹[1, 2]¦1›)
@@ -100,29 +105,29 @@ kernel alpha(n: bool) -> bool { reference = !n; impl portable = ‹!n¦n›; ver
 kernel alpha(n: ‹bool¦string›) -> int { reference = 1; impl portable = 1; verify exhaustive }
 === kernel.keep
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify exhaustive; keep if ‹self.speedup > 1.5x¦self.speedup› }
-=== extern.language open
+=== extern.language
 extern ‹c¦cobol› "alpha.h" { func alpha() -> int }
-=== extern.option open
+=== extern.option
 extern c "alpha.h" ‹link¦colour› "alpha" { func alpha() -> int }
-=== extern.version open
+=== extern.version
 extern js "alpha"‹ version "1.0"¦› { func alpha() -> int }
-=== extern.out open
+=== extern.out
 extern c "alpha.h" { func alpha(out a: ‹int¦string›) -> int }
-=== extern.out open
+=== extern.out
 extern ‹c "alpha.h"¦js "./alpha.js"› { func alpha(«out a: int») -> int }
-=== extern.type open
+=== extern.type
 extern c "alpha.h" { func alpha(a: ‹int¦Map<int, int>›) -> int }
-=== extern.close open
+=== extern.close
 extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha, b: int) }
-=== extern.close open
+=== extern.close
 extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦charlie›; func alpha(a: Alpha) }
-=== platform.impl open
+=== platform.impl
 platform Alpha { property a: int; impl ‹web¦toaster› "./alpha.js" }
-=== platform.impl open
+=== platform.impl
 platform Alpha { property a: int; impl web "./alpha.js"; impl ‹ios¦web› "alpha.B" }
-=== platform.name open
+=== platform.name
 platform Alpha { property ‹a¦width›: int; impl web "./alpha.js" }
-=== platform.name open
+=== platform.name
 platform Alpha { property a: int; event ‹b¦a›(); impl web "./alpha.js" }
 === test.duplicate
 test "alpha" { expect true }

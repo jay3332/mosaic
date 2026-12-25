@@ -714,7 +714,11 @@ impl Gen {
             })];
         }
         let name = if is_app { "Scroll" } else { "Column" };
-        let args = self.look_args(!is_app);
+        let mut args = self.look_args(!is_app);
+        if is_app {
+            // Whatever is in a row can be reached, however long it is.
+            args.push((Some("axis"), NodeArg::Raw(".both".into())));
+        }
         let is_plain = !is_app && self.chance(15);
         self.p.parts[part].root = if is_plain {
             let mut root = self.scoped(|g| vec![g.branches(1)]);

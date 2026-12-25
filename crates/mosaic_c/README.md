@@ -92,6 +92,7 @@ translated like a default value; see `define_default` in `function.rs`.
 | `tests/tasks.rs` | Random async functions: waiting for several at once, `defer`, cancelling in every moment, stops |
 | `tests/kernels.rs` | Random kernels with every operation on lanes, on lists of every length around the number of lanes |
 | `tests/externs.rs`, `tests/rust_js.rs` | Foreign functions in C and Rust, and in JavaScript with a small engine that isn't one |
+| `tests/blocks.rs` | `extern` blocks of C and Rust as programs write them, from source to results |
 | `tests/later.rs`, `tests/callbacks.rs` | Async foreign functions, and function values that a library keeps and calls later or from other threads |
 | `tests/compilers.rs` | No warning from clang, GCC, MinGW, and clang in the place of Visual C++ |
 | `tests/driver.rs` | The cache, several builds at once, messages |

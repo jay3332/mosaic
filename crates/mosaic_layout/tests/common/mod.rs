@@ -1,9 +1,12 @@
 //! A small arena tree, and random trees of every kind, shared by the tests and the examples.
 #![allow(dead_code)]
 
+use std::cell::RefCell;
+
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree, Widths,
+    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree,
+    UNLIMITED, Widths,
 };
 
 /// SplitMix64: small, and the same everywhere.
@@ -89,7 +92,21 @@ pub enum Program {
     Skips,
     /// Below each other, as wide as there is space.
     Stack,
+    /// Below each other, and at the bottom where the height is known.
+    Bottom,
+    /// Side by side, each as wide as it is high, so that the width depends on heights.
+    Turned,
+    /// Below each other. Asks for other widths before and after it places something.
+    Asks,
 }
+
+/// Those that look at more than a width. Not in random trees, whose numbers are in reports and in other tests.
+pub const CURIOUS: [Program; 4] = [
+    Program::Bottom,
+    Program::Turned,
+    Program::Asks,
+    Program::Stack,
+];
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
@@ -103,6 +120,8 @@ pub struct Node {
     pub program: Program,
     /// See [`Tree::room`]. All of it if there is none.
     pub room: Option<f32>,
+    /// The limits of each run of the program.
+    pub runs: RefCell<Vec<Size>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -145,6 +164,7 @@ impl Arena {
         let mut copy = self.clone();
         for node in &mut copy.nodes {
             node.cache = NodeCache::default();
+            node.runs.take();
         }
         copy
     }
@@ -212,7 +232,9 @@ impl Tree for Arena {
         self.nodes[id as usize].room.unwrap_or(1.0)
     }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
-        match self.nodes[id as usize].program {
+        let node = &self.nodes[id as usize];
+        node.runs.borrow_mut().push(limits);
+        match node.program {
             Program::Masonry => {
                 let column = (limits.width - 2.0 * 6.0) / 3.0;
                 let mut heights = [0.0f32; 3];
@@ -240,6 +262,42 @@ impl Tree for Arena {
                 for i in 0..children.len() {
                     let width = limits.width.min(children.natural_width(i) + 7.0);
                     let placed = children.place(i, 0.0, size.height, Some(width), None);
+                    size.width = size.width.max(placed.width);
+                    size.height += placed.height;
+                }
+                size
+            }
+            Program::Bottom => {
+                let mut heights = 0.0;
+                for i in 0..children.len() {
+                    heights += children.measure(i, None).height;
+                }
+                let known = limits.height < UNLIMITED;
+                let mut y = if known { limits.height - heights } else { 0.0 };
+                let mut width = 0.0f32;
+                for i in 0..children.len() {
+                    let size = children.place(i, 0.0, y, None, None);
+                    y += size.height;
+                    width = width.max(size.width);
+                }
+                Size::new(width, heights)
+            }
+            Program::Turned => {
+                let mut size = Size::default();
+                for i in 0..children.len() {
+                    let placed = children.place(i, size.width, 0.0, None, None);
+                    size.width += placed.height;
+                    size.height = size.height.max(placed.width);
+                }
+                size
+            }
+            Program::Asks => {
+                let mut size = Size::default();
+                for i in 0..children.len() {
+                    let natural = children.measure(i, None);
+                    let width = natural.width.min(limits.width) - 1.0;
+                    let placed = children.place(i, 0.0, size.height, Some(width), None);
+                    children.measure(i, Some(20.0));
                     size.width = size.width.max(placed.width);
                     size.height += placed.height;
                 }

@@ -154,6 +154,8 @@ fn others_show_the_same() {
                 erases_in_color: true,
                 repeats: false,
                 margins: false,
+                // It does, and nobody should see it.
+                slips: false,
             },
         ),
         "xterm" => (

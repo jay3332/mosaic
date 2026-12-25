@@ -13,9 +13,6 @@ use super::value::{Cases, Loose, Val};
 /// After this many rounds, nothing in between is tried any more.
 const PATIENCE: u32 = 5;
 
-/// After this many, nothing is assumed about variables that change.
-const LIMIT: u32 = 16;
-
 pub(super) fn jump_down(x: i128, round: u32) -> i128 {
     const STOPS: [i128; 3] = [0, i32::MIN as i128, i64::MIN as i128];
     let stop = STOPS.into_iter().find(|s| *s <= x && round <= PATIENCE);
@@ -37,57 +34,87 @@ pub(super) fn jump_up(x: i128, round: u32) -> i128 {
 struct Widen<'a> {
     state: &'a State,
     joined: &'a Joined,
+    /// New symbols that the next guess says something about.
+    is_used: Vec<bool>,
     round: u32,
     is_stable: bool,
 }
 
 impl State {
     /// Compares what holds after a round (`joined`, with the state before the loop) with what was assumed, and gives what to
-    /// assume next. True when the assumption was right.
+    /// assume next. True when the assumption was right. Nothing is ever assumed about a symbol that no variable has any more, as
+    /// the next round couldn't say whether it was right.
     pub fn widen(&self, old: Option<&Head>, joined: &Joined, round: u32) -> (Head, bool) {
         let mut widen = Widen {
             state: self,
             joined,
+            is_used: vec![false; joined.phis.len()],
             round,
             is_stable: old.is_some(),
         };
-        let phis = (0..joined.phis.len()).map(|j| widen.phi(old, j)).collect();
         let vars = joined.vars.iter().map(|(var, new)| {
             let before = old.and_then(|old| {
                 let at = old.vars.binary_search_by_key(var, |(var, _)| *var).ok()?;
                 Some(&old.vars[at].1)
             });
-            let value = match before {
-                Some(before) if round > LIMIT => {
-                    widen.is_stable &= *before == Val::Any;
-                    Val::Any
-                }
-                Some(before) => widen.val(before, new),
-                None => {
-                    widen.is_stable = false;
-                    new.clone()
-                }
+            let value = if let Some(before) = before {
+                widen.val(before, new)
+            } else {
+                widen.is_stable = false;
+                new.clone()
             };
+            widen.uses(&value);
             (*var, value)
         });
-        let head = Head {
-            vars: vars.collect(),
-            phis,
-        };
+        let vars = vars.collect();
+        let phis = (0..joined.phis.len()).map(|j| widen.phi(old, j)).collect();
         if widen.is_stable {
             (joined.head(), true)
         } else {
-            (head, false)
+            (Head { vars, phis }, false)
         }
     }
 }
 
 impl Widen<'_> {
+    /// Notes the symbols in a value.
+    fn uses(&mut self, value: &Val) {
+        let is_used = &mut self.is_used;
+        let mut is = |sym: Sym| {
+            if sym >= NEW {
+                is_used[(sym - NEW) as usize] = true;
+            }
+        };
+        let inside = |value: &Loose, is: &mut dyn FnMut(Sym)| {
+            value.each_bounds(&mut |b| {
+                let edges = b.above.as_slice().iter().chain(b.below.as_slice());
+                edges.for_each(|e| is(e.to));
+            });
+        };
+        match value {
+            Val::Any | Val::Truth(_) => {}
+            Val::Num(x) => is(x.sym),
+            Val::Items { count, item } => {
+                is(count.sym);
+                inside(item, &mut is);
+            }
+            Val::Parts(parts) => parts.iter().for_each(|part| self.uses(part)),
+            Val::Cases(cases) => {
+                let parts = cases.iter().flatten().flat_map(|parts| &**parts);
+                parts.for_each(|part| inside(part, &mut is));
+            }
+        }
+    }
+
     fn phi(&mut self, old: Option<&Head>, j: usize) -> Bounds {
         let joined = self.joined;
         let m = &joined.meetings[j];
         let from = joined.phis[j].from;
         let Some((h, before)) = from.and_then(|h| Some((h, old?.phis.get(h)?))) else {
+            // A variable about which nothing is said has a number all the same, which is new every time.
+            if !self.is_used[j] {
+                return Bounds::ANY;
+            }
             self.is_stable = false;
             let (mut lo, mut hi) = m.range();
             // What takes steps goes on with that. Anything else can already be all there is.
@@ -102,7 +129,7 @@ impl Widen<'_> {
             if grew.1 {
                 hi = jump_up(hi, self.round);
             }
-            return m.bounds_with((lo, hi), |s| !s.grew());
+            return m.bounds_with((lo, hi), |s| !s.grew() && self.is_used(s.to));
         };
         // One that was thought to be the same as another.
         if joined.phis.iter().filter(|p| p.from == Some(h)).count() > 1 {
@@ -116,7 +143,12 @@ impl Widen<'_> {
             not: m.not,
             ..Bounds::within(m.range().0, m.range().1)
         };
-        self.bounds(before, &new, Some(j), find)
+        let out = self.bounds(before, &new, Some(j), find);
+        if self.is_used[j] { out } else { Bounds::ANY }
+    }
+
+    fn is_used(&self, sym: Sym) -> bool {
+        sym < NEW || self.is_used[(sym - NEW) as usize]
     }
 
     /// What is left of `old`, when a round ends within `new` and with the differences that `find` gives.
@@ -143,12 +175,19 @@ impl Widen<'_> {
         }
         for (is_above, edges) in [(true, &old.above), (false, &old.below)] {
             for e in edges.as_slice() {
-                for to in self.names(e.to, at) {
+                let names = self.names(e.to, at);
+                // What it was compared with is gone.
+                self.is_stable &= !names.is_empty();
+                for to in names {
                     let range = self.range(to);
                     let by_range = if is_above { hi - range.0 } else { range.1 - lo };
                     let by = find(to, is_above).map_or(by_range, |by| by.min(by_range));
                     if by > e.by.into() {
                         self.is_stable = false;
+                        continue;
+                    }
+                    // What a number inside of a value names is used by that, which isn't noted yet.
+                    if at.is_some() && !self.is_used(to) {
                         continue;
                     }
                     let edges = if is_above {

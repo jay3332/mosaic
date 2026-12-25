@@ -33,6 +33,7 @@ component Bar {
     Text("Four", when 1 > 2 { set opacity = 60% })
   }
 }
+>> warning style.never 5:22 `open && !open`: this rule can never apply, because its condition can't hold
 >> warning style.never 6:22 `hovered && !hovered`: this rule can never apply, because its condition can't hold
 >> warning style.never 7:24 `window.width < 400px && window.width >= 600px`: this rule can never apply, because its condition can't hold
 >> warning style.never 8:23 `1 > 2`: this rule can never apply, because its condition can't hold
@@ -44,8 +45,10 @@ template Calm for Column {
     when self.width >= 900px { set gap = space.lg }
   }
 }
->> warning style.never 4:10 `self.width >= 900px`: this rule can never apply, because its condition can't hold
->>   2:8 `self.width < 600px`: this has to hold too
+>> template.property 2:8 `self.width`: only components know their size, and `Column` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
+>> template.property 4:10 `self.width`: only components know their size, and `Column` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
 
 ## a rule before one that holds whenever it does
 template Calm for Button {

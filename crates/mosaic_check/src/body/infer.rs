@@ -186,7 +186,7 @@ impl<'a> Body<'_, 'a> {
                 *slot = Some(want);
             }
         }
-        self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
 
         for arg in &args {
@@ -206,6 +206,7 @@ impl<'a> Body<'_, 'a> {
         let found: Vec<Option<TyId>> = type_args.iter().map(|t| Some(*t)).collect();
         if !failed {
             self.check_bounds(&sig, &type_args, given);
+            self.c.no_painter_from_action(given.name, ret, &type_args);
         }
 
         // Everything has its final type now.
@@ -421,7 +422,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
             });
             if !is_open {
-                arg.found = Some(self.check(arg.value, ty));
+                arg.found = Some(self.check_argument(sig, param, arg.value, ty));
                 arg.done = true;
                 continue;
             }
@@ -517,6 +518,7 @@ impl<'a> Body<'_, 'a> {
 
     fn flexible_arguments(
         &mut self,
+        sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &mut [Option<TyId>],
@@ -535,7 +537,7 @@ impl<'a> Body<'_, 'a> {
             };
             let ty = self.c.fill(types[param], known);
             if !self.c.is_open(ty) {
-                arg.found = Some(self.check(value, ty));
+                arg.found = Some(self.check_argument(sig, param, value, ty));
                 arg.done = true;
                 continue;
             }
@@ -665,7 +667,7 @@ impl<'a> Body<'_, 'a> {
 /// Whether a parameter is declared with a type of functions without effects.
 fn must_be_pure(c: &Checker<'_>, sig: &Sig, param: usize) -> bool {
     let ty = c.below_optionals(sig.params[param].ty);
-    matches!(c.kind(ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID)
+    matches!(c.kind(ty), Ty::Func { .. }) && !c.is_action(ty)
 }
 
 /// The function of a lambda that was converted to the type of its place.

@@ -1,6 +1,6 @@
 //! What a frame consists of, before it is known where everything goes.
 
-use mosaic_paint::{Affine, Blend, Coverage, IRect, Image};
+use mosaic_paint::{Affine, Blend, Coverage, Fingerprint, IRect, Image};
 
 use crate::atlas::Atlas;
 use crate::device::{Device, Format, Mix, Texture, TextureInfo};
@@ -392,27 +392,66 @@ pub(crate) struct Pictures {
     all: Vec<Option<Picture>>,
     now: u64,
     pub sent: usize,
+    /// Which have gone to save memory, and when.
+    gone: Vec<(u64, u64)>,
+    /// How often `SPARE_PICTURES` is doubled, and when that was last of use.
+    more: (u32, u64),
 }
 
 /// Bytes of pictures that weren't used recently.
 const SPARE_PICTURES: usize = 64 << 20;
+/// Nothing is kept for more frames than this without being used.
+const FORGET_PICTURES: u64 = 1000;
+/// If a picture is needed again after fewer frames than this, more memory is spent.
+const SOON: u64 = 120;
+/// How often the memory for them may be doubled.
+const MOST_DOUBLINGS: u32 = 3;
 
 impl Pictures {
-    /// Finds a picture, or sends it to the device.
-    pub fn get(&mut self, image: &Image, device: &mut dyn Device) -> u32 {
-        let key = image.id();
+    /// Finds a part of a picture, or sends it to the device.
+    pub fn get(&mut self, image: &Image, part: &IRect, device: &mut dyn Device) -> u32 {
+        let all = image.pixmap().bounds();
+        let mut key = image.id();
+        if *part != all {
+            let mut parts = Fingerprint::new(key);
+            parts.add(u64::from(part.left as u32) << 32 | u64::from(part.top as u32));
+            parts.add(u64::from(part.right as u32) << 32 | u64::from(part.bottom as u32));
+            key = parts.value();
+        }
         let found = self.all.iter_mut().enumerate().find_map(|(i, p)| {
             let p = p.as_mut().filter(|p| p.key == key)?;
-            p.used = self.now;
-            Some(i)
+            Some((i, std::mem::replace(&mut p.used, self.now)))
         });
-        if let Some(i) = found {
+        if let Some((i, used)) = found {
+            if used + 1 < self.now {
+                // It was good that it was kept.
+                self.more.1 = self.now;
+            }
             return i as u32;
         }
-        let (width, height) = (image.width(), image.height());
-        let texture = device.texture(&TextureInfo::new(width, height, Format::Rgba8));
-        let pixels = image.pixmap().bytes();
-        device.write_texture(texture, 0, image.pixmap().bounds(), pixels);
+        // Otherwise two windows with large pictures, or two parts of one, would send theirs in every frame.
+        if let Some(i) = self.gone.iter().position(|g| g.0 == key) {
+            let (_, when) = self.gone.swap_remove(i);
+            if self.now - when < SOON {
+                self.more = ((self.more.0 + 1).min(MOST_DOUBLINGS), self.now);
+            }
+        }
+        let (width, height) = (part.width(), part.height());
+        let info = TextureInfo::new(width as u32, height as u32, Format::Rgba8);
+        let texture = device.texture(&info);
+        let area = IRect::new(0, 0, width as i32, height as i32);
+        let row = all.width() * 4;
+        let rows = &image.pixmap().bytes()[part.top as usize * row..][..height * row];
+        let gathered: Vec<u8>;
+        let pixels = if width == all.width() {
+            rows
+        } else {
+            let rows = rows.chunks_exact(row);
+            let cut = rows.map(|r| &r[part.left as usize * 4..][..width * 4]);
+            gathered = cut.collect::<Vec<_>>().concat();
+            &gathered
+        };
+        device.write_texture(texture, 0, area, pixels);
         self.sent += pixels.len();
         let picture = Some(Picture {
             key,
@@ -435,6 +474,11 @@ impl Pictures {
     /// Ends a frame. Pictures that weren't used for long go, and others too if they take much memory.
     pub fn next(&mut self, device: &mut dyn Device) {
         let now = self.now;
+        if now - self.more.1 >= FORGET_PICTURES {
+            self.more = (0, now);
+        }
+        let spare = SPARE_PICTURES << self.more.0;
+        self.gone.retain(|g| now - g.1 < SOON);
         loop {
             let unused = self.all.iter_mut().filter_map(|p| {
                 let idle = now - p.as_ref()?.used;
@@ -448,11 +492,12 @@ impl Pictures {
                 }
             }
             let Some((idle, oldest)) = oldest else { break };
-            if idle < 1000 && bytes <= SPARE_PICTURES {
+            if idle < FORGET_PICTURES && bytes <= spare {
                 break;
             }
             if let Some(p) = oldest.take() {
                 device.free_texture(p.texture);
+                self.gone.push((p.key, now));
             }
         }
         self.now += 1;
@@ -463,6 +508,8 @@ impl Pictures {
         for p in self.all.drain(..).flatten() {
             device.free_texture(p.texture);
         }
+        self.gone = Vec::new();
+        self.more.0 = 0;
     }
 }
 
@@ -537,6 +584,16 @@ impl Recorder {
     /// Leaves nothing to paint.
     pub fn forget(&mut self) {
         self.begin(IRect::EMPTY, IRect::EMPTY);
+    }
+
+    /// Like `forget`, and gives back the memory of lists.
+    pub fn trim(&mut self) {
+        self.layers = Vec::new();
+        self.data = Vec::new();
+        self.saved = Vec::new();
+        self.scratch = Vec::new();
+        self.backdrops = Vec::new();
+        self.forget();
     }
 
     /// Uses another layer, which is empty.

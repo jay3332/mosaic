@@ -134,6 +134,8 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
     };
     let (events, others): (Vec<usize>, Vec<usize>) = (program.fixed as usize..old.len())
         .filter(|i| !visible.contains(&old[*i]))
+        // The language has a use for these two names.
+        .filter(|i| !matches!(&*old[*i], "children" | "change"))
         .partition(|i| property(*i).is_some());
     for i in others {
         let old = old[i].clone();
@@ -203,8 +205,8 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
                     _ => None,
                 };
                 if let Some(value) = value
-                    && value.ty != Type::Void
                     // A task can have a name, but no type.
+                    && !matches!(value.ty, Type::Void | Type::Text(_))
                     && !matches!(value.kind, Kind::Spawn(_))
                     && self.rng.chance(30)
                 {
@@ -557,12 +559,13 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
     }
     impl Change for Dead<'_> {
         fn block(&mut self, block: &mut Block) {
-            let ends = block.last().is_none_or(|s| matches!(s, Stmt::Expr(_)));
+            // Nothing can stand behind the value of a block, or behind what leaves it.
+            let goes_on =
+                (block.last()).is_some_and(|s| matches!(s, Stmt::Let { .. } | Stmt::Assign(..)));
             if self.rng.chance(25) {
                 let prints = block.iter().any(|s| matches!(s, Stmt::Print(_)));
                 let some = &IDLE[..IDLE.len() - usize::from(!prints)];
-                // The last statement can be the value of the block.
-                let places = block.len() + usize::from(!ends);
+                let places = block.len() + usize::from(goes_on);
                 if places > 0 {
                     block.insert(
                         self.rng.below(places),

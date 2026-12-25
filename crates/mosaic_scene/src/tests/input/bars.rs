@@ -65,6 +65,19 @@ fn they_come_and_go() {
     assert_eq!((shown(&stage), frame.next), (None, None));
 }
 
+/// The clock of a test stands still while a frame follows the other, so they would fade forever.
+#[test]
+fn they_dont_fade_when_motion_takes_no_time() {
+    let mut stage = stage(Axis::Vertical, 200.0, 400.0);
+    stage.scene.set_still(true);
+    stage.wheel(10.0, 10.0, 0.0, 30.0);
+    let (frame, moved) = (stage.check(), stage.now);
+    assert!(shown(&stage).is_some());
+    assert_eq!(frame.next, Some(moved + 800.0));
+    stage.now = moved + 800.0;
+    assert_eq!((stage.check().next, shown(&stage)), (None, None));
+}
+
 #[test]
 fn without_motion_they_go_with_the_frame_that_they_ask_for() {
     // The second is for tests, in which motion takes no time.

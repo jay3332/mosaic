@@ -110,15 +110,19 @@ impl Checker {
                 continue;
             }
             let ready = Self::prepared(checked.program);
-            if ready.is_err() && results.iter().filter(|r| r.is_none()).count() > 1 {
-                // One of them is the reason. Each is looked at alone.
-                return (sources.iter().zip(results))
-                    .map(|(source, result)| {
-                        result.map_or_else(
-                            || Self::default().accepts_together(&[source]).remove(0),
-                            Err,
-                        )
-                    })
+            let open: Vec<&str> = (sources.iter().zip(&results))
+                .filter_map(|(source, result)| result.is_none().then_some(*source))
+                .collect();
+            if ready.is_err() && open.len() > 1 {
+                // One of them is the reason.
+                let (some, others) = open.split_at(open.len() / 2);
+                let mut found = self.accepts(some);
+                found.extend(self.accepts(others));
+                let mut found = found.into_iter();
+                let mut next = || found.next().expect("one for each that is open");
+                return results
+                    .into_iter()
+                    .map(|result| result.map_or_else(&mut next, Err))
                     .collect();
             }
             return (self.files.iter().zip(results))
@@ -152,8 +156,6 @@ impl Checker {
             )),
             None => Ok(()),
         };
-        let mut program = program;
-        super::theme::complete(&mut program);
         valid(&program, Stage::Checked, "check")?;
         // Without a test, nothing leads to the function that does everything.
         let options = MonoOptions {

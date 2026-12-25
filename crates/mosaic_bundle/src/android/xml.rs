@@ -64,6 +64,7 @@ const ATTRIBUTES: &[(&str, u32)] = &[
     ("supportsRtl", 0x0101_03af),
     ("extractNativeLibs", 0x0101_04ea),
     ("appCategory", 0x0101_0545),
+    ("foregroundServiceType", 0x0101_0599),
     ("pathSuffix", 0x0101_061e),
     ("usesPermissionFlags", 0x0101_0644),
     ("localeConfig", 0x0101_065b),

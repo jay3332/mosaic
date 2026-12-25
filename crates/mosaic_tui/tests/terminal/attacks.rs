@@ -197,6 +197,44 @@ fn marks_without_letters() {
     }
 }
 
+/// What only says how the character before it is meant, or joins it with the next one, changes nothing where that makes no
+/// sense: some terminals would take another number of cells then.
+#[test]
+fn marks_that_mean_nothing() {
+    for (words, letters) in [
+        (" \u{200D}\u{FE0F}漢b", " 漢b"),
+        ("a\u{FE0F}漢", "a漢"),
+        ("漢\u{FE0E}b", "漢b"),
+        ("⚡\u{FE0E}b", "⚡b"),
+        ("a\u{200D}漢b", "a漢b"),
+        ("👩\u{200D}b", "👩b"),
+        ("☺\u{FE0E}b", "☺\u{FE0E}b"),
+        ("❤\u{FE0F}b", "❤\u{FE0F}b"),
+        ("1\u{FE0F}\u{20E3}b", "1\u{FE0F}\u{20E3}b"),
+        ("👩\u{200D}🚀b", "👩\u{200D}🚀b"),
+        ("क\u{94D}\u{200D}b", "क\u{94D}b"),
+    ] {
+        let world = World::show(12, 2, &row().with([text("("), text(words), text(")")]));
+        assert_eq!(world.terminal.line(0), format!("({letters})"), "{words:?}");
+    }
+}
+
+/// The flag of a region has seven characters. Tmux, which has no room for them, gets the first.
+#[test]
+fn flags_of_regions() {
+    let england = "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    for (joins, shown) in [(true, england), (false, "🏴")] {
+        let can = Abilities {
+            joins,
+            ..Abilities::default()
+        };
+        let mut world = World::with(12, 1, can, |c| c);
+        world.add(&row().with([text(england), text(")")]));
+        world.check();
+        assert_eq!(world.terminal.line(0), format!("{shown})"));
+    }
+}
+
 /// A letter with a thousand accents is one with a few.
 #[test]
 fn piles_of_marks() {

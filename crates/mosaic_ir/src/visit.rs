@@ -685,6 +685,7 @@ macro_rules! visitor {
                     v.theme_id(&$($m)? app.theme);
                     v.theme_id(&$($m)? app.dark_theme);
                     v.theme_id(&$($m)? app.terminal_theme);
+                    v.theme_id(&$($m)? app.terminal_dark_theme);
                     for w in &$($m)? app.windows {
                         v.comp_id(&$($m)? w.comp, None);
                         for (_, e) in &$($m)? w.args { v.expr(e) }

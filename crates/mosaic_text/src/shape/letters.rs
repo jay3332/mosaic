@@ -6,6 +6,7 @@
 //! rule, some pairs of characters are left out, those that are missed least. No rule applies to text without them.
 
 use read_fonts::{ReadError, TableProvider, model::Font};
+use std::cell::Cell;
 
 /// The flags of each rule, and what it applies to: some characters next to each other, one of each set.
 type Rules = Vec<(usize, Vec<u128>)>;
@@ -31,6 +32,10 @@ const SKIPS: usize = 6;
 /// Most rules that are looked at, and most tables of them.
 const MANY: usize = 1 << 16;
 
+/// Most entries of tables that are looked at. Many rules can share a table, so a small font could keep this busy for
+/// hours.
+const MOST: usize = 1 << 21;
+
 /// Characters that text has a lot of.
 const COMMON: u128 = {
     let all = b" 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.,-:/'$%!?";
@@ -45,7 +50,10 @@ const COMMON: u128 = {
 impl Letters {
     pub fn of(font: &Font) -> Self {
         let charmap = font.charmap();
-        let mut glyphs = Glyphs::default();
+        let mut glyphs = Glyphs {
+            left: Cell::new(MOST),
+            ..Glyphs::default()
+        };
         for c in 0x20..0x7Fu32 {
             let glyph = charmap.map_unicode(c).map_or(0, |g| g.to_u32());
             if glyph != 0 {
@@ -53,12 +61,13 @@ impl Letters {
             }
         }
         let mut out = Self {
-            plain: glyphs.0.iter().fold(0, |all, g| all | g.1),
+            plain: glyphs.all.iter().fold(0, |all, g| all | g.1),
             paired: 0,
             apart: vec![0; 128],
         };
         // A font with rules of an unknown kind is left to the shaper.
-        if out.read(font, &mut glyphs).is_none() {
+        let read = out.read(font, &mut glyphs);
+        if read.is_none() {
             out.plain = 0;
         }
         out
@@ -121,6 +130,7 @@ impl Letters {
         let (scripts, features, lookups) = (table.follow(4)?, table.follow(6)?, table.follow(8)?);
         for n in 0..scripts.get(0)? {
             let script = scripts.follow(6 + n * 6)?;
+            glyphs.spend(script.get(2)?)?;
             for n in 0..=script.get(2)? {
                 // The one for all languages comes first.
                 let at = if n == 0 { 0 } else { 2 + n * 6 };
@@ -166,8 +176,8 @@ impl Letters {
         if !places {
             // Glyphs that take the place of others on their own.
             let mut before = 0;
-            while before != glyphs.0.len() {
-                before = glyphs.0.len();
+            while before != glyphs.all.len() {
+                before = glyphs.all.len();
                 for (kind, _, rule) in &rules {
                     if *kind == 1 {
                         glyphs.replace(*rule)?;
@@ -269,22 +279,32 @@ fn exists<T>(table: Result<T, ReadError>) -> Option<Result<T, ReadError>> {
 
 /// Glyphs that characters can become on their own, in order, and those characters.
 #[derive(Default)]
-struct Glyphs(Vec<(usize, u128)>);
+struct Glyphs {
+    all: Vec<(usize, u128)>,
+    /// How many entries of tables may still be looked at.
+    left: Cell<usize>,
+}
 
 impl Glyphs {
+    /// Gives up if a font takes too long.
+    fn spend(&self, steps: usize) -> Option<()> {
+        self.left.set(self.left.get().checked_sub(steps)?);
+        Some(())
+    }
+
     fn place(&self, glyph: usize) -> Result<usize, usize> {
-        self.0.binary_search_by_key(&glyph, |g| g.0)
+        self.all.binary_search_by_key(&glyph, |g| g.0)
     }
 
     fn add(&mut self, glyph: usize, chars: u128) {
         match self.place(glyph) {
-            Ok(n) => self.0[n].1 |= chars,
-            Err(n) => self.0.insert(n, (glyph, chars)),
+            Ok(n) => self.all[n].1 |= chars,
+            Err(n) => self.all.insert(n, (glyph, chars)),
         }
     }
 
     fn of(&self, glyph: usize) -> u128 {
-        self.place(glyph).map_or(0, |n| self.0[n].1)
+        self.place(glyph).map_or(0, |n| self.all[n].1)
     }
 
     /// The glyphs that are in a table, as places in this list, and the number of each in the table. In a table of
@@ -297,6 +317,7 @@ impl Glyphs {
             _ => return None,
         };
         let mut out = Vec::new();
+        self.spend(1 + count)?;
         // Tables are in order, so the place is near the last one.
         let mut from = 0;
         for n in 0..count {
@@ -309,16 +330,17 @@ impl Glyphs {
                 let glyph = table.get(4 + n * 2)?;
                 (glyph, glyph, n)
             };
-            while from > 0 && self.0[from - 1].0 >= first {
+            while from > 0 && self.all[from - 1].0 >= first {
                 from -= 1;
             }
-            while from < self.0.len() && self.0[from].0 < first {
+            while from < self.all.len() && self.all[from].0 < first {
                 from += 1;
             }
-            for (at, (glyph, _)) in self.0.iter().enumerate().skip(from) {
+            for (at, (glyph, _)) in self.all.iter().enumerate().skip(from) {
                 if *glyph > last {
                     break;
                 }
+                self.spend(1)?;
                 out.push((
                     at,
                     if classes {
@@ -335,18 +357,20 @@ impl Glyphs {
     /// The characters whose glyphs are in a table.
     fn covered(&self, coverage: Table<'_>) -> Option<u128> {
         let found = self.find(coverage, false)?;
-        Some(found.iter().fold(0, |all, (at, _)| all | self.0[*at].1))
+        Some(found.iter().fold(0, |all, (at, _)| all | self.all[*at].1))
     }
 
     /// The characters of each class.
     fn classes(&self, classes: Table<'_>) -> Option<Vec<u128>> {
         let mut out = vec![0];
-        let mut others = self.0.clone();
+        let mut others = self.all.clone();
+        self.spend(others.len())?;
         for (at, class) in self.find(classes, true)? {
             if out.len() <= class {
+                self.spend(class)?;
                 out.resize(class + 1, 0);
             }
-            out[class] |= self.0[at].1;
+            out[class] |= self.all[at].1;
             others[at].1 = 0;
         }
         // Those that no class has are in the first.
@@ -358,7 +382,8 @@ impl Glyphs {
 
     /// Adds the glyphs that these are replaced with one by one.
     fn replace(&mut self, rule: Table<'_>) -> Option<()> {
-        let old = self.0.clone();
+        let old = self.all.clone();
+        self.spend(old.len())?;
         for (at, index) in self.find(rule.follow(2)?, false)? {
             let (glyph, chars) = old[at];
             let new = match rule.get(0)? {
@@ -366,6 +391,8 @@ impl Glyphs {
                 2 => rule.get(6 + index * 2)?,
                 _ => return None,
             };
+            // What comes after it moves.
+            self.spend(1 + self.all.len() / 16)?;
             self.add(new, chars);
         }
         Some(())
@@ -376,7 +403,8 @@ impl Glyphs {
             let set = rule.follow(6 + index * 2)?;
             for n in 0..set.get(0)? {
                 let ligature = set.follow(2 + n * 2)?;
-                let mut sets = vec![self.0[at].1];
+                self.spend(1 + ligature.get(2)?)?;
+                let mut sets = vec![self.all[at].1];
                 for n in 1..ligature.get(2)? {
                     sets.push(self.of(ligature.get(2 + n * 2)?));
                 }
@@ -390,9 +418,13 @@ impl Glyphs {
     fn chain(&self, rule: Table<'_>, flags: usize, found: &mut Rules) -> Option<()> {
         match rule.get(0)? {
             1 => {
+                let of = |_, glyph| {
+                    self.spend(1)?;
+                    Some(self.of(glyph))
+                };
                 for (at, index) in self.find(rule.follow(2)?, false)? {
-                    let (at, first) = (6 + index * 2, self.0[at].1);
-                    chains(rule, at, first, &|_, glyph| self.of(glyph), flags, found)?;
+                    let (at, first) = (6 + index * 2, self.all[at].1);
+                    chains(rule, at, first, &of, flags, found)?;
                 }
             }
             2 => {
@@ -406,9 +438,12 @@ impl Glyphs {
                         self.classes(rule.follow(at)?)?
                     };
                 }
-                let of = |part: usize, class| classes[part].get(class).map_or(0, |c| *c);
+                let of = |part: usize, class| {
+                    self.spend(1)?;
+                    Some(classes[part].get(class).map_or(0, |c| *c))
+                };
                 for class in 0..rule.get(10)? {
-                    let first = of(1, class) & coverage;
+                    let first = of(1, class)? & coverage;
                     chains(rule, 12 + class * 2, first, &of, flags, found)?;
                 }
             }
@@ -427,7 +462,7 @@ fn chains(
     table: Table<'_>,
     at: usize,
     first: u128,
-    of: &dyn Fn(usize, usize) -> u128,
+    of: &dyn Fn(usize, usize) -> Option<u128>,
     flags: usize,
     found: &mut Rules,
 ) -> Option<()> {
@@ -437,7 +472,7 @@ fn chains(
     let set = table.follow(at)?;
     for n in 0..set.get(0)? {
         let rule = set.follow(2 + n * 2)?;
-        let mut sets = rule.parts(0, 1, &|part, at| Some(of(part, rule.get(at)?)))?;
+        let mut sets = rule.parts(0, 1, &|part, at| of(part, rule.get(at)?))?;
         sets.insert(rule.get(0)?, first);
         keep(found, flags, sets)?;
     }

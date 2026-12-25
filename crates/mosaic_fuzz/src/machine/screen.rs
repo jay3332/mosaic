@@ -184,6 +184,9 @@ impl Eval<'_> {
                     if self.screen.nodes[item.node].is_gone {
                         break;
                     }
+                    if typed == self.text_of(item.node, "value") {
+                        continue;
+                    }
                     let value = Value::text(&typed);
                     self.turn(|this| this.node_event(item.node, "change", vec![value]))?;
                     typed = self.text_of(item.node, "value");

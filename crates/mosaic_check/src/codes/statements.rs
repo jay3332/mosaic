@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     error(
         "assign.map_entry",
         "The entry may be missing",
-        "`map[key]` is `none` when there is no such key, so its value can't be changed in place. Say what happens without one: `map[key] = (map[key] ?? 0) + 1`.",
+        "`map[key]` is `none` when there is no such key, so its value can't be changed in place. Say what happens without one: `map[key] = (map[key] ?? 0) + 1`. `map[key]?.count += 1` changes a part of an entry only if it is there.",
         r#"
 func count(words: List<string>) -> Map<string, int> {
   var counts: Map<string, int> = [:]

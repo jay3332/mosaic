@@ -13,6 +13,9 @@ use crate::replay::{Example, Replay};
 /// The most classes of states in which a statement is looked at.
 const MOST_CLASSES: usize = 256;
 
+/// How often the solver is asked for a step if nobody wrote the statement: the ones of `mosaic check` itself.
+const QUERIES_FOR_UNASKED: usize = 100;
+
 impl<'p> Prover<'p> {
     /// Decides a statement about states or turns.
     pub(crate) fn over_time(
@@ -171,7 +174,11 @@ impl<'p> Prover<'p> {
             refutation = Some(result);
             Ok(())
         };
-        let found = Walk::new(explored, Some(&mut check)).to_any(&spots);
+        let mut walk = Walk::new(explored, Some(&mut check));
+        if self.assumed.usual_window {
+            walk.most_queries = QUERIES_FOR_UNASKED;
+        }
+        let found = walk.to_any(&spots);
         found.ok()?;
         refutation.map(|refutation| Verdict::Refuted(Box::new(refutation)))
     }

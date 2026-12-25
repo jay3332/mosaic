@@ -416,7 +416,7 @@ impl<'p> Gen<'p> {
         let test = if op == Binary::And {
             js::Expr::from(var)
         } else {
-            js::Expr::from(var).not()
+            js::Expr::from(var).negated()
         };
         self.out.push(Stmt::new(Js::If(test, then, Vec::new())));
         var.into()
@@ -480,7 +480,7 @@ impl<'p> Gen<'p> {
             self.out.push(Stmt::expr(test));
         } else if then.is_empty() {
             self.out
-                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+                .push(Stmt::new(Js::If(test.negated(), or_else, Vec::new())));
         } else {
             self.out.push(Stmt::new(Js::If(test, then, or_else)));
         }

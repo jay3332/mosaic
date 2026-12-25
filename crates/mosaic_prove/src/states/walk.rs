@@ -14,7 +14,7 @@ use super::decide::{Next, Spot};
 use super::follow::Act;
 use super::graph::{Edge, Explored};
 use super::plan::{DEEPEST, Own, World, cells_of, seen};
-use super::stage::{Failed, Given, Planned, Real, Stage};
+use super::stage::{Done, Failed, Given, Planned, Real, Stage};
 use super::values::Fixed;
 use crate::answer::Input;
 use crate::exec::Moment;
@@ -29,6 +29,9 @@ const MOST_INPUTS: usize = 3;
 
 /// How many ways are tried in the interpreter.
 const MOST_RUNS: usize = 12;
+
+/// How many runs may show what the cells are after a step for which the model can only guess.
+const MOST_LOOKS: usize = 60;
 
 /// How many places of the graph are looked for.
 const MOST_SPOTS: usize = 12;
@@ -73,6 +76,7 @@ pub(super) type Check<'a, 'p> =
     &'a mut dyn FnMut(&mut Explored<'p>, &Found, &[Own]) -> Result<(), Option<String>>;
 
 /// A state with known values.
+#[derive(Clone)]
 struct Place {
     class: usize,
     /// How many tasks wait at each point. The class only says so up to two.
@@ -81,6 +85,18 @@ struct Place {
     parent: Option<usize>,
     step: Planned,
     depth: usize,
+    /// The cells may be others in a run.
+    is_guess: bool,
+    /// They are others.
+    is_wrong: bool,
+}
+
+/// Something that a run showed: what the cells are after a step for which the model can only guess.
+struct Learned {
+    before: Vec<Fixed>,
+    does: String,
+    expected: Vec<Fixed>,
+    real: Vec<Fixed>,
 }
 
 /// A search for one place in the graph.
@@ -98,6 +114,52 @@ struct Trip<'s> {
     queue: BinaryHeap<Reverse<(usize, usize)>>,
 }
 
+impl Trip<'_> {
+    /// The cells that a step to a place starts with. Nothing if that is the first step.
+    fn cells_before(&self, place: &Place) -> Vec<Fixed> {
+        let parent = place.parent.map(|parent| self.places[parent].cells.clone());
+        parent.unwrap_or_default()
+    }
+
+    /// Looks at a place later.
+    fn add(&mut self, place: Place) {
+        let Some(left) = self.distances[place.class] else {
+            return;
+        };
+        let id = self.places.len();
+        self.queue.push(Reverse((place.depth + left * TURN, id)));
+        self.places.push(place);
+    }
+
+    fn state(place: &Place) -> (usize, Vec<u32>, Vec<Fixed>) {
+        (place.class, place.waits.clone(), place.cells.clone())
+    }
+
+    /// The places on the way to one, and that one.
+    fn way_to(&self, at: usize) -> Vec<usize> {
+        let way = std::iter::successors(Some(at), |at| self.places[*at].parent);
+        let mut way: Vec<usize> = way.collect();
+        way.reverse();
+        way
+    }
+
+    /// Whether the cells are others in a run, here or on the way.
+    fn is_wrong(&self, at: usize) -> bool {
+        let mut way = std::iter::successors(Some(at), |at| self.places[*at].parent);
+        way.any(|at| self.places[at].is_wrong)
+    }
+
+    /// Nothing leads through this place. Another way to the places behind it may do.
+    fn forget(&mut self, at: usize) {
+        self.places[at].is_wrong = true;
+        for behind in at..self.places.len() {
+            if self.is_wrong(behind) {
+                self.seen.remove(&Self::state(&self.places[behind]));
+            }
+        }
+    }
+}
+
 /// Looks for ways.
 pub(super) struct Walk<'a, 'p> {
     pub(super) explored: &'a mut Explored<'p>,
@@ -108,8 +170,15 @@ pub(super) struct Walk<'a, 'p> {
     pub(super) stage: Stage,
     /// Decides what the model can't.
     check: Option<Check<'a, 'p>>,
-    queries: usize,
+    pub(super) queries: usize,
+    /// How many there may be.
+    pub(super) most_queries: usize,
     runs: usize,
+    /// How many runs only showed what the cells are after a step.
+    looks: usize,
+    learned: Vec<Learned>,
+    /// Turns after which the model can only guess what some of the cells are.
+    guesses: Vec<bool>,
     problem: Option<String>,
 }
 
@@ -148,38 +217,42 @@ impl<'a, 'p> Walk<'a, 'p> {
             stage,
             check,
             queries: 0,
+            most_queries: MOST_QUERIES,
             runs: 0,
+            looks: 0,
+            learned: Vec::new(),
+            guesses: Vec::new(),
             problem: None,
         };
         for turn in 0..walk.explored.turns.all.len() {
-            walk.look_at(turn);
+            let is_guess = walk.look_at(turn);
+            walk.guesses.push(is_guess);
         }
         walk
     }
 
-    /// The solver has to know the shapes of all values before it is asked for some.
-    fn look_at(&mut self, turn: usize) {
+    /// The solver has to know the shapes of all values before it is asked for some. Whether it can only guess the cells after the turn.
+    fn look_at(&mut self, turn: usize) -> bool {
+        let mut is_guess = false;
         for value in self.after(turn) {
-            self.explored.m().look_into(&value, DEEPEST);
+            let m = self.explored.m();
+            m.look_into(&value, DEEPEST);
+            is_guess |= m.is_guess(&value);
         }
         let turn = &self.explored.turns.all[turn];
         let mut outside = turn.inputs.clone();
-        let mut args = Vec::new();
         for done in &turn.acts {
             if let Act::Call(call) = &done.act {
                 outside.push(call.answer.clone());
-                args.extend(call.args.iter().cloned());
             }
         }
         let m = self.explored.m();
-        for arg in args {
-            m.look_into(&arg, DEEPEST);
-        }
         for given in outside {
             if let Some(value) = seen(m, &given.path) {
                 m.look_into(&value, DEEPEST);
             }
         }
+        is_guess
     }
 
     /// Looks for the shortest run that gets to one of these places.
@@ -234,17 +307,21 @@ impl<'a, 'p> Walk<'a, 'p> {
             let model = self.usual_model(&there)?;
             let world = self.world(&model);
             let goal = self.cells_in(&model);
-            let mut trip = Trip {
-                spot,
-                world: &world,
-                goal: &goal,
-                distances: self.explored.distances(&self.only(spot.class)),
-                places: Vec::new(),
-                seen: HashSet::new(),
-                queue: BinaryHeap::new(),
-            };
-            if let Some(found) = self.go(index, &mut trip, limit) {
-                return Some(found);
+            let is_state = self.check.is_some() && spot.turn.is_none();
+            let shortcut = is_state.then(|| self.shortcut(&goal, &world)).flatten();
+            for world in shortcut.iter().chain([&world]) {
+                let mut trip = Trip {
+                    spot,
+                    world,
+                    goal: &goal,
+                    distances: self.explored.distances(&self.only(spot.class)),
+                    places: Vec::new(),
+                    seen: HashSet::new(),
+                    queue: BinaryHeap::new(),
+                };
+                if let Some(found) = self.go(index, &mut trip, limit) {
+                    return Some(found);
+                }
             }
             let other = !Formula::and(world.pins);
             if is_false(&other) {
@@ -270,7 +347,7 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     /// The model follows all of a turn, and it changes nothing outside of the component.
-    fn only_planned(&self, turn: usize) -> Vec<Formula> {
+    pub(super) fn only_planned(&self, turn: usize) -> Vec<Formula> {
         let turn = &self.explored.turns.all[turn];
         let outside = turn.outside.iter().map(|issue| !&issue.when);
         outside.chain([!&turn.changes_outside]).collect()
@@ -305,17 +382,23 @@ impl<'a, 'p> Walk<'a, 'p> {
     ) -> Option<(usize, Found)> {
         self.steps_from(None, trip);
         while let Some(Reverse((_, at))) = trip.queue.pop() {
-            if self.queries > MOST_QUERIES || self.runs > MOST_RUNS {
+            if self.queries > self.most_queries || self.runs > MOST_RUNS {
                 return None;
             }
+            if trip.is_wrong(at) {
+                continue;
+            }
             let place = &trip.places[at];
-            let state = (place.class, place.waits.clone(), place.cells.clone());
+            let state = Trip::state(place);
             let cost = place.depth + usize::from(trip.spot.turn.is_some()) * TURN;
             // Whoever got there first took the best way.
             if limit.is_some_and(|limit| cost >= limit) || !trip.seen.insert(state) {
                 continue;
             }
-            if place.class == trip.spot.class
+            if trip.places[at].is_guess && self.looks < MOST_LOOKS && !self.look_ahead(trip, at) {
+                continue;
+            }
+            if trip.places[at].class == trip.spot.class
                 && let Some(found) = self.arrive(index, trip, at)
             {
                 return Some((cost, found));
@@ -343,9 +426,9 @@ impl<'a, 'p> Walk<'a, 'p> {
         facts.extend(trip.world.calm.iter().cloned());
         let mut steps: Vec<((usize, usize), Option<Planned>)> = Vec::new();
         for edge in edges {
-            let Some(left) = trip.distances[edge.to] else {
+            if trip.distances[edge.to].is_none() {
                 continue;
-            };
+            }
             let Some(waits) = self
                 .explored
                 .really_waiting(&waits, edge.turn, edge.outcome)
@@ -369,19 +452,20 @@ impl<'a, 'p> Walk<'a, 'p> {
             let Some(step) = step else {
                 continue;
             };
-            let cells = step.cells.clone();
             let at_once = step.calls.iter().filter(|call| call.is_early).count();
             let depth = depth + TURN + at_once * AT_ONCE;
-            let id = trip.places.len();
-            trip.queue.push(Reverse((depth + left * TURN, id)));
-            trip.places.push(Place {
+            let place = Place {
                 class: edge.to,
                 waits,
-                cells,
+                cells: step.cells.clone(),
                 parent: from,
                 step,
                 depth,
-            });
+                is_guess: self.guesses[edge.turn],
+                is_wrong: false,
+            };
+            let place = self.as_learned(trip, place);
+            trip.add(place);
         }
     }
 
@@ -393,7 +477,7 @@ impl<'a, 'p> Walk<'a, 'p> {
         outcome: usize,
         goal: Option<&[Fixed]>,
     ) -> Option<Planned> {
-        if self.queries > MOST_QUERIES || !self.can_be_tried(turn) {
+        if self.queries > self.most_queries || !self.can_be_tried(turn) {
             return None;
         }
         self.queries += 1;
@@ -418,11 +502,10 @@ impl<'a, 'p> Walk<'a, 'p> {
     }
 
     /// Tries the way to a state in the class of the goal, and one more turn if the goal is a turn.
-    fn arrive(&mut self, index: usize, trip: &Trip<'_>, at: usize) -> Option<Found> {
+    fn arrive(&mut self, index: usize, trip: &mut Trip<'_>, at: usize) -> Option<Found> {
         let spot = trip.spot;
-        let way = std::iter::successors(Some(at), |at| trip.places[*at].parent);
-        let mut plan: Vec<Planned> = way.map(|at| trip.places[at].step.clone()).collect();
-        plan.reverse();
+        let way = trip.way_to(at);
+        let mut plan: Vec<Planned> = way.iter().map(|at| trip.places[*at].step.clone()).collect();
         let mut facts = self.pins(&trip.places[at].cells);
         facts.extend(trip.world.pins.iter().cloned());
         facts.extend(spot.known.iter().cloned());
@@ -459,31 +542,12 @@ impl<'a, 'p> Walk<'a, 'p> {
                 chosen.push(!&self.explored.turns.all[turn].changes_outside);
             }
         }
-        let has_next = spot.next.as_ref().and_then(|next| {
-            let cells = &plan.last()?.cells;
-            self.next_step(trip.world, cells, next)
-        });
-        let more = usize::from(has_next.is_some());
-        plan.extend(has_next);
-        self.runs += 1;
-        let done = match self.stage.run(&trip.world.given, &plan) {
-            Ok(done) => done,
-            Err(failed) => {
-                self.problem.get_or_insert(match failed {
-                    Failed::Untried(what) => what,
-                    Failed::Else(step) => {
-                        format!("the program does something else than expected in step {step}")
-                    }
-                });
-                return None;
-            }
-        };
-        let mut states = done.states;
-        states.truncate(states.len() - more);
-        let cause = done.steps[states.len() - 1].first();
+        let steps = plan.len();
+        let (done, mut states) = self.run(trip, &way, plan)?;
+        states.truncate(steps);
+        let cause = done.steps[steps - 1].first();
         let after = spot.turn.and_then(|_| states.pop());
-        let after = after.map(|state| self.all_cells(&state));
-        let before = self.all_cells(&states.pop().unwrap_or_default());
+        let before = states.pop().unwrap_or_default();
         let mut pins = self.pins(&before);
         pins.extend(trip.world.pins.iter().cloned());
         pins.extend(chosen);
@@ -527,6 +591,172 @@ impl<'a, 'p> Walk<'a, 'p> {
                 None
             }
         }
+    }
+
+    /// Runs a plan, and one more turn if that is what is wrong with the place. Also gives the cells after each step.
+    ///
+    /// The model may know less about the cells after a step than the program does: the items of a list that got another one, or a product. If
+    /// they are others than expected, the search goes on from what they are.
+    fn run(
+        &mut self,
+        trip: &mut Trip<'_>,
+        way: &[usize],
+        mut plan: Vec<Planned>,
+    ) -> Option<(Done, Vec<Vec<Fixed>>)> {
+        let steps = plan.len();
+        loop {
+            if let (Some(next), Some(last)) = (&trip.spot.next, plan.last()) {
+                let next = self.next_step(trip.world, &last.cells, next);
+                plan.extend(next);
+            }
+            self.runs += 1;
+            let done = self.stage.run(&trip.world.given, &plan);
+            let states: Vec<_> = done
+                .states
+                .iter()
+                .map(|state| self.all_cells(state))
+                .collect();
+            let pairs = states.iter().zip(&plan);
+            let is_other = |(real, step): (&Vec<Fixed>, &Planned)| {
+                !real
+                    .iter()
+                    .zip(&step.cells)
+                    .all(|(real, cell)| real.is_near(cell))
+            };
+            let other = pairs.map(is_other).position(|is_other| is_other);
+            let step = match (other, &done.failed) {
+                (Some(step), _)
+                    if step < way.len() && self.correct(trip, way[step], &states[step]) =>
+                {
+                    return None;
+                }
+                (Some(step), _) if (way.len()..steps).contains(&step) && self.runs <= MOST_RUNS => {
+                    plan.truncate(steps);
+                    plan[step].cells.clone_from(&states[step]);
+                    if trip.spot.next.is_some() {
+                        continue;
+                    }
+                    return Some((done, states));
+                }
+                (None, None) => return Some((done, states)),
+                (None, Some(Failed::Untried(what))) => {
+                    self.problem.get_or_insert_with(|| what.clone());
+                    return None;
+                }
+                (Some(step), _) | (None, &Some(Failed::Else(step))) => step,
+            };
+            self.problem.get_or_insert_with(|| {
+                format!("the program does something else than expected in step {step}")
+            });
+            return None;
+        }
+    }
+
+    /// Runs the way to a place where the model can only guess what the cells are, unless that is known by now. Says whether it was right.
+    fn look_ahead(&mut self, trip: &mut Trip<'_>, at: usize) -> bool {
+        let real = match self.learned(trip, &trip.places[at]) {
+            Some(real) => real,
+            None => {
+                self.looks += 1;
+                let way = trip.way_to(at);
+                let plan = way.iter().map(|at| trip.places[*at].step.clone());
+                let plan: Vec<Planned> = plan.collect();
+                let done = self.stage.run(&trip.world.given, &plan);
+                let Some(real) = done.states.get(way.len() - 1) else {
+                    // It is said why when it is the way to the goal.
+                    return true;
+                };
+                self.all_cells(real)
+            }
+        };
+        let expected = &trip.places[at].cells;
+        if real.iter().zip(expected).all(|(a, b)| a.is_near(b)) {
+            self.learn(trip, at, expected.clone());
+            return true;
+        }
+        if !self.correct(trip, at, &real) {
+            trip.forget(at);
+        }
+        false
+    }
+
+    fn learn(&mut self, trip: &Trip<'_>, at: usize, real: Vec<Fixed>) {
+        let place = &trip.places[at];
+        if self.learned(trip, place).is_none() {
+            self.learned.push(Learned {
+                before: trip.cells_before(place),
+                does: format!("{:?}", place.step.does),
+                expected: place.cells.clone(),
+                real,
+            });
+        }
+    }
+
+    /// The cells at a place are others than expected. Adds another place with what they really are, if the graph has it.
+    fn correct(&mut self, trip: &mut Trip<'_>, at: usize, real: &[Fixed]) -> bool {
+        let old = trip.places[at].clone();
+        let pairs = old.cells.iter().zip(real);
+        // Some can't be told, such as those of a component of which there are two.
+        let real = pairs.map(|(cell, real)| match real {
+            Fixed::Other => cell.clone(),
+            real => real.clone(),
+        });
+        let real: Vec<Fixed> = real.collect();
+        let Some(place) = self.really(trip, &old, real.clone()) else {
+            return false;
+        };
+        self.learn(trip, at, real);
+        trip.forget(at);
+        trip.add(place);
+        true
+    }
+
+    /// The same place with other cells, if the graph has it.
+    fn really(&mut self, trip: &Trip<'_>, place: &Place, cells: Vec<Fixed>) -> Option<Place> {
+        let mut facts = self.pins(&cells);
+        facts.extend(trip.world.pins.iter().cloned());
+        let model = self.explored.model_of(facts)?;
+        let options = self.explored.aspects.iter().map(|aspect| {
+            let found = aspect.before.iter().position(|when| model.holds(when));
+            found.map_or(u8::MAX, |option| option as u8)
+        });
+        let options: Vec<u8> = options.collect();
+        let old = &self.explored.classes[place.class];
+        let class = self.explored.classes.iter().position(|class| {
+            class.options == options && class.waits == old.waits && class.is_new == old.is_new
+        })?;
+        trip.distances[class]?;
+        let step = Planned {
+            cells: cells.clone(),
+            ..place.step.clone()
+        };
+        Some(Place {
+            class,
+            cells,
+            step,
+            is_guess: false,
+            ..place.clone()
+        })
+    }
+
+    /// The cells at a place, if a run has shown them.
+    fn learned(&self, trip: &Trip<'_>, place: &Place) -> Option<Vec<Fixed>> {
+        if self.learned.is_empty() {
+            return None;
+        }
+        let before = trip.cells_before(place);
+        let does = format!("{:?}", place.step.does);
+        let known = self.learned.iter().find(|known| {
+            known.expected == place.cells && known.before == before && known.does == does
+        });
+        known.map(|known| known.real.clone())
+    }
+
+    /// The place with the cells that an earlier run showed, if there was one.
+    fn as_learned(&mut self, trip: &Trip<'_>, place: Place) -> Place {
+        let real = self.learned(trip, &place);
+        real.and_then(|real| self.really(trip, &place, real))
+            .unwrap_or(place)
     }
 
     /// Makes one of the turns that can come next, so that the run shows it.
