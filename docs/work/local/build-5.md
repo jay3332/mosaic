@@ -15,13 +15,13 @@ Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/andro
 - **A job on GitHub** builds `todo` and `album`, starts them in an iPhone simulator and an Android emulator, and keeps a picture of each. Here: `python3 crates/mosaic_cli/tests/examples/phone.py ios`.
 
 ## How it was tested
-Here in the iPhone simulator, without its window. `mosaic_scene` 503 of 503, with a new test for covered edges in both directions of writing.
+`todo` in the iPhone simulator, without its window, and in the emulator of Android 15 on GitHub: the title is below the clock, the content above the keyboard, and TalkBack finds the field, the button and the choice. `mosaic_scene` 503 of 503, with a new test for covered edges in both directions of writing.
 
 ## Questions
 1. Should a game or a map be able to use all of the screen, below the clock too? Proposal: not now; later a property of the window.
 
 ## To go on
-- Android, as soon as the job says what is wrong there: this computer has no NDK.
+Nothing for phones. After it: state that a page keeps while it changes, and web components, which both need `mosaic_js`.
 
 ## For others
 - `effects-4` has two finds from here: a picture that is written directly in a view isn't shown natively, and an SVG is blurred when it is shown larger than its own size.

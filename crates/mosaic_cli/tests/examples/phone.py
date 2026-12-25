@@ -15,8 +15,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-# With something that only the program itself says.
-PROGRAMS = [("todo", ROOT / "examples/todo.mos", "What needs doing?"), ("album", ROOT / "examples/album.mos", None)]
+# With what a screen reader finds in it.
+PROGRAMS = [("todo", ROOT / "examples/todo.mos", "New item"), ("album", ROOT / "examples/album.mos", None)]
 
 
 def run(*command, **more):
