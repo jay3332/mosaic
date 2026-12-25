@@ -1422,3 +1422,13 @@ func g() { x = if a: b else: c }
 ---
 func f() { if a { b() } else { c() } }
 func g() { x = if a { b } else { c } }
+
+=== tags on one line
+component A { <Text>a</Text> <Text>b</Text> }
+---
+1:15 error syntax.jsx at `<Text>a</Text>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Certain): write it as views
+1:30 error syntax.jsx at `<Text>b</Text>`: views are written `Name(argument: value) { … }`, not as tags
+    fix (Certain): write it as views
+---
+component A { Text("a") Text("b") }

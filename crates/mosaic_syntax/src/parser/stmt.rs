@@ -168,7 +168,8 @@ impl Parser<'_> {
         if is_closer(self.tok.kind) || self.quiet() {
             return self.after_broken_stmt();
         }
-        if matches!(self.prev.kind, T::RParen | T::RBrace | T::Str | T::StrEnd)
+        if (matches!(self.prev.kind, T::RParen | T::RBrace | T::Str | T::StrEnd)
+            || self.prev.kind == T::Gt && self.at(T::Lt))
             && self.may_share_line()
         {
             return;

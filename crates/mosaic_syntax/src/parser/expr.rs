@@ -134,7 +134,8 @@ impl Parser<'_> {
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
             T::NotEq => binary(BinaryOp::Ne),
-            T::Lt if self.tok.newline_before && self.at_jsx() => None,
+            // A tag on its own line or behind another one, whose `>` ends no other value.
+            T::Lt if (self.tok.newline_before || self.prev.kind == T::Gt) && self.at_jsx() => None,
             T::Lt => binary(BinaryOp::Lt),
             T::Gt if self.second_touches(T::Gt) => {
                 Some((Op::Binary(BinaryOp::Shr), BinaryOp::Shr.precedence(), 2))
