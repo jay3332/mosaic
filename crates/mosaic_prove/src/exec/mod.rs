@@ -21,6 +21,7 @@ mod pattern;
 mod place;
 mod services;
 mod tasks;
+mod theme;
 mod unknown;
 
 use std::cell::OnceCell;
@@ -35,6 +36,8 @@ use mosaic_solver::{Formula, Term};
 
 pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
+pub(crate) use theme::InForce;
+pub use theme::PartTheme;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
@@ -225,6 +228,8 @@ pub struct Machine<'p> {
     pub issues: Vec<Issue>,
     /// Theme and window.
     pub environment: Environment,
+    /// The theme for the code that runs, where it isn't that of its own block.
+    theme_now: Option<InForce>,
     /// Limits.
     pub limits: Limits,
     /// Where unknown values come from in an example. Without one, everything from outside is a variable.
@@ -293,6 +298,7 @@ impl<'p> Machine<'p> {
             path: Formula::TRUE,
             issues: Vec::new(),
             environment: Environment::default(),
+            theme_now: None,
             limits: Limits::default(),
             origin: Origin::Unknown,
             asked: Vec::new(),
@@ -470,7 +476,9 @@ impl<'p> Machine<'p> {
         {
             *slot = Some(value);
         }
-        let value = self.expr(body, &mut frame);
+        // A function uses the theme of the code that calls it.
+        let theme = self.theme_here(scope);
+        let value = self.with_theme(theme, |m| m.expr(body, &mut frame));
         // The ways out exclude each other. The end of the body is one of them if it is reached.
         let mut result = (!is_false(&self.path)).then(|| (value, self.state(&frame)));
         let mut goes_on = self.path.clone();
@@ -634,13 +642,13 @@ impl<'p> Machine<'p> {
         value
     }
 
-    /// A token of the theme in use.
+    /// A token of the theme of the window.
     pub fn token(&mut self, id: mosaic_ir::TokenId) -> Value {
         if let Some(value) = self.environment.tokens.get(&id.0) {
             return value.clone();
         }
         let token = &self.program.tokens[id];
-        let (value, issues) = self.isolated(|m| {
+        let in_window = |m: &mut Self| {
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
@@ -648,19 +656,9 @@ impl<'p> Machine<'p> {
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }
-            let program = m.program;
-            let mut value: Option<Value> = None;
-            for (when, theme) in themes.iter().rev() {
-                let own = &program.themes[*theme].values[id];
-                let own = m.expr(own, &mut Frame::default());
-                value = Some(match value {
-                    None => own,
-                    Some(other) if other.is_same(&own) => own,
-                    Some(other) => m.join(when, own, other),
-                });
-            }
-            value.expect("one of them")
-        });
+            m.one_of_themes(&themes, id)
+        };
+        let (value, issues) = self.with_theme(None, |m| m.isolated(in_window));
         self.raise(&issues);
         self.environment.tokens.insert(id.0, value.clone());
         value

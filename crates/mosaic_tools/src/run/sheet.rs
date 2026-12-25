@@ -9,8 +9,8 @@ use mosaic_abi::{Align, EventId, Extent, Justify, NodeKind, Overflow, PropId, Ro
 use mosaic_interp::Look;
 use mosaic_paint::IRect;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Frame, Heard, Host, Input, NodeId, Point, Scene, Size,
-    StyleDef, StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Font, Frame, Host, Input, NodeId, Point, Scene, Size, StyleDef,
+    StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -87,9 +87,7 @@ impl Host for Nobody {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

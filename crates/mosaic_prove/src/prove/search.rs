@@ -251,7 +251,7 @@ impl<'p> Prover<'p> {
         }
         let more = self.options.more.clone();
         let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
-        if self.assumed.passed_fits && !is_true(&replay.machine.passed_fits()) {
+        if self.assumed.used_well && !is_true(&replay.machine.is_used_well()) {
             return Err(None);
         }
         for given in givens {

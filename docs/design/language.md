@@ -398,7 +398,7 @@ Every view accepts these, including your own components, where they apply to the
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
 | Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
-| Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
+| Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
 | Theme | `theme: Theme`: the view, its other arguments and everything inside use another theme, as in `Column(theme: Night)` or `theme: Studio.dark` |
 | Tooling | `id: string` for tests and tools |
 
@@ -406,6 +406,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
+`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value.
 A component that declares a property or event with one of these names gets it instead of its root view.
 
 ## 9 Style
@@ -507,11 +508,11 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 
 **Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
 
-**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere. In a `Column`, a `Box`, a `Grid` or a layer, a text is never wider than its place, whatever `align` is; in a `Row` it isn't narrower than its longest word. Without any text it is still one line high.
+**Text** wraps at word boundaries by default. `overflow: .ellipsis` ends it with "…" after `max_lines`, which is one line unless you say otherwise. `overflow: .wrap` is the default, with any number of lines, and `.clip` cuts. `max_lines: 0` is any number with each of them. A word longer than the line breaks anywhere. In a `Column`, a `Box`, a `Grid` or a layer, a text is never wider than its place, whatever `align` is; in a `Row` it isn't narrower than its longest word. Without any text it is still one line high.
 
 **Ratio.** With `aspect: 1.5` and an `.auto` or `.hug` height, the height follows from the width, whatever the content needs, and isn't stretched. With a height in px and an `.auto` or `.hug` width, the width follows from the height. In the first case `min_height` and `max_height` limit the natural width too, through the ratio. A side that follows doesn't fill. Otherwise `aspect` does nothing.
 
-**Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
+**Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that: `size`, `width` and `height` of an `Icon` in px are those of the drawing. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
 With `stick_to_end: true` it follows new content while it is scrolled to the end.

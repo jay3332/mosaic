@@ -165,7 +165,19 @@ impl<'a> Checker<'a> {
                     name.span,
                     format!("an app has no setting `{text}`"),
                 );
+                let list = match &value.kind {
+                    ast::ExprKind::List(..) if text == "targets" => {
+                        Some(self.text(value.span).trim_matches(['[', ']']))
+                    }
+                    _ => None,
+                };
                 let diagnostic = match known {
+                    _ if let Some(list) = list => diagnostic.fix(
+                        FixStatus::Likely,
+                        "write the targets in braces",
+                        name.span.to(value.span),
+                        format!("targets {{ {} }}", list.trim()),
+                    ),
                     Some((_, better)) => diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),
@@ -186,7 +198,12 @@ impl<'a> Checker<'a> {
                 true => self.setting_type(text),
                 false => Some(TypeTable::ERROR),
             };
+            let reported = self.diagnostics.len();
             let (code, effects, _) = self.constant_code(value, ty, Env::module(module), None);
+            if !is_known {
+                // Nobody knows what belongs there.
+                self.diagnostics.truncate(reported);
+            }
             // The themes are found with all themes that the program uses.
             let is_theme = text.ends_with("theme");
             if is_theme {

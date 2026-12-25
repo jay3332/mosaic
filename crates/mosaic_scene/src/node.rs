@@ -74,9 +74,9 @@ impl Flags {
     pub const OLD: Self = Self(1 << 8);
     /// A text whose paragraph has to be made again.
     pub const STALE_TEXT: Self = Self(1 << 9);
-    /// The program wants to know its size.
+    /// The program wants to know its width, so `SelfWidth` conditions inside it go by that.
     pub const WATCHED: Self = Self(1 << 10);
-    /// Its size changed since the program heard about it.
+    /// Somebody hasn't heard of its size yet.
     pub const RESIZED: Self = Self(1 << 11);
     /// Sticks to an edge of a scroll.
     pub const STICKY: Self = Self(1 << 12);
@@ -106,8 +106,6 @@ impl Flags {
     pub const LIST_CHANGED: Self = Self(1 << 24);
     /// In `Scene::layers` and the other lists of special nodes.
     pub const LISTED: Self = Self(1 << 25);
-    /// The program has heard of another size than the one it knew in this frame.
-    pub const TOLD: Self = Self(1 << 26);
     /// Not new anymore, so its `autofocus` does nothing.
     pub const MET: Self = Self(1 << 27);
     /// Something about it moves, or did a moment ago: in the list of `motion`.
@@ -166,12 +164,10 @@ pub(crate) struct Own {
     pub base: Option<Rc<LayoutStyle>>,
     /// How far it is moved to stay at an edge of its scroll.
     pub stuck: Point,
-    /// Size that everybody who watches it knows, if they do.
-    pub reported: Option<Size>,
-    /// Size that was sent with the last `resize`.
-    pub sent: Option<Size>,
-    /// Whether the program uses the width and the height of a component whose root this is.
-    pub used: (bool, bool),
+    /// Those that the program wants to know its size for, in the order in which it said so.
+    pub watchers: Vec<Watcher>,
+    /// The one for `resize` handlers, once there was one.
+    pub listener: Option<Watcher>,
     /// Width that conditions inside it go by.
     pub width: f32,
     /// How a transition changes its look now.
@@ -185,6 +181,46 @@ pub(crate) struct Own {
     /// For an item of a lazy container that is far from the others that exist: where it stands, from where the first of
     /// those does.
     pub apart: Option<f32>,
+}
+
+/// Someone who wants to know the size of a node.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Watcher {
+    /// The width matters.
+    pub width: bool,
+    /// The height matters.
+    pub height: bool,
+    /// The size that it heard of last.
+    pub knows: Option<Size>,
+    /// It heard of another size than its first in this frame.
+    pub told: bool,
+}
+
+impl Watcher {
+    pub const fn new(width: bool, height: bool) -> Self {
+        Self {
+            width,
+            height,
+            knows: None,
+            told: false,
+        }
+    }
+
+    /// Whether this is a new size for it.
+    pub fn has_news(&self, size: Size) -> bool {
+        self.knows.is_none_or(|knows| {
+            self.width && knows.width != size.width || self.height && knows.height != size.height
+        })
+    }
+
+    /// Tells it a size, unless that isn't new, or it heard of one in this frame already.
+    pub fn hears(&mut self, size: Size) -> bool {
+        let hears = self.has_news(size) && !self.told;
+        if hears {
+            self.told = self.knows.replace(size).is_some();
+        }
+        hears
+    }
 }
 
 /// How a transition changes the look of a node and what is inside it, on top of its style. `motion` sets it.
@@ -443,7 +479,7 @@ impl Node {
 
     /// Cuts what is inside it at its edge.
     pub fn clips(&self) -> bool {
-        self.look.clip || self.kind == NodeKind::Scroll || self.folds()
+        self.layout.clip || self.kind == NodeKind::Scroll || self.folds()
     }
 
     /// Part of the room it needs that it takes up. Not 1 while it comes or goes, more only if a spring swings.

@@ -44,7 +44,7 @@ An #term[extent] says how large a view wants to be along an axis:
 `Box` and `Grid` have cells instead: each child has a cell for itself, so it can fill in both directions. In a `layout`, no direction can be filled.
 
 #algorithm("What a view asks for", takes: [a view $v$ and the main axis of its parent], gives: [extents $X$ and $Y$])[
-  + Start with $X = $ `width` and $Y = $ `height`.
+  + Start with $X = $ `width` and $Y = $ `height`. If $v$ is an `Icon`, a length is that of its drawing: add $"inset"_x$ to that of $X$ and $"inset"_y$ to that of $Y$.
   + If `fill` is more than 0: if the parent's main axis is horizontal or it has cells, $X$ becomes `fill`. If it is vertical or it has cells, $Y$ becomes `fill`.
   + If $v$ has a ratio (#sec("layout-pictures")), apply it. This can turn $X$ into a length, and $Y$ into "by width".
   + If $X$ is still `.auto` and $v$ _fills sideways_, $X$ becomes `1fr`.
@@ -429,7 +429,7 @@ A view has a #term[ratio] $rho$, its width divided by its height, in these cases
 
 - `aspect` is set and more than 0: $rho$ is `aspect`, and applies to the whole box.
 - An `Image` whose size is known, without `aspect`: $rho$ is that of the picture, and applies to the content box.
-- An `Icon` without `aspect`: 1. It applies to the content box, so `size` is the size of the drawing, and padding comes on top of it.
+- An `Icon` without `aspect`: 1. It applies to the content box. So `size` is the size of the drawing, and padding comes on top of it.
 
 A ratio counts as at least $10^(-6)$ and at most $10^6$.
 

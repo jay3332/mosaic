@@ -54,6 +54,10 @@ impl Machine<'_> {
         if let CellKind::Service(service, index) = cell.kind {
             return self.service_cell(service, index);
         }
+        if matches!(cell.kind, CellKind::Environment(name) if name == "dark") {
+            // That of the theme in force for the code that asks.
+            return Value::Bool(self.dark_at(Some(scope)));
+        }
         // While code has changed cells, what is computed from them isn't what it was.
         let changed = (!self.cells.is_empty() || self.have_services_changed())
             && matches!(cell.kind, CellKind::Computed(_) | CellKind::Let(_));
@@ -79,7 +83,9 @@ impl Machine<'_> {
         let instance = home.instance().clone();
         let cell = &self.program.comps[instance.comp].cells[id];
         match &cell.kind {
-            CellKind::Computed(code) | CellKind::Let(code) => self.code(code, Some(home)),
+            CellKind::Computed(code) | CellKind::Let(code) => {
+                self.with_theme(home.0.theme.clone(), |m| m.code(code, Some(home)))
+            }
             CellKind::Context(context) => {
                 if let Some(value) = instance.around.contexts.get(context) {
                     return value.clone();
@@ -141,9 +147,11 @@ impl Machine<'_> {
             let mut all: Vec<ThemeId> = match &self.program.app {
                 Some(app) => vec![app.theme, app.dark_theme],
                 None => {
-                    // Its sizes are cells of a terminal, so only an app for terminals has it.
+                    // Their sizes are cells of a terminal, so only an app for terminals has them.
                     let all = self.program.themes.iter_enumerated();
-                    let all = all.filter(|(_, theme)| theme.name != "TerminalTheme");
+                    let all = all.filter(|(_, theme)| {
+                        theme.name != "TerminalTheme" && theme.name != "TerminalThemeDark"
+                    });
                     all.map(|(id, _)| id).collect()
                 }
             };

@@ -87,7 +87,8 @@ struct View {
     parent: Option<usize>,
     /// When it came into the tree. Layers are painted in this order.
     since: u32,
-    watched: bool,
+    /// Whether someone uses its width, and its height.
+    watched: Option<(bool, bool)>,
     extra: Option<Extra>,
     theme: Option<ThemeId>,
     node: NodeId,
@@ -401,8 +402,8 @@ impl Model {
         for (n, value) in view.values.iter().enumerate() {
             scene.set(node, layer, n as u8, value.clone());
         }
-        if view.watched {
-            scene.watch_size(node, true, true);
+        if let Some((width, height)) = view.watched {
+            scene.watch_size(node, width, height);
         }
         scene.use_theme(node, view.theme);
         node
@@ -616,7 +617,12 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                         children: Vec::new(),
                         parent,
                         since: 0,
-                        watched: r.below(6) == 0,
+                        watched: match r.below(12) {
+                            0 => Some((true, true)),
+                            1 => Some((true, false)),
+                            2 => Some((false, true)),
+                            _ => None,
+                        },
                         extra: None,
                         theme: (r.below(12) == 0).then(|| pick(r, &themes)),
                         node: world.scene.root(),

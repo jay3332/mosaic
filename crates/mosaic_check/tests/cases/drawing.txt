@@ -443,6 +443,7 @@ draw Ring(progress: Percent, tint: Color) {
 type Percent = int where 0 <= it && it <= 100
 component Page { Ring(progress: 40, tint: color.accent, width: 48px, height: 48px, label: "Progress") }
 >> name.unknown 7:31 `it`: there is no name `it` here
+>>   fix (certain): use `self`: 7:31 `it` -> `self`, 7:37 `it` -> `self`
 
 ## lambdas in drawings
 draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {

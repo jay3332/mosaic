@@ -275,15 +275,15 @@ export theme Look: Base {
     third: Color = color.other
   }
 }
->> warning name.unused parts.mos:2:12 `side`: nothing in this program gives the property `side` of `Part`, so it always has its default
->> warning name.unused parts.mos:14:13 `unasked`: nothing in this program uses the function `unasked`
->>   fix (likely): remove it: parts.mos:12:1 `/// Says three.…` -> ``
->> warning name.unused parts.mos:17:6 `again`: nothing in this program uses the function `again`
->>   fix (likely): remove it: parts.mos:17:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
->> warning name.unused parts.mos:19:8 `Pair`: nothing in this program uses the type `Pair`
->>   fix (likely): remove it: parts.mos:19:1 `struct Pair { a: int; b: int }…` -> ``
->> warning name.unused parts.mos:21:18 `Never`: nothing in this program uses the component `Never`
->>   fix (likely): remove it: parts.mos:21:1 `export component Never {…` -> ``
+>> warning name.unused parts.mos:11:12 `side`: nothing in this program gives the property `side` of `Own`, so it always has its default
+>> warning name.unused parts.mos:23:13 `unasked`: nothing in this program uses the function `unasked`
+>>   fix (likely): remove it: parts.mos:21:1 `/// Says three.…` -> ``
+>> warning name.unused parts.mos:26:6 `again`: nothing in this program uses the function `again`
+>>   fix (likely): remove it: parts.mos:26:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
+>> warning name.unused parts.mos:28:8 `Pair`: nothing in this program uses the type `Pair`
+>>   fix (likely): remove it: parts.mos:28:1 `struct Pair { a: int; b: int }…` -> ``
+>> warning name.unused parts.mos:30:18 `Never`: nothing in this program uses the component `Never`
+>>   fix (likely): remove it: parts.mos:30:1 `export component Never {…` -> ``
 >> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
 >> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
 
@@ -339,7 +339,10 @@ export component WithSlowClock {
 component Hidden {
   provide notes = LongNotes() { Text("hidden") }
 }
->> 
+>> warning name.unused kept.mos:32:18 `WithSlowClock`: nothing in this program uses the component `WithSlowClock`
+>>   fix (likely): remove it: kept.mos:32:1 `export component WithSlowClock {…` -> ``
+>> warning name.unused kept.mos:36:11 `Hidden`: nothing in this program uses the component `Hidden`
+>>   fix (likely): remove it: kept.mos:36:1 `component Hidden {…` -> ``
 
 ## what a library doesn't use
 // file: main.mos

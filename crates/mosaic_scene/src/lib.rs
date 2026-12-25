@@ -6,7 +6,7 @@
 //! parts of this crate work together.
 //!
 //! ```
-//! use mosaic_scene::{ArrangeCx, Canvas, EventData, Heard, Host, Input, NodeId, Scene, Size, StyleDef, StyleValue, Value};
+//! use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, Input, NodeId, Scene, Size, StyleDef, StyleValue, Value};
 //! use mosaic_abi::{EventId, NodeKind, PropId};
 //!
 //! /// A program that never changes anything.
@@ -15,9 +15,7 @@
 //!     fn event(&mut self, _: &mut Scene, _: NodeId, _: EventId, _: &EventData) -> bool { false }
 //!     fn arrange(&mut self, _: &mut ArrangeCx<'_>, _: NodeId, limits: Size) -> Size { limits }
 //!     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-//!     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-//!         Heard::once(again)
-//!     }
+//!     fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
 //!     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
 //!     fn settle(&mut self, _: &mut Scene, _: f64) {}
 //!     fn mounted(&mut self, _: &mut Scene, _: f64) {}
@@ -98,7 +96,7 @@ pub use cells::{
 };
 pub use dump::{Called, Checks, Line, Place, Problem, ProblemKind, Scrolled};
 pub use event::*;
-pub use host::{ArrangeCx, Frame, Heard, Host, Move};
+pub use host::{ArrangeCx, Frame, Host, Move};
 pub use mosaic_layout::UNLIMITED;
 pub use mosaic_paint::{Cap, FillRule, Path};
 pub use node::NodeId;
