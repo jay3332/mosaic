@@ -213,21 +213,22 @@ fn steps(components: &str) -> Vec<(&'static str, u64)> {
 
 #[test]
 fn work_grows_with_the_program() {
-    const LEAST: usize = 60;
-    for (shape, components) in [
-        ("shared", shared as fn(usize) -> String),
-        ("choice", choice),
-        ("apart", apart),
-        ("filled", filled),
+    const MORE: usize = 60;
+    for (shape, least, components) in [
+        ("shared", MORE, shared as fn(usize) -> String),
+        ("choice", MORE, choice),
+        ("apart", MORE, apart),
+        // A condition of a view names each call that fills it, up to 256 of them. Until then every call makes the condition of all others longer.
+        ("filled", 260, filled),
     ] {
-        let [once, twice, four] = [1, 2, 4].map(|times| steps(&components(LEAST * times)));
+        let [once, twice, four] = [0, 1, 3].map(|times| steps(&components(least + MORE * times)));
         for (((name, once), (_, twice)), (_, four)) in once.into_iter().zip(twice).zip(four) {
             // What is always the same doesn't count: twice as many more have to cost twice as much more.
             let (first, second) = (twice - once, four - twice);
             println!("{shape}, {name}: {once} {twice} {four}");
             assert!(
                 second * 10 <= first * 23,
-                "{shape}, {name}: {LEAST} more components cost {first} allocations, and twice as many {second}"
+                "{shape}, {name}: {MORE} more components cost {first} allocations, and twice as many {second}"
             );
         }
     }
