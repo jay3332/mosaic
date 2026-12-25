@@ -36,9 +36,11 @@ struct Fate {
     unfit: Cell<Option<(u32, u32)>>,
     written: Cell<usize>,
     read: Cell<usize>,
-    /// How long an item takes in the made-up time, in nanoseconds, and in which part of a list it takes how many times as long.
+    /// How long an item takes in the made-up time, in nanoseconds, and in which part of a list it takes how many times as long. So many items are done
+    /// at the same time, and fewer take as long as these.
     each: Cell<f64>,
     dear: RefCell<(Range<usize>, f64)>,
+    width: Cell<usize>,
     /// Whether the card doesn't say how long it worked.
     is_silent: Cell<bool>,
     /// When the card is done with everything that it has.
@@ -58,16 +60,17 @@ impl Fate {
             .end
             .min(dear.end)
             .saturating_sub(items.start.max(dear.start));
+        let all = items.len() as f64 + more as f64 * (times - 1.0);
         // Also what every piece needs to start.
-        let time = 3000.0 + self.each.get() * (items.len() as f64 + more as f64 * (times - 1.0));
+        let time = 3000.0 + self.each.get() * all.max(self.width.get() as f64);
         self.busy.set(self.busy.get().max(now) + time);
         self.pieces.borrow_mut().push((items.len(), time));
         (time, self.busy.get())
     }
 
-    /// The longest piece since this was asked last, in milliseconds.
+    /// The longest piece of the last list, in milliseconds.
     fn longest(&self) -> f64 {
-        let pieces = self.pieces.take();
+        let pieces = self.pieces.borrow();
         pieces
             .iter()
             .map(|(_, time)| time / 1e6)
@@ -153,20 +156,20 @@ impl Card for Fake {
         let first = run.numbers[0] as usize;
         assert_eq!(first % 64, 0);
         let items = first..first + run.count();
-        let x = self.buffers.get(run.lists[0].0).unwrap().clone();
+        let x = self.buffers.get(run.lists[0].0).unwrap()[items.clone()].to_vec();
         let out = self.buffers.get(run.out.0).unwrap();
         let (time, end) = self.fate.piece(items.clone());
         let mut answer = Answer {
-            time: Some(time).filter(|_| !self.fate.is_silent.get()),
+            time: (!self.fate.is_silent.get()).then_some(time),
             ..Answer::default()
         };
-        for i in items {
-            if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x[i]) {
+        for (i, x) in items.zip(x) {
+            if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x) {
                 answer.stopped = Some(i);
                 answer.words = vec![why];
                 break;
             }
-            match step(x[i], run.numbers[4]) {
+            match step(x, run.numbers[4]) {
                 Some(y) => out[i] = y,
                 None => {
                     answer.stopped = Some(i);
@@ -572,6 +575,7 @@ const EACH: f64 = 2400.0;
 fn long_list(fate: &Fate, compute: &mut Compute, kernel: &Rc<Kernel>, rest: f64) -> (f64, f64) {
     NOW.set(Some(1e9));
     fate.busy.set(0.0);
+    fate.pieces.borrow_mut().clear();
     let list = compute.list(1, vec![5; MANY]);
     let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
     let mut job = compute.over(kernel, args).unwrap();
@@ -604,6 +608,10 @@ fn a_card_is_never_busy_for_long() {
             let least = (480.0 * rest / 12e6).max(480.0);
             assert!(all < least * 1.2, "{all} ms, asked every {rest} ns");
         }
+        // Another list, with items that take four times as long.
+        fate.each.set(EACH * 4.0);
+        let (longest, _) = long_list(&fate, &mut compute, &kernel, rest);
+        assert!(longest < 6.2, "{longest} ms, asked every {rest} ns");
     }
 }
 
@@ -670,19 +678,59 @@ fn a_wrong_memory_makes_no_piece_longer() {
     }
 }
 
-/// A picture with some rows that take a hundred times as long as the others: the first time, nobody can know that. A piece that has rows of both
-/// kinds says too little, so it takes one more run until pieces that begin before the expensive rows aren't too long.
+/// A card that does many items at the same time needs as long for a few of them as for one. Its first pieces are small, and that they take long
+/// doesn't mean that it is slow, or that its pieces have to stay small. The same for items that take longer than a piece should.
 #[test]
-fn expensive_items_are_expected_after_some_runs() {
+fn a_card_that_does_many_items_at_once_gets_many() {
+    const WIDTH: usize = 5000;
+    for (item, is_silent) in [(0.7, false), (0.7, true), (10.0, false), (10.0, true)] {
+        for rest in RESTS.into_iter().filter(|rest| *rest < 50e6) {
+            let fate = Rc::new(Fate::default());
+            fate.width.set(WIDTH);
+            fate.each.set(item * 1e6 / WIDTH as f64);
+            fate.is_silent.set(is_silent);
+            let (mut compute, kernel) = (compute(&fate), kernel());
+            // Whether it stays there is up to `Compute`.
+            compute.threads(12);
+            let cost = crate::costs::Cost {
+                one: fate.each.get() * 100.0,
+                many: fate.each.get() * 10.0,
+                card: 0.0,
+            };
+            compute.costs.set(kernel.key, cost);
+            for _ in 0..2 {
+                let (longest, all) = long_list(&fate, &mut compute, &kernel, rest);
+                let how = format!("{item} ms, silent: {is_silent}, asked every {rest} ns");
+                assert_eq!(compute.reports(), [""; 0], "{how}");
+                let items: usize = fate.pieces.borrow().iter().map(|(items, _)| items).sum();
+                assert_eq!(MANY, items, "{how}");
+                let most = if is_silent {
+                    24.2
+                } else {
+                    item.max(4.1) * 1.52
+                };
+                assert!(longest < most, "{longest} ms, {how}");
+                let least = item * (MANY / WIDTH) as f64;
+                let limit = least * 1.7 + 20.0 * rest / 1e6;
+                assert!(all < limit, "{all} ms, {how}");
+            }
+        }
+    }
+}
+
+/// A picture with a part that takes 25 times as long as the rest. Nobody can know that before, but only the two pieces that are on their way then take
+/// too long, and the next one if the first of them had items of both kinds.
+#[test]
+fn expensive_items_make_few_long_pieces() {
     let fate = Rc::new(Fate::default());
-    fate.each.set(20.0);
-    fate.dear.replace((MANY / 4..MANY / 2, 100.0));
+    fate.each.set(200.0);
+    fate.dear.replace((MANY / 4..MANY, 25.0));
     let (mut compute, kernel) = (compute(&fate), kernel());
     compute.only(Some(Place::Card));
-    let mut runs = [0.0; 6];
-    for longest in &mut runs {
-        *longest = long_list(&fate, &mut compute, &kernel, 0.0).0;
+    for _ in 0..3 {
+        long_list(&fate, &mut compute, &kernel, 0.0);
+        let pieces = fate.pieces.borrow();
+        let long = pieces.iter().filter(|(_, time)| *time > 9e6).count();
+        assert!(long <= 3, "{pieces:?}");
     }
-    println!("longest pieces: {runs:?}");
-    assert!(runs[2..].iter().all(|longest| *longest < 24.2), "{runs:?}");
 }

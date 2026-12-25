@@ -3,6 +3,9 @@
 //! A piece can't be interrupted, so its size has to be right before it starts. It follows from how long the pieces before took. Most cards say that
 //! themselves. With the others there are only the moments at which somebody looked: work that is done now ended at some time since the last look, and
 //! the next one began then. That gives two times, and the right one is between them. Taking a time that is too short would make the next piece too long.
+//!
+//! A card does many items at the same time, so some of them take as long as one. A larger piece never takes longer for each item than a smaller one did,
+//! if the items are alike, but it may take a thousand times less.
 
 /// How long one piece of the work should take, in nanoseconds. A card can't be interrupted, and also paints the screen, and the
 /// processor has other things to do between two pieces.
@@ -12,55 +15,51 @@ pub(crate) const GLANCE: f64 = 300_000.0;
 /// What a piece may take if it isn't clear how long that is.
 const MOST: f64 = 4.0 * PIECE;
 
-/// What is known about the time that a card needs for an item of a kernel, in nanoseconds.
+/// What is known about the time that a card needs for a kernel, in nanoseconds.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Pace {
-    /// It is between these two. They are the same if the card says it.
+    /// How many items the last piece had, and how long it took for each of them. That is between these two, which are the same if the card says it.
+    items: usize,
     least: f64,
     most: f64,
-    /// What the most expensive pieces took, in this run of the kernel and in the one before: in a picture, some rows may take a hundred times as
-    /// long as others.
-    peaks: [f64; 2],
+    /// How long the smallest piece took that there can be. A piece takes as long as its longest item, so others don't take much less.
+    floor: f64,
 }
 
 impl Default for Pace {
     fn default() -> Self {
         Self {
+            items: 0,
             least: 0.0,
             most: f64::INFINITY,
-            peaks: [0.0; 2],
+            floor: 0.0,
         }
     }
 }
 
 impl Pace {
-    /// The kernel starts with other lists.
-    pub fn again(self) -> Self {
-        Self {
-            peaks: [0.0, self.peaks[0]],
-            ..self
-        }
-    }
-
-    /// The card took a time between these two for so many items.
-    pub fn learn(&mut self, items: usize, least: f64, most: f64) {
+    /// The card took a time between these two for so many items. It can't do fewer at once if `is_smallest`.
+    pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
+        let floor = if is_smallest { least } else { 0.0 };
+        self.floor = self.floor.min(most).max(floor);
         let [first, last] = [least, most].map(|time| time / items as f64);
-        // What was known before still holds if it fits. Something else may have kept the card busy, so the least time has to be seen again and again.
-        let known = (first.max(self.least * 0.9), last.min(self.most));
+        // What was known before still holds if it fits. But a larger piece may have taken less for each item, and something else may have kept the card
+        // busy, so the least time has to be seen again and again.
+        let before = self.least * (self.items as f64 / items as f64).min(1.0) * 0.9;
+        let known = (first.max(before), last.min(self.most));
         (self.least, self.most) = if known.0 <= known.1 {
             known
         } else {
             (first, last)
         };
-        if least > GLANCE {
-            self.peaks[0] = self.peaks[0].max(first);
-        }
+        self.items = items;
     }
 
     /// How many items take as long as `wish`. None if nothing is known.
     pub fn items(&self, wish: f64) -> usize {
-        let most = self.most.max(self.peaks[0]).max(self.peaks[1]);
-        (wish / self.least).min(MOST / most) as usize
+        // Fewer items don't help if each takes longer than that. More may cost nothing.
+        let wish = wish.max(1.5 * self.floor);
+        (wish / self.least).min(MOST.max(wish) / self.most) as usize
     }
 }
 
@@ -108,26 +107,29 @@ mod tests {
     fn a_time_gives_a_size() {
         let mut pace = Pace::default();
         assert_eq!(pace.items(PIECE), 0);
-        pace.learn(1000, 1e6, 1e6);
+        pace.learn(1000, false, 1e6, 1e6);
         assert_eq!(pace.items(PIECE), 6000);
         // The last piece counts, in both directions.
-        pace.learn(1000, 2e6, 2e6);
+        pace.learn(1000, false, 2e6, 2e6);
         assert_eq!(pace.items(PIECE), 3000);
-        pace.learn(1000, 1e6, 1e6);
+        pace.learn(1000, false, 1e6, 1e6);
         assert_eq!(pace.items(PIECE), 6000);
     }
 
-    /// Cheap items don't make a piece so large that it takes too long if expensive ones come, which were there the last time.
+    /// Items that take longer than a piece should: as many as the card does at the same time, and not fewer and fewer.
     #[test]
-    fn expensive_items_are_remembered() {
+    fn long_items_go_together() {
         let mut pace = Pace::default();
-        pace.learn(1000, 5e6, 5e6);
-        for _ in 0..2 {
-            pace.learn(100_000, 1e6, 1e6);
-            assert_eq!(pace.items(PIECE), 4800);
-            pace = pace.again();
-        }
-        assert_eq!(pace.items(PIECE), 600_000);
+        pace.learn(64, true, 10e6, 10e6);
+        assert_eq!(pace.items(PIECE), 96);
+        pace.learn(96, false, 10e6, 10e6);
+        assert_eq!(pace.items(PIECE), 144);
+        // That was too much.
+        pace.learn(144, false, 20e6, 20e6);
+        assert_eq!(pace.items(PIECE), 108);
+        // The next items are short ones.
+        pace.learn(108, false, 1e6, 1e6);
+        assert_eq!(pace.items(PIECE), 648);
     }
 
     /// Two pieces that are done at the same look: neither took nearly no time.
@@ -151,20 +153,32 @@ mod tests {
     fn looks_give_two_limits() {
         let mut pace = Pace::default();
         // Not longer than 10 ms.
-        pace.learn(1000, 0.0, 10e6);
+        pace.learn(1000, false, 0.0, 10e6);
         assert_eq!(pace.items(PIECE), 2400);
-        pace.learn(2000, 0.0, 10e6);
+        pace.learn(2000, false, 0.0, 10e6);
         assert_eq!(pace.items(PIECE), 4800);
-        pace.learn(1000, 0.0, 10e6);
+        pace.learn(1000, false, 0.0, 10e6);
         assert_eq!(pace.items(PIECE), 4800);
         // Not shorter than 6 ms.
-        pace.learn(4000, 6e6, 16e6);
+        pace.learn(4000, false, 6e6, 16e6);
         assert_eq!(pace.items(PIECE), 4000);
         // Something else was before: that is forgotten if nothing says it again.
-        pace.learn(4000, 0.0, 16e6);
+        pace.learn(4000, false, 0.0, 16e6);
         assert_eq!(pace.items(PIECE), 4444);
         // Now the items are other ones.
-        pace.learn(1000, 0.0, 1e6);
-        assert_eq!(pace.items(PIECE), 16_000);
+        pace.learn(1000, false, 0.0, 1e6);
+        assert_eq!(pace.items(PIECE), 24_000);
+    }
+
+    /// A small piece that takes at least so long says nothing about each item of a larger one.
+    #[test]
+    fn a_few_items_take_as_long_as_one() {
+        let mut pace = Pace::default();
+        pace.learn(64, true, 1e6, 2e6);
+        assert_eq!(pace.items(PIECE), 384);
+        pace.learn(384, false, 0.0, 2e6);
+        assert_eq!(pace.items(PIECE), 2560);
+        pace.learn(2560, false, 0.0, 2e6);
+        assert_eq!(pace.items(PIECE), 18_962);
     }
 }
