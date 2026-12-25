@@ -27,7 +27,7 @@ component InviteRow {
 Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to native programs. It is made for people, and for coding agents that work with them: whatever a program promises is code that the compiler can check, and everything on the screen can be asked for as text.
 
 > [!IMPORTANT]
-> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open. Its command checks, corrects, formats and tests programs, and runs them in a terminal. Windows and browsers come next: see [Where things stand](#where-things-stand).
+> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open. Its command checks, corrects, formats and tests programs, and runs them in a terminal. Programs for browsers are being tested, and windows come next: see [Where things stand](#where-things-stand).
 
 ## Why another one
 
@@ -57,7 +57,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Language | **Done.** [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |
 | Layout, text, painting | **Done.** Layout gives the same results as Chromium for 60,000 random trees. Painting is done on the processor and with Metal; other graphics cards are being tested |
 | Windows | **Being tested**, on Linux, macOS and Windows. There is no command for them yet |
-| Web | **Being tested.** The compiler makes HTML, CSS and JavaScript, which are compared with the interpreter. `mosaic build` isn't there yet |
+| Web | **Being tested.** `mosaic build --target web` makes HTML, CSS and JavaScript from most examples |
 | Native programs | **Being tested.** The same by way of C |
 | Proofs | **Being tested.** `mosaic prove` isn't there yet |
 | iPhone, Android | **Being written** |

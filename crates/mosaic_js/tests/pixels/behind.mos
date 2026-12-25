@@ -1,0 +1,83 @@
+//! Everything that can be behind an effect. The effect shows it as it is, so nothing looks different with it.
+
+draw Same() {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
+}
+
+draw Dots() {
+  func paint(canvas: Canvas, size: Size) {
+    for i in 0..<5 { canvas.fill_circle(Point(10px + 16px * i, 20px), 6px, #a02080) }
+  }
+}
+
+const colors: List<uint8> = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]
+const black: List<uint8> = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]
+
+component Tile {
+  property children: View
+  Box(width: 90px, height: 50px, radius: 12px, background: raw #f0f4ff) { children }
+}
+
+export component App {
+  state step = 0
+  Box(width: .fill, height: .fill, background: raw #ffffff) {
+    Column(align: .start, gap: 14px, pad: 14px) {
+      Row(gap: 14px) {
+        Tile { Text("Tile") }
+        Box(width: 90px, height: 50px, background: raw gradient([#ff0000, #0000ff], angle: 45deg)) {}
+        Box(
+          width: 90px,
+          height: 50px,
+          radius: 25px,
+          background: raw .radial(30%, y: 40%, radius: 60%, stops: [Stop(#ffffff, at: 0%), Stop(#2060a0, at: 100%)]),
+        ) {}
+        Box(
+          width: 50px,
+          height: 50px,
+          background: raw .conic(50%, y: 50%, angle: 0deg, stops: [Stop(#ffffff, at: 0%), Stop(#208040, at: 100%)]),
+        ) {}
+      }
+      Row(gap: 24px) {
+        Box(
+          width: 80px,
+          height: 40px,
+          radius: 8px,
+          background: raw #ffffff,
+          border: raw Border(#c04000, 3px),
+          shadow: raw Shadow([ShadowLayer(0px, 4px, 12px, 1px, color: #00000060)]),
+        ) {}
+        Box(
+          width: 80px,
+          height: 40px,
+          radius: 8px,
+          background: raw #e0e0e0,
+          shadow: raw Shadow([ShadowLayer(0px, 3px, 6px, color: #00000080, inset: true)]),
+        ) {}
+        Box(width: 60px, height: 40px, background: raw #30a060, rotate: 20deg) { Text("Turned") }
+        Box(width: 40px, height: 30px, background: raw #a03060, scale: 1.3) {}
+      }
+      Row(gap: 14px) {
+        Dots(width: 90px, height: 40px)
+        Image(image.pixels(colors, width: 2), label: .decorative, width: 40px, height: 40px)
+        Icon(.play, size: 32px, color: raw #802020)
+        Box(width: 60px, height: 40px, background: raw #ff8000, opacity: 40%) { Text("Faded") }
+        Box(width: 40px, height: 40px, background: raw #0040ff, blur: 3px) {}
+        Box(width: 50px, height: 40px, background: raw #ffe000) {
+          Box(width: 30px, height: 30px, background: raw #00c0c0, blend: .multiply) {}
+        }
+      }
+      Row(gap: 14px) {
+        Box(width: 160px) { Text("A longer text that needs several lines, with \u{201c}signs\u{201d} and 0123") }
+        Box(width: 60px, height: 40px, radius: 20px, clip: true, background: raw #dddddd) {
+          Box(width: 60px, height: 20px, background: raw if step == 0 { #dd2222 } else { #22dd22 }) {}
+        }
+        Box(width: 60px, height: 40px) {
+          Box(width: 20px, height: 40px, background: raw .picture(image.pixels(if step == 0 { black } else { colors }, width: 2)), align_self: .center) {}
+          Box(width: 60px, height: 20px, background: raw #ffffff40, backdrop_blur: 4px, align_self: .center) {}
+        }
+      }
+      Button(on click { step += 1 }) { "Step" }
+    }
+    Same(width: .fill, height: .fill, inert: true)
+  }
+}

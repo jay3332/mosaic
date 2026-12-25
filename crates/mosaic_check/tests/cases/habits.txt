@@ -692,7 +692,7 @@ func f() -> Color = .accent
 theme Sea { color { line = .accent; mine = accent; other: Color = "accent" } }
 component Page { Box(background: f()) { "a" } }
 >> type.unknown 1:15 `accent`: nothing here says which type `.accent` belongs to
->>   note: write the type before it: `Direction.accent`
+>>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`
 >> type.unknown_implied 2:22 `accent`: `Color` has nothing named `.accent`
 >>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
 >> type.unknown_implied 3:27 `accent`: `Color` has nothing named `.accent`
@@ -719,6 +719,7 @@ component Page { Column { Text("a", font: font.body.with(weight: .bold)); Text("
 
 ## shadows and borders with other values
 component Page { Column { Box(shadow: Shadow(0px, 1px, 2px, #00000033)) { "a" }; Box(border: Border(1px, .solid, color.line)) { "a" }; Box(border: Border(color.line, "solid", 3, 4)) { "a" } } }
+>> type.mismatch 1:46 `0px`: this is a `px`, and a `List<ShadowLayer>` is expected
 >> call.arguments 1:51 `1px, 2px, #00000033`: `Shadow` takes 1 argument, and is given 4
 >>   note: its parameters: `layers: List<ShadowLayer>`
 >> call.arguments 1:94 `Border`: none of these values fits what `Border` takes
