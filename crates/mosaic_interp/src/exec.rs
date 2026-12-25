@@ -10,7 +10,6 @@ mod slow;
 mod tests;
 
 use std::rc::Rc;
-use std::time::Instant;
 
 use mosaic_ir::{BinaryOp, FuncId};
 
@@ -827,7 +826,7 @@ impl Runtime {
             return Err(Trap::new(Code::Interrupted, "the program was interrupted"));
         }
         // A library function that calls code of the program can't be left in the middle.
-        Ok(self.work_until.is_some_and(|until| Instant::now() >= until)
+        Ok(self.slice.as_mut().is_some_and(|slice| slice.is_over())
             && !self.stack.frames[1..].iter().any(|frame| frame.is_last))
     }
 

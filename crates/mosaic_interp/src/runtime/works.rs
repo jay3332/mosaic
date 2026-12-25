@@ -8,7 +8,6 @@
 //! later than it was started.
 
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use mosaic_ir::FuncId;
 
@@ -19,10 +18,47 @@ use crate::task::{Pending, State, Task};
 use crate::{Fields, Trap, Value};
 
 /// How long works may run for each picture.
-const SLICE: Duration = Duration::from_millis(4);
+#[cfg(not(target_family = "wasm"))]
+const SLICE: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// In a browser, the interpreter has no clock. This is about as long there: how often the loop looks whether it should go on.
+#[cfg(target_family = "wasm")]
+const SLICE: u32 = 10;
 
 /// What lets a work arrive, for people.
 const CAUSE: &str = "work in the background";
+
+/// The part of the time for a picture that works have.
+#[derive(Clone, Copy)]
+pub(crate) struct Slice {
+    #[cfg(not(target_family = "wasm"))]
+    until: std::time::Instant,
+    #[cfg(target_family = "wasm")]
+    left: u32,
+}
+
+impl Slice {
+    fn new() -> Self {
+        Self {
+            #[cfg(not(target_family = "wasm"))]
+            until: std::time::Instant::now() + SLICE,
+            #[cfg(target_family = "wasm")]
+            left: SLICE,
+        }
+    }
+
+    /// Whether something else has to have its turn.
+    pub(crate) fn is_over(&mut self) -> bool {
+        #[cfg(not(target_family = "wasm"))]
+        let is_over = std::time::Instant::now() >= self.until;
+        #[cfg(target_family = "wasm")]
+        let is_over = {
+            self.left = self.left.saturating_sub(1);
+            self.left == 0
+        };
+        is_over
+    }
+}
 
 /// A work that hasn't arrived.
 pub(super) struct Work {
@@ -81,14 +117,15 @@ impl Runtime {
         self.works.values().any(|work| !work.is_timed)
     }
 
-    /// Goes on with the first work, and lets it arrive if it ends before a moment, or at any time. False if none has arrived.
-    pub(super) fn go_on_with_work(&mut self, until: Option<Instant>) -> bool {
+    /// Goes on with the first work, and lets it arrive if it ends in this slice. Without a slice, it runs to its end. False if none has
+    /// arrived.
+    pub(super) fn go_on_with_work(&mut self, slice: Option<&mut Slice>) -> bool {
         let mut works = self.works.iter();
         let first = works.find(|(_, work)| !work.is_timed);
         let Some(number) = first.map(|(number, _)| *number) else {
             return false;
         };
-        self.go_on_with(number, until)
+        self.go_on_with(number, slice)
     }
 
     /// Works get the time that they have for one picture.
@@ -97,23 +134,25 @@ impl Runtime {
             return;
         }
         self.sliced_at = self.time;
-        let until = Instant::now() + SLICE;
-        while self.go_on_with_work(Some(until)) && Instant::now() < until {}
+        let mut slice = Slice::new();
+        while self.go_on_with_work(Some(&mut slice)) && !slice.is_over() {}
     }
 
-    /// Runs a work until it ends or a moment has come. If it has ended, it arrives.
-    pub(super) fn go_on_with(&mut self, number: u64, until: Option<Instant>) -> bool {
+    /// Runs a work until it ends or its slice is over. If it has ended, it arrives.
+    pub(super) fn go_on_with(&mut self, number: u64, slice: Option<&mut Slice>) -> bool {
         let Some(work) = self.works.get_mut(&number) else {
             return false;
         };
         let begins = (!work.has_begun).then(|| (work.func, std::mem::take(&mut work.captures)));
         work.has_begun = true;
         self.printed = Some(std::mem::take(&mut work.printed));
-        self.work_until = until;
+        self.slice = slice.as_deref().copied();
         std::mem::swap(&mut self.stack, &mut self.work_stack);
         let result = self.run_work(begins);
         std::mem::swap(&mut self.stack, &mut self.work_stack);
-        self.work_until = None;
+        if let (Some(slice), Some(left)) = (slice, self.slice.take()) {
+            *slice = left;
+        }
         let printed = self.printed.take().unwrap_or_default();
         let result = match result {
             Ok(Some(value)) => Ok(value),

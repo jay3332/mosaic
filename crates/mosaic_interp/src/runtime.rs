@@ -34,7 +34,6 @@ use std::fmt;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
@@ -163,8 +162,8 @@ pub struct Runtime {
     works: BTreeMap<u64, works::Work>,
     /// The calls of the one that has begun. While it runs, this is the stack of everything else.
     work_stack: Stack,
-    /// When the one that runs has to make room for something else, if it has to.
-    pub(crate) work_until: Option<Instant>,
+    /// How long the one that runs may go on, if it may not run to its end.
+    pub(crate) slice: Option<works::Slice>,
     /// What the one that runs has printed.
     printed: Option<Vec<String>>,
     /// The time at which they last had their part of a picture.
@@ -362,7 +361,7 @@ impl Runtime {
             operations: BTreeMap::new(),
             works: BTreeMap::new(),
             work_stack: Stack::default(),
-            work_until: None,
+            slice: None,
             printed: None,
             sliced_at: f64::NEG_INFINITY,
             lent: None,
