@@ -604,11 +604,7 @@ impl<'a, 'w> Types<'a, 'w> {
         };
         let cases = self.cases(symbol)?;
         let (_, value) = cases.into_iter().find(|(name, _)| name == last)?;
-        Some(
-            value
-                .map_or(Head::Named(symbol, Vec::new()), |value| value)
-                .into(),
-        )
+        Some(value.unwrap_or(Head::Named(symbol, Vec::new())).into())
     }
 
     /// The names and the values of an enum. A value that is computed isn't known.
