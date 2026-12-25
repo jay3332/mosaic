@@ -159,8 +159,13 @@ pub struct Around {
 }
 
 impl Probe {
-    /// `None` in comments, texts and numbers, where nothing can be offered.
-    pub fn new(question: &Question, offset: u32) -> Option<Self> {
+    /// `None` in comments, texts and numbers, where nothing can be offered. `known` are the files of the last one, with its name: they
+    /// are taken when they are the same, and what was found out about them is right for this one, too.
+    pub fn new(
+        question: &Question,
+        offset: u32,
+        known: Option<(&Arc<Project>, Span)>,
+    ) -> Option<Self> {
         let parsed = question.parsed();
         let is_inside = |span: Span| span.start < offset && offset < span.end;
         let is_comment = parsed.comments.iter().any(|comment| {
@@ -190,12 +195,22 @@ impl Probe {
         text.push_str(&old[..word.start as usize]);
         text.push_str(marker);
         text.push_str(&old[word.end as usize..]);
-        let mut project = (*question.project).clone();
-        project.set_file(question.file(), text);
         let name = Span::new(word.file, word.start, word.start + marker.len() as u32);
+        let file = question.file();
+        let known = known.filter(|(project, of)| {
+            *of == name
+                && *project.sources().file(file).text == *text
+                && project.is_same_but_for(file, &question.project)
+        });
+        let project = known.map(|(project, _)| project.clone());
+        let project = project.unwrap_or_else(|| {
+            let mut project = (*question.project).clone();
+            project.set_file(file, text);
+            Arc::new(project)
+        });
         let around = around(project.parsed(question.file()), name);
         Some(Self {
-            project: Arc::new(project),
+            project,
             name,
             word,
             typed,

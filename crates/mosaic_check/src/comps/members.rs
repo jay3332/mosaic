@@ -23,11 +23,11 @@ impl<'a> Checker<'a> {
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             let info = &self.comps[comp];
             // What it takes over from a service in another file belongs to that file.
-            let is_looked_at = self.is_looked_at(info.module)
-                || info
-                    .written
-                    .iter()
-                    .any(|w| !w.quiet && self.is_looked_at(w.module));
+            let def = info.def.map(|def| self.index.definitions[def].span);
+            let is_looked_at = self.is_code_looked_at(info.module, def)
+                || info.written.iter().any(|w| {
+                    !w.quiet && self.is_code_looked_at(w.module, Some(w.member.span))
+                });
             let is_other = matches!(self.comps[comp].sort, Sort::Made | Sort::Template(_));
             let waits = self.is_known_right(info.module);
             if !is_other && !waits && is_looked_at && !self.is_stopped() {

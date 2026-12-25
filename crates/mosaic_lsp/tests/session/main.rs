@@ -1,6 +1,7 @@
 //! Sessions of an editor with the server, over the real protocol.
 
 mod actions;
+mod ask;
 mod client;
 mod completion;
 mod constructs;

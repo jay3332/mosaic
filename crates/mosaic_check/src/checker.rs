@@ -110,6 +110,8 @@ pub(crate) struct Checker<'a> {
     pub project: &'a Project,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The declarations that [`Look::code`] is about.
+    pub only: Option<Span>,
     /// The answer.
     pub here: Here,
     pub program: Program,
@@ -273,6 +275,7 @@ impl<'a> Checker<'a> {
         Self {
             project,
             look,
+            only: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -362,6 +365,7 @@ impl<'a> Checker<'a> {
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
+        self.find_only();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
         self.signatures();

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::json::Json;
-use mosaic_base::obj;
+use mosaic_base::{Span, obj};
 use mosaic_check::Project;
 
 use crate::analysis::Analysis;
@@ -34,10 +34,15 @@ const PLAIN: &[(&str, Plain)] = &[
     ("signatureHelp", signature::reply),
 ];
 
-const CHECKED: &[(&str, Checked)] = &[
+/// About one place, for which only the declaration around it is checked.
+const AROUND: &[(&str, Checked)] = &[
     ("hover", hover::reply),
     ("definition", definition::reply),
     ("typeDefinition", definition::of_type),
+];
+
+/// About a whole file, or more.
+const CHECKED: &[(&str, Checked)] = &[
     ("references", references::reply),
     ("documentHighlight", highlight::reply),
     ("prepareRename", rename::prepare),
@@ -65,9 +70,11 @@ pub fn reply(server: &mut Answers, method: &str, params: &Json, stop: &AtomicBoo
         };
     };
     let plain = PLAIN.iter().find(|(name, _)| *name == method);
+    let around = AROUND.iter().find(|(name, _)| *name == method);
     let checked = CHECKED.iter().find(|(name, _)| *name == method);
     let is_tokens = matches!(method, "semanticTokens/full" | "semanticTokens/full/delta");
-    if plain.is_none() && checked.is_none() && !is_tokens && method != "completion" {
+    let is_known = plain.is_some() || around.is_some() || checked.is_some();
+    if !is_known && !is_tokens && method != "completion" {
         return Err(unknown(&format!("textDocument/{method}")));
     }
     let target = target(server, params)?;
@@ -82,6 +89,12 @@ pub fn reply(server: &mut Answers, method: &str, params: &Json, stop: &AtomicBoo
     }
     if let Some((_, answer)) = plain {
         return answer(&question(server, target, params, stop));
+    }
+    if let Some((_, answer)) = around {
+        let offset = question(server, target, params, stop).offset()?;
+        let at = Span::new(target.file, offset, offset);
+        let analysis = server.packages.at(target).around(at, stop)?;
+        return answer(&question(server, target, params, stop), &analysis);
     }
     let analysis = server.packages.at(target).near(target.file, stop)?;
     if let Some((_, answer)) = checked {

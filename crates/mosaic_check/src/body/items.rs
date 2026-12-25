@@ -9,7 +9,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, LocalName, Ret, Want};
-use crate::checker::{Checker, GlobalState, Mention};
+use crate::checker::{Checker, GlobalInfo, GlobalState, Mention};
 use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
 use crate::effects::Effect;
 use crate::index::Meaning;
@@ -29,13 +29,15 @@ impl<'a> Checker<'a> {
             if self.is_stopped() {
                 return;
             }
-            if self.is_looked_at(self.funcs[id].module) && !self.func_waits(id) {
+            let info = &self.funcs[id];
+            if self.is_code_looked_at(info.module, info.source.place()) && !self.func_waits(id) {
                 self.function_body(id);
             }
         }
         for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            let module = self.globals[id].module;
-            if self.is_looked_at(module) && !self.is_known_right(module) {
+            let GlobalInfo { module, ast, .. } = self.globals[id];
+            let is_looked_at = self.is_code_looked_at(module, Some(ast.name.span));
+            if is_looked_at && !self.is_known_right(module) {
                 self.global(id);
             }
         }
@@ -61,7 +63,7 @@ impl<'a> Checker<'a> {
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             let info = &self.funcs[id];
             let has_code = info.source.func().is_none_or(|ast| ast.body.is_some());
-            if has_code || !self.is_looked_at(info.module) {
+            if has_code || !self.is_code_looked_at(info.module, info.source.place()) {
                 continue;
             }
             let Some(sig) = info.sig.clone() else {
