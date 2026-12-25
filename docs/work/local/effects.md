@@ -1,6 +1,6 @@
 # Effects: `pixel` in the program, the scene, the interpreter and both painters
-Status: working
-Updated: 2026-12-25 05:30 UTC
+Status: ready
+Updated: 2026-12-25 06:50 UTC
 Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic_scene` (painting), `mosaic_interp` (pixels, frames, drawing), `mosaic_paint`, `mosaic_gpu`, `mosaic_shader`, `mosaic_compute`, chapters 11 and 17, `gpu.md`, `examples/glass.mos`
 
 ## Done
@@ -32,25 +32,37 @@ And from additions 20:
 The processor's times are those of the interpreter, on one thread. A picture that is computed as a whole is far too slow there, a small effect is bearable. `gpu.md` speaks of parallel bands: the interpreter doesn't have them, because its values can't go to other threads.
 
 ## How it was tested
-On an Apple M1 Max, after the shared branch of 05:23 UTC was taken in:
+On an Apple M1 Max, after the shared branch at `abdc710d` was taken in. "Before" is that branch alone, where I ran everything that fails here.
 
-| | passed | failed |
-|---|---|---|
-| `mosaic_shader` | 26 | 0 |
-| `mosaic_compute` | 27 | 0 |
-| `mosaic_paint` | 134 | 0 |
-| `mosaic_scene` | 479 | 6 |
-| `mosaic_ir` | 169 | 0 |
-| `mosaic_interp` (`--lib`, `pixels`, `library`) | 147 | 1 |
-| `mosaic_gpu` | 67 | 0 |
+| | passed | failed | fails before, too |
+|---|---|---|---|
+| `mosaic_shader` | 26 | 0 | |
+| `mosaic_compute` | 27 | 0 | |
+| `mosaic_paint` | 134 | 0 | |
+| `mosaic_gpu` | 67 | 0 | |
+| `mosaic_scene` | 497 | 1 | `keys_without_a_focus` |
+| `mosaic_ir` | 170 | 1 | `deep_json` |
+| `mosaic_interp` (`--lib`, `pixels`, `library`) | 147 | 1 | `seams` |
+| `mosaic_check` | 133 | 6 | `every_name_is_there_once`, `certain`, `examples`, `golden`, `lowered`, `themes` |
+| `mosaic_tui` | 130 | 2 | `other_colors`, `stuck_terminal` |
+| `mosaic_tools` | 145 | 3 | the three of `docs::tests` |
+| `mosaic_lsp` | 96 | 2 | `hovers_explain_facts`, `renaming_reaches_every_use` |
+| `mosaic_js` (`--lib`) | 37 | 5 | four of `css::rules`, `parts_are_those_of_the_runtime` |
+| `mosaic_c` (`--lib`) | 15 | 0 | |
 
-- The six of `mosaic_scene` fail in the same way on the shared branch without this: `a_field_glides_on`, `alignment_in_the_middle_goes_to_a_cell`, `parts_of_a_whole_have_no_gaps`, `keys_without_a_focus`, `items_stay_while_they_are_needed`, and the example in `lib.rs`. The one of `mosaic_interp` is `seams`: its program gives `NavItem` a `to`, which is called `href` now.
+- `mosaic_rt`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_preview` and `mosaic_cli` were compiled with their tests, which didn't run.
 - **Both painters**: 20 pictures with shaders are compared, also turned, clipped, in layers and with pictures that are read. No channel is off by more than 2 of 255.
 - **Kernels** with whole lists run on Metal against the interpreter. Their GLSL and WGSL were only read by `naga`, and ran on no driver. `clipPath` in JavaScript was only checked for its syntax.
-- **Not yet**: `mosaic_check`, `mosaic_lsp`, `mosaic_tui`, `mosaic_tools` and the generators at this state.
+- `check_grammar.py`, `diagnostics.py --check` and `properties.py --check` have no problems, and the specification compiles.
 
 ## Questions
 1. 149 says that `image.pixels` also takes a `List<float32>`. I made `image.values(numbers, width: …)` of it: in `image.pixels([255, 0, 0, 255], width: 1)` nothing would say which of the two lists is meant. Is that right?
+
+## To go on
+Nothing of the task itself is missing. What could follow:
+- The generators for the web and for C need pixels, pictures and `image.values`: see below.
+- Kernels with whole lists should run once on a real driver for OpenGL and in a browser with WebGPU.
+- The interpreter computes pixels on one thread, because its values can't go to others. `gpu.md` speaks of parallel bands.
 
 ## For others
 - **Generators** (`mosaic_js`, `mosaic_c`): `Component.pixel` has the function for `mosaic_shader::Pixel`. They don't know these intrinsics yet: `layer.at`, `image.at`, `image.value` and `image.values`. The scene's `Pixels` has `pictures`, the function gets them with `Backdrop::picture`, and `Picture::of_numbers` makes one of numbers.
