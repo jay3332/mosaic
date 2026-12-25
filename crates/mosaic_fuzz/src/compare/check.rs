@@ -199,11 +199,13 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
     let named = &source[d.span.start as usize..d.span.end as usize];
     match d.code {
         // Whether children fit is a question for the prover, and the generator doesn't know the
-        // answer. Nor does it know whether something reads a variable after its last change, or
-        // whether a `watch` still waits after it has changed what it watches, and it drops results.
+        // answer. Nor does it know whether something reads a variable after its last change, whether
+        // the condition of a `watch` can become true, or whether a `watch` still waits after it has
+        // changed what it watches, and it drops results.
         "layout.overflow"
         | "statement.lost_change"
         | "statement.lost_error"
+        | "watch.never_starts"
         | "watch.stops_itself" => true,
         "statement.unreachable" => is_added(named),
         // Many programs have names that nothing uses, and names are different everywhere in a
