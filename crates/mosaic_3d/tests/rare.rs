@@ -108,16 +108,18 @@ fn things_in_flat_groups_are_met() {
     let mut missed = 0;
     for i in 0..100 {
         let mut scene = Scene::new();
+        let turn = |a: f32, b: f32| Turn::x(i as f32 * a) * Turn::y(i as f32 * b);
         let flat = Place {
+            turn: turn(5.0, 3.0),
             scale: vec3(1.0, 1.0, 0.0),
             ..Place::ORIGIN
         };
         let group = scene.add(Thing::Group, flat);
-        let turn = Turn::x(i as f32 * 7.0) * Turn::y(i as f32 * 13.0);
-        scene.add_to(group, ball.clone(), Place::ORIGIN.turned(turn));
+        scene.add_to(group, ball.clone(), Place::ORIGIN.turned(turn(7.0, 13.0)));
+        // Straight onto it.
         let ray = Ray {
-            from: vec3(0.3, 0.2, 5.0),
-            to: -Vec3::Z,
+            from: flat.turn.apply(vec3(0.3, 0.2, 5.0)),
+            to: flat.turn.apply(-Vec3::Z),
         };
         let hit = scene.hit(&ray);
         missed += u32::from(hit.is_none_or(|h| (h.distance - 5.0).abs() > 1e-3));
