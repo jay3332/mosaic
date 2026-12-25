@@ -3,7 +3,7 @@
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, each_expr, read};
-use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, PlaceStep};
+use mosaic_ir::{Expr, ExprKind, FuncBody, Place, PlaceRoot, PlaceStep, Ty};
 use mosaic_syntax::ast;
 
 use super::Body;
@@ -35,6 +35,13 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         });
         let written = (place.root, fields.collect::<Vec<_>>());
+        // A variable that only this code writes is the right place for what goes to the background and comes back.
+        if matches!(place.root, PlaceRoot::Cell(_))
+            && let Some((read, wait)) = self.read_in_work(found, &written)
+        {
+            self.old_value_of_work(read, wait, place);
+            return;
+        }
         let Some(held) = held_in(found, &written, true) else {
             return;
         };
@@ -65,6 +72,51 @@ impl<'a> Body<'_, 'a> {
             ));
         }
         self.report(diagnostic);
+    }
+
+    /// Where a work that a value waits for reads a state, and the `await`.
+    fn read_in_work(&self, value: &Expr, state: &(PlaceRoot, Vec<u32>)) -> Option<(Span, Span)> {
+        let mut found = None;
+        each_expr(value, &mut |e| {
+            let ExprKind::Await(task) = &e.kind else {
+                return;
+            };
+            let tasks = match &task.kind {
+                ExprKind::Tuple(tasks) => tasks.as_slice(),
+                _ => std::slice::from_ref(&**task),
+            };
+            for task in tasks {
+                if found.is_none()
+                    && let ExprKind::Background(work, _) = &task.kind
+                    && let FuncBody::Expr(code) = &self.c.program.funcs[*work].body
+                {
+                    found = read_in(code, state).map(|read| (read, e.span));
+                }
+            }
+        });
+        found
+    }
+
+    /// `light = await in_background(() => light.further(…))`
+    fn old_value_of_work(&mut self, read: Span, wait: Span, place: &Place) {
+        let name = self.c.text(read).to_owned();
+        let diagnostic = Diagnostic::warning(
+            "async.old_value",
+            read,
+            format!("`{name}` may have changed while this ran, and that is lost"),
+        )
+        .label(wait, "this waits")
+        .note(format!(
+            "keep it in a `var`, and give `{name}` its value from there"
+        ));
+        let ty = self.c.underlying(place.ty);
+        self.report(if matches!(self.c.kind(ty), Ty::List(_)) {
+            diagnostic.note(format!(
+                "or let the work give only what is new, and add it here: `{name}.append(more)`"
+            ))
+        } else {
+            diagnostic
+        });
     }
 
     /// A name that nothing here has yet, for what is waited for in a statement.

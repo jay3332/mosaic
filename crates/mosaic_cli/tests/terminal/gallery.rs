@@ -287,11 +287,11 @@ fn lists_and_panes() {
 fn rows() {
     let mut play = open(DARK, SIZE, "R", "1 selected");
     // The boxes in front of rows look like any other.
-    play.sees("▐✓▌ Ben Okafor");
-    play.sees("[ ] Ana de Vries");
-    play.click("[ ] Ana de Vries", 1);
+    play.sees("▐✓▌  Ben Okafor");
+    play.sees("[ ]  Ana de Vries");
+    play.click("[ ]  Ana de Vries", 1);
     play.wait_for("2 selected");
-    play.sees("▐✓▌ Ana de Vries");
+    play.sees("▐✓▌  Ana de Vries");
     play.click("All 4", 1);
     play.wait_for("4 selected");
     // Archive is a button that does something, and the cross in front of the words chooses nothing.
