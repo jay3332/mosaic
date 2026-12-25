@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: ready
-Updated: 2026-12-25 14:35 UTC
+Updated: 2026-12-25 14:52 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -103,7 +103,7 @@ On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux:
 | What | What came out |
 | --- | --- |
 | `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 13:12 UTC | All tests pass. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
-| `MOSAIC_NVCC=/none cargo test -p mosaic_shader`, 14:32 UTC, and clippy, after the last change to `src/exact.rs` | Passes. `tests/processor.rs` is still running |
+| `MOSAIC_NVCC=/none cargo test -p mosaic_shader`, 14:50 UTC, and clippy, after the last change to `src/exact.rs` | Passes: 36 tests, 8 of them on the card |
 | `MOSAIC_NVRTC=…/libnvrtc.so.13` with `--test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
 | `MOSAIC_CASES=20000 MOSAIC_SEED=77` with `--test cuda functions_do` | Passes: 3,380,000 runs, only with NVRTC |
 | `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400` with `--test cuda random`, and 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
