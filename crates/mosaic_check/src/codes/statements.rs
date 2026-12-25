@@ -148,7 +148,7 @@ func area(width: int, height: int) -> int = width * height
     error(
         "function.missing_return",
         "The function can end without a value",
-        "The function has a result, but its end can be reached without a `return`. A block gives a value only by `return`, unlike the branches of an `if` that is used as a value. The handler of a `key` needs one too, because it says whether it has used the key.",
+        "The function has a result, but its end can be reached without a `return`. A block gives a value only by `return`, unlike the branches of an `if` that is used as a value. The handler of a `key` needs one too, or in a gesture a `go`, because it says whether it has used the key.",
         r#"
 func area(width: int, height: int) -> int {
   width * height
