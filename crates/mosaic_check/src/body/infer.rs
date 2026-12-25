@@ -3,7 +3,7 @@
 //! Type arguments are found from the call alone. The parameters of the function that is called become unknowns
 //! ([`Ty::Infer`]) while that goes on, so that they can't be mixed up with those of the code around the call.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
@@ -19,7 +19,7 @@ use crate::effects::{EffectKind, Passed};
 /// Something that takes arguments.
 #[derive(Clone)]
 pub(super) struct Callee {
-    pub sig: Rc<Sig>,
+    pub sig: Arc<Sig>,
     /// Type arguments that are known from what the function is a member of.
     pub known: Vec<Option<TyId>>,
     /// What `Self` is, for functions of traits.

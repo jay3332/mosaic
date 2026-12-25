@@ -1,6 +1,6 @@
 //! Keys by their names, as in `control+shift+z`.
 
-use mosaic_scene::{Key, Modifiers, NamedKey, Str};
+use mosaic_scene::{Key, Modifiers, NamedKey, Str, System};
 
 const NAMED: [(&str, NamedKey); 14] = [
     ("enter", NamedKey::Enter),
@@ -41,7 +41,7 @@ pub(crate) fn key_called(name: &str) -> Result<Key, String> {
         NamedKey::Space => " ",
         _ => "",
     };
-    let command = if cfg!(target_vendor = "apple") {
+    let command = if crate::turns::system() == System::Apple {
         modifiers.meta
     } else {
         modifiers.control
