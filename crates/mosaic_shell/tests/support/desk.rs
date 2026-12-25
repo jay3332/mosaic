@@ -244,7 +244,7 @@ impl Desk {
         let copy = folder.join("kwin_wayland");
         std::fs::copy(kwin, &copy).unwrap();
         // Without a graphics device KWin 6 paints, but takes no pictures. In sway, sway can take them.
-        let version = version(&copy);
+        let version = version(&mut part_of("KDE", &copy, &folder));
         let nested = ((6, 4)..(6, 8)).contains(&version);
         if nested && !installed(&["sway", "swaymsg", "grim"]) {
             return None;
@@ -663,8 +663,8 @@ fn waits_for(folder: &Folder, program: &str, words: &str) {
 }
 
 /// The first two numbers of a program's version.
-fn version(program: &Path) -> (u32, u32) {
-    let said = output(Command::new(program).arg("--version"));
+fn version(program: &mut Command) -> (u32, u32) {
+    let said = output(program.arg("--version"));
     let numbers = said.split_whitespace().last().unwrap_or_default();
     let mut numbers = numbers.split('.').map(str::parse);
     let (Some(Ok(major)), Some(Ok(minor))) = (numbers.next(), numbers.next()) else {

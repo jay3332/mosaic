@@ -127,13 +127,13 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // A chance to clean up first.
+        // A chance to clean up first. A desktop needs some time for that on a busy machine, and else leaves files that keep the numbers of X servers.
         #[cfg(target_os = "linux")]
         // SAFETY: a signal to a child that hasn't been waited for.
         unsafe {
             libc::kill(self.0.id() as i32, libc::SIGTERM);
         }
-        let end = Instant::now() + Duration::from_millis(500);
+        let end = Instant::now() + Duration::from_secs(3);
         while Instant::now() < end && matches!(self.0.try_wait(), Ok(None)) {
             std::thread::sleep(Duration::from_millis(5));
         }
