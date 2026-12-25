@@ -243,6 +243,29 @@ test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
+test('pictures from numbers', async () => {
+  const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();
+  same([m.samePicture(p, make()), m.samePicture(p, make(1)), m.samePicture(p, make(2, [...colors.slice(1), 1])), m.samePicture(p, 'a.png'), m.samePicture('a.png', p), m.samePicture('a.png', 'a.png')], [true, false, false, false, false, true]);
+  same([m.keyOfPicture(p) === m.keyOfPicture(make()), new Set([p, make(1), make(2, [1]), make(2, []), '2,16', '16:'].map(m.keyOfPicture)).size], [true, 6]);
+  // What a browser shows: a color without opacity has none.
+  const seen = c => [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data], right = [...colors.slice(0, 8), 0, 0, 0, 0, ...colors.slice(12)];
+  const img = document.body.appendChild(document.createElement('img'));
+  img.className = 'pic', img.style.width = '30px';
+  const canvas = m.showPicture(img, p, 'Four pixels');
+  same([canvas.localName, canvas.isConnected, img.isConnected, canvas.className, canvas.offsetWidth, canvas.offsetHeight, canvas.role, canvas.ariaLabel], ['canvas', true, false, 'pic', 30, 30, 'img', 'Four pixels']);
+  same([seen(canvas), m.showPicture(canvas, make(1), '') === canvas, canvas.width, canvas.height, canvas.role, canvas.ariaLabel, seen(canvas)], [right, true, 1, 4, null, null, right]);
+  // Not whole rows: it takes no place, as a file that is broken.
+  same([make(3), make(0), make(-1), make(2, []), make(2, colors.slice(1))].map(p => { m.showPicture(canvas, p, ''); return [canvas.width, canvas.height] }), Array(5).fill([0, 0]));
+  const back = m.showPicture(canvas, m.imageFrom([137, 80]), 'A file');
+  same([back.localName, back.alt, back.src, back.className, canvas.isConnected], ['img', 'A file', 'data:image/png;base64,iVA=', 'pic', false]), back.remove();
+  // In a `draw` it is there at once, and in CSS it has an address.
+  const c = document.createElement('canvas').getContext('2d'), box = { $x: 0, $y: 0, $width: 2, $height: 2 };
+  c.canvas.width = c.canvas.height = 2, m.drawImage(c, p, box), same(seen(c.canvas), right);
+  c.reset(), m.fillWith(c, { _tag: 5, _0: p }, box), m.boxPath(c, box, 0), m.fillWith(c, { _tag: 5, _0: p }, box), same(seen(c.canvas), right);
+  c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
+  const file = new Image;
+  file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
+});
 test('choosing files', async () => {
   const { click } = HTMLInputElement.prototype;
   let asked;

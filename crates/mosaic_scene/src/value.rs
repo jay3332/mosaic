@@ -216,6 +216,15 @@ pub struct Icon {
 }
 
 impl Value {
+    /// Calls a function with every picture in it.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        match self {
+            Self::Image(image) => f(*image),
+            Self::Paint(paint) => crate::fill::each_image(paint, f),
+            _ => {}
+        }
+    }
+
     /// True when it is encoded as `kind` wants. `Unset` fits everywhere.
     pub fn fits(&self, kind: ValueKind) -> bool {
         matches!(

@@ -6,10 +6,12 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
+use mosaic_scene::Size;
 
 /// Compiles a project, which must have no mistakes.
 fn compile(project: &Project, options: &MonoOptions) -> Program {
@@ -161,6 +163,93 @@ fn collections() {
         include_str!("library/collections.mos"),
         "",
     );
+}
+
+#[test]
+fn drawing() {
+    check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
+}
+
+/// A component of a program in a window without a display.
+fn session(source: &str, width: f32, height: f32) -> Session {
+    let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
+    let setup = Setup {
+        component: Some("App".to_owned()),
+        size: Size::new(width, height),
+        ..Setup::default()
+    };
+    let platform = Box::new(Memory::default());
+    let session = Session::start(Rc::new(program), platform, setup, Options::default());
+    let session = session.expect("the setup is right");
+    assert_eq!(session.stopped(), None);
+    session
+}
+
+/// The same numbers as the picture of an `Image`, behind a view, and in a `draw`.
+#[test]
+fn pictures_from_numbers_are_painted() {
+    let mut session = session(
+        r"
+draw Painted(source: image) {
+  func paint(canvas: Canvas, size: Size) { canvas.image(source, Rect(0px, 0px, size.width, size.height)) }
+}
+export component App {
+  // Red, half of a blue one, nothing and green.
+  computed colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 128, 255, 255, 255, 0, 0, 255, 0, 255]
+  computed picture = image.pixels(colors, width: 2)
+  Row(size: .hug, background: #ffffff) {
+    Image(picture, label: .decorative, size: 20px, fit: .fill)
+    Box(size: 20px, background: .picture(picture)) {}
+    Painted(source: picture, size: 20px)
+    Image(image.pixels(colors.slice(1), width: 2), label: .decorative, size: 20px)
+  }
+}
+",
+        80.0,
+        20.0,
+    );
+    let picture = session.picture();
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join("pixels.png");
+        std::fs::write(file, session.png()).expect("a folder for the picture");
+    }
+    let (red, blue, white, green) = (0xff00_00ff, 0xffff_7f7f, 0xffff_ffff, 0xff00_ff00);
+    // Far from the middle, where the four colors mix.
+    for left in [0, 20, 40] {
+        let at = |x, y| picture.get(left + x, y);
+        assert_eq!(
+            [at(1, 1), at(18, 1), at(1, 18), at(18, 18)],
+            [red, blue, white, green],
+            "at {left}"
+        );
+    }
+    // The last one has a byte too few.
+    assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
+}
+
+/// A video: each frame is a new picture, and what nobody shows any more is forgotten.
+#[test]
+fn a_new_picture_in_every_frame() {
+    let mut session = session(
+        r#"
+export component App {
+  state n = 0
+  computed here: Bytes = [uint8.clamped(n), 0, 0, 255]
+  Column {
+    Image(image.pixels(List.filled(1048576, uint8.clamped(n)).concat(here), width: 1), label: "Video", width: 1px, height: 10px, fit: .natural)
+    Image(image.pixels(here, width: 1), label: "Now", size: 10px)
+    Button(on click => n += 1) { "Next" }
+  }
+}
+"#,
+        100.0,
+        100.0,
+    );
+    for n in 0..100 {
+        assert_eq!(session.picture().get(5, 15), 0xff00_0000 | n);
+        let click = Action::parse_all("click \"Next\"").expect("an action");
+        assert!(click.iter().all(|action| session.act(action).is_ok()));
+    }
 }
 
 const JSON: &str = r#"{"name":"a \"b\"\n","shapes":["dot",{"circle":{"radius":1.5}},{"pair":{"0":2,"1":"é"}}],"tags":{"x":1},"size":2}

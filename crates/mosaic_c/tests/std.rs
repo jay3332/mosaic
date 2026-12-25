@@ -282,6 +282,28 @@ fn functions_of_the_library() {
     );
 }
 
+/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
+#[test]
+fn drawing() {
+    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+    let mut functions = String::new();
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            functions += &format!("func test_{}() {{\n", functions.len());
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            functions += &format!("if !({what}) {{ panic(\"not as expected\") }}\n");
+        } else {
+            functions += &format!("{line}\n");
+        }
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions);
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= source.matches("\ntest \"").count(), "{count}");
+}
+
 /// The interpreter has whole tables, and the C program what is packed for it.
 #[test]
 fn texts_in_many_languages() {

@@ -282,3 +282,10 @@ func unreached(n: int) -> int {
   let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
   return x + n % 10
 }
+
+// Pictures.
+func pictures(width: int, colors: Bytes, others: Bytes) -> (bool, bool, bool, bool, bool, int) {
+  let one = image.pixels(colors, width: width)
+  let seen = [one: 1, image.pixels(others, width: 2): 2, image.bytes(colors): 3]
+  return (one == image.pixels(colors.concat([]), width: width), one == image.pixels(colors, width: 2), one == image.pixels(others, width: width), one == image.bytes(colors), seen[one] == 1, seen.count)
+}

@@ -540,6 +540,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "color.hex" => "hex",
         "color.parse" => "parseColor",
         "image.bytes" => "imageFrom",
+        "image.pixels" => "pixelsOf",
         "clock.sleep" => "sleep",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",

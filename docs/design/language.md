@@ -89,7 +89,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a

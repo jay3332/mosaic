@@ -474,4 +474,8 @@ export extend image {
   static intrinsic func url(address: string) -> image
   /// A picture from the bytes of a PNG, JPEG, WebP, GIF or SVG file.
   static intrinsic func bytes(data: Bytes) -> image
+  /// A picture from the colors of its pixels, row by row from the top: four bytes for each, which are red, green, blue and
+  /// alpha, not multiplied with each other. `image.pixels([255, 0, 0, 255, 0, 0, 255, 255], width: 2)` is a red pixel beside
+  /// a blue one. If `data` isn't a number of whole rows, there is nothing to see, as with a file that is broken.
+  static intrinsic func pixels(data: Bytes, width: int) -> image
 }

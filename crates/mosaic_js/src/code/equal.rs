@@ -1,7 +1,7 @@
 //! Equality, order, keys, and values as text for tests: a function for each type that needs one.
 
 use mosaic_base::Span;
-use mosaic_ir::{Dim, Ty, TyId};
+use mosaic_ir::{Dim, OpaqueId, Ty, TyId};
 
 use super::pattern::all;
 use super::{Gen, Helper};
@@ -57,10 +57,16 @@ impl<'p> Gen<'p> {
             Ty::Optional(inner) => {
                 !self.types.has_undefined(*inner) && self.is_primitive(*inner, relation)
             }
-            // Functions, views, handles.
+            // Functions, views, handles, and pictures if all are addresses.
+            Ty::Opaque(id) => !self.can_be_pixels(*id),
             Ty::Struct(..) | Ty::Tuple(_) | Ty::List(_) | Ty::Map(..) | Ty::Set(_) => false,
             _ => true,
         }
+    }
+
+    /// Whether a type is that of pictures, and some have no address.
+    fn can_be_pixels(&self, id: OpaqueId) -> bool {
+        self.facts.has_pixels && self.program.opaques[id].name.as_str() == "image"
     }
 
     fn related(&mut self, ty: TyId, relation: Relation, a: js::Expr, b: js::Expr) -> js::Expr {
@@ -70,6 +76,7 @@ impl<'p> Gen<'p> {
         let call = |f: js::Expr, args| js::Expr::call(f, args, nowhere());
         match self.types.get(ty) {
             Ty::Void | Ty::Never => js::Expr::Bool(true),
+            Ty::Opaque(_) => self.call("samePicture", vec![a, b], nowhere()),
             // The two zeros are different values, and NaN is one.
             Ty::Float | Ty::Float32 | Ty::Dim(_) => {
                 call(js::Expr::global("Object").member("is"), vec![a, b])
@@ -410,6 +417,9 @@ impl<'p> Gen<'p> {
                 let pair = plus(plus(name, text("=")), value);
                 let f = js::Func::giving(vec![v, k], pair).into();
                 self.call("keyOfEntries", vec![x, f], nowhere())
+            }
+            Ty::Opaque(id) if self.can_be_pixels(*id) => {
+                self.call("keyOfPicture", vec![x], nowhere())
             }
             // Numbers, and values that are numbers.
             _ => plus(text(""), x),

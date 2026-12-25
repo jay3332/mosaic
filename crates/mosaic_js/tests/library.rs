@@ -280,6 +280,12 @@ fn json() {
     check("json", &Project::single("json.mos", source));
 }
 
+#[test]
+fn drawing() {
+    let source = functions_of_tests(include_str!(library!("drawing.mos")));
+    check("drawing", &Project::single("drawing.mos", source));
+}
+
 /// Functions that use the generic ones of the library with all kinds of types.
 #[test]
 fn generic() {

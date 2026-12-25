@@ -767,6 +767,20 @@ impl Scene {
         }
     }
 
+    /// Calls a function with every picture that a view shows, or was given for one of its states. Those that are written in styles and
+    /// themes aren't among them. A host that has no other way to know asks this before it forgets a picture.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        for ix in self.nodes.alive() {
+            let node = &self.nodes[ix];
+            match &node.content {
+                Content::Image(own) => f(own.source),
+                Content::Canvas(drawn) => drawn.each_image(f),
+                _ => {}
+            }
+            node.slots().iter().for_each(|value| value.each_image(f));
+        }
+    }
+
     /// Draws a `Canvas` node again before the next frame is painted, or places the children of a `Custom` node again.
     pub fn redraw(&mut self, node: NodeId) {
         let Some(ix) = self.nodes.find(node) else {

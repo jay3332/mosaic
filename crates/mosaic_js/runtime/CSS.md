@@ -70,7 +70,7 @@ A `Text` can do without an element of its own if it is the only child of a `Box`
 
 | Kind | |
 |---|---|
-| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none` |
+| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none`. In a program with `image.pixels`, `n0 = showPicture(n0, source, label)` instead, because pixels are shown on a `<canvas>`, which takes the place of the `<img>` with its class and style. If the view has listeners, or anything else that belongs to the element, use the form with two elements. The rule `canvas { contain: size }` is for `draw`, and mustn't meet this one, which is as large as its picture |
 | `Icon` | `<path d>` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
 | `Column` with `lazy` | `eachLazy` |
 | `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
@@ -120,7 +120,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.radial` | `<r>` is a part of the longer side. If the center is equally far from the sides in both directions, as it is in the middle, `radial-gradient(circle farthest-side at <x> <y>, …)`, with the stops moved: `<r>` is 100% times `<r>` divided by how far the center is from the farthest side. Otherwise `radial-gradient(<r> at <x> <y>, …)`: if the size of the box is constant, `<r>` is a length. If not, the gradient gets an element of its own (an `Image` or `Icon` can't have one: there `farthest-side` is a guess): the view has `position: relative; isolation: isolate` and a first child `<i class=g>` with `.g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}` and `.g::before{content:"";position:absolute;inset:0;background:radial-gradient(50cqmax at 50% 50%,…)}`. With a border, `--edge-x` and `--edge-y` on the view say how far that one reaches under it |
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
-| `.picture` | `url(…) center/cover` |
+| `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
 | `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |

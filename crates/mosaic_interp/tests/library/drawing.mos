@@ -1,0 +1,16 @@
+//! Pictures from numbers, fonts and paths.
+
+test "pictures of the same pixels are equal" {
+  let colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 51]
+  let row = image.pixels(colors, width: 2)
+  expect row == image.pixels(colors.slice(0, 3).concat(colors.slice(3)), width: 2)
+  expect row != image.pixels(colors, width: 1)
+  expect row != image.pixels([255, 0, 0, 255, 0, 0, 255, 50], width: 2)
+  expect row != image.bytes(colors)
+  // A picture that can't be shown is still a value.
+  expect image.pixels([], width: 0) == image.pixels([], width: 0)
+  expect image.pixels(colors, width: 3) != row
+  let names = [row: "row", image.pixels(colors, width: 1): "column", image.bytes(colors): "file"]
+  expect names[image.pixels(colors, width: 2)] == "row"
+  expect names.count == 3
+}
