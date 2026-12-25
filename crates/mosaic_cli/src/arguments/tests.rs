@@ -142,7 +142,8 @@ fn the_table_is_complete() {
             "`mosaic {}` uses a letter twice",
             command.name
         );
-        // Only the last argument can be left out or be there several times.
+        // Only the last argument can be left out or be there several times. But `try` knows an action by its first word, so the program
+        // can be left out before it.
         let before = command
             .arguments
             .split_last()
@@ -150,7 +151,7 @@ fn the_table_is_complete() {
         assert!(
             before
                 .iter()
-                .all(|argument| argument.needed && !argument.many)
+                .all(|argument| (argument.needed || command.name == "try") && !argument.many)
         );
         let usage = crate::help::Usage(command);
         assert!(usage.text(Default::default()).contains(command.example));

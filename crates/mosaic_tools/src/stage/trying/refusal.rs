@@ -227,12 +227,27 @@ fn is_control(item: &Item) -> bool {
         Button, Cell, Checkbox, ComboBox, Link, ListItem, MenuItem, Option, Radio, SearchField,
         Separator, Slider, Stepper, Switch, Tab, TextField, TreeItem,
     };
-    // A separator with a name is one that can be moved.
-    matches!(
+    let is_plain = matches!(
         item.role,
-        Button | Cell | Checkbox | ComboBox | Link | ListItem | MenuItem | Option | Radio
-    ) || matches!(item.role, SearchField | Slider | Stepper | Switch | Tab | TextField | TreeItem)
-        || item.role == Separator && !item.label.is_empty()
+        Button
+            | Cell
+            | Checkbox
+            | ComboBox
+            | Link
+            | ListItem
+            | MenuItem
+            | Option
+            | Radio
+            | SearchField
+            | Slider
+            | Stepper
+            | Switch
+            | Tab
+            | TextField
+            | TreeItem
+    );
+    // A separator with a name is one that can be moved.
+    is_plain || item.role == Separator && !item.label.is_empty()
 }
 
 /// What there is to use, by name.
