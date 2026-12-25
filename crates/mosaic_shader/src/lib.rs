@@ -19,7 +19,8 @@
 //!
 //! # What isn't
 //!
-//! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares.
+//! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares. Only what is made of constants alone is
+//!   computed with 64, when translating.
 //! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.

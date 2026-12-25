@@ -397,10 +397,18 @@ func half(a: float32) -> float32 = a * 0.5
             false,
             "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()",
         ),
-        // The processor computes this constant with 64 bits.
+        // What is made of constants has 64 bits there too, but only until it meets something else.
+        (
+            true,
+            "it(a: float32) -> float32 = a + (1.1 - 0.7).to_float32()",
+        ),
+        (
+            true,
+            "it(a: float32) -> float32 = (float(a) * (gamma - 1.4 + 2.0)).to_float32()",
+        ),
         (
             false,
-            "it(a: float32) -> float32 = a + (1.1 - 0.7).to_float32()",
+            "it(a: float32) -> float32 = (float(a) * (1.1 - 0.7)).to_float32()",
         ),
         (
             false,
