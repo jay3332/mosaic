@@ -514,6 +514,6 @@ export func constant_comparisons(a: int) -> (bool, bool, bool) = (large > 167772
 // Rounded once, which `a * b + c` isn't.
 
 export func fused(a: float32, b: float32, c: float32) -> float32 = a.multiply_add(b, c)
-export func fused_rest(a: float32, b: float32) -> float32 = a.multiply_add(b, -(a * b))
+export func small_fused_rest(a: float32, b: float32) -> float32 = a.multiply_add(b, -(a * b))
 export func fused_polynomial(a: float32) -> float32 = a.multiply_add(0.1, 0.7).multiply_add(a, -0.3).multiply_add(a, 1.1)
-export func near_fused(a: float, b: float, c: float) -> float = a.multiply_add(b, c)
+export func small_near_fused(a: float, b: float, c: float) -> float = a.multiply_add(b, c)
