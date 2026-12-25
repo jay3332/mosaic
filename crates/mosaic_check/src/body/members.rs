@@ -11,7 +11,6 @@ use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
 use super::Body;
-use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use crate::checker::{Mention, ServiceMember};

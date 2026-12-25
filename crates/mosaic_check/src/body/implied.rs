@@ -4,8 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::Ident;
 
-use super::better::ICON;
-use super::meant::{COLORS, WEIGHT, is_color_name};
+use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::members::Target;
 use super::{Body, Want};
 use crate::members::{TypeOrName, Written};
