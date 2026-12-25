@@ -10,6 +10,7 @@
 mod address;
 mod arguments;
 mod asset;
+mod content;
 mod assigned;
 mod async_;
 mod attempt;

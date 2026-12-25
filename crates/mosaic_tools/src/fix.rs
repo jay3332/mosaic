@@ -20,7 +20,7 @@ use std::sync::Arc;
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::json::Json;
 use mosaic_base::source::is_code;
-use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Span, obj};
+use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, SourceMap, Span, obj};
 use mosaic_check::package::read_manifest;
 
 use crate::answer::{Answer, Exit, Failure};
@@ -107,6 +107,7 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
         useless: Vec::new(),
         changed: BTreeMap::new(),
         manifests: HashSet::new(),
+        data: BTreeMap::new(),
     };
     let mut applied = Vec::new();
     let mut seen: HashSet<Vec<(FileId, Arc<str>)>> = HashSet::new();
@@ -125,12 +126,13 @@ pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
     }
     let changed = state.changed.into_iter().filter_map(|(file, before)| {
         let source = workspace.sources().file(file);
-        (source.text != before).then(|| Changed {
+        let after = state.data.get(&file).unwrap_or(&source.text);
+        (*after != before).then(|| Changed {
             file,
             path: source.path.clone(),
             place: workspace.place(file).map(Into::into).unwrap_or_default(),
             before,
-            after: source.text.clone(),
+            after: after.clone(),
         })
     });
     let changed = changed.collect();
@@ -197,8 +199,11 @@ struct State {
     useless: Vec<Useless>,
     /// Files that were changed, with their first text.
     changed: BTreeMap<FileId, Arc<str>>,
-    /// Files that say which packages there are. They are only read again from the disk, so they are changed once.
+    /// Files that aren't modules: those that say which packages there are, and those with data. They are only read again from the disk, so
+    /// they are changed once.
     manifests: HashSet<FileId>,
+    /// The new texts of those with data.
+    data: BTreeMap<FileId, Arc<str>>,
 }
 
 impl State {
@@ -259,7 +264,11 @@ impl State {
             if !is_code(&workspace.sources().file(file).path) {
                 self.manifests.insert(file);
             }
-            workspace.change(file, text);
+            if SourceMap::is_found(file) {
+                self.data.insert(file, text.into());
+            } else {
+                workspace.change(file, text);
+            }
         }
         let moves = Moves {
             edits: &edits,
@@ -368,7 +377,7 @@ impl State {
                         unformatted = Some(std::mem::replace(&mut after, formatted));
                     }
                 }
-            } else {
+            } else if !SourceMap::is_found(file) {
                 let mistakes = |text: &str| read_manifest(file, text).1.len();
                 if mistakes(&after) > mistakes(before) {
                     return None;

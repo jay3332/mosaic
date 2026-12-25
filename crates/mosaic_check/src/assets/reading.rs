@@ -1,15 +1,16 @@
-//! What is read while compiling: `asset.text("notes.md")` and `asset.names("chapters")`. The rest is noticed when it changes.
+//! What is read while compiling: `asset.text("notes.md")`, `asset.bytes("form.pdf")` and `asset.names("chapters")`. The rest is noticed when it
+//! changes.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use mosaic_base::{Diagnostic, Symbol};
+use mosaic_base::{Diagnostic, FileId, Symbol};
 
 use super::{Wanted, Written, kind};
 
-/// The longest text that a program can be made with, in bytes.
+/// The longest text or file that a program can be made with, in bytes.
 const LONGEST: u64 = 1_000_000;
 
 /// What systems put into folders by themselves, besides names that begin with `._`.
@@ -175,8 +176,8 @@ impl Written<'_> {
         is_right.then(|| Seen::new(folder, self.path, self.wanted == Wanted::Names))
     }
 
-    /// The text of the file, which is there.
-    pub(super) fn text(self) -> Result<String, Unreadable> {
+    /// The bytes of the file, which is there.
+    fn bytes(self) -> Result<Vec<u8>, Unreadable> {
         let package = &self.project.packages[self.package];
         let bytes = match &package.place {
             None => {
@@ -195,10 +196,15 @@ impl Written<'_> {
                 fs::read(place).map_err(Unreadable::Failed)?
             }
         };
-        if bytes.len() as u64 > LONGEST {
-            return Err(Unreadable::Long(bytes.len() as u64));
+        match bytes.len() as u64 {
+            size if size > LONGEST => Err(Unreadable::Long(size)),
+            _ => Ok(bytes),
         }
-        let text = String::from_utf8(bytes)
+    }
+
+    /// The text of the file, which is there.
+    pub(super) fn text(self) -> Result<String, Unreadable> {
+        let text = String::from_utf8(self.bytes()?)
             .map_err(|error| Unreadable::Binary(error.utf8_error().valid_up_to()))?;
         // As in a module, a mark for the order of bytes isn't part of the text.
         Ok(match text.strip_prefix('\u{feff}') {
@@ -212,27 +218,63 @@ impl Written<'_> {
         if let Some(problem) = self.problem() {
             return Err(Box::new(problem));
         }
+        let text = self.text().map_err(|why| self.unreadable(why))?;
+        Ok(Symbol::new(&text))
+    }
+
+    /// The bytes of the file, or what is wrong.
+    pub fn read_bytes(self) -> Result<Vec<u8>, Box<Diagnostic>> {
+        if let Some(problem) = self.problem() {
+            return Err(Box::new(problem));
+        }
+        self.bytes().map_err(|why| self.unreadable(why))
+    }
+
+    /// The file with data, among the sources so that messages can point into it, or what is wrong. Its ending is known.
+    pub fn read_data(self) -> Result<FileId, Box<Diagnostic>> {
+        if let Some(problem) = self.problem() {
+            return Err(Box::new(problem));
+        }
+        // With a mark for the order of bytes, which counts for the places.
+        let text = self.bytes().and_then(|bytes| {
+            String::from_utf8(bytes)
+                .map_err(|error| Unreadable::Binary(error.utf8_error().valid_up_to()))
+        });
+        let text = text.map_err(|why| self.unreadable(why))?;
+        let package = &self.project.packages[self.package];
+        let shown = format!("{}{}", package.shown, self.path);
+        let place = package.place.as_ref().map(|folder| folder.join(self.path));
+        let sources = &self.project.sources;
+        Ok(sources.add_found(&shown, &text, place.as_deref()))
+    }
+
+    fn unreadable(self, why: Unreadable) -> Box<Diagnostic> {
         let path = self.path;
         let error = |message| Diagnostic::error("asset.unreadable", self.literal, message);
-        let why = match self.text() {
-            Ok(text) => return Ok(Symbol::new(&text)),
-            Err(why) => why,
+        let what = if self.wanted == Wanted::Text {
+            "text"
+        } else {
+            "file"
         };
-        Err(Box::new(match why {
+        Box::new(match why {
             Unreadable::Long(size) => error(format!(
-                "`{path}` has {:.1} MB, and a text in a program has at most 1 MB",
+                "`{path}` has {:.1} MB, and a {what} in a program has at most 1 MB",
                 (size as f64 / 1e5).ceil() / 10.0
             ))
-            .note("the text is part of the program, so a long one is better loaded while the program runs"),
+            .note(format!(
+                "the {what} is part of the program, so a long one is better loaded while the program runs"
+            )),
             Unreadable::Binary(at) => {
                 let diagnostic = error(format!("`{path}` isn't text in UTF-8: byte {at} can't be read"));
                 match kind(path) {
                     Some(_) => diagnostic.note(format!("`asset({path:?})` is the picture")),
-                    None => diagnostic.note("editors can save a text in UTF-8"),
+                    None => diagnostic
+                        .note("editors can save a text in UTF-8")
+                        .note(format!("`asset.bytes({path:?})` are the bytes of a file")),
                 }
             }
             Unreadable::Failed(why) => error(format!("`{path}` can't be read: {why}")),
-        }))
+        })
     }
 
     /// The names of the files in the folder, or what is wrong.

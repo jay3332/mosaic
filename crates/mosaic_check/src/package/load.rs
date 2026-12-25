@@ -63,7 +63,8 @@ pub struct Loaded {
 impl Loaded {
     /// Where a file is, except for those of the standard library.
     pub fn place(&self, file: FileId) -> Option<&Path> {
-        self.places.get(&file).map(PathBuf::as_path)
+        let found = || self.project.sources().place_of_found(file);
+        self.places.get(&file).map(PathBuf::as_path).or_else(found)
     }
 
     /// The file at a place.
@@ -235,7 +236,8 @@ impl Loading {
             .out
             .project
             .add_package(&name, self.here.show_folder(&folder));
-        self.out.project.set_place(id, &folder);
+        let shown = self.here.show_folder(&folder);
+        self.out.project.set_place(id, &folder, shown);
         self.out.packages.push(LoadedPackage {
             id,
             name,
@@ -276,7 +278,7 @@ impl Loading {
             };
             let project = &mut self.out.project;
             project.set_version(id, &package.manifest.version.to_string());
-            project.set_place(id, &package.folder);
+            project.set_place(id, &package.folder, self.here.show_folder(&package.folder));
             self.out.packages.push(LoadedPackage {
                 id,
                 name: name.clone(),

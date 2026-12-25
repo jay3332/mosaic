@@ -527,6 +527,7 @@ fn value_of(program: &Program, e: &Expr) -> Option<Value> {
             Const::Color(c) => Value::Color(*c),
             Const::Str(s) => s.as_str().into(),
             Const::Void => Value::Void,
+            Const::Bytes(bytes) => Value::bytes(bytes.to_vec()),
         },
         ExprKind::None => Value::None,
         ExprKind::Some(inner) => Value::some(value_of(program, inner)?),

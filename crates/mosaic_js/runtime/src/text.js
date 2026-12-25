@@ -50,6 +50,8 @@ export const replace = (s, part, by) => part ? s.replaceAll(part, () => by) : s;
 /** JavaScript's own `trim` also takes U+FEFF, and leaves U+0085. */
 export const trim = s => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 export const toBytes = s => [...new TextEncoder().encode(s)];
+/** The bytes of a file that is part of the program, in base64. */
+export const bytesFrom = text => Array.from(atob(text), c => c.charCodeAt());
 export const fromBytes = bytes => {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));

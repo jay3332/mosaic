@@ -279,9 +279,12 @@ impl Workspace {
 
     /// Whether a file belongs to the user, and not to the library or a repository of somebody else.
     pub fn can_edit(&self, file: FileId) -> bool {
-        self.place(file)
-            .and_then(|place| self.package_around(place))
-            .is_some_and(|package| package.git.is_none())
+        let place = self.place(file);
+        match place.and_then(|place| self.package_around(place)) {
+            Some(package) => package.git.is_none(),
+            // One in another folder that `mosaic.toml` names, which only a package of the user can do.
+            None => place.is_some() && SourceMap::is_found(file),
+        }
     }
 
     /// Whether a place belongs to one of the packages.
@@ -388,6 +391,7 @@ impl Workspace {
             return Err(nothing_to_open(&self.path, &new));
         }
         let old = std::mem::replace(&mut self.loaded, new);
+        self.loaded.project.go_on_after(&old.project);
         self.unsaved.clear();
         for (place, text) in std::mem::take(&mut self.texts) {
             self.put(&place, &text);

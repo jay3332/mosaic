@@ -24,10 +24,12 @@ pub(crate) struct Lang {
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
     pub asset: Option<FuncId>,
-    /// The module of `asset.text` and `asset.names`, which are found through the function `asset`.
+    /// The module of `asset.text`, `asset.names` and others, which are found through the function `asset`.
     pub asset_members: Option<ModuleId>,
     pub asset_text: Option<FuncId>,
     pub asset_names: Option<FuncId>,
+    pub asset_bytes: Option<FuncId>,
+    pub asset_value: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -110,6 +112,8 @@ impl Checker<'_> {
             lang.asset_members = Some(id);
             lang.asset_text = module.func(Symbol::new("text"));
             lang.asset_names = module.func(Symbol::new("names"));
+            lang.asset_bytes = module.func(Symbol::new("bytes"));
+            lang.asset_value = module.func(Symbol::new("value"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

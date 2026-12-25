@@ -44,6 +44,7 @@ impl<'p> Gen<'p> {
         let expr = &global.value.expr;
         let is_inline = match &expr.kind {
             ExprKind::Const(Const::Str(text)) => text.as_str().len() <= SHORT,
+            ExprKind::Const(Const::Bytes(_)) => false,
             ExprKind::Const(_) | ExprKind::None => true,
             _ => false,
         };
@@ -89,6 +90,8 @@ impl<'p> Gen<'p> {
             ExprKind::Const(Const::Int(_)) => {
                 !matches!(self.types.get(e.ty), mosaic_ir::Ty::Opaque(_))
             }
+            // Reading a long one takes a while, so it waits until somebody needs it.
+            ExprKind::Const(Const::Bytes(_)) => false,
             ExprKind::Const(_) | ExprKind::None => true,
             ExprKind::Global(id) => self.is_literal(&self.program.globals[*id].value.expr),
             ExprKind::Struct(parts)

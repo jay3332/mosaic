@@ -297,6 +297,7 @@ impl Tracer<'_> {
             Const::Str(s) => Value::text(s.as_str()),
             Const::Color(color) => Value::Num(self.g.int((*color).into())),
             Const::Void => Value::Void,
+            Const::Bytes(_) => return Err(self.gap("the bytes of a file")),
         })
     }
 

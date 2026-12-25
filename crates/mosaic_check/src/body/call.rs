@@ -404,7 +404,7 @@ impl<'a> Body<'_, 'a> {
         self.maybe_task(expr, sig.is_async, given)
     }
 
-    fn must_be_codable(&mut self, ty: TyId, given: Given<'a>) {
+    pub(super) fn must_be_codable(&mut self, ty: TyId, given: Given<'a>) {
         if self.c.has_error(ty) || self.c.has(ty, Structural::Codable, &self.env) {
             return;
         }

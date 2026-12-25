@@ -526,6 +526,20 @@ const p = asset.names("")
 >>   fix (likely): use `names`: 15:17 `name` -> `names`
 >> asset.missing 16:23 `""`: this names no folder
 
+## bytes of files
+// file: main.mos
+const form = asset.bytes("form.pdf")
+const same = asset.bytes("form.pdf")
+const a = asset.bytes("from.pdf")
+const b = asset.bytes("texts")
+const c = asset.bytes("https://example.com/form.pdf")
+func d(path: string) -> Bytes = asset.bytes(path)
+const e = asset.bytes
+const f: string = asset.bytes("form.pdf")
+func size() -> int = form.count + same.count
+// file: form.pdf
+// file: texts/terms.md
+
 ## paths that are computed
 // file: main.mos
 const name = "terms"

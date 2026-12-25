@@ -315,12 +315,28 @@ func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
 func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => byte.to_int())
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  let mut bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\") + asset.bytes(\"files/few.dat\")
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 ";
     let mut project = Project::single("files.mos", source);
     let package = project.root().expect("the program");
     project.add_asset(package, "texts/odd.txt", ODD);
     project.add_asset(package, "texts/empty.txt", "");
     project.add_asset(package, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(package, "files/every.dat", every);
+    project.add_asset(package, "files/few.dat", [0, 255, 7]);
     check("files", &project);
 }
 

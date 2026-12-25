@@ -1,6 +1,7 @@
 //! Files of a package outside of its modules: pictures as in `asset("logo.png")`, the `icon` of an app, and texts and folders that are read
 //! while compiling.
 
+pub(crate) mod data;
 mod reading;
 #[cfg(test)]
 mod tests;
@@ -47,8 +48,12 @@ pub(crate) enum Wanted {
     Icon,
     /// `asset.text("notes.md")`
     Text,
+    /// `asset.bytes("form.pdf")`
+    Bytes,
     /// `asset.names("chapters")`
     Names,
+    /// `asset.value<Menu>("menu.toml")`
+    Value,
 }
 
 impl Wanted {
@@ -65,8 +70,9 @@ impl Wanted {
     fn accepts(self, path: &str, is_folder: bool) -> bool {
         match self {
             Self::Picture | Self::Icon => !is_folder && kind(path).is_some(),
-            Self::Text => !is_folder,
+            Self::Text | Self::Bytes => !is_folder,
             Self::Names => is_folder,
+            Self::Value => !is_folder && data::Format::of(path).is_some(),
         }
     }
 }
@@ -83,8 +89,16 @@ enum There {
 
 impl Project {
     /// Says which folder a package is in, the one with its `mosaic.toml`. Its assets are found there.
-    pub fn set_place(&mut self, package: PackageId, folder: impl Into<PathBuf>) {
-        self.packages[package].place = Some(folder.into());
+    ///
+    /// `shown` is how messages show it, with a `/` at the end or empty.
+    pub fn set_place(
+        &mut self,
+        package: PackageId,
+        folder: impl Into<PathBuf>,
+        shown: impl Into<String>,
+    ) {
+        let package = &mut self.packages[package];
+        (package.place, package.shown) = (Some(folder.into()), shown.into());
     }
 
     /// Adds a file that isn't a module to a package that is in no folder. The path has `/` between its parts.
@@ -250,13 +264,22 @@ impl Written<'_> {
                 let endings = crate::text::list_of_names(endings.map(|e| format!(".{e}")));
                 let mut diagnostic = error(message).note(format!("pictures end with {endings}"));
                 let is_there = self.project.what_is_at(self.package, self.path) == There::File;
-                if is_there && self.text().is_ok() {
-                    diagnostic = diagnostic.note(format!(
-                        "`asset.text({:?})` is the text of a file",
-                        self.path
-                    ));
+                if is_there {
+                    diagnostic = diagnostic.note(match self.text() {
+                        Ok(_) => format!("`asset.text({:?})` is the text of a file", self.path),
+                        Err(_) => format!("`asset.bytes({:?})` are the bytes of a file", self.path),
+                    });
                 }
                 Some(diagnostic)
+            }
+            Wanted::Value if data::Format::of(self.path).is_none() => {
+                let message = "nothing says what this file is, because its ending isn't known here";
+                let error = Diagnostic::error("asset.type", self.literal, message);
+                Some(
+                    error
+                        .note("`asset.value` reads files that end with `.json` and `.toml`")
+                        .note(format!("`asset.text({:?})` is the text of a file", self.path)),
+                )
             }
             _ => None,
         }
@@ -278,7 +301,7 @@ impl Written<'_> {
                 Wanted::Picture | Wanted::Icon => {
                     diagnostic.note("`image.url(…)` is a picture from the web")
                 }
-                Wanted::Text | Wanted::Names => {
+                Wanted::Text | Wanted::Bytes | Wanted::Names | Wanted::Value => {
                     diagnostic.note("`http.get(…)` loads something from the web")
                 }
             });

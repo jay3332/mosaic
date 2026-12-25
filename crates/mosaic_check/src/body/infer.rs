@@ -229,7 +229,7 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(missing) = known.iter().position(Option::is_none) {
             if !failed && !self.does_not_follow(&sig, missing, &known, given) {
-                self.unknown_type_arg(&sig, missing, given);
+                self.unknown_type_arg(&sig, missing, callee.direct, given);
             }
             failed = true;
         }

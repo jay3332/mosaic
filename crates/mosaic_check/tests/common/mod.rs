@@ -116,7 +116,9 @@ pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
     let mut edits = Vec::new();
     for edit in &fix.edits {
         let path = &project.sources().file(edit.span.file).path;
-        let (_, first, last) = starts.iter().find(|(name, ..)| name == path)?;
+        // Files that aren't modules are shown without the folder of the package.
+        let is_same = |name: &str| name == path || name.strip_prefix("example/") == Some(path);
+        let (_, first, last) = starts.iter().find(|(name, ..)| is_same(name))?;
         let (start, end) = (
             first + edit.span.start as usize,
             first + edit.span.end as usize,

@@ -348,6 +348,19 @@ func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
 func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => byte.to_int())
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  let mut bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\") + asset.bytes(\"files/few.dat\")
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 ";
     let mut project = Project::new();
     let app = project.add_package("app", "");
@@ -355,6 +368,9 @@ func joined() -> string = both.join(\", \")
     project.add_asset(app, "texts/odd.txt", ODD);
     project.add_asset(app, "texts/empty.txt", "");
     project.add_asset(app, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(app, "files/every.dat", every);
+    project.add_asset(app, "files/few.dat", [0, 255, 7]);
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(count >= 5, "{count}");
