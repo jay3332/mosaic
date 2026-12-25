@@ -212,6 +212,7 @@ export class Completion {
   /** Puts the list below the word, or above it. It doesn't move while the word is written. */
   place() {
     if (this.#card.hidden || !this.#offer) return;
+    if (!this.#editor.isInSight(this.#offer.from)) return this.close();
     const { left, top, bottom } = this.#editor.rectOf(this.#offer.from), padding = 2.125 * parseFloat(getComputedStyle(document.documentElement).fontSize);
     // Names are right below what is typed.
     this.#isAbove = putNear(this.#card, { left: left - padding, top, bottom }).isAbove;

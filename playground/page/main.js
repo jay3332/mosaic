@@ -356,6 +356,8 @@ const goTo = (from, to = from) => {
 /** Puts what the compiler has changed into the editor. @param {{ file: string, changes: Change[] }[]} changed @param {string} words */
 const change = (changed, words) => {
   const [{ changes } = { changes: [] }] = changed.filter(({ file }) => file === FILE);
+  // Nothing changes unseen under a file of the library.
+  closeLibrary();
   editor.change(changes);
   say(words.replaceAll('`', ''));
 };

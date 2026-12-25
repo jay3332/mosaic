@@ -180,6 +180,12 @@ export class Editor {
     if (x < margin || x > frame.clientWidth - room) frame.scrollLeft += x < margin ? x - margin - 2 * room : x - frame.clientWidth + 2 * room;
   }
 
+  /** Whether the line of a place is where somebody can see it. @param {number} at */
+  isInSight(at) {
+    const { scrollTop, clientHeight } = this.#frame, room = this.#room, y = this.lineAt(at) * room - scrollTop;
+    return y > -room && y < clientHeight - room / 2;
+  }
+
   /** Where a place is on the screen. It is one of those that can be seen. @param {number} at */
   rectOf(at) {
     const line = this.lineAt(at), row = this.#rows[line - this.#top] ?? this.#copy, { top, bottom, left } = row.getBoundingClientRect();
