@@ -217,8 +217,8 @@ pub(crate) struct Watch {
 /// An `async computed`.
 #[derive(Default)]
 pub(crate) struct Load {
-    /// What its inputs were when the last run started, with nothing for one whose code would have stopped the program. Nothing at all before that.
-    pub inputs: Option<Vec<Option<Value>>>,
+    /// What its inputs were when the last run started. Nothing before that.
+    pub inputs: Option<Vec<Value>>,
     /// `reload()` was called.
     pub asked: bool,
     pub run: Option<Rc<Task>>,

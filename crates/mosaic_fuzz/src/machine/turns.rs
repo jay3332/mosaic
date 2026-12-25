@@ -8,15 +8,6 @@ const ROUNDS: usize = 100;
 /// Frames in a row in a test.
 const FRAMES: usize = 100;
 
-/// Whether a watch or an `async computed` starts when its turn comes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Due {
-    No,
-    Yes,
-    /// Code whose value it needs would stop the program now. The views may be about to remove its instance.
-    PutOff,
-}
-
 impl<'p> Eval<'p> {
     /// Every live instance in tree order.
     fn instances(&self) -> Vec<PlaceId> {
@@ -56,7 +47,7 @@ impl<'p> Eval<'p> {
     }
 
     fn settle(&mut self) -> Result<(), Exit> {
-        for round in 1..=ROUNDS {
+        for _ in 0..ROUNDS {
             while !self.tasks.ready.is_empty() {
                 let task = self.tasks.ready.remove(0);
                 self.resume(task, None)?;
@@ -64,7 +55,7 @@ impl<'p> Eval<'p> {
             let mut has_started = false;
             for inst in self.instances() {
                 for watch in 0..self.watches(inst) {
-                    if self.watch_due(inst, watch)? == Due::Yes {
+                    if self.watch_is_due(inst, watch)? {
                         self.start_watch(inst, watch)?;
                         has_started = true;
                     }
@@ -72,7 +63,7 @@ impl<'p> Eval<'p> {
             }
             for inst in self.instances() {
                 for load in 0..self.loads(inst) {
-                    if self.load_due(inst, load)? == Due::Yes {
+                    if self.load_is_due(inst, load)? {
                         self.start_load(inst, load)?;
                         has_started = true;
                     }
@@ -88,37 +79,11 @@ impl<'p> Eval<'p> {
                     self.update(Content::Place(top))?;
                 }
             }
-            if !self.is_unfinished()? && !self.has_late(round < ROUNDS)? {
+            if !self.is_unfinished()? {
                 return Ok(());
             }
         }
         Self::endless()
-    }
-
-    /// Nothing else is left to do. Whether a watch or an `async computed` is put off. If another round is left, the first one starts, and stops the
-    /// program if it is a watch.
-    fn has_late(&mut self, may_start: bool) -> Result<bool, Exit> {
-        for inst in self.instances() {
-            for watch in 0..self.watches(inst) {
-                if self.watch_due(inst, watch)? == Due::PutOff {
-                    if may_start {
-                        self.start_watch(inst, watch)?;
-                    }
-                    return Ok(true);
-                }
-            }
-        }
-        for inst in self.instances() {
-            for load in 0..self.loads(inst) {
-                if self.load_due(inst, load)? == Due::PutOff {
-                    if may_start {
-                        self.start_load(inst, load)?;
-                    }
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
     }
 
     fn watches(&self, inst: PlaceId) -> usize {
@@ -141,12 +106,12 @@ impl<'p> Eval<'p> {
         }
         for inst in self.instances() {
             for watch in 0..self.watches(inst) {
-                if self.watch_due(inst, watch)? == Due::Yes {
+                if self.watch_is_due(inst, watch)? {
                     return Ok(true);
                 }
             }
             for load in 0..self.loads(inst) {
-                if self.load_due(inst, load)? == Due::Yes {
+                if self.load_is_due(inst, load)? {
                     return Ok(true);
                 }
             }
@@ -169,25 +134,21 @@ impl<'p> Eval<'p> {
     }
 
     /// Whether the watched value differs from the one that is remembered.
-    fn watch_due(&mut self, inst: PlaceId, watch: usize) -> Result<Due, Exit> {
+    fn watch_is_due(&mut self, inst: PlaceId, watch: usize) -> Result<bool, Exit> {
         let reaction = self.instance(inst).watches[watch].reaction;
         let reads = self.screen.reactions[reaction].reads.clone();
         if !self.is_stale(&reads)? {
-            return Ok(Due::No);
+            return Ok(false);
         }
-        let due = match self.watched(inst, watch) {
-            Ok(value) => {
-                let known = &self.instance(inst).watches[watch].known;
-                if known.is_identical(&value) {
-                    return Ok(Due::No);
-                }
-                Due::Yes
-            }
-            Err(Exit::Stop(_)) => Due::PutOff,
-            Err(other) => return Err(other),
-        };
+        let value = self.watched(inst, watch)?;
+        if self.instance(inst).watches[watch]
+            .known
+            .is_identical(&value)
+        {
+            return Ok(false);
+        }
         self.screen.reactions[reaction].reads = reads;
-        Ok(due)
+        Ok(true)
     }
 
     fn start_watch(&mut self, inst: PlaceId, watch: usize) -> Result<(), Exit> {
@@ -230,38 +191,18 @@ impl<'p> Eval<'p> {
             .collect()
     }
 
-    /// The value of an input, or nothing if its code would stop the program.
-    fn input(&mut self, cell: CellId) -> Result<Option<Value>, Exit> {
-        match self.tracked(|this| this.read_cell(cell)) {
-            Ok((value, _)) => Ok(Some(value)),
-            Err(Exit::Stop(_)) => Ok(None),
-            Err(other) => Err(other),
-        }
-    }
-
-    fn load_due(&mut self, inst: PlaceId, load: usize) -> Result<Due, Exit> {
+    fn load_is_due(&mut self, inst: PlaceId, load: usize) -> Result<bool, Exit> {
         let this = &self.instance(inst).loads[load];
-        let (mut is_due, call) = (this.is_asked, this.call);
-        let mut has_all = true;
-        for (cell, old) in this.inputs.clone() {
-            let now = self.input(cell)?;
-            is_due |= match (&old, &now) {
-                (Some(old), Some(now)) => {
-                    !crate::eval::library::is_func(now) && !now.is_identical(old)
-                }
-                _ => old.is_some() != now.is_some(),
-            };
-            has_all &= now.is_some();
+        if this.is_asked {
+            return Ok(true);
         }
-        if !is_due {
-            return Ok(Due::No);
+        for (cell, value) in this.inputs.clone() {
+            let (now, _) = self.tracked(|this| this.read_cell(cell))?;
+            if !crate::eval::library::is_func(&now) && !now.is_identical(&value) {
+                return Ok(true);
+            }
         }
-        let mut f = self.frame_at(inst);
-        match self.tracked(|this| this.try_arguments(&mut f, call)) {
-            Ok(_) if has_all => Ok(Due::Yes),
-            Ok(_) | Err(Exit::Stop(_)) => Ok(Due::PutOff),
-            Err(other) => Err(other),
-        }
+        Ok(false)
     }
 
     /// "Start an async computed", in place of the run before.
@@ -275,7 +216,8 @@ impl<'p> Eval<'p> {
         self.set_cell(cell, Self::loading());
         let mut inputs = Vec::new();
         for cell in self.input_cells(inst, load) {
-            inputs.push((cell, self.input(cell)?));
+            let (value, _) = self.tracked(|this| this.read_cell(cell))?;
+            inputs.push((cell, value));
         }
         self.instance(inst).loads[load].inputs = inputs;
         let mut f = self.frame_at(inst);
