@@ -738,6 +738,7 @@ fn initial(name: &str) -> &'static str {
         "border-color" | "stroke" => "currentColor",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
+        "fill-rule" => "nonzero",
         "cursor"
         | "color"
         | "font"

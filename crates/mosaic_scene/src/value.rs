@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Blend, Extent, PropId, Repeat, ValueKind};
+use mosaic_paint::FillRule;
 
 use crate::Str;
 
@@ -210,6 +211,8 @@ pub struct Icon {
     pub path: Str,
     /// Line thickness; 0 fills the path.
     pub stroke: f32,
+    /// Which points are inside when it is filled.
+    pub fill_rule: FillRule,
 }
 
 impl Value {

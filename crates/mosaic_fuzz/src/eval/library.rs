@@ -724,13 +724,14 @@ impl Eval<'_> {
 
 fn parse_float(text: &str) -> Option<f64> {
     let rest = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let is_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let digits = |s: &str| !s.is_empty() && is_digits(s);
     let (number, exponent) = match rest.find(['e', 'E']) {
         Some(at) => (&rest[..at], Some(&rest[at + 1..])),
         None => (rest, None),
     };
     let fits = match number.split_once('.') {
-        Some((a, b)) => digits(a) && digits(b),
+        Some((a, b)) => is_digits(a) && is_digits(b) && a.len() + b.len() > 0,
         None => digits(number),
     } && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
     if fits { text.parse().ok() } else { None }

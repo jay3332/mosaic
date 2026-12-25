@@ -514,6 +514,7 @@ impl Tracer<'_> {
             (Some(Scalar::Int(i)), Ty::Dim(dim)) => c::dimension_to_string(*dim, i as f64),
             (Some(Scalar::Int(i)), _) => i.to_string(),
             (Some(Scalar::Real(f)), Ty::Dim(dim)) => c::dimension_to_string(*dim, f),
+            (Some(Scalar::Real(f)), Ty::Float32) => c::float32_to_string(f as f32),
             (Some(Scalar::Real(f)), _) => c::float_to_string(f),
             (None, _) => return Err(self.gap("a text that depends on the input")),
         };

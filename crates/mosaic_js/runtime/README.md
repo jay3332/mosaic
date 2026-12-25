@@ -180,7 +180,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 |---|---|
 | `int` and smaller | number, never -0. `add sub mul div rem neg shl shr`; the check can go where ranges show that it can't fail. Smaller types: `fit(a + b, 0, 255)`, `wrapSigned` |
 | `int64`, `uint64`, `ByteSize` | BigInt. `int64(a + b)`, `uint64(a * b)`, `div64 rem64 shl64 shr64`, `toInt` |
-| `float`, `px`, `deg`, `Ratio`, … | number. `round floor ceil truncate` to `int`, `intFrom`, `fixed`, `percent`, `parseFloat64` |
+| `float`, `px`, `deg`, `Ratio`, … | number. `round floor ceil truncate` to `int`, `intFrom`, `fixed`, `percent`, `float32Text`, `parseFloat64` |
 | `Duration`, `Instant` | number of ms |
 | `bool`, `string` | the same. `count slice indexOf split replace trim compareText …`. `==` is `===`, `<` is `compareText(a, b) < 0`, or `<` if one side is a constant without characters above U+FFFF |
 | `char` | the number of the character |
@@ -203,7 +203,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 |---|---|---|
 | `bool` | `'' + v` | `expect(v, path, false)` |
 | `int` and smaller; 64 bits | `'' + v` | `readInt(v, path, 0, 255)`; `readInt64(v, path, 0n, 255n)` |
-| `float`, dimensions | `writeNumber` | `readNumber`, with `Math.fround` for `float32` |
+| `float`, dimensions | `writeNumber`, `writeFloat32` | `readNumber`, with `Math.fround` for `float32` |
 | `string`, `char`, `Color` | `writeText(v)`, of `String.fromCodePoint(v)`, of `hex(v)` | `readString`, `readChar`, `parseColor(readString(v, path)) ?? bad(path, '…')` |
 | `T?` | `v === undefined ? 'null' : …` | `readOptional(read)` |
 | tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
