@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 05:07 UTC
+Updated: 2026-12-25 08:48 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -24,7 +24,7 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 `show.wasm` has the generator, and `compile` makes `index.html`, `app.css` and `app.js` of a program, and one document out of them for a frame.
 
-- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **SURVEY of 51 work in both builds.** What doesn't is in the table below.
+- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **37 of 51 work in both builds**, 5 more in one of them. The others are in the table below.
 - An app with routes needs an address, which a document in a frame doesn't have. The document says that it begins at `/`, and then `examples/mail` goes from place to place.
 - **A program without an `app`** becomes a page of the component that `show` takes, or of the one that is asked for by name. That uses `mosaic_check::start`, as whoever builds a program does.
 - **It has a thread of its own**, so the program that runs doesn't wait for it. Where the generator stops or needs more than 10 s, the page gets a sentence and not an error.
@@ -32,7 +32,13 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 What doesn't become a page, or not one that works:
 
-SURVEYTABLE
+| Program | What happens | Whose |
+|---|---|---|
+| `ports/compass`, `drawing_board`, `jetsnack` | `canvas.clip_rect` isn't there for the web yet, and the page says so | `mosaic_js` |
+| `ports/puzzles`, release | Stops in `mosaic_ir/src/uses/last.rs:111`, "the len is 0 but the index is 2" | `mosaic_ir` |
+| `dashboard`, `ports/fluid`, `puzzles` and `uptime` with `dev`, `ports/glow` in release | Not ready after 60 s, and `uptime` in release after 27. `dashboard` in release takes 3 s | `mosaic_ir` or `mosaic_js` |
+| `ports/sqlime` | Needs a library in C | Nobody |
+| `checkout`, `invite_row`, `small/10_promises`, `kernels` | Their components need a value, or there is none. The page gets a sentence that says it | Nobody |
 
 ### Programs that run
 
@@ -41,7 +47,7 @@ SURVEYTABLE
 - **It works.** Twelve of the thirteen files in `examples/` have something to show. Eleven are painted and look right in Chromium: `album` says that there is no internet, and `files` that the folder can't be read, as they should here. `checkout` stays empty and says that nothing provides its service `payments`, because it has no `app` that does. **`examples/mail` runs as a whole**: an app of several files with routes, a theme of its own and a service that all screens share. Tried by tests: clicks, keys, Tab, typed text with emoji, cutting, timers, another size, another program with the state of the one before, mistakes while it runs, and loops that never end. Also dragging, a finger that scrolls and presses, and letters that take several keys, as in Chinese.
 - **An `app` is shown as an app**, with its themes, its services, its routes and its first window. A program without one shows a component. The theme comes from the program now, and the part that borrowed it from a test of `mosaic_interp` is gone.
 - **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
-- **Size:** SHOWSIZE, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
+- **Size:** 12,783 kB, with gzip 4339 kB, **with brotli 3204 kB**, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
 - **Speed**, processor time in Chromium: the first program 300 to 355 ms, a changed one 80 to 90 ms, a step of scrolling 0.4 ms. Four times slower: 2 s, 445 ms and 8.5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
 - **Memory:** 40.3 MB after 200 changes, and 40.7 after 1000.
 
@@ -194,10 +200,16 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 
 ## For others
 
+- **`mosaic_js`**, from me, all found by making pages of every example and pressing what is in them: a function that gives views and is used in two places showed the first in the second, or stopped (`again.mos` in its tests). Values of styles were read as code of others, so release builds didn't find their fields: icons were filled where they have lines, and parts of an enum never matched. And two tests, for links in an app that never mentions the router, and for the names of fields in a release build.
+- **`mosaic_js` and `mosaic_ir`**: the table in [*Web pages*](#web-pages). `node playground/build.mjs --show` and `compile` are a quick way to try a program, because nothing has to be built for each.
+- **`mosaic_js`**: `runtime/src/service.js` should say that there is no storage where `navigator.storage` is missing, as in a frame. `examples/apps/commander` shows "Cannot read properties of undefined (reading 'getDirectory')" there.
+- **Everybody who merges**: `cargo check -p mosaic_play --features show,web --target wasm32-unknown-unknown` should run on GitHub, see *What one has to know*.
 - **`mosaic_js`**: with `dev`, a loop should look at the clock every few thousand rounds and stop with `stop('loop.endless', …)` and its place. Nothing else helps in browsers in which page and program share a thread.
 - **`mosaic_js`**: the preview makes a link out of `main.mos:3:5` in the message of an error. It would be good if messages in `dev` had it.
 - **`docs/guide`**: chapters could link to the page with `#name` for examples, or with an address that *Copy link* makes.
-
+- **`mosaic_tools`**, from me: the terminal (`mosaic_tui` and the module `run`) isn't built for WebAssembly, because it can't be.
+- **`mosaic_check`**, from me: `Checked` derives `Default`, so that who makes one doesn't have to change with each new field.
+- **`mosaic_interp`**, from me: `runtime/pixels.rs` paints with the fonts of the program and not with all four of `Options::default()`. That was 305 kB with gzip in `show.wasm`.
 - **`mosaic_check`**: "Check programs without a thread of its own where there are none, as in WebAssembly" (`05f227c`, 5 lines in `checker.rs`). Nothing changes elsewhere.
 - **`mosaic_tools`**: "Open packages that are only in memory, and build the tools for WebAssembly" (`3d53838`): `Workspace::in_memory` and `Workspace::set_modules`, and no width of a terminal where there is no terminal. For that, `Loaded` in `mosaic_check/src/package/load.rs` derives `Default`. If that file moves to `mosaic_package`, the word has to move too.
 - **`architecture.md`**: the table of crates gets `mosaic_play` | The compiler as a WebAssembly module for the playground | tools, js.
