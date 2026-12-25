@@ -7,8 +7,9 @@ import { inlines, plain } from './markdown.mjs';
 import { picture } from './pictures.mjs';
 import { mark, piece } from './pieces.mjs';
 
-/** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. */
-const BAR = [['guide/', 'Guide'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents']];
+/** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. The menu of a phone has
+    those that are `small` too. */
+const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents'], ['status', 'What works', true]];
 
 export function layout({ site, root, command, address, repository, assets, highlight }) {
   const logo = mark();
@@ -37,29 +38,32 @@ ${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</st
 </head>
 <body class=${landing ? 'landing' : 'document'}>
 <a class=skip href="#the-text">Skip to the content</a>
-<header class="f top">
-<div class="t brand"><a href="${href('')}">${logo}Mosaic</a><a class=hub href="${repository}">GitHub</a><div class=tools></div></div>
-<nav class=links aria-label=Mosaic>
-${BAR.map(([path, name]) => `<a class=t href="${href(path)}"${within(page, path) ? ' aria-current=true' : ''}>${name}</a>`).join('\n')}
+<header class="t top">
+<a class=brand href="${href('')}">${logo}Mosaic</a>
+<nav class=links id=the-menu popover aria-label=Mosaic>
+<button type=button class="go quiet close" popovertarget=the-menu popovertargetaction=hide>Close</button>
+${BAR.map(([path, name, small]) => `<a${small ? ' class=small' : ''} href="${href(path)}"${within(page, path) ? ' aria-current=true' : ''}>${name}</a>`).join('\n')}
+<a class=hub href="${repository}">GitHub</a>
 </nav>
+<div class=tools></div><button type=button class="go quiet open" popovertarget=the-menu>Menu</button>
 </header>
 ${body}
-<footer class="f foot">
+<footer class="t foot">
 ${foot(page, href)}
 </footer>
 </body>
 </html>
 `;
 
-  const within = (page, path) => [path, ...({ 'reference/': ['spec/'], 'guide/': ['tutorials/'] }[path] ?? [])].some(p => page.path?.startsWith(p));
+  const within = (page, path) => [path, ...(path === 'reference/' ? ['spec/'] : [])].some(p => page.path?.startsWith(p));
 
   const foot = (page, href) => {
     const source = page.source ?? page.declared;
     const line = [
-      page.path ? `<a class=t href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<p class=t>This site is HTML and CSS for now. <a href="${repository}/tree/main/site/src">The same in Mosaic</a> is written, and waits until Mosaic can build it.</p>`,
-      `<a class=t href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
-      `<a class=t href="${href('status')}">Where things stand</a>`,
-      `<a class=t href="${repository}/blob/main/LICENSE">MIT license</a>`,
+      page.path ? `<a href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<a href="${repository}/tree/main/site/src">This site in Mosaic</a>`,
+      `<a href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
+      `<a href="${href('status')}">What works</a>`,
+      `<a href="${repository}/blob/main/LICENSE">MIT license</a>`,
     ];
     return line.join('\n');
   };

@@ -31,6 +31,9 @@ export function laid(done) {
   return `<svg class="t whole" viewBox="0 0 4 3.5" aria-hidden=true>${LOGO.map(([color, d], i) => `<path class="${color}${done(i) ? '' : ' faint'}" d="${d}"/>`).join('')}<path class=joint d="${JOINTS}"/></svg>`;
 }
 
+/** The logo cut to a strip, as wide as a phone. */
+export const strip = () => `<svg class=strip viewBox="0 .72 4 1.15" preserveAspectRatio="xMidYMid slice" aria-hidden=true>${LOGO.map(([color, d]) => `<path class=${color} d="${d}"/>`).join('')}<path class=joint d="${JOINTS}"/></svg>`;
+
 /** One piece of the logo alone, for a line of a list. */
 export function single(number, done) {
   const [color, d] = LOGO[number];
