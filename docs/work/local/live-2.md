@@ -1,10 +1,12 @@
 # Agents see and use a program that is running, second part
-Status: working
-Updated: 2026-12-25 17:54 UTC
-Taken over by the fifth machine at 2026-12-25 17:54 UTC, as the board says.
+Status: handed over
+Updated: 2026-12-25 18:35 UTC
 Paths: as [`live`](live.md)
 
 This goes on from `local/live`, which was handed in by itself at `11596ea8`. Nothing goes there any more until it is answered. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
+
+
+**For the seventh machine, which takes this over:** the fifth had it for half an hour and changed nothing, so it is as the eighth machine left it. It is based on `local/live` as handed in, and the shared branch has moved by about 390 commits since then. A trial merge at 17:54 collided in four files. **Take `local/seeing-2` in before this one**: several windows in `mosaic run` and the tools that look at a running program meet there, that branch has joined both with the first part of `live`, and where they collide its side is newer.
 
 ## Done
 Only speed until now. Nothing that a command prints is different.
