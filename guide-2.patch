@@ -1,5 +1,5 @@
 diff --git a/docs/guide/11-async.md b/docs/guide/11-async.md
-index f59910ad..270c20f9 100644
+index f59910ad..1f198baa 100644
 --- a/docs/guide/11-async.md
 +++ b/docs/guide/11-async.md
 @@ -82,8 +82,8 @@ export component App {
@@ -57,7 +57,7 @@ index f59910ad..270c20f9 100644
  ![A field for searching with six titles below](search.png)
  
 -While you type, each letter stops the pause that the one before has begun. Only when there is no new letter for 300 milliseconds, the search happens.
-+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only when there is no new letter for 300 milliseconds, one gets further. `found.value` still has the last titles while this goes on, so the list doesn't disappear with every letter. A server can fail, so add `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }` then.
++Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 +
 +## When a value changes
 +
@@ -250,7 +250,7 @@ index c31467d8..f97bf4a7 100644
  ---
  
 diff --git a/docs/guide/18-other-languages.md b/docs/guide/18-other-languages.md
-index 873e4f68..743f8890 100644
+index 873e4f68..dcb4623a 100644
 --- a/docs/guide/18-other-languages.md
 +++ b/docs/guide/18-other-languages.md
 @@ -2,6 +2,8 @@
@@ -320,7 +320,7 @@ index 873e4f68..743f8890 100644
  ![A map, and below it two numbers](map.png)
  
 -There is an `impl` for each system on which it exists. For the others you need another way, such as a picture or a list of addresses: `match system.platform() { … }` chooses.
-+There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. The [specification](../../spec) says which functions it has to have.
++There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. For the web, the [specification](../../spec) says which functions it has to have.
 +
 +On the other systems you see an empty box with its `label`. Show something else there, such as a picture or a list of addresses: with `consume system`, `match system.platform() { … }` chooses.
  

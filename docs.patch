@@ -1,5 +1,5 @@
 diff --git a/crates/mosaic_tools/src/docs/examples.rs b/crates/mosaic_tools/src/docs/examples.rs
-index fc65bce4..72f9f9e7 100644
+index fc65bce4..98c9c22b 100644
 --- a/crates/mosaic_tools/src/docs/examples.rs
 +++ b/crates/mosaic_tools/src/docs/examples.rs
 @@ -1,12 +1,15 @@
@@ -390,7 +390,7 @@ index fc65bce4..72f9f9e7 100644
          }
      }
  }
-@@ -138,120 +342,245 @@ fn in_gallery(name: &str) -> Option<String> {
+@@ -138,120 +342,247 @@ fn in_gallery(name: &str) -> Option<String> {
      Some(lines.collect::<Vec<_>>().join("\n"))
  }
  
@@ -661,15 +661,17 @@ index fc65bce4..72f9f9e7 100644
 -            *best = Some((score, example));
 -        }
 +        let length = without_indent(text, from, to).len();
-+        // One of several arguments leaves open what they are for, and a case what it is a case of.
-+        let is_part = matches!(words.before(start), T::LParen | T::LBracket | T::Comma)
-+            || tokens[start].kind == T::Case;
++        // One of several arguments leaves open what they are for, and a case what it is a case of. `raw` says that this is an
++        // exception.
++        let is_poor = matches!(words.before(start), T::LParen | T::LBracket | T::Comma)
++            || tokens[start].kind == T::Case
++            || tokens[start..=end].iter().any(|t| t.kind == T::Raw);
 +        uses.push(Use {
 +            // Many arguments teach more, and long lines are hard to read.
 +            score: (richness * 40) as i64
 +                - length as i64
 +                - lines as i64 * 10
-+                - if is_part { 40 } else { 0 },
++                - if is_poor { 40 } else { 0 },
 +            file,
 +            name: tokens[name].span.start,
 +            from,
@@ -722,7 +724,7 @@ index fc65bce4..72f9f9e7 100644
  /// The token that closes the bracket at `open`.
  fn matching(tokens: &[Token], open: usize) -> usize {
      let mut depth = 0i32;
-@@ -283,43 +612,70 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
+@@ -283,43 +614,70 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
      count
  }
  
@@ -822,7 +824,7 @@ index fc65bce4..72f9f9e7 100644
  /// A part of a text whose lines all start as far to the left as possible.
  fn without_indent(text: &str, from: usize, to: usize) -> String {
      let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
-@@ -332,8 +688,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
+@@ -332,8 +690,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
      lines.collect::<Vec<_>>().join("\n")
  }
  
@@ -835,10 +837,17 @@ index fc65bce4..72f9f9e7 100644
 +    EXAMPLES
  }
 diff --git a/crates/mosaic_tools/src/docs/gallery.mos b/crates/mosaic_tools/src/docs/gallery.mos
-index dc41ebde..af677214 100644
+index dc41ebde..7001c16f 100644
 --- a/crates/mosaic_tools/src/docs/gallery.mos
 +++ b/crates/mosaic_tools/src/docs/gallery.mos
-@@ -17,7 +17,8 @@ component Gallery {
+@@ -11,18 +11,46 @@ component Gallery {
+   state people = [Person("Ana", 31), Person("Ben", 27)]
+   state name = ""
+   state guests = 2
++  state wants_plan = false
+   state day: Date? = none
+   state time: Time? = none
+   state city: string? = none
    state tab = "Days"
    state stars = 4
    state page = 1
@@ -848,7 +857,38 @@ index dc41ebde..af677214 100644
    state is_open = false
    state is_asking = false
    state is_searching = false
-@@ -31,7 +32,7 @@ component Gallery {
+ 
+   Column {
++    // Box
++    Box(width: .fill, height: 240px, align: .center) { "In the middle" }
++
++    // Grid
++    Grid(columns: .fit(min: 240px), gap: space.md) {
++      for person in people key person.name {
++        Card { person.name }
++      }
++    }
++
++    // Flow
++    Flow(gap: space.sm) {
++      for person in people key person.name { Badge(person.name) }
++    }
++
++    // Text
++    Text("The train leaves at nine.", font: font.small, color: color.text_muted)
++
++    // Image
++    Image(
++      image.url("https://example.com/lisbon.jpg"),
++      label: "The castle above the city",
++      width: .fill,
++      aspect: 1.5,
++    )
++
+     // Page
+     Page(
+       title: "Settings",
+@@ -31,7 +59,7 @@ component Gallery {
      ) { TextField(label: "Name", value: bind name) }
  
      // SidebarLayout
@@ -857,7 +897,7 @@ index dc41ebde..af677214 100644
        Page(title: "Projects") { "No projects yet" }
      }
  
-@@ -39,7 +40,7 @@ component Gallery {
+@@ -39,7 +67,7 @@ component Gallery {
      Code("mosaic check")
  
      // CardButton
@@ -866,7 +906,7 @@ index dc41ebde..af677214 100644
        Heading("Lisbon", level: 3)
        "Three days in May"
      }
-@@ -51,7 +52,7 @@ component Gallery {
+@@ -51,7 +79,7 @@ component Gallery {
      Chart(
        label: "Visitors per day",
        names: ["Mon", "Tue", "Wed"],
@@ -875,7 +915,14 @@ index dc41ebde..af677214 100644
      )
  
      // Field
-@@ -67,19 +68,19 @@ component Gallery {
+@@ -63,23 +91,26 @@ component Gallery {
+       }
+     }
+ 
++    // Checkbox
++    Checkbox(label: "Send me the plan", value: bind wants_plan)
++
+     // NumberField
      NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
  
      // DateField
@@ -904,7 +951,7 @@ index dc41ebde..af677214 100644
  
      // Tabs
      Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
-@@ -98,8 +99,8 @@ component Gallery {
+@@ -98,8 +129,8 @@ component Gallery {
        rows: people,
        key: p => p.name,
        columns: [
@@ -915,7 +962,7 @@ index dc41ebde..af677214 100644
        ],
      )
  
-@@ -112,6 +113,11 @@ component Gallery {
+@@ -112,6 +143,11 @@ component Gallery {
        on select(id) => chosen = id,
      )
  
@@ -927,7 +974,7 @@ index dc41ebde..af677214 100644
      // Breadcrumbs
      Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
  
-@@ -125,14 +131,24 @@ component Gallery {
+@@ -125,14 +161,24 @@ component Gallery {
      Rating(label: "Your rating", value: bind stars)
  
      // DropZone
@@ -954,7 +1001,7 @@ index dc41ebde..af677214 100644
      // Popover
      Button(on click => is_open = !is_open) {
        "Details"
-@@ -142,10 +158,10 @@ component Gallery {
+@@ -142,10 +188,10 @@ component Gallery {
      }
  
      // MenuButton, MenuItem, MenuLine
@@ -968,7 +1015,7 @@ index dc41ebde..af677214 100644
      }
  
      // Menu
-@@ -153,8 +169,8 @@ component Gallery {
+@@ -153,8 +199,8 @@ component Gallery {
        "Sort"
        if is_open {
          Menu(on close => is_open = false) {
@@ -979,7 +1026,7 @@ index dc41ebde..af677214 100644
          }
        }
      }
-@@ -171,7 +187,7 @@ component Gallery {
+@@ -171,7 +217,7 @@ component Gallery {
      // CommandPalette
      if is_searching {
        CommandPalette(
@@ -989,7 +1036,7 @@ index dc41ebde..af677214 100644
        )
      }
 diff --git a/crates/mosaic_tools/src/docs/mod.rs b/crates/mosaic_tools/src/docs/mod.rs
-index e3e13feb..49710624 100644
+index e3e13feb..b25af9db 100644
 --- a/crates/mosaic_tools/src/docs/mod.rs
 +++ b/crates/mosaic_tools/src/docs/mod.rs
 @@ -14,7 +14,7 @@ use mosaic_check::Project;
@@ -1022,6 +1069,17 @@ index e3e13feb..49710624 100644
              // `text field` is found by `textfield`, too.
              index.add(number, &page.name.to_lowercase(), 10.0 * importance);
              if page.package.is_none() {
+@@ -221,8 +223,8 @@ impl<'a> Library<'a> {
+                 }
+                 for (i, part) in declaration.parts.iter().enumerate() {
+                     index.add(number, &part.name, 1.5 * importance);
+-                    // A hundred arguments have a word for every question, but `View` answers none of them.
+-                    if !page.is_view() {
++                    // A hundred arguments or tokens have a word for every question, but `View` and `Base` answer none of them.
++                    if !page.is_view() && part.kind != PartKind::Token {
+                         index.add(number, &part.docs, importance);
+                     }
+                     if !stands_alone(page, part) {
 @@ -237,15 +239,19 @@ impl<'a> Library<'a> {
                      let full = part_name(page, part);
                      // `pad` and `gap` are asked for by themselves, and `web view` means something else.
@@ -1380,10 +1438,10 @@ index 942c9afc..af726af7 100644
  
  impl Answer for Docs<'_> {
 diff --git a/crates/mosaic_tools/src/docs/tests.rs b/crates/mosaic_tools/src/docs/tests.rs
-index a510af81..91431fb9 100644
+index a510af81..2867e45c 100644
 --- a/crates/mosaic_tools/src/docs/tests.rs
 +++ b/crates/mosaic_tools/src/docs/tests.rs
-@@ -99,6 +99,104 @@ fn questions_find_what_they_mean() {
+@@ -99,6 +99,118 @@ fn questions_find_what_they_mean() {
          ("cleanup", "defer"),
          ("percentage", "Ratio"),
          ("serializable", "Codable"),
@@ -1413,6 +1471,13 @@ index a510af81..91431fb9 100644
 +        ("rich text", "Span"),
 +        ("truncate text", "Text.overflow"),
 +        ("line clamp", "Text.max_lines"),
++        ("letter spacing", "Font"),
++        ("vertical align", "Row.align"),
++        ("position fixed", "Layer"),
++        ("overflow hidden", "View.clip"),
++        ("window size", "self.width"),
++        ("css variables", "theme"),
++        ("rtl", "TextDirection"),
 +        // What people see and do
 +        ("toast", "toasts"),
 +        ("tooltip", "Tooltip"),
@@ -1420,12 +1485,14 @@ index a510af81..91431fb9 100644
 +        ("sidebar", "SidebarLayout"),
 +        ("navbar", "Bar"),
 +        ("tab bar", "Tabs"),
++        ("tab view", "Tabs"),
 +        ("skeleton loading", "Skeleton"),
 +        ("table with sorting", "Table"),
 +        ("svg icon", "Icon"),
 +        ("icon button", "IconButton"),
 +        ("radio buttons", "RadioGroup"),
 +        ("toggle switch", "Switch"),
++        ("disable a button", "View.disabled"),
 +        ("number input", "NumberField"),
 +        ("password field", "TextField"),
 +        ("search with suggestions", "Combobox"),
@@ -1459,6 +1526,7 @@ index a510af81..91431fb9 100644
 +        ("route parameters", "app"),
 +        ("navigate to a page", "router"),
 +        ("go back", "router.back"),
++        ("redirect", "router.replace"),
 +        ("open a link in a new tab", "window.open_url"),
 +        ("unit test", "test"),
 +        ("mock fetch", "test"),
@@ -1474,21 +1542,25 @@ index a510af81..91431fb9 100644
 +        ("merge two objects", ".with"),
 +        ("string interpolation", "string"),
 +        ("split a string", "string.split"),
++        ("string length", "string.count"),
++        ("uppercase", "string.upper"),
 +        ("regular expression", "Regex"),
 +        ("round a number", "float.round"),
 +        ("parse int", "int.parse"),
 +        ("format currency", "float.money"),
 +        ("format a date", "Date.text"),
++        ("current date", "Date.at"),
 +        ("date difference", "Date.days_since"),
 +        ("time zone", "clock.utc_offset"),
 +        ("uuid", "random"),
 +        ("filter a list", "List.filter"),
 +        ("sort an array", "List.sorted"),
++        ("array length", "List.count"),
 +        ("group by", "List.grouped"),
      ] {
          let found = names(&library, question);
          if !found.iter().take(3).any(|name| name == expected) {
-@@ -182,7 +280,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
+@@ -182,7 +294,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
      ("Padding", &["View.pad"]),
      ("Center", &["Box.align"]),
      ("Scaffold", &["Page", "SidebarLayout"]),
@@ -1497,7 +1569,7 @@ index a510af81..91431fb9 100644
      ("ListView", &["Column", "RowList"]),
      ("ListView.builder", &["Column"]),
      ("GestureDetector", &["gesture"]),
-@@ -394,6 +492,52 @@ fn what_containers_take_is_found_by_its_name() {
+@@ -394,6 +506,52 @@ fn what_containers_take_is_found_by_its_name() {
      }
  }
  
@@ -1550,7 +1622,7 @@ index a510af81..91431fb9 100644
  #[test]
  fn a_component_has_everything_about_it() {
      let project = Project::new();
-@@ -402,7 +546,7 @@ fn a_component_has_everything_about_it() {
+@@ -402,7 +560,7 @@ fn a_component_has_everything_about_it() {
      assert!(page.starts_with("component Button\n"), "{page}");
      for part in [
          "busy: bool = false",
@@ -1559,7 +1631,7 @@ index a510af81..91431fb9 100644
          "on click()",
          "use Primary",
          "The main action of a screen.",
-@@ -555,8 +699,9 @@ fn a_type_has_all_its_functions() {
+@@ -555,8 +713,9 @@ fn a_type_has_all_its_functions() {
          page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"),
          "{page}"
      );
@@ -1571,7 +1643,7 @@ index a510af81..91431fb9 100644
  }
  
  #[test]
-@@ -597,11 +742,13 @@ fn every_component_can_be_shown() {
+@@ -597,11 +756,13 @@ fn every_component_can_be_shown() {
          if page.declarations[0].kind == Kind::Component && page.name != "View" {
              match library.example(topic) {
                  Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
@@ -1586,7 +1658,7 @@ index a510af81..91431fb9 100644
      assert!(
          without_example.is_empty(),
          "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
-@@ -677,7 +824,9 @@ fn a_package_comes_before_the_library() {
+@@ -677,7 +838,9 @@ fn a_package_comes_before_the_library() {
          page.starts_with("component Button in small\nOur own button.\n"),
          "{page}"
      );
@@ -1597,7 +1669,7 @@ index a510af81..91431fb9 100644
      assert_eq!(names(&library, "whale")[0], "Whale");
      assert_eq!(names(&library, "size of a whale")[0], "Button");
      assert!(library.named("Hidden").is_empty());
-@@ -702,3 +851,94 @@ fn nothing_is_an_answer_that_helps() {
+@@ -702,3 +865,94 @@ fn nothing_is_an_answer_that_helps() {
      assert_eq!(failure.exit, Exit::Usage);
      assert_eq!(failure.hints.len(), 1);
  }
@@ -1693,7 +1765,7 @@ index a510af81..91431fb9 100644
 +    assert_eq!(example("Toast"), None);
 +}
 diff --git a/crates/mosaic_tools/src/docs/words.rs b/crates/mosaic_tools/src/docs/words.rs
-index eed78120..e3f50145 100644
+index eed78120..5df5772e 100644
 --- a/crates/mosaic_tools/src/docs/words.rs
 +++ b/crates/mosaic_tools/src/docs/words.rs
 @@ -9,8 +9,13 @@ pub(super) fn for_name(name: &str) -> &'static str {
@@ -1724,16 +1796,17 @@ index eed78120..e3f50145 100644
      (
          "Combobox",
          "autocomplete typeahead suggestions dropdown searchable select",
-@@ -47,6 +53,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -47,6 +53,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "CommandPalette",
          "launcher spotlight quick open keyboard search",
      ),
++    ("Date.at", "today current now"),
 +    ("Date.days_since", "difference between"),
 +    ("Date.text", "format"),
      ("DateField", "datepicker date picker input"),
      (
          "Dialog",
-@@ -62,28 +70,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -62,28 +71,45 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Duration", "seconds milliseconds interval"),
      ("EmptyState", "placeholder blank nothing results"),
      ("Equatable", "compare equal equality"),
@@ -1745,7 +1818,11 @@ index eed78120..e3f50145 100644
 +    ("Field", "form validation error label"),
      ("Flow", "wrap flex chips tags flexwrap flowrow"),
      ("Flow.justify", "justifycontent"),
-     ("Font", "typography textstyle fontfamily fontweight"),
+-    ("Font", "typography textstyle fontfamily fontweight"),
++    (
++        "Font",
++        "typography textstyle fontfamily fontweight letter spacing letterspacing line height lineheight",
++    ),
      (
          "Grid",
 -        "columns rows css layout display gridtemplatecolumns gridview lazyvgrid",
@@ -1758,7 +1835,11 @@ index eed78120..e3f50145 100644
 +    ("Image.label", "alt"),
 +    ("Key.shortcut", "keyboard hotkey"),
      ("Keys", "keyboard shortcut kbd"),
-     ("Layer", "overlay portal popup modal createportal teleport"),
+-    ("Layer", "overlay portal popup modal createportal teleport"),
++    (
++        "Layer",
++        "overlay portal popup modal createportal teleport position fixed",
++    ),
 +    ("Layer.dismiss", "escape outside close"),
 +    ("Layer.modal", "focus trap"),
      (
@@ -1766,6 +1847,7 @@ index eed78120..e3f50145 100644
          "anchor hyperlink url href navigationlink routerlink navlink",
      ),
      ("List", "array vector sequence"),
++    ("List.count", "length size"),
 +    ("List.grouped", "partition"),
      ("List.push", "append add insert end"),
      ("List.sorted", "sort order"),
@@ -1774,7 +1856,7 @@ index eed78120..e3f50145 100644
      ("Map", "dictionary hash object table"),
      ("Menu", "dropdown context right click actions"),
      ("MenuButton", "dropdown kebab more"),
-@@ -101,19 +119,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -101,19 +127,26 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("RadioGroup", "radio button options choice"),
      ("Rating", "stars score review"),
      ("Ratio", "percent percentage fraction share"),
@@ -1788,8 +1870,12 @@ index eed78120..e3f50145 100644
          "Row",
          "horizontal hstack flex inline beside display flexbox",
      ),
-     ("Row.align", "alignitems crossaxisalignment alignment"),
+-    ("Row.align", "alignitems crossaxisalignment alignment"),
 -    ("Row.gap", "margin sizedbox space spacing"),
++    (
++        "Row.align",
++        "alignitems crossaxisalignment alignment vertical",
++    ),
 +    ("Row.gap", "margin sizedbox space spacing items"),
      (
          "Row.justify",
@@ -1801,7 +1887,7 @@ index eed78120..e3f50145 100644
      ("SearchField", "search input filter"),
      ("Segments", "segmented control toggle button group"),
      ("Select", "dropdown picker choice option"),
-@@ -126,6 +148,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -126,6 +159,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Skeleton", "loading placeholder shimmer"),
      ("Slider", "range track volume"),
      ("Spacer", "gap push flexible space"),
@@ -1809,15 +1895,18 @@ index eed78120..e3f50145 100644
      ("Sparkline", "mini chart trend graph"),
      (
          "Spinner",
-@@ -137,12 +160,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -136,13 +170,19 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+     ("Steps", "stepper wizard progress"),
      ("Switch", "toggle on off"),
      ("Table", "grid data spreadsheet"),
-     ("Tabs", "tab bar"),
+-    ("Tabs", "tab bar"),
++    ("Tabs", "tab bar view"),
 +    ("TestView.matches_picture", "snapshot screenshot golden"),
      ("Text", "label paragraph string typography"),
 +    ("Text.max_lines", "clamp truncate linelimit"),
 +    ("Text.overflow", "truncate ellipsis"),
      ("TextArea", "multiline textbox input editor"),
++    ("TextDirection", "rtl ltr"),
      (
          "TextField",
          "input textbox entry form texteditingcontroller textformfield",
@@ -1827,7 +1916,16 @@ index eed78120..e3f50145 100644
      ("TimeField", "timepicker time picker hour minute input"),
      ("Toasts", "snackbar notification"),
      ("Tooltip", "hint hover title"),
-@@ -170,25 +198,36 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -156,7 +196,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+     ),
+     ("View.aspect", "ratio"),
+     ("View.background", "backgroundcolor"),
+-    ("View.clip", "overflow"),
++    ("View.clip", "overflow hidden"),
+     (
+         "View.enter",
+         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
+@@ -170,25 +210,36 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "expanded flexible flexgrow fillmaxwidth modifierweight",
      ),
      ("View.focus_ring", "outline"),
@@ -1867,7 +1965,7 @@ index eed78120..e3f50145 100644
      ),
      ("async", "promise future concurrent"),
      (
-@@ -201,8 +240,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -201,8 +252,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ),
      ("children", "child content slot snippet viewbuilder"),
      ("clipboard", "copy paste"),
@@ -1885,7 +1983,7 @@ index eed78120..e3f50145 100644
      (
          "component",
          "widget view function composable fragment statefulwidget statelesswidget",
-@@ -225,12 +271,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -225,12 +283,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("extend", "extension impl method"),
      ("extern", "ffi foreign native bindings"),
      ("files", "disk filesystem folder directory"),
@@ -1894,18 +1992,18 @@ index eed78120..e3f50145 100644
          "focus",
 -        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref",
 +        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref input field",
-+    ),
-+    (
-+        "for",
-+        "loop repeat iterate each foreach vfor valuekey list rendering render",
      ),
 -    ("for", "loop repeat iterate each foreach vfor valuekey"),
 -    ("func", "function method fn define usecallback"),
++    (
++        "for",
++        "loop repeat iterate each foreach vfor valuekey list rendering render",
++    ),
 +    ("func", "function method fn define usecallback generic"),
      (
          "gesture",
          "recognizer swipe touch gesturedetector pointerinput",
-@@ -242,12 +292,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -242,12 +304,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "condition conditional ternary display hide velse vif visibility vshow",
      ),
      ("import", "module include require"),
@@ -1921,7 +2019,7 @@ index eed78120..e3f50145 100644
      ("match", "switch pattern"),
      (
          "mount",
-@@ -260,21 +312,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -260,21 +324,24 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "click handler onchange onclick onpressed ontap ontapgesture von",
      ),
      ("optional", "nullable maybe null"),
@@ -1936,9 +2034,11 @@ index eed78120..e3f50145 100644
 +        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter param params",
      ),
 +    ("router.back", "previous go"),
++    ("router.replace", "redirect"),
      (
          "self.width",
-         "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
+-        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
++        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation responsive screen window size",
      ),
      (
          "service",
@@ -1947,16 +2047,20 @@ index eed78120..e3f50145 100644
      ),
      ("spec", "prove verify invariant"),
      ("spring", "animation bounce"),
-@@ -286,24 +340,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -286,24 +353,41 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "storage",
          "save persist preferences localstorage database appstorage asyncstorage remembersaveable sharedpreferences userdefaults",
      ),
+-    ("struct", "class record object data"),
+-    ("system", "dark mode platform locale"),
 +    (
 +        "string",
 +        "interpolation template literal concatenate format",
 +    ),
-     ("struct", "class record object data"),
--    ("system", "dark mode platform locale"),
++    ("string.count", "length size"),
++    ("string.lower", "lowercase"),
++    ("string.upper", "uppercase capitalize"),
++    ("struct", "class record object data constructor"),
 +    ("system", "platform locale os device"),
      (
          "template",
@@ -1970,7 +2074,7 @@ index eed78120..e3f50145 100644
 +    ),
 +    (
 +        "theme",
-+        "colorscheme materialtheme themedata dark light mode",
++        "colorscheme materialtheme themedata dark light mode css variables",
 +    ),
      (
          "toasts",
@@ -1979,7 +2083,7 @@ index eed78120..e3f50145 100644
 -    ("trait", "interface protocol typeclass"),
 +    (
 +        "trait",
-+        "interface protocol typeclass generic generics constraint",
++        "interface protocol typeclass generic generics constraint inheritance abstract",
 +    ),
      ("tuple", "pair"),
      (

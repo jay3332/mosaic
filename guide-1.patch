@@ -59,7 +59,7 @@ index 850e7979..c7375a14 100644
  ## Numbers and dates for people
  
 diff --git a/docs/guide/07-layout.md b/docs/guide/07-layout.md
-index 1cb92a06..30cc8d08 100644
+index 1cb92a06..73f6ebc1 100644
 --- a/docs/guide/07-layout.md
 +++ b/docs/guide/07-layout.md
 @@ -16,7 +16,9 @@ The main axis of a `Row` goes sideways, that of a `Column` down.
@@ -115,15 +115,17 @@ index 1cb92a06..30cc8d08 100644
  
  ![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
  
-+`fill: true` makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
++`fill: true` alone makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
 +
  If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
  
  ## In cells
-@@ -155,36 +181,13 @@ export component App {
+@@ -153,38 +179,15 @@ export component App {
  
- For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+ `self.width` is the width of the component, and not that of the window. So the page also does the right thing in a narrow part of a large window. It can only be asked if it doesn't depend on what is inside: here the width is `.fill` in both cases.
  
+-For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+-
 -## One component decides
 -
 -Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment. In this program, a button belongs into the head of a wide window, and below the text of a narrow one. **It is wrong:**
@@ -131,7 +133,8 @@ index 1cb92a06..30cc8d08 100644
 -```mosaic
 -component Head {
 -  event add()
--
++For a small difference a rule is enough: `Column(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+ 
 -  Row(width: .fill, gap: space.md) {
 -    Heading("Books", fill: true)
 -    if self.width >= 640px {
@@ -139,7 +142,7 @@ index 1cb92a06..30cc8d08 100644
 -    }
 -  }
 -}
-+`self.height` is its height. A component that shows as many rows as fit into it needs a `Scroll` around them. Without one, the rows hold it as high as it was, and their number stays when the window gets lower.
++`self.height` is its height. A component that shows as many rows as fit into it has to put them into a `Scroll` itself. Otherwise the rows hold it as high as it was, and their number stays when the window gets lower.
  
 -export component App {
 -  state count = 0
@@ -161,7 +164,13 @@ index 1cb92a06..30cc8d08 100644
  
  Let one component decide, and tell the other:
  
-@@ -248,8 +251,8 @@ When something isn't where you expected it, don't guess:
+@@ -243,13 +246,13 @@ export component App {
+ When something isn't where you expected it, don't guess:
+ 
+ - `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
+-- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step.
++- `mosaic why src/main.mos:12:5 width` will explain how one width came about, step by step. It is being written.
+ 
  | What you see | Usual reason |
  |---|---|
  | Something is narrower than you want | It stands in a `Row`, or in something that hugs. Add `fill: true` |
@@ -173,7 +182,7 @@ index 1cb92a06..30cc8d08 100644
  | At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
  
 diff --git a/docs/guide/08-look.md b/docs/guide/08-look.md
-index 9e14d307..59141322 100644
+index 9e14d307..fa9dc009 100644
 --- a/docs/guide/08-look.md
 +++ b/docs/guide/08-look.md
 @@ -1,6 +1,6 @@
@@ -202,7 +211,7 @@ index 9e14d307..59141322 100644
 -**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. Give a theme of its own with `dark_theme = …` if you want to decide more.
 +**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true  hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone.
 +
-+**A terminal has a theme of its own,** because a line there is as high as 16 pixels, and a button is one line. So `theme` changes nothing in a terminal. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app.
++**A terminal has a theme of its own.** Programs also run [in a terminal](19-shipping.md#in-a-terminal), where a line is as high as 16 pixels and a button is one line. So `theme` changes nothing there. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app.
  
  You can also set single tokens, and add new ones:
  
@@ -234,7 +243,7 @@ index 9e14d307..59141322 100644
  What you write at a view itself wins over its templates, and templates win over what the component does by itself. A template can also be the rule for a whole theme: `use Pill for Button` in a theme makes all buttons round.
  
 diff --git a/docs/guide/09-input.md b/docs/guide/09-input.md
-index 459c1029..16e6ac40 100644
+index 459c1029..bc97470a 100644
 --- a/docs/guide/09-input.md
 +++ b/docs/guide/09-input.md
 @@ -37,8 +37,7 @@ export component App {
@@ -346,7 +355,7 @@ index 459c1029..16e6ac40 100644
  
  ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
  
-+- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Take a `k.shortcut(…)` there.
++- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 +- A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
  - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
 -- `focus.to("name")` moves the focus to the view with `id: "name"`, for instance to the first field with a mistake. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
@@ -358,7 +367,7 @@ index 459c1029..16e6ac40 100644
  About one person in six has a disability, and everybody has one sometimes: a broken arm, bright sun, a child asleep. Mosaic insists on the most important things and does others by itself.
  
 -- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A button with only an icon and no name is a mistake, and the program isn't built.
-+- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. An `IconButton` or a view with an `on click` that has none is a mistake, and the program isn't built.
++- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
  - **Pictures have a `label`,** or say `label: .decorative`.
  - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
  - **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.

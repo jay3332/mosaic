@@ -273,7 +273,7 @@ index 22fb8019..56d13acc 100644
  }
  
 diff --git a/std/core/input.mos b/std/core/input.mos
-index d08c1a97..84c2171a 100644
+index d08c1a97..a55cd8e7 100644
 --- a/std/core/input.mos
 +++ b/std/core/input.mos
 @@ -1,14 +1,31 @@
@@ -408,7 +408,7 @@ index d08c1a97..84c2171a 100644
  
  /// A key press.
  export struct Key {
-+  /// Which key it is. `.character` for all that type something, which is in `text`.
++  /// Which key it is. `.character` for letters, digits and signs, which are in `text`.
    named: NamedKey
    /// What it types, in lower case when a shortcut key is held.
    text: string = ""
@@ -824,7 +824,7 @@ index f739bc9c..76d2f06e 100644
    /// To the nearest whole number, halves to the even one. NaN becomes 0, values outside of `int` its nearest end.
    intrinsic func to_int_clamped() -> Lanes<int>
 diff --git a/std/core/style.mos b/std/core/style.mos
-index 383aa21c..c94d7489 100644
+index 383aa21c..615aa84b 100644
 --- a/std/core/style.mos
 +++ b/std/core/style.mos
 @@ -15,10 +15,11 @@ export enum Extent {
@@ -976,7 +976,7 @@ index 383aa21c..c94d7489 100644
  export enum Align {
 +  /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
    case start
-+  /// In the middle. In a `Box` or `Grid`, both ways.
++  /// In the middle. In a `Box` or `Grid`, both ways. The default of `Row` and `Flow`.
    case center
 +  /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
    case end
@@ -1424,7 +1424,7 @@ index 794e49be..afba6d44 100644
    intrinsic func float() -> float
  }
 diff --git a/std/core/types.mos b/std/core/types.mos
-index fe84edb8..690232b8 100644
+index fe84edb8..c27c3624 100644
 --- a/std/core/types.mos
 +++ b/std/core/types.mos
 @@ -2,7 +2,9 @@
@@ -1458,9 +1458,9 @@ index fe84edb8..690232b8 100644
 +/// }
 +/// ```
 +///
-+/// In the component with the `async computed`, its name has two members more. `text.reload()` loads it again. `text.value` is
-+/// what was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
-+/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases.
++/// Where the `async computed` is written, its name has two members more. `text.reload()` loads it again. `text.value` is what
++/// was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
++/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases and `map`.
  export enum Load<T, E> {
 +  /// On its way, for the first time or again.
    case loading
@@ -2403,7 +2403,7 @@ index 4c2f96ae..c178e5a8 100644
    /// Open at first.
    property start_open: bool = false
 diff --git a/std/ui/overlays.mos b/std/ui/overlays.mos
-index 98afa8f0..e836df52 100644
+index 98afa8f0..6261c06b 100644
 --- a/std/ui/overlays.mos
 +++ b/std/ui/overlays.mos
 @@ -6,7 +6,9 @@
@@ -2530,7 +2530,7 @@ index 98afa8f0..e836df52 100644
  
  /// Shows messages from anywhere: `toasts.show("Saved")`. The app needs one `Toasts()` view.
  export service toasts {
-+  /// The messages that are on the screen, the oldest first.
++  /// The messages, the oldest first. `Toasts` shows the last four.
    state shown: List<Toast> = []
 +  /// The number that the next message gets.
    state next_id = 1
@@ -2545,27 +2545,30 @@ index 98afa8f0..e836df52 100644
      await clock.sleep(after)
      while held { await clock.sleep(1s) }
 diff --git a/std/ui/panes.mos b/std/ui/panes.mos
-index 9e484ace..119925c2 100644
+index 9e484ace..6f74b6aa 100644
 --- a/std/ui/panes.mos
 +++ b/std/ui/panes.mos
 @@ -3,7 +3,9 @@
  /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
  /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
  export component SplitPane {
-+  /// On the left or at the top. It keeps its size when the window gets another one.
++  /// At the start of the row, or at the top. It keeps its size when the window gets another one.
    property first: View
-+  /// On the right or at the bottom. It gets the rest.
++  /// At the end of the row, or at the bottom. It gets the rest.
    property second: View
    /// `.horizontal` puts them side by side.
    property axis: Axis = .horizontal
-@@ -11,6 +13,7 @@ export component SplitPane {
+@@ -11,8 +13,9 @@ export component SplitPane {
    property size: px = 280px
    /// The first part is never smaller, and never leaves less than this to the second.
    property least: px = 120px
 +  /// The first part is never larger.
    property greatest: px = 720px
-   /// The person let go of the line.
+-  /// The person let go of the line.
++  /// The line was moved, and let go. A key and a double click move it, too.
    event change?(size: px)
+   state now = size
+   state before = size
 @@ -149,9 +152,13 @@ component PaneLine {
  
  /// Something with things inside it, for a `Tree`.
@@ -2628,7 +2631,7 @@ index 9e484ace..119925c2 100644
    property high: int = 5
 +  /// Shows it only: nobody can change it.
    property read_only: bool = false
-+  /// A star was pressed. This is how many there are up to it.
++  /// This many stars were chosen, with a press or an arrow key.
    event change?(value: int)
    consume focus
  
