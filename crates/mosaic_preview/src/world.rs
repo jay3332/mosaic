@@ -214,6 +214,7 @@ impl Platform for World {
                 headers,
                 body,
                 timeout,
+                redirects,
             } => {
                 let call = http::Call {
                     method,
@@ -221,6 +222,7 @@ impl Platform for World {
                     headers: headers.iter().map(|(n, v)| (text(n), text(v))).collect(),
                     body: text(&body),
                     timeout,
+                    redirects,
                 };
                 self.work(move || {
                     let reply = http::send(&call);

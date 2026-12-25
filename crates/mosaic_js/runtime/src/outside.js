@@ -100,5 +100,5 @@ export function* testChoose() { return yield later([]) }
 export function* testRefuse() { return yield later(false) }
 export function* testPaste() { return yield later(inside._copied) }
 export const testCopy = text => { inside._copied = text };
-export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
+export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
 export const testLanguage = () => 'en-US';
