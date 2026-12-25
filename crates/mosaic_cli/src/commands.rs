@@ -135,6 +135,12 @@ pub const COMMANDS: &[Command] = &[
                 value: Some(Value::Word("path", Vec::new)),
             },
             Opt {
+                name: "offline",
+                letter: None,
+                about: "Download nothing. What is missing then is left out or an error",
+                value: None,
+            },
+            Opt {
                 name: "explain-size",
                 letter: None,
                 about: "Say what takes the space",

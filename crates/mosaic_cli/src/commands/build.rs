@@ -23,6 +23,7 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         develop: call.has("develop"),
         explain: call.has("explain-size"),
         base: call.value("base"),
+        offline: call.has("offline"),
     };
     let (done, wait) = channel::<()>();
     if !output.json && stderr().is_terminal() {

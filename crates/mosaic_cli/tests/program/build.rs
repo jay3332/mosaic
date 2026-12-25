@@ -1,6 +1,7 @@
 //! `mosaic build`.
 
 use std::fs;
+use std::process::Command;
 
 use mosaic_base::json::Json;
 
@@ -130,8 +131,10 @@ fn says_what_is_in_the_way() {
 #[test]
 #[ignore = "takes some minutes the first time, and needs a C compiler"]
 fn makes_programs() {
+    let publish =
+        "[publish]\nmaintainer = \"Ada Example <ada@example.com>\"\nsummary = \"Says hello\"\n";
     let folder = Folder::new(&[
-        ("mosaic.toml", MANIFEST),
+        ("mosaic.toml", &[MANIFEST, publish].concat()),
         (
             "src/main.mos",
             &APP.replace("targets { web, terminal }", "title = \"Small Ö\"")
@@ -199,7 +202,19 @@ fn makes_programs() {
         .collect();
     names.sort();
     assert!(!names.iter().any(|name| name == ".program"), "{names:?}");
-    if system != "linux" {
+    if system == "linux" {
+        let ending = |ending: &str| names.iter().find(|name| name.ends_with(ending));
+        assert!(ending(".AppImage").is_some(), "{names:?}");
+        let package = made.join(ending(".deb").expect("a package for Debian"));
+        if let Ok(said) = Command::new("dpkg-deb").arg("--info").arg(package).output() {
+            let said = String::from_utf8_lossy(&said.stdout).into_owned();
+            assert!(
+                said.contains("Maintainer: Ada Example <ada@example.com>"),
+                "{said}"
+            );
+            assert!(said.contains("Description: Says hello"), "{said}");
+        }
+    } else {
         assert_eq!(
             names.len(),
             if system == "macos" { 3 } else { 2 },

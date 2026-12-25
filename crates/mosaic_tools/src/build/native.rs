@@ -11,8 +11,8 @@ use mosaic_c::whole::{self, Front, Library, Whole};
 use mosaic_c::{Options as How, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::App;
 
+use super::about::{about, assets};
 use super::folder::Folder;
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
@@ -128,10 +128,9 @@ pub fn build(
         let how = mosaic_bundle::Options::default();
         for kind in kinds {
             let made = mosaic_bundle::bundle(&about, &programs, *kind, &how, folder.path());
-            for package in made.map_err(|e| refused(&e))? {
-                let name = package.path.file_name().unwrap_or_default();
-                folder.has(&name.to_string_lossy(), package.size);
-            }
+            made.map_err(|e| refused(&e))?
+                .into_iter()
+                .for_each(|made| put(made, &mut folder, &mut content));
         }
         fs::remove_dir_all(work).map_err(|e| unwritable(place, &e))?;
     } else {
@@ -146,8 +145,77 @@ pub fn build(
         }
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
+    if target == "linux" && !options.develop {
+        for_linux(
+            workspace,
+            about,
+            assets(workspace, checked),
+            &program,
+            options,
+            &mut folder,
+            &mut content,
+        )?;
+    }
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.
+fn for_linux(
+    workspace: &Workspace,
+    mut about: mosaic_bundle::App,
+    files: Vec<mosaic_bundle::File>,
+    program: &Path,
+    options: &Options,
+    folder: &mut Folder,
+    content: &mut Content,
+) -> Result<(), Failure> {
+    let how = mosaic_bundle::Options {
+        offline: options.offline,
+        ..mosaic_bundle::Options::default()
+    };
+    let programs = [mosaic_bundle::Program::read(program).map_err(|e| refused(&e))?];
+    about.files = files;
+    let package = workspace.package();
+    if let Some((name, mail)) = &package.publish.maintainer {
+        let mut about = about.clone();
+        (about.publisher, about.email) = (name.clone(), mail.clone());
+        let made = mosaic_bundle::bundle(&about, &programs, Kind::Deb, &how, folder.path());
+        made.map_err(|e| refused(&e))?
+            .into_iter()
+            .for_each(|made| put(made, folder, content));
+    } else if package.manifest.is_some() {
+        content.notes.push(
+            "There is no `.deb`, because Debian has to know who takes care of it: `[publish]` with \
+             `maintainer = \"Ada Example <ada@example.com>\"` in `mosaic.toml` says so."
+                .to_owned(),
+        );
+    }
+    match mosaic_bundle::bundle(&about, &programs, Kind::AppImage, &how, folder.path()) {
+        Ok(made) => made.into_iter().for_each(|made| put(made, folder, content)),
+        Err(mosaic_bundle::Error::Missing { tool, install }) if options.offline => {
+            content.notes.push(format!("There is no AppImage, because {tool} isn't here. {install}, or build once without `--offline`."));
+        }
+        Err(error) => return Err(refused(&error)),
+    }
+    Ok(())
+}
+
+/// A package is a part of the result, with what there is to say about it.
+fn put(package: mosaic_bundle::Package, folder: &mut Folder, content: &mut Content) {
+    let name = package
+        .path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    folder.has(&name, package.size);
+    if let Some((major, minor)) = package.glibc {
+        content.notes.push(format!(
+            "`{name}` needs a system with glibc {major}.{minor} or a later one."
+        ));
+    }
+    content.notes.extend(package.warnings);
 }
 
 /// Asks the linker for a list of what it puts into the program. Microsoft's has one without the crates.
@@ -169,48 +237,6 @@ fn ready_library(host: Target) -> Option<PathBuf> {
     let below = format!("../lib/mosaic/{}/libmosaic_rt.a", host.rust_name());
     let library = program.parent()?.join(below);
     library.is_file().then_some(library)
-}
-
-/// What packages say about the app.
-fn about(
-    workspace: &Workspace,
-    checked: &Checked,
-    app: &App,
-) -> Result<mosaic_bundle::App, Failure> {
-    let version = if app.version.is_empty() {
-        let own = workspace.package().version.as_ref();
-        own.map_or_else(|| "0.0.0".to_owned(), ToString::to_string)
-    } else {
-        app.version.clone()
-    };
-    let mut about = mosaic_bundle::App::new(&app.title, &app.id, &version);
-    if let Some(icon) = &app.icon {
-        let mut all = checked.assets.iter();
-        let asset = all.find(|asset| asset.name == *icon);
-        let from = asset.and_then(|asset| workspace.project().place_of_asset(asset));
-        if let Some(from) = from {
-            about.icon = Some(fs::read(&from).map_err(|error| {
-                Failure::tool(format!(
-                    "`{}` can't be read: {}",
-                    shown(&from),
-                    describe(&error)
-                ))
-            })?);
-        }
-    }
-    let license = workspace.package().folder.join("LICENSE");
-    about.license = fs::read_to_string(license).unwrap_or_default();
-    Ok(about)
-}
-
-fn assets(workspace: &Workspace, checked: &Checked) -> Vec<mosaic_bundle::File> {
-    let files = checked.assets.iter().filter_map(|asset| {
-        Some(mosaic_bundle::File {
-            name: asset.name.clone(),
-            path: workspace.project().place_of_asset(asset)?,
-        })
-    });
-    files.collect()
 }
 
 fn notices(host: Target, in_terminal: bool) -> String {

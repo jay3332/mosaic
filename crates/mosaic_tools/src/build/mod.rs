@@ -5,6 +5,7 @@
 //! - [`parts`] says what takes the space.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
+mod about;
 mod folder;
 mod native;
 mod parts;
@@ -17,6 +18,7 @@ use std::time::{Duration, Instant};
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, obj};
 use mosaic_check::Checked;
+use mosaic_check::package::Loader;
 use mosaic_ir::Optimize;
 pub use parts::Part;
 
@@ -55,6 +57,8 @@ pub struct Options {
     pub explain: bool,
     /// The path of a page on its server, such as `/shop/`. Without it, `/`.
     pub base: Option<String>,
+    /// Download nothing.
+    pub offline: bool,
 }
 
 /// What is in the folder of a target, or what is wrong with the program.
@@ -132,7 +136,11 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 .hint("It is the path of the page on its server, such as `/shop/`."));
         }
     }
-    let workspace = &Workspace::open(path)?;
+    let loader = Loader {
+        offline: options.offline,
+        ..Loader::default()
+    };
+    let workspace = &Workspace::open_with(path, loader)?;
     let checked = match checked(workspace) {
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
