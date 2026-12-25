@@ -1,8 +1,8 @@
 # What changed, and why: `diff`, `why`, `explore`, `states` and `bench`
 
 Status: working
-Updated: 2026-12-25 16:03 UTC
-Paths: new folders `crates/mosaic_tools/src/{diff,why,explore,bench}`, new commands in `crates/mosaic_cli/src/commands`, new tools in `crates/mosaic_mcp`, `docs/design/tools.md` where it describes these commands
+Updated: 2026-12-25 17:18 UTC
+Paths: new folders `crates/mosaic_tools/src/{diff,why,explore,bench}`, new commands in `crates/mosaic_cli/src/commands`, new tools in `crates/mosaic_mcp`, `docs/design/tools.md` where it describes these commands. `states` needed no folder: it is `crates/mosaic_tools/src/states.rs`
 
 On [the third machine](machine-3.md). From `next-3`, part 2.
 
@@ -27,14 +27,26 @@ What it doesn't see: a fault that needs more than three steps, states that only 
 
 Times of a development build with other builds running: 0.8 s for the mail example without changes, 4 to 6 s after a change of its theme. `examples/glass.mos`, where a function computes each pixel, takes 11 s, and its problems are only looked for at the first width.
 
+**`mosaic states`** lists the states that a component can be in, and what leads from one to another, as the prover finds them. It names the states out of which nothing leads, and says what the prover couldn't follow. `--as mermaid` and `--as dot` draw it. It has no tool in `mosaic mcp`, because each one is in every request, and the skill names the command.
+
+It gives an answer for 16 of the 18 components in `examples/*.mos`, in 10 of them without a gap. Nothing is known of the `App` in `settings.mos`, and for the one in `files.mos` I stopped after 60 s. `album.mos`, `sketch.mos` and `todo.mos` take 14 to 22 s in a development build.
+
+The shared branch of 15:51 UTC (`f71a7a58f`) is taken in.
+
 ## How it was tested
 
 - `cargo test -p mosaic_tools --lib diff::`: 24 passed. They make real Git repositories, change something in them and compare the whole answer. It was also tried on the examples of this repository against their first commits, which found a painting that took minutes and answers that were too long. Both are better now.
 - `cargo test -p mosaic_tools --lib why::`: 9 passed. One of them compares what is told about every property and size of every view of all examples, at widths of 390 and 1280, with what the scene and the layout really do.
-- `cargo test -p mosaic_tools`: 237 passed, 4 failed (below). `cargo test -p mosaic_cli --test program`: 113 passed, 2 ignored. `cargo test -p mosaic_mcp`: 67 passed. The tests with the official clients (`tests/client`): 36 passed.
-- `cargo test -p mosaic_scene -p mosaic_interp`: all passed.
-- fmt and clippy of these five crates: nothing.
-- Red, and just as red on the shared branch of 14:01 UTC without this work: `mosaic_tools` `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`, and `mosaic_cli` `gallery::choices` in `tests/terminal`.
+- `cargo test -p mosaic_cli --test program states`: 6 passed.
+- After the merge: `mosaic_tools` 242 passed, 1 failed (below), and all 14 examples in its documentation. `mosaic_cli` `program` 118 passed, 2 ignored, and `terminal` 34 passed, 1 failed (below), 1 ignored. `mosaic_mcp` 67 passed. `mosaic_prove`: all passed but the two in `tests/library.rs` (below).
+- Before the merge, and not again after it: `cargo test -p mosaic_scene -p mosaic_interp`, all passed, and the tests of the server with the official clients (`tests/client`), 36 passed.
+- fmt and clippy of `mosaic_tools` and `mosaic_cli`: nothing. In `mosaic_prove`, clippy says something about `tests/layout.rs:326`, which this work hasn't touched.
+
+Red, and not from here as far as I can tell:
+
+- `mosaic_tools` `what_is_offered_is_proved`: one fix is offered where the test wants two. The same without the change of the prover that is named below.
+- `mosaic_prove` `everything_in_the_library_fits` and `examples_do_what_they_say`: some components take longer than the 20 s that the tests allow. In `ports/uptime`, which I ran with and without the change of the prover, the times are the same.
+- `mosaic_cli` `gallery::rows` in `tests/terminal`: a click on the row "Only while the app" doesn't change the switch below it, three times out of three. I haven't run it on the shared branch alone. This work only adds questions to `mosaic_scene` and `mosaic_interp`, and changes nothing in the library or the terminal.
 
 ## Questions
 
@@ -47,10 +59,11 @@ Small additions outside of the paths, each in a commit of its own:
 - `mosaic_scene`: `Scene::said` (what the style of a view has for a property) and `Scene::natural_size`.
 - `mosaic_interp`: `Runtime::calls_of` (the calls that a view comes from) and `Runtime::cell_for`.
 - `mosaic_interp`: `explore::moves` (what people can do now) and `explore::state_key` (which state this is) are public.
+- `mosaic_prove`: a click on something disabled counted as a way that is surely there if a field beside it does something `on blur` or `on focus`. So `s.reaches(.sent)` was *proved* for a button that is always off. It is *unknown* now (`states/turns.rs`, one line, with a case in `tests/flow/cases.mos`).
 - `stage`: `Stage::every_view` and `parts`, for `diff`. `refusal`, `called`, `Play::is_own` and `Subject::file` can be used in the whole crate. `Subject::find` takes `/home/me/cards.mos:Card` as a file now and not as an address.
 
 `docs/design/tools.md` says that `why` also takes a program that is running. It doesn't yet: that needs the branch `live`.
 
 ## To go on
 
-`states`, `explore` and `bench` are next.
+`explore` is next, then `bench`.
