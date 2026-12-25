@@ -35,8 +35,8 @@ export component Main {
     toasts.show("The account is deleted")
   }
 
-  Column(width: .fill, height: .fill) {
-    Scroll(width: .fill, height: .fill) {
+  Column(width: .fill, height: 100%) {
+    Scroll(width: .fill, height: 100%) {
       Page(title: "Settings", max_width: 720px) {
         Section("You") {
           RowGroup {

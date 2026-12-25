@@ -53,8 +53,8 @@ export component BookingForm {
     toasts.show("Your table is booked", tone: .success)
   }
 
-  Column(width: .fill, height: .fill) {
-    Scroll(width: .fill, height: .fill) {
+  Column(width: .fill, height: 100%) {
+    Scroll(width: .fill, height: 100%) {
       Page(title: "Book a table", subtitle: "We answer within a day.", max_width: 640px) {
         Section("You") {
           TextField(
