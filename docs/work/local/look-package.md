@@ -1,7 +1,7 @@
 # A second look at packages
 
 Status: working
-Updated: 2026-12-25 02:50 UTC
+Updated: 2026-12-25 04:57 UTC
 Paths: `crates/mosaic_package`, and this report
 
 Three people read the crate as it was in `41435b3`: (a) as the owner of a hostile repository, (b) as somebody whose computer stops, fills up or does several things at once, (c) as somebody who compares versions, locks and `mosaic.toml` with the specification and with other readers of TOML. They had 73 findings, about 55 different ones. Each was seen again with a test that fails, or by hand where that is said, and then corrected in a commit of its own.
@@ -120,9 +120,10 @@ If there is no tag, it ends with "but the repository has no tag for this version
 On x86-64 with Linux, Git 2.43 and four cores, while others were compiling with a load of 13 to 24. The shared branch was taken in three times, last in `3607925`, and these are about the state after that, except where another commit is named.
 
 - `cargo fmt -p mosaic_package --check` and `cargo clippy -p mosaic_package --all-targets --no-deps -- -D warnings`: nothing. `cargo test -p mosaic_package`: 114 passed as root, and the same 114 as another user (`nobody`, with an empty home folder; nothing is left there or in the folder for temporary files). No test needs or avoids root.
-DEPENDENTS
+- What uses this crate, for `9c21e37`, before the shared branch was taken in the last time: `cargo test -p mosaic_check --lib -- package` 24 passed, `mosaic_tools` 107, `mosaic_cli` 49. For `b46851e`: `mosaic_locale` 59, `mosaic_lsp` 87, and `mosaic_mcp` 46 with 2 failed, see *For others*.
+- After it, for `3607925`: `mosaic_check --lib -- package` 24 passed, `mosaic_locale` 60. In `mosaic_tools` 3 fail, in `mosaic_cli` 2, in `mosaic_lsp` 3 and in `mosaic_mcp` 5. I read the reasons of all but one (`seeing::every_example` in `mosaic_cli`, about views without a place): other sentences in the documentation of the library, colors, a fix that isn't certain any more, and three times the answer 503. None is about packages. The answer 503 was there before, and the others came with the shared branch.
 - **An idle check is as fast as before.** Counted by valgrind (`--tool=callgrind`) for `idle` with five packages of 100 files each, 201 rounds and the start, in turn: 231.98 and 231.87 million instructions for the program of `4932ed6`, 232.03 and 232.02 million for `9c21e37`. Before the decisions it was 230.4 to 230.5 with another copy of the same folder.
-- CI, run 51716949589 for `17f2d2f`: all tests of `mosaic_package` passed, 113 on Ubuntu and 98 on Windows. The run failed in three jobs, and none of it is about packages: tests of `mosaic_interp`, `mosaic_ir` and `mosaic_syntax` on Ubuntu and Windows, and `clippy` of Rust 1.100 stops in `mosaic_3d`. CI
+- CI, run 51724563438 for `3607925`: all tests of `mosaic_package` passed, 114 on Ubuntu and 99 on Windows, and `clippy` of Rust 1.100 has nothing to say. The run failed in seven jobs, the same ones that fail on the shared branch in run 51723735583, where two more fail: "Test" on Ubuntu and Windows, "Runtime library" on both systems, "Browser runtime", "Editors" and "Specification". In the tests that failed, none is about packages.
 
 ### The decisions
 
@@ -233,7 +234,7 @@ None. The five that stood here were answered, and *What was decided* says what i
 - **`mosaic_check`**: if two types in a message have the same name, say the package, version and address of each. `locate` in `package/load.rs` reads `mosaic.toml` without a limit, and takes the one of a folder above for a single file, also if it belongs to another user.
 - **`mosaic_cli`**: `SIGTERM` could end the `git` that runs. While it waits for another process, nothing is shown; "waiting for process 123" would help.
 - **Commands that will build or run a program**, such as `run` or `try`, have to show the warnings about packages, and not only errors. Today `check`, `fix` and `update` do.
-- **`mosaic_mcp`**: on a computer that is busy, two of the tests in `tests/server/http.rs` get the answer 503 in place of the one that they expect, and not the same two each time: all of them ask one server at once. MCPSTATE
+- **`mosaic_mcp`**: on a computer that is busy, two of the tests in `tests/server/http.rs` get the answer 503 in place of the one that they expect, and not the same two each time: all of them ask one server at once.
 - **The machine of the reviewers**: a test made the folder `/nonexistent`, with a small cache, as root. A person should remove it.
 
 ## To go on
