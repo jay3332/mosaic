@@ -94,7 +94,7 @@ pub struct File {
 /// Everything that a build gives.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Output {
-    /// The files, the first of which is the script.
+    /// The files. The script is the first one, if there is any.
     pub files: Vec<File>,
     /// Packages and files of others that the script imports, by `import * as x from "source"`. They aren't part of the files. Their versions stand in
     /// the `externs` of the program.
@@ -108,6 +108,17 @@ impl Output {
     pub fn manifest(&self) -> Vec<(&str, usize)> {
         let files = self.files.iter();
         files.map(|file| (&*file.path, file.text.len())).collect()
+    }
+
+    /// Puts the styles into the head of the pages, or into a file of their own.
+    fn add_styles(&mut self, page: &mut Page, options: &Options) {
+        let css = std::mem::take(&mut page.css);
+        if options.is_release() && css.len() <= STYLES_INSIDE {
+            page.head += &format!("<style>{css}</style>");
+        } else {
+            page.head += "<link rel=stylesheet href=app.css>";
+            self.add("app.css", css);
+        }
     }
 
     fn add(&mut self, path: &str, text: String) {
@@ -151,16 +162,19 @@ pub fn generate(
     let (mut script, page) = script(program, sources, options)?;
     make_small(&mut script, options);
     let mut output = files(&script, sources, options);
-    if let Some(page) = page {
+    if let Some(mut page) = page {
         let start = match options.entry {
             Entry::Tests => TESTS_START,
             _ => START,
         };
+        output.add_styles(&mut page, options);
         output.add("index.html", page.head + start + &page.body);
-        output.add("app.css", page.css);
     }
     Ok(output)
 }
+
+/// Up to how many bytes of styles are in the pages, where nothing has to be waited for. More are worth a file, which browsers keep.
+const STYLES_INSIDE: usize = 16 << 10;
 
 /// Loads the program.
 const START: &str = "<script type=module src=app.js></script>";
@@ -212,7 +226,7 @@ fn with_screens(
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
     let (mut script, page) = script(program, sources, options)?;
-    let page = page.expect("an app has pages");
+    let mut page = page.expect("an app has pages");
     let routes = program.app.iter().flat_map(|app| &app.routes);
     let has_names = |route: &str| route.contains(['*', ':']);
     let (open, fixed): (Vec<&str>, Vec<&str>) = routes
@@ -244,6 +258,7 @@ fn with_screens(
         empty,
         ..Output::default()
     };
+    output.add_styles(&mut page, options);
     let mut needs_script = false;
     for (place, screen) in places.into_iter().zip(screens) {
         // A server without a file for a place gives the first page.
@@ -270,7 +285,6 @@ fn with_screens(
         let slash = if folder.is_empty() { "" } else { "/" };
         output.add(&format!("{folder}{slash}index.html"), html);
     }
-    output.add("app.css", page.css);
     if needs_script {
         make_small(&mut script, options);
         let script = files(&script, sources, options);
