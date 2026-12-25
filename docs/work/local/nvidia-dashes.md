@@ -1,6 +1,6 @@
 # Dashes that stay the same while their border moves
-Status: ready
-Updated: 2026-12-25 14:17 UTC
+Status: working
+Updated: 2026-12-25 15:05 UTC
 Paths: `crates/mosaic_paint/src/border.rs`, a test in `crates/mosaic_paint/tests/sides.rs`, one line in `crates/mosaic_gpu/examples/web.rs`
 
 Two small things that `nvidia` had found and left for later.
