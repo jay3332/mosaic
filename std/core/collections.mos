@@ -177,8 +177,11 @@ export extend<T> List<T> {
     }
     return out
   }
-  /// Pieces of `size` items; the last may be shorter.
+  /// Pieces of `size` items; the last may be shorter. Stops when `size` is below 1.
   func chunked(size: int) -> List<List<T>> {
+    if size < 1 {
+      panic("chunked(size) needs a `size` of 1 or more, and it is $size")
+    }
     var out: List<List<T>> = []
     var i = 0
     while i < count {
@@ -241,6 +244,7 @@ export extend<T: Comparable> List<T> {
   func max() -> T = max_by(x => x) ?? panic("max() of an empty list")
   /// Position of the smallest item, the first when several are equal. Stops when the list is empty.
   func index_of_min() -> int {
+    if is_empty { panic("index_of_min() of an empty list") }
     var best = 0
     for i in 1..<count {
       if self[i] < self[best] { best = i }
