@@ -150,8 +150,16 @@ pub(crate) fn same_image(a: &Image, b: &Image) -> bool {
         (Image::Pixels(width, a), Image::Pixels(other, b)) => {
             width == other && (a.same(b) || a.to_bytes() == b.to_bytes())
         }
+        (Image::Values(width, a), Image::Values(other, b)) => {
+            width == other && (a.same(b) || a.len() == b.len() && float_bits(a).eq(float_bits(b)))
+        }
         _ => false,
     }
+}
+
+/// The bits of `float32` in a list. NaN is the same as itself here, or a picture with one would be a new one each time.
+pub(crate) fn float_bits(list: &List) -> impl Iterator<Item = u32> {
+    list.iter().map(|value| (value.as_float() as f32).to_bits())
 }
 
 /// `a < b` and the like, on the types that have an order without a trait. Nothing if one of them is NaN.
@@ -247,6 +255,7 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
             Image::Url(text) | Image::Asset(text) => hash_text(text),
             Image::Bytes(bytes) => mix(16, bytes.len() as u64),
             Image::Pixels(width, colors) => mix(mix(19, *width as u64), colors.len() as u64),
+            Image::Values(width, values) => mix(mix(20, *width as u64), values.len() as u64),
         },
         V::Theme(theme) => mix(17, u64::from(theme.id.0)),
         // Can't be keys.

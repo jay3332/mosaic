@@ -166,7 +166,7 @@ fn parameters() -> Picture {
             }
         }
         Draw {
-            numbers: pixel.numbers(&frame, &values),
+            numbers: pixel.numbers(&frame, &[], &values),
             expected,
             stops: number.filter(|_| is_looking),
         }
@@ -323,7 +323,7 @@ fn effect(name: &'static str) -> Picture {
             }
         }
         Draw {
-            numbers: pixel.numbers(&frame, &values),
+            numbers: pixel.numbers(&frame, &[], &values),
             expected,
             stops: None,
         }

@@ -113,8 +113,10 @@ test('draw: paths, gradients, layers, clips', async () => {
     m.fillRect(c, box(50, 0, 50, 50), { _tag: 1, _0: 90, _1: stops }, 0);
     m.fillRect(c, box(0, 50, 50, 50), { _tag: 4, _0: [{ _tag: 1, _0: 180, _1: [{ $color: 0, $at: 0 }, { $color: 0, $at: 1 }] }, solid('#00ff00')] }, 0);
     c.save(), m.clipTo(c, box(50, 50, 20, 50), 0), m.fillRect(c, box(50, 50, 50, 50), { _tag: 3, _0: .5, _1: .5, _2: 0, _3: stops }, 0), c.restore();
+    const ring = { $commands: [[72, 72, 26], [80, 80, 10]].flatMap(([x, y, w]) => [{ _tag: 0, _0: p(x, y) }, { _tag: 1, _0: p(x + w, y) }, { _tag: 1, _0: p(x + w, y + w) }, { _tag: 1, _0: p(x, y + w) }, { _tag: 4 }]) };
+    c.save(), m.clipPath(c, ring, 1), m.fillRect(c, box(70, 70, 30, 30), solid('#0000ff'), 0), c.restore(), m.fillPath(c, { $commands: ring.$commands.slice(5).concat({ _tag: 0, _0: p(82, 82) }, { _tag: 1, _0: p(88, 82) }, { _tag: 1, _0: p(88, 88) }, { _tag: 1, _0: p(82, 88) }, { _tag: 4 }) }, solid('#ff00ff'), 1);
   });
-  same([at(10, 10), at(30, 30), at(25, 75), at(90, 90)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000']);
+  same([at(10, 10), at(30, 30), at(25, 75), at(98, 60), at(75, 75), at(81, 81), at(85, 85), at(99, 99)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000', '#0000ffff', '#ff00ffff', '#00000000', '#00000000']);
   const grey = x => parseInt(at(x, 25).slice(1, 3), 16);
   if (!(grey(52) < 20 && grey(98) > 235 && Math.abs(grey(75) - 128) < 8)) throw Error('gradient ' + [grey(52), grey(75), grey(98)]);
 });

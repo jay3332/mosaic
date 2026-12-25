@@ -279,7 +279,7 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *stroke);
 void mos_canvas_line(mos_canvas *c, mos_point from, mos_point to, const mos_stroke *stroke);
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *stroke);
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint);
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *paint, uint32_t fill_rule);
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *stroke);
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
@@ -289,7 +289,8 @@ void mos_canvas_restore(mos_canvas *c);
 void mos_canvas_translate(mos_canvas *c, mos_point by);
 void mos_canvas_rotate(mos_canvas *c, double degrees);
 void mos_canvas_scale(mos_canvas *c, double by);
-void mos_canvas_clip(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *rect, double radius);
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t fill_rule);
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height);
 mos_size mos_child_measure(mos_child child, mos_opt_f64 width);
 mos_size mos_child_size(mos_child child);

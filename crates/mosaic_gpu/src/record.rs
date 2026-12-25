@@ -1,9 +1,9 @@
 //! What a frame consists of, before it is known where everything goes.
 
-use mosaic_paint::{Affine, Blend, Coverage, Fingerprint, IRect, Image};
+use mosaic_paint::{Affine, Blend, Coverage, Fingerprint, IRect, Image, Numbers};
 
 use crate::atlas::Atlas;
-use crate::device::{Device, Format, Mix, Texture, TextureInfo};
+use crate::device::{Device, Filter, Format, Mix, Texture, TextureInfo};
 use crate::programs::Runner;
 use crate::sheet::Place;
 
@@ -418,28 +418,10 @@ impl Pictures {
             parts.add(u64::from(part.right as u32) << 32 | u64::from(part.bottom as u32));
             key = parts.value();
         }
-        let found = self.all.iter_mut().enumerate().find_map(|(i, p)| {
-            let p = p.as_mut().filter(|p| p.key == key)?;
-            Some((i, std::mem::replace(&mut p.used, self.now)))
-        });
-        if let Some((i, used)) = found {
-            if used + 1 < self.now {
-                // It was good that it was kept.
-                self.more.1 = self.now;
-            }
-            return i as u32;
-        }
-        // Otherwise two windows with large pictures, or two parts of one, would send theirs in every frame.
-        if let Some(i) = self.gone.iter().position(|g| g.0 == key) {
-            let (_, when) = self.gone.swap_remove(i);
-            if self.now - when < SOON {
-                self.more = ((self.more.0 + 1).min(MOST_DOUBLINGS), self.now);
-            }
+        if let Some(i) = self.find(key) {
+            return i;
         }
         let (width, height) = (part.width(), part.height());
-        let info = TextureInfo::new(width as u32, height as u32, Format::Rgba8);
-        let texture = device.texture(&info);
-        let area = IRect::new(0, 0, width as i32, height as i32);
         let row = all.width() * 4;
         let rows = &image.pixmap().bytes()[part.top as usize * row..][..height * row];
         let gathered: Vec<u8>;
@@ -451,6 +433,67 @@ impl Pictures {
             gathered = cut.collect::<Vec<_>>().concat();
             &gathered
         };
+        let info = TextureInfo::new(width as u32, height as u32, Format::Rgba8);
+        self.add(key, &info, pixels, device)
+    }
+
+    /// The same for a picture with numbers, of which four are in a texel.
+    pub fn numbers(&mut self, numbers: &Numbers, device: &mut dyn Device) -> u32 {
+        if let Some(i) = self.find(numbers.id()) {
+            return i;
+        }
+        let width = numbers.width().div_ceil(4);
+        let row = width as usize * 16;
+        let mut bytes = Vec::with_capacity(row * numbers.height() as usize);
+        for (y, values) in numbers
+            .values()
+            .chunks(numbers.width() as usize)
+            .enumerate()
+        {
+            bytes.extend(values.iter().flat_map(|v| v.to_ne_bytes()));
+            bytes.resize((y + 1) * row, 0);
+        }
+        let info = TextureInfo {
+            filter: Filter::Nearest,
+            ..TextureInfo::new(width, numbers.height(), Format::Rgba32f)
+        };
+        self.add(numbers.id(), &info, &bytes, device)
+    }
+
+    /// Something for a picture that isn't there.
+    pub fn nothing(&mut self, device: &mut dyn Device) -> u32 {
+        // No picture has this key.
+        if let Some(i) = self.find(0) {
+            return i;
+        }
+        self.add(0, &TextureInfo::new(1, 1, Format::Rgba8), &[0; 4], device)
+    }
+
+    fn find(&mut self, key: u64) -> Option<u32> {
+        let found = self.all.iter_mut().enumerate().find_map(|(i, p)| {
+            let p = p.as_mut().filter(|p| p.key == key)?;
+            Some((i, std::mem::replace(&mut p.used, self.now)))
+        });
+        if let Some((i, used)) = found {
+            if used + 1 < self.now {
+                // It was good that it was kept.
+                self.more.1 = self.now;
+            }
+            return Some(i as u32);
+        }
+        // Otherwise two windows with large pictures, or two parts of one, would send theirs in every frame.
+        if let Some(i) = self.gone.iter().position(|g| g.0 == key) {
+            let (_, when) = self.gone.swap_remove(i);
+            if self.now - when < SOON {
+                self.more = ((self.more.0 + 1).min(MOST_DOUBLINGS), self.now);
+            }
+        }
+        None
+    }
+
+    fn add(&mut self, key: u64, info: &TextureInfo, pixels: &[u8], device: &mut dyn Device) -> u32 {
+        let texture = device.texture(info);
+        let area = IRect::new(0, 0, info.width as i32, info.height as i32);
         device.write_texture(texture, 0, area, pixels);
         self.sent += pixels.len();
         let picture = Some(Picture {
