@@ -132,7 +132,7 @@ Linux, 25 December. The machine did other work all the time, with a load of 20 t
 | `node --test test/panel.test.mjs`: the page in Chromium | 15 of 15 with the `--fast` module. One test had to change: errors inside of functions of files that the component doesn't need aren't found any more |
 | `node --test test/feed.test.mjs test/panels.test.mjs test/sources.test.mjs`: what is asked when, and the panels with a stand-in for the editor | 14 of 14 |
 | `test/manifest.test.mjs` | Can't run here as it is: it needs the program `tree-sitter`. With the grammar taken out, the 10 tests that don't need it passed, with the 3 new ones. The snippets weren't tested |
-| `test/server.test.mjs` | **Not run.** It has a new test for `mosaic/preview` and needs a `mosaic` from this branch |
+| `test/server.test.mjs` | 5 of 5, with the real `mosaic lsp`: see above |
 | `node --test` for all of `playground/test`, with the changed `Stage` and the smaller `show.wasm` | 117 passed, none failed, and 1 was skipped in `colors`. With the `--fast` module only `stage` and `module` were repeated: 24 of 24 |
 
 **In a real editor**, OpenVSCode Server 1.109.5 in Chromium, **with a small stand-in for the language server**, not with the real one: the picture beside the source, following the cursor, Alt+click to line 63 of `todo.mos`, the line with errors, the second panel, coming back after loading the window again, high contrast, and the sentence for an older `mosaic`, which was a real one. Nobody has tried it in Visual Studio Code itself, on Windows or macOS, or with a screen reader.
