@@ -1,6 +1,6 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-24 22:04 UTC
+Updated: 2026-12-25 00:36 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 ## Done
@@ -11,15 +11,26 @@ Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 - **Corrected: the test of input methods in sway**, which failed once in a run of everything. It spoke about the old text before the program had told the new one. The program was right.
 - README: packages, variables, what was tested where, what still needs a person.
 
+Windows, title bars, sizes, scales, displays and preferences, each with a test unless it says otherwise:
+
+- **The title bar in GNOME follows the user**: which buttons and in which order (`button-layout`), what a double click, a middle and a right click do, and how fast a double click is. Halves of the screen keep their free edge to drag, and maximized windows have neither edges nor shadow. The menu opens where the click was. It was one pixel short at its right end at some fractional scales.
+- **Preferences without a portal**: `gsettings` in GNOME, `kdeglobals` in KDE, also while the program runs (`src/unix/settings.rs`).
+- **Pointers** have the theme and the size of the desktop at each scale, and change while the program runs. KDE's variables win over its files, as in other programs.
+- **Sizes at fractional scales are whole pixels**: a window of 481x321 at 1.5 would have half pixels, and the server then stretches or squeezes its picture by one. Now it becomes a size near that, unless it isn't resizable. With this the picture is exact at every place.
+- **First size**: a window that is larger than the display begins as large as fits (`configure_bounds`).
+- **Displays**: a window is exact after its display was turned off and on, after the only display was unplugged and another one came (sway), and in the half with its own scale while it lies on two.
+- **Devices**: when the mouse is unplugged the window hears `Leave`, and before it `Cancel` if a button was held. Keys and fingers end, too. Without a keyboard, the window that the desktop shows as active has the focus. Releases of keys whose press went elsewhere are dropped.
+- **Links that are opened with the keyboard raise the browser in GNOME.** Mutter forgets a key when the next one is released, and then only says that the browser is ready. We name the moment in which the window got the keyboard instead, which it accepts.
+
 ## How it was tested
 
 On Ubuntu 24.04 in a container with 4 cores, without a graphics card, while other work ran.
 
 | | |
 | --- | --- |
-| `cargo test -p mosaic_shell` | 66 in the library, access 1, android 2, desktop 6, gnome 3, kde 3, wayland 10, x11 8, documentation 2: all pass. gpu, macos and windows have none here |
-| GNOME 46.0, 47.2, 48.2, 49.4, 50.6, 51.1 | All 3 pass. 46 is Ubuntu's, the others come from NixOS |
-| KWin 5.27.11, 6.5.6, 6.6.6 | All 3 pass. 5.27 is Ubuntu's |
+| `cargo test -p mosaic_shell`, with the shared branch of 2026-12-25 | 76 in the library, access 1, android 2, desktop 7, exchange 6, gnome 13, kde 7, wayland 11, writing 3, x11 8, documentation 2: all pass, with GNOME 46.0 and KWin 5.27.11 from Ubuntu. gpu, macos and windows have none here |
+| The same exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | All pass but one: `text_is_copied_in_kde` needs a clipboard manager that fits to the desktop, and the klipper of Plasma 5 keeps nothing in KWin 6.6. Without that part it passes. In KWin 6.6 turning off a display is skipped |
+| The first three tests of gnome and kde with GNOME 47.2, 48.2, 49.4, 51.1 and KWin 6.5.6 | All pass. The newer tests have not run there |
 | KWin 6.2, 6.3, 6.8 | Skipped, see below |
 | A fresh Ubuntu folder with only the packages for GNOME and KDE from the README's list | All 6 pass |
 
@@ -31,14 +42,23 @@ Tried by hand means: seen once in GNOME 46 and KWin 5.27, not in a test yet.
 
 **Windows, title bars, sizes, scales, displays, appearance**
 
-- Title bars: GNOME shows ours, 36 high, KDE its own. The close button works in both. Nobody has tried yet: minimize, maximize, double click, the menu of the right button, tiling at the edges, full screen, resizing at the edges, smallest and largest sizes, dragging a maximized window away.
-- KDE shows a general symbol in the title bar, because there is no `.desktop` file for the probe.
-- When the last mouse is unplugged, the program never hears `Leave`: `release_devices` in `wayland/input.rs` forgets where the pointer was without saying so, and what is under it stays highlighted. Read in the code, and seen once in GNOME.
-- In KWin 6.5 and 6.6 a window of 480x320 becomes 480x319 when the scale changes to 1.25, because KWin asks for it. There it paints our 399 rows into 398 when it has no graphics device. Whether it does that with one is unknown.
-- With displays of 1 and 1.5, the first guess of the scale is 2. The right one arrives before the first picture, so nobody sees it.
-- Mutter only offers scales that give whole sizes of at least 800x480.
-- Light and dark, high contrast and less motion arrive in GNOME while a window is open, and light and dark in KDE (`plasma-apply-colorscheme BreezeDark`). By hand.
-- X11 programs run in GNOME, by hand: a window opens and hears keys. They need `DISPLAY` and `XAUTHORITY` from Mutter: the number is in `gnome-shell.log`, the file is `.mutter-Xwaylandauth.*` in the test's folder. KWin needs `--xwayland`. Fractional scales there: not tried.
+Everything in the task's list was tried in GNOME 46 and KWin 5.27, most of it again by the tests in GNOME 50 and KWin 6.6. Not our faults, compared with other programs or read in their source:
+
+- Programs of X11 at a fractional scale in GNOME 46 are stretched by the shell, title bar and all, so they are blurred. In KDE they are exact, when its settings give them the pixels of the display (`[Xwayland] Scale` and `Xft.dpi`).
+- Xwayland doesn't tell programs of X11 that the pointer leaves for the desktop or a window of Wayland. `xev` doesn't hear it either. What is under the pointer stays highlighted until it moves over a window of X11 again.
+- When a half of the screen in GNOME 50 becomes a normal window again, it stays in the corner. A window with GTK 4 does, too.
+- KWin 5.27 is up to one pixel off when the display has no whole number of logical pixels, such as 1920 at 1.75. GNOME's 1.75 there is 1.7518, but it says 1.75.
+- KWin refuses to turn off all displays. `set_size` does nothing while a window is maximized, as on Windows.
+- GNOME says where the pointer is in a window that changed below it only when it moves.
+- Headless Mutter and virtual KWin ask for 400 to 800 pictures in a second while a window animates. A program with GTK 4 gets the same.
+- Seen once: while an edge was dragged, a screenshot of Mutter had the new picture stretched to the old size, our title bar, too.
+
+What a person would notice, and nobody has done:
+
+- Pointers that move, such as the one for waiting, show only their first picture where the server doesn't draw them itself (GNOME before 48, KWin before 6).
+- Our own title bar in KDE (`MOSAIC_TITLE_BAR=own`) doesn't read the order of KDE's buttons. It has the usual one.
+- Windows have no picture of their own in KDE's title bar and task list under Wayland. `xdg_toplevel_icon_v1` would give them one from KWin 6.3 on. Programs with a `.desktop` file have theirs.
+- In GNOME without a portal, `gsettings` answers a moment after the first picture. A dark desktop can show a light title bar for some milliseconds.
 
 **Clipboard, dragging, input methods, portals, notifications, screen reader, sleep**
 
@@ -59,6 +79,8 @@ Tried by hand means: seen once in GNOME 46 and KWin 5.27, not in a test yet.
 ## Questions
 
 1. The board names notifications and sleep. Should the crate get notifications (through the portal, or `org.freedesktop.Notifications`), and tell programs when a computer sleeps and wakes (`PrepareForSleep` of logind)? Both would be new in its interface on all systems. Until there is an answer, nothing is built, and only what happens to windows is looked at.
+
+2. **Accent color and text size** aren't in `Appearance`, so programs can't follow them. The portal has both (`accent-color` in `org.freedesktop.appearance`, `text-scaling-factor` of GNOME), Windows, macOS, iOS and Android have them, too. Proposal: `accent: Option<[u8; 3]>` and `text_scale: f32`. It changes the interface on all systems, so nothing is built until there is an answer.
 
 ## For others
 
