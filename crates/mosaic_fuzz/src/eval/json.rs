@@ -4,7 +4,7 @@ use std::fmt::Write;
 use std::rc::Rc;
 
 use super::{Eval, ops, put, set};
-use crate::ast::{Program, Shape, Type};
+use crate::ast::{Field, Kind, Program, Shape, Type};
 use crate::program::{ERROR, JSON_ERROR, OK, RESULT};
 use crate::value::{Value, color_text, float_text};
 
@@ -107,8 +107,13 @@ impl Writer<'_> {
                 let Shape::Struct(fields) = &self.program.types[*def].shape else {
                     panic!("not a struct")
                 };
+                // Without a field, its default would be read.
+                let is_read = |field: &Field| {
+                    let default = field.default.as_ref();
+                    default.is_none_or(|default| matches!(default.kind, Kind::None))
+                };
                 let entries = (fields.iter().zip(parts.iter()))
-                    .filter(|(_, value)| !matches!(value, Value::None))
+                    .filter(|(field, value)| !matches!(value, Value::None) || !is_read(field))
                     .map(|(field, value)| {
                         (
                             self.program
