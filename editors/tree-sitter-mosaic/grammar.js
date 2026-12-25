@@ -893,7 +893,7 @@ export default grammar({
     escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
     interpolation: $ => choice(
       seq(alias(token.immediate('$'), '$'), choice(
-        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(2, 'self')), $.self),
+        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(1, 'self')), $.self),
       )),
       seq(alias($._interpolation_open, '${'), $.expression, '}'),
     ),
