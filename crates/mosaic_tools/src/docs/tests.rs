@@ -829,6 +829,20 @@ fn an_overview_of_everything() {
     assert!(!page.contains("arrow_down"), "{page}");
 }
 
+/// The compiler makes what `markdown.files` gives, and people see a function like any other.
+#[test]
+fn a_folder_of_texts() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "markdown.files");
+    let head =
+        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
+    assert!(page.contains(head), "{page}");
+    for hidden in ["Source", "found", "asset_address"] {
+        assert!(!page.contains(hidden), "{page}");
+    }
+}
+
 #[test]
 fn a_package_comes_before_the_library() {
     let folder = TestFolder::new(&[
