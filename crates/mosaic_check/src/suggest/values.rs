@@ -277,7 +277,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near(
         "stride",
         "0..<n",
-        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 … }`.",
+        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 }`.",
     ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),

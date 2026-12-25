@@ -942,6 +942,12 @@ component B {
   let n = 1
   "$n"
 }
+>> component.root 5:3 `"$n"`: a component has one root view, and this is another one
+>>   2:3 `"a"`: the first one is here
+>>   note: a `Column`, `Row` or `Box` around them makes them one
+>> component.root 11:3 `"$n"`: a component has one root view, and this is another one
+>>   8:3 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 8:3 `"a"…` -> `Column {\n    "a"\n    // the second one\n    let n = 1\n    "$n"\n  }`
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }

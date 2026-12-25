@@ -1,7 +1,7 @@
 # Hunting with random tests
 
 Status: working
-Updated: 2026-12-25 05:39 UTC
+Updated: 2026-12-25 09:40 UTC
 Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (the order in `render`, and what nothing used in `compass`, `uptime`, `drawing_board` and `piano_roll`), chapters 3, 5, 6, 7, 10, 15 and 20 (the answers to the questions), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
 On [the third machine](machine-3.md). It uses numbers from 1,000,000 on.
@@ -44,6 +44,8 @@ The tables of mistakes hold 481 rules for the checker. It finds all of them as t
 ### New
 
 - **Programs with a `PhotoViewer` stopped in `mosaic run` and `mosaic test`.** For running, only as much of the library is checked as the program uses, and a gesture that a view of the library uses didn't count. So the states of the gesture `Hand` had no values: "the checker has reported this as wrong". In `mosaic_check` (`body/view/gesture.rs`). The test `components_of_the_library_are_whole` of `mosaic_tools` had found it.
+- **An example that can't be** in `refine.unproved`: "it is -100 when `p` is 100 and `by.sqrt` is -1". The solver takes what a function gives back for any number at all. An example now has numbers only for names, fields and items, and without them there is none. In `mosaic_check` (`Terms::is_given_back`).
+- **What the shared branch of 09:04 left red**, all from the unfinished work that came in at 08:52: twelve golden cases without what the checker says (read and filled in), `` `let even = i * 2 … }` `` in the hint for `stride`, which nobody can write so (`hints_are_written_in_mosaic`), a finding of clippy in `finite.rs`, and `1’234.5` for Switzerland in a test of `mosaic_interp`: CLDR 48 has `1'234.5`, and so has Node with the same version.
 - **A literal in `std/ui/overlays.mos`**: a warning about the library itself made all golden cases of `mosaic_check` fail on the shared branch of 08:19. The space is `raw` now.
 - **Five tests that asked for what the language no longer says**: `Link(to: …)` is `href`, `x is .let_go(speed)` binds nothing, what a test has rendered goes when the test ends (so `moments` prints `gone` three times), `WORDS` of `mosaic docs` was not sorted, and nine codes of `language.…` have rules in the fuzzer now and need no reason. All five failed on the shared branch of 08:19 too.
 - **`statement.lost_change` was silent in all values that aren't functions**: in a `computed`, a property of a view, a `provide` and a constant. `var a = [1]; a.push(2); 4` in there gave no warning. In `mosaic_check` (`lost.rs`). No library and no example has such a place.
@@ -109,7 +111,7 @@ Each has a test that fails without the correction, or a program in `crates/mosai
 | Painter | With `MOSAIC_RANDOM=20000`, 8 of the 14 tests in `exact` find a pixel that is off by more than they allow: a dashed border by 94 (one pixel), dashes along curves by 15 (237 pixels above 5), a conic gradient at its center by 20, strokes of curves by 13, paths by 5.2, turned shadows by 4.2, shadows by 3.1, rectangles by 2.6 | `MOSAIC_RANDOM=20000 cargo test --release -p mosaic_paint --test exact` |
 | Optimizer | After four starts, the `Scale` of a `Column` is -1.0 instead of 0.0, with every level of `release` | `SEEDS=1 FIRST_SEED=1012762 cargo test --release -p mosaic_ir --test opt_random` |
 
-What is in `crates/mosaic_fuzz/corpus/open/`: `load_default_input` loads twice, because the default of a property counts as an input although the call gives a value. `or_else_double` and `or_else_maybe` are right programs that are refused. In `constant_from_json`, a constant stops and nobody says so before the program runs. `bind_type` is `refine.unproved`, and chapter 8 calls it `bind.type`.
+What is in `crates/mosaic_fuzz/corpus/open/`: `load_default_input` loads twice, because the default of a property counts as an input although the call gives a value. `or_else_double` is a right program that is refused. `or_else_maybe` was one too, until the checker tried both types for the right side of `??`. In `constant_from_json`, a constant stops and nobody says so before the program runs. `bind_type` is `refine.unproved`, and chapter 8 calls it `bind.type`.
 
 `local/corrections` has already corrected what rounds 1 to 4 found in these: invalid programs for a `for` over a range of another integer type (`ui` 1000048 and 1300357, `changed` 1000117), the panic at `opt/eval.rs:425` (`pure` 1108122 and 1213833), a block whose names nothing sets (`ui` 1304191 and 1202508), and programs that differ from the model because of sizes that are counted for each direction.
 
@@ -120,8 +122,11 @@ Linux with x86-64, 4 cores, other work running at the same time.
 - Each round: `mosaic-fuzz run <kind> --from N --count M` with the counts in the table, in 97 to 104 s for `mistakes`, 37 s for `grammar`, 246 to 282 s for `ui` and 860 s for `pure`.
 - 10,000 random programs in JavaScript, built with `dev`: 140,077 lines, 298 programs that stop, 99 that it refuses, and none that does something else than the interpreter.
 - 4,000 in C with the sanitizer: one finding, corrected. After it, 40 programs around that number pass. The 4,000 weren't run again.
-- `cargo test` of `mosaic_check` on this branch and on `145ef2eb`: the same tests fail, `examples` (seven of `examples/ports`), `components_become_what_the_ir_says`, and 19 cases of `golden`.
-- The tests of the other crates run now, and their results follow here.
+- On this branch, with the shared one of 09:04 in it, one after the other, while other tests ran:
+  - `cargo test -p mosaic_check`: all pass.
+  - `cargo clippy -p mosaic_syntax -p mosaic_check -p mosaic_fuzz -p mosaic_tools --all-targets --no-deps -- -D warnings`: nothing.
+  - `cargo test` of `mosaic_fuzz`, `mosaic_tools --lib` and `mosaic_interp --features check` runs now, and what it says follows here. All three passed before the last merge, at 09:10.
+
 ## Questions
 
 None. 1 to 3 are answered and built.

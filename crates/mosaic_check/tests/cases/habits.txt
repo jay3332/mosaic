@@ -465,7 +465,7 @@ test "a" {
 >> type.unknown_member 9:12 `children`: `TestView<P.Event>` has no member `children`
 >>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
 >> type.unknown_member 10:5 `getByText`: `TestView<P.Event>` has no member `getByText`
->>   note: a test sees what somebody sees: `v.text`, `v.events`, and single views by their role, as in `v.find(.button, "Add").click()`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
 
 ## a draw without a size
 draw Dot(tint: Color) { func paint(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
