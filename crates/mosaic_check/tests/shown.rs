@@ -54,11 +54,19 @@ fn first_difference(less: &str, all: &str) -> String {
 
 #[test]
 fn examples_are_the_same() {
-    let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/apps");
-    // The last one has routes, and the second one services with stand-ins.
-    for app in ["board", "commander", "player"] {
-        same(&load(apps.join(app)).project);
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut count = 0;
+    for folder in ["apps", "ports"] {
+        for package in std::fs::read_dir(examples.join(folder)).expect("a folder") {
+            let package = package.expect("a package").path();
+            if package.join("mosaic.toml").exists() {
+                println!("{}", package.display());
+                same(&load(&package).project);
+                count += 1;
+            }
+        }
     }
+    assert!(count > 10, "only {count} packages");
 }
 
 #[test]
