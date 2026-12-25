@@ -211,6 +211,8 @@ test('layout: how wide it is among others, and how high', () => {
   const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
   const [, line] = at('width:500px;align-items:start', '', high);
   same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
+  // Also if it leaves something free.
+  same(at('width:500px;align-items:start', '', (children, l) => (high(children, l), { $width: 60, $height: l.$height - 100 })), [60, line]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });

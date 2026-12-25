@@ -8,7 +8,7 @@ use std::ptr;
 use mosaic_abi::EventId;
 use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
 
-use crate::abi::List;
+use crate::abi::{self, List};
 use crate::canvas;
 use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
 use crate::events::{self, offer};
@@ -134,13 +134,13 @@ impl Host for Program {
         }
     }
 
-    /// A compiled program knows only one range, so what is between two of them exists too.
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
-        let from = ranges.first().map_or(0, |range| range.start);
-        let to = ranges.last().map_or(0, |range| range.end);
-        if ranges.len() > 1 {
-            scene.name_items(node, from..to);
-        }
+        let ranges: Vec<_> = (ranges.iter())
+            .map(|range| abi::Items {
+                from: range.start,
+                to: range.end,
+            })
+            .collect();
         let items = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
             rt.nodes.get(node)?.more.as_ref()?.items
@@ -150,7 +150,7 @@ impl Host for Program {
                 Self::end_sizing();
                 // SAFETY: the program gave the function and `cx` together, and `mos_settle` ends the turn.
                 unsafe {
-                    items(cx, from, to);
+                    items(cx, ranges.as_ptr(), ranges.len() as u32);
                     mos_settle();
                 }
                 turn_is_over();

@@ -25,7 +25,7 @@ use crate::core::{
     take, turn,
 };
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, FrameWait};
 use crate::runtime::{Window, at_work, with};
 use crate::services::clock;
 
@@ -268,25 +268,32 @@ pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> 
         (result, scene.take_places())
     });
     for place in places {
-        open_place(&place);
+        open_place(window, &place);
     }
     with(|rt| rt.tidy());
     result
 }
 
-/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
-/// program has no routes.
-pub(crate) fn open_place(address: &str) -> bool {
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
+/// place, or the program has no routes.
+pub(crate) fn open_place(window: usize, address: &str) -> bool {
     let Some(Address::Inside(path)) = Address::read(address) else {
         return false;
     };
-    let Some(push) = with(|rt| rt.app.push) else {
+    let (push, frame) = with(|rt| {
+        let shown = rt.windows.get(window);
+        (
+            rt.app.push,
+            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
+        )
+    });
+    let Some(push) = push else {
         return false;
     };
     let path = give_new(path);
     // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
     unsafe {
-        push(path);
+        push(frame, path);
         drop(take(path));
     }
     settle();
@@ -339,15 +346,15 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
     let now = with(|rt| rt.time);
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
-    let waiting = with(|rt| {
-        let all = std::mem::take(&mut rt.ops.frames);
-        let (due, rest) = all.into_iter().partition(|(_, since)| *since < now);
+    let waiting: Vec<FrameWait> = with(|rt| {
+        rt.last_frame = now;
+        let (due, rest) =
+            (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
-        let due: Vec<_> = due;
         due
     });
-    for (ticket, since) in waiting {
-        ops::finish(ticket, &Answer::Frame(now - since));
+    for wait in waiting {
+        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
     }
     timers();
     layout(window, now)

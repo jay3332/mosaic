@@ -134,3 +134,4 @@ func main() {
 >> type.not_describable 7:12 `names`: a `List<string>` has no text
 >>   fix (likely): put its items in a row: 7:17 `` -> `.join(", ")`
 >> type.not_describable 8:11 `points`: a `List<Point>` has no text
+>>   note: `.map(item => …).join(", ")` puts something of each item in a row

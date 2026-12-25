@@ -55,9 +55,9 @@ The 40 to 50 bytes are the reason that a text from a user in another direction i
 ## For others
 
 - **`wrap: .off`, not `.none`**: an `enum` can't have a case `none`. The enum is called `TextWrap`, like `TextAlign`, so that `mosaic docs Wrap` still leads to `Flow`.
-- **`MOS_INTERFACE` is 10**. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
+- **`MOS_INTERFACE` is 13**, since `moments-2` has 11 and `library-4` and `effects-3` have 12. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
 - **`mosaic_js`**: the rules for a text and its sides are in `css/look.rs`, `css/finish.rs` and `css/layout.rs`. `tests/views.rs` knows what Chromium doesn't list: `aria-current` and `aria-sort`. It leaves out `examples/apps/stack`, which draws its pieces at random.
-- **`mosaic_c`**: the library for native programs is built once at a time. Before, several cases of the test `programs` wrote into the same file, and `objcopy` read half of it. On GitHub such failures stand among the real ones in `Native` (run 51761119313).
+- **`site/shots/painter`**, `mosaic_preview`, `mosaic_play` and `mosaic_tools` give the interpreter the direction as an `Option`, too.
 - **A defect in native tests that isn't corrected**: `test "…" with { locale: … }` reaches what the test itself writes, but not what it renders. `views/testing.rs` in `mosaic_c` doesn't look at `Test::contexts`. `locale_views.mos` shows it.
 - **`local/lib4-asset-whole`** changes `tools/icons.py`, too, and its `std/icons/all.mos` needs the four new names: `python3 -I tools/icons.py std/icons/lucide.mos` writes it.
 - **`mosaic_layout/tests/least.rs`** expects something else in one place, because a long word in a `Row` breaks now.

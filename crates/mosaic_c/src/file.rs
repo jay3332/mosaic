@@ -193,6 +193,7 @@ impl<'a> Pieces<'a> {
             | Item::Frame(..)
             | Item::Computed(..)
             | Item::Setter(..)
+            | Item::Usual(..)
             | Item::Shown(..)
             | Item::Lazy(..)
             | Item::StandIn(_)
