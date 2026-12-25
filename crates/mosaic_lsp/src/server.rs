@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -501,6 +502,7 @@ impl<W: Write> Server<W> {
             .iter()
             .filter(is_new)
             .filter_map(|u| uri::to_path(u))
+            .filter(|path| matters(path))
             .collect();
         if changed.is_empty() {
             return;
@@ -523,8 +525,11 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
+        // When a folder comes, goes, or has another name, editors don't name the files in it.
+        let (created, deleted) = (1, 4);
+        let folders = obj! { "globPattern" => "**/*", "kind" => created + deleted };
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }],
+            "watchers" => vec![obj! { "globPattern" => files }, folders],
         };
         let registration = obj! {
             "id" => "mosaic-files",
@@ -644,6 +649,16 @@ impl<W: Write> Server<W> {
             self.notify("textDocument/publishDiagnostics", message)?;
         }
         Ok(())
+    }
+}
+
+/// Whether something that is different on the disk can be a file of a package, or a folder with such files. One that is gone can have been
+/// a folder.
+fn matters(path: &Path) -> bool {
+    match path.extension().and_then(|ending| ending.to_str()) {
+        Some("mos" | "mosaic" | "toml" | "lock") => true,
+        Some(_) => path.is_dir(),
+        None => !path.is_file(),
     }
 }
 
