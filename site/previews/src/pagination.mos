@@ -1,0 +1,10 @@
+//! paint 354 fit
+
+export component Preview {
+  state page = 5
+  computed last = page * 12
+  Column(gap: space.md, align: .center) {
+    Pagination(page: bind page, count: 18)
+    Text("Stamps ${last - 11} to $last of 216", font: font.small, color: color.text_muted)
+  }
+}

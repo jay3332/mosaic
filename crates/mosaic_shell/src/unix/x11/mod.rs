@@ -541,6 +541,7 @@ impl Desktop for X11 {
         if self.c.is_broken() {
             return Err(Error::new("the X server has closed the connection"));
         }
+        self.common.retrieve(&mut self.data.keyed);
         for w in &mut self.windows {
             w.clock.pump();
         }

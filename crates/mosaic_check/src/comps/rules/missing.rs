@@ -231,9 +231,14 @@ impl Visitor for TestCode<'_, '_> {
                 self.starts.push(Start {
                     span: e.span,
                     is_app: false,
-                    given,
+                    given: given.clone(),
                     comps: vec![render.comp],
                 });
+                // What it gives can use the rest of what it gives.
+                let before = std::mem::replace(&mut self.given, given);
+                walk_expr(self, e);
+                self.given = before;
+                return;
             }
             _ => {}
         }

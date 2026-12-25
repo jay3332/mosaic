@@ -30,11 +30,11 @@ mod views;
 
 use std::cell::Cell;
 
-use mosaic_base::IndexVec;
+use mosaic_base::{IndexVec, Span};
 
 use crate::{
-    Code, CompId, Component, Expr, FuncBody, FuncId, Local, LocalId, Optimize, Program, effects,
-    mono, text,
+    Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Optimize, Program,
+    Stmt, StmtKind, effects, mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -298,6 +298,8 @@ impl Round<'_> {
         let result = func.inout_self.then_some(LocalId(func.captures));
         let comp = func.owner.map(|(comp, _)| comp);
         let cells = comp.map_or(&[][..], |comp| &cells[comp]);
+        let is_mount = comp.is_some_and(|comp| program.comps[comp].mounts.contains(&id));
+        let own = is_mount.then(|| direct_defers(&body));
         run_body(
             &self.cx(program, comp, cells),
             &mut locals,
@@ -305,11 +307,33 @@ impl Round<'_> {
             result,
             &mut body,
         );
+        // What stands directly in a `mount` waits until the instance is removed. The `defer` of a function that became part of it
+        // doesn't, so it keeps a block of its own.
+        if own.is_some_and(|own| direct_defers(&body).iter().any(|span| !own.contains(span))) {
+            let (ty, span) = (body.ty, body.span);
+            let inner = Stmt {
+                kind: StmtKind::Expr(body),
+                span,
+            };
+            body = Expr::new(ExprKind::Block(vec![inner], None), ty, span);
+        }
         self.facts.funcs[id].size = facts::size(&body);
         let func = &mut program.funcs[id];
         func.locals = locals;
         func.body = FuncBody::Expr(body);
     }
+}
+
+/// Where the `defer`s stand that belong to this block itself.
+fn direct_defers(e: &Expr) -> Vec<Span> {
+    let stmts = match &e.kind {
+        ExprKind::Block(stmts, _) => &stmts[..],
+        _ => &[],
+    };
+    let defers = stmts
+        .iter()
+        .filter(|s| matches!(s.kind, StmtKind::Defer(_)));
+    defers.map(|s| s.span).collect()
 }
 
 fn run_body(

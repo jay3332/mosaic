@@ -489,7 +489,10 @@ impl Runtime {
             root.node.set(Some(id));
         }
         if !view.sized.borrow().is_empty() {
-            self.scene_of(window).watch_size(id);
+            let sized = view.sized.borrow();
+            let width = sized.iter().any(|instance| instance.plan.uses_size.width);
+            let height = sized.iter().any(|instance| instance.plan.uses_size.height);
+            self.scene_of(window).watch_size(id, width, height);
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);

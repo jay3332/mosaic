@@ -4,8 +4,8 @@
     python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT [MOST_BYTES] [--heights] > programs.txt
     PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
-`random_programs.txt` is made with `0 40 8000`, and then `0 20 8000 --heights`, whose programs use `self.height` in about half of the places where
-the others use `self.width`. Each program is made once as data, and turned both into source and into what
+`random_programs.txt` is made with `0 40 8000`, then `1000632 1`, where a height changes that nobody uses, and then `0 20 8000 --heights`, whose
+programs use `self.height` in about half of the places where the others use `self.width`. Each program is made once as data, and turned both into source and into what
 `spec/model/turns.py` runs. Everything random is decided before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 

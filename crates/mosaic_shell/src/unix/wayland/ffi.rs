@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::{CStr, c_char, c_int, c_void};
 
-use super::protocol::{WL_REGISTRY, wl_registry};
+use super::protocol::{WL_CALLBACK, WL_REGISTRY, wl_registry};
 use crate::platform::dl::{library, missing};
 use crate::shell::Error;
 
@@ -391,6 +391,12 @@ impl Connection {
     pub(super) fn registry(&self) -> Proxy {
         const GET_REGISTRY: u32 = 1;
         self.create_versioned(self.display, GET_REGISTRY, &WL_REGISTRY, 1, &[Arg::New])
+    }
+
+    /// An object whose event comes when the server has handled everything until now.
+    pub(super) fn sync(&self) -> Proxy {
+        const SYNC: u32 = 0;
+        self.create_versioned(self.display, SYNC, &WL_CALLBACK, 1, &[Arg::New])
     }
 
     /// Binds a global object, with the newest version that both sides know.

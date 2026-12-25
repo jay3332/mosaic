@@ -240,6 +240,7 @@ fn width_of_the_caller() {
     shows(&f, &node, native, slot);
     let styles = styles_of(&f.b.program);
     assert!(styles.uses_size(card) && !styles.uses_size(page));
+    assert!(styles.uses_width(card) && !styles.uses_height(card));
 }
 
 #[test]

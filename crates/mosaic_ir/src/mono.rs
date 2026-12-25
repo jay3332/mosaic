@@ -162,6 +162,8 @@ struct Mono<'a> {
     made: HashMap<(crate::TraitId, TyId), FuncId>,
     /// Implementations by trait.
     impls: Vec<Vec<usize>>,
+    /// Functions of traits that change their `self`, with the trait and their number in it.
+    changing: HashMap<FuncId, (crate::TraitId, u32)>,
     /// Implementations found so far, by trait, its type arguments and the implementing type.
     found: HashMap<(crate::TraitId, Vec<TyId>, TyId), traits::Found>,
     /// Text is decoded into values of some type, which needs the defaults of fields.
@@ -190,6 +192,14 @@ impl<'a> Mono<'a> {
         for (i, implementation) in old.impls.iter().enumerate() {
             impls[implementation.of.index()].push(i);
         }
+        let mut changing = HashMap::new();
+        for (of, declared) in old.traits.iter_enumerated() {
+            for (method, func) in declared.methods.iter().enumerate() {
+                if old.funcs[*func].inout_self {
+                    changing.insert(*func, (of, method as u32));
+                }
+            }
+        }
         Self {
             options,
             closed: vec![None; old.types.len()],
@@ -214,6 +224,7 @@ impl<'a> Mono<'a> {
             origins: Origins::default(),
             made: HashMap::new(),
             impls,
+            changing,
             found: HashMap::new(),
             decodes: false,
             defaults: Vec::new(),

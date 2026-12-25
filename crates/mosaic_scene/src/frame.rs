@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use mosaic_abi::{EventId, NodeKind};
 
 use crate::canvas::Canvas;
-use crate::node::{Content, Flags, dirty};
+use crate::node::{Content, Flags, Node, dirty};
 use crate::scene::Window;
 use crate::tree::View;
 use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, edit, input, motion};
@@ -325,7 +325,8 @@ impl Scene {
     pub(crate) fn component_resized(&mut self, ix: u32) {
         let size: Size = self.nodes[ix].rect().size().into();
         let node = &mut self.nodes[ix];
-        let new = node.has(Flags::WATCHED) && node.own().reported != Some(size)
+        let before = node.own().reported;
+        let new = resized_for_component(node, before, size)
             || node.listens(EventId::Resize) && node.own().sent != Some(size);
         if new && node.has(Flags::ATTACHED) && !node.has(Flags::RESIZED) {
             node.set(Flags::RESIZED);
@@ -372,7 +373,7 @@ impl Scene {
             let (mut is_told, mut later) = (false, false);
             let (reported, sent) = (node.own().reported, node.own().sent);
             let listens = node.listens(EventId::Resize) && sent != Some(size);
-            let watched = node.has(Flags::WATCHED) && reported != Some(size);
+            let watched = resized_for_component(node, reported, size);
             if watched {
                 let heard = host.resized(self, id, size, again);
                 any |= heard.told;
@@ -496,4 +497,15 @@ impl Scene {
             }
         }
     }
+}
+
+/// Whether the component with this root view uses something of the size that is new.
+fn resized_for_component(node: &mut Node, before: Option<Size>, size: Size) -> bool {
+    if !node.has(Flags::WATCHED) {
+        return false;
+    }
+    let (width, height) = node.own().used;
+    before.is_none_or(|before| {
+        width && before.width != size.width || height && before.height != size.height
+    })
 }

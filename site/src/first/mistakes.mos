@@ -1,0 +1,57 @@
+//! What the command says about a program with two mistakes.
+
+import content.{Words}
+import first.parts.{Paragraph, Say}
+import floor.{Cells, Floor, Tile, tablet}
+import sizes.{sizes}
+import theme.{ink}
+import words.{Program}
+
+export component Mistakes {
+  property answer: List<Words>
+  consume sizes
+
+  Floor(role: .region, label: "Mistakes") {
+    Habit("onClick: save", background: color.surface, color: color.text_muted, use Cells(12, 5, 5))
+    Habit("on click => save()", background: color.green, color: color.on_green, use Cells(12, 7, 7))
+    Tile(justify: .between, use Cells(12, 12, 4)) {
+      Say("Mistakes come with their fix.", max_width: sizes.say * 9)
+      Text(use Paragraph(sizes)) {
+        "Habits from other languages are recognized and translated. What is certain is called "
+        Span("fix", use InCode(sizes.text))
+        ", and "
+        Span("mosaic\u{a0}fix", use InCode(sizes.text))
+        " applies it. What you should look at first is called "
+        Span("maybe", use InCode(sizes.text))
+        "."
+      }
+    }
+    Program(
+      answer,
+      theme: ink(look.dark),
+      background: color.surface,
+      pad_x: sizes.tile,
+      pad_y: raw 20px,
+      use Cells(12, 12, 8),
+    )
+  }
+}
+
+/// A line of code that is as wide as its tile.
+component Habit {
+  property code: string
+  computed size = window.width * if window.width >= tablet { 5% } else { 9.7% }
+  consume sizes
+  Text(
+    code,
+    font: Font(look.code_font, size: size, line: size * 1.1, tracking: size * -0.05),
+    pad_x: sizes.tile,
+    pad_top: size * 1.2,
+    pad_bottom: size * 0.5,
+  )
+}
+
+template InCode(size: px) for Span {
+  set font = Font(look.code_font, size: size * 0.92, line: size * 1.5)
+  set color = color.text
+}

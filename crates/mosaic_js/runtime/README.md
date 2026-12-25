@@ -480,6 +480,7 @@ n0._motion = settle;                               // animate
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
+| `image.pixels` | `pixelsOf(bytes, width)`, an object and not an address. Only in a program that uses this, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image`. In CSS, `url()` gets `pictureAddress(picture)` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 

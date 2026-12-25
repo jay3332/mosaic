@@ -13,7 +13,7 @@ use super::look::{self, Setting, moved, would_move};
 use super::motion::{Normal, Opacity, Transition};
 use super::state::{Hole, State, Val};
 use super::theme::named_token;
-use super::value::{bare, float, parts, tabular, tracking};
+use super::value::{bare, float, ligatures, parts, tabular, tracking};
 use super::view::{Block, ViewId};
 use super::web::Web;
 use super::when::{Fact, What};
@@ -157,6 +157,8 @@ pub(super) fn settings(
         .iter()
         .any(|font| font.as_ref().is_none_or(|e| tracking(e) != "0"));
     let has_figures = fonts.iter().any(|font| font.as_ref().is_none_or(tabular));
+    let has_ligatures = |font: &Option<Expr>| font.as_ref().is_some_and(ligatures);
+    let has_apart = !fonts.iter().all(has_ligatures);
     let mut out = HashMap::new();
     for (&node, group) in &web.group {
         let has = |view: ViewId, prop: PropId| {
@@ -196,6 +198,7 @@ pub(super) fn settings(
             can_mirror: css.options.can_mirror,
             has_tracking,
             has_figures,
+            has_apart,
             has_helper,
             has_edges: has_helper
                 && look::EDGES

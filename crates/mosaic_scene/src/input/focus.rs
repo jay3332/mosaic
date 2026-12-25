@@ -358,15 +358,15 @@ impl Scene {
         }
     }
 
-    /// Gives the focus to the first of some views that is in another one and can have it, unless it is in one of the
-    /// layers in `except`.
+    /// Gives the focus to the first of some views that is in another one and can have it, or has a view inside that can,
+    /// unless it is in one of the layers in `except`.
     fn focus_wanted(&mut self, around: u32, wanted: &[NodeId], except: &[u32]) -> bool {
         let candidates: Vec<u32> = wanted
             .iter()
             .filter_map(|&id| self.there(id))
             .filter(|&ix| ix == around || self.contains(around, ix))
             .filter(|&ix| !except.iter().any(|&layer| self.contains(layer, ix)))
-            .filter(|&ix| self.can_focus(ix))
+            .filter_map(|ix| self.first_that_can_focus(ix))
             .collect();
         let first = match candidates[..] {
             [] => return false,

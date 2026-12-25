@@ -1,0 +1,162 @@
+//! Texts whose words look different: sentences with links and code, and programs.
+
+import content.{Kind, Words, plain}
+import sizes.{sizes}
+
+/// The color of a word in a program.
+func shade(kind: Kind) -> Color = match kind {
+  case plain => color.text_body
+  case keyword => color.text_keyword
+  case name | declared => color.text_name
+  case string | right => color.text_string
+  case number => color.text_number
+  case comment => color.text_muted
+  case wrong => color.text_wrong
+}
+
+/// Sentences. Their size and color come from what they stand in.
+export component Sentence {
+  property words: List<Words>
+  property font: Font = sizes.body_font
+  property color: Color = color.text_body
+  /// The color of code. A tile that can be pressed as a whole gives it that of its words.
+  property accent: Color = color.text_accent
+  consume sizes
+  // Code is wider than the words around it, so it is a little smaller. Letters of another font stand higher or lower in their line: with a
+  // lower line of their own they don't push the lines of the words apart.
+  computed code = self.font.with(
+    family: look.code_font,
+    size: self.font.size * 0.92,
+    line: self.font.line * 0.85,
+    tracking: 0px,
+  )
+  computed formula =
+    self.font.with(family: look.formula_font, size: self.font.size * 1.06, line: self.font.line * 0.85)
+
+  Text(font: self.font, color: self.color, selectable: true) {
+    for (i, word) in words.enumerated() {
+      match word.style {
+        case code | strong_code | title => Span(
+          if words.get(i - 1)?.text.ends_with(" ") ?? true { breakable(word.text) } else { word.text },
+          font: if word.kind == .declared || word.style == .strong_code { code.bold } else { code },
+          color: if word.style == .title {
+            color.text
+          } else if word.to != "" || word.kind == .plain {
+            accent
+          } else {
+            shade(word.kind)
+          },
+          href: word.to,
+          underline: word.to != "" && word.style != .title,
+        )
+        case _ => Span(
+          word.text,
+          font: match word.style {
+            case strong => self.font.with(weight: 600)
+            case slanted => self.font.with(italic: true)
+            case formula => formula
+            case index => formula.with(size: formula.size * 0.72)
+            case _ => self.font
+          },
+          color: if word.to != "" {
+            color.text_accent
+          } else if word.style == .strong {
+            color.text
+          } else if word.style == .label {
+            color.text_muted
+          } else {
+            self.color
+          },
+          href: word.to,
+          underline: word.to != "",
+        )
+      }
+    }
+  }
+}
+
+/// A line can't break before a dot, even after a space, so `.start, .center, .end` would stay in one line and be cut off. It can break
+/// after a space without width. This is only for the beginning of a word: `Mode.start` is one name.
+func breakable(text: string) -> string = if text.starts_with(".") { "\u{200b}$text" } else { text }
+
+/// A program, or a line of it, with its words in their colors.
+export component Program {
+  property code: List<Words>
+  property font: Font = sizes.code_font
+  /// `.clip` keeps its lines as they are, for something that scrolls.
+  property overflow: Overflow = .wrap
+  consume sizes
+
+  Text(font: self.font, color: color.text_body, overflow: overflow, max_lines: 0, selectable: true) {
+    for word in code {
+      Span(
+        word.text,
+        color: shade(word.kind),
+        font: match word.kind {
+          case keyword => self.font.with(weight: look.keyword_weight)
+          case declared => self.font.bold
+          case _ => self.font
+        },
+        href: word.to,
+        when hovered { set underline = word.to != "" },
+      )
+    }
+  }
+}
+
+/// A program in a page, with a button that copies it.
+export component Listing {
+  property name: string = ""
+  property code: List<Words>
+  /// How much of the space at its start is taken by the band of a note.
+  property band: px = 0px
+  consume sizes, clipboard, clock
+  state inside = false
+  state is_copied = false
+
+  Column(background: color.line, gap: sizes.joint) {
+    if name != "" {
+      Text(
+        name,
+        font: font.caption,
+        color: color.text_muted,
+        background: color.surface,
+        pad_x: sizes.tile,
+        pad_start: sizes.tile - band,
+        pad_y: space.text,
+      )
+    }
+    Box(background: color.surface_sunken, align: .top_end, on hover(now) => inside = now) {
+      Scroll(
+        axis: .horizontal,
+        width: .fill,
+        pad_x: sizes.tile,
+        pad_start: sizes.tile - band,
+        pad_y: raw 20px,
+      ) { Program(code: code, overflow: .clip) }
+      Button(
+        use OnCode,
+        when !inside && !is_copied && !focus_visible { set opacity = 0% },
+        on click => copy(),
+      ) {
+        if is_copied { "Copied" } else { "Copy" }
+      }
+    }
+  }
+
+  async func copy() {
+    clipboard.write_text(plain(code))
+    is_copied = true
+    await clock.sleep(1500ms)
+    is_copied = false
+  }
+}
+
+/// A button that lies on a program and gets out of its way.
+template OnCode for Button {
+  set background = color.surface_sunken
+  set color = color.text_muted
+  set font = font.caption
+  set border = .off
+  when hovered { set color = color.text_accent }
+}

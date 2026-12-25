@@ -9,7 +9,7 @@ import temperature.{Temperature}
 import timer.{Timer}
 
 app SevenGuis {
-  id = "com.example.seven_guis"
+  id = "com.example.seven-guis"
   title = "7GUIs"
   window Main(width: 1280px, height: 900px, min_width: 320px) { Main() }
 }

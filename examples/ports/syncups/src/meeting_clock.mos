@@ -63,16 +63,16 @@ test "a second for each of three speakers" {
 
 test "going to the next speaker moves the time to the start of that turn" {
   var time = MeetingClock(speakers: 6, duration: 1min)
-  for i in 0..<3 { time.tick() }
+  for _ in 0..<3 { time.tick() }
   expect time.skip()
   expect time.speaker == 1 && time.elapsed == 10s && time.remaining == 50s
-  for i in 0..<4 { time.skip() }
+  for _ in 0..<4 { time.skip() }
   expect time.is_last && time.elapsed == 50s
   let before = time
   expect !time.skip()
   expect time == before
   var last_turn: List<Tick> = []
-  for i in 0..<10 { last_turn.push(time.tick()) }
+  for _ in 0..<10 { last_turn.push(time.tick()) }
   expect last_turn == List.filled(9, Tick.nothing).concat([.finished])
 }
 

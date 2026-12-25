@@ -25,8 +25,8 @@ pub trait Host {
     /// [`Scene::redraw`]; until then the scene repeats what was drawn.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
 
-    /// The size of a node changed that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`.
-    /// [`settle`](Self::settle) follows when all are told, if anybody was.
+    /// The width or the height of a node changed, one that [`Scene::watch_size`] was called for: sets `self.width` and
+    /// `self.height`. [`settle`](Self::settle) follows when all are told, if anybody was.
     ///
     /// `again` says that the program was told another size than the one it knew of this node in this frame already. Every
     /// instance hears only one such size in a frame, so that a frame ends. Hosts that don't know more about who uses which

@@ -1,0 +1,18 @@
+//! paint 354 fit
+
+export component Preview {
+  state seats = 0
+  Column(gap: space.xl) {
+    Column(gap: space.xs) {
+      Text("Friday, 15 January, 19:30", font: font.small, color: color.text_accent)
+      Heading("Songs by candlelight", level: 1)
+      Text("Forty voices, one cello and no microphone. The church is cold, so bring a scarf.")
+    }
+    Column(gap: space.sm) {
+      Button(use Primary, on click => seats += 1) {
+        if seats == 0 { "Save a seat" } else { "$seats saved" }
+      }
+      Text("Free, with a hat at the door", font: font.caption, color: color.text_muted, text_align: .center)
+    }
+  }
+}
