@@ -47,13 +47,16 @@ impl Lexer<'_> {
         let rest = &self.bytes[inside..];
         let limit = match marks.is_long && !self.is_in_line() {
             true => rest.len(),
-            false => rest
-                .iter()
-                .position(|b| matches!(b, b'\n' | b'\r'))
-                .unwrap_or(rest.len()),
+            // Nothing is looked for a second time in the same text, which could have many of these.
+            false if inside <= self.line_end => self.line_end - inside,
+            false => {
+                let mut rest = rest.iter();
+                let end = rest.position(|b| matches!(b, b'\n' | b'\r'));
+                self.line_end = end.map_or(self.bytes.len(), |end| inside + end);
+                self.line_end - inside
+            }
         };
         let quotes = marks.quotes().as_bytes();
-        // Nothing is looked for a second time in the same text, which could have many of these.
         let (fewest, before) = self.no_marks_before[usize::from(marks.is_long)];
         let has_none = marks.hashes >= fewest && inside + limit <= before;
         let mut from = if has_none { limit } else { 0 };

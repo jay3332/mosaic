@@ -74,6 +74,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         unclosed_at: None,
         no_raw_end_before: 0,
         no_marks_before: [(0, 0); 2],
+        line_end: 0,
         lone_returns: None,
     };
     lexer.run()
@@ -95,6 +96,8 @@ struct Lexer<'a> {
     no_raw_end_before: usize,
     /// Up to here no string with this many `#` or more ends, for those with one quote and with three. See [`Lexer::raw_string`].
     no_marks_before: [(usize, usize); 2],
+    /// The end of the last line in which such a string was found.
+    line_end: usize,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
