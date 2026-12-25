@@ -185,6 +185,7 @@ fn packages_come_with_those_that_they_need() {
 
     // From a file of the other package, that one is shown, without the first.
     let badge = folder.uri("widgets/src/badge.mos");
+    client.open(&badge, "export component Badge { Text(\"a\") }\n");
     let answer = preview(&mut client, &badge, &position("", 0), Some(&answer));
     assert_eq!(paths(&answer), ["badge.mos"]);
     assert!(answer.get("gone").is_none(), "{answer}");
@@ -404,12 +405,17 @@ fn a_panel_follows_every_key() {
             obj! { "textDocument" => obj! { "uri" => &*uri } },
         );
         last = preview(&mut client, &uri, &at, Some(&last));
-        times.push((start.elapsed(), processor() - used));
+        // Threads that have ended meanwhile aren't counted any more.
+        times.push((start.elapsed(), processor().saturating_sub(used)));
         assert_eq!(paths(&last), ["board/columns.mos"]);
         let _ = client.answer(tokens);
     }
     times.sort();
-    let least = times.iter().map(|(_, used)| *used).min().expect("times");
+    let known = times
+        .iter()
+        .map(|(_, used)| *used)
+        .filter(|used| !used.is_zero());
+    let least = known.min().unwrap_or_default();
     println!(
         "best {:.2?}, middle {:.2?}, at least {least:.2?} of the processor",
         times[0].0, times[15].0

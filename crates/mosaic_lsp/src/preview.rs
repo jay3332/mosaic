@@ -159,13 +159,15 @@ impl Sent {
             let mut packages = packages.iter();
             packages.find(|(id, _)| *id == of).map(|(_, folder)| folder)
         };
-        let all = project.files().chain(project.translations());
-        let now: BTreeMap<String, FileId> = all
-            .filter_map(|file| {
-                let path = format!("{}{}", folder(file)?, project.path_in_package(file));
-                Some((path, file))
-            })
-            .collect();
+        let modules = project.files().filter_map(|file| {
+            let path = format!("{}{}", folder(file)?, project.path_in_package(file));
+            Some((path, file))
+        });
+        let translations = packages.iter().flat_map(|(package, folder)| {
+            let all = project.languages(*package);
+            all.map(move |(tag, file)| (format!("{folder}languages/{tag}.toml"), file))
+        });
+        let now: BTreeMap<String, FileId> = modules.chain(translations).collect();
         for (path, file) in &now {
             let text = &project.sources().file(*file).text;
             let is_same = |known: &File| Arc::ptr_eq(&known.text, text) || known.text == *text;
@@ -376,7 +378,7 @@ fn what_to_show(
         return Some(shown(file, &component));
     }
     if is_own && !items.is_empty() {
-        // Files that import this one show what it is good for.
+        // Files that import this one show what it is good for, best of all where they use what the cursor is in.
         let imports = |other: &FileId| {
             let path = project.import_path(file, *other);
             path.is_some_and(|path| {
@@ -395,11 +397,23 @@ fn what_to_show(
                     })
             })
         };
-        let user = files()
-            .filter(imports)
-            .find_map(|other| Some((other, main(project, other)?)));
+        let users: Vec<FileId> = files().filter(imports).collect();
+        let name = at.and_then(name_of).map(|name| name.name);
+        let uses = |other: FileId| {
+            let mut all = components(project, other);
+            all.find(|c| name.is_some_and(|name| mentions(project, other, c.item, name)))
+        };
+        let user = users.iter().find_map(|other| Some((*other, uses(*other)?)));
         if let Some((other, component)) = user {
             return Some(shown(other, &component));
+        }
+        for other in users {
+            if has_app(project, other) {
+                return Some(Shown::App);
+            }
+            if let Some(component) = main(project, other) {
+                return Some(shown(other, &component));
+            }
         }
     }
     if files().any(|file| has_app(project, file)) {
