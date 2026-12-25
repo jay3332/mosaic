@@ -536,7 +536,7 @@ fn place_of(turns: &[Turn]) -> Option<String> {
     let mut places = changes
         .filter(|change| change.path == "service router" && change.cell.as_str() == "history");
     let last = |value: &Value| match value {
-        Value::List(places) => places.iter().last(),
+        Value::List(places) => places.iter().next_back(),
         _ => None,
     };
     let change = places.next()?;
