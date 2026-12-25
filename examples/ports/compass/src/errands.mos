@@ -1,0 +1,6 @@
+//! Work that mustn't stop in the middle.
+
+/// What a screen starts ends with the screen. What is given to this goes on, such as deleting a booking while somebody walks away.
+export service errands {
+  func start(work: async () -> void) { work() }
+}

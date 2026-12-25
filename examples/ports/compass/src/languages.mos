@@ -1,0 +1,169 @@
+//! The languages of the app.
+
+import dates.{DateRange}
+import texts.{Texts}
+
+/// The words that the screens use, in the language of the device.
+export context texts: Texts = english
+
+/// Takes what the device says, such as `de-AT`. Everybody whose language isn't here gets English.
+export func texts_for(language: string) -> Texts =
+  if language.lower().split("-").first == "de" { german } else { english }
+
+export const english: Texts = Texts(
+  months: Date.month_names,
+  short_months: Date.month_names.map(m => m.slice(0, 3)),
+  weekdays: Weekday.cases.map(d => d.title),
+  short_weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+  day: n => "$n",
+  time_of_day: time => match time {
+    case any => "Any"
+    case morning => "Morning"
+    case afternoon => "Afternoon"
+    case evening => "Evening"
+    case night => "Night"
+  },
+  activities: "Activities",
+  add_dates: "Add Dates",
+  back: "Back",
+  book_new_trip: "Book New Trip",
+  booking_deleted: "Booking deleted",
+  cancel: "Cancel",
+  close: "Close",
+  confirm: "Confirm",
+  daytime: "Daytime",
+  delete: "Delete",
+  delete_question: trip => "Delete the trip to $trip?",
+  email: "Email",
+  error_deleting_booking: "Error while deleting booking",
+  error_loading_activities: "Error while loading activities",
+  error_loading_booking: "Error while loading booking",
+  error_loading_continents: "Error while loading continents",
+  error_loading_destinations: "Error while loading destinations",
+  error_loading_home: "Error while loading home",
+  error_login: "Error while trying to login",
+  evening: "Evening",
+  fewer_guests: "Fewer guests",
+  guests: n => "Guests: $n",
+  home: "Home",
+  loading: "Loading",
+  login: "Login",
+  logout: "Logout",
+  more_guests: "More guests",
+  name_trips: name => "$name's Trips",
+  next_month: "Next month",
+  no_destinations: "No destinations found",
+  no_trips: "No trips yet",
+  nothing_here: "There is nothing at this address",
+  password: "Password",
+  previous_month: "Previous month",
+  save: "Save",
+  search: "Search",
+  search_destination: "Search destination",
+  selected: n => "$n selected",
+  share_trip: "Share Trip",
+  shared_trip: (name, dates, activities) => "Trip to $name\non $dates\nActivities:\n$activities.",
+  try_again: "Try again",
+  when: "When",
+  who: "Who",
+  your_chosen_activities: "Your chosen activities",
+)
+
+export const german: Texts = Texts(
+  months: [
+    "Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November",
+    "Dezember",
+  ],
+  short_months: [
+    "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sept.", "Okt.", "Nov.", "Dez.",
+  ],
+  weekdays: ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"],
+  short_weekdays: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+  day: n => "$n.",
+  time_of_day: time => match time {
+    case any => "Jederzeit"
+    case morning => "Morgens"
+    case afternoon => "Nachmittags"
+    case evening => "Abends"
+    case night => "Nachts"
+  },
+  activities: "Aktivitäten",
+  add_dates: "Reisedaten wählen",
+  back: "Zurück",
+  book_new_trip: "Neue Reise buchen",
+  booking_deleted: "Buchung gelöscht",
+  cancel: "Abbrechen",
+  close: "Schließen",
+  confirm: "Bestätigen",
+  daytime: "Tagsüber",
+  delete: "Löschen",
+  delete_question: trip => "Die Reise nach $trip löschen?",
+  email: "E-Mail",
+  error_deleting_booking: "Fehler beim Löschen der Buchung",
+  error_loading_activities: "Fehler beim Laden der Aktivitäten",
+  error_loading_booking: "Fehler beim Laden der Buchung",
+  error_loading_continents: "Fehler beim Laden der Kontinente",
+  error_loading_destinations: "Fehler beim Laden der Reiseziele",
+  error_loading_home: "Fehler beim Laden der Startseite",
+  error_login: "Fehler beim Anmelden",
+  evening: "Abends",
+  fewer_guests: "Weniger Gäste",
+  guests: n => "Gäste: $n",
+  home: "Startseite",
+  loading: "Wird geladen",
+  login: "Anmelden",
+  logout: "Abmelden",
+  more_guests: "Mehr Gäste",
+  name_trips: name => "Reisen von $name",
+  next_month: "Nächster Monat",
+  no_destinations: "Keine Reiseziele gefunden",
+  no_trips: "Noch keine Reisen",
+  nothing_here: "Unter dieser Adresse gibt es nichts",
+  password: "Passwort",
+  previous_month: "Voriger Monat",
+  save: "Speichern",
+  search: "Suchen",
+  search_destination: "Reiseziel suchen",
+  selected: n => "$n ausgewählt",
+  share_trip: "Reise teilen",
+  shared_trip: (name, dates, activities) => "Reise nach $name\n$dates\nAktivitäten:\n$activities.",
+  try_again: "Erneut versuchen",
+  when: "Wann",
+  who: "Wer",
+  your_chosen_activities: "Ausgewählte Aktivitäten",
+)
+
+const summer: DateRange = DateRange(Date(2024, 6, 12), end: Date(2024, 7, 23))
+
+test "should display date in different month" {
+  expect english.date_range(summer) == "12 Jun - 23 Jul"
+  expect german.date_range(summer) == "12. Juni - 23. Juli"
+}
+
+test "should display date in same month" {
+  let june = summer.with(end: Date(2024, 6, 23))
+  expect english.date_range(june) == "12 - 23 Jun"
+  expect german.date_range(june) == "12. - 23. Juni"
+}
+
+test "a range of one day, and ranges that end in another year" {
+  expect english.date_range(summer.with(end: summer.start)) == "12 - 12 Jun"
+  expect english.date_range(DateRange(Date(2026, 12, 28), end: Date(2027, 1, 9))) == "28 Dec - 9 Jan"
+  // The same name, and yet another month
+  expect english.date_range(summer.with(end: Date(2025, 6, 11))) == "12 Jun - 11 Jun"
+}
+
+test "the language of the device decides" {
+  expect texts_for("de-AT").login == "Anmelden"
+  expect texts_for("DE").login == "Anmelden"
+  for other in ["en-US", "fr", "den", ""] { expect texts_for(other).login == "Login" }
+}
+
+test "every language names all months and weekdays" {
+  for texts in [english, german] {
+    expect texts.months.count == 12 && texts.short_months.count == 12
+    expect texts.weekdays.count == 7 && texts.short_weekdays.count == 7
+  }
+  expect english.long(Date(2024, 7, 23)) == "Tuesday, 23 July 2024"
+  expect german.long(Date(2024, 7, 23)) == "Dienstag, 23. Juli 2024"
+}
