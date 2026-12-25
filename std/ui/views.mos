@@ -7,8 +7,8 @@ export intrinsic component View {
   /// its content. `pad` and `border` are part of it. `.auto`, the default, is like `.hug`, but the view is stretched
   /// where the parent does that, and fills if something inside fills.
   property width: Extent = .auto
-  /// How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. In a `Row`, `Column` or `Flow` that
-  /// is only as high as its content, `50%` has nothing to be half of, and does nothing.
+  /// How high it is: `320px`, `50%`, `.fill`, `.hug` or `.auto`, as for `width`. Where the height of the `Row`,
+  /// `Column` or `Flow` around follows from its content, `50%` can count as `.auto`: give that one a height.
   property height: Extent = .auto
   /// Sets `width` and `height`. In the same call, those two win over it.
   property size: Extent = .auto
