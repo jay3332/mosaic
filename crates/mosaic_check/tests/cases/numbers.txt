@@ -268,11 +268,14 @@ func f(x: string?) -> string = x ?? 1
 func f(x: float, y: float) -> deg = y.atan2(x)
 func g(x: float) -> deg = x
 func h() -> deg = 90
+func i() -> deg = float.pi
 >> type.mismatch 2:27 `x`: this is a `float`, and a `deg` is expected
->>   note: if it counts radians, write `x * 180deg / float.pi`
->>   fix (likely): make it a `deg`: 2:27 `x` -> `deg(x)`
+>>   fix (likely): make an angle of the degrees: 2:27 `x` -> `deg(x)`
+>>   fix (likely): make an angle of the radians: 2:27 `x` -> `deg.radians(x)`
 >> type.mismatch 3:19 `90`: this is an `int`, and a `deg` is expected
 >>   fix (likely): give it the unit `deg`: 3:21 `` -> `deg`
+>> type.mismatch 4:19 `float.pi`: this is a `float`, and a `deg` is expected
+>>   fix (likely): make an angle of the radians: 4:19 `float.pi` -> `deg.radians(float.pi)`
 
 ## the ends of a type, as other languages call them
 const a = int.max
@@ -280,8 +283,8 @@ const b = int64.MIN_VALUE
 const c = int.largest
 const d = float.max
 const e = uint8.max
-const f = int32.MAX
-const g = Int.min
+const f = int32(2)
+const g = Int.least
 const h = f32(2)
 const i = "a".max
 const j = float.epsilon
@@ -316,3 +319,87 @@ const q = 4000000000
 >> number.range 3:18 `0xfff`: `0xfff` doesn't fit in `uint8`, which goes from 0 to 255
 >> number.range 4:11 `4000000000`: `4000000000` doesn't fit in `int`, which goes from -2147483648 to 2147483647
 >>   note: `int64` holds larger numbers: `let n: int64 = …`
+
+## changing a place with a value of another type
+func whole(p: int, q: float, xs: List<int>) -> int {
+  var n = p
+  n += 0.5
+  n *= q
+  n += "a"
+  n += 2px
+  var items = xs
+  items[max(p, 1)] /= q
+  return n + items.count
+}
+func others(n: int, s: string, xs: List<int>, w: px, q: float) -> string {
+  var t = s
+  t += 1
+  t += n
+  t += "${q}" + n
+  var ys = xs
+  ys += xs
+  ys += 1
+  var d = w
+  d += 1
+  d += q
+  var a = 90deg
+  a += float.pi
+  a += q
+  var u: uint8 = 3
+  u += n
+  var r = q
+  r += n
+  return "$t $ys $d $a $u $r"
+}
+>> type.operator 3:3 `n += 0.5`: `+` doesn't work between an `int` and a number
+>>   note: `n` is an `int`, which keeps no fraction
+>>   fix (likely): round what comes out: 3:3 `n += 0.5` -> `n = (float(n) + 0.5).round()`
+>> type.operator 4:3 `n *= q`: `*` doesn't work between an `int` and a `float`
+>>   note: `n` is an `int`, which keeps no fraction
+>>   fix (likely): round what comes out: 4:3 `n *= q` -> `n = (float(n) * q).round()`
+>> type.operator 5:3 `n += "a"`: `+` doesn't work between an `int` and a `string`
+>> type.operator 6:3 `n += 2px`: `+` doesn't work between an `int` and a `px`
+>> type.operator 8:3 `items[max(p, 1)] /= q`: `/` doesn't work between an `int` and a `float`
+>>   note: `items[max(p, 1)]` is an `int`, which keeps no fraction
+>> type.operator 13:3 `t += 1`: `+` doesn't work between a `string` and a number
+>>   fix (likely): put it into a text: 13:8 `1` -> `"1"`
+>> type.operator 14:3 `t += n`: `+` doesn't work between a `string` and an `int`
+>>   fix (likely): put it into a text: 14:8 `n` -> `"${n}"`
+>> type.operator 15:8 `"${q}" + n`: `+` doesn't work between a `string` and an `int`
+>>   note: other values go into a text with an interpolation: `"…${n}"`
+>>   fix (likely): use an interpolation: 15:8 `"${q}" + n` -> `"${q}${n}"`
+>> type.operator 17:3 `ys += xs`: `+` doesn't work on a `List<int>`
+>>   fix (likely): use `concat`: 17:3 `ys += xs` -> `ys = ys.concat(xs)`
+>> type.operator 18:3 `ys += 1`: `+` doesn't work between a `List<int>` and a number
+>>   fix (likely): use `push`: 18:3 `ys += 1` -> `ys.push(1)`
+>> type.operator 20:3 `d += 1`: `+` doesn't work between a `px` and a number
+>>   fix (likely): give the number the unit `px`: 20:9 `` -> `px`
+>> type.operator 21:3 `d += q`: `+` doesn't work between a `px` and a `float`
+>>   fix (likely): make the number a `px`: 21:8 `q` -> `px(q)`
+>> type.operator 23:3 `a += float.pi`: `+` doesn't work between a `deg` and a `float`
+>>   fix (likely): make an angle of the radians: 23:8 `float.pi` -> `deg.radians(float.pi)`
+>> type.operator 24:3 `a += q`: `+` doesn't work between a `deg` and a `float`
+>>   fix (likely): make an angle of the degrees: 24:8 `q` -> `deg(q)`
+>>   fix (likely): make an angle of the radians: 24:8 `q` -> `deg.radians(q)`
+>> type.operator 26:3 `u += n`: `+` doesn't work between a `uint8` and an `int`
+>>   note: both sides must have the same integer type
+>> type.operator 28:3 `r += n`: `+` doesn't work between a `float` and an `int`
+>>   fix (likely): make the `int` a `float`: 28:8 `n` -> `float(n)`
+>> type.not_describable 29:15 `ys`: a `List<int>` has no text
+
+## the largest item of a list that may be empty
+func next(xs: List<int>) -> int = (xs.map(x => x + 1).max() ?? 0) + 1
+func least(xs: List<int>) -> int { if let m = xs.min() { return m }; return 0 }
+func most(xs: List<int>) -> int? { return xs.max()? }
+func larger(xs: List<int>, i: int) -> int = max(xs[i], 1) ?? 0
+>> type.not_optional 1:36 `xs.map(x => x + 1).max()`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   note: `max()` stops the program if the list is empty, and `max_by(x => x)` is `none` then
+>>   fix (certain): use `.max_by(x => x)`: 1:54 `.max()` -> `.max_by(x => x)`
+>> match.always 2:43 `m`: this matches every `int`, so there is nothing to test
+>>   note: `min()` stops the program if the list is empty, and `min_by(x => x)` is `none` then
+>>   fix (certain): use `.min_by(x => x)`: 2:49 `.min()` -> `.min_by(x => x)`
+>> try.type 3:51 `?`: this is an `int`, which always has its value, so `?` has nothing to do
+>>   note: `max()` stops the program if the list is empty, and `max_by(x => x)` is `none` then
+>>   fix (certain): use `.max_by(x => x)`: 3:45 `.max()` -> `.max_by(x => x)`
+>> type.not_optional 4:45 `max(xs[i], 1)`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): remove the other value: 4:45 `max(xs[i], 1) ?? 0` -> `max(xs[i], 1)`

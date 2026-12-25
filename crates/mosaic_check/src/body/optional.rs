@@ -254,8 +254,8 @@ impl<'a> Body<'_, 'a> {
             let start = question.start + at as u32;
             Span::new(question.file, start, start + 1)
         });
-        if let Some(edit) = self.item_or_none(&value) {
-            self.report(with_get(diagnostic, FixStatus::Certain, edit));
+        if let Some(way) = self.item_or_none(&value) {
+            self.report(way.told(diagnostic));
             let ty = self.c.optional(value.ty);
             return Expr::new(ExprKind::Error, ty, span);
         }
@@ -326,11 +326,32 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `.get(i)` for a value that is `items[i]` of a list, which stops the program where there is nothing.
-    fn item_or_none(&self, value: &Expr) -> Option<Edit> {
+    /// For a value that stops the program where there is nothing, what is `none` then: `.get(i)` for `items[i]`, and
+    /// `.max_by(x => x)` for `items.max()`.
+    fn item_or_none(&self, value: &Expr) -> Option<OrNone> {
         let ExprKind::Call(func, _, args) = &value.kind else {
             return None;
         };
+        if let [of] = &args[..] {
+            let of_list = matches!(self.c.kind(self.c.underlying(of.ty)), Ty::List(_));
+            let place = Span::new(value.span.file, of.span.end, value.span.end);
+            let name = self
+                .c
+                .text(place)
+                .trim()
+                .strip_prefix('.')?
+                .strip_suffix("()")?;
+            let is_std = self.c.project.is_std(self.c.program.funcs[*func].span.file);
+            return (of_list && is_std && matches!(name, "max" | "min")).then(|| OrNone {
+                edit: Edit {
+                    span: place,
+                    text: format!(".{name}_by(x => x)"),
+                },
+                note: format!(
+                    "`{name}()` stops the program if the list is empty, and `{name}_by(x => x)` is `none` then"
+                ),
+            });
+        }
         let [of, index] = &args[..] else {
             return None;
         };
@@ -340,9 +361,12 @@ impl<'a> Body<'_, 'a> {
         let place = Span::new(value.span.file, of.span.end, value.span.end);
         let text = self.c.text(place).trim_start();
         let index = self.c.text(index.span);
-        (text.starts_with('[') && text.ends_with(']')).then(|| Edit {
-            span: place,
-            text: format!(".get({index})"),
+        (text.starts_with('[') && text.ends_with(']')).then(|| OrNone {
+            edit: Edit {
+                span: place,
+                text: format!(".get({index})"),
+            },
+            note: "`items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then".into(),
         })
     }
 
@@ -355,7 +379,7 @@ impl<'a> Body<'_, 'a> {
         other: impl FnOnce(Diagnostic) -> Diagnostic,
     ) -> Diagnostic {
         match self.item_or_none(value) {
-            Some(edit) => with_get(diagnostic, FixStatus::Certain, edit),
+            Some(way) => way.told(diagnostic),
             None => other(diagnostic),
         }
     }
@@ -535,12 +559,12 @@ impl<'a> Body<'_, 'a> {
                 );
                 let diagnostic = Diagnostic::error("try.type", mark, message);
                 let passes_on = self.passes_on(None);
-                let (status, edit) = match self.item_or_none(&found) {
-                    Some(edit) => (FixStatus::Likely, passes_on.then_some(edit)),
+                let (status, way) = match self.item_or_none(&found) {
+                    Some(way) => (FixStatus::Likely, passes_on.then_some(way)),
                     None => (FixStatus::Certain, None),
                 };
-                self.report(match edit {
-                    Some(edit) => with_get(diagnostic, FixStatus::Certain, edit),
+                self.report(match way {
+                    Some(way) => way.told(diagnostic),
                     None => diagnostic.fix(status, "remove the `?`", mark, ""),
                 });
                 return found;
@@ -665,11 +689,18 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-fn with_get(diagnostic: Diagnostic, status: FixStatus, edit: Edit) -> Diagnostic {
-    let title = format!("use `{}`", edit.text);
-    diagnostic
-        .note("`items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then")
-        .fix_edits(status, title, vec![edit])
+/// What is `none` where something else stops the program.
+struct OrNone {
+    edit: Edit,
+    note: String,
+}
+
+impl OrNone {
+    fn told(self, diagnostic: Diagnostic) -> Diagnostic {
+        let title = format!("use `{}`", self.edit.text);
+        let diagnostic = diagnostic.note(self.note);
+        diagnostic.fix_edits(FixStatus::Certain, title, vec![self.edit])
+    }
 }
 
 /// `match found { case let x => some, case none => none }`
