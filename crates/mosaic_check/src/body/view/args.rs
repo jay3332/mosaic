@@ -128,6 +128,7 @@ impl<'a> Body<'_, 'a> {
         for (i, arg) in given.args.iter().enumerate() {
             match &arg.kind {
                 ArgKind::Value { name, mode, value } => {
+                    self.raw_in_branches(value);
                     let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
                     else {
                         call.is_wrong = true;

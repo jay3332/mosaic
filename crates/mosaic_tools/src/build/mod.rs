@@ -1,9 +1,11 @@
 //! `mosaic build`: makes something to ship.
 //!
 //! - [`web`] puts together what a web server gives to browsers.
+//! - [`native`] makes a program for this system.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
 mod folder;
+mod native;
 mod web;
 
 use std::fmt::Write;
@@ -19,8 +21,17 @@ use crate::style::{Style, printable, table};
 use crate::workspace::Workspace;
 use crate::{View, files, report};
 
-/// What programs can be built for, by the names that `targets` in an `app` has.
-pub const TARGETS: &[&str] = &["web"];
+/// What programs can be built for on this computer, by the names that `targets` in an `app` has.
+pub const TARGETS: &[&str] = &[
+    "web",
+    #[cfg(target_os = "macos")]
+    "macos",
+    #[cfg(windows)]
+    "windows",
+    #[cfg(target_os = "linux")]
+    "linux",
+    "terminal",
+];
 
 /// What a build may favor.
 pub const LEVELS: &[&str] = &["balanced", "speed", "size", "memory"];
@@ -38,6 +49,12 @@ pub struct Options {
     pub develop: bool,
 }
 
+/// The files with their sizes, or what is wrong with the program.
+type Files = Result<Vec<(String, u64)>, Vec<Diagnostic>>;
+
+/// The same, with what else there is to say about them, one sentence each.
+type Said = Result<(Vec<(String, u64)>, Vec<String>), Vec<Diagnostic>>;
+
 /// What came out.
 #[derive(Debug)]
 pub enum Ended {
@@ -54,7 +71,7 @@ pub struct Built {
     pub name: String,
     /// The result for each target.
     pub made: Vec<Made>,
-    /// Targets of the app that can't be built.
+    /// Targets of the app that can't be built here.
     pub left_out: Vec<String>,
     /// How long it took.
     pub time: Duration,
@@ -69,6 +86,8 @@ pub struct Made {
     pub folder: PathBuf,
     /// The files in it, by their paths with `/`, with their sizes in bytes.
     pub files: Vec<(String, u64)>,
+    /// What isn't as good as it could be, one sentence each.
+    pub notes: Vec<String>,
 }
 
 /// Why nothing was built.
@@ -105,8 +124,13 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
     if !errors.is_empty() {
         return wrong(errors);
     }
+    let has_app = checked.program.app.is_some();
     if let Err(found) = mosaic_check::start(project, &mut checked) {
         return wrong(vec![*found]);
+    }
+    if let Some(app) = checked.program.app.as_mut().filter(|_| !has_app) {
+        // Otherwise it would have the name of the component, which is `App` for most.
+        app.title = workspace.name();
     }
     let named = checked
         .program
@@ -122,11 +146,17 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
             Some(out) => out.join(target),
             None => usual_folder(workspace).join(target),
         };
-        match web::build(workspace, &checked, options, &place)? {
-            Ok(files) => made.push(Made {
+        let said = match *target {
+            "web" => web::build(workspace, &checked, options, &place)?,
+            _ => native::build(workspace, &checked, options, target, &place)?
+                .map(|files| (files, Vec::new())),
+        };
+        match said {
+            Ok((files, notes)) => made.push(Made {
                 target,
                 folder: place,
                 files,
+                notes,
             }),
             Err(found) => return wrong(found),
         }
@@ -148,8 +178,9 @@ fn targets(
     let can = TARGETS.iter().copied();
     if let Some(wanted) = wanted {
         let found = can.clone().find(|target| *target == wanted);
-        let found = found
-            .ok_or_else(|| Failure::usage(format!("programs can't be built for `{wanted}` yet")))?;
+        let found = found.ok_or_else(|| {
+            Failure::usage(format!("programs can't be built for `{wanted}` here"))
+        })?;
         if !has(found) {
             return Err(
                 Failure::usage(format!("the app isn't made for `{found}`")).hint(format!(
@@ -163,7 +194,7 @@ fn targets(
     let found: Vec<&'static str> = can.filter(|target| has(target)).collect();
     if found.is_empty() {
         return Err(
-            Failure::usage(format!("programs can't be built for {} yet", list(named)))
+            Failure::usage(format!("programs can't be built for {} here", list(named)))
                 .hint(format!("What works is {}.", list(TARGETS))),
         );
     }
@@ -212,13 +243,6 @@ fn size(bytes: u64) -> String {
     }
 }
 
-impl Made {
-    /// How large all files are together.
-    pub fn size(&self) -> u64 {
-        self.files.iter().map(|(_, size)| size).sum()
-    }
-}
-
 impl Answer for Ended {
     fn text(&self, style: Style) -> String {
         match self {
@@ -249,18 +273,20 @@ impl Built {
             let place = files::shown(&made.folder);
             let _ = writeln!(
                 out,
-                "{} {}, {}",
+                "{} {}",
                 style.good(made.target),
                 style.bold(&printable(&place)),
-                size(made.size())
             );
             let rows = made.files.iter();
             let rows = rows.map(|(path, bytes)| (printable(path).into_owned(), size(*bytes)));
             out.push_str(&table(&rows.collect::<Vec<_>>(), style, 2));
+            for note in &made.notes {
+                let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
+            }
         }
         if !self.left_out.is_empty() {
             let left = list(&self.left_out);
-            let _ = writeln!(out, "Left out {left}, which can't be built yet.");
+            let _ = writeln!(out, "Left out {left}, which can't be built here.");
         }
         let time = format!("{:.2} s", self.time.as_secs_f64());
         let _ = writeln!(out, "{}", style.dim(&time));
@@ -275,8 +301,8 @@ impl Built {
             obj! {
                 "target" => made.target,
                 "folder" => made.folder.to_string_lossy().into_owned(),
-                "size" => made.size() as f64,
                 "files" => Json::Arr(files.collect()),
+                "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });
         obj! {
@@ -303,7 +329,7 @@ impl Wrong {
 
 #[cfg(test)]
 mod tests {
-    use super::{size, targets};
+    use super::{TARGETS, size, targets};
 
     #[test]
     fn sizes() {
@@ -322,13 +348,13 @@ mod tests {
     #[test]
     fn targets_of_apps() {
         let (all, rest) = targets(&[], None).expect("an app for everything");
-        assert_eq!((all, rest), (vec!["web"], Vec::new()));
-        let (some, rest) = targets(&["terminal", "web"], None).expect("one of them");
-        assert_eq!((some, rest), (vec!["web"], vec!["terminal".to_owned()]));
+        assert_eq!((&all[..], rest), (TARGETS, Vec::new()));
+        let (some, rest) = targets(&["android", "web"], None).expect("one of them");
+        assert_eq!((some, rest), (vec!["web"], vec!["android".to_owned()]));
         let none = targets(&["ios", "android"], None).expect_err("nothing");
         assert_eq!(
             none.message,
-            "programs can't be built for `ios` and `android` yet"
+            "programs can't be built for `ios` and `android` here"
         );
         let other = targets(&["terminal"], Some("web")).expect_err("not for the web");
         assert_eq!(other.message, "the app isn't made for `web`");
