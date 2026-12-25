@@ -208,6 +208,8 @@ pub struct Renderer {
     /// The rectangles that are painted.
     parts: Vec<IRect>,
     size: (u32, u32),
+    /// Whether a picture was started that isn't finished.
+    is_open: bool,
     stats: Stats,
     /// Whether [`Stats::pixels`] is wanted.
     counts: bool,
@@ -274,6 +276,7 @@ impl Renderer {
             starts: Vec::new(),
             parts: Vec::new(),
             size: (0, 0),
+            is_open: false,
             stats: Stats::default(),
             counts: false,
             watches: false,
@@ -324,6 +327,14 @@ impl Renderer {
     ///
     /// Nothing is painted beyond [`Info::max_texture`], which is also the largest size that devices can paint on.
     pub fn paint(&mut self, width: u32, height: u32, area: IRect) -> Canvas<'_> {
+        if std::mem::replace(&mut self.is_open, true) {
+            // The one before was given up. If that happens again and again, what they needed must not stay.
+            self.next();
+        }
+        self.start(width, height, area)
+    }
+
+    fn start(&mut self, width: u32, height: u32, area: IRect) -> Canvas<'_> {
         let (width, height) = (width.min(self.r.limit), height.min(self.r.limit));
         self.size = (width, height);
         let all = IRect::new(0, 0, width as i32, height as i32);
@@ -351,7 +362,11 @@ impl Renderer {
             damage::tidy(parts, &all, &mut self.parts);
             std::mem::swap(parts, &mut self.parts);
             let area = parts.iter().fold(IRect::EMPTY, |all, r| all.union(r));
-            draw(&mut self.paint(width, height, area));
+            draw(&mut if round == 0 {
+                self.paint(width, height, area)
+            } else {
+                self.start(width, height, area)
+            });
             if !damage::complete(parts, &all, &self.r.backdrops) {
                 return;
             }
@@ -392,14 +407,21 @@ impl Renderer {
             self.paint_root(target, &parts, load);
         }
         self.parts = parts;
-        self.r.masks.next(&mut *self.device);
-        self.r.colors.next(&mut *self.device);
-        self.r.pictures.next(&mut *self.device);
-        if let Some(programs) = &mut self.r.programs {
-            programs.next(&mut *self.device);
-        }
+        self.next();
         self.r.forget();
+        self.is_open = false;
         self.stats
+    }
+
+    /// Ends a frame, after which what isn't needed any more can go.
+    fn next(&mut self) {
+        let device = &mut *self.device;
+        self.r.masks.next(device);
+        self.r.colors.next(device);
+        self.r.pictures.next(device);
+        if let Some(programs) = &mut self.r.programs {
+            programs.next(device);
+        }
     }
 
     /// Lets go of a device whose functions can't be called any more, not even to free something.
