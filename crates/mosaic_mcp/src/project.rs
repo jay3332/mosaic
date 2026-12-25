@@ -21,6 +21,7 @@ const FOLDERS: usize = 2000;
 const NAMES: usize = 10;
 
 const MANIFEST: &str = "mosaic.toml";
+const LOCK: &str = "mosaic.lock";
 
 /// A folder and what is open in it.
 #[derive(Debug)]
@@ -65,12 +66,14 @@ impl Project {
             Some(path) => self.place(path)?,
             None => self.only()?,
         };
-        // Its first lines can stand in a message about why the package can't be opened.
-        let mut manifests = place.ancestors().map(|folder| folder.join(MANIFEST));
-        if let Some(manifest) = manifests.find(|manifest| manifest.is_file())
-            && !canonical(&manifest).is_ok_and(|place| place.starts_with(&self.root))
-        {
-            return Err(self.outside(&shown(&manifest)));
+        // Opening a package reads one of these files, and writes the other, before anything else is known about it.
+        if let Some(package) = place.ancestors().find(|folder| is_package(folder)) {
+            for file in [MANIFEST, LOCK].map(|name| package.join(name)) {
+                let is_there = fs::symlink_metadata(&file).is_ok();
+                if is_there && !canonical(&file).is_ok_and(|file| file.starts_with(&self.root)) {
+                    return Err(self.outside(&shown(&file)));
+                }
+            }
         }
         let known = self.known(&place);
         let mut found = None;

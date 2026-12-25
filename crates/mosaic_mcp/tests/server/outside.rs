@@ -97,6 +97,68 @@ fn dependencies() {
     assert!(!said(answer(&answers, 1)).0);
 }
 
+/// What a manifest can say about other places.
+#[test]
+fn manifests() {
+    for (project, other) in [
+        // Its lines would stand in a message.
+        (
+            "[dependencies]\nother = { path = \"../other\" }\n",
+            "name = secret_word_4711\n",
+        ),
+        (
+            "[dependencies]\nother = { path = \"../other\" }\n",
+            "secret_word_4711",
+        ),
+        ("[dependencies]\nother = { path = \"../secret.mos\" }\n", ""),
+        ("source = \"../other/src\"\n", ""),
+        ("source = \"../other\"\n", ""),
+        ("source = \"..\"\n", ""),
+    ] {
+        let folder = beside();
+        if !other.is_empty() {
+            folder.write("other/mosaic.toml", other);
+        }
+        folder.write("project/mosaic.toml", &format!("{MANIFEST}{project}"));
+        for (failed, text) in &all(&folder, None)[..3] {
+            assert!(!failed || text.contains("outside"), "{project}: {text}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_lock() {
+    let folder = beside();
+    let manifest = format!("{MANIFEST}\n[dependencies]\nnear = {{ path = \"near\" }}\n");
+    folder.write("project/mosaic.toml", &manifest);
+    folder.write(
+        "project/near/mosaic.toml",
+        "name = \"near\"\nversion = \"1.0.0\"\n",
+    );
+    folder.write("project/near/src/a.mos", "export func a() {}\n");
+    let (secret, link) = (
+        folder.path().join("secret.mos"),
+        folder.path().join("project/mosaic.lock"),
+    );
+    std::os::unix::fs::symlink(secret, link).expect("a link");
+    let before = folder.read("secret.mos");
+    for (failed, text) in &all(&folder, None)[..3] {
+        assert!(failed & text.contains("is outside of"), "{text}");
+    }
+    assert_eq!(folder.read("secret.mos"), before);
+
+    // Nothing is there yet, and nothing may come there.
+    let (new, link) = (
+        folder.path().join("new"),
+        folder.path().join("project/mosaic.lock"),
+    );
+    std::fs::remove_file(&link).expect("a link");
+    std::os::unix::fs::symlink(&new, link).expect("a link");
+    assert!(all(&folder, None)[0].0);
+    assert!(!new.exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn links() {

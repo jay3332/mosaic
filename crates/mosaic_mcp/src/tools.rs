@@ -279,7 +279,10 @@ fn text(text: &str) -> Blocks {
         let end = text.as_bytes()[..ROOM]
             .iter()
             .rposition(|byte| *byte == b'\n');
-        let rest = text.split_off(end.unwrap_or_else(|| text.floor_char_boundary(ROOM)));
+        let rest = text.split_off(end.unwrap_or_else(|| {
+            let mut ends = (0..=ROOM).rev();
+            ends.find(|at| text.is_char_boundary(*at)).unwrap_or(0)
+        }));
         let count = rest.trim_start().lines().count();
         text.push_str(&format!(
             "\n… {count} more lines. Ask for less, such as one file."
