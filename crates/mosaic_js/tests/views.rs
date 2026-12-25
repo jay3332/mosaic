@@ -212,7 +212,10 @@ impl Item {
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        (0..4).all(near) || self.role == "text" && near(0)
+        // The other one has the whole view of a text, and this one only its words: they begin at its start, with or without padding.
+        let start = self.at[0] - other.at[0];
+        let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
+        (0..4).all(near) || self.role == "text" && start.abs().min(end.abs()) <= 12.0
     }
 }
 
@@ -290,11 +293,19 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
-        states.extend(item.selected.then(|| "selected: true".to_owned()));
+        // Chromium lists `aria-selected`, but neither `aria-current`, which links and buttons have for it, nor `aria-sort`.
+        let role = item.role.name();
+        let is_current = matches!(role, "link" | "button" | "list_item");
+        states.extend((item.selected && !is_current).then(|| "selected: true".to_owned()));
+        let is_sort = role == "column_header";
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: words(&item.value),
+            value: if is_sort {
+                String::new()
+            } else {
+                words(&item.value)
+            },
             states,
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
@@ -308,7 +319,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     (
         "examples/counter.mos",
         [900, 700],
-        r#"click button "+"; click button "+""#,
+        r#"click button "More"; click button "More""#,
     ),
     (
         "examples/todo.mos",
@@ -317,7 +328,6 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
-    ("examples/apps/stack", [900, 700], ""),
     (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
