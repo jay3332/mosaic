@@ -1,6 +1,6 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 14:08 UTC
+Updated: 2026-12-25 14:40 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
@@ -100,26 +100,29 @@ On the same machine, with a load of 15 to 35.
 | `cargo test -p mosaic_tools --lib` | 198 passed and **two failed**: `docs::tests::an_example_is_of_the_thing_itself` and `prove::tests::what_is_offered_is_proved`. GitHub says the same two about `de9f80a08` |
 | `cargo test -p mosaic_interp`, before the last two merges | All passed |
 | `cargo clippy --all-targets --no-deps -- -D warnings` and `cargo fmt --check` for the five crates, and `mosaic_play` with `show,web`, too | Clean |
-| `node --test playground/test/*.test.mjs` | 117 passed, 1 was skipped, with the newest `--fast` module. It has 17,335 kB, and 4,317 kB with brotli |
+| `node --test playground/test/*.test.mjs` | 117 passed, 1 was skipped, before the last merge. After it only `stage`: 16 of 16. The `--fast` module has 17,371 kB, and had 4,317 kB with brotli before that merge |
 | `test/server.test.mjs` of the extension with a real `mosaic lsp` of this branch | 5 of 5 |
 | The other tests of the extension after the merge with the shared branch | `feed`, `panels`, `sources`: 14 of 14. `panel` in Chromium: 15 of 15 with the newest module. `manifest` without the grammar: 11 of 12, and the one for snippets needs it |
 
-**From a letter to the picture**, `MOSAIC_PROGRAM=<mosaic> node playground/preview-speed.mjs 30`: 46 files out of the examples, about 7,600 lines, the `--fast` module, 4 processors with a load of 16 (13:27). In ms, the best and the median of 30 changes:
+**From a letter to the picture**, `MOSAIC_PROGRAM=<mosaic> node playground/preview-speed.mjs 30`, 14:38: 46 files out of the examples, about 7,600 lines, the `--fast` module, 4 processors with a load of 14. In ms, the best and the median of 30 changes:
 
 | Shown | `show` | `frame` | The processor, for both |
 |---|---|---|---|
-| The app of `player` | 110, 159 | 2.7, 6.9 | 81, 108 |
-| `board.columns.Columns` | 60, 94 | 1.6, 3.3 | 52, 60 |
-| `notes.main.Main` | 54, 76 | 1.4, 1.7 | 45, 50 |
-| `single.counter.Counter` | 31, 35 | 0.5, 0.6 | 26, 28 |
-| `sheet.main.Main` | 83, 92 | 2.0, 2.8 | 66, 71 |
-| `Columns` through the language server: 1.3, 1.8 for its answer, **163, 181 in all** | 157, 172 | 1.8, 6.0 | 64, 82, measured by itself |
-| `Columns` in a page of Chromium, until its picture is there | **100, 132 in all** | | |
+| The app of `player` | 104, 164 | 2.9, 7.1 | 87, 116 |
+| `board.columns.Columns` | 58, 86 | 1.7, 2.8 | 57, 64 |
+| `notes.main.Main` | 46, 88 | 1.5, 2.1 | 47, 53 |
+| `single.counter.Counter` | 28, 37 | 0.5, 0.5 | 24, 26 |
+| `sheet.main.Main` | 54, 116 | 1.8, 2.8 | 55, 75 |
 
-With a load of 23, after the last merge, the same command said 209 and 273 for the app, 110 and 156 for `Columns`, 246 and 270 through the server, and 84 and 229 in Chromium. The processor needed about as much as before.
+| All of the way | Best | Median |
+|---|---|---|
+| `Columns`, from the letter through `mosaic lsp`, `show` and `frame` in Node. The server's part is 1.1 and 1.6 | 65 | 207 |
+| `Columns`, in a page of Chromium from `show` until its picture is there, without the server | 70 | 167 |
 
-- The language server says what is new in 1 to 2 ms, and up to 5 while the machine is busy.
-- **The goal of 100 ms is reached for a component in the processor's time, but on this machine, which others use too, not always on the clock.** The app needs around 100 ms of the processor by itself, of which about a third is one constant of the player that is evaluated anew after each letter.
+- **The goal of 100 ms is reached at best, but not at the median**, because the machine does other work. With a load of 25 the same command said 207 and 276 through the server, and 150 and 200 in Chromium. The processor always needs about the same: 50 to 75 ms for a component of an app, so a machine without other work should stay below 100. **Nobody has measured that.**
+- **The whole app of `player` doesn't reach it**: it needs 87 to 116 ms of the processor by itself. About a third of that is one constant, which is evaluated anew after each letter.
+- The first picture takes one to two seconds in the page, and up to three with a load of 25.
+- The way through the editor itself isn't in any of these numbers.
 - Before only the shown file and what it needs were checked, `show` took 260 to 360 ms of the processor.
 - **The size for the web**: 34 kB more with brotli, 3,407 kB instead of 3,373. One was built from the commit before this work, and the other with it, which has a few corrections of others in it, too.
 
