@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 12:01 UTC
+Updated: 2026-12-25 12:06 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -34,6 +34,9 @@ On the card that `machine-8.md` on the branch `local/machine-8` describes, with 
 | `try.c`: 29 operations with `RoundingModeRTE` | 25 compile. The four with a division don't: `x / y`, `1.0 / x`, `x / 2.0`, `mod(x, y)`. On lavapipe `x / y` compiles |
 | `both.c`: 60 pictures of 1920×1080 with 160 layers, one each 8.3 ms, while kernels run without a pause, two pieces at once. Five runs in turns through `quiet` | A picture alone: 0.9 ms. With pieces of 7 ms it is done after 3.0 ms (2.7 to 3.2) if painting and kernels have a device each, 4.5 (3.5 to 4.8) with two queues of one device, and 14.2 (14.1 to 14.3) in one queue, as with OpenGL. With pieces of 1 ms: 1.9, 2.2 and 2.7. The kernels do as much in all three ways |
 | `two.c` in `scratch/vulkan-kernels/read`: a submission without commands, there and back | 9 to 12 µs again and again, 28 after 1 ms without work, 47 to 57 after 5 ms. 85 if another device had one before, or another queue of the kind that paints, but 10 after one in a queue that only computes, of the same device |
+| `small.c` in `scratch/vulkan-kernels/read`: new memory of 1, 4 and 8 MB that the processor reads | The first time 0.35, 4.4 to 5.4 and 2.6 to 22 ms, afterwards 0.2, 1.0 and 7 to 11. Memory only for the card: 0.06 to 0.14 |
+| `back.c` there: 33 MB from the card to the program, eleven times in turns, middle | 62 ms with new memory for all of it, 3.8 if that is there, 3.2 in two parts of 4 MB in turns. 40 MB: 90, 31 and 26, because the program itself then gets new memory for every list |
+| `parts.c` there: the same without that memory, 15 times in turns | Two parts of 4 MB 1.9 ms, of 2 MB 2.0, of 1 MB 3.4. More parts on their way don't help |
 | `sizes.py`: 14 modules, packed | 7,964 bytes for the interface, 20,723 for 3D. With a constant instead of modules for variants: 6,873 and 15,496 |
 
 To see the crash, make a pipeline of this with `glslc --target-env=vulkan1.1`. The process ends with status 132, and says nothing if its output goes into a pipe:
@@ -51,7 +54,12 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
-**Not compiled yet**, as of 11:54 UTC: long lists come back from the card in parts of 4 MB (`Reading` in `crates/mosaic_compute/src/vulkan.rs`), with the test `long_lists_come_in_parts`.
+**Not compiled yet**, as of 12:06 UTC:
+- Long lists come back from the card in parts of 2 MB (`Reading` in `crates/mosaic_compute/src/vulkan.rs`), with the test `long_lists_come_in_parts`. `Device::wait_for` waits for a limited time.
+- The first piece of memory of each kind has 1 MB instead of 4.
+- A driver that can't describe its card doesn't hide the others.
+
+`next7.sh` in `~/mosaic-work/scratch/vulkan-kernels` builds all of it as soon as it gets a place. On GitHub, `Try` runs the state of 12:00 UTC together with the shared branch, on the branch `local/vulkan-try`: for Linux, Windows and macOS.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 

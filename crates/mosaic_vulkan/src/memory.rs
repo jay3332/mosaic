@@ -7,8 +7,9 @@ use std::ptr::null;
 
 use crate::{Error, vk};
 
-/// What the first piece of a kind has, and what the later ones grow to.
-const SMALLEST: u64 = 4 << 20;
+/// What the first piece of a kind has, and what the later ones grow to. Memory of the computer is slow to get: 1 MB takes 0.35 ms at first, 4 MB take
+/// 4 to 5, and 8 MB up to 20 (measured with NVIDIA).
+const SMALLEST: u64 = 1 << 20;
 const LARGEST: u64 = 64 << 20;
 
 /// What buffers can be used for: everything, because that costs nothing.
