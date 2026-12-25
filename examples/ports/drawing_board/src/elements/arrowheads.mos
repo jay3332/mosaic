@@ -1,0 +1,207 @@
+//! The heads of arrows. They follow the line as the hand has drawn it, not as it was meant.
+
+import elements.element.{Arrowhead, Element}
+import sloppy.sketcher.{Op}
+import vec.{Vec}
+
+/// The places that make a head: its tip first, and then its corners.
+export enum Head {
+  /// Two lines from its sides to its tip.
+  case sides(Vec, Vec, Vec)
+  /// One line across.
+  case across(Vec, Vec)
+  case circle(Vec, float)
+  /// A closed shape.
+  case corners(List<Vec>)
+}
+
+/// A last turn of an arrow, for arrows whose last piece is short.
+struct Corner {
+  length: float
+  before: float
+  /// How far it turns, in radians.
+  turn: float
+
+  /// How large a head can be without its sides touching the piece before the turn.
+  func clear_size(angle: float, clearance: float) -> float {
+    let side = radians(angle)
+    if turn <= side { return float.infinity }
+    return (length * turn.sin() - clearance) / (turn - side).sin()
+  }
+}
+
+func radians(degrees: float) -> float = degrees * float.pi / 180.0
+
+extend Arrowhead {
+  computed size: float = match self {
+    case arrow => 25.0
+    case diamond => 12.0
+    case diamond_outline => 12.0
+    case one => 20.0
+    case exactly_one => 20.0
+    case zero_or_one => 20.0
+    case _ => 15.0
+  }
+
+  /// Between a side and the line, in degrees. Small arrows open wider, so that one still sees them.
+  func angle(size: float) -> float = match self {
+    case bar => 90.0
+    case arrow => 20.0 + 10.0 * ((25.0 - size) / 15.0).clamp(0.0, 1.0)
+    case _ => 25.0
+  }
+
+  computed is_diamond: bool = self == .diamond || self == .diamond_outline
+  computed is_triangle: bool = self == .triangle || self == .triangle_outline
+  computed is_circle: bool = self == .circle || self == .circle_outline
+}
+
+func corner_of(element: Element, at_start: bool) -> Corner? {
+  let points = if at_start { element.points } else { element.points.reversed() }
+  if points.count < 3 { return none }
+  let (tip, corner, before) = (points[0], points[1], points[2])
+  var length = tip.distance(corner)
+  var past = corner.distance(before)
+  if length == 0.0 || past == 0.0 { return none }
+  if element.is_elbow {
+    let round = min(16.0, min(length / 2.0, past / 2.0)) / 2.0
+    length -= round
+    past -= round
+  }
+  let cosine = tip.minus(corner).dot(corner.minus(before)) / (length * past)
+  return Corner(length, past, cosine.clamp(-1.0, 1.0).acos())
+}
+
+/// How much smaller than usual a head has to be that says how many.
+func count_scale(head: Arrowhead, corner: Corner, width: float) -> float {
+  let bar = (offset: float) => {
+    let angle = radians(25.0)
+    return corner.length / (20.0 * (offset + angle.cos() + angle.sin() * (corner.turn / 2.0).tan()))
+  }
+  let foot = corner.length / 15.0
+  let circle = (corner.length - (width - 2.0) * 0.8 / 2.0 - width) / (15.0 * (1.5 + 0.8 / 2.0))
+  return min(
+    1.0,
+    match head {
+      case one => bar(0.0)
+      case many => foot
+      case one_or_many => min(foot, bar(-0.25))
+      case exactly_one => min(bar(-0.5), bar(0.0))
+      case zero_or_one => min(circle, bar(-0.5))
+      case _ => min(foot, circle)
+    },
+  )
+}
+
+/// How large a head may be that reaches further back than the last piece of the arrow.
+func size_past_corner(element: Element, at_start: bool, head: Arrowhead) -> float {
+  let corner = corner_of(element, at_start) else { return 0.0 }
+  let most = (corner.length + corner.before) / 2.0
+  let is_curved = element.roundness != none && !element.is_elbow
+  let whole = (if at_start { element.start_head } else { element.end_head }) ?? head
+  if whole.is_count {
+    return if is_curved { 0.0 } else { head.size * count_scale(whole, corner, element.look.width) }
+  }
+  if head.is_circle { return most }
+  if is_curved { return 0.0 }
+  if head.is_diamond { return corner.length / 2.0 }
+  if head.is_triangle { return min(most, corner.clear_size(25.0, 0.0)) }
+  if head == .bar { return min(most, corner.length / (corner.turn / 2.0).tan()) }
+  let legible = 12.5
+  let narrow = corner.clear_size(head.angle(legible), element.look.width)
+  let wide = corner.clear_size(head.angle(0.0), element.look.width)
+  return min(min(legible, most), min(narrow, wide))
+}
+
+/// Where a head lies. `line` is the arrow as it was drawn, and `offset` moves the head back by a part of its size.
+export func head_shape(
+  element: Element,
+  line: List<Op>,
+  at_start: bool,
+  head: Arrowhead,
+  offset: float = 0.0,
+) -> Head? {
+  if line.count < 2 { return none }
+  let at = if at_start { 1 } else { line.count - 1 }
+  let (out, into, end) = match line[at] {
+    case curve(a, b, c) => (a, b, c)
+    case _ => return none
+  }
+  let from = line[at - 1].end
+  // A place a bit away from the tip says more about the direction than the tip itself.
+  let t = 0.3
+  let u = 1.0 - t
+  let near = end
+    .times(u * u * u)
+    .plus(into.times(3.0 * t * u * u))
+    .plus(out.times(3.0 * t * t * u))
+    .plus(from.times(t * t * t))
+  let tip = if at_start { from } else { end }
+  let way = tip.minus(near).unit()
+
+  let points = if at_start { element.points } else { element.points.reversed() }
+  let next = points.get(1) ?? .zero
+  let length = points[0].distance(next)
+  var size = min(head.size, length * if head.is_diamond { 0.25 } else { 0.5 })
+  if size < head.size {
+    size = min(head.size, max(size, size_past_corner(element, at_start, head)))
+  }
+
+  let top = tip.minus(way.times(size * offset))
+  let back = top.minus(way.times(size))
+  if head.is_circle {
+    return Head.circle(top, back.distance(top) + element.look.width - 2.0)
+  }
+  let angle = radians(head.angle(size))
+  if head == .many {
+    // A foot stands on the shape, so its toes are at the tip.
+    return Head.sides(back, top.turned(back, -angle), top.turned(back, angle))
+  }
+  let (left, right) = (back.turned(top, -angle), back.turned(top, angle))
+  if head == .one { return Head.across(left, right) }
+  if head.is_triangle { return Head.corners([top, left, right]) }
+  if head.is_diamond {
+    let toward = next.minus(top).unit()
+    return Head.corners([top, left, top.plus(toward.times(size * 2.0)), right])
+  }
+  return Head.sides(top, left, right)
+}
+
+const straight = Element(id: "a", kind: .arrow, x: 0.0, y: 0.0, points: [.zero, Vec(100.0, 0.0)])
+
+func exact(points: List<Vec>) -> List<Op> {
+  var ops: List<Op> = [.move(points[0])]
+  for i in 1..<points.count {
+    ops.push(.curve(points[i - 1].toward(points[i], 0.33), points[i - 1].toward(points[i], 0.66), points[i]))
+  }
+  return ops
+}
+
+test "the head of an arrow is symmetric and opens by 20 degrees" {
+  let head = head_shape(straight, exact(straight.points), false, .arrow)
+  if let .sides(tip, left, right) = head {
+    expect tip == Vec(100.0, 0.0)
+    expect (left.distance(tip) - 25.0).abs() < 0.0001
+    expect (left.y + right.y).abs() < 0.0001
+    expect (right.y.abs() / (tip.x - right.x) - radians(20.0).tan()).abs() < 0.0001
+  } else {
+    expect false
+  }
+}
+
+test "short arrows have small heads" {
+  let short = straight.with(points: [.zero, Vec(10.0, 0.0)])
+  if let .sides(tip, left, _) = head_shape(short, exact(short.points), false, .arrow) {
+    expect (left.distance(tip) - 5.0).abs() < 0.0001
+  }
+  if let .corners(all) = head_shape(straight, exact(straight.points), true, .diamond) {
+    expect all.count == 4
+    expect all[2].distance(Vec(24.0, 0.0)) < 0.0001
+  }
+}
+
+test "a head may reach past a corner, but its sides don't touch the line" {
+  let bent = straight.with(points: [.zero, Vec(100.0, 0.0), Vec(100.0, 8.0)])
+  let size = size_past_corner(bent, false, .arrow)
+  expect size > 4.0 && size <= 12.5
+  expect size_past_corner(straight, false, .arrow) == 0.0
+}

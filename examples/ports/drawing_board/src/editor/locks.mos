@@ -1,0 +1,77 @@
+//! What Shift does to a pull: angles go in steps of 15 degrees, and shapes are as high as they are wide.
+
+import elements.transform.{step}
+import vec.{Vec}
+
+/// The place on the nearest line through `origin` that has a whole number of steps. `known` is the angle that a piece
+/// of a line had before, which is found again when it is near.
+export func locked(origin: Vec, place: Vec, known: float? = none) -> Vec {
+  let way = place.minus(origin)
+  let angle = way.y.atan2(way.x)
+  var next = (angle / step + 0.5).floored() * step
+  if let old = known {
+    let lower = (old / step).floored() * step
+    let past = turned_by(angle, lower)
+    if past >= 0.0 && past <= step {
+      let from_old = turned_by(angle, old)
+      next = if from_old.abs() < step / 6.0 {
+        old
+      } else {
+        if from_old > 0.0 { lower + step } else { lower }
+      }
+    }
+  }
+  return origin.plus(along(way, next))
+}
+
+/// The way from one angle to another, from -180 to 180 degrees.
+func turned_by(angle: float, from: float) -> float {
+  let full = 2.0 * float.pi
+  let way = angle - from
+  return way - full * (way / full + 0.5).floored()
+}
+
+/// The part of a way that goes in the direction of an angle. Level and upright lines are exact.
+func along(way: Vec, angle: float) -> Vec {
+  let quarters = angle / (float.pi / 2.0)
+  let whole = (quarters + 0.5).floored()
+  if (quarters - whole).abs() < 0.000001 {
+    return if (whole / 2.0).floored() * 2.0 == whole { Vec(way.x, 0.0) } else { Vec(0.0, way.y) }
+  }
+  let direction = Vec(angle.cos(), angle.sin())
+  return direction.times(way.dot(direction))
+}
+
+/// A box as high as it is wide. The longer side of the pull decides.
+export func squared(way: Vec) -> Vec {
+  let size = max(way.x.abs(), way.y.abs())
+  return Vec(if way.x < 0.0 { -size } else { size }, if way.y < 0.0 { -size } else { size })
+}
+
+/// Only the longer side of a way.
+export func straightened(way: Vec) -> Vec {
+  if way.x.abs() < way.y.abs() { return Vec(0.0, way.y) }
+  return if way.x.abs() > way.y.abs() { Vec(way.x, 0.0) } else { way }
+}
+
+test "should lock line to 15 degree steps" {
+  let level = locked(.zero, Vec(100.0, 5.0))
+  expect level == Vec(100.0, 0.0)
+  let upright = locked(.zero, Vec(-3.0, -80.0))
+  expect upright == Vec(0.0, -80.0)
+  let half = locked(Vec(10.0, 10.0), Vec(110.0, 100.0))
+  expect (half.x - half.y).abs() < 0.0001 && (half.x - 105.0).abs() < 0.0001
+}
+
+test "a line finds its old angle again" {
+  let old = 20.0 * float.pi / 180.0
+  let near = locked(.zero, Vec(100.0, 100.0 * (21.0 * float.pi / 180.0).tan()), old)
+  expect (near.y.atan2(near.x) - old).abs() < 0.000001
+  let far = locked(.zero, Vec(100.0, 100.0 * (26.0 * float.pi / 180.0).tan()), old)
+  expect (far.y.atan2(far.x) - 2.0 * step).abs() < 0.000001
+}
+
+test "a square has the longer side" {
+  expect squared(Vec(-30.0, 10.0)) == Vec(-30.0, 30.0)
+  expect straightened(Vec(-30.0, 10.0)) == Vec(-30.0, 0.0)
+}

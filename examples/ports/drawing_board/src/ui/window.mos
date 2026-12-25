@@ -1,0 +1,340 @@
+//! The whole window: the board, and around its edges the tools, the panel and the menus.
+
+import editor.camera.{Insets}
+import editor.commands_list.{Command}
+import editor.hints
+import elements.colors.{ink}
+import ui.desk.{desk}
+import ui.help.{Help}
+import ui.menus.{MainMenu, PointerMenu}
+import ui.panel.{Commands, Panel}
+import ui.parts.{Island}
+import ui.picker.{PickerButton}
+import ui.ruler.{Ruler}
+import ui.surface.{Surface}
+import ui.toolbar.{Toolbar, UndoButtons, ZoomButtons}
+
+/// Below this width, the tools go to the bottom, and the panel opens on demand.
+const narrow = 760px
+
+export component Window {
+  consume clipboard, clock, desk, files, focus, system, toasts
+  property light_look: Theme
+  property dark_look: Theme
+  state is_apple = false
+  state is_helping = false
+  state is_clearing = false
+  /// Asking whether a file may take the place of what is there.
+  state is_replacing = false
+  state is_narrow = false
+  state height = 800.0
+  /// Whether the person wants something else than the system.
+  computed other_look: Theme? = match desk.shade {
+    case light => if dark { light_look } else { none }
+    case dark => if dark { none } else { dark_look }
+    case system => none
+  }
+
+  computed covered: Insets = if is_narrow {
+    Insets(top: 60.0, bottom: 120.0)
+  } else {
+    Insets(top: 70.0, bottom: 60.0, left: if desk.editor.shows_panel { 242.0 } else { 0.0 })
+  }
+  computed is_dark: bool = desk.shade == .dark || (desk.shade == .system && dark)
+
+  mount {
+    let platform = system.platform()
+    is_apple = ["macos", "ios"].contains(platform)
+    desk.wake(is_touch: ["ios", "android"].contains(platform))
+  }
+  watch desk.editor.revision {
+    await clock.sleep(300ms)
+    desk.keep()
+  }
+  watch desk.camera {
+    await clock.sleep(300ms)
+    desk.keep()
+  }
+  watch desk.asked {
+    if let (command, _) = desk.asked { await do(command) }
+  }
+
+  /// What needs the window, and not only the drawing.
+  async func do(command: Command) {
+    match command {
+      case help => is_helping = true
+      case clear => is_clearing = true
+      case theme => desk.set_shade(if is_dark { .light } else { .dark })
+      case open => if desk.board.all.is_empty { await open() } else { is_replacing = true }
+      case save => await save()
+      case copy => clipboard.write_text(desk.editor.copied_text())
+      case copy_words => clipboard.write_text(desk.editor.copied_words())
+      case cut {
+        clipboard.write_text(desk.editor.copied_text())
+        desk.perform(.delete)
+      }
+      case paste => await paste(plain: false)
+      case paste_plain => await paste(plain: true)
+      case _ {}
+    }
+  }
+
+  async func save() {
+    if await files.save_as("drawing.excalidraw", desk.text().to_bytes()) {
+      toasts.show("Saved", tone: .success)
+    }
+  }
+
+  async func open() {
+    let chosen = await files.choose(types: ["excalidraw", "json"])
+    if let .file(_, data) = chosen.first { let _ = take_file(data) }
+  }
+
+  /// Whether it was a drawing.
+  func take_file(data: Bytes) -> bool {
+    let hidden = desk.open(string.from_bytes(data) ?? "") else {
+      toasts.show("Couldn't load: this isn't a drawing", tone: .danger)
+      return false
+    }
+    if hidden > 0 {
+      toasts.show(
+        "$hidden ${if hidden == 1 { "element" } else { "elements" }} can't be shown here, but will be saved again",
+        tone: .warning,
+      )
+    }
+    return true
+  }
+
+  /// Nobody is asked before a file that is dropped, so this says how to get the old drawing back.
+  func drop(data: Bytes) {
+    let had_some = !desk.board.all.is_empty
+    if take_file(data) && had_some {
+      toasts.show("Content replaced. ${if is_apple { "⌘Z" } else { "Ctrl+Z" }} to undo")
+    }
+  }
+
+  async func paste(plain: bool) {
+    if let text = await clipboard.read_text() { desk.paste(text, plain) }
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    theme: other_look,
+    background: color.surface,
+    // Keys that a button could want as well are for the board alone.
+    on key(k) => !is_helping && !is_clearing && !is_replacing && !is_plain(k) && desk.press_key(k, is_apple),
+    on resize(size) {
+      is_narrow = size.width < narrow
+      height = size.height / 1px
+    },
+    on drop(items) {
+      if let .file(_, data) = items.first { drop(data) }
+    },
+  ) {
+    Ruler()
+    Surface(is_apple: is_apple, is_narrow: is_narrow, covered: covered)
+    // Each of these stands alone. A box around them would lie on the board and take its presses.
+    if is_narrow {
+      TopRow(is_apple: is_apple)
+      Hint(is_apple: is_apple, align_self: .top, offset_y: 58px, pad_x: space.lg)
+      BottomRow(is_apple: is_apple, room: height - 260.0)
+    } else {
+      Column(align_self: .top, align: .center, gap: space.sm, pad_top: space.lg) {
+        Toolbar(is_narrow: false)
+        Hint(is_apple: is_apple)
+      }
+      SideColumn(is_apple: is_apple, room: height - 160.0)
+      Row(align_self: .bottom_start, gap: space.sm, offset_x: space.lg, offset_y: -space.lg) {
+        ZoomButtons(is_apple: is_apple)
+        UndoButtons()
+      }
+      HelpButton()
+    }
+    if desk.is_lost {
+      Button(
+        align_self: .bottom,
+        offset_y: if is_narrow { -140px } else { -space.lg },
+        on click => desk.find_back(),
+      ) { "Scroll back to content" }
+    }
+    UnlockButton()
+    PointerMenu(is_apple: is_apple)
+    if is_helping {
+      Help(is_apple: is_apple, is_narrow: is_narrow, on close => is_helping = false)
+    }
+    if is_clearing {
+      Dialog(
+        title: "Clear canvas",
+        on close => is_clearing = false,
+        actions: Button(
+          use Danger,
+          on click {
+            is_clearing = false
+            desk.clear()
+          },
+        ) { "Confirm" },
+      ) { "This will clear the whole canvas. Are you sure?" }
+    }
+    if is_replacing {
+      Dialog(
+        title: "Load from file",
+        on close => is_replacing = false,
+        actions: Row(gap: space.sm) {
+          Button(on click => await save()) { "Save to..." }
+          Button(
+            use Primary,
+            on click {
+              is_replacing = false
+              await open()
+            },
+          ) { "Load from file" }
+        },
+      ) {
+        "Loading from a file will replace your existing content. You can back up your drawing first."
+      }
+    }
+    Toasts()
+  }
+}
+
+/// Keys that click, or go from one button to the next.
+func is_plain(k: Key) -> bool {
+  if k.modifiers.control || k.modifiers.meta || k.modifiers.alt { return false }
+  return match k.named {
+    case enter => true
+    case space => true
+    case escape => true
+    case up => true
+    case down => true
+    case left => true
+    case right => true
+    case _ => false
+  }
+}
+
+/// The menu, and the panel below it.
+component SideColumn {
+  consume desk
+  property is_apple: bool
+  /// The most that the panel can take of the height.
+  property room: float
+  Column(align_self: .top_start, align: .start, gap: space.md, offset_x: space.lg, offset_y: space.lg) {
+    MainMenu(is_apple: is_apple, is_narrow: false)
+    if desk.editor.shows_panel {
+      Island {
+        Scroll(pad: space.md, width: 224px, max_height: 1px * max(room, 100.0)) { Panel(is_apple: is_apple) }
+      }
+    }
+  }
+}
+
+component HelpButton {
+  consume desk
+  Island(align_self: .bottom_end, offset_x: -space.lg, offset_y: -space.lg) {
+    Box(pad: raw 2px) {
+      IconButton(icon: .circle_question_mark, label: "Help", on click => desk.perform(.help))
+    }
+  }
+}
+
+/// On a phone, what is needed less often is at the top.
+component TopRow {
+  property is_apple: bool
+  Row(align_self: .top_start, width: .fill, pad: space.sm, gap: space.sm) {
+    MainMenu(is_apple: is_apple, is_narrow: true)
+    Spacer()
+    ZoomButtons(is_apple: is_apple)
+    UndoButtons()
+  }
+}
+
+/// On a phone, the tools are at the bottom, where the thumb is, and the colors above them.
+component BottomRow {
+  consume desk
+  property is_apple: bool
+  property room: float
+  state has_panel = false
+
+  // The panel covers half of the board, so it goes when somebody draws on.
+  watch desk.presses { has_panel = false }
+
+  Column(align_self: .bottom_start, width: .fill, pad: space.sm, gap: space.sm) {
+    if desk.editor.shows_panel {
+      if has_panel {
+        Island {
+          Scroll(pad: space.md, max_height: 1px * clamp_room(room)) {
+            Panel(is_apple: is_apple, anchor: .above)
+          }
+        }
+      }
+      Row(gap: space.sm) {
+        PickerButton(
+          title: "Stroke",
+          value: desk.editor.stroke_now,
+          of_background: false,
+          is_open: desk.drawer == .stroke && !has_panel,
+          size_of: 36px,
+          anchor: .above,
+          on change(color) => desk.set(.stroke(color)),
+          on open(is_open) => desk.open_drawer(if is_open { .stroke } else { none }),
+        )
+        if desk.editor.shows_background {
+          PickerButton(
+            title: "Background",
+            value: desk.editor.background_now,
+            of_background: true,
+            is_open: desk.drawer == .background && !has_panel,
+            size_of: 36px,
+            anchor: .above,
+            on change(color) => desk.set(.background(color)),
+            on open(is_open) => desk.open_drawer(if is_open { .background } else { none }),
+          )
+        }
+        Button(icon: .sliders_horizontal, expanded: has_panel, on click => has_panel = !has_panel) { "Style" }
+        Spacer()
+        Commands(is_apple: is_apple, all: [(.duplicate, .copy), (.delete, .trash)])
+      }
+    }
+    Toolbar(is_narrow: true)
+  }
+}
+
+/// The panel leaves some of the board to see.
+func clamp_room(room: float) -> float = room.clamp(120.0, 340.0)
+
+component Hint {
+  consume desk
+  property is_apple: bool
+  let hint = if desk.shows_hints { desk.editor.hint(desk.hold, is_apple) } else { none }
+  if let hint = hint {
+    Text(
+      hint,
+      font: font.caption,
+      color: ink("#1e1e1e", look.dark).faded(64%),
+      text_align: .center,
+      max_width: 560px,
+      live: .polite,
+    )
+  }
+}
+
+/// A click on something locked shows how to unlock it.
+component UnlockButton {
+  consume desk
+  if let id = desk.editor.unlockable {
+    let some = desk.board.all.filter(e => e.id == id || e.groups.contains(id))
+    let box = desk.board.bounds_of(some)
+    Box(
+      align_self: .top_start,
+      offset_x: 1px * ((box.left + desk.camera.scroll.x) * desk.camera.zoom),
+      offset_y: 1px * ((box.top + desk.camera.scroll.y) * desk.camera.zoom - 48.0),
+    ) {
+      Island {
+        Box(pad: raw 2px) {
+          IconButton(icon: .lock, label: "Unlock", on click => desk.unlock())
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,396 @@
+//! Lines and arrows can be changed at their points: pulled, bent at the middle of a piece, and edited point by point.
+
+import editor.editor.{Editor, Held, Hover, Line, Touch}
+import editor.locks.{locked}
+import elements.binding.{with_points}
+import elements.board.{Board, length_of, piece_places}
+import elements.element.{Element}
+import elements.pulling.{Pull}
+import vec.{Vec}
+
+/// How close to a point is on it, on the screen.
+const reach = 11.0
+
+/// The points that a line has when it is closed. A last point that is near goes to the first.
+export func closed(points: List<Vec>) -> List<Vec>? {
+  if points.count < 3 || (points.count == 3 && points[0] == points[2]) { return none }
+  let is_near = points[0].distance(points[points.count - 1]) <= 20.0
+  return (if points.count > 3 && is_near { points.take(points.count - 1) } else { points }).concat([
+    points[0],
+  ])
+}
+
+export func is_closed(points: List<Vec>) -> bool = points.count > 3 && points.first == points.last
+
+export extend Element {
+  /// Closes a line to a polygon, or opens it. An open line has no background.
+  func made_polygon(closes: bool) -> Element {
+    if !closes {
+      return self.with(is_polygon: false, look: look.with(background: "transparent"))
+    }
+    return if let all = closed(points) { with_points(self, all).with(is_polygon: true) } else { self }
+  }
+
+  /// Closes a line whose ends meet, and opens a polygon whose ends don't.
+  func tidied(zoom: float) -> Element {
+    if points.is_empty { return self }
+    var next = self
+    if is_loop(zoom) {
+      next = next.with(points: points.take(points.count - 1).concat([points[0]]))
+    }
+    return if kind == .line {
+      next.with(is_polygon: is_closed(next.points) && (is_polygon || is_loop(zoom)))
+    } else {
+      next
+    }
+  }
+}
+
+export extend Editor {
+  func line_element() -> Element? = if let known = line { board.get(known.id) } else { none }
+
+  /// The point at a place. Of several, it is the last.
+  func point_at(element: Element, place: Vec) -> int? {
+    let near = (p: Vec) => board.on_board(element, p).distance(place) * camera.zoom < reach
+    return element.points.enumerated().filter(p => near(p.1)).last?.0
+  }
+
+  /// The pieces that show their middle, as something to pull at.
+  func open_pieces(element: Element) -> List<int> {
+    if element.points.count < 2 || element.is_elbow { return [] }
+    if !is_editing_line && element.points.count > 2 { return [] }
+    return List.filled(element.points.count - 1, 0)
+      .enumerated()
+      .map(p => p.0)
+      .filter(p => length_of(piece_places(element, p)) * camera.zoom >= 40.0)
+  }
+
+  func piece_at(element: Element, place: Vec) -> int? {
+    let near = (p: int) => board.middle_of_piece(element, p).distance(place) * camera.zoom <= reach
+    return open_pieces(element).find(near)
+  }
+
+  /// Tries to grab something of the selected line.
+  mutating func press_line(touch: Touch) -> bool {
+    let element = line_element() else { return false }
+    if element.is_locked { return false }
+    let known = line ?? Line(element.id)
+    let place = camera.on_board(touch.place)
+    grab.points = known.points
+    let adds = touch.held.alt && known.is_open
+    if let index = if adds { none } else { point_at(element, place) } {
+      let is_wide = touch.held.shift || known.points.contains(index)
+      line = known.with(points: if is_wide { known.points.union([index]) } else { [index] })
+      hold_point(index, offset: place.minus(board.on_board(element, element.points[index])))
+      return true
+    }
+    if let piece = piece_at(element, place) {
+      act = .bending(piece)
+      return true
+    }
+    if adds {
+      board.change(element.id, e => with_points(e, e.points.concat([e.points[0]])))
+      let last = element.points.count
+      line = known.with(points: [last])
+      grab.board = board
+      hold_point(last, offset: .zero)
+      move_point(touch, last, .zero)
+      return true
+    }
+    if let label = board.label_of(element) {
+      if !touch.held.alt && board.hits_label(element, place) {
+        act = .sliding(place.minus(board.placed(label).box.center))
+        return true
+      }
+    }
+    return false
+  }
+
+  mutating func hold_point(index: int, offset: Vec) {
+    act = .pulling(index, offset)
+    let element = line_element() else { return }
+    let pivot = element.points[if index == 0 { 1 } else { index - 1 }]
+    let way = element.points[index].minus(pivot)
+    grab.angle = if way == .zero { none } else { way.y.atan2(way.x) }
+  }
+
+  /// Makes a point of the middle that was pressed, once it is clear that it is pulled.
+  mutating func bend(touch: Touch, piece: int) {
+    if !is_editing_line && touch.place.distance(grab.touch.place) < 10.0 { return }
+    let element = line_element() else { return }
+    let place = board.in_element(element, near(camera.on_board(touch.place), touch.held))
+    board.change(
+      element.id,
+      e => with_points(e, e.points.take(piece + 1).concat([place]).concat(e.points.drop(piece + 1))),
+    )
+    line = Line(element.id, points: [piece + 1], is_open: is_editing_line)
+    grab.board = board
+    grab.has_moved = true
+    hold_point(piece + 1, offset: .zero)
+    move_point(touch, piece + 1, .zero)
+  }
+
+  /// Moves the selected points as far as the one that is held.
+  mutating func move_point(touch: Touch, index: int, offset: Vec) {
+    let before = grab.board
+    let element = before.get(line?.id) else { return }
+    let place = camera.on_board(touch.place)
+    let points = (line?.points ?? [index]).to_list()
+    let is_locked = touch.held.shift && points.count == 1
+    let pivot = before.on_board(element, element.points[if index == 0 { 1 } else { index - 1 }])
+    let goal = if is_locked {
+      locked(pivot, near(place, touch.held), grab.angle)
+    } else {
+      near(place.minus(offset), touch.held)
+    }
+    let by = before.in_element(element, goal).minus(element.points[index])
+    var moves: Map<int, Vec> = [:]
+    for p in points { moves[p] = element.points[p].plus(by) }
+
+    let last = element.points.count - 1
+    let at_start = points.contains(0)
+    let is_end = at_start != points.contains(last)
+    let other = before.get(element.binding(!at_start)?.to)
+    let snaps = snaps_to_middles && !is_locked && !has_grid
+    let pulled = before.pulled(
+      element.id,
+      moves,
+      Pull(
+        pointer: place,
+        zoom: camera.zoom,
+        is_on_grid: has_grid,
+        is_locked: is_locked,
+        goes_inside: touch.held.alt,
+        binds: binds != touch.held.control,
+        snaps: snaps,
+        other_was_inside: element.binding(!at_start)?.meeting == .inside,
+        other_focus: grab.focus,
+      ),
+    )
+    board = pulled.board
+    hover = Hover(
+      point: index,
+      target: pulled.target,
+      middle: if snaps { pulled.middle } else { none },
+      at: touch.place,
+    )
+    if let shape = other {
+      if is_end && grab.focus == none && pulled.target != shape.id {
+        let end = before.on_board(element, element.points[if at_start { last } else { 0 }])
+        grab.focus = before.aim(element, end, shape, at_start: !at_start, zoom: camera.zoom, snaps: snaps)
+      }
+    }
+    if let target = pulled.target {
+      if is_end { board.raise_above(element.id, target) }
+    }
+  }
+
+  /// Ends that meet close the line. A click selects only the point that was clicked, or takes it out with Shift.
+  mutating func release_point(touch: Touch, index: int) {
+    let known = line else { return }
+    if grab.has_moved {
+      board.change(known.id, e => e.tidied(camera.zoom))
+      if board.get(known.id)?.is_nothing == true { board.remove([known.id]) }
+    } else {
+      var points = known.points
+      if touch.held.shift {
+        if grab.points.contains(index) { points.remove(index) }
+      } else {
+        points = [index]
+      }
+      line = known.with(points: points)
+    }
+    if !known.is_open { line = line?.with(points: []) }
+    find_line()
+  }
+
+  mutating func slide_label(touch: Touch, offset: Vec) {
+    let element = grab.board.get(line?.id) else { return }
+    let along = board.along_at(element, camera.on_board(touch.place).minus(offset))
+    if let label = element.label {
+      board.change(label, t => t.with(words: t.words.with(along: along)))
+    }
+  }
+
+  // Point by point
+
+  /// Starts or ends editing the points of the only selected line.
+  mutating func toggle_line() {
+    let known = line else { return }
+    if line_element()?.is_elbow == true { return }
+    line = Line(known.id, is_open: !known.is_open)
+    if known.is_open {
+      board.change(known.id, e => if e.kind == .line && !is_closed(e.points) {
+        e.with(is_polygon: false)
+      } else {
+        e
+      })
+    }
+    commit()
+  }
+
+  /// Takes the selected points out. Without points, there is no line.
+  mutating func remove_points() {
+    let known = line else { return }
+    let element = line_element() else { return }
+    let last = element.points.count - 1
+    let points = known.points
+    if points.is_empty { return }
+    if points.count > last {
+      board.remove([element.id])
+      select_none()
+      commit()
+      return
+    }
+    let is_gone = (i: int) =>
+      points.contains(i)
+      || (element.is_polygon && (i == 0 || i == last) && (points.contains(0) || points.contains(last)))
+    var rest = element.points.enumerated().filter(p => !is_gone(p.0)).map(p => p.1)
+    if element.is_polygon && rest.first != rest.last { rest.push(rest[0]) }
+    if points.contains(0) { board.unbind(element.id, at_start: true) }
+    if points.contains(last) { board.unbind(element.id, at_start: false) }
+    board.change(element.id, e => with_points(e, rest).tidied(camera.zoom))
+    if board.get(element.id)?.is_nothing == true {
+      board.remove([element.id])
+      select_none()
+    } else {
+      board.refit(element.id)
+      let first = points.to_list()[0]
+      line = known.with(points: [max(first - 1, 0)])
+    }
+    commit()
+  }
+
+  /// Puts a new point after each selected one, half way to the next. After the last, it goes a little further.
+  mutating func double_points() {
+    let known = line else { return }
+    let element = line_element() else { return }
+    var next: List<Vec> = []
+    var new: Set<int> = []
+    for (index, point) in element.points.enumerated() {
+      next.push(point)
+      if !known.points.contains(index) { continue }
+      new.insert(next.count)
+      next.push(if let after = element.points.get(index + 1) {
+        point.middle(after)
+      } else {
+        point.plus(Vec(30.0, 30.0))
+      })
+    }
+    board.change(element.id, e => with_points(e, next))
+    board.refit(element.id)
+    line = known.with(points: new)
+    commit()
+  }
+
+  /// Selects the points in a box.
+  mutating func box_points(touch: Touch) {
+    let element = line_element() else { return }
+    let area = grab_box(touch)
+    act = .boxing(area)
+    let inside =
+      element.points.enumerated().filter(p => area.contains(board.on_board(element, p.1))).map(p => p.0)
+    line = line?.with(points: if touch.held.shift {
+      grab.points.union(Set.from(inside))
+    } else {
+      Set.from(inside)
+    })
+  }
+}
+
+func bent() -> Editor {
+  var editor = Editor()
+  editor.open(Board.of([
+    Element(
+      id: "a",
+      kind: .line,
+      x: 0.0,
+      y: 0.0,
+      width: 100.0,
+      height: 50.0,
+      points: [.zero, Vec(50.0, 50.0), Vec(100.0, 0.0)],
+    ),
+  ]))
+  editor.select_one("a")
+  return editor
+}
+
+test "should allow dragging line from midpoint in 2 pointer lines" {
+  var editor = Editor()
+  editor.open(Board.of([
+    Element(
+      id: "a",
+      kind: .line,
+      x: 0.0,
+      y: 0.0,
+      width: 100.0,
+      height: 0.0,
+      points: [.zero, Vec(100.0, 0.0)],
+    ),
+  ]))
+  editor.select_one("a")
+  editor.press(Touch(Vec(50.0, 0.0)))
+  editor.move(Touch(Vec(50.0, 5.0)))
+  expect editor.board.get("a")?.points.count == 2
+  editor.move(Touch(Vec(50.0, 40.0)))
+  editor.release(Touch(Vec(50.0, 40.0)))
+  expect editor.board.get("a")?.points == [.zero, Vec(50.0, 40.0), Vec(100.0, 0.0)]
+  expect editor.history.past.count == 1
+}
+
+test "a point follows the pointer, and the box with it" {
+  var editor = bent()
+  editor.press(Touch(Vec(2.0, 1.0)))
+  editor.move(Touch(Vec(-18.0, 11.0)))
+  editor.release(Touch(Vec(-18.0, 11.0)))
+  let line = editor.board.get("a")
+  expect line?.at == Vec(-20.0, 10.0)
+  expect line?.points == [.zero, Vec(70.0, 40.0), Vec(120.0, -10.0)]
+}
+
+test "should enter line editor with Ctrl+Enter, and leave it" {
+  var editor = bent()
+  editor.toggle_line()
+  expect editor.is_editing_line && editor.history.past.count == 1
+  editor.press(Touch(Vec(50.0, 50.0)))
+  editor.release(Touch(Vec(50.0, 50.0)))
+  expect editor.line?.points.to_list() == [1]
+  editor.press(Touch(Vec(100.0, 0.0), held: Held(shift: true)))
+  editor.release(Touch(Vec(100.0, 0.0), held: Held(shift: true)))
+  expect editor.line?.points.to_list() == [1, 2]
+  editor.press(Touch(Vec(400.0, 400.0)))
+  expect !editor.is_editing_line
+}
+
+test "ends that meet make a polygon, and it stays closed" {
+  var editor = bent()
+  editor.board.change("a", e => with_points(e, e.points.concat([Vec(50.0, -40.0)])))
+  editor.press(Touch(Vec(50.0, -40.0)))
+  editor.move(Touch(Vec(4.0, 3.0)))
+  editor.release(Touch(Vec(4.0, 3.0)))
+  expect editor.board.get("a")?.is_polygon == true
+  expect editor.board.get("a")?.points.last == Vec.zero
+  editor.toggle_line()
+  editor.line = editor.line?.with(points: [0])
+  editor.remove_points()
+  // Three points are left, and two of them are the same.
+  expect editor.board.get("a")?.points.count == 3
+}
+
+test "deleting all points deletes the line" {
+  var editor = bent()
+  editor.toggle_line()
+  editor.line = editor.line?.with(points: [0, 1, 2])
+  editor.remove_points()
+  expect editor.board.all.is_empty
+}
+
+test "should duplicate the selected points" {
+  var editor = bent()
+  editor.toggle_line()
+  editor.line = editor.line?.with(points: [0, 2])
+  editor.double_points()
+  expect editor.board.get("a")?.points
+    == [.zero, Vec(25.0, 25.0), Vec(50.0, 50.0), Vec(100.0, 0.0), Vec(130.0, 30.0)]
+  expect editor.line?.points.to_list() == [1, 4]
+}

@@ -1,0 +1,325 @@
+//! Saves a board as a file that the original can open. What this program doesn't know is written again as it was.
+
+import elements.board.{Board}
+import elements.copies.{Dice}
+import elements.element.{Binding, Element, Look, Roundness, Words}
+import elements.text.{Letters}
+import files.json.{Json, json_texts, read_json}
+import files.names
+import files.reading.{Opened, open_text}
+import vec.{Vec}
+
+/// What is saved beside the elements.
+export struct Paper {
+  background: string = "#ffffff"
+  grid: int = 20
+  has_grid: bool = false
+  lock_groups: Set<string> = []
+  /// The data of pictures from files that were opened.
+  pictures: Map<string, Json> = [:]
+}
+
+export func file_text(board: Board, paper: Paper) -> string {
+  var locked: Map<string, Json> = [:]
+  for group in paper.lock_groups.to_list() { locked[group] = .flag(true) }
+  let state: Map<string, Json> = [
+    "gridSize": .number(float(paper.grid)),
+    "gridStep": .number(5.0),
+    "gridModeEnabled": .flag(paper.has_grid),
+    "viewBackgroundColor": .text(paper.background),
+    "lockedMultiSelections": .object(locked),
+  ]
+  let elements = written(board, board.all)
+  var used: Map<string, Json> = [:]
+  for element in elements {
+    let id = element.at("fileId").as_text else { continue }
+    if let picture = paper.pictures[id] { used[id] = picture }
+  }
+  return Json.object([
+    "type": .text("excalidraw"),
+    "version": .number(2.0),
+    "source": .text("drawing_board"),
+    "elements": .list(elements),
+    "appState": .object(state),
+    "files": .object(used),
+  ]).written()
+}
+
+/// What goes to the clipboard, so that it can also be pasted into the original.
+export func clipboard_text(board: Board, ids: Set<string>) -> string = Json.object([
+  "type": .text("excalidraw/clipboard"),
+  "elements": .list(written(board, board.some(ids))),
+  "files": .object([:]),
+]).written()
+
+func written(board: Board, elements: List<Element>) -> List<Json> =
+  elements.enumerated().map(e => written_element(board, e.1, order_key(e.0)))
+
+/// Keys that sort like the elements: a0 to az, b00 to bzz, and then c000.
+func order_key(index: int) -> string {
+  let digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+  let digit = (value: int) => digits.slice(value % 62, value % 62 + 1)
+  if index < 62 { return "a" + digit(index) }
+  let more = index - 62
+  if more < 3844 { return "b" + digit(more / 62) + digit(more) }
+  let most = more - 3844
+  return "c" + digit(most / 3844) + digit(most / 62) + digit(most)
+}
+
+func written_element(board: Board, e: Element, key: string) -> Json {
+  let source = read_json(e.source) ?? .nothing
+  var out: Map<string, Json> = if let .object(all) = source { all } else { [:] }
+  out["index"] = .text(key)
+  if e.kind == .unknown { return .object(out) }
+  let look = e.look
+  let bound = [e.label]
+    .compact_map(l => l)
+    .map(id => reference(id, "text"))
+    .concat(e.arrows.map(id => reference(id, "arrow")))
+  let known: Map<string, Json> = [
+    "id": .text(e.id),
+    "type": .text(e.kind.written),
+    "x": .number(e.x),
+    "y": .number(e.y),
+    "width": .number(e.width),
+    "height": .number(e.height),
+    "angle": .number(e.angle),
+    "strokeColor": .text(look.stroke),
+    "backgroundColor": .text(look.background),
+    "fillStyle": .text(look.fill.written),
+    "strokeWidth": .number(look.width),
+    "strokeStyle": .text(look.dash.name),
+    "roughness": .number(look.roughness),
+    "opacity": .number(look.opacity),
+    "groupIds": json_texts(e.groups),
+    "frameId": source.at("frameId"),
+    "roundness": written_roundness(e.roundness),
+    "seed": .number(float(e.seed)),
+    "version": .number(float(e.version)),
+    "versionNonce": .number(source.at("versionNonce").as_number ?? 0.0),
+    "isDeleted": .flag(false),
+    "boundElements": .list(bound.concat(unknown_bound(board, source))),
+    "updated": .number(source.at("updated").as_number ?? 1.0),
+    "link": if let link = e.link { .text(link) } else { .nothing },
+    "locked": .flag(e.is_locked),
+  ]
+  for (name, value) in known.entries { out[name] = value }
+  for old in ["strokeSharpness", "boundElementIds", "font", "baseline"] { out.remove(old) }
+  if e.kind.has_points { out["points"] = .list(e.points.map(p => written_place(p))) }
+  if e.kind == .freehand {
+    out["pressures"] = .list(e.pressing.values.map(v => Json.number(v)))
+    out["simulatePressure"] = .flag(e.pressing.is_simulated)
+    out["strokeOptions"] = .object([
+      "variability": .text(if e.pressing.is_constant { "constant" } else { "variable" }),
+      "streamline": .number(e.pressing.streamline),
+    ])
+  }
+  if e.kind.is_linear {
+    let is_moved =
+      source.at("x").as_number != e.x
+      || source.at("y").as_number != e.y
+      || source.at("points") != out["points"]
+    for (name, binding) in [("startBinding", e.start), ("endBinding", e.end)] {
+      let kept = if !is_moved && is_unknown(board, source.at(name).at("elementId")) {
+        source.at(name)
+      } else {
+        .nothing
+      }
+      out[name] = if let known = binding { written_binding(known) } else { kept }
+    }
+    out["startArrowhead"] = if let head = e.start_head { .text(head.written) } else { .nothing }
+    out["endArrowhead"] = if let head = e.end_head { .text(head.written) } else { .nothing }
+    if e.kind == .arrow {
+      out["elbowed"] = .flag(e.is_elbow)
+    } else {
+      out["polygon"] = .flag(e.is_polygon)
+    }
+  }
+  if e.kind == .text {
+    for (name, value) in written_words(board, e.words, source).entries { out[name] = value }
+  }
+  return .object(out)
+}
+
+func written_words(board: Board, words: Words, source: Json) -> Map<string, Json> {
+  let old = source.at("containerId")
+  return [
+    "text": .text(words.text),
+    "fontSize": .number(words.size),
+    "fontFamily": .number(float(words.font)),
+    "textAlign": .text(words.across.written_across),
+    "verticalAlign": .text(words.down.written_down),
+    "containerId": if let id = words.container {
+      .text(id)
+    } else {
+      if is_unknown(board, old) { old } else { .nothing }
+    },
+    "originalText": .text(words.original),
+    "autoResize": .flag(words.is_loose),
+    "lineHeight": .number(words.line_height),
+    "labelPosition": if let along = words.along { .number(along) } else { .nothing },
+  ]
+}
+
+/// Whether a name of a file is one of an element that this program doesn't show, but still has.
+func is_unknown(board: Board, id: Json) -> bool = board.get(id.as_text)?.kind == .unknown
+
+func unknown_bound(board: Board, source: Json) -> List<Json> =
+  source.at("boundElements").items.filter(b => is_unknown(board, b.at("id")))
+
+func reference(id: string, kind: string) -> Json = .object(["id": .text(id), "type": .text(kind)])
+func written_place(place: Vec) -> Json = .list([.number(place.x), .number(place.y)])
+func written_binding(binding: Binding) -> Json = .object([
+  "elementId": .text(binding.to),
+  "fixedPoint": written_place(binding.place),
+  "mode": .text(binding.meeting.written),
+])
+
+func written_roundness(roundness: Roundness?) -> Json {
+  let round = roundness else { return .nothing }
+  return match round {
+    case legacy => .object(["type": .number(1.0)])
+    case proportional => .object(["type": .number(2.0)])
+    case adaptive(value) {
+      if let radius = value {
+        return .object(["type": .number(3.0), "value": .number(radius)])
+      }
+      return .object(["type": .number(3.0)])
+    }
+  }
+}
+
+func reopened(board: Board) -> Board =
+  open_text(file_text(board, Paper()), Letters(), Dice())?.board ?? Board()
+func read(elements: string) -> Board =
+  open_text("{\"type\":\"excalidraw\",\"elements\":[$elements]}", Letters(), Dice())?.board ?? Board()
+
+test "a board is the same after saving and opening" {
+  let card = Element(
+    id: "card",
+    kind: .rectangle,
+    x: 0.5,
+    y: 0.0,
+    width: 200.0,
+    height: 100.0,
+    angle: 0.25,
+    look: Look(background: "#ffc9c9", fill: .cross_hatch, dash: .dotted, roughness: 2.0, opacity: 30.0),
+    roundness: .adaptive(none),
+    label: "label",
+    groups: ["g"],
+  )
+  let label =
+    Element(id: "label", kind: .text, x: 0.0, y: 0.0, words: Words(original: "Hi\nyou", container: "card"))
+  let arrow = Element(
+    id: "arrow",
+    kind: .arrow,
+    x: -100.0,
+    y: 50.0,
+    points: [.zero, Vec(94.0, 0.0)],
+    width: 94.0,
+    end_head: .zero_or_many,
+  )
+  let pen = Element(
+    id: "pen",
+    kind: .freehand,
+    x: 1.0,
+    y: 2.0,
+    width: 3.0,
+    height: 4.0,
+    points: [.zero, Vec(3.0, 4.0)],
+  )
+  var board = Board.of([card, label, arrow, pen])
+  board.relabel("label")
+  board.bind("arrow", at_start: false, target: "card", focus: Vec(30.0, 50.0), meeting: .orbit)
+  let again = reopened(board)
+  let plain = (b: Board) => b.all.map(e => e.with(source: "", version: 1))
+  expect plain(again) == plain(board)
+  expect plain(reopened(again)) == plain(board)
+}
+
+test "what isn't known is kept" {
+  let board = read(
+    "{\"type\":\"image\",\"id\":\"i\",\"fileId\":\"f\",\"x\":3},{\"type\":\"ellipse\",\"id\":\"e\","
+      + "\"width\":10,\"height\":5,\"arc\":{\"start\":1},\"customData\":{\"a\":[1]}}",
+  )
+  expect board.all.map(e => e.kind) == [.unknown, .ellipse]
+  let saved = written(board, board.all)
+  expect saved[0].at("fileId").as_text == "f" && saved[0].at("x").as_number == 3.0
+  expect saved[1].at("arc").at("start").as_number == 1.0
+  expect saved[1].at("customData").at("a").items == [Json.number(1.0)]
+}
+
+test "what was locked as one is still so in a file" {
+  let text = file_text(Board(), Paper(lock_groups: ["g"]))
+  expect open_text(text, Letters(), Dice())?.lock_groups == Set.from(["g"])
+}
+
+test "the data of pictures is kept as long as an element needs it" {
+  let file =
+    "{\"type\":\"excalidraw\",\"elements\":[{\"type\":\"image\",\"id\":\"i\",\"fileId\":\"f\"}],"
+    + "\"files\":{\"f\":{\"dataURL\":\"data:,a\"},\"old\":{}}}"
+  let opened = open_text(file, Letters(), Dice()) ?? Opened(Board())
+  let saved =
+    (board: Board) => (read_json(file_text(board, Paper(pictures: opened.pictures))) ?? .nothing).at("files")
+  expect saved(opened.board).at("f").at("dataURL").as_text == "data:,a"
+  expect saved(opened.board).at("old") == .nothing && saved(Board()).at("f") == .nothing
+}
+
+test "what is too large to be drawn is kept" {
+  let board = read(
+    "{\"type\":\"rectangle\",\"id\":\"a\",\"width\":1e300,\"height\":10},"
+      + "{\"type\":\"line\",\"id\":\"b\",\"points\":[[0,0],[75001,0]]},"
+      + "{\"type\":\"ellipse\",\"id\":\"c\",\"width\":20,\"height\":10,\"roughness\":1000000},"
+      + "{\"type\":\"diamond\",\"id\":\"d\",\"width\":75000,\"height\":10}",
+  )
+  expect board.all.map(e => e.kind) == [.unknown, .unknown, .unknown, .diamond]
+  expect written(board, board.all)[0].at("width").as_number == 1e300
+}
+
+test "should restore old and damaged elements" {
+  let board = read(
+    "{\"type\":\"draw\",\"id\":\"a\",\"points\":[[5,5],[25,5],null]},"
+      + "{\"type\":\"arrow\",\"id\":\"b\",\"width\":30,\"height\":0,\"strokeSharpness\":\"round\"},"
+      + "{\"type\":\"text\",\"id\":\"b\",\"text\":\"old\",\"font\":\"28px Cascadia\",\"height\":33.6},"
+      + "{\"type\":\"rectangle\",\"id\":\"c\",\"width\":-20,\"height\":10,\"x\":50,\"strokeWidth\":0},"
+      + "{\"type\":\"rectangle\",\"id\":\"gone\",\"width\":20,\"height\":10,\"isDeleted\":true},"
+      + "{\"type\":\"ellipse\",\"id\":\"small\"}",
+  )
+  let all = board.all
+  expect all.count == 4
+  expect all[0].kind == .line && all[0].x == 5.0 && all[0].points == [.zero, Vec(20.0, 0.0)]
+  expect all[1].end_head == .arrow && all[1].points[1].x == 30.0 && all[1].roundness == .proportional
+  expect all[2].id != "b" && all[2].words.size == 28.0 && all[2].words.font == 3
+  expect (all[2].words.line_height - 1.2).abs() < 0.0001
+  expect all[3].x == 30.0 && all[3].width == 20.0 && all[3].look.width == 2.0
+}
+
+test "should restore bindings of old files" {
+  let board = read(
+    "{\"type\":\"rectangle\",\"id\":\"r\",\"width\":100,\"height\":100},"
+      + "{\"type\":\"arrow\",\"id\":\"a\",\"x\":-100,\"y\":50,\"points\":[[0,0],[92,0]],"
+      + "\"endBinding\":{\"elementId\":\"r\",\"focus\":0.1,\"gap\":8},\"startBinding\":{\"elementId\":\"no\",\"focus\":0,\"gap\":1}}",
+  )
+  let arrow = board.get("a") ?? Element(id: "", kind: .arrow, x: 0.0, y: 0.0)
+  expect arrow.start == none
+  expect arrow.end?.meeting == .orbit && board.get("r")?.arrows == ["a"]
+}
+
+test "a text and its shape find each other, and lie together" {
+  let board = read(
+    "{\"type\":\"text\",\"id\":\"t\",\"text\":\"Hi\",\"width\":20,\"height\":25,\"containerId\":\"r\"},"
+      + "{\"type\":\"ellipse\",\"id\":\"e\",\"width\":9,\"height\":9},"
+      + "{\"type\":\"rectangle\",\"id\":\"r\",\"width\":100,\"height\":100}",
+  )
+  expect board.all.map(e => e.id) == ["e", "r", "t"]
+  expect board.get("r")?.label == "t"
+}
+
+test "keys for the order are sorted" {
+  let keys = [0, 1, 61, 62, 63, 3905, 3906, 9999].map(i => order_key(i))
+  expect keys == keys.sorted() && keys[0] == "a0" && keys[3] == "b00"
+}
+
+test "should say no to other files" {
+  for text in ["", "{}", "{\"type\":\"other\"}", "[]"] { expect open_text(text, Letters(), Dice()) == none }
+}

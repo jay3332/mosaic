@@ -1,0 +1,270 @@
+//! Where every press, pull and release of the pointer goes, and the wheel, and two fingers.
+
+import editor.editor.{Editor, Grab, Held, Hover, Touch}
+import elements.handles.{Handle, handle_at}
+import vec.{Vec}
+
+/// What the pointer looks like.
+export enum Pointing {
+  case arrow
+  case cross
+  case hand
+  case fist
+  case finger
+  case move
+  case text
+  case eraser
+  /// Along a side that can be pulled.
+  case level
+  case upright
+  case turn
+}
+
+export extend Editor {
+  mutating func press(touch: Touch) {
+    if act != .nothing { return }
+    if touch.hold == .pen && !has_seen_pen {
+      has_seen_pen = true
+      is_pen_only = true
+      style = style.with(is_pressed: true)
+    }
+    grab = Grab(touch: touch, board: board, selection: selection, last: touch.place)
+    hover = Hover()
+    let is_finger_only = is_pen_only && touch.hold == .touch && tool != .selection && tool != .text
+    if touch.button != .main || tool == .hand || is_finger_only {
+      act = .panning
+      return
+    }
+    match tool {
+      case selection => press_to_select(touch)
+      case eraser => press_to_erase(touch)
+      case text => press_to_write(touch)
+      case freehand => press_to_ink(touch)
+      case arrow => press_to_lay(touch, .arrow)
+      case line => press_to_lay(touch, .line)
+      case _ => press_to_shape(touch, tool.kind ?? .rectangle)
+    }
+  }
+
+  mutating func move(touch: Touch) {
+    match act {
+      case nothing => hover_at(touch)
+      case panning {
+        // The second button opens a menu, if the hand is still.
+        if grab.touch.button == .second && !grab.has_moved && touch.place.distance(grab.touch.place) <= 5.0 {
+          return
+        }
+        grab.has_moved = true
+        camera = camera.scrolled(by: touch.place.minus(grab.last))
+        grab.last = touch.place
+      }
+      case pressing => pull_selection(touch)
+      case moving => move_selection(touch)
+      case boxing(_) => box(touch)
+      case stretching(handle, offset) => stretch(touch, handle, offset)
+      case turning => turn(touch)
+      case pulling(index, offset) {
+        if !grab.has_moved && touch.place.distance(grab.touch.place) < 2.0 { return }
+        grab.has_moved = true
+        move_point(touch, index, offset)
+      }
+      case bending(piece) => bend(touch, piece)
+      case sliding(offset) {
+        if !grab.has_moved && touch.place.distance(grab.touch.place) < 10.0 { return }
+        grab.has_moved = true
+        slide_label(touch, offset)
+      }
+      case making => shape(touch)
+      case lining {
+        let is_first = laying?.is_stepwise != true
+        if is_first && !grab.has_moved && touch.place.distance(grab.touch.place) < 10.0 { return }
+        grab.has_moved = true
+        lay(touch)
+      }
+      case inking => ink(touch)
+      case erasing => erase(touch)
+      case placing_text => place_text(touch)
+    }
+  }
+
+  mutating func release(touch: Touch) {
+    let was = act
+    act = .nothing
+    match was {
+      case nothing => return
+      case panning => return
+      case pressing => release_selection(touch)
+      case pulling(index, _) => release_point(touch, index)
+      case sliding(_) {
+        if !grab.has_moved { click_label(touch) }
+      }
+      case stretching(_, _) => release_size(touch)
+      case turning => release_size(touch)
+      case making => return release_shape()
+      case lining => return release_line(touch)
+      case inking => return release_ink(touch)
+      case erasing => return release_eraser()
+      case placing_text => return release_text(touch)
+      case _ {}
+    }
+    hover = Hover()
+    if writing == none { commit() }
+  }
+
+  /// What was made too small to be seen is gone.
+  mutating func release_size(touch: Touch) {
+    if !grab.has_moved { return release_selection(touch) }
+    let gone = selected.filter(e => e.is_nothing).map(e => e.id)
+    if !gone.is_empty {
+      board.remove(Set.from(gone))
+      select(selection)
+    }
+  }
+
+  /// A click on the text of the selected arrow writes in it.
+  mutating func click_label(touch: Touch) {
+    let label = line_element()?.label else { return }
+    if touch.hold != .touch && !touch.held.shift && !touch.held.control { write_in(label) }
+  }
+
+  /// A second finger ends what the first has begun. The start of a freehand line was only a finger that came down.
+  mutating func give_up() {
+    if act == .inking {
+      if (board.get(new)?.points.count ?? 0) < 10 {
+        board = grab.board
+        new = none
+        act = .nothing
+        pass_over()
+        return
+      }
+    }
+    if act == .placing_text {
+      board = grab.board
+      new = none
+      act = .nothing
+      return
+    }
+    release(Touch(grab.last, held: grab.touch.held, hold: grab.touch.hold))
+  }
+
+  /// Ends everything that isn't finished.
+  mutating func finish() {
+    if writing != none { finish_writing() }
+    if laying != none { finish_line(keeps_last: false) }
+    if act != .nothing { give_up() }
+  }
+
+  // Moving without a button
+
+  mutating func hover_at(touch: Touch) {
+    if let line = laying {
+      if line.is_stepwise { lay(touch) }
+      return
+    }
+    let place = camera.on_board(touch.place)
+    var next = Hover()
+    if tool == .selection {
+      if let element = line_element() {
+        if !element.is_locked {
+          next.point = point_at(element, place)
+          if next.point == none { next.piece = piece_at(element, place) }
+        }
+      }
+    } else if tool == .arrow {
+      if binds != touch.held.control {
+        next.target = board.target_at(place, camera.zoom)?.id
+        if let shape = board.get(next.target) {
+          if snaps_to_middles && !has_grid {
+            next.middle = board.snapped_to_side(shape, place, camera.zoom)
+          }
+        }
+      }
+    } else if tool == .text {
+      match spot_at(place, touch.held) {
+        case text(id) => next.target = id
+        case shape(id) => next.target = id
+        case free {}
+      }
+    }
+    if next.target != none { next.at = touch.place }
+    if next != hover { hover = next }
+  }
+
+  /// What the pointer looks like at a place, while nothing is pressed or while something is pulled.
+  func pointing_at(touch: Touch) -> Pointing {
+    match act {
+      case panning => return .fist
+      case turning => return .fist
+      case moving => return .move
+      case stretching(handle, _) => return pointing_of(handle)
+      case sliding(_) => return .fist
+      case _ {}
+    }
+    let place = camera.on_board(touch.place)
+    return match tool {
+      case hand => .hand
+      case eraser => .eraser
+      case text => if let .text(_) = spot_at(place, touch.held) { .text } else { .cross }
+      case selection => if act == .nothing { pointing_to_select(touch, place) } else { .arrow }
+      case _ => if laying != none && ends_here(touch) { .finger } else { .cross }
+    }
+  }
+
+  func pointing_to_select(touch: Touch, place: Vec) -> Pointing {
+    if hover.point != none || hover.piece != none { return .finger }
+    if let frame = handle_frame(is_touched: touch.hold == .touch) {
+      if let handle = handle_at(frame, place, camera.zoom, touch.hold) { return pointing_of(handle) }
+    }
+    if is_in_common_box(place) { return .move }
+    let hit = under(place, locked: true).first else { return .arrow }
+    if hit.is_locked { return .arrow }
+    if single?.id == hit.id && !touch.held.shift {
+      if hit.kind == .text { return .text }
+      if board.hits_label(hit, place) {
+        return if hit.kind == .arrow { .hand } else { .text }
+      }
+    }
+    return .move
+  }
+
+  /// Selects what a menu is asked for. Also what is locked, so that it can be unlocked. True if there is something.
+  mutating func take_for_menu(at: Vec) -> bool {
+    finish()
+    let place = camera.on_board(at)
+    if let hit = under(place, locked: true).first {
+      let id = board.container_of(hit)?.id ?? hit.id
+      if !selection.ids.contains(id) {
+        select_one(id)
+        commit()
+      }
+      return true
+    }
+    return is_in_common_box(place)
+  }
+
+  // Wheel and two fingers
+
+  /// With Control, a wheel zooms to the pointer. Otherwise it scrolls, and with Shift to the side.
+  mutating func wheel(delta: Vec, at: Vec, held: Held) {
+    // The wheel lies below the finger that holds it down, so it zooms then without a key.
+    let is_held = act == .panning && grab.touch.button == .middle
+    if act == .panning && !is_held { return }
+    if delta.y != 0.0 && (is_held || (!held.shift && (held.control || zooms_by_wheel))) {
+      camera = camera.wheeled(delta.y, around: at)
+    } else if held.shift {
+      let along = if delta.y != 0.0 { -delta.y } else { -delta.x }
+      camera = camera.scrolled(by: if held.control { Vec(0.0, along) } else { Vec(along, 0.0) })
+    } else {
+      camera = camera.scrolled(by: Vec(-delta.x, -delta.y))
+    }
+  }
+}
+
+func pointing_of(handle: Handle) -> Pointing = match handle {
+  case rotation => .turn
+  case left => .level
+  case right => .level
+  case top => .upright
+  case bottom => .upright
+  case _ => .move
+}

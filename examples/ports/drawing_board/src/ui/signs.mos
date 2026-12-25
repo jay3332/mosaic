@@ -1,0 +1,176 @@
+//! Paints what is on top of the drawing, and the grid below it.
+
+import editor.camera.{Camera}
+import editor.signs.{Dot, Edge, Knob, Mooring}
+import elements.handles.{Hold}
+import ui.desk.{desk}
+import ui.picture.{point, rect}
+import vec.{Bounds, Vec}
+
+func way(places: List<Vec>, closes: bool = true) -> Path {
+  var path = Path()
+  for (i, place) in places.enumerated() {
+    if i == 0 { path.move_to(point(place)) } else { path.line_to(point(place)) }
+  }
+  if closes { path.close() }
+  return path
+}
+
+func dashes(dash: (float, float)?) -> List<px> =
+  if let (long, gap) = dash { [1px * long, 1px * gap] } else { [] }
+
+/// Lines of a grid, every fifth a bit stronger. Lines that would be too close are left out.
+draw Lattice(scroll: Vec, zoom: float, grid: float, fine: Color, strong: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let step = grid * zoom
+    let shows_fine = step >= 10.0
+    let line = (at: float, i: int, is_upright: bool) => {
+      let is_strong = i % 5 == 0
+      if !is_strong && !shows_fine { return }
+      // In the middle of a pixel, a thin line stays thin.
+      let at = 1px * (at.floored() + 0.5)
+      canvas.line(
+        if is_upright { Point(at, 0px) } else { Point(0px, at) },
+        if is_upright { Point(at, size.height) } else { Point(size.width, at) },
+        Stroke(1px, if is_strong { strong } else { fine }, dash: if is_strong { [] } else { [3px, 3px] }),
+      )
+    }
+    let (left, top) = ((-scroll.x / grid).floor(), (-scroll.y / grid).floor())
+    for i in left..(left + (size.width / 1px / step).ceil() + 1) {
+      line((float(i) * grid + scroll.x) * zoom, i, true)
+    }
+    for i in top..(top + (size.height / 1px / step).ceil() + 1) {
+      line((float(i) * grid + scroll.y) * zoom, i, false)
+    }
+  }
+}
+
+draw Marks(
+  edges: List<Edge>,
+  knobs: List<Knob>,
+  dots: List<Dot>,
+  mooring: Mooring?,
+  box: Bounds?,
+  trail: List<Vec>,
+  knob_size: float,
+  tint: Color,
+  group: Color,
+  locked: Color,
+  target: Color,
+  paper: Color,
+  shade: Color,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    if let box = box {
+      canvas.fill_rect(rect(box), tint.faded(6%))
+      canvas.stroke_rect(rect(box), Stroke(1px, tint))
+    }
+    if let shape = mooring {
+      canvas.stroke_path(way(shape.outline), Stroke(1px * shape.width, target))
+      if let near = shape.near { canvas.fill_circle(point(near), 4px, shade) }
+      if let middle = shape.middle { canvas.fill_circle(point(middle), 4px, target) }
+    }
+    for edge in edges {
+      let color = match edge.tone {
+        case chosen => tint
+        case group => group
+        case locked => locked
+      }
+      canvas.stroke_path(way(edge.corners), Stroke(1px, color, dash: dashes(edge.dash)))
+    }
+    for knob in knobs {
+      let half = knob_size / 2.0
+      if knob.handle == .rotation {
+        canvas.fill_circle(point(knob.at), 1px * half, paper)
+        canvas.stroke_circle(point(knob.at), 1px * half, Stroke(1px, tint))
+      } else {
+        let box = rect(Bounds(knob.at.x - half, knob.at.y - half, knob.at.x + half, knob.at.y + half))
+        canvas.fill_rect(box, paper, radius: 2px)
+        canvas.stroke_rect(box, Stroke(1px, tint), radius: 2px)
+      }
+    }
+    for dot in dots {
+      let at = point(dot.at)
+      if dot.is_hovered { canvas.fill_circle(at, 10px, tint.faded(40%)) }
+      if dot.is_middle {
+        canvas.fill_circle(at, 1px * dot.radius, tint.faded(60%))
+        continue
+      }
+      if !dot.is_doubled || dot.is_chosen {
+        canvas.fill_circle(at, 1px * dot.radius, if dot.is_chosen { tint } else { paper })
+      }
+      canvas.stroke_circle(at, 1px * dot.radius, Stroke(1px, tint))
+    }
+    if trail.count > 1 {
+      for i in 1..<trail.count {
+        // The trail of the eraser gets thinner toward its end.
+        let part = float(i) / float(trail.count)
+        canvas.line(
+          point(trail[i - 1]),
+          point(trail[i]),
+          Stroke(1px * (part * 5.0), shade.faded(40%), cap: .round),
+        )
+      }
+    }
+  }
+}
+
+/// The grid, if it is on.
+export component GridLines {
+  consume desk
+  property tint: Color
+  computed camera: Camera = desk.camera
+  if desk.editor.has_grid {
+    Lattice(
+      width: .fill,
+      height: .fill,
+      scroll: camera.scroll,
+      zoom: camera.zoom,
+      grid: desk.editor.grid,
+      fine: tint.faded(11%),
+      strong: tint.faded(16%),
+    )
+  }
+}
+
+/// Everything that shows what is selected, and what the pointer would do.
+export component Signs {
+  consume desk
+  property paper: Color
+  property ink: Color
+  computed hold: Hold = desk.hold
+  computed edges: List<Edge> = desk.editor.edges(hold)
+  computed knobs: List<Knob> = desk.editor.knobs(hold)
+  computed dots: List<Dot> = desk.editor.dots
+  computed mooring: Mooring? = desk.editor.mooring
+  computed trail: List<Vec> = desk.editor.trail.map(p => desk.camera.on_screen(p))
+  computed box: Bounds? = if let .boxing(box) = desk.editor.act {
+    let (a, b) =
+      (desk.camera.on_screen(Vec(box.left, box.top)), desk.camera.on_screen(Vec(box.right, box.bottom)))
+    Bounds(a.x, a.y, b.x, b.y)
+  } else {
+    none
+  }
+
+  Marks(
+    width: .fill,
+    height: .fill,
+    edges: edges,
+    knobs: knobs,
+    dots: dots,
+    mooring: mooring,
+    box: box,
+    trail: trail,
+    knob_size: match hold {
+      case mouse => 8.0
+      case pen => 11.0
+      case touch => 13.0
+    },
+    tint: color.sign,
+    group: ink,
+    locked: color.line_strong,
+    target: color.target,
+    paper: paper,
+    shade: ink.faded(50%),
+  )
+}

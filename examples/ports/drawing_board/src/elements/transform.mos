@@ -1,0 +1,293 @@
+//! Changing the size of elements, and turning them. Everything is worked out from the board as it was when the
+//! pull began. `none` means that the elements can't be that small, so that they stay as they are.
+
+import elements.board.{Board}
+import elements.element.{Element, rescaled}
+import elements.handles.{Handle}
+import elements.labels.{placed_in, room}
+import vec.{Bounds, Vec}
+
+/// Angles with Shift go in steps of 15 degrees.
+export const step = 0.2617993877991494
+
+/// How a pull changes sizes.
+export struct Stretch {
+  handle: Handle
+  /// With Shift.
+  keeps_ratio: bool = false
+  /// With Alt.
+  is_centered: bool = false
+
+  /// The place that stays where it is, from 0 to 1.
+  computed anchor: Vec = run(() => {
+    let (x, y) = handle.side
+    if is_centered { return Vec(0.5, 0.5) }
+    if keeps_ratio { return Vec((1.0 - x) / 2.0, (1.0 - y) / 2.0) }
+    // Without a ratio, a side pulls away from the corner before it.
+    let far = (own: float, other: float) => if own == 0.0 { other } else { own }
+    return Vec(if far(x, y) > 0.0 { 0.0 } else { 1.0 }, if far(y, x) > 0.0 { 0.0 } else { 1.0 })
+  })
+}
+
+/// An angle from 0 to a full turn.
+export func full_turn(angle: float) -> float {
+  let whole = 2.0 * float.pi
+  return angle - (angle / whole).floored() * whole
+}
+
+/// The angle from a center to the pointer, where 0 is up.
+export func angle_to(center: Vec, pointer: Vec, steps: bool) -> float {
+  let angle = 5.0 * float.pi / 2.0 + (pointer.y - center.y).atan2(pointer.x - center.x)
+  return if steps { ((angle + step / 2.0) / step).floored() * step } else { angle }
+}
+
+export extend Board {
+  /// Puts the label of a shape at its place, after the shape has moved or turned.
+  mutating func place_label(id: string) {
+    let shape = get(id) else { return }
+    if shape.kind == .arrow { return }
+    if let label = label_of(shape) { change(label.id, l => placed_in(shape, l)) }
+  }
+
+  /// Turns the selected elements so that their top points to the pointer.
+  func turned_to(ids: List<string>, pointer: Vec, center: Vec, steps: bool) -> Board {
+    var out = self
+    let some = ids.compact_map(id => get(id))
+    if some.count == 1 {
+      let one = some[0]
+      let angle = full_turn(angle_to(self.center(one), pointer, steps))
+      // A turned arrow doesn't point at its shapes any more.
+      if one.kind == .arrow {
+        out.unbind(one.id, at_start: true)
+        out.unbind(one.id, at_start: false)
+      }
+      out.change(one.id, e => e.with(angle: angle))
+      out.place_label(one.id)
+      out.follow(one.id)
+      return out
+    }
+    let angle = angle_to(center, pointer, steps)
+    for e in arrows_last(some) {
+      let middle = self.center(e)
+      let moved = middle.turned(center, angle).minus(middle)
+      out.change(e.id, e => e.moved(moved).with(angle: full_turn(angle + e.angle)))
+      out.place_label(e.id)
+      out.follow(e.id, except: Set.from(ids))
+      out.keep_bindings_in(ids, e)
+    }
+    return out
+  }
+
+  /// Unbinds an arrow from shapes that weren't changed with it.
+  mutating func keep_bindings_in(ids: List<string>, arrow: Element) {
+    for at_start in [true, false] {
+      if let binding = arrow.binding(at_start) {
+        if !ids.contains(binding.to) { unbind(arrow.id, at_start) }
+      }
+    }
+  }
+
+  /// Pulls a handle of the selected elements to the pointer.
+  func stretched(ids: List<string>, pointer: Vec, by: Stretch) -> Board? {
+    let some = ids.compact_map(id => get(id))
+    if some.count == 1 { return resized(some[0], new_size(some[0], pointer, by), by) }
+    let box = bounds_of(some)
+    let (x, y) = by.handle.side
+    let still = if by.is_centered {
+      box.center
+    } else {
+      Vec(box.center.x - x * box.width / 2.0, box.center.y - y * box.height / 2.0)
+    }
+    let double = if by.is_centered { 2.0 } else { 1.0 }
+    let way = pointer.minus(still)
+    var wide = if x == 0.0 { 1.0 } else { way.x.abs() * double / max(box.width, 0.0001) }
+    var high = if y == 0.0 { 1.0 } else { way.y.abs() * double / max(box.height, 0.0001) }
+    let is_even = by.keeps_ratio || some.any(e => e.angle != 0.0 || e.kind == .text || !e.groups.is_empty)
+    if is_even {
+      let both = if x == 0.0 {
+        high
+      } else {
+        if y == 0.0 { wide } else { max(wide, high) }
+      }
+      wide = both
+      high = both
+    }
+    if wide == 0.0 || high == 0.0 { return none }
+    let flips = (way.x * x < 0.0, way.y * y < 0.0)
+    return scaled(some, still, Vec(wide, high), flips: flips, is_even: is_even)
+  }
+
+  /// Turns elements over, around the middle of all of them.
+  func flipped(ids: List<string>, is_level: bool) -> Board {
+    let some = ids.compact_map(id => get(id))
+    let center = bounds_of(some).center
+    return scaled(some, center, Vec(1.0, 1.0), flips: (is_level, !is_level), is_even: true) ?? self
+  }
+
+  /// Makes several elements larger, away from a place that stays.
+  func scaled(some: List<Element>, still: Vec, by: Vec, flips: (bool, bool), is_even: bool) -> Board? {
+    var out = self
+    let ids = some.map(e => e.id)
+    let sign = Vec(if flips.0 { -1.0 } else { 1.0 }, if flips.1 { -1.0 } else { 1.0 })
+    for e in arrows_last(some) {
+      let (width, height) = (e.width * by.x, e.height * by.y)
+      let off = e.at.minus(still)
+      let corner = Vec(still.x + sign.x * off.x * by.x, still.y + sign.y * off.y * by.y)
+      let own = Vec(if flips.0 { width } else { 0.0 }, if flips.1 { height } else { 0.0 })
+      let at = if e.kind.has_points { corner } else { corner.minus(own) }
+      let size = if e.kind == .text { e.words.size * by.x } else { e.words.size }
+      if size < 1.0 { return none }
+      out.change(
+        e.id,
+        e => e.with(
+          x: at.x,
+          y: at.y,
+          width: width,
+          height: height,
+          angle: full_turn(e.angle * sign.x * sign.y),
+          points: e.points.map(p => Vec(p.x * by.x * sign.x, p.y * by.y * sign.y)),
+          words: e.words.with(size: size),
+        ),
+      )
+      out.follow(e.id, except: Set.from(ids))
+      out.keep_bindings_in(ids, e)
+      if let label = label_of(e) {
+        let letters = if is_even { label.words.size * by.x } else { label.words.size }
+        if letters < 1.0 { return none }
+        out.change(label.id, l => l.with(words: l.words.with(size: letters)))
+        out.refit(e.id)
+      }
+    }
+    return out
+  }
+
+  /// The size that a pull gives to a single element. It is below 0 when the element is turned over.
+  func new_size(element: Element, pointer: Vec, by: Stretch) -> Vec {
+    let box = frame(element)
+    let at = pointer.turned(box.center, -element.angle)
+    let (x, y) = by.handle.side
+    let share = (side: float, from: float, to: float, at: float) => {
+      if side == 0.0 || to == from { return 1.0 }
+      return if side > 0.0 { (at - from) / (to - from) } else { (to - at) / (to - from) }
+    }
+    var width = element.width * share(x, box.left, box.right, at.x)
+    var height = element.height * share(y, box.top, box.bottom, at.y)
+    if by.is_centered {
+      width = 2.0 * width - element.width
+      height = 2.0 * height - element.height
+    }
+    if by.keeps_ratio {
+      let wide = if element.width == 0.0 { 0.0 } else { width.abs() / element.width }
+      let high = if element.height == 0.0 { 0.0 } else { height.abs() / element.height }
+      if by.handle.is_corner {
+        let both = max(wide, high)
+        width = element.width * both * (if width < 0.0 { -1.0 } else { 1.0 })
+        height = element.height * both * (if height < 0.0 { -1.0 } else { 1.0 })
+      } else {
+        height *= if x == 0.0 { 1.0 } else { wide }
+        width *= if y == 0.0 { 1.0 } else { high }
+      }
+    }
+    return Vec(width, height)
+  }
+
+  /// Gives a single element another size.
+  func resized(element: Element, size: Vec, by: Stretch) -> Board? {
+    if element.kind == .text { return resized_text(element, size, by) }
+    var out = self
+    var (width, height) = (size.x, size.y)
+    let label = label_of(element)
+    var letters = label?.words.size ?? 20.0
+    if let words = label?.words {
+      if !by.keeps_ratio {
+        // At least one letter and one line have to fit inside.
+        let least = Vec(self.letters.line_width("W", words) + 10.0, words.size * words.line_height + 10.0)
+        width = max(width.abs(), least.x) * (if width < 0.0 { -1.0 } else { 1.0 })
+        height = max(height.abs(), least.y) * (if height < 0.0 { -1.0 } else { 1.0 })
+      } else {
+        if element.kind == .arrow {
+          letters *= width.abs() / element.width
+        } else {
+          let now = element.with(width: width.abs(), height: height.abs())
+          letters *= room(now, label ?? element).x / room(element, label ?? element).x
+        }
+        if !(letters >= 1.0) { return none }
+      }
+    }
+    if (width == 0.0 && element.width != 0.0) || (height == 0.0 && element.height != 0.0) { return none }
+    out.change(element.id, e => stretched_to(e, frame(e), Vec(width, height), by.anchor))
+    if element.kind == .arrow {
+      out.unbind(element.id, at_start: true)
+      out.unbind(element.id, at_start: false)
+    }
+    if let old = label {
+      out.change(old.id, l => l.with(words: l.words.with(size: letters)))
+      let from_top = (by.handle.side.1 < 0.0) != (height < 0.0)
+      let keeps = Vec(
+        0.5,
+        if by.is_centered {
+          0.5
+        } else {
+          if from_top { 1.0 } else { 0.0 }
+        },
+      )
+      out.refit(element.id, keeps: keeps, wraps: by.keeps_ratio || by.handle.side.0 != 0.0)
+    }
+    out.follow(element.id)
+    return out
+  }
+
+  /// Corners change the size of the letters, and sides the width of the lines.
+  func resized_text(element: Element, size: Vec, by: Stretch) -> Board? {
+    var out = self
+    if by.handle.side.1 != 0.0 {
+      let height =
+        if by.handle.is_corner { max(size.y, size.x / element.width * element.height) } else { size.y }
+      let ratio = height / element.height
+      if !(element.words.size * ratio >= 1.0) { return none }
+      let next = element.sized(element.width * ratio, height, keeps: by.anchor)
+      out.change(element.id, _ => next.with(words: element.words.with(size: element.words.size * ratio)))
+    } else {
+      let width = max(letters.line_width(" ", element.words) + 10.0, size.x)
+      let lines = letters.wrapped(element.words.original, element.words, width)
+      let words = element.words.with(text: lines, is_loose: false)
+      let next = element.sized(width, letters.size(lines, words).y, keeps: by.anchor)
+      out.change(element.id, _ => next.with(words: words))
+    }
+    out.follow(element.id)
+    return out
+  }
+}
+
+/// Arrows come last, so that the shapes that they are bound to are already in place.
+func arrows_last(elements: List<Element>) -> List<Element> =
+  elements.filter(e => e.kind != .arrow).concat(elements.filter(e => e.kind == .arrow))
+
+/// An element with another size, where one place of its box stays where it is on the board.
+func stretched_to(element: Element, box: Bounds, size: Vec, keeps: Vec) -> Element {
+  let by = Vec(
+    if element.width == 0.0 { 1.0 } else { size.x / element.width },
+    if element.height == 0.0 { 1.0 } else { size.y / element.height },
+  )
+  let own = box.moved(element.at.times(-1.0))
+  let place = Vec(own.left + own.width * keeps.x, own.top + own.height * keeps.y)
+  let still = element.at.plus(own.center).plus(place.minus(own.center).turned(.zero, element.angle))
+  let scaled = (p: Vec) => Vec(p.x * by.x, p.y * by.y)
+  let center = scaled(own.center)
+  let at = still.minus(center).minus(scaled(place).minus(center).turned(.zero, element.angle))
+  if element.kind.has_points {
+    return element.with(
+      x: at.x,
+      y: at.y,
+      width: size.x.abs(),
+      height: size.y.abs(),
+      points: rescaled(element.points, size.x, size.y, keeps_corner: false),
+    )
+  }
+  return element.with(
+    x: at.x + min(0.0, size.x),
+    y: at.y + min(0.0, size.y),
+    width: size.x.abs(),
+    height: size.y.abs(),
+  )
+}
