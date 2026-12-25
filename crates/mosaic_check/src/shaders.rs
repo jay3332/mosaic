@@ -235,24 +235,51 @@ impl<'a> Checker<'a> {
 
     /// Checks that only `pixel` and what it calls read pictures.
     fn read_no_pictures(&mut self) {
-        // The library has no function that does.
-        let own = |func: &Func| !self.project.is_std(func.span.file);
+        let (mut found, is_in_trait) = self.pictures_read(&self.program, false);
+        // Which function of a trait a call means is only known when all type arguments are put in.
+        if is_in_trait && !self.diagnostics.iter().any(Diagnostic::is_error) {
+            let options = MonoOptions {
+                keep_all: true,
+                ..MonoOptions::default()
+            };
+            // A program that this can't handle has a mistake that is reported elsewhere.
+            if let Ok(program) = mono_with(self.program.clone(), &options) {
+                for span in self.pictures_read(&program, true).0 {
+                    if !found.contains(&span) {
+                        found.push(span);
+                    }
+                }
+            }
+        }
+        for span in found {
+            self.report(
+                Diagnostic::error("gpu.unsupported", span, "pictures can only be read in `pixel`").note(
+                    "`at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls",
+                ),
+            );
+        }
+    }
+
+    /// Where a program reads pictures outside of `pixel`, and whether a function that reads them belongs to a trait. The library itself has no
+    /// such function, but `with_library` says that it may call some, because `program` has no type parameters any more.
+    fn pictures_read(&self, program: &Program, with_library: bool) -> (Vec<Span>, bool) {
+        let is_left_out = |span: Span| !with_library && self.project.is_std(span.file);
         let mut readers = HashSet::new();
-        for (id, func) in self.program.funcs.iter_enumerated() {
+        for (id, func) in program.funcs.iter_enumerated() {
             if let FuncBody::Intrinsic(name) = &func.body
                 && ["image.at", "image.value"].contains(&name.as_str())
             {
                 readers.insert(id);
             }
         }
-        let comps = &self.program.comps;
+        let comps = &program.comps;
         let pixels: HashSet<_> = comps
             .iter()
             .filter_map(|comp| Some(comp.pixel.as_ref()?.func))
             .collect();
         let mut calls = Vec::new();
-        for (id, func) in self.program.funcs.iter_enumerated() {
-            if own(func) && !pixels.contains(&id) {
+        for (id, func) in program.funcs.iter_enumerated() {
+            if !is_left_out(func.span) && !pixels.contains(&id) {
                 let mut called = Called(Vec::new());
                 read::walk_func(&mut called, func);
                 calls.push((id, called.0));
@@ -269,15 +296,19 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
+        let mut methods = program.impls.iter().flat_map(|of| &of.methods);
+        let is_in_trait = methods.any(|func| readers.contains(func));
         // All code that isn't in a function, and the functions that something else than a call starts.
+        let is_std = |span: Span| self.project.is_std(span.file);
         let mut reads = Reads {
-            program: &self.program,
+            program,
+            is_std: &is_std,
             readers,
             entered: HashSet::new(),
             found: Vec::new(),
         };
         for comp in comps {
-            if self.project.is_std(comp.span.file) {
+            if is_left_out(comp.span) {
                 continue;
             }
             let mut comp = comp.clone();
@@ -286,33 +317,15 @@ impl<'a> Checker<'a> {
             comp.pixel = None;
             reads.component(&comp);
         }
-        self.program
-            .globals
-            .iter()
-            .for_each(|g| reads.code(&g.value));
-        self.program
-            .contexts
-            .iter()
-            .for_each(|c| reads.code(&c.default));
-        let derived = self
-            .program
-            .tokens
-            .iter()
-            .filter_map(|t| t.derived.as_ref());
+        program.globals.iter().for_each(|g| reads.code(&g.value));
+        program.contexts.iter().for_each(|c| reads.code(&c.default));
+        let derived = program.tokens.iter().filter_map(|t| t.derived.as_ref());
         derived.for_each(|value| reads.expr(value));
-        let themes = self.program.themes.iter();
+        let themes = program.themes.iter();
         themes.for_each(|theme| theme.values.iter().for_each(|value| reads.expr(value)));
-        self.program
-            .tests
-            .iter()
-            .for_each(|test| reads.func_id(&test.func, None));
-        for span in reads.found {
-            self.report(
-                Diagnostic::error("gpu.unsupported", span, "pictures can only be read in `pixel`").note(
-                    "`at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls",
-                ),
-            );
-        }
+        let tests = program.tests.iter();
+        tests.for_each(|test| reads.func_id(&test.func, None));
+        (reads.found, is_in_trait)
     }
 
     /// Puts what is wrong with a function of the library where the program calls it.
@@ -355,6 +368,7 @@ impl Visitor for Called {
 /// Finds where pictures are read, or functions called that do.
 struct Reads<'a> {
     program: &'a Program,
+    is_std: &'a dyn Fn(Span) -> bool,
     readers: HashSet<FuncId>,
     entered: HashSet<FuncId>,
     found: Vec<Span>,
@@ -364,7 +378,12 @@ impl Visitor for Reads<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Call(func, _, args) if self.readers.contains(func) => {
-                self.found.push(e.span);
+                if (self.is_std)(e.span) {
+                    // What the library calls belongs to the program, and reads the picture there.
+                    self.func_id(func, None);
+                } else {
+                    self.found.push(e.span);
+                }
                 args.iter().for_each(|arg| self.expr(arg));
             }
             _ => read::walk_expr(self, e),

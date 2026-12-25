@@ -308,6 +308,41 @@ test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
 >> gpu.unsupported 16:27 `light(image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
+## pictures through a trait
+trait Bright {
+  func bright() -> float
+  func twice() -> float = self.bright() * 2.0
+}
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+extend int: Bright { func bright() -> float = float(self) }
+func any<T: Bright>(x: T) -> float = x.bright()
+func all<T: Bright>(xs: List<T>) -> List<float> = xs.map(x => x.bright())
+struct Named { of: image  name: string }
+extend Named: Comparable { func compare(other: Named) -> Order = any(self.of).compare(any(other.of)) }
+component Show<T: Bright> { property x: T; Text("${x.bright()}") }
+draw Lit(of: image) { func pixel(at: Point, size: Size) -> Color = #ffffff.mix(#000000, 100% * (any(of) + of.twice())) }
+component Page {
+  property sky: image
+  property named: List<Named>
+  Column {
+    Text("${any(3)} ${any(sky)} ${sky.twice()} ${all([sky]).count} ${all([1, 2]).count}")
+    for one in named.sorted() { Text(one.name) }
+    Show(3)
+    Show(sky)
+    Lit(sky, size: 10px)
+  }
+}
+>> gpu.unsupported 11:52 `x.bright()`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:23 `any(sky)`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:35 `sky.twice()`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:50 `all([sky])`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 18:16 `named.sorted()`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
 ## what pictures can't do in a shader
 draw Same(one: image, other: image) {
   func pixel(at: Point, size: Size) -> Color = if one == other { #000000 } else { #ffffff }
