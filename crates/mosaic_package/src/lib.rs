@@ -31,7 +31,7 @@ mod names;
 mod problem;
 mod process;
 mod resolve;
-mod sha256;
+pub mod sha256;
 mod store;
 #[cfg(test)]
 mod tests;

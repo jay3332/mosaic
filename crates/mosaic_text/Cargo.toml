@@ -89,5 +89,9 @@ required-features = ["fonts"]
 name = "punctuation"
 required-features = ["shaping"]
 
+[[test]]
+name = "strange"
+required-features = ["fonts"]
+
 [lints]
 workspace = true

@@ -1,0 +1,611 @@
+## a library in C
+
+/// A database that is open.
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*" close: sqlite3_close
+  type Statement = "sqlite3_stmt*" close: sqlite3_finalize
+
+  const SQLITE_OK: int
+  func sqlite3_open(path: string, out db: Database?) -> int
+  func sqlite3_close(db: Database) -> int
+  func sqlite3_prepare_v2(db: Database, sql: string, length: int, out statement: Statement?, out rest: int) -> int
+  func sqlite3_finalize(statement: Statement) -> int
+  pure func version_number() -> int = "sqlite3_libversion_number"
+  func finish()
+  async func sqlite3_step(statement: Statement) -> int
+}
+
+export func open(path: string) -> Result<Database, string> needs {} {
+  let (code, db) = sqlite3_open(path)
+  if code != SQLITE_OK {
+    return error("can't open $path: $code")
+  }
+  let db = db else {
+    return error("no memory")
+  }
+  return ok(db)
+}
+
+func statement(db: Database) -> Statement? needs {} {
+  let (code, found, _) = sqlite3_prepare_v2(db, "select 1", length: -1)
+  finish()
+  return if code == SQLITE_OK { found } else { none }
+}
+
+func is_new() -> bool = version_number() > 3_040_000
+
+async func run(statement: Statement) -> bool needs {} = await sqlite3_step(statement) == 100
+>> export.private_type 17:42 `Database`: this is exported, but the type `Database` in it isn't, so others couldn't name it
+>>   4:8 `Database`: `Database` is declared here
+>>   fix (likely): export `Database` too: 3:1 `` -> `export `
+>> name.unknown 20:12 `error`: there is no name `error` here
+>>   note: `.ok(value)` and `.error(reason)` make a `Result`.
+>> name.duplicate 22:7 `db`: this block already has a `db`
+>>   18:14 `db`: the first one is here
+>>   note: a `var` can get a new value: leave out the `let`
+>> name.unknown 25:10 `ok`: there is no name `ok` here
+>>   note: `.ok(value)` and `.error(reason)` make a `Result`.
+
+## structs and lists in C
+
+extern c "./shapes.h" link "shapes" link "m" {
+  struct Corner {
+    x: float32
+    y: float32
+    is_round: bool
+  }
+
+  pure func area(corners: List<float32>) -> float32
+  pure func middle(a: Corner, b: Corner) -> Corner
+  func bounds(id: int, out first: Corner, out last: Corner)
+  func name_of(id: int) -> string?
+  func fill(color: Color, letter: char, data: Bytes, width: px, time: Duration)
+}
+
+func use() -> float32 needs {} {
+  let (first, last) = bounds(1)
+  let corner = middle(first, last)
+  fill(#ffffff, 'a', [1, 2], 4px, 2s)
+  return area([corner.x, corner.y, 1]) + Corner(x: 1, y: 2, is_round: true).x
+}
+
+func name() -> string needs {} = name_of(3) ?? "none"
+
+## packages of JavaScript
+
+enum Mode {
+  case fast
+  case careful
+}
+
+struct Options {
+  mode: Mode = .fast
+  tags: Set<string> = []
+}
+
+extern js "marked" version "18" {
+  type Editor close: destroy
+  const VERSION: string
+
+  pure func parse(markdown: string, options: Options = Options()) -> string = "(text, options) => module.parse(text, options)"
+  func create(text: string, on_change: (string, int) -> void) -> Editor
+  func destroy(editor: Editor)
+  func words(text: string) -> Map<string, int>
+  func split(text: string) -> (string, string)
+  async func load(address: string) -> Result<string, string>
+  func maybe(text: string?) -> List<int>?
+}
+
+func title() -> string = "marked $VERSION" + parse("*a*")
+
+func edit() -> Editor needs {} = create("text", (text, at) => print("$text $at"))
+
+## crates
+
+extern rust "fuzzy-matcher" version "0.3" features "compact" features "rayon" {
+  type Matcher
+  const LIMIT: uint32
+  func matcher() -> Matcher = "|| fuzzy_matcher::skim::SkimMatcherV2::default()"
+  pure func score(matcher: Matcher, text: string, pattern: string) -> int64?
+  func all(texts: List<string>) -> List<(string, int64)>
+  func read(path: string) -> Result<Bytes, string>
+}
+
+func best(texts: List<string>) -> int64 needs {} {
+  let matcher = matcher()
+  return texts.map(text => score(matcher, text, pattern: "a") ?? 0).max()
+}
+
+## other languages
+
+extern swift "CoreHaptics" {
+  func buzz(strength: float) = "Haptics.buzz(strength:)"
+}
+
+extern kotlin "androidx.biometric" version "1.1.0" {
+  async func ask(title: string) -> bool
+}
+
+extern wasm "./filter.wasm" {
+  pure func gain(sample: float32, by: float32) -> float32
+  func sum(data: Bytes) -> int
+}
+
+func all() -> float32 needs {} {
+  buzz(1)
+  return gain(1, by: 2) + float(sum([1, 2])).to_float32()
+}
+
+## what needs what
+
+context rate: int = 3
+
+service Files {
+  func size() -> int
+}
+
+extern js "./files.js" {
+  func size(path: string) -> int needs { Files, rate }
+  pure func hash(text: string) -> int
+}
+
+func total() -> int needs { Files, rate } = size("a") + hash("b")
+
+func less() -> int needs { Files } = size("a")
+>> needs.missing 15:38 `size`: `size` needs `rate`, and `less` doesn't have it
+>>   fix (certain): add `rate` to `needs`: 15:33 `` -> `, rate`
+
+## constants of libraries aren't known here
+
+extern c "limits.h" {
+  const PATH_MAX: int
+  pure func half(n: int) -> int
+}
+
+const longest = PATH_MAX
+const shorter = half(3)
+func real() -> int = PATH_MAX
+>> const.not_pure 7:17 `PATH_MAX`: `PATH_MAX` comes from a library, which is only there when the program runs, so a constant can't use it
+>>   note: constants are evaluated while compiling
+>> const.not_pure 8:17 `half`: `half` comes from a library, which is only there when the program runs, so a constant can't use it
+>>   note: constants are evaluated while compiling
+
+## a constant isn't a function
+
+extern c "limits.h" {
+  const PATH_MAX: int
+}
+
+func longest() -> int = PATH_MAX()
+func assign() {
+  PATH_MAX = 3
+}
+>> call.not_callable 6:25 `PATH_MAX`: `PATH_MAX` is an `int`, not a function
+>>   fix (certain): remove the parentheses: 6:33 `()` -> ``
+>> assign.target 8:3 `PATH_MAX`: this is a constant, so nothing can be assigned to it
+
+## languages
+
+extern javascript "a" version "1" {
+  func a() -> int
+}
+extern cobol "b" {
+  func b(all: Map<string, int>, out c: string) -> int
+}
+extern C "c.h" {
+  func c() -> int
+}
+
+func use() -> int = a() + b([:]).0 + c()
+>> extern.language 2:8 `javascript`: `javascript` isn't a language that a program can call
+>>   fix (likely): use `js`: 2:8 `javascript` -> `js`
+>> extern.language 5:8 `cobol`: `cobol` isn't a language that a program can call
+>>   note: there is `c`, `js`, `rust`, `swift`, `kotlin` and `wasm`; most other languages can make functions for C
+>> extern.language 8:8 `C`: `C` isn't a language that a program can call
+>>   fix (likely): use `c`: 8:8 `C` -> `c`
+>> effect.not_pure 12:21 `a`: `a` has effects, so it can't be called in pure code
+>>   note: functions are pure unless they say otherwise, and `use` doesn't
+>>   fix (likely): let `use` have effects: 12:18 `` -> ` needs { }`
+
+## options
+
+extern js "marked" version "18" link "marked" {
+  func a()
+}
+extern c "a.h" link "a" version "2" features "x" {
+  func b()
+}
+extern rust "a" version "1" version "2" {
+  func c()
+}
+extern js "b" versoin "2" {
+  func d()
+}
+extern c "a.h" library "a" {
+  func e()
+}
+extern js "b" path "2" version "1" {
+  func f()
+}
+
+const name = "sqlite3"
+extern c "a.h" link name {
+  func g()
+}
+extern c "a.h" link "a$name" {
+  func h()
+}
+>> extern.option 2:33 `link`: a library for JavaScript has no `link`
+>>   note: `link` is for C
+>>   fix (likely): remove it: 2:32 ` link "marked"` -> ``
+>> extern.option 5:25 `version`: a library for C has no `version`
+>>   note: `version` is for JavaScript, Rust, Swift and Kotlin
+>>   fix (likely): remove it: 5:24 ` version "2"` -> ``
+>> extern.option 5:37 `features`: a library for C has no `features`
+>>   note: `features` is for Rust
+>>   fix (likely): remove it: 5:36 ` features "x"` -> ``
+>> extern.option 8:29 `version`: a library has one `version`
+>>   8:17 `version`: the first one is here
+>>   fix (likely): remove this one: 8:28 ` version "2"` -> ``
+>> extern.version 11:11 `"b"`: nothing says which version of the package `b` is meant
+>>   note: write the one that you have tried after its name: `version "1.2"`
+>> extern.option 11:15 `versoin`: a library has no option `versoin`
+>>   fix (likely): use `version`: 11:15 `versoin` -> `version`
+>> extern.option 14:16 `library`: a library has no option `library`
+>>   fix (likely): use `link`: 14:16 `library` -> `link`
+>> extern.option 17:15 `path`: a library has no option `path`
+>>   note: the options are `link`, `version` and `features`
+>>   fix (likely): remove it: 17:14 ` path "2"` -> ``
+>> syntax.extern 22:21 `name`: the value of an option is a string, a number, `true` or `false`
+>> syntax.extern 25:21 `"a$name"`: the value of an option is a string, a number, `true` or `false`
+
+## versions
+
+extern js "marked" {
+  func a()
+}
+extern rust "regex" {
+  func b()
+}
+extern kotlin "androidx.biometric" {
+  func c()
+}
+extern js "./own.js" {
+  func d()
+}
+extern js "https://example.com/lib@3.mjs" {
+  func e()
+}
+extern rust "std" {
+  func f()
+}
+extern kotlin "android.os" {
+  func g()
+}
+>> extern.version 2:11 `"marked"`: nothing says which version of the package `marked` is meant
+>>   note: write the one that you have tried after its name: `version "1.2"`
+>> extern.version 5:13 `"regex"`: nothing says which version of the crate `regex` is meant
+>>   note: write the one that you have tried after its name: `version "1.2"`
+>> extern.version 8:15 `"androidx.biometric"`: nothing says which version of the package `androidx.biometric` is meant
+>>   note: write the one that you have tried after its name: `version "1.2"`
+
+## what can't be passed to C
+
+enum Kind {
+  case a
+  case b
+}
+
+struct Own {
+  a: int
+}
+
+extern js "x" version "1" {
+  type Foreign
+}
+
+extern c "words.h" link "words" {
+  type Handle
+  struct Part {
+    names: List<string>
+    values: List<int>
+    own: Own
+    fine: string
+  }
+
+  func a(words: Map<string, int>)
+  func b(kind: Kind)
+  func c(own: Own)
+  func d(run: () -> void)
+  func e(foreign: Foreign)
+  func f(texts: List<string>)
+  func g() -> List<int>
+  func h(n: int?)
+  func i(pair: (int, int))
+  func j() -> Result<int, string>
+  func k(set: Set<int>)
+  func l(view: View)
+  func m(handle: Handle?, text: string?) -> Handle?
+  func n<T>(value: T) -> T
+  const BAD: List<int>
+}
+>> extern.type 18:12 `List<string>`: a struct of C can't hold a `List<string>`
+>>   note: C gets lists of numbers only, as an address and a count
+>> extern.type 19:13 `List<int>`: a struct of C can't hold a `List<int>`
+>>   note: C sees a list as an address and a count, so only a parameter can be one
+>> extern.type 20:10 `Own`: a struct of C can't hold an `Own`
+>>   note: C only knows the structs that are declared in this `extern` block
+>> extern.type 24:17 `Map<string, int>`: C can't be given a `Map<string, int>`
+>>   note: C has no map that is the same as this one
+>> extern.type 25:16 `Kind`: C can't be given a `Kind`
+>>   note: C has nothing that corresponds to an enum of Mosaic
+>> extern.type 26:15 `Own`: C can't be given an `Own`
+>>   note: C only knows the structs that are declared in this `extern` block
+>> extern.type 27:15 `() -> void`: C can't be given a `() -> void`
+>>   note: C can't call functions of a Mosaic program
+>> extern.type 28:19 `Foreign`: C can't be given a `Foreign`
+>>   note: it is a handle of a library for JavaScript
+>> extern.type 29:17 `List<string>`: C can't be given a `List<string>`
+>>   note: C gets lists of numbers only, as an address and a count
+>> extern.type 30:15 `List<int>`: C can't give a `List<int>` to a program
+>>   note: C sees a list as an address and a count, so only a parameter can be one
+>> extern.type 31:13 `int?`: C can't be given an `int?`
+>>   note: in C, only a handle and a `string` can be missing
+>> extern.type 32:16 `(int, int)`: C can't be given a `(int, int)`
+>>   note: C has no tuples; a struct in this block gives the parts names
+>> extern.type 33:15 `Result<int, string>`: C can't give a `Result<int, string>` to a program
+>>   note: C has nothing that corresponds to an enum of Mosaic
+>> extern.type 34:15 `Set<int>`: C can't be given a `Set<int>`
+>>   note: C has no set that is the same as this one
+>> extern.type 35:16 `View`: C can't be given a `View`
+>>   note: views only exist in the program itself
+>> extern.type 37:10 `T`: a foreign function has no type parameters
+>>   note: the other language needs to know the types; declare it once for each of them
+>> extern.type 38:14 `List<int>`: C can't give a `List<int>` to a program
+>>   note: C sees a list as an address and a count, so only a parameter can be one
+
+## what can't be passed to others
+
+enum Shape {
+  case circle(px)
+  case none_at_all
+}
+
+struct Tree {
+  name: string
+  parts: List<Tree>
+  shape: Shape
+}
+
+struct Box<T> {
+  value: T
+}
+
+extern js "x" version "1" {
+  func a(shape: Shape)
+  func b(tree: Tree)
+  func c(box: Box<int>)
+  func d(result: Result<int, string>)
+  func e() -> Result<int, int>
+  func f() -> () -> void
+  func g(all: List<(int, View)>)
+  func h(run: (int) -> Shape)
+}
+
+extern rust "x" version "1" {
+  func i(own: Tree)
+  func j(all: Map<string, int>)
+  func k(all: Set<int>)
+  struct Known {
+    a: List<string>
+    b: (int, char)
+  }
+  func l(known: List<Known>) -> Known?
+}
+
+extern wasm "./a.wasm" {
+  func m(c: char)
+  func n(color: Color)
+  func o(all: List<int>)
+  func p(n: int?)
+  func q(pair: (int, int))
+  func r(run: () -> void)
+  func s(text: string, all: Bytes) -> Bytes
+}
+>> extern.type 18:17 `Shape`: JavaScript can't be given a `Shape`
+>>   note: JavaScript gets the names of cases, but not what they hold
+>> extern.type 19:16 `Tree`: JavaScript can't be given a `Tree`, because of the `Shape` in it
+>>   note: JavaScript gets the names of cases, but not what they hold
+>> extern.type 20:15 `Box<int>`: JavaScript can't be given a `Box<int>`
+>>   note: a struct with type arguments isn't one type for others
+>> extern.type 21:18 `Result<int, string>`: JavaScript can't be given a `Result<int, string>`
+>>   note: a `Result` is only for what a function gives back
+>> extern.type 22:15 `Result<int, int>`: JavaScript can't give a `Result<int, int>` to a program
+>>   note: an error from JavaScript is a text, so this has to be a `Result<…, string>`
+>> extern.type 23:15 `() -> void`: JavaScript can't give a `() -> void` to a program
+>>   note: a function can only be given as an argument
+>> extern.type 24:15 `List<(int, View)>`: JavaScript can't be given a `List<(int, View)>`, because of the `View` in it
+>>   note: views only exist in the program itself
+>> extern.type 25:15 `(int) -> Shape`: JavaScript can't be given a `(int) -> Shape`, because of the `Shape` in it
+>>   note: JavaScript gets the names of cases, but not what they hold
+>> extern.type 29:15 `Tree`: Rust can't be given a `Tree`
+>>   note: Rust only knows the structs that are declared in this `extern` block
+>> extern.type 30:15 `Map<string, int>`: Rust can't be given a `Map<string, int>`
+>>   note: Rust has no map that is the same as this one
+>> extern.type 31:15 `Set<int>`: Rust can't be given a `Set<int>`
+>>   note: Rust has no set that is the same as this one
+>> extern.type 40:13 `char`: WebAssembly can't be given a `char`
+>>   note: functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`
+>> extern.type 41:17 `Color`: WebAssembly can't be given a `Color`
+>>   note: functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`
+>> extern.type 42:15 `List<int>`: WebAssembly can't be given a `List<int>`
+>>   note: the only lists that WebAssembly gets are `Bytes`
+>> extern.type 43:13 `int?`: WebAssembly can't be given an `int?`
+>>   note: WebAssembly has no value for `none`
+>> extern.type 44:16 `(int, int)`: WebAssembly can't be given a `(int, int)`
+>>   note: WebAssembly has no tuples; a struct in this block gives the parts names
+>> extern.type 45:15 `() -> void`: WebAssembly can't be given a `() -> void`
+>>   note: WebAssembly can't call functions of a Mosaic program
+
+## out
+
+extern js "names" version "1" {
+  func first(out name: string) -> int
+}
+
+extern c "names.h" {
+  type Handle
+  func a(out name: string)
+  func b(out all: List<int>) -> int
+  func c(out n: int = 3)
+  func d(out handle: Handle, out n: float, x: int)
+}
+
+func own(out result: int) {
+  print("x")
+}
+
+func use() -> int needs {} {
+  let (_, n) = d(3)
+  return int(n)
+}
+>> extern.out 3:14 `out`: `out` is for functions of C, and this one is written in JavaScript
+>>   note: what a function gives is its result; several values are a tuple or a struct
+>> extern.out 8:20 `string`: a function of C can't write a `string` to a place that it is given
+>>   note: `out` is for a number, a `bool`, a `char`, a handle or a struct of this block
+>> extern.out 9:19 `List<int>`: a function of C can't write a `List<int>` to a place that it is given
+>>   note: `out` is for a number, a `bool`, a `char`, a handle or a struct of this block
+>> extern.out 10:23 `3`: nobody passes an `out` parameter, so it has no default
+>> extern.out 14:10 `out`: `out` is for functions of C that write to a place, in an `extern c` block
+>>   note: a function gives what it finds out as its result; several values are a tuple
+>>   fix (likely): remove `out`: 14:10 `out ` -> ``
+>> type.conversion 20:10 `int`: a `float` can't always become an `int` without losing something
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 20:10 `int(n)` -> `n.round()`
+
+## close
+
+extern c "a.h" {
+  type A close: missing
+  type B close: free_c
+  type C close: free_b
+  type D close: free_d
+  type E close: later_e
+  type F close: LIMIT
+  type G close: free_g
+
+  const LIMIT: int
+  func close_a(a: A)
+  func free_b(b: B)
+  func free_c(c: C)
+  func free_d(d: D, more: int)
+  async func later_e(e: E)
+  func free_g(g: G) -> int
+}
+
+func elsewhere() {}
+>> extern.close 3:17 `missing`: this block has no function `missing`
+>>   fix (likely): use `close_a`: 3:17 `missing` -> `close_a`
+>> extern.close 4:17 `free_c`: `free_c` can't close a `B`
+>>   14:8 `free_c`: declared here
+>>   note: the function takes one `B` and nothing else; it is called when nobody has the handle any more
+>> extern.close 5:17 `free_b`: `free_b` can't close a `C`
+>>   13:8 `free_b`: declared here
+>>   note: the function takes one `C` and nothing else; it is called when nobody has the handle any more
+>> extern.close 6:17 `free_d`: `free_d` can't close a `D`
+>>   15:8 `free_d`: declared here
+>>   note: the function takes one `D` and nothing else; it is called when nobody has the handle any more
+>> extern.close 7:17 `later_e`: `later_e` is `async`, and nothing waits when a handle is closed
+>>   16:14 `later_e`: declared here
+>>   note: the function takes one `E` and nothing else; it is called when nobody has the handle any more
+>> extern.close 8:17 `LIMIT`: `LIMIT` is a constant, and a handle is closed by a function
+
+## handles can't be compared or shown
+
+extern c "a.h" {
+  type Handle
+  func new() -> Handle
+}
+
+func same() -> bool needs {} = new() == new()
+func text() -> string needs {} = "${new()}"
+func member() -> int needs {} = new().id
+struct Holder {
+  handle: Handle
+}
+func also() -> bool needs {} = Holder(new()) == Holder(new())
+>> type.not_equatable 7:32 `new() == new()`: two values of type `Handle` can't be compared with `==`
+>> type.not_describable 8:37 `new()`: a `Handle` has no text
+>> type.unknown_member 9:39 `id`: `Handle` has no member `id`
+>>   note: `Handle` has no members
+>> type.not_equatable 13:32 `Holder(new()) == Holder(new())`: two values of type `Holder` can't be compared with `==`
+>>   note: it holds a `Handle`
+
+## calls are checked like others
+
+extern c "math.h" link "m" {
+  pure func cbrt(x: float) -> float
+  func sqlite3_open(path: string, out db: int) -> int
+}
+
+func a() -> float = cbrt("8")
+func b() -> float = cbrt()
+func c() -> int needs {} = sqlite3_open("a", 3).0
+func d() -> int needs {} = sqlite3_open(path: "a")
+func e() -> float = cubrt(8.0)
+>> type.mismatch 7:26 `"8"`: this is a `string`, and a `float` is expected
+>>   note: `float.parse("8")` reads a number, and gives `none` for other texts
+>> call.arguments 8:26 `)`: `cbrt` also needs `x: float`
+>>   3:18 `x`: declared here
+>> call.arguments 9:46 `3`: `sqlite3_open` takes 1 argument, and is given 2
+>>   note: its parameters: `path: string`
+>> type.mismatch 10:28 `sqlite3_open(path: "a")`: this is a `(int, int)`, and an `int` is expected
+>> name.unknown 11:21 `cubrt`: there is no name `cubrt` here
+>>   fix (likely): use `cbrt`: 11:21 `cubrt` -> `cbrt`
+
+## foreign effects
+
+extern c "a.h" {
+  func count() -> int
+  pure func half(n: int) -> int
+}
+
+func wrong() -> int = count()
+func fine() -> int = half(3)
+
+component Counter {
+  computed n = count()
+  computed m = half(4)
+  Text("$n $m ${count()}")
+}
+>> effect.not_pure 7:23 `count`: `count` has effects, so it can't be called in pure code
+>>   note: functions are pure unless they say otherwise, and `wrong` doesn't
+>>   fix (likely): let `wrong` have effects: 7:20 `` -> ` needs { }`
+>> effect.not_pure 11:16 `count`: `count` has effects, so it can't be called in pure code
+>>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
+>> effect.not_pure 13:17 `count`: `count` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+
+## exported names of libraries
+
+export extern c "a.h" {
+  type Handle
+  const LIMIT: int
+  func open() -> Handle
+}
+
+export func again() -> Handle needs {} = open()
+
+## the same name twice
+
+extern c "a.h" {
+  func open()
+  type open
+  const limit: int
+}
+
+const limit = 3
+>> name.duplicate 4:8 `open`: this module already has something with the name `open`
+>>   3:8 `open`: the first one is here
+>> name.duplicate 8:7 `limit`: this module already has something with the name `limit`
+>>   5:9 `limit`: the first one is here

@@ -33,7 +33,7 @@ impl<'p> Gen<'p> {
                 if calls_something(&finally) {
                     // It doesn't run in a program that has stopped.
                     let stopped = self.of_runtime("stopped").member("_by");
-                    finally = vec![Stmt::new(Js::If(stopped.not(), finally, Vec::new()))];
+                    finally = vec![Stmt::new(Js::If(stopped.negated(), finally, Vec::new()))];
                 }
                 self.out.push(Stmt::new(Js::Try(Box::new(Try {
                     body: rest,
@@ -94,7 +94,7 @@ impl<'p> Gen<'p> {
                         if let Some(test) = test {
                             let (or_else, ()) = self.apart(|g| g.into(or_else, Dest::Discard));
                             self.out
-                                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+                                .push(Stmt::new(Js::If(test.negated(), or_else, Vec::new())));
                         }
                         self.settle_pattern(pattern);
                         self.name_parts(pattern);
@@ -152,7 +152,7 @@ impl<'p> Gen<'p> {
         }
         if !matches!(test, js::Expr::Bool(true)) {
             let leave = vec![Stmt::new(Js::Break(None))];
-            before.push(Stmt::new(Js::If(test.not(), leave, Vec::new())));
+            before.push(Stmt::new(Js::If(test.negated(), leave, Vec::new())));
         }
         before.extend(inner);
         self.out
@@ -322,7 +322,7 @@ impl<'p> Gen<'p> {
             }
             let answer = |g: &mut Self| {
                 let body = g.value(&q.body, Want::Read);
-                let test = if q.exists { body } else { body.not() };
+                let test = if q.exists { body } else { body.negated() };
                 let known = js::Expr::assign(found.into(), js::Expr::Bool(q.exists));
                 let then = vec![Stmt::expr(known), Stmt::new(Js::Break(Some(out)))];
                 g.out.push(Stmt::new(Js::If(test, then, Vec::new())));

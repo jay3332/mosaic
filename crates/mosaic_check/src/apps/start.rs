@@ -42,6 +42,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         theme: base,
         dark_theme: theme("BaseDark").unwrap_or(base),
         terminal_theme: theme("TerminalTheme").unwrap_or(base),
+        terminal_dark_theme: theme("TerminalThemeDark").unwrap_or(base),
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: vec![Window {

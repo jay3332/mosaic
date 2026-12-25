@@ -318,8 +318,14 @@ impl Checker<'_> {
             }
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             let all = parts(comp, &blocks);
+            // What is missing in a copy is missing in the component that it was made from.
+            let copy_of = self.comps[id].copy_of;
             for node in all.nodes {
-                if !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
+                if node.is_root && attr(&node.attrs, &node.rules, PropId::Label).is_some() {
+                    labeled.extend(copy_of);
+                }
+                if copy_of.is_some()
+                    || !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
                     || is_hidden(&node.attrs)
                     || !names.node(comp, node).is_empty()
                 {
@@ -335,14 +341,17 @@ impl Checker<'_> {
                 let is_root = at_root
                     .iter()
                     .any(|v| matches!(v, View::Comp(u) if std::ptr::eq(&**u, usage)));
+                let of = self.comps[usage.comp].copy_of.unwrap_or(usage.comp);
                 if is_root {
-                    under.push((id, usage.comp));
+                    under.push((id, of));
                 }
                 if attr(&usage.outer, &usage.outer_rules, PropId::Label).is_some() {
-                    labeled.insert(usage.comp);
-                } else if names.controls(comp, usage).iter().any(Name::is_empty) {
+                    labeled.insert(of);
+                } else if copy_of.is_none()
+                    && names.controls(comp, usage).iter().any(Name::is_empty)
+                {
                     bare.push(Bare {
-                        of: usage.comp,
+                        of,
                         root_of: is_root.then_some(id),
                         span: usage.span,
                     });

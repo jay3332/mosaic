@@ -2,8 +2,11 @@
 
 use super::{Font, OutlineSink};
 use read_fonts::{
-    TableProvider,
-    tables::gpos::{PositionSubtables, SinglePos, ValueRecord},
+    ReadError, TableProvider,
+    tables::{
+        gpos::{PositionSubtables, SinglePos, ValueRecord},
+        layout::CoverageTable,
+    },
     types::{GlyphId, Tag},
 };
 
@@ -36,6 +39,10 @@ const EMPTY: f32 = 0.4;
 
 /// What the feature `halt` of a font changes: glyph, placement and advance, in font units. Sorted.
 pub(super) type Halt = Box<[(u32, i16, i16)]>;
+
+/// Most glyphs that are read from it. Fonts have a few hundred, but a small damaged one can name the same list of all
+/// glyphs millions of times.
+const MOST: usize = 1 << 16;
 
 /// Finds out how far a glyph reaches to both sides.
 struct Reach {
@@ -110,8 +117,8 @@ impl Font {
         } else {
             let found = halt.binary_search_by_key(&glyph, |h| h.0).ok();
             found.map(|n| Half {
-                less: f32::from(-halt[n].2) / upem,
-                left: f32::from(-halt[n].1) / upem,
+                less: -f32::from(halt[n].2) / upem,
+                left: -f32::from(halt[n].1) / upem,
             })
         };
         (ink, half.filter(|h| h.less > 0.0))
@@ -130,14 +137,25 @@ impl Font {
                 .filter(|r| r.feature_tag() == Tag::new(b"halt"))
                 .filter_map(|r| r.feature(features.offset_data()).ok())
                 .flat_map(|f| f.lookup_list_indices().iter().map(|i| i.get()))
+                .take(MOST)
                 .collect();
             indices.sort_unstable();
             indices.dedup();
+            let mut looked_at = 0;
             for index in indices {
                 let lookup = lookups.lookups().get(index.into());
-                if let Ok(PositionSubtables::Single(subtables)) = lookup.and_then(|l| l.subtables())
-                {
-                    subtables.iter().flatten().for_each(|t| add(&t, &mut out));
+                let Ok(PositionSubtables::Single(subtables)) = lookup.and_then(|l| l.subtables())
+                else {
+                    continue;
+                };
+                for subtable in subtables.iter() {
+                    looked_at += 1;
+                    if out.len().max(looked_at) >= MOST {
+                        break;
+                    }
+                    if let Ok(subtable) = subtable {
+                        add(&subtable, &mut out);
+                    }
                 }
             }
         }
@@ -148,7 +166,14 @@ impl Font {
     }
 }
 
+/// The glyphs of a table, unless there are too many.
+fn covered(table: Result<CoverageTable<'_>, ReadError>, most: usize) -> Vec<u32> {
+    let glyphs = table.into_iter().flat_map(|c| c.iter());
+    glyphs.map(|g| g.to_u32()).take(most).collect()
+}
+
 fn add(subtable: &SinglePos<'_>, out: &mut Vec<(u32, i16, i16)>) {
+    let room = MOST.saturating_sub(out.len());
     let mut put = |glyph: u32, value: &ValueRecord| {
         let placement = value.x_placement().unwrap_or(0);
         out.push((glyph, placement, value.x_advance().unwrap_or(0)));
@@ -156,15 +181,17 @@ fn add(subtable: &SinglePos<'_>, out: &mut Vec<(u32, i16, i16)>) {
     // The last two are the first two with larger numbers of glyphs.
     macro_rules! same {
         ($t:ident) => {{
-            let glyphs = $t.coverage().into_iter().flat_map(|c| c.iter());
-            glyphs.for_each(|g| put(g.to_u32(), &$t.value_record()));
+            let value = $t.value_record();
+            for glyph in covered($t.coverage(), room) {
+                put(glyph, &value);
+            }
         }};
     }
     macro_rules! each {
         ($t:ident) => {{
-            let glyphs = $t.coverage().into_iter().flat_map(|c| c.iter());
+            let glyphs = covered($t.coverage(), room).into_iter();
             for (glyph, value) in glyphs.zip($t.value_records().iter().flatten()) {
-                put(glyph.to_u32(), &value);
+                put(glyph, &value);
             }
         }};
     }

@@ -57,11 +57,13 @@ impl<'a> Checker<'a> {
             self.function(id, &TypeScope::module(module), &[], None);
         }
         self.kernel_signatures();
+        self.extern_signatures();
         for id in ids!(self.services, ServiceId) {
             self.service(id);
         }
         self.declare_tokens();
         self.component_signatures();
+        self.platform_views();
         for id in ids!(self.globals, GlobalId) {
             let info = &self.globals[id];
             let (ast, module, owner) = (info.ast, info.module, info.owner);

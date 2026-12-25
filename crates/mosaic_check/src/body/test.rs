@@ -18,6 +18,7 @@ use crate::effects::EffectKind;
 use crate::hash::Map;
 use crate::members::Env;
 use crate::text::similar;
+use crate::types::Wanted;
 
 /// Names after `with` that stand for settings of the window.
 pub(crate) const SETTINGS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
@@ -161,6 +162,7 @@ impl<'a> Body<'_, 'a> {
             if name.name == Symbol::EMPTY {
                 continue;
             }
+            self.c.names_here(name.span, self.env.module, Wanted::Need);
             let mut entry = self.entry_of_with(*name);
             if let Some(first) = names.insert(name.name, name.span) {
                 self.report(

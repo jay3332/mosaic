@@ -1,20 +1,21 @@
 ## a kernel with versions
 
-type Weight = int where self >= 0 && self <= 256
+export type Weight = int where self >= 0 && self <= 256
 
 /// Mixes two values.
 export kernel fade(a: uint8, b: uint8, t: Weight = 128) -> uint8 {
   reference {
-    let mixed = a.to_int() * (256 - t) + b.to_int() * t + 128
-    (mixed / 256).to_uint8_clamped()
+    let mixed = int(a) * (256 - t) + int(b) * t + 128
+    return uint8.clamped(mixed / 256)
   }
 
-  impl portable = ((a.to_int() * (256 - t) + b.to_int() * t + 128) >> 8).to_uint8_clamped()
+  impl portable = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
 
   impl simd {
-    let other = a.all(256).to_int().sub(t)
-    let mixed = a.to_int().mul(other).add(b.to_int().mul(t)).add(t.all(128))
-    mixed.shift_right(8).to_uint8_clamped()
+    let other: Lanes<int> = .all(256)
+    let first = a.to_int().wrapping_mul(other.wrapping_sub(t))
+    let mixed = first.wrapping_add(b.to_int().wrapping_mul(t)).wrapping_add(.all(128))
+    return mixed.shift_right(8).to_uint8_clamped()
   }
 
   verify exhaustive
@@ -53,7 +54,7 @@ kernel swap(p: Pixel, on: bool) -> Pixel {
     if !on {
       return p
     }
-    Pixel(r: p.g, g: p.r)
+    return Pixel(r: p.g, g: p.r)
   }
   verify sampled(1 << 12)
 }
@@ -67,7 +68,7 @@ kernel sum(xs: List<float>) -> float {
     for x in xs {
       all += x
     }
-    all
+    return all
   }
   verify sampled(tries)
 }
@@ -95,25 +96,41 @@ kernel nothing(n: int) -> void {
   reference {
   }
 }
+>> kernel.type 7:30 `(int) -> int`: a parameter of a kernel can't be a `(int) -> int`, which is a function
+>>   note: the versions of a kernel are compared by their results, so it takes and gives only plain values
+>> kernel.type 11:17 `List<Button2>`: a parameter of a kernel can't be a `List<Button2>`, which contains a function
+>>   note: the versions of a kernel are compared by their results, so it takes and gives only plain values
+>> type.void 15:27 `void`: `void` has no values, so the result of a kernel can't have it
 
 ## names after impl
 
 kernel double(n: int) -> int {
   reference = n * 2
   impl gpu = n + n
-  impl sse = n.add(n)
+  impl sse = n.wrapping_add(n)
   impl portabel = n + n
   verify exhaustive
 }
+>> kernel.target 4:8 `gpu`: there is no kind of processor called `gpu`
+>>   note: after `impl` stands `portable` for any processor, or `simd`, `avx2`, `sse4`, `neon` or `wasm_simd` for code that works on lanes
+>> kernel.target 5:8 `sse`: there is no kind of processor called `sse`
+>>   fix (likely): use `sse4`: 5:8 `sse` -> `sse4`
+>> kernel.target 6:8 `portabel`: there is no kind of processor called `portabel`
+>>   fix (likely): use `portable`: 6:8 `portabel` -> `portable`
 
 ## types that lanes don't hold
 
 kernel mean(a: float, b: float, n: int) -> float {
-  reference = (a + b) / n.to_float()
+  reference = (a + b) / float(n)
   impl simd = a.add(b)
   impl neon = a.add(b)
   verify sampled(1000)
 }
+>> kernel.lanes 4:8 `simd`: `impl simd` works on lanes, and they don't hold a `float`
+>>   2:16 `float`: a lane can't hold a `float`
+>>   2:26 `float`: a lane can't hold a `float`
+>>   2:44 `float`: a lane can't hold a `float`
+>>   note: lanes hold `bool`, `uint8`, `int16`, `int` or `float32`; `impl portable` works on one set of values of any type
 
 ## a version that nobody compares
 
@@ -124,12 +141,18 @@ kernel double(n: int) -> int {
 
 kernel add(a: int, b: int) -> int {
   reference = a + b
-  impl simd = a.add(b)
+  impl simd = a.wrapping_add(b)
 
   impl portable {
-    b + a
+    return b + a
   }
 }
+>> kernel.unverified 4:8 `portable`: nothing says how `impl portable` is compared with the reference
+>>   note: `verify exhaustive` tries all inputs, `verify solver` looks for a proof, and `verify sampled(10000)` tries that many
+>>   fix (likely): add `verify exhaustive`: 4:24 `` -> `\n  verify exhaustive`
+>> kernel.unverified 9:8 `simd`: nothing says how `impl simd` is compared with the reference
+>>   note: `verify exhaustive` tries all inputs, `verify solver` looks for a proof, and `verify sampled(10000)` tries that many
+>>   fix (likely): add `verify sampled(10000)`: 13:4 `` -> `\n  verify sampled(10000)`
 
 ## nothing to compare
 
@@ -143,6 +166,10 @@ kernel triple(n: int) -> int {
   reference = n * 3
   verify solver
 }
+>> warning kernel.nothing_to_verify 4:3 `verify exhaustive`: `double` has only its reference, so there is nothing for `verify` and `keep` to compare
+>>   fix (certain): remove `verify` and `keep`: 3:20 `…` -> ``, 4:20 `…` -> ``
+>> warning kernel.nothing_to_verify 10:3 `verify solver`: `triple` has only its reference, so there is nothing for `verify` to compare
+>>   fix (certain): remove `verify`: 9:20 `…` -> ``
 
 ## ways to verify
 
@@ -187,8 +214,27 @@ kernel g(n: int) -> int {
   impl portable = n
   verify proof(n)
 }
+>> kernel.verify 5:10 `exhaustiv`: `exhaustiv` isn't a way to verify a kernel
+>>   fix (likely): use `exhaustive`: 5:10 `exhaustiv` -> `exhaustive`
+>> kernel.verify 11:10 `sampled`: `sampled` needs how many inputs it tries
+>>   note: `exhaustive` tries all inputs, `solver` looks for a proof, and `sampled(10000)` tries that many
+>> kernel.verify 17:18 `0`: this tries 0 inputs, and at least one is needed
+>>   fix (likely): try 10000: 17:18 `0` -> `10000`
+>> kernel.verify 23:18 `4 - 5`: this tries -1 inputs, and at least one is needed
+>>   fix (likely): try 10000: 23:18 `4 - 5` -> `10000`
+>> kernel.verify 29:18 `1 / (2 - 2)`: finding out this number stops the program
+>>   fix (likely): try 10000: 29:18 `1 / (2 - 2)` -> `10000`
+>> type.mismatch 35:18 `"many"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("many")` reads a number, and gives `none` for other texts
+>> kernel.verify 41:10 `proof(n)`: `proof(n)` isn't a way to verify a kernel
+>>   note: `exhaustive` tries all inputs, `solver` looks for a proof, and `sampled(10000)` tries that many
 
 ## conditions to keep a version
+
+func loud() -> bool {
+  print("fast")
+  return true
+}
 
 func fast_enough(by: Ratio) -> bool = by > 1.5x
 
@@ -231,33 +277,42 @@ kernel f(n: int) -> int {
   reference = n
   impl portable = n
   verify solver
-  keep if {
-    print("fast")
-    true
-  }
+  keep if loud()
 }
+>> kernel.keep 13:11 `self.speedup`: `keep if` needs a condition, and this is a `Ratio`
+>>   fix (likely): keep what is at least a fifth faster: 13:23 `` -> ` >= 1.2x`
+>> kernel.keep 20:16 `memory`: nothing measures `memory` of a kernel
+>>   fix (likely): use `speedup`: 20:16 `memory` -> `speedup`
+>> kernel.keep 27:11 `self`: `self` has no value by itself here
+>>   fix (likely): ask for the speedup: 27:11 `self` -> `self.speedup >= 1.2x`
+>> kernel.keep 34:11 `3`: `keep if` needs a condition, and this is an `int`
+>>   note: such as `keep if self.speedup >= 1.2x`
 
 ## code of versions
 
 kernel wrong(a: uint8, b: uint8) -> int {
-  reference = a.to_int() + b.to_int()
+  reference = int(a) + int(b)
   impl portable = a + b
   impl simd {
-    let sum = a.to_int().add(b.to_int())
+    let sum = a.to_int().wrapping_add(b.to_int())
   }
   verify exhaustive
 }
 
 kernel loud(n: int) -> int {
   reference {
-    print("{n}")
-    n
+    print("$n")
+    return n
   }
 }
 
 kernel unknown(n: int) -> int {
   reference = m + 1
 }
+>> warning name.unused 6:9 `sum`: nothing uses the name `sum`
+>>   fix (certain): use `_` where a value isn't needed: 6:9 `sum` -> `_`
+>> function.missing_return 7:3 `}`: `wrong` must give a `Lanes<int>`, and its end can be reached without one
+>> name.unknown 19:15 `m`: there is no name `m` here
 
 ## a kernel that calls itself
 
@@ -267,9 +322,21 @@ kernel fact(n: int) -> int {
 
 kernel double(n: int) -> int {
   reference = n * 2
-  impl portable = double(n)
+  impl portable = twice(n)
   verify solver
 }
+
+func twice(n: int) -> int = double(n)
+
+kernel many(n: int) -> int {
+  reference = many.over([n]).count
+}
+>> kernel.itself 3:41 `fact`: a kernel can't call itself, and this is part of `fact`
+>>   note: all versions are compared with the reference, which has to say by itself what comes out; a loop can do what a call of itself would
+>> kernel.itself 8:19 `twice`: `twice` calls `double`, and this is part of `double`
+>>   note: all versions are compared with the reference, which has to say by itself what comes out; a loop can do what a call of itself would
+>> kernel.itself 15:20 `over`: a kernel can't call itself, and this is part of `many`
+>>   note: all versions are compared with the reference, which has to say by itself what comes out; a loop can do what a call of itself would
 
 ## over without a list
 
@@ -290,6 +357,21 @@ func value() {
   let all = double.over
 }
 func unknown() -> int = double.under([1])
+>> kernel.over 10:34 `over`: `over` runs `double` for every item of a list, and none is given
+>>   note: for one set of values, call `double(…)` itself
+>>   fix (likely): make it a list: 10:39 `2` -> `[2]`
+>> kernel.over 11:31 `over`: `over` runs `add` for every item of a list, and none is given
+>>   note: for one set of values, call `add(…)` itself
+>> type.mismatch 12:40 `"a"`: `a` must be a `List<int>`, or an `int` for all of them, and this is a `string`
+>>   6:12 `a`: declared here
+>> call.arguments 13:55 `)`: `over` also needs `b: List<int>`
+>>   6:20 `b`: declared here
+>> call.arguments 14:61 `xs`: `over` takes 1 argument, and is given 2
+>>   note: its parameters: `n: List<int>`
+>> kernel.over 16:13 `double.over`: `double.over` can only be called
+>>   note: a lambda can call it: `values => double.over(values)`
+>> type.unknown_member 18:32 `under`: `(int) -> int` has no member `under`
+>>   note: `(int) -> int` has no members
 
 ## parameters of a kernel
 
@@ -305,3 +387,9 @@ kernel by_default(n: int = "a", m: int = 2) -> int {
 }
 
 func use() -> int = by_default()
+>> function.duplicate_parameter 2:21 `n`: there are two parameters with the name `n`
+>>   2:13 `n`: the first one is here
+>> syntax.missing_body 6:8 `no_reference`: kernel `no_reference` needs its `reference { … }`
+>>   note: It says what the kernel computes; every `impl` has to give the same result.
+>> type.mismatch 9:28 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts

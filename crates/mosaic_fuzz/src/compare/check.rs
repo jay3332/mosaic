@@ -93,12 +93,19 @@ impl Checker {
                 continue;
             }
             let ready = Self::prepared(checked.program);
-            if ready.is_err() && results.iter().filter(|r| r.is_none()).count() > 1 {
-                // One of them is the reason. Each is looked at alone.
-                return (sources.iter().zip(results))
-                    .map(|(source, result)| {
-                        result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err)
-                    })
+            let open: Vec<&str> = (sources.iter().zip(&results))
+                .filter_map(|(source, result)| result.is_none().then_some(*source))
+                .collect();
+            if ready.is_err() && open.len() > 1 {
+                // One of them is the reason.
+                let (some, others) = open.split_at(open.len() / 2);
+                let mut found = self.accepts(some);
+                found.extend(self.accepts(others));
+                let mut found = found.into_iter();
+                let mut next = || found.next().expect("one for each that is open");
+                return results
+                    .into_iter()
+                    .map(|result| result.map_or_else(&mut next, Err))
                     .collect();
             }
             return (self.files.iter().zip(results))
@@ -132,8 +139,6 @@ impl Checker {
             )),
             None => Ok(()),
         };
-        let mut program = program;
-        super::theme::complete(&mut program);
         valid(&program, Stage::Checked, "check")?;
         // Without a test, nothing leads to the function that does everything.
         let options = MonoOptions {
@@ -160,11 +165,20 @@ impl Checker {
         let is_unused = move |d: &Diagnostic| {
             let name = self.project.sources().slice(d.span);
             let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            source
-                .split(|c| !is_word(c))
-                .filter(|word| *word == name)
-                .count()
-                == 1
+            let mentions = source.match_indices(name).filter(|(at, _)| {
+                let before = source[..*at].chars().next_back();
+                let after = source[at + name.len()..].chars().next();
+                // A literal, such as `'x'`, is no mention.
+                !before.is_some_and(|c| is_word(c) || c == '\'' || c == '"')
+                    && !after.is_some_and(is_word)
+            });
+            // Names like `é_x` are in the texts of programs too.
+            !name.is_ascii() || mentions.count() == 1
+        };
+        // The rule is about functions, and the checker also reports what a component consumes.
+        let is_consumed = move |d: &Diagnostic| {
+            let line = source[..d.span.start as usize].rsplit('\n').next();
+            line.is_some_and(|line| line.trim_start().starts_with("consume "))
         };
         let all = || {
             // Whether children fit is a question for the prover, and the generator doesn't know the
@@ -173,6 +187,7 @@ impl Checker {
             let is_known = |d: &Diagnostic| match d.code {
                 "layout.overflow" | "statement.lost_change" | "statement.lost_error" => true,
                 "name.unused" => is_unused(d),
+                "needs.unused" => is_consumed(d),
                 _ => false,
             };
             checked

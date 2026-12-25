@@ -56,7 +56,7 @@ component Note {
         "The condition of the `when` can't hold, by itself or together with the one of a `when` around it. So the rule does nothing. Correct the condition, or leave the rule out.",
         r#"
 component Panel {
-  Column(when self.width < 600px {
+  Column(width: .fill, when self.width < 600px {
     set gap = space.sm
     when self.width >= 900px { set gap = space.lg }
   }) { Text("One")  Text("Two") }
@@ -65,6 +65,7 @@ component Panel {
         r#"
 component Panel {
   Column(
+    width: .fill,
     when self.width < 600px { set gap = space.sm },
     when self.width >= 900px { set gap = space.lg },
   ) { Text("One")  Text("Two") }

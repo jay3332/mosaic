@@ -1,4 +1,4 @@
-//! SHA-256, for the hashes in `mosaic.lock`.
+//! SHA-256, for the hashes in `mosaic.lock` and of skills.
 
 /// The first 32 bits of the fractional parts of the cube roots of the first 64 primes.
 const K: [u32; 64] = [
