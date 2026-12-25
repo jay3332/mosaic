@@ -43,7 +43,9 @@ component Header {
 
 ## Different sizes of screens
 
-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. Otherwise ask for the space the component itself has, so it also works in a side panel:
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children.
+
+Otherwise ask for the space the component itself has, so it also works in a side panel:
 
 ```mosaic
 component ProductPage {
