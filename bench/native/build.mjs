@@ -96,7 +96,7 @@ function mosaic(title, optimize) {
       run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_cli/Cargo.toml'), '--',
         'build', own(`${program}.mos`), '--target', mac ? 'macos' : 'linux', '--optimize', optimize, '--out', out], { env: { CARGO_TARGET_DIR: join(at, 'target'), MOSAIC_CACHE: join(at, 'cache') } });
       // Beside it are the licenses, or the image for macOS. The programs of the other toolkits are without theirs too.
-      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : name !== 'licenses.txt');
+      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : name !== 'licenses.txt' && !name.startsWith('.'));
       cpSync(join(out, made), join(to, mac ? made : program), { recursive: true, verbatimSymlinks: true });
     },
   };
