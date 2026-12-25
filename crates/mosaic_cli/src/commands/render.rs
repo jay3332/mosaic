@@ -79,7 +79,13 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
             for shot in 0..shots.all.len() {
                 let label = shots.label(shot);
                 let name = file_name([&shots.all[shot].name[..], &label].into_iter());
-                let path = folder.join(name + ".png");
+                let mut path = folder.join(format!("{name}.png"));
+                // Different labels can have the same letters in them, and long ones the same beginning.
+                let mut count = 1;
+                while made.iter().any(|file: &File| file.path.as_ref() == Some(&path)) {
+                    count += 1;
+                    path = folder.join(format!("{name}-{count}.png"));
+                }
                 let picture = shots.single(shot, scale);
                 write(&path, &picture.png())?;
                 made.push(File::new(Some(path), &picture, shot));
@@ -98,6 +104,9 @@ fn usual_folder(workspace: &Workspace) -> PathBuf {
     }
 }
 
+/// The most bytes that a name for a file gets from what is on it.
+const LONG: usize = 120;
+
 /// `Mail-message-1`: a name for a file on every system.
 fn file_name<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     let mut name = String::new();
@@ -106,6 +115,10 @@ fn file_name<'a>(parts: impl Iterator<Item = &'a str>) -> String {
             name.push('-');
         }
         name.push_str(part);
+    }
+    // Systems have at most 255 bytes for a name.
+    while name.len() > LONG {
+        name.pop();
     }
     name
 }

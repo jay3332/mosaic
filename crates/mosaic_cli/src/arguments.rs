@@ -78,6 +78,8 @@ pub enum Value {
     PathOr(&'static str, fn() -> Vec<(String, String)>),
     /// The same as a word, but there can be several with commas in between, and an option that is there twice has both.
     Several(&'static str, fn() -> Vec<(String, String)>),
+    /// The same as a word, but an option that is there several times has all of them, each by itself.
+    Each(&'static str),
     /// This word, or nothing.
     Maybe(&'static str),
 }
@@ -92,6 +94,7 @@ impl Value {
             Self::Word(name, _)
             | Self::PathOr(name, _)
             | Self::Several(name, _)
+            | Self::Each(name)
             | Self::Maybe(name) => (*name).into(),
         }
     }
@@ -294,7 +297,9 @@ impl Call {
                     all.push(&more);
                     *more = all;
                 }
-                self.options.retain(|(known, _)| *known != name);
+                if !matches!(option.value, Some(Value::Each(_))) {
+                    self.options.retain(|(known, _)| *known != name);
+                }
                 self.options.push((name, value));
             }
         }

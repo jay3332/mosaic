@@ -24,8 +24,10 @@ pub(super) struct Cell {
 /// How large a sheet can get.
 #[derive(Clone, Copy)]
 pub(super) struct Room {
-    /// The most pixels from side to side, and from top to bottom.
-    pub side: f32,
+    /// The most pixels from side to side.
+    pub width: f32,
+    /// The most from top to bottom.
+    pub height: f32,
     /// The most of all.
     pub pixels: f32,
 }
@@ -88,7 +90,7 @@ impl Sheet<'_> {
     fn largest(&mut self, columns: usize, scale: f32, room: Room) -> Plan {
         let fits = |plan: &Plan| {
             let (width, height) = (plan.width as f32, plan.height as f32);
-            width <= room.side && height <= room.side && width * height <= room.pixels
+            width <= room.width && height <= room.height && width * height <= room.pixels
         };
         let whole = self.arrange(columns, scale);
         if fits(&whole) {

@@ -6,6 +6,7 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
+use mosaic_interp::tools::Session;
 use mosaic_paint::{IRect, Pixmap, png};
 use mosaic_scene::Size;
 
@@ -19,6 +20,11 @@ pub use answer::{File, Rendered};
 /// The most pixels of a picture on its longer side, unless somebody asks for more. Models that look at pictures make larger ones
 /// smaller, and people have to scroll.
 pub const SIDE: f32 = 1568.0;
+
+/// What a window has below its last view is left out on a sheet if it is more than this part of it.
+const EMPTY: f32 = 0.4;
+/// Shadows and rings reach over the edge of a view, in px.
+const EDGE: f32 = 16.0;
 
 /// Two pixels for each px are easier to read, as long as the picture has fewer pixels than this. More would be a waste of the room
 /// that an agent has.
@@ -83,6 +89,25 @@ pub struct Picture {
     pub is_smaller: bool,
     /// Where each shot is.
     pub places: Vec<IRect>,
+    /// For each shot, from which height in px on there is nothing, if that part was left out.
+    pub empty_below: Vec<Option<f32>>,
+}
+
+/// How large a picture is to be.
+#[derive(Clone, Copy)]
+enum Fit {
+    /// As good to look at as possible.
+    Good,
+    /// So many pixels for each px, however many these are.
+    Exact(f32),
+    /// The same, or fewer if there is no room for them.
+    Within(f32, Room),
+}
+
+impl From<Option<f32>> for Fit {
+    fn from(scale: Option<f32>) -> Self {
+        scale.map_or(Self::Good, Self::Exact)
+    }
 }
 
 impl Picture {
@@ -186,11 +211,31 @@ impl Shots {
     /// All in one picture. If there is only one shot, it is that, without anything around it. Otherwise each has a label with what is
     /// different about it.
     ///
-    /// Without a `scale`, there are as many pixels for each px as are good to look at, and at most [`SIDE`] on the longer side.
+    /// Without a `scale`, there are as many pixels for each px as are good to look at, and at most [`SIDE`] on the longer side. If most
+    /// of a window is empty below what is in it, that part is left out then, and the label says so.
     pub fn sheet(&mut self, scale: Option<f32>) -> Picture {
+        self.sheet_that(scale.into())
+    }
+
+    /// The same for a place with so many pixels from side to side and from top to bottom, such as a terminal. There are at most `scale`
+    /// of them for each px.
+    pub fn sheet_within(&mut self, scale: f32, (width, height): (i32, i32)) -> Picture {
+        let room = Room {
+            width: width as f32,
+            height: height as f32,
+            pixels: f32::INFINITY,
+        };
+        self.sheet_that(Fit::Within(scale, room))
+    }
+
+    fn sheet_that(&mut self, fit: Fit) -> Picture {
         if let [_] = self.all[..] {
-            return self.single(0, scale);
+            return self.single_that(0, fit);
         }
+        let empty_below: Vec<Option<f32>> = match fit {
+            Fit::Exact(_) => vec![None; self.all.len()],
+            _ => (0..self.all.len()).map(|shot| self.empty_below(shot)).collect(),
+        };
         let pen = self.pen.get_or_insert_with(Pen::new);
         let name = match self.all.first() {
             Some(first) if self.all.iter().all(|shot| shot.name == first.name) => {
@@ -201,9 +246,12 @@ impl Shots {
         let common = format!("  {}", self.common.join(", "));
         let title = [(name.as_str(), true), (common.as_str(), false)];
         let title = title.map(|(text, is_strong)| Words { text, is_strong });
-        let cells = self.all.iter().map(|shot| Cell {
-            size: shot.size,
-            label: shot.label.clone(),
+        let cells = self.all.iter().zip(&empty_below).map(|(shot, empty)| {
+            let mut label = shot.label.clone();
+            label.extend(empty.map(|from| format!("empty below {from}")));
+            let height = empty.map_or(shot.size.height, |from| from + EDGE);
+            let size = Size::new(shot.size.width, height);
+            Cell { size, label }
         });
         let cells: Vec<Cell> = cells.collect();
         let mut sheet = Sheet {
@@ -212,7 +260,7 @@ impl Shots {
             cells: &cells,
             group: self.group,
         };
-        let plan = choose(scale, |scale, room| {
+        let plan = choose(fit, |scale, room| {
             let plan = sheet.plan(scale, room);
             (plan.scale == scale, plan)
         });
@@ -220,53 +268,86 @@ impl Shots {
         let mut pixels = plan.paint(pen, is_dark);
         let places: Vec<IRect> = plan.cells.iter().map(|(place, ..)| *place).collect();
         for (shot, place) in places.iter().enumerate() {
-            let picture = self.paint(shot, plan.scale);
+            let picture = self.paint(shot, plan.scale, cells[shot].size.height);
             sheet::place(&mut pixels, &picture, *place);
         }
         Picture {
             pixels,
-            is_smaller: scale.is_none() && plan.scale < 1.0,
+            is_smaller: !matches!(fit, Fit::Exact(_)) && plan.scale < 1.0,
             scale: plan.scale,
             places,
+            empty_below,
         }
     }
 
     /// One of them, without anything around it. `scale` is as for [`Self::sheet`].
     pub fn single(&mut self, shot: usize, scale: Option<f32>) -> Picture {
+        self.single_that(shot, scale.into())
+    }
+
+    fn single_that(&mut self, shot: usize, fit: Fit) -> Picture {
         let Size { width, height } = self.all[shot].size;
-        let used = choose(scale, |scale, room| {
+        let scale = choose(fit, |scale, room| {
             let fits = |scale: f32| {
                 let (width, height) = ((width * scale).round(), (height * scale).round());
-                width.max(height) <= room.side && width * height <= room.pixels
+                width <= room.width && height <= room.height && width * height <= room.pixels
             };
             match fits(scale) {
                 true => (true, scale),
-                false => (false, room.side / width.max(height)),
+                false => (false, (room.width / width).min(room.height / height)),
             }
         });
-        let pixels = self.paint(shot, used);
+        let pixels = self.paint(shot, scale, height);
         Picture {
-            is_smaller: scale.is_none() && used < 1.0,
-            scale: used,
+            is_smaller: !matches!(fit, Fit::Exact(_)) && scale < 1.0,
+            scale,
             places: vec![pixels.bounds()],
+            empty_below: vec![None],
             pixels,
         }
     }
 
-    fn paint(&mut self, shot: usize, scale: f32) -> Pixmap {
+    /// A shot down to a height in px.
+    fn paint(&mut self, shot: usize, scale: f32, height: f32) -> Pixmap {
+        let session = self.session(shot);
+        session.rescale(scale);
+        session.picture_down_to(height)
+    }
+
+    fn session(&mut self, shot: usize) -> &mut Session {
         let Shot { stage, window, .. } = self.all[shot];
         let session = self.stages[stage].session();
         session.use_window(window);
-        session.rescale(scale);
-        session.picture()
+        session
+    }
+
+    /// Where the views of a shot end, if so much is empty below them that nobody has to see it.
+    fn empty_below(&mut self, shot: usize) -> Option<f32> {
+        let height = self.all[shot].size.height;
+        let from = super::bottom(self.session(shot))?.max(0.0).ceil();
+        let end = from + EDGE;
+        if height - end < height * EMPTY {
+            return None;
+        }
+        // Views can paint outside of their place.
+        let picture = self.paint(shot, 1.0, height);
+        let below = &picture.pixels()[end as usize * picture.width() as usize..];
+        let is_empty = below.iter().all(|pixel| *pixel == below[0]);
+        is_empty.then_some(from)
     }
 }
 
 /// Finds out how many pixels there are for each px. `plan` says what comes out of so many with so much room, and whether it fits.
-fn choose<T>(asked: Option<f32>, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
-    let room = |side, pixels| Room { side, pixels };
-    if let Some(scale) = asked {
-        return plan(scale, room(super::MOST, f32::INFINITY)).1;
+fn choose<T>(fit: Fit, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
+    let room = |side, pixels| Room {
+        width: side,
+        height: side,
+        pixels,
+    };
+    match fit {
+        Fit::Good => {}
+        Fit::Exact(scale) => return plan(scale, room(super::MOST, f32::INFINITY)).1,
+        Fit::Within(scale, room) => return plan(scale, room).1,
     }
     match plan(2.0, room(SIDE, SHARP)) {
         (true, plan) => plan,
@@ -320,6 +401,10 @@ impl Shot {
                 around.services.is_empty(),
                 services.collect::<Vec<_>>().join(", "),
             ),
+            match around.described_after() {
+                Some(after) => Trait::Said(after),
+                None => Trait::Usual("at the start".into()),
+            },
         ]
     }
 }
