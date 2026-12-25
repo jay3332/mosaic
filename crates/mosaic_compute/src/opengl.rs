@@ -629,6 +629,8 @@ impl Card for OpenGl {
 
     fn run(&mut self, run: &Run) -> Result<Ticket, Trouble> {
         self.enter()?;
+        // What others did wrong in this context doesn't matter.
+        let _ = self.check();
         let extra = match self.spare.pop() {
             Some(extra) => extra,
             None => Extra {
@@ -676,7 +678,10 @@ impl Card for OpenGl {
             }
             (gl.glUseProgram)(before as Name);
         }
-        self.check()?;
+        if let Err(trouble) = self.check() {
+            self.spare.push(extra);
+            return Err(trouble);
+        }
         let done = self.fence();
         let stumbles = self.clock.as_ref().map_or(0, |clock| clock.stumbles);
         Ok(Ticket(self.work.add(Work {

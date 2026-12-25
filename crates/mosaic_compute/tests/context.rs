@@ -175,6 +175,39 @@ fn no_memory_for_a_list() {
     }
 }
 
+/// What somebody else does wrong in the context, between two pieces of a kernel, isn't an error of the kernel.
+#[test]
+fn errors_of_others() {
+    let Some([gpu, _]) = contexts() else { return };
+    let Some(mut compute) = compute(&gpu) else {
+        return;
+    };
+    let kernel = lists::step_kernel(&shaders());
+    // SAFETY: the function has this type in the C headers.
+    let enable = unsafe {
+        type Enable = unsafe extern "system" fn(u32);
+        std::mem::transmute::<*const c_void, Enable>(gpu.find(c"glEnable"))
+    };
+    let list = compute.list(1, (0..1_000_000).collect::<Vec<_>>());
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([3]))];
+    let mut job = compute.over(&kernel, args).unwrap();
+    let mut polls = 0;
+    let result = loop {
+        if let Some(result) = compute.poll(&mut job).unwrap() {
+            break result;
+        }
+        polls += 1;
+        // SAFETY: there is no such thing to enable, so this is only an error.
+        unsafe { enable(0xffff) };
+    };
+    assert!(polls > 1, "{polls}");
+    assert_eq!(compute.reports(), Vec::<String>::new());
+    assert!(result.is_on_card());
+    let found = compute.read(&result).unwrap();
+    let expected = (0..1_000_000).map(|x| lists::step(x, 3));
+    assert!(expected.eq(found.iter().copied()));
+}
+
 /// Each thread has a context of its own, and one of them loses it again and again.
 #[test]
 fn several_threads() {
