@@ -11,6 +11,7 @@ use mosaic_ir::{FuncId, TokenId};
 use crate::checker::Checker;
 use crate::comps::Sort;
 use crate::decl::{Needed, Owner, Source};
+use crate::hash::Map;
 use crate::painters::WHY_PURE;
 
 /// Something that code does besides giving its value, or that constants can't do.
@@ -123,6 +124,7 @@ impl<'a> Checker<'a> {
     /// Follows the calls of all functions, and reports effects where there must be none.
     pub fn effects(&mut self) {
         let does = self.follow_calls(false);
+        self.tokens_in_services(&does);
         self.component_effects(&does);
         self.hidden_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
@@ -339,6 +341,41 @@ impl<'a> Checker<'a> {
             }
         }
         Some(out)
+    }
+
+    /// The first thing that a function reads, itself or through the functions that it calls, of those that are meant. The functions
+    /// on the way there are put into the list.
+    pub fn what_is_read(
+        &self,
+        func: FuncId,
+        does: &[Does],
+        is_meant: fn(EffectKind) -> bool,
+        through: &mut Vec<FuncId>,
+    ) -> Option<EffectKind> {
+        let (mut from, mut todo) = (Map::default(), vec![func]);
+        from.insert(func, func);
+        let mut next = 0;
+        while let Some(at) = todo.get(next).copied() {
+            next += 1;
+            let kinds = || self.funcs[at].effects.iter().map(|e| e.kind);
+            if let Some(found) = kinds().find(|kind| is_meant(*kind)) {
+                let mut step = at;
+                through.push(step);
+                while from[&step] != step {
+                    step = from[&step];
+                    through.push(step);
+                }
+                through.reverse();
+                return Some(found);
+            }
+            for called in kinds().filter_map(EffectKind::calls) {
+                if does[called.0 as usize].reads && !from.contains_key(&called) {
+                    from.insert(called, at);
+                    todo.push(called);
+                }
+            }
+        }
+        None
     }
 
     pub fn is_effect(&self, effect: &Effect, does: &[Does]) -> bool {

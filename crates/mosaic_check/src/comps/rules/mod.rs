@@ -9,6 +9,7 @@ mod missing;
 mod order;
 mod purity;
 mod sizes;
+mod tokens;
 pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};

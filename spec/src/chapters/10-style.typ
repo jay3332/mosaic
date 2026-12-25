@@ -16,7 +16,7 @@ A #term[token] is a named value in a group, written as `color.accent`. A token s
 Tokens can be used in components, templates, themes, layouts and drawings, and in functions. A function sees the tokens of the place whose code calls it. There is no such place for a constant of a module, and none for a service.
 
 #error-rule("token.unknown")[A group has no token with the name.]
-#error-rule("token.no_theme")[A token is used in a constant or a service, directly or through a function.]
+#error-rule("token.no_theme")[A token is used in a constant or a service, or in a function that a service calls. For a function that a constant calls it is `const.not_pure`.]
 
 == Themes <style-themes>
 
@@ -131,7 +131,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`, or its value doesn't fit.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`. A value that doesn't fit is a `type.mismatch`.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 

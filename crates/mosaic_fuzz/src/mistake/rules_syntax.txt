@@ -85,7 +85,7 @@ Row‹ ¦
 ›{ "alpha" }
 === syntax.bare_block stmt
 ‹if true ¦›{ print("alpha") }
-=== syntax.misplaced open
+=== syntax.keyword
 ‹const seventeen =¦let alpha =› 1
 === syntax.misplaced
 const seventeen = 1
@@ -118,7 +118,7 @@ enum Alpha { case a‹;¦,› case b }
 func alpha(a: bool) -> int = match a { case true => 1‹;¦,› case false => 2 }
 === syntax.separator
 component Alpha { state n = 0‹;¦,› "$n" }
-=== syntax.reserved open
+=== syntax.reserved
 ‹struct Alpha { a: int }¦intrinsic type Alpha›
 === syntax.reserved stmt
 let ‹alpha¦for› = 1

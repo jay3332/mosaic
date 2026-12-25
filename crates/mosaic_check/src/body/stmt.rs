@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -211,7 +211,12 @@ impl<'a> Body<'_, 'a> {
     // Let
 
     /// The value of a `let`, which can be a task that was spawned.
-    fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
+    fn bound_value(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &'a ast::Expr,
+        ty: Option<TyId>,
+    ) -> Expr {
         if let Some(ty) = ty {
             return self.check(value, ty);
         }
@@ -219,20 +224,34 @@ impl<'a> Body<'_, 'a> {
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
         }
-        if let ast::ExprKind::Spawn(_) = &inner.kind {
-            return self.expr(value, None);
+        match &inner.kind {
+            ast::ExprKind::Spawn(_) => self.expr(value, None),
+            // Whether the name is for the result or for the task has to be said.
+            ast::ExprKind::Call(_) if self.is_waiting() => {
+                let outer = std::mem::replace(&mut self.task_ok, true);
+                let found = self.expr(inner, None);
+                self.task_ok = outer;
+                let result = match *self.c.kind(found.ty) {
+                    Ty::Task(result) => Some(result),
+                    _ => None,
+                };
+                if result.is_some() && !self.is_hidden_call(inner) {
+                    return self.forgotten(found.span, result.map(|ty| (pattern, ty)));
+                }
+                self.as_value(found, inner)
+            }
+            _ => self.value(value, None),
         }
-        self.value(value, None)
     }
 
     /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
-    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+    fn unnamed_value(&mut self, pattern: &ast::Pattern, value: &'a ast::Expr) -> Expr {
         let mut inner = value;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
         }
         if !matches!(inner.kind, ast::ExprKind::Call(_)) {
-            return self.bound_value(value, None);
+            return self.bound_value(pattern, value, None);
         }
         let outer = std::mem::replace(&mut self.task_ok, true);
         let found = self.expr(inner, None);
@@ -252,8 +271,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> (Stmt, bool) {
         let value = match pattern.kind {
-            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
-            _ => self.bound_value(value, ty),
+            PatternKind::Any if ty.is_none() => self.unnamed_value(pattern, value),
+            _ => self.bound_value(pattern, value, ty),
         };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
@@ -510,35 +529,87 @@ impl<'a> Body<'_, 'a> {
 
     /// Starts a task by calling an async function, if nothing around it waits.
     fn start(&mut self, call: Expr) -> Expr {
-        let span = call.span;
-        let frame = self.frame();
-        if frame.must_wait && !frame.in_defer {
-            let text = self.c.text(span);
-            let name = text.split(['(', '<']).next().unwrap_or(text);
-            let mut diagnostic = Diagnostic::error(
-                "async.forgotten",
-                span,
-                format!("`{name}` is `async`, and nothing says whether to wait for it"),
-            );
-            // Both are effects, which the function may have to say.
-            let func = self.func.filter(|func| self.c.must_be_pure(*func));
-            let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
-            for (word, title) in [
-                ("await ", "wait until it has ended"),
-                ("spawn ", "let it run on its own"),
-            ] {
-                let mut edits = vec![Edit {
-                    span: span.at_start(),
-                    text: word.into(),
-                }];
-                edits.extend(needs.clone());
-                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
-            }
-            self.report(diagnostic);
-            return self.error(span);
+        if self.is_waiting() {
+            return self.forgotten(call.span, None);
         }
-        self.effect(EffectKind::Start, span);
+        self.effect(EffectKind::Start, call.span);
         call
+    }
+
+    /// Whether something around this waits, so that a task isn't started without saying so.
+    fn is_waiting(&mut self) -> bool {
+        let frame = self.frame();
+        frame.must_wait && !frame.in_defer
+    }
+
+    /// An async function is called without `await` or `spawn`. A pattern may get its result, which has the type given.
+    fn forgotten(&mut self, span: Span, bound: Option<(&ast::Pattern, TyId)>) -> Expr {
+        let text = self.c.text(span);
+        let name = text.split(['(', '<']).next().unwrap_or(text);
+        let mut diagnostic = Diagnostic::error(
+            "async.forgotten",
+            span,
+            format!("`{name}` is `async`, and nothing says whether to wait for it"),
+        );
+        // Both are effects, which the function may have to say.
+        let func = self.func.filter(|func| self.c.must_be_pure(*func));
+        let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+        let (wait, run) = match bound {
+            Some((_, result)) => (
+                format!("wait for its result, a `{}`", self.show(result)),
+                "let it run on its own, and wait for it with `await` later",
+            ),
+            None => (
+                "wait until it has ended".to_string(),
+                "let it run on its own",
+            ),
+        };
+        // What is awaited later is the task, and what is used otherwise is its result.
+        let is_awaited = match bound.map(|(pattern, _)| &pattern.kind) {
+            Some(PatternKind::Name(name)) => self.is_awaited_later(*name, span),
+            Some(_) => Some(false),
+            None => None,
+        };
+        let fits = [is_awaited != Some(true), is_awaited != Some(false)];
+        let ways = [("await ", wait), ("spawn ", run.to_string())];
+        for ((word, title), fits) in ways.into_iter().zip(fits) {
+            if !fits {
+                continue;
+            }
+            let mut edits = vec![Edit {
+                span: span.at_start(),
+                text: word.into(),
+            }];
+            edits.extend(needs.clone());
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+        }
+        self.report(diagnostic);
+        self.error(span)
+    }
+
+    /// Whether a name stands after `await` where it is first used in the rest of the block, as in `await a` and `await (a, b)`. `None`
+    /// if nothing uses it.
+    fn is_awaited_later(&self, name: Symbol, after: Span) -> Option<bool> {
+        let rest = &self.c.project.sources.file(after.file).text[after.end as usize..];
+        let mut depth = 0;
+        let is_end = |c: char| {
+            depth += i32::from(c == '{') - i32::from(c == '}');
+            depth < 0
+        };
+        let rest = &rest[..rest.find(is_end).unwrap_or(rest.len())];
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let is_alone = |at: &usize| {
+            let after = &rest[at + name.as_str().len()..];
+            !rest[..*at].ends_with(is_part) && !after.starts_with(is_part)
+        };
+        let uses = rest.match_indices(name.as_str()).map(|(at, _)| at);
+        let before = &rest[..uses.into_iter().find(is_alone)?];
+        let is_tuple = |between: &str| between.chars().all(|c| is_part(c) || " (,".contains(c));
+        Some(
+            before
+                .rsplit_once("await")
+                .is_some_and(|(_, b)| is_tuple(b)),
+        )
     }
 
     /// Something that was evaluated for what it does, with the type `void` or `never`.

@@ -96,7 +96,7 @@ A name with the type of a task, as in `let t = spawn f()`, can be awaited, any n
 *Waiting for many.* `items.map_async(change, at_once: n)` is an async function of lists. It gives the list of the results of `change(item)`, in the order of the items. It works like this: $min(max(n, 1), code("items.count"))$ tasks are started one after the other. Each of them takes the next item that none has taken, awaits `change(item)`, and does the same again until there is no item left. The call ends when all of these tasks have ended. They belong to it, so they are cancelled with it.
 
 #error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, or where code must be pure.]
-#error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
+#error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes. If a name gets the result, it offers the one that fits how the name is used.]
 #error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
 #error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
 

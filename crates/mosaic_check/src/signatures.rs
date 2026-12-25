@@ -120,7 +120,12 @@ impl<'a> Checker<'a> {
             let Some(ItemKind::IntrinsicType(_, generics)) = decl.item.map(|i| &i.kind) else {
                 continue;
             };
-            let module = decl.module;
+            let (module, item) = (decl.module, decl.item);
+            if !self.modules[module].is_std
+                && let Some(ItemKind::IntrinsicType(name, _)) = item.map(|i| &i.kind)
+            {
+                self.is_reserved(name.span);
+            }
             let (params, names) = self.generics(generics, &TypeScope::module(module));
             self.opaque_decls[id].generics = params;
             let scope = self.declared_scope(module, &names);
@@ -536,7 +541,7 @@ impl<'a> Checker<'a> {
                     let mut generics = generics.clone();
                     self.settle(from, &mut generics);
                     if *is_intrinsic && !self.modules[module].is_std {
-                        self.modifier_place(name.span, "intrinsic", "the standard library");
+                        self.is_reserved(name.span);
                     }
                     let source = match value {
                         Some(value) => Source::Value(value),

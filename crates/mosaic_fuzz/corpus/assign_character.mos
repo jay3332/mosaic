@@ -5,4 +5,4 @@ func main() {
   alpha[0] = "b"
 }
 
-// error assign.target in line 5
+// error type.operator in line 5

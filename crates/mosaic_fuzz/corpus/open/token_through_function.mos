@@ -1,7 +1,0 @@
-// Chapter 10, "Tokens": a token is used in a constant through a function.
-
-func gap() -> px = space.md
-
-const alpha = gap()
-
-// error token.no_theme in line 5

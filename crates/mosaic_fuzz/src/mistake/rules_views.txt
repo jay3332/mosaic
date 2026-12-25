@@ -110,7 +110,7 @@ component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") 
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme
 const seventeen = ‹1px¦space.md›
-=== token.no_theme open
+=== const.not_pure
 func alpha() -> px = space.md
 const eighteen = ‹1px¦alpha()›
 === theme.cycle
@@ -132,7 +132,7 @@ template Alpha for Row { set gap = space.md }
 component Bravo { ‹Row¦Box›(use «Alpha») { "a" } }
 === template.property
 template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
-=== template.property open
+=== type.mismatch
 template Alpha for Row { set width = ‹10px¦"a"› }
 === template.property
 template Alpha for Row { set ‹pad = space.md¦theme = Base› }

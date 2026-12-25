@@ -1,0 +1,7 @@
+// Chapter 5, "Constant expressions": a constant uses a token through a function, and the message names it.
+
+func gap() -> px = space.md
+
+const alpha = gap()
+
+// error const.not_pure in line 5

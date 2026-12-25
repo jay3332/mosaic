@@ -69,3 +69,14 @@ const sorted_numbers = [3, 1, 2].sorted()
 const total = sorted_numbers.sum()
 const label = "${total} in all"
 const words = "a b c".split(" ")
+
+## a token through functions
+func gap() -> px = space.md
+func wide() -> px = gap() * 2.0
+const near = gap()
+const far = wide()
+>> const.not_pure 3:14 `gap`: `gap` uses the token `space.md`, which has its value from a theme, so a constant can't use it
+>>   note: constants are evaluated while compiling
+>> const.not_pure 4:13 `wide`: `wide` uses the token `space.md`, which has its value from a theme, so a constant can't use it
+>>   note: `wide` calls `gap`
+>>   note: constants are evaluated while compiling

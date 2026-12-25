@@ -469,7 +469,7 @@ func is_title(text: string, title: string) -> bool = match text {
     error(
         "syntax.reserved",
         "The word already has a meaning",
-        "Words such as `if`, `for`, `match` and `in` are part of the language, so nothing can have them as its name. After a dot they can be used.",
+        "Words such as `if`, `for`, `match` and `in` are part of the language, so nothing can have them as its name. After a dot they can be used. `intrinsic` is only for the standard library.",
         r#"
 enum Way { case in  case out }
 "#,

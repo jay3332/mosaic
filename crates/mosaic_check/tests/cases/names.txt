@@ -333,7 +333,7 @@ struct S { x: int
 }
 >> function.modifier 1:1 `pure`: `pure` is for functions of an `extern` block; every other function without `needs` is pure anyway
 >>   fix (likely): remove `pure`: 1:1 `pure ` -> ``
->> function.modifier 2:1 `intrinsic`: `intrinsic` functions are part of the compiler, so only the standard library has them
+>> syntax.reserved 2:1 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
 >> syntax.modifier 3:1 `static`: only functions inside a type can be `static`
 >>   fix (certain): remove `static`: 3:1 `static ` -> ``
 >> syntax.modifier 4:1 `mutating`: only functions inside a type can be `mutating`
@@ -469,3 +469,9 @@ func f(x: int) -> int {
 }
 >> syntax.try 4:3 `throw`: errors are returned, not thrown with `throw`
 >>   fix (likely): return the error: 4:3 `throw ` -> `return .error(`, 4:20 `` -> `)`
+
+## intrinsic is for the standard library
+intrinsic type Handle
+extend int { intrinsic computed doubled: int }
+>> syntax.reserved 1:1 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it
+>> syntax.reserved 2:14 `intrinsic`: what is `intrinsic` is part of the compiler, so only the standard library has it

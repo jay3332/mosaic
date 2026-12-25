@@ -85,18 +85,29 @@ impl<'a> Checker<'a> {
         let Some(effect) = bad else {
             return;
         };
+        let mut through = Vec::new();
         let message = match effect.kind {
             EffectKind::Call(func) => {
                 let name = self.func_name(func);
                 let does = self.does[func.0 as usize];
                 let what = if does.effects {
-                    "has effects"
+                    "has effects".to_string()
                 } else if does.prints {
-                    "prints"
+                    "prints".to_string()
                 } else if matches!(self.funcs[func].owner, Owner::Extern(_)) {
-                    "comes from a library, which is only there when the program runs"
+                    "comes from a library, which is only there when the program runs".to_string()
                 } else {
-                    "needs something that isn't there yet"
+                    let is_read = |kind| matches!(kind, EffectKind::Read(_) | EffectKind::Token(_));
+                    match self.what_is_read(func, &self.does, is_read, &mut through) {
+                        Some(EffectKind::Token(token)) => {
+                            let token = self.program.tokens[token].name;
+                            format!("uses the token `{token}`, which has its value from a theme")
+                        }
+                        Some(EffectKind::Read(read)) => {
+                            format!("uses `{read}`, which has no value before the program runs")
+                        }
+                        _ => "needs something that isn't there yet".to_string(),
+                    }
                 };
                 format!("`{name}` {what}, so {of} can't use it")
             }
@@ -113,6 +124,7 @@ impl<'a> Checker<'a> {
         {
             diagnostic = diagnostic.note(why);
         }
+        diagnostic = self.with_calls(diagnostic, &through);
         diagnostic = diagnostic.note("constants are evaluated while compiling");
         self.report(diagnostic);
     }
