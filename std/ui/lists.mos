@@ -202,7 +202,9 @@ layout ChoiceParts(room: px) {
 ///
 /// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
 export component RowList<T> {
+  /// One row for each.
   property items: List<T>
+  /// What tells an item from the others, such as its `id`. Its row keeps its state when the order changes.
   property key: (T) -> string
   /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
   /// `Row(pad_x: space.lg, pad_y: space.row) { … }`. Rows that lead to a page are `ListRow`s with an `href`, without `selectable`.
@@ -224,6 +226,7 @@ export component RowList<T> {
   /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `selectable` and `chosen` needs it. Without it,
   /// the rows are numbered.
   property name: ((T) -> Words)? = none
+  /// A row was pressed. Rows can only be pressed with `selectable: true`.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
   consume focus
@@ -723,7 +726,9 @@ component Nothing {
 /// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
 /// brings its own padding.
 export component ListRow {
+  /// What it is.
   property title: Words
+  /// More about it, smaller and below the title.
   property text: Words = ""
   /// At the start, such as an `Avatar` or `Icon(.globe, size: control.icon)`.
   property lead: View? = none
@@ -877,7 +882,9 @@ layout SideBySide(gap: px) {
 
 /// One thing in a `Timeline`.
 export struct TimelineItem {
+  /// What happened, or will.
   title: Words
+  /// More about it, below the title.
   text: Words = ""
   /// Before the title, as short as it can be: `08:12`, or `12 March`.
   time: string = ""
@@ -903,6 +910,7 @@ export struct TimelineItem {
 export component Timeline {
   /// What it is about, for assistive technology.
   property label: Words
+  /// What happened, from top to bottom.
   property items: List<TimelineItem>
   computed has_icons = items.any(i => i.icon != none)
   /// The marks are as wide as they are high, and stand in the middle of the first line.
@@ -1045,9 +1053,13 @@ export struct TableColumn<T> {
 /// Pagination(page: bind page, count: (invoices.count + 24) / 25)
 /// ```
 export component Table<T> {
+  /// What it shows, for screen readers.
   property label: Words
+  /// One line for each.
   property rows: List<T>
+  /// What tells a row from the others, such as its `id`.
   property key: (T) -> string
+  /// What is said about each row, from the start to the end.
   property columns: List<TableColumn<T>>
   /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
   property least_width: px = 112px * columns.count
@@ -1067,6 +1079,7 @@ export component Table<T> {
   property sorted_by: string = ""
   /// Whether `sorted_by` begins with the greatest.
   property descending: bool = false
+  /// A row was pressed. Rows can only be pressed with `selectable: true`.
   event select?(row: T)
   /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
   /// server. `order` is what `sorted_with` takes, and goes in the right direction.
