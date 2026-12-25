@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 15:32 UTC
+Updated: 2026-12-25 15:37 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -53,8 +53,8 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 | Things in a scene are lines in `mosaic tree`, such as `Mesh in space`, without a box | Boxes of pictures come with step 4 |
 | The cylinder around everything becomes smaller only when something comes or goes | So the design says it. It is forgotten then |
 | A thing without a `material` has `Material(.white)` | The library says so, but only what a program writes gets to the scene. So `mosaic_space` knows the defaults itself, and a test compares both ways for all shapes |
-| When the order of things changes, `mosaic_space` adds them all again | `mosaic_3d` has no function for an order (below) |
-| Padding that isn't equal: a larger picture is painted and cut | `mosaic_3d` has no offset for the projection (below) |
+| When the order of things changes, `mosaic_space` adds them all again | `mosaic_3d` gets a function for an order with step 2 ([below](#for-others)) |
+| Padding that isn't equal: a larger picture is painted and cut | The same: step 2 adds `View::content` |
 | A picture has at most 16 million pixels, and is stretched above that | A window of 8K has 33 million, which take seconds without a card |
 | Each new picture is a new image. The plan says one image whose pixels are replaced | No image changes anywhere in `mosaic_scene`, and the old one goes as soon as nothing shows it. A painter on a card fills a new texture for each, so step 3 decides, when scenes move |
 | The chart isn't in `examples/` | Terminals, C and JavaScript run every example in their tests |
@@ -190,7 +190,7 @@ None is open. The board has answered all five:
 - **A field was missing in `mosaic_play/src/show.rs:229`** since `on stop` came to the shared branch, so that the playground didn't compile with its feature `show`, which the site is built with (`pages.yml:63`). The commit `ae35d64df` adds it, and nothing else.
 - **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before.
 - **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
-- **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
+- **`local/space-3d`**, step 2, and this branch change no common file but this report. Whoever joins the second of them writes `Mesh::disc(a, 0.0)` for `Mesh::disc(a)` in `mosaic_space/src/made.rs`, because a disc has a hole there. What this step wished for is there too: `set_before` for another order of things, `View::content` for padding that isn't equal, and a `remove` that takes the same time however many things there are. With them, `settle` in `mosaic_space/src/lib.rs` needn't add all things again, and `Larger` in `src/camera.rs` goes. That belongs to step 3.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
 - **`moments-2`**: `at`, angles, `scale`, `poses` and the camera answer to `place` in `Motions`; the numbers of a shape to `size`; materials and lights to `color`. `settle` doesn't wait for clips.
 - **Assets**: `KINDS` in `crates/mosaic_check/src/assets.rs:22` gets `("ModelData", &["glb"])`. Step 5 also needs a way for the interpreter to get the bytes of an asset, and pictures in tests need the same.
