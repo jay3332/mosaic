@@ -1027,6 +1027,11 @@ func f() -> int? {
 trait A { func a() async func b() func c() -> int static func d() }
 ---
 
+
 === a try before what has no value
 func f() { if a { try return 1 } else { let b = try } }
 ---
+1:19 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Likely): remove `try`
+1:23 error syntax.expected at `return`: expected an expression, but found `return`
