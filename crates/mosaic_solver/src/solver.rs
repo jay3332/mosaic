@@ -37,7 +37,7 @@ impl<T> Outcome<T> {
 /// Why there is no answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reason {
-    /// The limit of [`Solver::set_step_limit`] was reached.
+    /// The limit of [`Solver::set_step_limit`] was reached, or it would take more than some hundred megabytes to go on.
     StepLimit,
     /// There are more facts than [`Solver::set_fact_limit`] allows, so nothing was tried.
     FactLimit,

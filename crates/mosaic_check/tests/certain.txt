@@ -33,6 +33,7 @@ match.missing_dot: add the dot
 match.pattern_type: leave out the case
 match.payload: leave out the parentheses, which matches any payload
 name.not_a_value: use the member with this name: `…`
+name.not_a_value: write `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: leave out `…`
@@ -93,6 +94,7 @@ type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`
 type.unknown_member: use `…`
+type.unknown_member: use `…` alone
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text

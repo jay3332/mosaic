@@ -162,7 +162,15 @@ impl Machine<'_> {
         let mut value: Option<Value> = None;
         for (when, pile) in themes.iter().rev() {
             let own = stacks.value(program, *pile, id).expect("it is checked");
+            // It is made from other tokens of the same theme. With only that one in force these are constants, so a search for a color that
+            // can be read ends where it does in a run. Otherwise each step of it would be a question about both themes.
+            let theme = match themes {
+                [_] => self.theme_now.clone(),
+                _ => Some(Some(self.alone(*pile))),
+            };
+            let before = std::mem::replace(&mut self.theme_now, theme);
             let own = self.expr(own, &mut Frame::default());
+            self.theme_now = before;
             value = Some(match value {
                 None => own,
                 Some(other) if other.is_same(&own) => own,
@@ -170,6 +178,18 @@ impl Machine<'_> {
             });
         }
         value.expect("there is a theme")
+    }
+
+    /// A theme as if no other one could be in force.
+    fn alone(&mut self, pile: PileId) -> Rc<PartTheme> {
+        let part = || {
+            Rc::new(PartTheme {
+                may_be: Some(vec![(Formula::TRUE, pile)]),
+                tokens: RefCell::default(),
+            })
+        };
+        let known = self.environment.alone.entry(pile);
+        known.or_insert_with(part).clone()
     }
 
     /// Whether the theme is dark that is in force for code of this block.

@@ -342,6 +342,9 @@ export theme TerminalTheme: Base {
     // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
     line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }
     fill = color.surface_sunken
+    // The row under the pointer has to be another one of 16 colors than a white page.
+    hover = color.text.faded(if look.dark { 8% } else { 13% })
+    press = color.text.faded(if look.dark { 13% } else { 20% })
     // A thin bar is a line there.
     track = color.line
     // Without shadows and the edge of the well, `surface_raised` is lost on a card.
