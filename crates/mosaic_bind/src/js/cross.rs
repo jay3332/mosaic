@@ -949,7 +949,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         // Each of them is right, so the one that says most.
         let has = |ty: &Type| found.iter().any(|it| it.ty == *ty);
-        let is_text = has(&Type::String) && texts.is_empty();
+        let is_text = has(&Type::String) && (texts.is_empty() || has_text);
         let this = self.this.map(Holds::Symbol);
         let result = self.result.map(Holds::Symbol);
         // Something of the package that can be made of a text is mostly made of one.
@@ -1585,7 +1585,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 && (is_sayable(why) || why == FUNCTION)
                 && self.has_data(&self.types.prop_type(prop), 0)
                 && let Thing::Struct(data) = &self.things[index]
-                && names::is_usable(&prop.name)
+                && names::is_field(&prop.name)
                 && !data.fields.iter().any(|it| it.name == prop.name)
             {
                 self.as_json(index, name, prop, &comment)?;
@@ -1844,7 +1844,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 return Ok(());
             }
         }
-        if !names::is_usable(&prop.name) {
+        if !names::is_field(&prop.name) {
             return Err(NAME);
         }
         // A struct that holds itself would have no end, unless there is a list or `none` in between. And what comes from

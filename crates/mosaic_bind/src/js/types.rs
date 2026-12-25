@@ -373,12 +373,22 @@ impl<'a, 'w> Types<'a, 'w> {
                 }
             }
         }
+        // `file<T extends InputType>(path: string, data: InputByType[T])` takes all that `InputByType` has. But with a
+        // `key: T` next to it, that would only be right for some keys.
+        let is_index = |form: &Form<'a>, name: &str| {
+            let types = form.sig.params.iter().filter_map(|it| it.ty.as_ref());
+            types.map(|ty| use_of(ty, name)).max() == Some(Use::Index)
+        };
         let tell = |form: &Form<'a>| {
             let open = form.sig.generics.iter().filter(|it| it.default.is_none());
             open.fold(form.clone(), |form, generic| {
-                match known.iter().find(|it| it.0 == generic.name) {
-                    Some((name, ty)) => form.with(name, ty.clone()),
-                    None => form,
+                let known = known.iter().find(|it| it.0 == generic.name);
+                match (known, &generic.limit) {
+                    (Some((name, ty)), _) => form.with(name, ty.clone()),
+                    (None, Some(limit)) if is_index(&form, generic.name) => {
+                        form.with(generic.name, form.ty(limit))
+                    }
+                    _ => form,
                 }
             })
         };
@@ -633,6 +643,18 @@ impl<'a, 'w> Types<'a, 'w> {
                     if !matches!(seen.head, Head::Named(..)) {
                         seen.name = Some(symbol);
                     }
+                    return seen;
+                }
+                // `interface Arguments extends Array<Argument> {}`
+                DeclKind::Interface(it)
+                    if it.members.is_empty()
+                        && let [base @ Ty::Name(path, _)] = it.extends.as_slice()
+                        && path.rest.is_empty()
+                        && matches!(path.first, "Array" | "ReadonlyArray") =>
+                {
+                    let env = self.bind(symbol.scope, &it.generics, &args);
+                    let mut seen = self.see(&T::Written(base, env));
+                    seen.name = Some(symbol);
                     return seen;
                 }
                 DeclKind::Interface(_) | DeclKind::Class(_) | DeclKind::Enum(..) => {
@@ -2195,6 +2217,30 @@ fn is_keyword(name: &str) -> bool {
             | "symbol"
             | "object"
     )
+}
+
+/// How a type uses a generic.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Use {
+    Not,
+    /// Only as the `T` of `Kinds[T]`.
+    Index,
+    Other,
+}
+
+fn use_of(ty: &Ty<'_>, name: &str) -> Use {
+    let most = |all: &[Ty<'_>]| all.iter().map(|ty| use_of(ty, name)).max();
+    let is_it =
+        |ty: &Ty<'_>| matches!(ty, Ty::Name(path, _) if path.rest.is_empty() && path.first == name);
+    match ty {
+        _ if is_it(ty) => Use::Other,
+        Ty::Text(_) | Ty::Number(_) | Ty::Unique => Use::Not,
+        Ty::Name(_, all) | Ty::Union(all) | Ty::Intersection(all) => most(all).unwrap_or(Use::Not),
+        Ty::Array(of) | Ty::Readonly(of) => use_of(of, name),
+        Ty::Index(of, at) if is_it(at) && use_of(of, name) == Use::Not => Use::Index,
+        Ty::Index(of, at) => use_of(of, name).max(use_of(at, name)),
+        _ => Use::Other,
+    }
 }
 
 fn has_infer(ty: &Ty<'_>) -> bool {

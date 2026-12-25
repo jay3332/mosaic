@@ -214,6 +214,8 @@ struct Decide<'a, 'w, 'o> {
     done: HashSet<Entity<'a>>,
     /// The names of the exports.
     direct: HashSet<String>,
+    /// Whether the functions at hand are those of an object that there is only one of.
+    is_only: bool,
     /// Namespaces, which come after everything that is an export itself.
     spaces: VecDeque<Space>,
     queue: VecDeque<Symbol<'a>>,
@@ -264,6 +266,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             left_out: Vec::new(),
             done: HashSet::new(),
             direct: HashSet::new(),
+            is_only: false,
             spaces: VecDeque::new(),
             queue: VecDeque::new(),
             queued: HashSet::new(),
@@ -326,7 +329,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             _ => code::Found::InDefault,
         };
         for it in &exports {
-            if !it.is_type {
+            if !it.is_type && !self.is_type(it.entity) {
                 self.direct.insert(it.name.clone().into_owned());
             }
             if let Entity::Symbol(symbol) = it.entity {
@@ -693,6 +696,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         })
     }
 
+    /// Whether something is only a type: `interface secretbox` has nothing to do with `nacl.secretbox`.
+    fn is_type(&self, entity: Entity<'a>) -> bool {
+        match entity {
+            Entity::Symbol(symbol) => (self.types.world.decls(symbol).iter())
+                .all(|decl| matches!(decl.kind, DeclKind::Interface(_) | DeclKind::Alias(..))),
+            _ => false,
+        }
+    }
+
     /// Whether something is an object or a namespace, and no function or class.
     fn is_object(&self, entity: Entity<'a>) -> bool {
         match entity {
@@ -777,7 +789,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 let wish = names_of(&format!("new_{}", snake(&names_of(name))));
                 let forms = with_docs(&object.news, docs);
                 // `const Mark: typeof MarkClass & ((text: string) => MarkClass)`
-                let before = std::mem::replace(&mut self.cross.this, object.class);
+                // `interface JSZip { new (): this }`
+                let named = match seen.head {
+                    Head::Named(symbol, _) => Some(symbol),
+                    _ => None,
+                };
+                let this = object.class.or(named);
+                let before = std::mem::replace(&mut self.cross.this, this);
                 self.function(
                     &Target {
                         wish,
@@ -836,7 +854,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     self.main = symbol;
                 }
                 self.inside.extend(symbol);
+                // `interface ChalkInstance { red: this }`
+                let this = symbol.filter(|_| matches!(seen.head, Head::Named(..)));
+                let before = (self.cross.this, self.is_only);
+                self.cross.this = this.or(object.class);
+                self.is_only = !is_called;
                 self.called_on(if is_main { "" } else { name }, callee, object, depth);
+                (self.cross.this, self.is_only) = before;
                 if symbol.is_some() {
                     self.inside.pop();
                 }
@@ -904,6 +928,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let is_everywhere = matches!(
                 &*prop.name,
                 "prototype"
+                    // `module.exports.default = module.exports`
+                    | "default"
                     | "name"
                     | "length"
                     | "apply"
@@ -1495,19 +1521,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         if usable.is_empty() {
             return self.leave_out(shown, DEPRECATED);
         }
-        // `x()` gives something, and `x(value)` changes it.
-        let is_read = |form: &Form<'a>| form.sig.params.is_empty() && form.sig.result.is_some();
-        let is_write = |form: &Form<'a>| {
-            form.sig
-                .params
-                .first()
-                .is_some_and(|param| !param.is_optional && !param.is_rest)
-        };
-        let is_pair = target.me.is_some()
-            && target.kind == Kind::Call
-            && usable.iter().any(|i| is_read(&forms[*i]))
-            && usable.iter().any(|i| is_write(&forms[*i]));
-        if is_pair {
+        if let Some((read, write)) = self.pair(target, forms, &usable) {
             // `unknown(): never`, for who has set none.
             let gives = |i: &usize| {
                 let form = &forms[*i];
@@ -1518,18 +1532,21 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     .map(|ty| self.types.see(&form.ty(ty)).head);
                 !matches!(ty, Some(Head::Never | Head::Void | Head::Undefined))
             };
-            let (read, write): (Vec<usize>, Vec<usize>) =
-                usable.iter().partition(|i| is_read(&forms[**i]));
+            let (before, name) = match (&target.me, target.foreign.rsplit_once('.')) {
+                (Some((me, _)), _) => (format!("{me}_"), ""),
+                (None, Some((object, _))) => (format!("{}_", inner_name(object)), ""),
+                (None, None) => (String::new(), &*target.wish),
+            };
             let set = Target {
                 wish: match target
                     .wish
-                    .strip_prefix(&format!("{}_", target.me.as_ref().map_or("", |(me, _)| me)))
+                    .strip_prefix(&before)
+                    .filter(|_| name.is_empty())
                 {
-                    Some(rest) => {
-                        format!("{}_set_{rest}", target.me.as_ref().map_or("", |(me, _)| me))
-                    }
+                    Some(rest) => format!("{before}set_{rest}"),
                     None => format!("set_{}", target.wish),
                 },
+                export: None,
                 ..target.clone()
             };
             if read.iter().any(gives) {
@@ -1539,6 +1556,46 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             return;
         }
         self.best(target, forms, &comments, &usable, &shown);
+    }
+
+    /// The forms that look at something, and those that change it: `x()` and `x(value)`, or `attr(name)` and
+    /// `attr(name, value)`.
+    fn pair(
+        &self,
+        target: &Target<'a>,
+        forms: &[Form<'a>],
+        usable: &[usize],
+    ) -> Option<(Vec<usize>, Vec<usize>)> {
+        if target.kind != Kind::Call || target.me.is_none() && !target.foreign.contains('.') {
+            return None;
+        }
+        // `on(name)` and `on(name, listener)` aren't a pair in this sense.
+        let last = target.foreign.rsplit('.').next().unwrap_or("");
+        if matches!(last, "on" | "once" | "addListener" | "addEventListener") {
+            return None;
+        }
+        let is_read = |i: &usize| forms[*i].sig.params.is_empty() && forms[*i].sig.result.is_some();
+        let is_needed = |param: &super::tree::Param<'a>| !param.is_optional && !param.is_rest;
+        let is_write = |i: &usize| forms[*i].sig.params.first().is_some_and(is_needed);
+        if usable.iter().any(is_read) && usable.iter().any(is_write) {
+            return Some(usable.iter().partition(|i| is_read(i)));
+        }
+        let is_write = |i: &usize| {
+            let result = forms[*i].sig.result.as_ref();
+            result.is_some_and(|ty| matches!(ty, Ty::Name(path, _) if path.first == "this"))
+        };
+        let (write, read): (Vec<usize>, Vec<usize>) = usable.iter().partition(|i| is_write(i));
+        let goes_on = |i: &usize| {
+            let params = &forms[*i].sig.params;
+            read.iter().any(|read| {
+                let known = &forms[*read].sig.params;
+                let mut both = known.iter().zip(params);
+                params.get(known.len()).is_some_and(is_needed)
+                    && both.all(|(a, b)| is_needed(a) && a.name == b.name)
+            })
+        };
+        let is_pair = !read.is_empty() && !write.is_empty() && write.iter().all(goes_on);
+        is_pair.then_some((read, write))
     }
 
     /// Takes the form that a person would take.
@@ -2235,8 +2292,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     Head::List(of) => self.types.parts(&self.types.see(of)).iter().any(is_later),
                     _ => false,
                 };
+                // `Howler.mute(true): this` is `Howler`, which everybody has already.
+                let is_only =
+                    self.is_only && target.me.is_none() && matches!(seen.head, Head::This);
                 match seen.head {
-                    _ if is_itself || is_list_of_later => {
+                    _ if is_itself || is_list_of_later || is_only => {
                         out.drops = true;
                         Type::Void
                     }
@@ -2621,7 +2681,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         out.parts.extend(gives.difference(&made_itself));
         needs.extend(takes.iter().copied());
-        for holds in needs.difference(&made) {
+        // `new Network(data: { nodes?: DataSet })` gives a `Network` once the field that needs a `DataSet` is gone. So
+        // what no function has at all goes first.
+        let is_had = |holds: &Holds<'a>| ways.iter().any(|(_, has)| has.contains(holds));
+        let (later, first): (Vec<Holds<'a>>, Vec<Holds<'a>>) = (needs.difference(&made).copied())
+            .filter(|holds| !out.unmade.contains(holds))
+            .partition(is_had);
+        let missing = if first.is_empty() { later } else { first };
+        for holds in &missing {
             if let Holds::Symbol(symbol) = holds
                 && !self.facts.through.contains_key(symbol)
             {
@@ -2649,6 +2716,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     /// What most functions of the package make that has everything that `symbol` has to have.
     fn stand_in(&self, symbol: Symbol<'a>, ways: &[Ways<'a>]) -> Option<Symbol<'a>> {
+        // Many things have events, and none of them is all the others.
+        if self.cross.is_apart(symbol) {
+            return None;
+        }
         let wanted = self.types.object(&self.types.typical(symbol))?;
         let needed = || wanted.props.iter().filter(|prop| !prop.is_optional);
         needed().next()?;

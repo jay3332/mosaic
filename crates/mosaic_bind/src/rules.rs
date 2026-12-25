@@ -195,6 +195,18 @@ impl Rules<'_> {
         self.ensure(names::is_usable(name), || {
             format!("{place}: `{name}` can't be a name")
         });
+        self.once(name, place, seen);
+    }
+
+    /// The name of a field or a case.
+    fn inner<'n>(&mut self, name: &'n str, place: &str, seen: &mut Vec<&'n str>) {
+        self.ensure(names::is_field(name), || {
+            format!("{place}: `{name}` can't be a name")
+        });
+        self.once(name, place, seen);
+    }
+
+    fn once<'n>(&mut self, name: &'n str, place: &str, seen: &mut Vec<&'n str>) {
         self.ensure(!seen.contains(&name), || {
             format!("{place}: `{name}` is there twice")
         });
@@ -207,7 +219,7 @@ impl Rules<'_> {
         });
         let mut seen = Vec::new();
         for case in &it.cases {
-            self.name(case, &it.name, &mut seen);
+            self.inner(case, &it.name, &mut seen);
             self.ensure(names::is_case(case), || {
                 format!("`{}.{case}` has upper-case letters", it.name)
             });
@@ -234,7 +246,7 @@ impl Rules<'_> {
         });
         let mut seen = Vec::new();
         for field in &it.fields {
-            self.name(&field.name, &it.name, &mut seen);
+            self.inner(&field.name, &it.name, &mut seen);
             self.ty(
                 &format!("{}.{}", it.name, field.name),
                 &field.ty,

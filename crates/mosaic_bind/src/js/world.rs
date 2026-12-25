@@ -94,6 +94,8 @@ pub(super) struct World<'a> {
     /// `declare module "name"`
     declared: RefCell<HashMap<&'a str, Scope>>,
     scopes: RefCell<Vec<Names<'a>>>,
+    /// The files with a `declare global { … }`.
+    around: RefCell<Vec<Scope>>,
     /// Whether something wasn't read because there is too much.
     pub is_full: Cell<bool>,
     steps: Cell<u32>,
@@ -114,6 +116,7 @@ impl<'a> World<'a> {
             by_path: RefCell::default(),
             declared: RefCell::default(),
             scopes: RefCell::new(vec![Names::default()]),
+            around: RefCell::default(),
             is_full: Cell::new(false),
             steps: Cell::new(0),
             cuts: Cell::new(0),
@@ -153,7 +156,10 @@ impl<'a> World<'a> {
         self.fill(if is_module { scope } else { GLOBAL }, &file.body);
         for decl in &file.body.decls {
             match &decl.kind {
-                DeclKind::Global(body) => self.fill(GLOBAL, body),
+                DeclKind::Global(body) => {
+                    self.fill(GLOBAL, body);
+                    self.around.borrow_mut().push(scope);
+                }
                 DeclKind::Module(name, body) => self.module(index, scope, is_module, name, body),
                 _ => {}
             }
@@ -280,13 +286,20 @@ impl<'a> World<'a> {
     /// What a name means that stands somewhere in a scope. `None` if it is one of JavaScript's own, or unknown.
     pub fn lookup(&self, scope: Scope, name: &'a str) -> Option<Entity<'a>> {
         let mut at = Some(scope);
+        let mut is_global = false;
         while let Some(scope) = at {
             if let Some(found) = self.own(scope, name) {
                 return Some(found);
             }
+            is_global |= scope == GLOBAL;
             at = self.scopes.borrow()[scope].parent;
         }
-        self.own(GLOBAL, name)
+        if !is_global {
+            return self.own(GLOBAL, name);
+        }
+        // What stands in `declare global { … }` sees the names of its file.
+        let around = self.around.borrow().clone();
+        around.into_iter().find_map(|scope| self.own(scope, name))
     }
 
     /// What a name means that a scope itself has.

@@ -45,7 +45,7 @@ impl<'h> Decide<'h> {
             .chain([record.at.line])
             .collect();
         for field in all {
-            if field.is_bits || field.name.is_empty() || !crate::names::is_usable(field.name) {
+            if field.is_bits || field.name.is_empty() || !crate::names::is_field(field.name) {
                 return None;
             }
             let is_text = tree.inner(&field.ty).is_some_and(|of| {
