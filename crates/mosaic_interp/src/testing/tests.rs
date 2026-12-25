@@ -420,7 +420,7 @@ fn finding() {
         ),
         (
             by_id(scene, "three").unwrap_err(),
-            "there is no view with the id \"three\".",
+            "there is no view with the id \"three\". These are there: one, two.",
         ),
         (
             by_id(scene, "two").unwrap_err(),
@@ -463,7 +463,32 @@ fn finding_inside_of_a_view() {
     );
     assert_eq!(
         message("empty"),
-        "there is no button \"Send\" in this text \"empty\". Nothing is in it"
+        "there is no button \"Send\" in this text \"empty\". Nothing in it has a role or a text"
+    );
+}
+
+#[test]
+fn views_that_nobody_hears_of() {
+    let square = |size| view(NodeKind::Box, []).size(size, size);
+    let mut screen = show([view(
+        NodeKind::Box,
+        [square(20.0).id("below"), square(40.0)],
+    )]);
+    let message = |found: Result<NodeId, Trap>| found.unwrap_err().message().to_owned();
+    assert_eq!(
+        message(by_id(&screen.scene, "nothing")),
+        "there is no view with the id \"nothing\". These are there: below. Nothing on the screen has a role or a text"
+    );
+    let below = screen.id("below");
+    let hit = hands::reach(&mut screen, below).unwrap_err();
+    assert_eq!(
+        hit.message(),
+        "the `Box` with the id \"below\" can't be reached: at its middle is a `Box`"
+    );
+    let screen = show([row([])]);
+    assert_eq!(
+        message(by_id(&screen.scene, "one")),
+        "there is no view with the id \"one\", and no view has one. Nothing on the screen has a role or a text"
     );
 }
 
@@ -842,6 +867,15 @@ fn drags() {
     let offsets: Vec<Point> = offsets.collect();
     assert_eq!(offsets.last(), Some(&Point::new(100.0, 50.0)));
     assert!(offsets.len() >= 10, "{offsets:?}");
+    // What takes time ends exactly when it should, also in 19 steps.
+    for over in [300.0, 16.0, 0.1, 1234.5] {
+        let end = screen.now + over;
+        screen
+            .hands()
+            .drag(handle, Point::new(-10.0, 0.0), over)
+            .unwrap();
+        assert_eq!(screen.now, end);
+    }
 }
 
 #[test]
@@ -902,6 +936,8 @@ fn keys_that_the_program_uses_arent_typed() {
     screen.hands().fill(field, "ab").unwrap();
     assert_eq!(screen.typed(field), "ab");
     screen.host.uses_keys = true;
+    screen.hands().fill(field, "c").unwrap();
+    assert_eq!(screen.scene.selection(field), Some((0, 2)), "without a key");
     screen.heard();
     screen.hands().type_text("c ").unwrap();
     assert_eq!(screen.typed(field), "ab");

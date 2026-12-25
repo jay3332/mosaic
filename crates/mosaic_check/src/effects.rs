@@ -127,12 +127,12 @@ impl<'a> Checker<'a> {
         let does = self.follow_calls(false);
         self.component_effects(&does);
         self.hidden_effects(&does);
+        self.quantified_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             if !self.func_waits(id) {
                 self.function_effects(id, &does);
             }
         }
-        self.quantified_effects(&does);
         for pending in std::mem::take(&mut self.pending_unused) {
             let does_something = pending.calls.iter().any(|f| {
                 let does = does[f.0 as usize];
@@ -333,9 +333,8 @@ impl<'a> Checker<'a> {
             let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
                 continue;
             };
-            // The code around it may have to be pure too, and a quantifier can stand in another one.
-            let is_reported = |d: &Diagnostic| d.is_error() && d.span == effect.span;
-            if self.diagnostics.iter().any(is_reported) {
+            // A quantifier can stand in another one, or in a view.
+            if self.has_error_at(effect.span) {
                 continue;
             }
             let diagnostic = self.not_pure(effect, does);
@@ -343,6 +342,13 @@ impl<'a> Checker<'a> {
                 "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
             ));
         }
+    }
+
+    /// Whether there is an error about this place already.
+    fn has_error_at(&self, span: Span) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.is_error() && d.span == span)
     }
 
     fn is_foreign(&self, func: FuncId) -> bool {
@@ -454,6 +460,9 @@ impl<'a> Checker<'a> {
         let Some(effect) = effects.copied().find(|e| self.is_effect(e, does)) else {
             return;
         };
+        if self.has_error_at(effect.span) {
+            return;
+        }
         let mut diagnostic = self.not_pure(&effect, does);
         let info = &self.funcs[id];
         match (info.owner, info.source) {

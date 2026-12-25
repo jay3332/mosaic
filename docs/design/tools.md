@@ -149,7 +149,7 @@ error[test.expect]: this isn't true
 1 test failed, 1 passed in small, 1 file, 0.02 s
 ```
 
-Tests that pass are only counted. If the failure is outside of the block, the block is marked too. A test that never ends is stopped after a number of steps that is the same on every machine. Exit codes: 0 also without any tests, 1 if one failed, 2 if the filter fits none.
+Tests that pass are only counted. If the failure is outside of the block, the block is marked too. A test that never ends is stopped after a number of steps that is the same on every machine. A mistake in Mosaic itself fails the test that met it and says so, and the others go on. Pictures that the program names with `asset` are read, so views have the sizes that they give them. Exit codes: 0 also without any tests, 1 if one failed, 2 if the filter fits none.
 
 `--json` gives `{"ok": false, "passed": 1, "failed": 1, "left_out": 0, "ms": 21, "failures": […]}`. Each failure has the form of a problem, and with it `test`, `test_at`, and where there are some `left`, `right`, `after` (what it ran because of), `pictures`, `printed` and `screens`. `new_pictures` names those that `matches_picture` has written for the first time.
 

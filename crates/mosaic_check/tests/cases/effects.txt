@@ -131,8 +131,7 @@ func given(xs: List<int>, act: (int) -> void) -> bool = forall x in xs { if x > 
 >> state.in_view 16:41 `up`: `up` changes `n`, and is called while views are made
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.not_pure 18:85 `act`: this calls a function value that can have effects, which pure code can't do
->>   note: functions are pure unless they say otherwise, and `given` doesn't
->>   fix (likely): let `given` have effects: 18:54 `` -> ` needs { }`
+>>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 
 ## printing is allowed in pure functions
 func a(x: int) -> int { print("${x}"); return x }
