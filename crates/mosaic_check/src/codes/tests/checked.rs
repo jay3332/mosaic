@@ -21,6 +21,7 @@ const FIX_NOT_YET: &[&str] = &[];
 const ELSEWHERE: &[(&str, &str)] = &[
     ("access.small_target", "mosaic_prove"),
     ("app.missing", "running or building"),
+    ("asset.outside", "the loader"),
     ("export.name", "building a library"),
     ("export.type", "building a library"),
     ("extern.library", "building for a target"),

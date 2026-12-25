@@ -293,3 +293,29 @@ fn files_that_a_program_reads_are_watched() {
     client.notify("workspace/didChangeWatchedFiles", params);
     client.until("its end", |client| shown(client, &main).is_empty());
 }
+
+/// A mistake in a file with data is shown there, and is gone when the file is right.
+#[test]
+fn mistakes_in_files_with_data() {
+    let code = "struct Dish { name: string }\nexport const dishes: List<Dish> = asset.value(\"dishes.json\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("dishes.json", "[\n  { \"name\": 1 }\n]\n");
+    let mut client = Client::new(&[&folder]);
+    let (main, data) = (folder.uri("src/main.mos"), folder.uri("dishes.json"));
+    client.until("the mistake", |client| {
+        shown(client, &data) == ["asset.content"]
+    });
+    assert_eq!(shown(&client, &main), Vec::<String>::new());
+    let changed = |client: &mut Client, text: &str| {
+        folder.write("dishes.json", text);
+        let changes = vec![obj! { "uri" => folder.uri("dishes.json"), "type" => 2 }];
+        let params = obj! { "changes" => Json::Arr(changes) };
+        client.notify("workspace/didChangeWatchedFiles", params);
+    };
+    changed(&mut client, "[\n  { \"name\": \"Rice\" }\n]\n");
+    client.until("its end", |client| shown(client, &data).is_empty());
+    changed(&mut client, "[\n  { \"name\": \"Rice\", }\n]\n");
+    client.until("another one", |client| {
+        shown(client, &data) == ["asset.content"]
+    });
+}

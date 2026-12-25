@@ -15,6 +15,7 @@ use mosaic_ir::{
 };
 
 use super::Body;
+use crate::assets::Written;
 use crate::assets::data::{CONTENT, Data, Entry, Format, Kind};
 use crate::consts::PendingProof;
 use crate::decl::DefaultOf;
@@ -62,8 +63,9 @@ impl std::fmt::Display for Subject<'_> {
 }
 
 /// Reads one file.
-struct Reader<'b, 'c, 'a> {
+struct Reader<'b, 'c, 'a, 'f> {
     body: &'b mut Body<'c, 'a>,
+    file: Written<'f>,
     format: Format,
     forms: JsonForms,
     /// The call in the program, which is the place of the value.
@@ -79,6 +81,7 @@ impl<'a> Body<'_, 'a> {
     /// Whoever calls this has made sure that the type is known and can be read.
     pub(super) fn read_content(
         &mut self,
+        file: Written<'_>,
         format: Format,
         data: &Data<'_>,
         ty: TyId,
@@ -87,6 +90,7 @@ impl<'a> Body<'_, 'a> {
         let forms = JsonForms::of(&self.c.program);
         let mut reader = Reader {
             body: self,
+            file,
             format,
             forms,
             call,
@@ -122,7 +126,7 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-impl Reader<'_, '_, '_> {
+impl Reader<'_, '_, '_, '_> {
     fn report(&mut self, problem: Diagnostic) {
         // An error is worth more than a warning.
         if self.problems.len() < MOST_PROBLEMS {
@@ -236,6 +240,15 @@ impl Reader<'_, '_, '_> {
             },
             Ty::Enum(id, _) if self.form(ty) == JsonForm::Any => self.any(data, id, ty, depth),
             Ty::Enum(id, args) => self.variant(data, id, &args, ty, subject, depth),
+            Ty::Opaque(_) if self.body.c.is_picture(ty) => {
+                let address = self.string(data, subject)?;
+                let (file, call) = (self.file, self.call);
+                let picture = self.body.picture_of_file(file, address, data.span, ty, call);
+                picture.map_err(|problem| {
+                    self.report(*problem);
+                    Wrong
+                })
+            }
             // Reported where the type is written.
             _ => Err(Wrong),
         }

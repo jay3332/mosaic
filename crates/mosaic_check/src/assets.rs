@@ -87,7 +87,84 @@ enum There {
     Outside,
 }
 
+/// A folder outside of a package that its paths find under a name: `guide = "../docs/guide"` in `[assets]` of `mosaic.toml`.
+#[derive(Clone, Debug)]
+pub(crate) struct Elsewhere {
+    name: String,
+    place: PathBuf,
+    /// How messages show it, with a `/` at the end.
+    shown: String,
+}
+
+/// The folder in which a path leads to something, and that it can't lead out of.
+struct Around<'a> {
+    folder: &'a Path,
+    /// How messages show it, with a `/` at the end or empty.
+    shown: &'a str,
+    /// Its name if it isn't the folder of the package.
+    name: Option<&'a str>,
+    /// The rest of the path. Nothing for the folder itself.
+    path: &'a str,
+}
+
+impl Around<'_> {
+    /// Where the path leads to.
+    fn place(&self) -> PathBuf {
+        match self.path {
+            // Otherwise there would be a `/` at the end.
+            "" => self.folder.to_owned(),
+            path => self.folder.join(path),
+        }
+    }
+}
+
 impl Project {
+    /// Lets the paths of a package that begin with `name` find the files of another folder.
+    pub fn add_asset_folder(
+        &mut self,
+        package: PackageId,
+        name: &str,
+        folder: impl Into<PathBuf>,
+        shown: impl Into<String>,
+    ) {
+        self.packages[package].elsewhere.push(Elsewhere {
+            name: name.to_owned(),
+            place: folder.into(),
+            shown: shown.into(),
+        });
+    }
+
+    /// The name of the folder outside of a package in which a path begins.
+    pub(crate) fn elsewhere(&self, package: PackageId, path: &str) -> Option<&str> {
+        self.elsewhere_of(package, path).map(|of| of.name.as_str())
+    }
+
+    fn elsewhere_of(&self, package: PackageId, path: &str) -> Option<&Elsewhere> {
+        let first = path.split('/').next()?;
+        let mut all = self.packages[package].elsewhere.iter();
+        all.find(|elsewhere| elsewhere.name == first)
+    }
+
+    /// Where a path of a package leads. Nothing for a package that is in no folder.
+    fn around<'a>(&'a self, package: PackageId, path: &'a str) -> Option<Around<'a>> {
+        let of = &self.packages[package];
+        let folder = of.place.as_ref()?;
+        Some(match self.elsewhere_of(package, path) {
+            Some(elsewhere) => Around {
+                folder: &elsewhere.place,
+                shown: &elsewhere.shown,
+                name: Some(&elsewhere.name),
+                path: path.split_once('/').map_or("", |(_, rest)| rest),
+            },
+            None => Around {
+                folder,
+                shown: &of.shown,
+                name: None,
+                path,
+            },
+        })
+    }
+
     /// Says which folder a package is in, the one with its `mosaic.toml`. Its assets are found there.
     ///
     /// `shown` is how messages show it, with a `/` at the end or empty.
@@ -111,8 +188,7 @@ impl Project {
 
     /// Where an asset is on this machine. `None` for one of [`Self::add_asset`].
     pub fn place_of_asset(&self, asset: &Asset) -> Option<PathBuf> {
-        let folder = self.packages[asset.package].place.as_ref()?;
-        Some(folder.join(&asset.path))
+        Some(self.around(asset.package, &asset.path)?.place())
     }
 
     /// The name that a file of a package has in the program.
@@ -124,8 +200,8 @@ impl Project {
     }
 
     fn what_is_at(&self, package: PackageId, path: &str) -> There {
-        let package = &self.packages[package];
-        let Some(folder) = &package.place else {
+        let Some(around) = self.around(package, path) else {
+            let package = &self.packages[package];
             let mut known = package.assets.iter().map(|(known, _)| known.as_str());
             return match () {
                 () if known.clone().any(|known| known == path) => There::File,
@@ -134,8 +210,8 @@ impl Project {
             };
         };
         // Some systems don't tell upper from lower case, and others do. It must be right for all.
-        let mut at = folder.clone();
-        for part in path.split('/').filter(|part| !part.is_empty()) {
+        let mut at = around.folder.to_owned();
+        for part in around.path.split('/').filter(|part| !part.is_empty()) {
             let is_there = fs::read_dir(&at).is_ok_and(|names| {
                 let mut names = names.filter_map(Result::ok);
                 names.any(|entry| entry.file_name().to_str() == Some(part))
@@ -146,7 +222,7 @@ impl Project {
             at.push(part);
         }
         let inside = |(folder, at): (PathBuf, PathBuf)| at.starts_with(folder);
-        let real = fs::canonicalize(folder).and_then(|f| Ok((f, fs::canonicalize(&at)?)));
+        let real = fs::canonicalize(around.folder).and_then(|f| Ok((f, fs::canonicalize(&at)?)));
         match real.map(inside) {
             Err(_) => There::Nothing,
             Ok(false) => There::Outside,
@@ -170,10 +246,41 @@ impl Project {
             let mut seen = 0;
             collect(folder, "", 0, wanted, &mut seen, &mut found);
         }
+        for Elsewhere { name, place, .. } in &package.elsewhere {
+            if wanted.accepts(name, true) {
+                found.push(name.clone());
+            }
+            let mut seen = 0;
+            collect(place, &format!("{name}/"), 0, wanted, &mut seen, &mut found);
+        }
         found.sort_unstable();
         found.dedup();
         found
     }
+}
+
+/// The path in a package of what a file in one of its folders calls `path`. The first `least` of these folders can't be left: there, `..` stays.
+pub(crate) fn path_in(folder: &str, least: usize, path: &str) -> String {
+    let mut parts: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "." => {}
+            ".." if parts.len() > least && parts.last() != Some(&"..") => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    parts.join("/")
+}
+
+/// The other way round: how a file in a folder of a package calls something at `path` there.
+fn path_from(folder: &str, path: &str) -> String {
+    let around: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
+    let parts: Vec<&str> = path.split('/').collect();
+    let same = around.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+    let up = around[same..].iter().map(|_| "..");
+    up.chain(parts[same..].iter().copied()).collect::<Vec<_>>().join("/")
 }
 
 /// Whether a path leads to something in a folder, or in one of the folders there.
@@ -239,6 +346,9 @@ pub(crate) struct Written<'a> {
     pub path: &'a str,
     pub literal: Span,
     pub wanted: Wanted,
+    /// For a path that stands in a file with data: the folder of that file in the package, from where the path is seen. `path` is the one in the
+    /// package all the same.
+    pub seen_from: Option<&'a str>,
 }
 
 impl Written<'_> {
@@ -312,16 +422,22 @@ impl Written<'_> {
         if !parts.all(|p| !p.is_empty() && p != "." && p != "..") {
             let message = format!("an asset is a {what} inside of the package");
             return Some(
-                self.error(message).note(
-                    "the path starts at the folder of `mosaic.toml`, and can't lead out of it",
-                ),
+                self.error(message).note(match self.seen_from {
+                    None => "the path starts at the folder of `mosaic.toml`, and can't lead out of it".to_owned(),
+                    Some(folder) => match self.project.elsewhere(self.package, folder) {
+                        None => "the path is seen from this file, and can't lead out of the folder of `mosaic.toml`".to_owned(),
+                        Some(name) => format!("the path is seen from this file, and can't lead out of the folder that `mosaic.toml` calls `{name}`"),
+                    },
+                }),
             );
         }
         if better == self.path {
             return None;
         }
-        let diagnostic = self
-            .error("the path starts at the folder of `mosaic.toml`, and has `/` between folders");
+        let diagnostic = self.error(match self.seen_from {
+            None => "the path starts at the folder of `mosaic.toml`, and has `/` between folders",
+            Some(_) => "a path has `/` between folders",
+        });
         let plain = Written {
             path: better,
             ..self
@@ -358,7 +474,10 @@ impl Written<'_> {
         let diagnostic = self.error(format!("the package has no {what} `{path}`"));
         Some(match self.similar() {
             Ok(Some(better)) => self.with_fix(diagnostic, &better),
-            Ok(None) => diagnostic.note("the path starts at the folder of `mosaic.toml`"),
+            Ok(None) => diagnostic.note(match self.seen_from {
+                None => "the path starts at the folder of `mosaic.toml`",
+                Some(_) => "the path is seen from this file; one that begins with `/` is an address of the web, and stays as it is",
+            }),
             Err(several) => diagnostic.note(format!(
                 "there are {}",
                 crate::text::list_of_names(several.iter())
@@ -368,13 +487,21 @@ impl Written<'_> {
 
     /// For a path, or something in the folder there.
     fn outside(self, path: &str) -> Diagnostic {
-        let message = format!("`{path}` is a link that leads out of the package");
+        let of = match self.project.elsewhere(self.package, path) {
+            None => "the package".to_owned(),
+            Some(name) => format!("the folder that `mosaic.toml` calls `{name}`"),
+        };
+        let message = format!("`{path}` is a link that leads out of {of}");
         self.error(message).note(
             "everybody who builds the package needs what the program is made of, so it has to be in there",
         )
     }
 
     fn with_fix(self, diagnostic: Diagnostic, better: &str) -> Diagnostic {
+        let better = match self.seen_from {
+            None => better.to_owned(),
+            Some(folder) => path_from(folder, better),
+        };
         let title = format!("write `{better}`");
         diagnostic.fix(
             FixStatus::Likely,
@@ -386,7 +513,12 @@ impl Written<'_> {
 
     /// The same file in another folder, or a name that is a little different. Several with the same name are an error.
     fn similar(self) -> Result<Option<String>, Vec<String>> {
-        let known = self.project.paths_like(self.package, self.wanted);
+        let mut known = self.project.paths_like(self.package, self.wanted);
+        if let Some(folder) = self.seen_from {
+            // A file outside of the package isn't beside those of the package.
+            let elsewhere = |path: &str| self.project.elsewhere(self.package, path);
+            known.retain(|path| elsewhere(path) == elsewhere(folder));
+        }
         let name = |path: &str| {
             let name = path.rsplit('/').next().unwrap_or(path);
             name.to_ascii_lowercase()

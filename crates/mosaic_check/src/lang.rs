@@ -30,6 +30,8 @@ pub(crate) struct Lang {
     pub asset_names: Option<FuncId>,
     pub asset_bytes: Option<FuncId>,
     pub asset_value: Option<FuncId>,
+    /// `image.url`, when something has asked for it.
+    image_url: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -125,6 +127,23 @@ impl Checker<'_> {
         structs.sort_by_key(|(_, id)| *id);
         self.program.lang = mosaic_ir::Lang { structs, enums };
         self.indexing();
+    }
+
+    /// Whether a type is `image`.
+    pub fn is_picture(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), Ty::Opaque(id) if Some(self.opaques[*id].0) == self.lang.image)
+    }
+
+    /// `image.url`, which is a member of a type and so isn't found by its name.
+    pub fn image_url(&mut self) -> Option<FuncId> {
+        if self.lang.image_url.is_none() {
+            let mut funcs = self.program.funcs.iter_enumerated();
+            let found = funcs.find(|(_, func)| {
+                matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "image.url")
+            });
+            self.lang.image_url = found.map(|(id, _)| id);
+        }
+        self.lang.image_url
     }
 
     /// Declares what `list[i]` and `map[key]` call. The library can't, because no function there has an index in `[ ]`.

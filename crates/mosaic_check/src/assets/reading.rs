@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use mosaic_base::{Diagnostic, FileId, Symbol};
 
-use super::{Wanted, Written, kind};
+use super::{Around, Wanted, Written, kind};
 
 /// The longest text or file that a program can be made with, in bytes.
 const LONGEST: u64 = 1_000_000;
@@ -20,7 +20,7 @@ const OF_SYSTEMS: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 /// for something that is missing, since the program is another one once it is there.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Seen {
-    /// The folder of the package.
+    /// The folder of the package, or the one that `mosaic.toml` has a name for.
     package: PathBuf,
     place: PathBuf,
     /// Only the names of its files count.
@@ -39,10 +39,10 @@ enum State {
 }
 
 impl Seen {
-    fn new(package: &Path, path: &str, is_folder: bool) -> Self {
+    fn new(around: &Around<'_>, is_folder: bool) -> Self {
         let mut seen = Self {
-            package: package.to_owned(),
-            place: package.join(path),
+            package: around.folder.to_owned(),
+            place: around.place(),
             is_folder,
             state: State::Missing,
         };
@@ -171,24 +171,23 @@ impl Written<'_> {
     /// The state of the file or folder, to be asked for before it is read. Nothing for packages that are in no folder, and for
     /// paths that can't be right.
     pub fn see(self) -> Option<Seen> {
-        let folder = self.project.packages[self.package].place.as_ref()?;
+        let around = self.project.around(self.package, self.path)?;
         let is_right = self.wrong_path().is_none();
-        is_right.then(|| Seen::new(folder, self.path, self.wanted == Wanted::Names))
+        is_right.then(|| Seen::new(&around, self.wanted == Wanted::Names))
     }
 
     /// The bytes of the file, which is there.
     fn bytes(self) -> Result<Vec<u8>, Unreadable> {
-        let package = &self.project.packages[self.package];
-        let bytes = match &package.place {
+        let bytes = match self.project.around(self.package, self.path) {
             None => {
-                let mut assets = package.assets.iter();
+                let mut assets = self.project.packages[self.package].assets.iter();
                 let known = assets.find(|(path, _)| path == self.path);
                 let (_, content) =
                     known.ok_or_else(|| Unreadable::Failed(io::ErrorKind::NotFound.into()))?;
                 content.to_vec()
             }
-            Some(folder) => {
-                let place = folder.join(self.path);
+            Some(around) => {
+                let place = around.place();
                 let size = fs::metadata(&place).map_err(Unreadable::Failed)?.len();
                 if size > LONGEST {
                     return Err(Unreadable::Long(size));
@@ -241,9 +240,12 @@ impl Written<'_> {
                 .map_err(|error| Unreadable::Binary(error.utf8_error().valid_up_to()))
         });
         let text = text.map_err(|why| self.unreadable(why))?;
-        let package = &self.project.packages[self.package];
-        let shown = format!("{}{}", package.shown, self.path);
-        let place = package.place.as_ref().map(|folder| folder.join(self.path));
+        let around = self.project.around(self.package, self.path);
+        let shown = match &around {
+            Some(around) => format!("{}{}", around.shown, around.path),
+            None => self.path.to_owned(),
+        };
+        let place = around.map(|around| around.place());
         let sources = &self.project.sources;
         Ok(sources.add_found(&shown, &text, place.as_deref()))
     }
@@ -282,10 +284,12 @@ impl Written<'_> {
         if let Some(problem) = self.problem() {
             return Err(Box::new(problem));
         }
-        let package = &self.project.packages[self.package];
-        let names = match &package.place {
-            Some(folder) => names_in(folder, &folder.join(self.path)),
-            None => Ok(names_among(&package.assets, self.path)),
+        let names = match self.project.around(self.package, self.path) {
+            Some(around) => names_in(around.folder, &around.place()),
+            None => {
+                let assets = &self.project.packages[self.package].assets;
+                Ok(names_among(assets, self.path))
+            }
         };
         let names = names.map_err(|why| Box::new(self.unlisted(why)))?;
         Ok(names.iter().map(|name| Symbol::new(name)).collect())

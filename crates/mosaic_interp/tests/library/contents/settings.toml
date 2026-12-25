@@ -1,0 +1,31 @@
+# The same as the second one of the articles.
+title = "Two é 👋 '\\\"$x"
+price = -300
+count = 255
+kind = { spicy = 4 }
+tags = ["a", "b", "</script>"]
+stars = 5
+day = 2026-12-25
+at = 2026-12-25 09:30:00.250Z
+opens = 09:30:00
+color = "#00ff00"
+letter = "é"
+size = [1, 2]
+more = { b = 1, a = 2 }
+sides = ["left", "right"]
+wait = 1.5e3
+large = 100_000
+data = [0x00, 0xff, 7]
+
+[author]
+name = "Ana"
+
+[by_number]
+-4 = true
+12 = false
+
+[by_side]
+right = 1
+
+[any]
+deep = [1, "a", true, {}]

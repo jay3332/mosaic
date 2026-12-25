@@ -232,6 +232,32 @@ fn translations_are_fixed() {
     assert_eq!(text, "# Greetings\n\"Hello $name\" = \"${name}さん\"\n");
 }
 
+/// A file that `asset.value` reads is shown and mended like the modules, also one in a folder outside of the package.
+#[test]
+fn files_with_data_are_mended() {
+    let folder = TestFolder::package(
+        "struct Dish { name: string; price: float = 0.0 }\nexport const inside: List<Dish> = asset.value(\"dishes.json\")\nexport const outside: Map<string, Dish> = asset.value(\"guide/dishes.toml\")\n",
+    );
+    let place = |path: &str| folder.join(path);
+    let manifest = std::fs::read_to_string(place("mosaic.toml")).unwrap();
+    let outside = TestFolder::new(&[]);
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    folder.write(
+        "mosaic.toml",
+        format!("{manifest}\n[assets]\nguide = \"../{name}\"\n"),
+    );
+    folder.write("dishes.json", "[{ \"name\": \"Rice\", \"prise\": 4.5, }]");
+    outside.write("dishes.toml", "[rice]\nname = \"Rice\"\nprise = 4.5\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    assert_eq!(codes(&workspace), ["asset.content", "asset.content"]);
+    crate::fix::fix(&mut workspace, true).unwrap();
+    let text = std::fs::read_to_string(place("dishes.json")).unwrap();
+    assert_eq!(text, "[{ \"name\": \"Rice\", \"price\": 4.5 }]");
+    let text = std::fs::read_to_string(outside.join("dishes.toml")).unwrap();
+    assert_eq!(text, "[rice]\nname = \"Rice\"\nprice = 4.5\n");
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+}
+
 /// Whoever waits for changes hears of files that the program is made of, and of no others.
 #[test]
 fn files_that_are_read_while_compiling() {

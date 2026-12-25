@@ -7,6 +7,7 @@ use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
 
+use crate::assets::Elsewhere;
 use crate::library::{Reach, reach};
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -37,6 +38,8 @@ pub(crate) struct Package {
     pub shown: String,
     /// Files that aren't modules with what is in them, for packages without a place.
     pub assets: Vec<(String, Arc<[u8]>)>,
+    /// `[assets]` in its `mosaic.toml`.
+    pub elsewhere: Vec<Elsewhere>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
@@ -115,6 +118,7 @@ impl Project {
             place: None,
             shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: "std/".into(),
             dependencies: Vec::new(),
             language: None,
@@ -151,6 +155,7 @@ impl Project {
             place: None,
             shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: folder.into(),
             dependencies: Vec::new(),
             language: None,

@@ -106,6 +106,7 @@ impl Checker<'_> {
                     path: &text,
                     literal: span,
                     wanted: Wanted::Icon,
+                    seen_from: None,
                 };
                 self.seen.extend(place.see());
                 if let Some(mut wrong) = place.problem() {

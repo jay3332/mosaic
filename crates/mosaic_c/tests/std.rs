@@ -376,6 +376,25 @@ func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
     assert!(count >= 5, "{count}");
 }
 
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    macro_rules! file {
+        ($name:literal) => {
+            include_str!(concat!("../../mosaic_interp/tests/library/contents/", $name))
+        };
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", file!("main.mos"));
+    project.add_asset(app, "articles.json", file!("articles.json"));
+    project.add_asset(app, "settings.toml", file!("settings.toml"));
+    project.add_asset(app, "shelf.toml", file!("shelf.toml"));
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 14, "{count}");
+}
+
 /// The interpreter has whole tables, and the C program what is packed for it.
 #[test]
 fn texts_in_many_languages() {

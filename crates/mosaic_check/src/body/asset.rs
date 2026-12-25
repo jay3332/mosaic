@@ -8,7 +8,8 @@ use mosaic_syntax::ast::{self, ArgKind};
 use super::Body;
 use super::infer::{Called, Given};
 use crate::assets::data::{self, Format};
-use crate::assets::{Asset, Wanted, Written};
+use crate::assets::{Asset, Wanted, Written, path_in};
+use crate::decl::Structural;
 
 impl<'a> Body<'_, 'a> {
     /// What the path of a function is for, if it is one of those that take the path of an asset.
@@ -66,12 +67,9 @@ impl<'a> Body<'_, 'a> {
             path,
             literal: written.span,
             wanted,
+            seen_from: None,
         };
-        if let Some(seen) = place.see()
-            && !self.c.seen.contains(&seen)
-        {
-            self.c.seen.push(seen);
-        }
+        self.depends_on(place);
         let made = match wanted {
             Wanted::Text => place
                 .read_text()
@@ -84,7 +82,7 @@ impl<'a> Body<'_, 'a> {
                 ExprKind::List(names.collect())
             }),
             Wanted::Value => {
-                let value = self.value_of_file(place, called.type_args[0], given);
+                let value = self.value_of_file(place, called.type_args[0], given.head());
                 return value.unwrap_or(wrong);
             }
             Wanted::Picture | Wanted::Icon => match place.problem() {
@@ -106,10 +104,20 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value of type `ty` that a file with data has, as a constant. Nothing if something is wrong, which is reported.
-    fn value_of_file(&mut self, file: Written<'_>, ty: TyId, given: Given<'a>) -> Option<Expr> {
-        let marks = self.c.diagnostics.len();
-        self.must_be_codable(ty, given);
-        if self.c.has_error(ty) || self.c.diagnostics.len() > marks {
+    ///
+    /// `call` is what asks for it in the program.
+    pub(super) fn value_of_file(
+        &mut self,
+        file: Written<'_>,
+        ty: TyId,
+        call: Span,
+    ) -> Option<Expr> {
+        if self.c.has_error(ty) {
+            return None;
+        }
+        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
+            let part = (part != ty).then_some(part);
+            self.not_codable(ty, part, call, "read from a file");
             return None;
         }
         if self.c.has_params(ty) {
@@ -117,7 +125,7 @@ impl<'a> Body<'_, 'a> {
                 "what a file is read as has to be known here, and `{}` depends on who calls this",
                 self.show(ty)
             );
-            self.report(Diagnostic::error("asset.type", given.name, message));
+            self.report(Diagnostic::error("asset.type", call, message));
             return None;
         }
         let id = match file.read_data() {
@@ -141,12 +149,45 @@ impl<'a> Body<'_, 'a> {
         let project = self.c.project;
         let text = &project.sources().file(id).text;
         match data::read(format, id, text) {
-            Ok(data) => self.read_content(format, &data, ty, given.span),
+            Ok(data) => self.read_content(file, format, &data, ty, call),
             Err(problems) => {
-                self.report_content(problems, 0, ty, given.span);
+                self.report_content(problems, 0, ty, call);
                 None
             }
         }
+    }
+
+    /// The innermost part of a type that a file can't have. It can have what JSON can have, and pictures.
+    fn unreadable_part(&mut self, ty: TyId, open: &mut Vec<TyId>) -> Option<TyId> {
+        // A case without anything holds `void`.
+        if ty == TypeTable::VOID || open.contains(&ty) || self.c.is_picture(ty) {
+            return None;
+        }
+        open.push(ty);
+        if self.c.has(ty, Structural::Codable, &self.env) {
+            return None;
+        }
+        let has_parts = match *self.c.kind(ty) {
+            Ty::Struct(id, _) => self.c.says_codable(id),
+            Ty::Map(key, _) => self.c.has(key, Structural::Codable, &self.env),
+            Ty::Enum(..) | Ty::Optional(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Refined(_) => true,
+            _ => false,
+        };
+        let parts = self.c.parts_of(ty);
+        if !has_parts || parts.is_empty() {
+            return Some(ty);
+        }
+        let mut is_picture = false;
+        for part in parts {
+            let wrong = self.unreadable_part(part, open);
+            if wrong.is_some() {
+                return wrong;
+            }
+            is_picture |=
+                part != TypeTable::VOID && !self.c.has(part, Structural::Codable, &self.env);
+        }
+        // Something else than its parts is the reason, such as the keys of a map.
+        (!is_picture).then_some(ty)
     }
 
     /// Whether an object in JSON can be a value of this type.
@@ -157,6 +198,56 @@ impl<'a> Body<'_, 'a> {
             Ty::Optional(inner) => self.can_be_a_table(*inner),
             Ty::Refined(id) => self.can_be_a_table(self.c.program.refined[*id].base),
             _ => false,
+        }
+    }
+
+    /// The picture that a file with data names. A whole address, and one that begins with `/`, is one of the web. Everything else is the path
+    /// of a picture of the package, seen from the file. `ty` is `image`.
+    pub(super) fn picture_of_file(
+        &mut self,
+        file: Written<'_>,
+        address: &str,
+        place: Span,
+        ty: TyId,
+        call: Span,
+    ) -> Result<Expr, Box<Diagnostic>> {
+        let is_whole = address.contains("://") || address.starts_with("data:");
+        let (func, name) = if is_whole || address.starts_with('/') {
+            (self.c.image_url(), Symbol::new(address))
+        } else {
+            let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+            // A folder outside of the package is one by itself.
+            let least = usize::from(file.project.elsewhere(file.package, folder).is_some());
+            let path = match address {
+                "" => String::new(),
+                _ => path_in(folder, least, address),
+            };
+            let picture = Written {
+                path: &path,
+                literal: place,
+                wanted: Wanted::Picture,
+                seen_from: Some(folder),
+                ..file
+            };
+            self.depends_on(picture);
+            if let Some(problem) = picture.problem() {
+                return Err(Box::new(problem));
+            }
+            (self.c.lang.asset, self.shipped(file.package, &path))
+        };
+        let Some(func) = func else {
+            return Ok(Expr::new(ExprKind::Error, ty, call));
+        };
+        let kind = ExprKind::Call(func, Vec::new(), vec![constant(name, call)]);
+        Ok(Expr::new(kind, ty, call))
+    }
+
+    /// Notes that the program is another one when this file changes, or is there one day.
+    fn depends_on(&mut self, file: Written<'_>) {
+        if let Some(seen) = file.see()
+            && !self.c.seen.contains(&seen)
+        {
+            self.c.seen.push(seen);
         }
     }
 

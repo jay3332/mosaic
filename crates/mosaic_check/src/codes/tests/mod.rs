@@ -269,8 +269,10 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
 fn examples_are_packages() {
     let mut wrong = Vec::new();
     for entry in all() {
-        let by_loader = matches!(entry.code, "module.name" | "import.unknown_module")
-            || entry.code.starts_with("package.");
+        let by_loader = matches!(
+            entry.code,
+            "asset.outside" | "module.name" | "import.unknown_module"
+        ) || entry.code.starts_with("package.");
         for (which, example) in [("wrong", entry.wrong), ("right", entry.right)] {
             let found: Vec<&str> = loaded(entry.code, example)
                 .diagnostics

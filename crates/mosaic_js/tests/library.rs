@@ -340,6 +340,20 @@ func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
     check("files", &project);
 }
 
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    let mut project = Project::single("contents.mos", include_str!(library!("contents/main.mos")));
+    let package = project.root().expect("the program");
+    let articles = include_str!(library!("contents/articles.json"));
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!(library!("contents/settings.toml"));
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!(library!("contents/shelf.toml"));
+    project.add_asset(package, "shelf.toml", shelf);
+    check("contents", &project);
+}
+
 #[test]
 fn private_members() {
     let mut project = Project::new();

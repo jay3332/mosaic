@@ -664,7 +664,7 @@ A program reads files of its package while it is built. What it reads is a const
 
 **`asset.value<T>`** reads as `json.decode<T>` does: names of fields, defaults, what is missing. A mistake is an error of the build with its place in the file, `asset.content`. A field that `T` doesn't have is a warning there with the name that is most like it, because these files are written by hand. `T` has to be written or expected.
 
-**`image` can be read and written as JSON.** It is its address. In a file of the package, an address that isn't whole and doesn't begin with `/` is the path of a picture, seen from this file. So `"photo": "mug.jpg"` gives what `asset("mug.jpg")` gives, with its size, and a picture that isn't there is `asset.missing` with its line in `articles.json`. The same holds for `Media`. Nobody has to put a path together in a view.
+**`image` in a file with data** is its address. (While the program runs, `json.decode` and `json.encode` don't have it yet: a program that gets addresses writes `image.url(…)`.) In a file of the package, an address that isn't whole and doesn't begin with `/` is the path of a picture, seen from this file. So `"photo": "mug.jpg"` gives what `asset("mug.jpg")` gives, with its size, and a picture that isn't there is `asset.missing` with its line in `articles.json`. The same holds for `Media`. Nobody has to put a path together in a view.
 
 **`markdown.files<T>(folder, at:)`** reads all files that end with `.md`:
 

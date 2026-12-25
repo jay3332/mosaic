@@ -135,7 +135,7 @@ app Greeter {
     error(
         "asset.constant",
         "The path of an asset must be written out",
-        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each. The same is true of `asset.text` and `asset.names`, which are read while compiling.",
+        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each. The same is true of `asset.text`, `asset.bytes`, `asset.names` and `asset.value`, which are read while compiling.",
         r#"
 component Flag {
   property country: string
@@ -147,6 +147,31 @@ component Flag {
   property country: string
   Image(image.url("https://example.com/$country.png"), label: country)
 }
+"#,
+    ),
+    error(
+        "asset.content",
+        "A file with data has a mistake",
+        "`asset.value` reads JSON and TOML as `json.decode` does. Every field without a default must be there, and have the type that the program wants. The message is at the place in the file, and the second place is the call that reads it. A name that the type doesn't have is only a warning, because nobody reads what is written there. JSON has no comments and no comma after the last item, which TOML allows.",
+        r#"
+// file: main.mos
+struct Dish { name: string; price: float }
+const dishes: List<Dish> = asset.value("dishes.json")
+export func count() -> int = dishes.count
+// file: dishes.json
+[
+  { "name": "Rice", "price": "4.50" }
+]
+"#,
+        r#"
+// file: main.mos
+struct Dish { name: string; price: float }
+const dishes: List<Dish> = asset.value("dishes.json")
+export func count() -> int = dishes.count
+// file: dishes.json
+[
+  { "name": "Rice", "price": 4.50 }
+]
 "#,
     ),
     error(
@@ -163,7 +188,7 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
     error(
         "asset.missing",
         "The package has no such file",
-        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A picture from the web is `image.url(\"https://…\")`.",
+        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A folder beside the package gets a name in `[assets]` of `mosaic.toml`, and then paths can begin with that. In a file that `asset.value` reads, the path of a picture is seen from that file. A picture from the web is `image.url(\"https://…\")`.",
         r#"
 component Cover { Image(asset("no_such_cover.png"), label: "A desert under two moons") }
 "#,
@@ -172,9 +197,60 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
 "#,
     ),
     error(
+        "asset.outside",
+        "A package that others use reads files outside of its folder",
+        "`[assets]` in `mosaic.toml` has names for folders outside of the package. Only the package that is built can have it. One that others use comes to them without what is around it, so the files would be missing there. Put them into the package, or let the program read them and hand them to a function of the package.",
+        r#"
+# file: mosaic.toml
+name = "site"
+version = "1.0.0"
+source = "."
+dependencies.manual = { path = "manual" }
+# file: manual/mosaic.toml
+name = "manual"
+version = "1.0.0"
+source = "."
+assets = { guide = "../guide" }
+# file: guide/start.md
+Hello
+"#,
+        r#"
+# file: mosaic.toml
+name = "site"
+version = "1.0.0"
+source = "."
+dependencies.manual = { path = "manual" }
+# file: manual/mosaic.toml
+name = "manual"
+version = "1.0.0"
+source = "."
+# file: manual/guide/start.md
+Hello
+"#,
+    ),
+    error(
+        "asset.type",
+        "Nothing says what a file with data is",
+        "`asset.value` reads a file by its ending, `.json` or `.toml`, and as the type that is expected there: `const menu: Menu = asset.value(\"menu.toml\")`. Where nothing is expected, the type stands in the call: `asset.value<Menu>(\"menu.toml\")`. It can't be a type that whoever calls a function chooses. A TOML file is always a table with names, so it can't be read as a list.",
+        r#"
+// file: main.mos
+const menu = asset.value("menu.toml")
+// file: menu.toml
+name = "Lunch"
+"#,
+        r#"
+// file: main.mos
+struct Menu { name: string }
+const menu: Menu = asset.value("menu.toml")
+export func name() -> string = menu.name
+// file: menu.toml
+name = "Lunch"
+"#,
+    ),
+    error(
         "asset.unreadable",
-        "The text of this file can't be part of the program",
-        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is `asset(\"logo.png\")`. `asset.names` takes a folder in which no link leads to a folder around it.",
+        "This file can't be part of the program",
+        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. `asset.bytes` and `asset.value` also take at most 1 MB. A longer file is better loaded while the program runs. A picture is `asset(\"logo.png\")`. `asset.names` takes a folder in which no link leads to a folder around it.",
         r#"
 component Cover { Text(asset.text("cover.png")) }
 "#,
