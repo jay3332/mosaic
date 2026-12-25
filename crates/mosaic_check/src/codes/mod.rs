@@ -10,6 +10,7 @@ mod declarations;
 mod effects;
 mod expressions;
 mod foreign;
+mod gpu;
 mod items;
 mod packages;
 mod statements;
@@ -47,6 +48,7 @@ const AREAS: &[&[Entry]] = &[
     effects::ENTRIES,
     expressions::ENTRIES,
     foreign::ENTRIES,
+    gpu::ENTRIES,
     items::ENTRIES,
     packages::ENTRIES,
     statements::ENTRIES,

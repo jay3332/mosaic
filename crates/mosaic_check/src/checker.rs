@@ -154,6 +154,8 @@ pub(crate) struct Checker<'a> {
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     pub lang: Lang,
+    /// The parameters of the function of a shader. Among them, `Layer` means what is behind it.
+    pub behind_at: Option<Span>,
 
     /// Default values that were checked.
     pub defaults: Map<DefaultOf, crate::body::DefaultValue>,
@@ -252,6 +254,7 @@ impl<'a> Checker<'a> {
             case_sigs: Map::default(),
             structural: Map::default(),
             lang: Lang::default(),
+            behind_at: None,
             defaults: Map::default(),
             default_effects: Vec::new(),
             context_effects: Vec::new(),
@@ -297,6 +300,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.component_rules();
             self.primitives();
+            self.shaders();
         }
         self.index.finish();
         self.finish_diagnostics();

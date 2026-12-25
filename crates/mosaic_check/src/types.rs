@@ -342,6 +342,13 @@ impl<'a> Checker<'a> {
             // Types of foreign code get their meaning with it.
             Def::Other(id) if self.others[id].is_extern() => None,
             other => {
+                if let Some(behind) = self.behind(name.span, other) {
+                    return Some(TypeName::Param(behind));
+                }
+                if let Some(diagnostic) = self.no_layer_here(other, name.span) {
+                    self.report(diagnostic);
+                    return None;
+                }
                 let what = self.what(other);
                 let mut diagnostic = Diagnostic::error(
                     "type.not_a_type",

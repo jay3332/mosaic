@@ -410,6 +410,7 @@ dependencies = [
  "mosaic_base",
  "mosaic_ir",
  "mosaic_package",
+ "mosaic_shader",
  "mosaic_solver",
  "mosaic_syntax",
 ]

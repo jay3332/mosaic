@@ -433,7 +433,7 @@ component Name {
     error(
         "layout.function",
         "The layout or drawing has no function that does it",
-        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, and a `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
+        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, and a `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. A `draw` can also give the color of each place, with `func pixel(at: Point, size: Size) -> Color`. Without this function, or with another name or other parameters, nothing would be there.",
         r#"
 draw Bar(part: Ratio, tint: Color) {
   func painting(canvas: Canvas, size: Size) {

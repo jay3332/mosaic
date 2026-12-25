@@ -13,6 +13,7 @@ mosaic_abi.workspace = true
 mosaic_syntax.workspace = true
 mosaic_ir.workspace = true
 mosaic_package.workspace = true
+mosaic_shader.workspace = true
 mosaic_solver.workspace = true
 
 [lints]

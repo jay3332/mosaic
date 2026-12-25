@@ -233,10 +233,13 @@ impl<'a> Checker<'a> {
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
     fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
-        matches!(
-            info.owner,
-            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
-        ) && info.needs.is_none()
+        match info.owner {
+            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_) => {
+                info.needs.is_none()
+            }
+            Owner::Component(_) => self.is_in_drawing(id) && !self.promises_effects(id),
+            _ => false,
+        }
     }
 
     fn hidden_effects(&mut self, does: &[Does]) {
@@ -357,6 +360,9 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note("the condition of a refinement type must be pure");
             }
             (_, Source::Value(_)) => diagnostic = diagnostic.note("a computed value must be pure"),
+            (Owner::Component(comp), _) => {
+                diagnostic = diagnostic.note(self.why_pure_drawing(comp));
+            }
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(

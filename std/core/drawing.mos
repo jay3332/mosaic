@@ -58,6 +58,24 @@ export extend Canvas {
   intrinsic func clip(rect: Rect, radius: px = 0px)
 }
 
+/// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.
+func paint_pixels(canvas: Canvas, size: Size, pixel: (Point, Size) -> Color) {
+  for y in 0..(size.height / 1px).ceil() {
+    for x in 0..(size.width / 1px).ceil() {
+      let at = Point(1px * x, 1px * y)
+      let square = Rect(at.x, at.y, min(1px, size.width - at.x), min(1px, size.height - at.y))
+      canvas.fill_rect(square, pixel(square.center, size))
+    }
+  }
+}
+
+/// What is behind an effect, as its `pixel` gets it. Nothing else has this type, which isn't the view [Layer].
+intrinsic type Layer
+export extend Layer {
+  /// The color at a position of the drawing. Outside of it, the color at the nearest edge.
+  intrinsic func at(p: Point) -> Color
+}
+
 /// The size a `layout` may use. A side without a limit is `px.unlimited`.
 export struct Limits {
   width: px

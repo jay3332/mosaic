@@ -28,6 +28,10 @@ impl<'a> Body<'_, 'a> {
             ));
             return;
         }
+        if self.c.layer() == Some(value.ty) {
+            self.report(self.c.is_only_behind(self.func, span, to));
+            return;
+        }
         let diagnostic = Diagnostic::error(
             "type.mismatch",
             span,

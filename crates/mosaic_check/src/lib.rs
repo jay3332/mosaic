@@ -30,6 +30,7 @@ mod primitives;
 mod project;
 pub mod refine;
 pub mod services;
+mod shaders;
 mod signatures;
 pub mod suggest;
 mod syms;

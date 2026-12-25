@@ -282,7 +282,7 @@ impl<'a> Body<'_, 'a> {
         if self.default_of.is_some() || self.frames.len() > 1 {
             return None;
         }
-        let func = self.func?;
+        let func = self.func.filter(|func| !self.c.is_in_drawing(*func))?;
         let ast = self.c.funcs[func].source.func()?;
         if ast.is_mutating {
             return None;

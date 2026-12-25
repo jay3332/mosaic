@@ -18,6 +18,7 @@ use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
+use crate::shaders::pixel_of;
 use crate::syms::sym;
 use crate::types::TypeScope;
 
@@ -614,7 +615,8 @@ impl<'a> Checker<'a> {
         let mut members = Members::default();
         let mut declared = Declared::default();
         self.declare_params(comp, &ast.params, def, &mut members, &mut declared);
-        let mut main = None;
+        let (mut main, mut shader) = (None, None);
+        let pixel = pixel_of(ast).filter(|_| !is_layout);
         for ast in &ast.funcs {
             let of = self.index.define(
                 ast.name.name,
@@ -627,14 +629,27 @@ impl<'a> Checker<'a> {
             let full = format!("{}.{}", self.comps[comp].name, ast.name.name);
             let func = self.new_func(Symbol::new(&full), ast.name.span, info);
             self.index.definitions[of].meaning = Meaning::Func(func);
+            let is_pixel = pixel.is_some_and(|pixel| std::ptr::eq(pixel, ast));
+            self.behind_at = self
+                .after_params(ast)
+                .filter(|_| is_pixel)
+                .map(|end| Span::new(end.file, ast.name.span.end, end.start));
             self.function(func, &scope, &[], None);
+            self.behind_at = None;
             self.program.funcs[func].owner = Some((comp, BlockId(0)));
             self.program.comps[comp].funcs.push((ast.name.name, func));
             if ast.name.name == wanted {
                 main = Some(func);
             }
+            if is_pixel {
+                shader = Some(func);
+            }
             let kind = InstanceKind::Func(func);
             self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
+        }
+        if let Some(func) = shader {
+            main = self.paint_of_shader(comp, func);
+            self.comps[comp].used.insert(Symbol::new("pixel"));
         }
         if let Some(main) = main {
             self.program.comps[comp].kind = match is_layout {

@@ -20,6 +20,10 @@ pub(crate) struct Lang {
     pub comparable: Option<TraitId>,
     pub describable: Option<TraitId>,
     pub image: Option<OpaqueDeclId>,
+    /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
+    pub layer: Option<OpaqueDeclId>,
+    /// Paints a shader without a graphics card.
+    pub paint_pixels: Option<FuncId>,
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
     pub claim: Option<FuncId>,
@@ -81,6 +85,19 @@ impl Checker<'_> {
                 _ => {}
             }
         }
+        let layer = self
+            .opaque_decls
+            .iter_enumerated()
+            .find(|(_, of)| of.name.as_str() == "Layer" && self.modules[of.module].is_std);
+        lang.layer = layer.map(|(id, _)| id);
+        let mut library = self.modules.iter().filter(|module| module.is_std);
+        lang.paint_pixels =
+            library.find_map(
+                |module| match module.names.get(&Symbol::new("paint_pixels"))?.def {
+                    Def::Func(id) => Some(id),
+                    _ => None,
+                },
+            );
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();
         lang.order = lang.enums.get(&Symbol::new("Order")).copied();
         // Every declaration of the library that a runtime may ask for, in a fixed order.

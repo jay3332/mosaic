@@ -624,6 +624,7 @@ impl<'a> Body<'_, 'a> {
         self.needs_wrong = true;
         if let Some(func) = self.func
             && self.default_of.is_none()
+            && !self.c.is_in_drawing(func)
             && let Some(edit) = self.c.needs_edit(func, &[name.name])
         {
             diagnostic = diagnostic
