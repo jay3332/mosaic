@@ -80,7 +80,14 @@ impl Platform for World {
             self.offline.push(id);
             return Ok(());
         }
-        if let Some(answer) = Self::on_disk(&request) {
+        let answer = match request {
+            // Whoever is asked agrees.
+            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+                Some(Answer::Agreed(true))
+            }
+            _ => Self::on_disk(&request),
+        };
+        if let Some(answer) = answer {
             self.files.push_back((id, answer));
             return Ok(());
         }

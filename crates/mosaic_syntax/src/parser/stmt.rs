@@ -413,6 +413,7 @@ impl Parser<'_> {
                 p.bump();
                 StmtKind::Go(p.ident())
             }),
+            T::Const if self.at_const_func() => self.add_some(Self::local_function),
             T::Raw if self.at_prefix() && !self.at_raw_text() => {
                 self.add_kind(|p| StmtKind::Expr(p.raw_branch()))
             }
