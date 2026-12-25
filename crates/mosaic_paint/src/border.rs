@@ -198,11 +198,14 @@ pub(crate) fn outline_dashes(
             let at = gap.map_or(length * 0.5, |gap| f64::from(width) * 0.5 + i * gap);
             from + (to - from) * (at / length) as f32
         };
+        let (from, to) = (along(first), along(end));
         let mut path = Path::new();
-        path.move_to(along(first));
-        path.line_to(along(end));
-        // A little less, so that rounding doesn't lose the last dot.
-        let gap = gap.map(|gap| gap * 0.99999);
+        path.move_to(from);
+        path.line_to(to);
+        // Of the line between the first and the last dot, whose ends are rounded, the more the farther away they are. A little less, so that
+        // rounding doesn't lose the last dot.
+        let gap = (end > first)
+            .then(|| (Pos::from(to) - Pos::from(from)).length() / (end - first) * 0.99999);
         dashed(&path, width, width, style, gap, m, area, buf, out);
     }
 }

@@ -268,9 +268,12 @@ fn dashes_belong_to_their_side() {
 fn dashes_move_with_their_border() {
     let mut r = Renderer::new();
     let mut top = |x: u16, scale: f32, style, width: u16, length: u16| {
-        // Larger ones need some room at their sides.
         let [x, width, length] = [x, width, length].map(f32::from);
-        let room = (length * 0.1).ceil() + 1.0;
+        // Larger ones need some at their sides.
+        let room = match scale == 1.0 {
+            true => 1.0,
+            false => (length * 0.1).ceil() + 1.0,
+        };
         let mut pixmap = Pixmap::new((length + 2.0 * room) as u32 + 64, 4);
         let area = pixmap.bounds();
         let shape = RRect::from(Rect::new(room + x, 2.0, length, 24.0));
@@ -309,4 +312,41 @@ fn dashes_move_with_their_border() {
         }
     }
     assert!(wrong.is_empty(), "{} change: {wrong:?}", wrong.len());
+}
+
+/// However far down they are, dots of a side go up to its end: the ends of the line that they are on are rounded there.
+#[test]
+fn no_dot_is_lost_far_away() {
+    let mut r = Renderer::new();
+    // The ink of one border in each row of pixels, with this much above it.
+    let mut rows = |above: u16, width: u16, height: u16| {
+        let [top, width, high] = [above, width, height].map(f32::from);
+        let mut pixmap = Pixmap::new(64, u32::from(above) + u32::from(height));
+        let area = pixmap.bounds();
+        let shape = RRect::from(Rect::new(0.0, top, 64.0, high));
+        let border = Border {
+            widths: [width; 4],
+            style: LineStyle::Dotted,
+        };
+        let mut canvas = r.paint(&mut pixmap, area);
+        canvas.border(&shape, &border, &Color::BLACK.into());
+        drop(canvas);
+        let rows = pixmap.pixels().chunks_exact(64).skip(usize::from(above));
+        let ink = |row: &[u32]| -> u32 { row.iter().map(|c| u32::from(c.to_le_bytes()[3])).sum() };
+        rows.map(ink).collect::<Vec<u32>>()
+    };
+    let mut lost = Vec::new();
+    for width in 4..=8 {
+        for height in 20..90 {
+            let near = rows(0, width, height);
+            for above in [1_043, 4_099, 16_387] {
+                // A dot is about 200 of 255 in each of its rows, and moved by rounding only a little.
+                let far = rows(above, width, height);
+                if near.iter().zip(&far).any(|(a, b)| a.abs_diff(*b) > 255) {
+                    lost.push((width, height, above));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{} lose dots: {lost:?}", lost.len());
 }

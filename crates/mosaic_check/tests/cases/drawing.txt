@@ -471,13 +471,16 @@ component Level { property level: float; Text("$level") }
 explore Level { vary level in [light(sample), 1.0] }
 app A { title = "a"  provide lamp = Real(at: light(sample))  window Main(title: "Main") { Page("", sky: sample) } }
 test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", sky: sample); print(page.text) }
->> gpu.unsupported 4:29 `level`: pictures can only be read in `pixel`
+>> gpu.unsupported 15:16 `json.decode<Seen>(text)`: pictures can only be read in `pixel`
+>>   4:29 `level`: its default is used if the text doesn't have it
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
->> gpu.unsupported 5:22 `level`: pictures can only be read in `pixel`
+>> gpu.unsupported 16:16 `json.decode<List<Kind>>(text)`: pictures can only be read in `pixel`
+>>   5:22 `level`: its default is used if the text doesn't have it
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 17:13 `Lit.from(sky)`: pictures can only be read in `pixel`
+>>   7:24 `light(self) > 0.5`: this condition is checked
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 21:32 `light(sample)`: pictures can only be read in `pixel`
@@ -487,6 +490,52 @@ test "with" with { lamp: Real(at: light(sample)) } { let page = render Page("", 
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 23:35 `light(sample)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a default that reads a picture, for one of the types that a text is decoded into
+import json
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+struct Seen { name: string  level: float = light(sample) }
+func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
+component Read<T: Codable> { property text: string; Text(match json.decode<T>(text) { case ok(_) => "good"; case error(_) => "bad" }) }
+component Page {
+  property text: string
+  Column {
+    Text("${read<int>(text) ?? 0}")
+    Text(match read<Seen>(text) { case none => "bad"; case seen => seen.name })
+    Read<int>(text)
+    Read<Seen>(text)
+  }
+}
+>> gpu.unsupported 11:16 `read<Seen>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 13:5 `Read<Seen>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## a condition that reads a picture, for types that a text is decoded into
+import json
+const sample: image = image.pixels([0, 0, 0, 255], width: 1)
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+type Level = float where self >= light(sample)
+struct Seen { name: string  level: Level }
+func read<T: Codable>(text: string) -> T? = match json.decode<T>(text) { case ok(all) => all; case error(_) => none }
+component Page {
+  property text: string
+  Column {
+    Text(if read<int>(text) == none { "bad" } else { "good" })
+    Text(if read<Level>(text) == none { "bad" } else { "good" })
+    Text(match json.decode<List<Seen>>(text) { case ok(all) => "${all.count}"; case error(_) => "bad" })
+  }
+}
+>> gpu.unsupported 11:13 `read<Level>(text)`: pictures can only be read in `pixel`
+>>   3:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 12:16 `json.decode<List<Seen>>(text)`: pictures can only be read in `pixel`
+>>   4:26 `self >= light(sample)`: this condition is checked
 >>   3:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
