@@ -259,9 +259,6 @@ export func near_cbrt(a: float) -> float = a.cbrt()
 export func small_near_hypot(a: float, b: float) -> float = a.hypot(b)
 export func near_degrees(a: float) -> float = (a * 1deg).sin()
 export func small_near_length(a: Point, b: Point) -> px = a.distance(b)
-
-// Colors
-
 // These only share their names with the library's.
 extend float {
   func pow(more: float) -> float = self - more
@@ -273,6 +270,9 @@ extend float32 {
 }
 export func small_near_own(a: float, b: float) -> (float, float, float) = (a.pow(more: b), a.sin(times: b), float.exp(from: a))
 export func small_near_own_f32(a: float32) -> float32 = a.pow()
+
+// Colors
+
 export func channels(a: Color) -> (int, int, int, int) = (a.red, a.green, a.blue, a.alpha)
 export func from_channels(a: int, b: int, c: int, d: int) -> Color = Color.from_channels(a, b, c, d)
 export func same_color(a: Color, b: Color) -> bool = a == b || a == #ff8000
@@ -424,6 +424,17 @@ export func pairs(a: int, b: bool) -> int = match (a, b) {
   case (n, true) if n > 0 => n
   case (n, false) => -n
   case _ => 3
+}
+export func arms_after_all(a: int) -> int = match a {
+  case 1 => 10
+  case n => n ^ 5
+  case 3 => 12345
+  case _ => 30
+}
+export func guard_that_stops(a: int) -> int = match a & 3 {
+  case 1 => 10
+  case n if panic("not this one") => n
+  case _ => 2
 }
 func opposite(side: Side) -> Side = match side { case left => .right
   case right => .left

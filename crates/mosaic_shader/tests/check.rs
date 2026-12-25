@@ -284,6 +284,29 @@ fn whole_lists_are_only_read() {
     }
 }
 
+/// Compilers for cards need not find out themselves that nothing gets there, and one of them crashed.
+#[test]
+fn arms_that_nothing_reaches_are_left_out() {
+    let source = "export func it(a: int) -> int = match a {
+  case 1 => 10
+  case n if n == 2 => 20
+  case n => n ^ 5
+  case 3 => 12345
+  case _ => 23456
+}
+export enum Nothing { }
+export func nobody(n: Nothing) -> int = match n { }";
+    let program = compile(source);
+    let funcs = ["it", "nobody"].map(|name| find(&program, name));
+    for language in Language::ALL {
+        let module = translate(&program, &funcs, language).expect("both only choose");
+        assert!(module.text.contains("20"), "{}", module.text);
+        for left_out in ["12345", "23456"] {
+            assert!(!module.text.contains(left_out), "{}", module.text);
+        }
+    }
+}
+
 /// Tests with CUDA compare the bits of what is said to be exact there.
 #[test]
 fn what_is_exact_with_cuda() {
@@ -298,6 +321,10 @@ export struct Place { at: px, light: Light }
 const gamma: float = 2.4
 func twice(a: float) -> float = a * 2.0
 func half(a: float32) -> float32 = a * 0.5
+extend float32 {
+  func pow() -> float32 = self * self
+  func abs(more: float) -> float32 = (float(self) * 3.0 + more).to_float32()
+}
 ";
     for (is_exact, func) in [
         (true, "it(a: int, b: uint8) -> int = a * int(b)"),
@@ -321,10 +348,6 @@ func half(a: float32) -> float32 = a * 0.5
         (
             true,
             "it(a: int) -> float32 = float(a).to_float32() * 0.1.to_float32()",
-extend float32 {
-  func pow() -> float32 = self * self
-  func abs(more: float) -> float32 = (float(self) * 3.0 + more).to_float32()
-}
         ),
         (
             true,
@@ -377,6 +400,9 @@ extend float32 {
         ),
         (false, "it(a: Color, b: Color) -> Color = a.covered(b)"),
         (false, "it(a: Color, b: Color) -> Color = a.mix(b)"),
+        // The library's `abs` is exact, and this one isn't.
+        (true, "it(a: float32) -> float32 = a.pow() + a.abs()"),
+        (false, "it(a: float32) -> float32 = a.abs(more: 1.0)"),
     ] {
         let program = compile(&format!("{source}export func {func}"));
         let it = find(&program, "it");
@@ -400,9 +426,6 @@ fn what_is_exact_with_cuda_stays_so_when_optimized() {
         let it = find(&program, "it");
         let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
         assert!(
-        // The library's `abs` is exact, and this one isn't.
-        (true, "it(a: float32) -> float32 = a.pow() + a.abs()"),
-        (false, "it(a: float32) -> float32 = a.abs(more: 1.0)"),
             is_exact_with_cuda(&program, it),
             "{favor:?}\n{}",
             module.text
