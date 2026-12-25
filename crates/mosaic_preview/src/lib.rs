@@ -160,11 +160,11 @@ impl Show {
         let fields = obj! { "what" => self.what.as_str(), "target" => Target::Native.name(), "ms" => ms.round() };
         tell::event("shown", fields, |style| {
             let hint = "Save a change, and it shows at once. Ctrl+C or closing the window ends it.";
-            format!(
-                "{} runs in a window.\n{}\n",
-                style.bold(&self.what),
-                style.dim(hint)
-            )
+            let where_it_runs = match self.why {
+                Some(why) => why.to_owned(),
+                None => format!("{} runs in a window.", style.bold(&self.what)),
+            };
+            format!("{where_it_runs}\n{}\n", style.dim(hint))
         });
     }
 
@@ -179,22 +179,21 @@ impl Show {
 
 /// Where the program runs, and what to say about that.
 fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str>), Failure> {
-    let only_terminal = made_for == ["terminal"];
+    let no_display = "There is no display here for a window, so it ran in the terminal.";
+    let no_browser = "It is made for the web. Mosaic can't make its pages yet, so it runs in a window.";
     match run.target {
         Some(Target::Web) => Err(Failure::usage(
             "Mosaic can't run programs in a browser yet: what makes their pages isn't finished",
         )
-        .hint("Without `--target`, the program runs in a window, where it looks the same.")),
+        .hint("Without `--target`, the program runs in a window.")),
         Some(Target::Native) if !window::is_possible() => {
             Err(Failure::usage("there is no display here for a window")
                 .hint("With `--target terminal`, the program runs in this terminal."))
         }
         Some(target) => Ok((target, None)),
-        None if only_terminal => Ok((Target::Terminal, None)),
-        None if !window::is_possible() => Ok((
-            Target::Terminal,
-            Some("There is no display here for a window, so it ran in the terminal."),
-        )),
+        None if made_for == ["terminal"] => Ok((Target::Terminal, None)),
+        None if !window::is_possible() => Ok((Target::Terminal, Some(no_display))),
+        None if made_for == ["web"] => Ok((Target::Native, Some(no_browser))),
         None => Ok((Target::Native, None)),
     }
 }

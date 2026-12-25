@@ -221,7 +221,7 @@ impl Answer for Created {
                 style.name(&format!("cd {quote}{folder}{quote}"))
             ));
         }
-        out.push_str(&format!("  {}\n", style.name("mosaic check --watch")));
+        out.push_str(&format!("  {}\n", style.name("mosaic run")));
         out
     }
 
