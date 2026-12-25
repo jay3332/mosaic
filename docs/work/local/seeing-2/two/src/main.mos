@@ -1,0 +1,32 @@
+service tasks {
+  state all: List<string> = ["Buy milk", "Write to Ana"]
+  func add(text: string) { all.push(text) }
+}
+
+app Desk {
+  title = "Tasks"
+  window Main(width: 520px, height: 420px, min_width: 300px) { Board() }
+  window Notes(title: "Quick note", width: 320px, height: 260px) { Quick() }
+}
+
+component Board {
+  consume tasks
+  state done = 0
+  Column(pad: space.lg, gap: space.md) {
+    Text("${tasks.all.count} tasks, $done done", font: font.heading)
+    for (i, text) in tasks.all.enumerated() key i { Text(text) }
+    Button(on click => done += 1) { "Finish one" }
+  }
+}
+
+component Quick {
+  consume tasks, window
+  state text = ""
+  state sent = 0
+  Column(pad: space.md, gap: space.sm) {
+    TextField(label: "Note", value: bind text)
+    Button(on click { tasks.add(text); text = ""; sent += 1; window.set_title("Quick note, $sent sent") }) { "Add" }
+    Text("Sent $sent")
+    Button(on click => window.close()) { "Done" }
+  }
+}

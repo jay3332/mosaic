@@ -28,9 +28,9 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - Closing the second by its own button and by its title bar leaves the first, also after a change. Closing the first ends the program with exit code 0, and so does Ctrl+C.
 - In a pseudo terminal: the first window with the note, and `src/main.mos:Quick` for the other one.
 
-TOOLS_FOR_REAL
+- With tools, with `docs/work/local/seeing-2/windows.sh <mosaic> <folder>` and a build of 17:38, a little before the last corrections in `live.rs`: `tree` shows both windows; `try` types and clicks in the second, gives it another size and closes it, and the first one shows what has come of it.
 
-Nobody has tried Wayland, macOS, Windows or a real screen, nor `mosaic run --target web` with two windows.
+**How to test it again**: that script, and the commands in the table. Nobody has tried Wayland, macOS, Windows or a real screen with two windows, nor `run --hidden` or `run --target web` with them.
 
 RESULTS
 
@@ -91,6 +91,10 @@ With the shared branch at `ab4539ea9`, on Linux only.
 1. *Answered:* tests are the samples, and there is no other way to write one. `--test` shows them.
 
 ## To go on
+1. Join the shared branch as it stands under *For others*, then `cargo test -p mosaic_preview`, where a new test should ask for the tree of the second window (`shown/tests.rs` has one for the first).
+2. Run what the table under *How the windows were tested* names as not run.
+3. The interpreter makes all windows when its platform is `web`, where the spec has only the first (`Runtime::start` in `mosaic_interp/src/runtime/windows.rs`). The board has said to leave that until the page and the interpreter are compared with two windows.
+
 The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
 ## For others
@@ -103,11 +107,11 @@ The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
 The interpreter still makes all windows when its platform is `web`, where the spec has only the first one. Tools and tests run under that name, so this isn't changed.
 
-**Whoever joins `local/live-2`** (seen at `3bdc3b56e`). `Shown` and `Preview` have several windows, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
-- `unpainted` is in `View`: `self.view().unpainted` in `arrange`. In place of `is_new` there is `paint_all` for all windows.
-- `Waiting::is_open` has to begin with `program.use_window(asked_about(question))`, as here, before it looks at a size or calls `look_out`.
-- `Shown::arrange` calls `Live::anew`, so `is_another` is gone.
-- In `after` of `window.rs`, the time for `wake_at` is worked out over all windows. `next_for_tools` belongs there too if one of them is due.
+**Where this branch meets others.** `Shown` and `Preview` have several windows, and everything is about one of them, as in `Session`: call `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`), never in `Shown` or `Preview`.
+
+- **The shared branch, with the screen readers of `run-everywhere`**, collides in `shown.rs`. This side is right, and `is_another` goes into `Pane`: `arrange`, `cover_window` and what puts a mistake away set it, where they set `is_new`. `tell_tools` isn't needed, because `arrange` tells the tools. `window.rs` joins without a conflict **but doesn't compile**: `told` belongs into its `View`, one for each window, and `tell_changes` and `accessibility` begin with `shown_in(window)` in place of `self.window`. `Preview::scene` gives `&mut Scene` there, so `scenes` needs `&*one.scene()`.
+- **`local/live-2`** (seen at `f80fab9d7`) collides in `live.rs`, `preview.rs`, `shown.rs` and `window.rs`. What it does with `Lookout` is right, and the windows are right here. Its `Waiting::is_open` has to begin with `program.use_window(asked_about(question))`, before it looks at a size or calls `look_out`; its `arrange` in `preview.rs` writes to `self.view().unpainted`; `next_for_tools` goes into `after` in `window.rs`, where the time for `wake_at` is worked out over all windows, and counts also if one of them is due. `question_is_elsewhere` goes. In `mosaic_interp/src/runtime.rs`, `tasks.rs` and `windows.rs` only lines with `use` and `mod` collide: keep both.
+- **`local/race-editor-2`** (seen at `7d7408ba5`) collides with the icons in `mosaic_check`: see below. In `mosaic_preview` only `lib.rs` collides.
 
 **Also changed in `mosaic_interp`**, for `--test`: `Session::after_test` runs a test and keeps what is on the screen, `set_look` leaves alone what a test has said about its window, and `has_same_picture` compares without writing. In `mosaic_preview`, three matches on `Subject` have one more case.
 
