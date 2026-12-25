@@ -1,5 +1,5 @@
 {
   "mcpServers": {
-    "mosaic": { "command": "mosaic", "args": ["mcp", "${CLAUDE_PROJECT_DIR}"] }
+    "mosaic": { "command": "mosaic", "args": ["mcp"] }
   }
 }

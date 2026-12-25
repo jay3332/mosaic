@@ -15,6 +15,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
+WITH_VERSION = [
+    ".codex-plugin/plugin.json",
+    ".plugin/plugin.json",
+    "../vscode/agents/mosaic/.cursor-plugin/plugin.json",
+    "../../gemini-extension.json",
+]
 
 
 def skills():
@@ -44,7 +50,7 @@ def main():
             (copies / name).write_bytes(text)
 
     version = re.search(r'^version = "(.+)"$', (ROOT / "Cargo.toml").read_text(), re.M)[1]
-    for name in ["plugin.json", "../vscode/agents/mosaic/.cursor-plugin/plugin.json", "../../gemini-extension.json"]:
+    for name in WITH_VERSION:
         file = HERE / name
         text = file.read_text()
         new = re.sub(r'"version": "[^"]*"', f'"version": "{version}"', text)

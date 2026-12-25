@@ -9,6 +9,8 @@ A language for user interfaces, with one source for the web, native windows and 
 
 ## How to work
 
+If there is no command `mosaic`, ask whether you may install it: `curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh`, or on Windows `irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex`.
+
 1. **Start from what works.** `mosaic new garden --template app` makes a package (or `site`, `terminal`, `library`). For a whole screen, open the one below that is nearest to it, and change it. `mosaic outline` lists the components of a package with their properties and events.
 2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
 3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.

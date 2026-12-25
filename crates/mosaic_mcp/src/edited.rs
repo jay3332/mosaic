@@ -19,6 +19,11 @@ const PACKAGES: usize = 4;
 /// How deeply a string with JSON can lie in another one.
 const DEPTH: usize = 2;
 
+/// What is in the names of tools that change files. Some programs run this after every tool.
+const CHANGES: [&str; 8] = [
+    "edit", "write", "create", "patch", "replace", "insert", "modify", "update",
+];
+
 /// The lines of a patch that name a file which is there afterwards.
 const PATCHED: [&str; 3] = ["*** Update File: ", "*** Add File: ", "*** Move to: "];
 
@@ -31,6 +36,13 @@ pub fn edited(event: &str, folder: &Path) -> Result<String, Failure> {
             "Programs for agents run `mosaic check --edited` by themselves. For a person there is `mosaic check`.",
         )
     })?;
+    let tool = ["tool_name", "toolName", "tool_profile.name"]
+        .iter()
+        .find_map(|name| event.at(name)?.as_str())
+        .map(str::to_lowercase);
+    if tool.is_some_and(|tool| !CHANGES.iter().any(|word| tool.contains(word))) {
+        return Ok(String::new());
+    }
     let folder = ["cwd", "workspace_roots.0"]
         .iter()
         .find_map(|name| event.at(name)?.as_str())
@@ -218,6 +230,7 @@ mod tests {
         for event in [
             "{}",
             r#"{"tool_input": {"file_path": "HERE/README.md"}}"#,
+            r#"{"toolName": "view", "toolArgs": {"path": "HERE/src/wrong.mos"}}"#,
             r#"{"tool_input": {"file_path": "HERE/src/gone.mos"}}"#,
             r#"{"tool_input": {"content": "a text about\nsrc/wrong.mos"}}"#,
         ] {

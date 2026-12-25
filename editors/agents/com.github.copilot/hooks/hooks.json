@@ -1,6 +1,0 @@
-{
-  "version": 1,
-  "hooks": {
-    "postToolUse": [{ "type": "command", "matcher": "create|edit", "command": "mosaic check --edited", "timeoutSec": 30 }]
-  }
-}

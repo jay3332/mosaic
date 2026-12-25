@@ -405,12 +405,17 @@ mod tests {
         assert_eq!(copies, SKILLS.len(), "{how}");
         let version = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
         for file in [
-            "plugin.json",
+            ".codex-plugin/plugin.json",
+            ".plugin/plugin.json",
             "../vscode/agents/mosaic/.cursor-plugin/plugin.json",
             "../../gemini-extension.json",
         ] {
             let about = fs::read_to_string(agents.join(file)).unwrap();
             assert!(about.contains(&version), "{file}: {how}");
+        }
+        // They would win over the descriptions of each program, as the README says.
+        for file in ["plugin.json", "mcp.json", "hooks/hooks.json", "hooks.json"] {
+            assert!(!agents.join(file).exists(), "{file}");
         }
     }
 
