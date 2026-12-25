@@ -41,6 +41,39 @@ fn every_template_is_right() {
     }
 }
 
+/// Two things in a module can't have the same name, and `app` is what a folder without letters gives.
+#[test]
+fn the_program_may_have_any_name() {
+    let folder = TestFolder::new(&[]);
+    for (template, names) in [
+        (
+            "app",
+            &["app", "2048", "glass", "page", "button", "main"][..],
+        ),
+        ("site", &["site", "start", "lost", "link", "articles"][..]),
+        ("terminal", &["app", "task"][..]),
+        ("library", &["money", "price_tag"][..]),
+    ] {
+        for name in names {
+            let place = folder.join(&format!("{template}/{name}"));
+            new(&place, template).unwrap();
+            let workspace = Workspace::open(&place).unwrap();
+            let problems: Vec<_> = workspace.diagnostics().collect();
+            assert!(problems.is_empty(), "{template} {name}: {problems:#?}");
+        }
+    }
+    assert!(
+        folder
+            .read("app/app/src/main.mos")
+            .contains("app MyApp {\n  title = \"App\"")
+    );
+    assert!(
+        folder
+            .read("app/main/src/main.mos")
+            .contains("app MyMain {\n  title = \"Main\"")
+    );
+}
+
 #[test]
 fn names_of_packages() {
     for (folder, name) in [

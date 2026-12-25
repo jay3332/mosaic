@@ -110,9 +110,10 @@ pub fn new(folder: &Path, template_name: &str) -> Result<Created, Failure> {
         ))
         .hint("Give another name, or move away what is there."));
     }
+    let app = app_name(&name, &template);
     let fill = |text: &str| {
         text.replace("__name__", &name)
-            .replace("__Name__", &in_capitals(&name, ""))
+            .replace("__Name__", &app)
             .replace("__title__", &in_capitals(&name, " "))
     };
     let mut files = Vec::new();
@@ -161,6 +162,19 @@ fn name_of(folder: &str) -> String {
         name.push_str("_app");
     }
     name
+}
+
+/// The name of the program in the source. If the template uses it already, as it does `App`, it is `MyApp`.
+fn app_name(name: &str, template: &Template) -> String {
+    let own = in_capitals(name, "");
+    let is_used = template.files.iter().any(|(_, text)| {
+        let tokens = mosaic_syntax::lex(FileId::default(), text).tokens;
+        let mut words = tokens
+            .iter()
+            .map(|token| &text[token.span.start as usize..token.span.end as usize]);
+        words.any(|word| word == own)
+    });
+    if is_used { format!("My{own}") } else { own }
 }
 
 /// `my_garden` as `MyGarden` or `My garden`.
