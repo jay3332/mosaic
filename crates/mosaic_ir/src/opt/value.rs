@@ -32,7 +32,13 @@ pub(super) enum Value {
     List(Many),
     Set(Arc<Keyed<()>>),
     Map(Arc<Keyed<Value>>),
-    Func(FuncId, Many),
+    /// With what it has captured, and what the type parameters of the code around it are.
+    Func(FuncId, Many, Arc<Vec<Option<TyId>>>),
+    /// A file of the package that only the running program can open: the function that does, and the path.
+    File(FuncId, Arc<str>),
+    /// Something that opens no file, where only the files are wanted. It is only there while [`super::eval::skip`] is at work, and never holds a
+    /// function that opens files.
+    Skipped,
 }
 
 /// Values next to each other, shared and copied when changed.
@@ -106,6 +112,21 @@ impl Value {
         Self::Set(Arc::new(set))
     }
 
+    /// What a `for` goes through.
+    pub fn items(&self) -> Option<Vec<Self>> {
+        Some(match self {
+            Self::List(items) => items.to_vec(),
+            Self::Set(items) => items.iter().map(|(item, ())| item.clone()).collect(),
+            Self::Str(text) => text.chars().map(Self::Char).collect(),
+            Self::Map(map) => {
+                let pairs = map.iter();
+                let pairs = pairs.map(|(k, v)| Self::Parts(vec![k.clone(), v.clone()].into()));
+                pairs.collect()
+            }
+            _ => return None,
+        })
+    }
+
     pub fn option(value: Option<Self>) -> Self {
         value.map_or(Self::None, |v| Self::Some(Arc::new(v)))
     }
@@ -126,7 +147,10 @@ impl Value {
     /// Lets go of a value. Those in it that nobody else has are left in `open`.
     fn take_apart(mut self, open: &mut Vec<Self>) {
         match &mut self {
-            Self::Parts(many) | Self::Variant(_, many) | Self::List(many) | Self::Func(_, many) => {
+            Self::Parts(many)
+            | Self::Variant(_, many)
+            | Self::List(many)
+            | Self::Func(_, many, _) => {
                 if let Some(values) = Arc::get_mut(&mut many.0) {
                     open.append(values);
                 }
@@ -178,6 +202,29 @@ impl Value {
         Some(int_compare(op, order))
     }
 
+    /// Whether `test` is true for this value or one in it.
+    pub fn has(&self, test: &mut dyn FnMut(&Self) -> bool) -> bool {
+        let mut open = vec![self];
+        while let Some(value) = open.pop() {
+            if test(value) {
+                return true;
+            }
+            match value {
+                Self::Parts(parts)
+                | Self::Variant(_, parts)
+                | Self::List(parts)
+                | Self::Func(_, parts, _) => open.extend(parts.iter()),
+                Self::Some(value) => open.push(value),
+                Self::Set(items) => open.extend(items.iter().map(|(item, ())| item)),
+                Self::Map(entries) => {
+                    open.extend(entries.iter().flat_map(|(key, value)| [key, value]));
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// How many expressions it takes to write this down, or `None` when it's more than `most` or they would be too deep inside each other.
     pub fn size(&self, most: usize) -> Option<usize> {
         let mut left = most;
@@ -197,7 +244,7 @@ impl Value {
             Self::Parts(parts)
             | Self::Variant(_, parts)
             | Self::List(parts)
-            | Self::Func(_, parts) => parts.iter().all(|p| p.count(left, deep)),
+            | Self::Func(_, parts, _) => parts.iter().all(|p| p.count(left, deep)),
             Self::Some(v) => v.count(left, deep),
             Self::Set(items) => items.iter().all(|(k, ())| k.count(left, deep)),
             Self::Map(entries) => entries
@@ -210,7 +257,30 @@ impl Value {
 
 /// The value of an expression made only of constants and function values.
 pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
-    let from_expr = |e: &Expr| from_expr(program, e);
+    from_expr_with(program, e, &|_| None)
+}
+
+/// The value of what a file gives, which can also have calls in it that open others.
+pub(super) fn from_file(program: &Program, e: &Expr) -> Option<Value> {
+    from_expr_with(program, e, &|e| match &e.kind {
+        ExprKind::Call(func, types, args) if types.is_empty() => match &args[..] {
+            [path] => match &path.kind {
+                ExprKind::Const(Const::Str(path)) => Some(Value::File(*func, path.as_str().into())),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// `other` gives the value of an expression that isn't a constant.
+fn from_expr_with(
+    program: &Program,
+    e: &Expr,
+    other: &dyn Fn(&Expr) -> Option<Value>,
+) -> Option<Value> {
+    let from_expr = |e: &Expr| from_expr_with(program, e, other);
     let all = |es: &[Expr]| es.iter().map(from_expr).collect::<Option<Vec<_>>>();
     Some(match &e.kind {
         ExprKind::Const(c) => from_const(program, c, e.ty),
@@ -221,7 +291,9 @@ pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
         ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Parts(all(parts)?.into()),
         ExprKind::Variant(case, parts) => Value::Variant(*case, all(parts)?.into()),
         ExprKind::Convert(Conversion::Refine, v) => from_expr(v)?,
-        ExprKind::Closure(func, captures) => Value::Func(*func, all(captures)?.into()),
+        ExprKind::Closure(func, captures) => {
+            Value::Func(*func, all(captures)?.into(), Arc::default())
+        }
         ExprKind::List(items) if is_set(program, e.ty) => Value::set(all(items)?),
         ExprKind::List(items) => Value::list(all(items)?),
         ExprKind::Map(entries) => {
@@ -230,7 +302,7 @@ pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
                 .map(|(k, v)| Some((from_expr(k)?, from_expr(v)?)));
             Value::Map(Arc::new(entries.collect::<Option<_>>()?))
         }
-        _ => return None,
+        _ => return other(e),
     })
 }
 
@@ -314,13 +386,19 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
                 .collect::<Option<Vec<_>>>()?;
             e(ExprKind::Map(entries))
         }
-        (Value::Func(func, captures), Ty::Func { .. }) => {
+        // One from generic code can't say what the type parameters are there.
+        (Value::Func(func, captures, types), Ty::Func { .. }) if types.is_empty() => {
             let locals = &program.funcs[*func].locals.raw;
             if locals.len() < captures.len() {
                 return None;
             }
             let captures = each(captures, &mut locals.iter().map(|l| l.ty))?;
             e(ExprKind::Closure(*func, captures))
+        }
+        (Value::File(func, path), Ty::Opaque(_)) => {
+            let path = ExprKind::Const(Const::Str(Symbol::new(path)));
+            let path = Expr::new(path, TypeTable::STR, span);
+            e(ExprKind::Call(*func, Vec::new(), vec![path]))
         }
         _ => None,
     }

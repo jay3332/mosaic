@@ -60,7 +60,10 @@ impl<'c, 'a> Flow<'c, 'a> {
             if !reached.has_global(id) {
                 continue;
             }
-            let info = &c.globals[id];
+            // Those with files are in no code.
+            let Some(info) = c.globals.get(id) else {
+                continue;
+            };
             let name = info.ast.name.span;
             let to = To::new(flow.mark_of_name(name), name);
             let value = flow.code(&global.value, &to);

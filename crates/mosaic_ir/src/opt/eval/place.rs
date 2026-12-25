@@ -12,7 +12,11 @@ impl Eval<'_> {
     pub(super) fn path(&mut self, place: &Place, locals: &mut Locals) -> Result<Vec<Value>> {
         let steps = place.path.iter().map(|step| match step {
             PlaceStep::Field(_) => Ok(Value::Void),
-            PlaceStep::Index(e) | PlaceStep::Key(e) => self.expr(e, locals),
+            PlaceStep::Index(e) | PlaceStep::Key(e) => {
+                let value = self.expr(e, locals)?;
+                self.whole(&value)?;
+                Ok(value)
+            }
         });
         steps.collect()
     }
@@ -89,30 +93,41 @@ impl Eval<'_> {
         let args = self.all(args, locals)?;
         // Taken out while the function runs, so that changing it doesn't copy it.
         let this = std::mem::replace(self.target(place, &path, false, locals)?, Value::Void);
+        let mut all = vec![this];
+        all.extend(args);
+        let (this, result) = self.change_or_skip(id, types, all)?;
+        *self.target(place, &path, false, locals)? = this;
+        Ok(result)
+    }
+
+    /// Calls a function that changes its first argument. Gives that and the result.
+    pub(super) fn change(
+        &mut self,
+        id: FuncId,
+        types: Vec<Option<TyId>>,
+        mut args: Vec<Value>,
+    ) -> Result<(Value, Value)> {
         let func = &self.program.funcs[id];
         if func.is_async || !func.inout_self {
             return Err(Stop::Unknown);
         }
         self.round()?;
-        let (this, result) = match &func.body {
+        match &func.body {
             FuncBody::Intrinsic(name) => {
+                let this = args.remove(0);
                 let result = intrinsic::call_mut(self, name.as_str(), this, args);
-                self.explain(name.as_str(), result)?
+                self.explain(name.as_str(), result)
             }
             FuncBody::Expr(body) => {
-                let mut all = vec![this];
-                all.extend(args);
-                let mut own = self.enter(func, &[], all)?;
+                let mut own = self.enter(func, &[], args)?;
                 let around = std::mem::replace(&mut self.types, types);
                 let result = self.body(body, &mut own);
                 self.types = around;
                 self.calls -= 1;
                 let result = result?;
-                (own[0].take().ok_or(Stop::Unknown)?, result)
+                Ok((own[0].take().ok_or(Stop::Unknown)?, result))
             }
-            _ => return Err(Stop::Unknown),
-        };
-        *self.target(place, &path, false, locals)? = this;
-        Ok(result)
+            _ => Err(Stop::Unknown),
+        }
     }
 }

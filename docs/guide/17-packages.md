@@ -87,7 +87,7 @@ A program can have texts and pictures of its own. They lie anywhere beside `src`
 
 They are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
 
-The last one is for lists that don't belong between the code, and that somebody else may write. The books of the shelf can stand in `books.json`:
+`asset.value` is for lists that don't belong between the code, and that somebody else may write. The books of the shelf can stand in `books.json`:
 
 ```json books.json
 [
@@ -107,6 +107,28 @@ test "each book has pages" { expect shelf.all(book => book.pages > 0) }
 ```
 
 The type says what has to be in the file. If a book has no `pages`, or `"pages": "many"`, `mosaic check` shows the line in `books.json`, just as if it were code. Fields with a default can be left out. A file that ends with `.toml` works as well, and is nicer for settings. If a field is an `image`, the file has the path of the picture, seen from the file: `"cover": "covers/emma.jpg"`.
+
+**Paths that are computed.** Because files are read when the program is built, Mosaic has to know every path before the program runs. A path can be made of constants, and of what a `for` gives that goes through a constant. So the shelf can have a folder with a note for each book, such as `notes/dune.md`:
+
+```md notes/dune.md
+A desert, two moons, and a boy who learns to ride a worm.
+```
+
+And `src/notes.mos` shows all of them, also those that you write tomorrow:
+
+```mosaic src/notes.mos
+const names = asset.names("notes")
+
+export component Notes {
+  Column(gap: space.sm) {
+    for name in names key name { Text(asset.text("notes/$name")) }
+  }
+}
+
+test "every note is there" { expect (render Notes()).text.contains("two moons") }
+```
+
+A path can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the text instead of its name, or the picture: `property cover: image`. To choose one while the program runs, make a constant with all of them: `const all = names.map(name => asset.text("notes/$name"))`.
 
 Files that several packages share lie outside of yours. Give their folder a name in `mosaic.toml`, and paths can begin with that:
 

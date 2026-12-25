@@ -54,6 +54,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             eval.go_through(s.len() / 16)?;
         }
     }
+    known_keys(eval, &name, &args)?;
     match (name.as_str(), args.as_slice()) {
         ("panic", [Str(message)]) => {
             eval.why = Some(Why::Panic(message.to_string()));
@@ -246,6 +247,14 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
     }
 }
 
+/// Fails if a function compares keys that aren't known.
+fn known_keys(eval: &Eval<'_>, name: &str, args: &[Value]) -> Result<()> {
+    if name.starts_with("map.") || name.starts_with("set.") {
+        args.iter().try_for_each(|arg| eval.whole(arg))?;
+    }
+    Ok(())
+}
+
 /// Calls an intrinsic that changes its first argument. Gives that and the result.
 pub(super) fn call_mut(
     eval: &mut Eval<'_>,
@@ -255,6 +264,8 @@ pub(super) fn call_mut(
 ) -> Result<(Value, Value)> {
     use Value::{Int, List, Map, Set};
     let name = normalized(name);
+    known_keys(eval, &name, std::slice::from_ref(&this))?;
+    known_keys(eval, &name, &args)?;
     let result = match (name.as_str(), &mut this, args.as_slice()) {
         ("list.push", List(items), [item]) => {
             eval.own(items)?;

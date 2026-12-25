@@ -1,7 +1,12 @@
 //! Files of the package that are read while it is compiled: `asset.text("notes.md")`. A picture is `asset("logo.png")`.
 //!
-//! A path is a string without computed parts, and starts at the folder of `mosaic.toml`. What is read is part of the program, so nobody waits for it
-//! and nothing is read while the program runs. `mosaic dev` makes the program again when one of the files changes.
+//! A path starts at the folder of `mosaic.toml`, and is known while the program is built: it is made of constants, and of what a `for` around it
+//! gives that goes through a constant. What is read is part of the program, so nobody waits for it and nothing is read while the program runs.
+//! `mosaic dev` makes the program again when one of the files changes.
+//!
+//! ```mosaic
+//! const photos = asset.names("photos").map(name => asset("photos/$name"))
+//! ```
 
 /// The text of a file, in UTF-8 and at most 1 MB long.
 ///
@@ -34,3 +39,7 @@ export intrinsic func value<T>(path: string) -> T
 /// The files in a folder and in those below it, sorted: `asset.names("photos")` gives `["cat.jpg", "summer/lake.jpg"]`. Only what systems put
 /// there by themselves isn't among them, such as `.DS_Store`.
 export intrinsic func names(folder: string) -> List<string>
+
+// What a file gives whose path is computed. The compiler puts it in place of the call, with a table of all paths that come out.
+func opened<T>(files: Map<string, T>, path: string) -> T =
+  files[path] ?? panic("the program was built without the file $path")

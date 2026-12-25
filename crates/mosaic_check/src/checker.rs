@@ -190,6 +190,8 @@ pub(crate) struct Checker<'a> {
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
     pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -266,6 +268,7 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
@@ -319,6 +322,7 @@ impl<'a> Checker<'a> {
             apps: Apps::default(),
             assets: Vec::new(),
             seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),

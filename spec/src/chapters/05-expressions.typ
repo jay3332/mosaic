@@ -28,6 +28,40 @@ const b: int = a - 1
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
 
+=== Files of the package <expressions-files>
+
+`asset(path)` is a picture that comes with the program, `asset.text(path)` the text of a file, `asset.bytes(path)` its bytes, and `asset.names(path)` a list with the files in a folder and in those below it.
+The compiler reads them, so it has to know every path that can come out of `path`. It takes all values that the names in it can have:
+
+- A constant has its value.
+- A name that `let`, a computed value or a pattern gives a value has that of the expression there, for all values of the names in that.
+- A name that a `for` gives a value has that of each item.
+- A parameter has the value that each call of the function in the program gives it.
+- Anything else isn't known: state, properties, consumed names, tokens, parameters of handlers, and the result of a function with effects.
+
+Conditions don't count: a path in an `if`, an arm of a `match` or a loop is read for all these values, whether the program gets there or not.
+
+What the parameters of a lambda are depends on what is done with it. There the compiler evaluates the innermost expression around the lambda whose value holds no function, and takes the paths that come up. It does the same around a `var` that changes, and with the call of a function that calls itself. What is done there with the contents of files can need any amount of work, as long as no path and no condition or loop around one depends on it.
+
+`asset.value<T>(path)` is the value that `json.decode<T>` gives for the data in a JSON or TOML file, where an `image` is the path of a picture seen from that file. Its path is a string without computed parts, and `T` holds no type parameter.
+
+#error-rule("asset.constant")[The path of a file isn't known while compiling, or an evaluation that it needs is one that an implementation may give up on. The path of `asset.value` isn't written out.]
+
+```mosaic-part
+const names = asset.names("photos")
+const photos: List<image> = names.map(name => asset("photos/$name"))
+func in_folder(name: string) -> image = asset("photos/$name")
+
+component Page {
+  state chosen = "cat.png"
+  Column {
+    for name in names { Image(asset("photos/$name"), label: name) }
+    Image(in_folder("cat.png"), label: "A cat")
+    Image(in_folder(chosen), label: "Chosen")       // error asset.constant
+  }
+}
+```
+
 == Order of evaluation <expressions-order>
 
 $sigma$ is the state: the value of each variable, and everything outside of the program.

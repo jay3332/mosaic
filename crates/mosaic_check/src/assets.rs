@@ -6,12 +6,15 @@ mod reading;
 #[cfg(test)]
 mod tests;
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 pub use self::reading::Seen;
+use crate::hash::{Map, Set};
 use crate::project::{PackageId, Project};
 
 /// A file that comes with the program.
@@ -116,6 +119,43 @@ impl Around<'_> {
     }
 }
 
+/// What is in the folders that were looked into since the program is checked. Many files can be in one folder.
+#[derive(Default, Debug)]
+pub(crate) struct Listed(Mutex<Map<PathBuf, Set<OsString>>>);
+
+/// It is about one check.
+impl Clone for Listed {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Listed {
+    fn all(&self) -> MutexGuard<'_, Map<PathBuf, Set<OsString>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Forgets everything, since files can have changed.
+    pub fn clear(&self) {
+        self.all().clear();
+    }
+
+    fn has(&self, folder: &Path, name: &str) -> bool {
+        let mut all = self.all();
+        if let Some(names) = all.get(folder) {
+            return names.contains(OsStr::new(name));
+        }
+        let entries = fs::read_dir(folder).into_iter().flatten();
+        let names = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name());
+        let names: Set<OsString> = names.collect();
+        let has = names.contains(OsStr::new(name));
+        all.insert(folder.to_owned(), names);
+        has
+    }
+}
+
 impl Project {
     /// Lets the paths of a package that begin with `name` find the files of another folder.
     pub fn add_asset_folder(
@@ -208,11 +248,7 @@ impl Project {
         // Some systems don't tell upper from lower case, and others do. It must be right for all.
         let mut at = around.folder.to_owned();
         for part in around.path.split('/').filter(|part| !part.is_empty()) {
-            let is_there = fs::read_dir(&at).is_ok_and(|names| {
-                let mut names = names.filter_map(Result::ok);
-                names.any(|entry| entry.file_name().to_str() == Some(part))
-            });
-            if !is_there {
+            if !self.listed.has(&at, part) {
                 return There::Nothing;
             }
             at.push(part);
@@ -253,6 +289,26 @@ impl Project {
         found.dedup();
         found
     }
+}
+
+/// Lets a file come with the program, and gives its name there.
+pub(crate) fn shipped(
+    project: &Project,
+    package: PackageId,
+    path: &str,
+    assets: &mut Vec<Asset>,
+) -> Symbol {
+    let name = project.asset_name(package, path);
+    let shown = Symbol::new(&name);
+    let asset = Asset {
+        name,
+        package,
+        path: path.to_owned(),
+    };
+    if !assets.contains(&asset) {
+        assets.push(asset);
+    }
+    shown
 }
 
 /// The path in a package of what a file in one of its folders calls `path`. The first `least` of these folders can't be left: there, `..` stays.

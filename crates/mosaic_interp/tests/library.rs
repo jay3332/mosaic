@@ -150,6 +150,51 @@ fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     std::mem::take(&mut memory.printed)
 }
 
+/// Files whose path is computed, which the compiler reads.
+#[test]
+fn computed_paths() {
+    let source = include_str!("library/files/main.mos");
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    for path in include_str!("library/files/files.txt").lines() {
+        project.add_asset(package, path, path);
+    }
+    check_in(&project, "files.mos", source, "");
+}
+
+/// A megabyte of Markdown, which is more work than the compiler does for a constant. It isn't done again for the second call.
+#[test]
+fn a_constant_without_a_limit() {
+    const WHOLE: &str = include_str!("../../../docs/design/additions.md");
+    let source = "import markdown
+const name = \"large\"
+const blocks = markdown.parse(asset.text(\"$name.md\"))
+func test_0() {
+  if blocks.count < 1000 { panic(\"${blocks.count} blocks\") }
+}
+";
+    let mut project = Project::single("large.mos", source);
+    let package = project.root().expect("the program");
+    let mut text = WHOLE.repeat(1_000_000 / WHOLE.len() + 1);
+    text.truncate(text.floor_char_boundary(1_000_000));
+    project.add_asset(package, "large.md", text);
+    let program = compile(
+        &project,
+        &MonoOptions {
+            keep_all: true,
+            ..Default::default()
+        },
+    );
+    let test = find(&program, project.find("large.mos").expect("it"), "test_0");
+    for (level, mut runtime) in runtimes(&program) {
+        for _ in 0..2 {
+            if let Err(trap) = runtime.call(test, &mut []) {
+                panic!("{level:?}: {}", show(&project, &trap));
+            }
+        }
+    }
+}
+
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
 
 #[test]
