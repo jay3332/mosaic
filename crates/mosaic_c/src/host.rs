@@ -28,7 +28,10 @@ impl Instance {
     }
     /// `&self->inst.frame`, given the pointer.
     pub fn frame_of(&self, pointer: &str) -> String {
-        format!("&{pointer}->{}", self.frame)
+        match pointer.strip_prefix('&') {
+            Some(object) => format!("&{object}.{}", self.frame),
+            None => format!("&{pointer}->{}", self.frame),
+        }
     }
 }
 

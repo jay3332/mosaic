@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId, TokenId};
+use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncId, Program, ServiceId, TokenId};
 
 use super::plan::{LayerPiece, On, Piece, Plan, Provides, UsePiece};
 use super::reads::{self, Reads};

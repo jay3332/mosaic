@@ -13,6 +13,45 @@ use crate::effects::EffectKind;
 use crate::members::Candidate;
 
 impl<'a> Body<'_, 'a> {
+    /// The call of an async function stands alone, which starts a task if nothing around it waits.
+    pub(super) fn start(&mut self, call: Expr) -> Expr {
+        let span = call.span;
+        let frame = self.frame();
+        if frame.must_wait && !frame.in_defer {
+            return self.forgotten(span, true);
+        }
+        self.effect(EffectKind::Start, span);
+        call
+    }
+
+    /// Reports the call of an async function that nothing waits for. `spawn` is only offered if a task can stand there.
+    pub(super) fn forgotten(&mut self, span: Span, can_spawn: bool) -> Expr {
+        let text = self.c.text(span);
+        let name = text.split(['(', '<']).next().unwrap_or(text);
+        let mut diagnostic = Diagnostic::error(
+            "async.forgotten",
+            span,
+            format!("`{name}` is `async`, and nothing says whether to wait for it"),
+        );
+        // Both are effects, which the function may have to say.
+        let func = self.func.filter(|func| self.c.must_be_pure(*func));
+        let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+        let ways = [
+            ("await ", "wait until it has ended"),
+            ("spawn ", "let it run on its own"),
+        ];
+        for (word, title) in &ways[..if can_spawn { 2 } else { 1 }] {
+            let mut edits = vec![Edit {
+                span: span.at_start(),
+                text: (*word).into(),
+            }];
+            edits.extend(needs.clone());
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, *title, edits);
+        }
+        self.report(diagnostic);
+        self.error(span)
+    }
+
     /// Whether `await` can stand here.
     pub(super) fn can_wait(&self) -> bool {
         self.frames

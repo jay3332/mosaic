@@ -24,7 +24,7 @@ use common::values::Writer;
 /// Compiles a project, or says what is wrong with it.
 fn compile(project: &Project) -> Result<Program, String> {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         return Err(mosaic_base::render::text(project.sources(), found, false));
     }
     let options = MonoOptions {
