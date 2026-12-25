@@ -170,9 +170,8 @@ impl<'p> Finder<'p> {
         let program = self.program;
         if let Some(app) = &program.app {
             let windows = app.windows.iter().map(|window| window.comp);
-            let routes = app.routes.iter().map(|(_, comp)| *comp);
             let provided = app.provides.iter().map(|(_, provided)| provided.comp);
-            for comp in windows.chain(routes).chain(provided) {
+            for comp in windows.chain(provided) {
                 self.step(WINDOW, self.comps[comp]);
             }
         }
@@ -285,13 +284,23 @@ impl<'p> Finder<'p> {
             }
             // The body of one is code of the component, too.
             ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
-                let func = &self.program.funcs[*func];
-                if let FuncBody::Expr(body) = &func.body {
-                    let comp = func.owner.map(|(comp, _)| comp);
-                    self.show(comp, at, body);
-                    for value in Lets::of(&func.locals, body).returned {
-                        self.show(comp, at, value);
+                let program = self.program;
+                let func = &program.funcs[*func];
+                match &func.body {
+                    FuncBody::Expr(body) => {
+                        let comp = func.owner.map(|(comp, _)| comp);
+                        self.show(comp, at, body);
+                        for value in Lets::of(&func.locals, body).returned {
+                            self.show(comp, at, value);
+                        }
                     }
+                    // What `Router()` shows: the page of any route.
+                    FuncBody::Intrinsic(_) => {
+                        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+                            self.step(at, self.comps[*comp]);
+                        }
+                    }
+                    _ => {}
                 }
                 self.followed.insert(e);
             }

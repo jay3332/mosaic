@@ -4,7 +4,7 @@
 //! prover, the interpreter and the backends ask [`Stacks`] instead of [`Program::themes`], so that there is one answer.
 //!
 //! ```
-//! # use mosaic_base::Span;
+//! # use mosaic_base::{IndexVec, Span};
 //! use mosaic_ir::{builder::*, stacks::{Stacks, Window}, *};
 //!
 //! # let mut b = Builder::new();

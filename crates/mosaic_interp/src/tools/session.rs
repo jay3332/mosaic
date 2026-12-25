@@ -4,6 +4,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use mosaic_base::json::Json;
+use mosaic_ir::stacks::PileId;
 use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
@@ -521,6 +522,11 @@ impl Session {
     /// The component that the window shows.
     pub fn component(&self) -> Option<CompId> {
         self.runtime.shown(self.window)
+    }
+
+    /// All components that the window shows, from the outside to the inside, and the themes that are in force around each of them.
+    pub fn piles(&self) -> Vec<(CompId, PileId)> {
+        self.runtime.piles_of(self.window)
     }
 
     /// Where the view of a node is in the source.

@@ -212,6 +212,29 @@ fn windows() {
     assert_eq!([light, dark], ["Sea", "SeaDark"]);
 }
 
+/// The page of a route is wherever `Router()` is.
+#[test]
+fn routes() {
+    let pages = |window: &str| {
+        let found = around(&format!(
+            "{THEMES}component P {{\n  property id: string\n  Column {{ Text(id)  Row(theme: Small) {{ B() }} }}\n}}\n\
+             app Main {{\n  route \"/\" => A()\n  route \"/pages/:id\" => P(id: route.id)\n  \
+             window Main {{ {window} }}\n}}\n"
+        ));
+        let lines = found.lines();
+        let lines = lines.filter(|line| ["A: ", "B: ", "P: "].contains(&&line[..3]));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    assert_eq!(
+        pages("Column { Column(theme: Night) { Router() }  C() }"),
+        "A: Night\nB: Small\nP: Night"
+    );
+    assert_eq!(
+        pages("Column { Router() }"),
+        "A: Base, BaseDark\nB: Small\nP: Base, BaseDark"
+    );
+}
+
 /// The table of a pile has what the theme says itself, and a form that a running program makes is the one that the checker makes.
 #[test]
 fn tables() {

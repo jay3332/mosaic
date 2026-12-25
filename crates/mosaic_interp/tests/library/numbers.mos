@@ -135,9 +135,9 @@ test "a color that can be read on others" {
   expect blue.lightness > (#3366cc).lightness && (blue.hue - (#3366cc).hue).abs() < 3.0
   // A white that is a little too weak becomes white.
   expect (#f2f2f2).readable_on([#767676]) == #ffffff
-  // No color can be read on both, and white is a little better.
-  expect (#808080).readable_on([#000000, #707070]) == #ffffff
-  expect (#ffffff).readable_on([#ffffff, #808080]) == #000000
+  // No color can be read on both. White is better on the first two, and black on the others.
+  expect (#808080).readable_on([#000000, #808080]) == #ffffff
+  expect (#ffffff).readable_on([#ffffff, #707070]) == #000000
   // On one color there is always an answer.
   var checked = 0
   for red in 0..5 {
