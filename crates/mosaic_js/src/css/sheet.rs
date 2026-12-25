@@ -1,6 +1,6 @@
 //! The rules of all views as one style sheet: views with the same rules share them, and the order is that of the cascade.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mosaic_ir::Program;
 
@@ -94,6 +94,8 @@ pub(crate) struct Entry {
     pub views: Vec<ViewId>,
     /// Entries that have to come before it.
     lower: BTreeSet<EntryId>,
+    /// Whether it has to come before another.
+    is_lower: bool,
     /// Entries that a view has together with it.
     pub others: BTreeSet<EntryId>,
     /// What the program sets.
@@ -233,12 +235,16 @@ impl Entries {
                     asked,
                     views: Vec::new(),
                     lower: BTreeSet::new(),
+                    is_lower: false,
                     others: BTreeSet::new(),
                     inline: BTreeMap::new(),
                 });
             }
             out.all[id].views.push(view);
             out.all[id].lower.extend(&lower);
+            for &lower in &lower {
+                out.all[lower].is_lower = true;
+            }
             out.of.insert(view, id);
             for &a in lower.iter().chain([&id]) {
                 let others = lower.iter().chain([&id]).filter(|b| **b != a);
@@ -259,11 +265,19 @@ impl Entries {
 
     /// Whether `a` has to come before `b`, or is it.
     fn is_before(&self, a: EntryId, b: EntryId) -> bool {
-        a == b
-            || self.all[b]
-                .lower
-                .iter()
-                .any(|lower| self.is_before(a, *lower))
+        if a == b || !self.all[a].is_lower {
+            return a == b;
+        }
+        let mut seen = HashSet::new();
+        let mut next = vec![b];
+        while let Some(id) = next.pop() {
+            let lower = &self.all[id].lower;
+            if lower.contains(&a) {
+                return true;
+            }
+            next.extend(lower.iter().filter(|id| seen.insert(**id)));
+        }
+        false
     }
 
     /// As they were made, as far as nothing has to come earlier.

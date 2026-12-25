@@ -58,7 +58,7 @@ impl<'p> Web<'_, 'p> {
                 ends.extend(self.places_without_height(view));
             }
         }
-        let found = self.around(&ends, None);
+        let found = self.places_around(&ends, None);
         // One of these can be in itself, first in a column and then in a row. What it says in the row counts only for others.
         let is_doubtful = |(view, main): &Place| {
             *main == Main::X && only_in_rows.contains(view) && found.contains(&(*view, Main::Y))
@@ -67,15 +67,15 @@ impl<'p> Web<'_, 'p> {
         if doubtful.is_empty() {
             return found;
         }
-        let mut found = self.around(&sure, None);
+        let mut found = self.places_around(&sure, None);
         for end in doubtful {
-            found.extend(self.around(&[end], Some((end.0, Main::Y))));
+            found.extend(self.places_around(&[end], Some((end.0, Main::Y))));
         }
         found
     }
 
     /// These places, and those around them of views without a height of their own. The way to them doesn't lead through `but`.
-    fn around(&self, ends: &[Place], but: Option<Place>) -> HashSet<Place> {
+    fn places_around(&self, ends: &[Place], but: Option<Place>) -> HashSet<Place> {
         let mut found = HashSet::new();
         let mut nodes = HashSet::new();
         let mut next = ends.to_vec();
