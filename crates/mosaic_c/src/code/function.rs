@@ -140,6 +140,11 @@ impl<'p> Shape<'p> {
     }
 }
 
+/// The instance of a task that starts in a function with an instance of this name.
+pub(super) fn owner_named(name: &str) -> &'static str {
+    if name == "user" { "user" } else { "&self->inst" }
+}
+
 impl<'p> Cx<'p> {
     /// Whether a function is used by other files than the one it is in.
     pub(crate) fn is_public(&self, func: FuncId) -> bool {
@@ -242,9 +247,18 @@ impl<'p> Cx<'p> {
                 "return "
             };
             let callee = &self.funcs[target(self.program, func)];
+            let mut call = format!("{callee}({})", args.join(", "));
+            if let (Some(of), true) = (&instance, f.is_async) {
+                // When nobody waits for it, it belongs to the instance and not to whoever calls.
+                let name = &of.name;
+                let around = (out.host.for_function(func))
+                    .map_or(String::new(), |host| host.prologue(&mut needs, "self"));
+                start += &format!("  {} = {};\n{around}", of.param(), args[0]);
+                call = format!("mos_task_of({}, {call})", owner_named(name));
+                out.need_all(self, &needs);
+            }
             out.push(&format!(
-                "static {head} {{\n{start}{unused}  {give}{callee}({});\n}}\n",
-                args.join(", ")
+                "static {head} {{\n{start}{unused}  {give}{call};\n}}\n"
             ));
         }
         if instance.is_none() {

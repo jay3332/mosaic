@@ -523,13 +523,11 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
->>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
->>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
->>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
 

@@ -36,9 +36,9 @@ pub struct Options {
     pub is_dev: bool,
     /// What matters more: the size of the output or its speed.
     pub optimize: Optimize,
-    /// How exact the picture is.
+    /// How exact the picture is. Only [`Fidelity::Normal`] can be generated so far: exact pictures need the canvas of native programs.
     pub fidelity: Fidelity,
-    /// Puts what the program shows at first into the HTML.
+    /// Puts what the program shows at first into the HTML. Nothing reads this yet: the script makes the whole page.
     pub prerender: bool,
     /// The path that the program lives at, such as `/` or `/shop/`.
     pub base_path: String,
@@ -127,6 +127,14 @@ pub fn generate(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
+    if options.fidelity == Fidelity::Exact {
+        return Err(vec![Missing {
+            what:
+                "exact pictures, which are painted into a canvas by the runtime of native programs"
+                    .to_owned(),
+            at: mosaic_base::Span::default(),
+        }]);
+    }
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     match &options.entry {

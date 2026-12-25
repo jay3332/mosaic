@@ -257,18 +257,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 fun.stmt("mos_claim(&self->inst)", DRAWS);
                 return Some(Val::constant("0", Own::Plain));
             }
-            "focus.to" if site.is_some() => {
-                let id = fun.wanted(args.first()?, Want::Lent);
-                let fx = id.fx.and(Fx {
-                    stops: Stops::Any,
-                    ..DRAWS
-                });
-                return Some(fun.called(
-                    format!("mos_focus_in(&self->inst, {})", id.text),
-                    e.ty,
-                    fx,
-                ));
-            }
+            "focus.to" if site.is_some() => return focus_in("&self->inst", fun, args, e),
             "router.view" => {
                 let path = fun.wanted(args.first()?, Want::Lent);
                 fun.need(Item::Routes);
@@ -363,4 +352,19 @@ impl<'c, 'p> Views<'c, 'p> {
 /// A `px?` as the library takes it.
 fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
+}
+
+/// `focus.to`, called for an instance.
+pub(super) fn focus_in<'p>(
+    of: &str,
+    fun: &mut Fun<'_, 'p>,
+    args: &'p [Expr],
+    e: &'p Expr,
+) -> Option<Val> {
+    let id = fun.wanted(args.first()?, Want::Lent);
+    let fx = id.fx.and(Fx {
+        stops: Stops::Any,
+        ..DRAWS
+    });
+    Some(fun.called(format!("mos_focus_in({of}, {})", id.text), e.ty, fx))
 }

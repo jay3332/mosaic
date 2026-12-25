@@ -368,25 +368,30 @@ fn shows_the_same() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The files in a folder, given from the folder of the project.
+fn files_in(folder: &str) -> Vec<String> {
+    let files = std::fs::read_dir(repository().join(folder)).expect("a folder");
+    let name = |file: std::io::Result<std::fs::DirEntry>| file.expect("a file").file_name();
+    files
+        .map(|file| format!("{folder}/{}", name(file).to_string_lossy()))
+        .collect()
+}
+
 /// Every example starts without a message in the console, in the builds that people get.
 #[test]
 fn examples_start() {
     if !common::has_browser() {
         return;
     }
-    let of = |folder: &str| {
-        let files = std::fs::read_dir(repository().join(folder)).expect("a folder");
-        files.map(move |file| {
-            format!(
-                "{folder}/{}",
-                file.expect("a file").file_name().to_string_lossy()
-            )
-        })
-    };
-    let mut paths: Vec<String> = of("examples")
+    let mut paths: Vec<String> = files_in("examples")
+        .into_iter()
         .filter(|path| path.ends_with(".mos"))
         .collect();
-    paths.extend(["examples/apps", "examples/ports"].into_iter().flat_map(of));
+    paths.extend(
+        ["examples/apps", "examples/ports"]
+            .into_iter()
+            .flat_map(files_in),
+    );
     // The first needs a library in C, the second a picture from the web.
     paths.retain(|path| !path.ends_with("sqlime") && !path.ends_with("album.mos"));
     paths.sort();

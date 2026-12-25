@@ -2,13 +2,11 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CompId, ContextId, Expr, FuncId, LocalId, ServiceId, TokenId};
+use mosaic_ir::{CompId, ContextId, FuncId, LocalId, ServiceId, TokenId};
 
 use super::plan::{How, LinkTo, Piece, Plan};
 use super::text::Text;
 use super::{Views, declared};
-use crate::code::Fun;
-use crate::code::value::Val;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 use crate::types::owners::address;
@@ -482,7 +480,7 @@ MOS_LOCAL void {name}_leave({name} *c) {{
             base,
             rules: Vec::new(),
         };
-        self.sheet.define_style(&self.stand_in(plan.id), &style)
+        self.sheet.define_style(&self.stand_in(plan.id), &style, 0)
     }
 
     fn root_sizes(

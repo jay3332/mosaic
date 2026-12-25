@@ -7,7 +7,9 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
+use super::meant::WEIGHT;
 use crate::decl::Sig;
+use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
 
 /// The fix for a division that has lost its rest.
@@ -328,10 +330,24 @@ impl<'a> Body<'_, 'a> {
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
         if *self.c.kind(base) == Ty::Str
             && let Some(word) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'))
-            && self.constant_in_quotes(target, &text).is_none()
-            && let Some((token, status)) = self.token_for(target, word)
         {
-            return replace(diagnostic, status, format!("use `{token}`"), token);
+            if let Some(new) = self.constant_in_quotes(target, &text) {
+                return replace(diagnostic, FixStatus::Certain, format!("use `{new}`"), new);
+            }
+            if let Some((token, status)) = self.token_for(target, word) {
+                return replace(diagnostic, status, format!("use `{token}`"), token);
+            }
+            if matches!(self.c.kind(target), Ty::Int(_))
+                && let Some(weight) = font_weight(word)
+            {
+                let title = format!("write `{weight}`");
+                return replace(diagnostic.note(WEIGHT), FixStatus::Likely, title, weight.into());
+            }
+        }
+        if self.is_color(target)
+            && let Some((status, new)) = color_of_number(&text)
+        {
+            return replace(diagnostic, status, format!("write `{new}`"), new);
         }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
@@ -433,10 +449,6 @@ impl<'a> Body<'_, 'a> {
             {
                 let title = "put it into all lanes".to_owned();
                 replace(diagnostic, FixStatus::Likely, title, new)
-            }
-            (Ty::Str, _) if let Some(new) = self.constant_in_quotes(target, &text) => {
-                let title = format!("use `{new}`");
-                replace(diagnostic, FixStatus::Certain, title, new)
             }
             (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
                 diagnostic.note(note)
@@ -632,5 +644,23 @@ pub(super) fn with_radians(diagnostic: Diagnostic, found: TyId) -> Diagnostic {
         diagnostic.note("`radians()` gives the number of radians")
     } else {
         diagnostic
+    }
+}
+
+/// `#ff8000` for `0xff8000`, and `#ff800080` for `0x80ff8000`, where how much is seen stands first.
+fn color_of_number(text: &str) -> Option<(FixStatus, String)> {
+    let digits = text.strip_prefix("0x")?;
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let digits = digits.to_ascii_lowercase();
+    match digits.len() {
+        6 => Some((FixStatus::Certain, format!("#{digits}"))),
+        8 => {
+            let (seen, color) = digits.split_at(2);
+            let seen = if seen == "ff" { "" } else { seen };
+            Some((FixStatus::Likely, format!("#{color}{seen}")))
+        }
+        _ => None,
     }
 }

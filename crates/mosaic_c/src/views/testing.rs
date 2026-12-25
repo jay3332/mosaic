@@ -2,12 +2,12 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{FuncId, CellId, CompId, ContextId, Expr, ExprKind, Render, ServiceId, Ty};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, Render, ServiceId, Ty};
 
 use super::plan::{How, Plan};
 use super::site::Site;
 use super::text::Text;
-use super::{Host, Views};
+use super::Views;
 use crate::code::args::Want;
 use crate::code::testing::ANYTHING;
 use crate::code::value::{Fx, Own, Val, prec};

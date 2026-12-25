@@ -435,6 +435,6 @@ fn a_ring_that_cant_be_seen_stays_with_its_view() {
     // What is inside has the one from around the view then.
     assert_eq!(
         hovered(0),
-        "body{color:#123}.a{--ring:red}.a:focus-within{--ring:inherit;outline-color:#0000}"
+        "body{color:#123}.a{--ring:red}.a:focus-within{outline-color:#0000;--ring:inherit}"
     );
 }

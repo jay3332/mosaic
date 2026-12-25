@@ -6,7 +6,7 @@ use super::Fun;
 use super::args::Want;
 use super::call::want;
 use super::function::{Made, Shape};
-use super::value::{Fx, Own, Val, prec};
+use super::value::{Fx, Own, prec};
 use crate::analysis::target;
 use crate::context::Cx;
 use crate::items::{Item, Needs};

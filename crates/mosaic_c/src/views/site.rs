@@ -536,7 +536,3 @@ impl Plan<'_> {
     }
 }
 
-/// Whether a cell is a property.
-pub(crate) fn is_prop(kind: &CellKind) -> bool {
-    matches!(kind, CellKind::Prop)
-}

@@ -396,3 +396,10 @@ func d() -> string = show([1], 2, x => "$x")
 >> type.mismatch 4:34 `x =>`: this is a function, and a `px` is expected
 >> call.arguments 5:32 `x => "$x"`: without a name, this is for `limit`, which isn't a function
 >>   fix (likely): name it `name`: 5:32 `` -> `name: `
+
+## the smallest of more than two
+func main() {
+  let a = 3
+  print("${min(1, 2, a)}")
+  print("${max(1.5, 2.5, 0.5, 4.5) + 1.0}")
+}
