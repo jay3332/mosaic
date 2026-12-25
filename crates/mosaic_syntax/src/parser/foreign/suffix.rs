@@ -171,7 +171,9 @@ impl Parser<'_> {
         let text = &self.text[word.start as usize..word.end as usize];
         // The others are names that someone may use.
         let is_unit = matches!(text, "px" | "fr" | "deg" | "ms" | "kb" | "mb" | "gb");
-        if self.prev.span != left.span || !is_unit {
+        // `a = 1  ms = 2ms` are two tokens of a theme.
+        let is_name = matches!(self.nth(1), T::Eq | T::Colon);
+        if self.prev.span != left.span || !is_unit || is_name {
             return false;
         }
         *none = unit(text);

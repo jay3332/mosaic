@@ -166,6 +166,8 @@ impl Parser<'_> {
             T::Slash => binary(BinaryOp::Div),
             T::Percent => binary(BinaryOp::Rem),
             T::Ident if self.same_line() => match self.word() {
+                // `a = 1  and = 2` are two tokens of a theme.
+                "and" | "or" if matches!(self.nth(1), T::Eq | T::Colon) => None,
                 "and" => binary(BinaryOp::And),
                 "or" => binary(BinaryOp::Or),
                 "not" if self.nth(1) == T::In => binary(BinaryOp::In),

@@ -285,3 +285,5 @@ enum Turn { case a(try: int) case b } func f(t: Turn) -> int = match t { case a(
 func f(a: List<int>) -> List<int> = a.map(switch => switch + 1).map((guard, b) => guard[0])
 ---
 func g(use: int?) -> int? { return h(use?, use.a, use) }
+---
+theme A { b { c = 8px  and = 3px or: px = 4px } d { e = 1 ms = 2ms } }
