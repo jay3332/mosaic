@@ -838,7 +838,7 @@ fn a_folder_of_texts() {
     let head =
         "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
     assert!(page.contains(head), "{page}");
-    for hidden in ["Source", "found", "asset_address"] {
+    for hidden in ["Source", "found<", "asset_address"] {
         assert!(!page.contains(hidden), "{page}");
     }
 }

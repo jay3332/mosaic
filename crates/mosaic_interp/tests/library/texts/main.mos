@@ -4,9 +4,9 @@ import markdown.{File}
 import markdown
 
 struct Post {
-  day: Date?
+  day: Date? = none
   tags: List<string> = []
-  picture: image?
+  picture: image? = none
   draft: bool = false
 }
 
