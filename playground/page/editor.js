@@ -120,13 +120,16 @@ export class Editor {
    */
   change(changes, selection) {
     if (!changes.length) return;
-    const { from } = changes[0], { to } = changes[changes.length - 1], { start, end } = this.selection;
-    let text = '', at = from;
+    const { from } = changes[0], { to } = changes[changes.length - 1], { start, end } = this.selection, line = this.lineAt(start), { scrollTop } = this.#frame;
+    let text = '', at = from, more = 0;
     for (const change of changes) {
       text += this.#text.slice(at, change.from) + change.text;
       at = change.to;
+      if (this.lineAt(at) < line || at === this.#starts[line]) more += change.text.split('\n').length - 1 - this.lineAt(at) + this.lineAt(change.from);
     }
     this.#edit({ from, to, text, ...selection ?? { start: movePlace(start, changes), end: movePlace(end, changes) } }, 'change');
+    // Lines that come above, such as an import, don't push away what somebody is looking at.
+    if (more) this.#frame.scrollTop = scrollTop + more * this.#room;
   }
 
   /** Shows these for a while, in place of those before. They move with the text too. @param {Mark[]} hints */

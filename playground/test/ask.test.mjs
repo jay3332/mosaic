@@ -184,23 +184,6 @@ test('after a point there are members, with colors, and going on in the middle o
   await page.done();
 });
 
-test('what is somewhere else is imported, and one undo takes back both', real, async () => {
-  const page = await visit(), begin = `${'// A line.\n'.repeat(60)}export component App {\n  |\n}\n`;
-  await put(page, begin);
-  const top = async () => (await spot(page, 'export')).top;
-  await page.keyboard.type('LineCa', { delay: 20 });
-  const before = await top();
-  await page.waitForSelector('#suggestions .entry');
-  const [first] = await page.$$eval('#suggestions .entry', all => all.map(entry => entry.textContent));
-  assert.match(first, /import from/);
-  await page.keyboard.press('Tab');
-  assert.match(await textOf(page), /^import \{ \w+ \} from "std\//);
-  assert.ok(Math.abs(await top() - before) < 2, 'the line with the caret stays where it is');
-  await page.keyboard.press('Control+z');
-  assert.equal(await withCaret(page), begin.replace('|', 'LineCa|'));
-  await page.done();
-});
-
 test('documentation is beside the chosen one, and nothing leaves the window', real, async () => {
   for (const width of [1280, 700, 390]) {
     const page = await visit({ viewport: { width, height: 700 } });
@@ -230,7 +213,7 @@ const entries = `({ method, params }) => {
   const { line, character } = params.position ?? {}, place = from => ({ start: { line, character: from }, end: { line, character } });
   const entry = (label, newText = label, more = {}) => ({ label, kind: 3, textEdit: { newText, insert: place(more.from ?? character - 1), replace: place(more.from ?? character - 1) }, ...more });
   if (method === 'textDocument/completion') return { isIncomplete: false, items: [
-    entry('loop', 'for \${1:item} in \${2:items} {\\n  $0\\n}', { insertTextFormat: 2 }), entry('later'), entry('l' + 'ong_'.repeat(60), undefined, { labelDetails: { description: 'Something<With, A, Long, Type>'.repeat(9) } }),
+    entry('loop', 'for \${1:item} in \${2:items} {\\n  $0\\n}', { insertTextFormat: 2 }), entry('later'), entry('lend', undefined, { additionalTextEdits: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: 'import { lend } from "./bank"\\n' }] }), entry('l' + 'ong_'.repeat(60), undefined, { labelDetails: { description: 'Something<With, A, Long, Type>'.repeat(9) } }),
     ...Array.from({ length: 300 }, (_, i) => entry('l' + i)),
   ] };
   return MORE;
@@ -257,6 +240,20 @@ test('Tab goes through the places to fill in, and Escape ends that', options, as
   // It is an ordinary key again.
   await page.keyboard.press('Tab');
   assert.equal(await withCaret(page), 'func a() {\n  for x,  in items {\n      |\n  }\n}\n');
+  await page.done();
+});
+
+test('what is somewhere else is imported, and one undo takes back both', options, async () => {
+  const page = await visit({ answer: made() }), begin = `${'// A line.\n'.repeat(60)}let a = |\n`, top = async () => (await spot(page, 'let')).top;
+  await put(page, begin);
+  await page.keyboard.type('len', { delay: 20 });
+  await listed(page, 'lend');
+  const before = await top();
+  await page.keyboard.press('Tab');
+  assert.equal(await withCaret(page), `import { lend } from "./bank"\n${begin.replace('|', 'lend|')}`);
+  assert.ok(Math.abs(await top() - before) < 2, 'the line with the caret stays where it is');
+  await page.keyboard.press('Control+z');
+  assert.equal(await withCaret(page), begin.replace('|', 'len|'));
   await page.done();
 });
 
