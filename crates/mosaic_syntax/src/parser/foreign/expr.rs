@@ -577,8 +577,12 @@ impl Parser<'_> {
                 T::RParen => {
                     depth -= 1;
                     if depth == 0 {
-                        let next = self.tokens[i + 1].kind;
-                        return matches!(next, T::LBrace | T::Arrow | T::FatArrow);
+                        // A call of something with this name can end a head or a guard.
+                        return match self.tokens[i + 1].kind {
+                            T::LBrace => !self.ctx.head,
+                            T::Arrow | T::FatArrow => !self.ctx.guard,
+                            _ => false,
+                        };
                     }
                 }
                 T::LBrace | T::RBrace | T::Eof => return false,
