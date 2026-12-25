@@ -147,3 +147,21 @@ fn a_program_that_asks_twice_does_not_run_twice_as_often_in_each_other() {
     let many = runs(48);
     assert!(many < 64 * few, "{few} {many}");
 }
+
+#[test]
+fn a_hidden_view_that_becomes_the_root_is_shown() {
+    let mut arena = Arena::default();
+    let top = program(&mut arena, None, Program::Skips);
+    canvas(&mut arena, top, 10.0, 10.0);
+    let hidden = arena.add(Some(top), NodeKind::Row, LayoutStyle::default());
+    let inside = canvas(&mut arena, hidden, 30.0, 10.0);
+    let mut layout = Layout::new();
+    layout.update(&arena, &[top], window(100.0, 100.0), false);
+    assert!(arena.nodes[hidden as usize].cache.is_hidden());
+    arena.nodes[top as usize].children.pop();
+    arena.nodes[hidden as usize].parent = None;
+    layout.changed_content(top);
+    layout.update(&arena, &[hidden], window(100.0, 100.0), false);
+    assert!(!arena.nodes[hidden as usize].cache.is_hidden());
+    assert_eq!(arena.rect(inside).width, 30.0);
+}

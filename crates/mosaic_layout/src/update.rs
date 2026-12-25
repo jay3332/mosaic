@@ -383,6 +383,8 @@ impl<I: Copy + Eq> Layout<I> {
     /// Gives a root its height, and its place in the window or, for a layer, no place yet.
     fn place_root<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let root = Child::new(tree, id, Main::Vertical);
+        // It may have been in a `layout` before that didn't place it.
+        root.cache.clear(Flags::HIDDEN);
         let space = self.window.height;
         let width = root.cache.width.get();
         let mut rect = Rect::new(0.0, 0.0, width, 0.0);
