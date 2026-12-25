@@ -58,13 +58,26 @@ pub fn on_type(question: &Question) -> Reply {
     let offset = question.offset()?;
     let mut tokens = question.parsed().tokens.iter();
     let closing = tokens.find(|t| t.span.end == offset && t.kind == TokenKind::RBrace);
-    let new = closing.and_then(|t| closed(question.text(), question.parsed(), t.span));
-    Ok(new.map_or(Json::Null, |new| edits(question, &new)))
+    let Some(closing) = closing.map(|token| token.span) else {
+        return Ok(Json::Null);
+    };
+    let Some(new) = closed(question.text(), question.parsed(), closing) else {
+        return Ok(Json::Null);
+    };
+    // Without the `}` and what is behind it, which stay. A change of the lines around it would move the cursor.
+    let (before, rest) = question.text().split_at(closing.start as usize);
+    let new = &new[..new.len() - rest.len()];
+    Ok(edits_of(question, before, new))
 }
 
 /// The changes that turn the document into a text.
 pub fn edits(question: &Question, new: &str) -> Json {
-    let changes = changes(question.text(), new).into_iter();
+    edits_of(question, question.text(), new)
+}
+
+/// The changes that turn the beginning of the document into a text.
+fn edits_of(question: &Question, old: &str, new: &str) -> Json {
+    let changes = changes(old, new).into_iter();
     let changes = changes.map(|(start, end, text)| {
         let span = Span::new(question.file(), start as u32, end as u32);
         text_edit(question.source(), span, &text)
