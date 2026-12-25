@@ -183,7 +183,8 @@ export component Dot {
   )
 }
 
-/// A person or thing: a photo, or initials on a color of their own. Below 24px there is room for one letter.
+/// A person or thing: a photo, or initials on a color of their own. Below 24px there is room for one letter. It is round for people. For an
+/// album or a company, say `radius: radius.md`.
 export component Avatar {
   property name: string
   property photo: image? = none
@@ -252,7 +253,7 @@ export component Card {
   }
 }
 
-/// A `Card` that is one large button.
+/// A `Card` that is one large button. For a picture up to the edges, use `CardButton(pad: 0px, gap: 0px, clip: true)` as with a `Card`.
 export component CardButton {
   /// Between the children: less for a title and its line, 0px below a picture that goes up to the edges.
   property gap: px = space.md

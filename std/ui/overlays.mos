@@ -343,6 +343,9 @@ export component MenuButton {
 
 /// A question or a small task that must be finished first. Show it with `if`.
 ///
+/// It is 440px wide, or as wide as you say with `width`, and never wider or higher than the window. Between its children is `space.lg`, and
+/// they scroll while the title and the buttons stay.
+///
 /// ```mosaic
 /// if deleting {
 ///   Dialog(title: "Delete this note?", on close => deleting = false, actions: Button(use Danger, on click => remove()) { "Delete" }) {
@@ -493,7 +496,11 @@ layout Endings(gap: px) {
   }
 }
 
-/// A panel that slides in from an edge, for details and longer tasks. Show it with `if`.
+/// A panel that slides in from an edge, for details and longer tasks. Show it with `if`. For details that stand beside the content where
+/// there is room, use a `DetailLayout`.
+///
+/// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
+/// scroll while the title and the buttons stay.
 export component Sheet {
   property title: string
   property children: View

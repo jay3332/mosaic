@@ -15,8 +15,14 @@ export component Button {
   property icon_size: px = control.icon
   /// At both sides of what is in it, and a little less beside an icon. `use Small` and `use Large` set it.
   property room: px = space.lg
-  /// Makes it a link to a route of the app such as `/settings`, or to a web address. Then nobody has to handle `click`.
+  /// Makes it a link to a route of the app such as `/settings`, to a web address, or to `mailto:ana@example.com` and `tel:+44…`. Then
+  /// nobody has to handle `click`.
   property href: string = ""
+  /// For what can be switched on and off, such as a filter, or a reaction with its number: highlighted while it is on. Leave it out for all
+  /// other buttons.
+  ///
+  /// `Button(active: cat_safe, on click => cat_safe = !cat_safe) { "Safe for cats" }`
+  property active: bool? = none
   /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses.
   property busy: bool = false
   event click()
@@ -24,6 +30,7 @@ export component Button {
   Row(
     role: if href == "" { .button } else { .link },
     href: if busy { "" } else { href },
+    checked: if let on = active { on } else { .unset },
     // Not where one line fills it, as in a terminal: there the edges above and below would take a line each.
     height: if height <= font.label.line { height } else { .hug },
     min_height: height,
@@ -48,6 +55,20 @@ export component Button {
     when pressed && !disabled && !busy {
       set background = color.surface_raised.covered(color.press)
       set shadow = .off
+    },
+    // It stays recognizable while the pointer is over it.
+    when active == true {
+      set background = color.accent_soft
+      set border = color.accent_soft.covered(color.accent.faded(50%))
+      set shadow = .off
+      set color = color.on_accent_soft
+    },
+    when active == true && hovered && !disabled && !busy {
+      set background = color.accent_soft.covered(color.hover)
+      set border = color.accent_soft.covered(color.accent.faded(75%))
+    },
+    when active == true && pressed && !disabled && !busy {
+      set background = color.accent_soft.covered(color.press)
     },
     when busy { set cursor = .arrow },
     when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
@@ -112,6 +133,14 @@ export template Quiet for Button {
   set shadow = .off
   when hovered && !disabled && !busy { set background = color.hover }
   when pressed && !disabled && !busy { set background = color.press }
+  // As without `use Quiet`. The list holds for `none`, for a `bool` and for a `bool?`, whichever a call gives.
+  when [active, false].contains(true) { set background = color.accent_soft }
+  when [active, false].contains(true) && hovered && !disabled && !busy {
+    set background = color.accent_soft.covered(color.hover)
+  }
+  when [active, false].contains(true) && pressed && !disabled && !busy {
+    set background = color.accent_soft.covered(color.press)
+  }
 }
 
 export template Small for Button {
