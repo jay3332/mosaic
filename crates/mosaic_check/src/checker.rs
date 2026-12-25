@@ -7,6 +7,7 @@ use mosaic_ir::{
     Code, CompId, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId,
     OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, print,
 };
+use mosaic_locale::files::Texts;
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
@@ -41,6 +42,8 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
+    /// The texts that people read. Empty for a program that has neither translations nor a `language`.
+    pub texts: Texts,
 }
 
 impl Checked {
@@ -168,6 +171,10 @@ pub(crate) struct Checker<'a> {
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     pub lang: Lang,
+    /// What is kept to find texts for people.
+    pub notes: crate::language::Notes<'a>,
+    /// The texts that people read, found at the end.
+    pub texts: Texts,
 
     /// Default values that were checked.
     pub defaults: Map<DefaultOf, crate::body::DefaultValue>,
@@ -274,6 +281,8 @@ impl<'a> Checker<'a> {
             case_sigs: Map::default(),
             structural: Map::default(),
             lang: Lang::default(),
+            notes: crate::language::Notes::new(project),
+            texts: Texts::default(),
             defaults: Map::default(),
             default_effects: Vec::new(),
             sample_effects: Vec::new(),
@@ -339,6 +348,7 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
+            texts: self.texts,
         };
         let here = self.here;
         Some(Looked { checked, here })

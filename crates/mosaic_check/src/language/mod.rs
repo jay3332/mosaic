@@ -1,0 +1,83 @@
+//! Which texts of a program people read, and what is said about them.
+//!
+//! `Words` is a second name of `string`, so checking a program needs to know nothing about it. Only if the program has translations or says in
+//! which language it is written, three things are kept meanwhile ([`Notes`]): where types are written, the parts of strings, and what stands
+//! after `raw`. When everything has its type, [`flow`] follows each value to the place where it goes. A string whose place is a `Words` is
+//! one that people read. [`texts`] lists them and finds the ones that are shown without being a `Words`, and [`files`] compares them with
+//! the translations.
+
+mod by;
+mod calls;
+mod files;
+mod flow;
+mod mark;
+mod numbers;
+mod reached;
+mod stmts;
+mod strings;
+mod texts;
+mod views;
+
+use mosaic_base::Span;
+use mosaic_ir::Code;
+use mosaic_syntax::ast::{self, StrPart};
+
+use crate::decl::{ModuleId, TypeParams};
+use crate::hash::Map;
+use crate::project::Project;
+use mark::{WrittenType, beginning};
+
+/// The name of the type.
+pub(crate) const NAME: &str = "Words";
+
+/// What is kept about a program while it is checked.
+#[derive(Default)]
+pub(crate) struct Notes<'a> {
+    /// Otherwise nothing is kept, and nothing costs time.
+    pub is_on: bool,
+    /// Written types by where they begin.
+    types: Map<(u32, u32), WrittenType<'a>>,
+    /// Strings by their places.
+    strings: Map<Span, &'a [StrPart]>,
+    /// What is the same in every language.
+    raw: Vec<Span>,
+    /// Titles of the program and its windows, which are evaluated while compiling, and what they are.
+    titles: Vec<(Code, &'static str)>,
+}
+
+impl<'a> Notes<'a> {
+    pub fn new(project: &Project) -> Self {
+        let root = project.root().map(|root| &project.packages[root]);
+        Notes {
+            is_on: root.is_some_and(|p| p.language.is_some() || !p.languages.is_empty()),
+            ..Notes::default()
+        }
+    }
+
+    pub fn string(&mut self, span: Span, parts: &'a [StrPart]) {
+        if self.is_on {
+            self.strings.insert(span, parts);
+        }
+    }
+
+    pub fn raw(&mut self, value: &ast::Expr) {
+        if self.is_on {
+            self.raw.push(value.span);
+        }
+    }
+
+    pub fn title(&mut self, code: &Code, what: &'static str) {
+        if self.is_on {
+            self.titles.push((code.clone(), what));
+        }
+    }
+
+    /// Keeps a type. What begins at the same place is a part of it, which was kept before.
+    pub fn written(&mut self, ast: &'a ast::Type, module: ModuleId, names: &TypeParams) {
+        if self.is_on {
+            let names = names.clone();
+            let ty = WrittenType { ast, module, names };
+            self.types.insert(beginning(ast.span), ty);
+        }
+    }
+}

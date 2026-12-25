@@ -30,14 +30,14 @@ export func search<T>(items: List<T>, query: string, text: (T) -> string) -> Lis
 
 /// One choice out of many, found by typing.
 export component Combobox<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T?
-  property placeholder: string = "Search"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Search"
+  property hint: Words = ""
+  property error: Words = ""
   /// Most options shown at once.
   property limit: int = 50
   event change(value: T)
@@ -127,21 +127,21 @@ export component Combobox<T: Equatable> {
 
 /// Something a `CommandPalette` can do.
 export struct Command {
-  title: string
+  title: Words
   /// Commands with the same group are shown together.
-  group: string = ""
+  group: Words = ""
   icon: IconData? = none
   /// Its shortcut, such as "⌘K".
   keys: string = ""
   /// More words to find it by.
-  words: string = ""
+  words: Words = ""
   run: () -> void
 }
 
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
   property commands: List<Command>
-  property placeholder: string = "What do you want to do?"
+  property placeholder: Words = "What do you want to do?"
   event close()
   state query = ""
   state at = 0

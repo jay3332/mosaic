@@ -1,0 +1,226 @@
+What is said about texts in a program with translations, and about those that aren't translated.
+
+## nothing without translations
+component Card { property title: string; Text(title) }
+component Shown { Column { Card(title: "Hello")  Text("${1.5} km") } }
+app A { window Main { Shown() } }
+
+## a text that is shown but isn't translated
+# file: main.mos
+component Card { property title: string; Text(title) }
+component Shown { Column { Card(title: "Hello")  Card(title: "$1") } }
+app A { window Main { Shown() } }
+# file: languages/en.toml
+>> warning language.plain 2:40 `"Hello"`: this text is shown, but it isn't translated
+>>   1:27 `title`: `title` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `title` a `Words`: 1:34 `string` -> `Words`
+
+## ways of a text to the screen
+# file: main.mos
+struct Tab { id: string, name: string, icon: string? = none }
+enum Step {
+  case address
+  case payment
+  computed title: string = match self { case address => "Address"  case payment => "Payment" }
+}
+const tab_names = ["First", "Second"]
+func greeting(name: string) -> string {
+  if name == "" { return "Hello" }
+  return "Hello, $name"
+}
+func pairs() -> List<(string, int)> = [("One", 1), ("Two", 2)]
+component Shown {
+  state chosen = "Nothing"
+  computed tabs = [Tab("a", name: "Files"), Tab("b", name: "Mail")]
+  Column {
+    Text(Step.address.title)
+    Text(greeting("Ada"))
+    for tab in tab_names { Text(tab) }
+    for tab in tabs { Button(tab.name, on click => chosen = "Clicked") }
+    for (name, number) in pairs() { Text("$number $name") }
+    Text(chosen)
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/en.toml
+>> warning language.plain 5:57 `"Address"`: this text is shown, but it isn't translated
+>>   5:84 `"Payment"`: this one too
+>>   5:12 `title`: `title` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `title` a `Words`: 5:19 `string` -> `Words`
+>> warning language.plain 7:20 `"First"`: this text is shown, but it isn't translated
+>>   7:29 `"Second"`: this one too
+>>   7:7 `tab_names`: `tab_names` is a `List<string>`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `tab_names` a `List<Words>`: 7:16 `` -> `: List<Words>`
+>> warning language.plain 9:26 `"Hello"`: this text is shown, but it isn't translated
+>>   10:10 `"Hello, $name"`: this one too
+>>   8:6 `greeting`: `greeting` gives a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): let `greeting` give a `Words`: 8:32 `string` -> `Words`
+>> warning language.plain 12:41 `"One"`: this text is shown, but it isn't translated
+>>   12:53 `"Two"`: this one too
+>>   12:6 `pairs`: `pairs` gives a `List<(string, int)>`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): let `pairs` give a `List<(Words, int)>`: 12:23 `string` -> `Words`
+>> warning language.plain 14:18 `"Nothing"`: this text is shown, but it isn't translated
+>>   20:61 `"Clicked"`: this one too
+>>   14:9 `chosen`: `chosen` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `chosen` a `Words`: 14:15 `` -> `: Words`
+>> warning language.plain 15:35 `"Files"`: this text is shown, but it isn't translated
+>>   15:60 `"Mail"`: this one too
+>>   1:26 `name`: `name` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `name` a `Words`: 1:32 `string` -> `Words`
+>> warning language.plain 18:19 `"Ada"`: this text is shown, but it isn't translated
+>>   8:15 `name`: `name` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (certain): make `name` a `Words`: 8:21 `string` -> `Words`
+
+## what isn't shown isn't said
+# file: main.mos
+struct Tab { id: string, name: Words }
+component Shown {
+  state chosen = "files"
+  computed tabs = [Tab("files", name: "Files")]
+  Column {
+    for tab in tabs { if chosen == tab.id { Text(tab.name) } }
+    Text(raw "GitHub")
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/en.toml
+
+## what only tests use
+# file: main.mos
+component Card { property title: string; Text(title) }
+component Shown { Text("Hello") }
+func sample() -> string = "Sample"
+app A { window Main { Shown() } }
+test "a card" {
+  let ui = render Card(title: sample())
+  expect ui.text.contains("Sample")
+}
+# file: languages/en.toml
+
+## texts in pieces
+# file: main.mos
+component Shown {
+  state count = 2
+  state name = ""
+  Column {
+    Text("$count ${if count == 1 { "file" } else { "files" }}")
+    Text("Delete " + name)
+    Text(if count == 1 { "1 file" } else { "$count files" })
+    Text("${name}: ${count.text()}")
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/en.toml
+>> warning language.pieces 5:10 `"$count ${if count == 1 { "file" } else { "files" }}"`: this text is made of pieces, and other languages order them differently
+>>   5:36 `"file"`: a piece
+>>   5:52 `"files"`: a piece
+>>   note: write each text in one piece, and choose between them outside of it
+>> warning language.pieces 6:10 `"Delete " + name`: this text is made of pieces, and other languages order them differently
+>>   6:10 `"Delete "`: a piece
+>>   note: write one text with holes: `"Delete $name"`
+
+## numbers and dates as machines write them
+# file: main.mos
+component Shown {
+  state price = 1.5
+  state day = Date(2026, 5, 1)
+  Column {
+    Text("$price kg")
+    Text("Due ${day}")
+    Text("${price * 2.0} / ${price.text()}")
+    Text("It took ${3s}")
+    Text("${price.text(digits: 1)} stars on ${day.text()}")
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/en.toml
+>> warning language.number 5:12 `price`: `price` is the same in every language here
+>>   5:10 `"$price kg"`: this text is translated
+>>   fix (certain): write it as people do, with `price.text()`: 5:12 `price` -> `{price.text()}`
+>> warning language.number 6:17 `day`: `day` is the same in every language here
+>>   6:10 `"Due ${day}"`: this text is translated
+>>   fix (certain): write it as people do, with `day.text()`: 6:17 `day` -> `day.text()`
+>> warning language.number 7:13 `price * 2.0`: `price * 2.0` is the same in every language here
+>>   7:10 `"${price * 2.0} / ${price.text()}"`: this text is translated
+>>   fix (certain): write it as people do, with `(price * 2.0).text()`: 7:13 `price * 2.0` -> `(price * 2.0).text()`
+>> warning language.number 8:21 `3s`: `3s` is the same in every language here
+>>   8:10 `"It took ${3s}"`: this text is translated
+>>   fix (certain): write it as people do, with `(3s).text()`: 8:21 `3s` -> `(3s).text()`
+
+## by
+# file: main.mos
+enum Gender { case female  case male  case other }
+enum Shape { case circle(px)  case dot }
+func a(name: string, who: Gender, is_new: bool) -> Words =
+  if is_new { "$name came".by(who) } else { "$name was here".by(is_new) }
+func b(count: int, shape: Shape, text: Words) -> List<Words> =
+  ["$count files".by(count), "A shape".by(shape), text.by(true), "Fine".by(who: true)]
+>> language.by 6:19 `by`: a text can't have a form for each `int`
+>>   note: translations have forms for the numbers in a text anyway: `"$count files"`
+>> language.by 6:40 `by`: a text can't have a form for each `Shape`
+>>   note: `by` takes an enum whose cases have no values, or a `bool`
+>> language.by 6:56 `by`: `by` gives a translation something to choose by, so it stands directly after a text in quotes
+>> call.unknown_name 6:76 `who`: `by` has no parameter `who`
+>>   note: the one that isn't given yet is `choice`
+
+## by in a program without translations
+enum Gender { case female  case male }
+func a(name: string, who: Gender) -> string = "$name came".by(who)
+func b(name: string) -> string = "$name came".by(name)
+>> language.by 3:47 `by`: a text can't have a form for each `string`
+>>   note: `by` takes an enum whose cases have no values, or a `bool`
+
+## missing and unused
+# file: main.mos
+component Shown {
+  state count = 2
+  Column {
+    Text("Save")
+    Text("Cancel")
+    Text("$count files")
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/de.toml
+"Save" = "Sichern"
+"$number files" = { one = "$number Datei", other = "$number Dateien" }
+"Cancell" = "Abbrechen"
+>> warning language.missing 5:10 `"Cancel"`: 2 of 3 texts aren't in German
+>>   6:10 `"$count files"`: this one too
+>>   note: `mosaic languages de` shows them all, for translating them
+>> warning language.unused de.toml:2:1 `"$number files"`: this text isn't in the program
+>>   6:10 `"$count files"`: here it is `$count files`
+>>   fix (certain): call `$number` `$count`: de.toml:2:1 `"$number files"` -> `"$count files"`, de.toml:2:27 `"$number Datei"` -> `"$count Datei"`, de.toml:2:52 `"$number Dateien"` -> `"$count Dateien"`
+>> warning language.unused de.toml:3:1 `"Cancell"`: this text isn't in the program
+>>   5:10 `"Cancel"`: this one is nearly the same, and has no translation
+
+## nothing is unused while the program has a mistake
+# file: main.mos
+component Shown {
+  Column {
+    Text("Save")
+    Text(5 + "Cancel")
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/de.toml
+"Save" = "Sichern"
+"Cancel" = "Abbrechen"
+>> type.operator 4:10 `5 + "Cancel"`: `+` doesn't work between a number and a `string`
+>>   note: other values go into a text with an interpolation: `"…${5}"`
+>>   fix (likely): use an interpolation: 4:10 `5 + "Cancel"` -> `"${5}Cancel"`
+
+## a type of the program with the name
+# file: main.mos
+struct Words { list: List<string> }
+component Shown { property words: Words = Words(["one"])  Text(words.list[0]) }
+app A { window Main { Shown() } }
+# file: languages/en.toml

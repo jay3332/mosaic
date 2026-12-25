@@ -80,7 +80,7 @@ export template Large for Button {
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
 export component IconButton {
   property icon: IconData
-  property label: string
+  property label: Words
   /// Stays highlighted, for things that are switched on.
   property active: bool = false
   event click()

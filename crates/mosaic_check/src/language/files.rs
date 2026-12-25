@@ -1,0 +1,79 @@
+//! The languages that a program speaks, and what is wrong with its files of translations.
+
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
+use mosaic_locale::data;
+use mosaic_locale::files::{File, Texts, names, problems, tag_problem};
+use mosaic_package::toml::quote;
+
+use crate::checker::Checker;
+use crate::project::Package;
+
+/// The language of texts whose package names none.
+const USUAL: &str = "en";
+
+impl Checker<'_> {
+    /// Finds the texts of the program, reads the files in `languages` of all packages, and tells the program which languages it has: its own
+    /// first, then those of its files. One that has neither files nor a `language` gets none, and stays as small as it is.
+    pub fn languages(&mut self) {
+        let project = self.project;
+        let Some(root) = project.root().filter(|_| self.notes.is_on) else {
+            return;
+        };
+        // Without the texts of the places that have mistakes, a translation would seem to be of no use.
+        let is_whole = !self.diagnostics.iter().any(Diagnostic::is_error);
+        let texts = if is_whole {
+            let (texts, warnings) = self.find_texts();
+            self.diagnostics.extend(warnings);
+            texts
+        } else {
+            Texts::default()
+        };
+        for (id, package) in project.packages.iter_enumerated() {
+            let files = self.files_of(package, &texts);
+            if id != root {
+                continue;
+            }
+            let own = self.own_language(package).unwrap_or(USUAL);
+            if is_whole {
+                self.diagnostics.extend(problems(&texts, &files, own));
+            }
+            // `en.toml` of an English program has only forms for its own texts.
+            let is_other =
+                |tag: &&str| data::plain(tag) != data::plain(own) && tag_problem(tag).is_none();
+            let others = files.iter().map(|file| file.tag.as_str()).filter(is_other);
+            self.program.languages = std::iter::once(own)
+                .chain(others)
+                .map(Symbol::new)
+                .collect();
+        }
+        self.texts = texts;
+    }
+
+    /// Reads the translations of a package.
+    fn files_of(&mut self, package: &Package, texts: &Texts) -> Vec<File> {
+        let mut files = Vec::with_capacity(package.languages.len());
+        for (tag, file) in &package.languages {
+            let text = &self.project.sources.file(*file).text;
+            let (read, problems) = File::read(tag, *file, text, texts);
+            files.push(read);
+            self.diagnostics.extend(problems);
+        }
+        self.diagnostics.extend(names(&files));
+        files
+    }
+
+    /// The `language` of a package, if there is one with this name.
+    fn own_language<'p>(&mut self, package: &'p Package) -> Option<&'p str> {
+        let (tag, span) = package.language.as_ref()?;
+        let Some(problem) = tag_problem(tag) else {
+            return Some(tag);
+        };
+        let mut error = problem.diagnostic(*span);
+        if let Some((better, _)) = &problem.better {
+            let title = format!("use `{better}`");
+            error = error.fix(FixStatus::Likely, title, *span, quote(better));
+        }
+        self.diagnostics.push(error);
+        None
+    }
+}

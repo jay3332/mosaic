@@ -11,6 +11,7 @@ use crate::effects::EffectKind;
 impl<'a> Body<'_, 'a> {
     /// `"a $b ${c}"`
     pub(super) fn string(&mut self, parts: &'a [StrPart], span: Span) -> Expr {
+        self.c.notes.string(span, parts);
         let constant = |text: &str| {
             let kind = ExprKind::Const(Const::Str(Symbol::new(text)));
             Expr::new(kind, TypeTable::STR, span)

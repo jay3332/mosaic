@@ -88,6 +88,9 @@ impl<'a> Checker<'a> {
     ) {
         let (code, effects, _) = self.constant_code(value, Some(ty), Env::module(module), None);
         if ty != TypeTable::ERROR && !crate::body::has_errors(&code.expr) {
+            if name.name == "title" {
+                self.notes.title(&code, "title of a window");
+            }
             self.apps.constants.push(Constant {
                 effects,
                 what: "a window",

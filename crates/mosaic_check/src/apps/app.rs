@@ -188,6 +188,9 @@ impl<'a> Checker<'a> {
                     goal: Goal::Nowhere,
                 });
             } else if is_known && !crate::body::has_errors(&code.expr) {
+                if text == "title" {
+                    self.notes.title(&code, "title of the program");
+                }
                 self.apps.constants.push(Constant {
                     effects,
                     what: "a setting",

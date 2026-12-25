@@ -6,7 +6,7 @@
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
-  property text: string
+  property text: Words
   property keys: string = ""
   Layer(
     anchor: .above_center,
@@ -55,7 +55,7 @@ context close_menu: () -> void = () => {}
 
 /// Commands attached to the view it is written in. Show it with `if`, or use `MenuButton`.
 export component Menu {
-  property label: string = "Menu"
+  property label: Words = "Menu"
   property children: View
   event close()
   Layer(anchor: .below, gap: space.xs, on dismiss => close(), enter: .grow, exit: .fade) {
@@ -75,7 +75,7 @@ export component Menu {
 
 /// A command in a `Menu`.
 export component MenuItem {
-  property text: string
+  property text: Words
   property icon: IconData? = none
   /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
   property keys: string = ""
@@ -118,7 +118,7 @@ export component MenuLine {
 
 /// A `Button` that opens a menu with its children.
 export component MenuButton {
-  property label: string
+  property label: Words
   property icon: IconData? = none
   property children: View
   state open = false
@@ -141,12 +141,12 @@ export component MenuButton {
 /// }
 /// ```
 export component Dialog {
-  property title: string
+  property title: Words
   property children: View
   /// Buttons at the end, the main one last. A way to cancel is added before them.
   property actions: View? = none
   /// The words on the button that closes it.
-  property cancel: string = "Cancel"
+  property cancel: Words = "Cancel"
   event close()
 
   Layer(
@@ -184,7 +184,7 @@ export component Dialog {
 
 /// A panel that slides in from an edge, for details and longer tasks. Show it with `if`.
 export component Sheet {
-  property title: string
+  property title: Words
   property children: View
   /// `.window_end`, `.window_start` or `.window_bottom`.
   property edge: Anchor = .window_end
@@ -236,10 +236,10 @@ export component Sheet {
 /// A short message about something that just happened.
 export struct Toast {
   id: int
-  text: string
+  text: Words
   tone: Tone = .neutral
   /// A button that undoes it or leads further.
-  action: string = ""
+  action: Words = ""
   run: () -> void = () => {}
 }
 
@@ -250,7 +250,7 @@ export service toasts {
   consume clock
 
   /// Shows a message for a few seconds.
-  func show(text: string, tone: Tone = .neutral, action: string = "", run: () -> void = () => {}) {
+  func show(text: Words, tone: Tone = .neutral, action: Words = "", run: () -> void = () => {}) {
     let toast = Toast(id: next_id, text: text, tone: tone, action: action, run: run)
     next_id += 1
     shown.push(toast)

@@ -22,8 +22,8 @@ export component RowList<T> {
 
 /// One thing in a list: a picture or icon, a title, more about it, and something at the end.
 export component ListRow {
-  property title: string
-  property text: string = ""
+  property title: Words
+  property text: Words = ""
   /// At the start, such as an `Avatar` or `Icon`.
   property lead: View? = none
   /// At the end: a `Badge`, a time, buttons.
@@ -42,12 +42,12 @@ export component ListRow {
 
 /// A column of a `Table`.
 export struct TableColumn<T> {
-  title: string
+  title: Words
   /// `.fill` or `2fr` for a share of the width, or a fixed size.
   width: Extent = .fill
   align: TextAlign = .start
   /// The words in a cell.
-  text: (T) -> string
+  text: (T) -> Words
   /// Something else than words in a cell.
   view: ((T) -> View)? = none
   /// Lets people sort by this column.
@@ -56,7 +56,7 @@ export struct TableColumn<T> {
 
 /// Things with the same facts, compared line by line.
 export component Table<T> {
-  property label: string
+  property label: Words
   property rows: List<T>
   property key: (T) -> string
   property columns: List<TableColumn<T>>

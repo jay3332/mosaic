@@ -24,8 +24,8 @@ pub use texts::{Texts, Used};
 
 /// What isn't a file with translations at all: the code of all mistakes in TOML.
 const FILE: &str = mosaic_package::toml::CODE;
-/// The codes of what is wrong with a file by itself, for which the checker has explanations. [`problems`] has others.
-pub const CODES: [&str; 4] = [FORM, HOLE, MARK, UNKNOWN];
+/// The codes of what is found here. The checker has explanations for them.
+pub const CODES: [&str; 6] = [FORM, HOLE, MARK, MISSING, UNKNOWN, UNUSED];
 const FORM: &str = "language.form";
 const HOLE: &str = "language.hole";
 const MARK: &str = "language.mark";

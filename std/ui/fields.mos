@@ -2,10 +2,10 @@
 
 /// The name of a control above it, and help or a problem below.
 export component Field {
-  property label: string
-  property hint: string = ""
+  property label: Words
+  property hint: Words = ""
   /// Replaces the hint.
-  property error: string = ""
+  property error: Words = ""
   property children: View
   Column(gap: raw 6px) {
     if label != "" { Text(label, font: font.label, hidden: true) }
@@ -23,12 +23,12 @@ export component Field {
 
 /// One line of text.
 export component TextField {
-  property label: string
+  property label: Words
   property value: string
-  property placeholder: string = ""
-  property hint: string = ""
+  property placeholder: Words = ""
+  property hint: Words = ""
   /// What is wrong with the value; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
   property icon: IconData? = none
   property input: InputKind = .text
   /// Keeps the label for assistive technology only.
@@ -81,11 +81,11 @@ export component TextField {
 
 /// Several lines of text.
 export component TextArea {
-  property label: string
+  property label: Words
   property value: string
-  property placeholder: string = ""
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = ""
+  property hint: Words = ""
+  property error: Words = ""
   /// Lines shown at first. It grows with the text.
   property rows: int = 3
   /// Keeps the label for assistive technology only.
@@ -125,7 +125,7 @@ export component TextArea {
 /// A `TextField` for searching, with a button that clears it.
 export component SearchField {
   property value: string
-  property label: string = "Search"
+  property label: Words = "Search"
   event change(value: string)
   event submit?()
   TextField(
@@ -154,9 +154,9 @@ export component SearchField {
 
 /// Something that is on or off, in a form.
 export component Checkbox {
-  property label: string
+  property label: Words
   property value: bool
-  property hint: string = ""
+  property hint: Words = ""
   /// Shows a dash: some of the things it stands for are on.
   property mixed: bool = false
   event change(value: bool)
@@ -202,9 +202,9 @@ export component Checkbox {
 
 /// Something that turns on or off at once, such as a setting.
 export component Switch {
-  property label: string
+  property label: Words
   property value: bool
-  property hint: string = ""
+  property hint: Words = ""
   event change(value: bool)
 
   Row(
@@ -244,10 +244,10 @@ export component Switch {
 
 /// One choice out of a few, all visible.
 export component RadioGroup<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T
   event change(value: T)
 
@@ -283,10 +283,10 @@ export component RadioGroup<T: Equatable> {
 
 /// One choice out of two to five short ones, side by side.
 export component Segments<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T
   event change(value: T)
 
@@ -325,14 +325,14 @@ export component Segments<T: Equatable> {
 
 /// One choice out of many, in a list that opens.
 export component Select<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T?
-  property placeholder: string = "Choose"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Choose"
+  property hint: Words = ""
+  property error: Words = ""
   event change(value: T)
   state open = false
 
@@ -416,14 +416,14 @@ export component Select<T: Equatable> {
 
 /// A number chosen by position.
 export component Slider {
-  property label: string
+  property label: Words
   property value: float
   property low: float = 0.0
   property high: float = 100.0
   /// Distance between values; 0 allows any.
   property step: float = 1.0
   /// The words for a value.
-  property name: (float) -> string = v => "${v.round()}"
+  property name: (float) -> Words = v => "${v.round()}"
   event change(value: float)
 
   computed part = 1x * ((value - low) / max(high - low, 0.000001)).clamp(0.0, 1.0)
@@ -501,7 +501,7 @@ export component Slider {
 
 /// A whole number with buttons for one less and one more.
 export component NumberField {
-  property label: string
+  property label: Words
   property value: int
   property low: int = 0
   property high: int = 999999

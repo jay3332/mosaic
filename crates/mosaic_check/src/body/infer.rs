@@ -322,7 +322,10 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
-                        ArgMode::Raw if takes_raw => continue,
+                        ArgMode::Raw if takes_raw => {
+                            self.c.notes.raw(value);
+                            continue;
+                        }
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }

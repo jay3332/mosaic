@@ -2,7 +2,7 @@
 
 /// One month, for choosing a day.
 export component Calendar {
-  property label: string = "Date"
+  property label: Words = "Date"
   property value: Date?
   /// Days before and after these can't be chosen.
   property earliest: Date? = none
@@ -151,12 +151,12 @@ component DayCell {
 
 /// A date, chosen from a calendar that opens.
 export component DateField {
-  property label: string
+  property label: Words
   property value: Date?
   property earliest: Date? = none
   property latest: Date? = none
-  property hint: string = ""
-  property error: string = ""
+  property hint: Words = ""
+  property error: Words = ""
   event change(value: Date)
   state open = false
 
@@ -202,15 +202,15 @@ export component DateField {
 
 /// A time of day, chosen from hours and minutes that open.
 export component TimeField {
-  property label: string
+  property label: Words
   property value: Time?
   /// Times before and after these can't be chosen.
   property earliest: Time? = none
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
-  property hint: string = ""
-  property error: string = ""
+  property hint: Words = ""
+  property error: Words = ""
   event change(value: Time)
   state open = false
   computed every = max((step / 1min).round(), 1)
@@ -278,7 +278,7 @@ export component TimeField {
 
 /// Times to choose from. The arrow keys move between them.
 component TimeCells {
-  property label: string
+  property label: Words
   property children: View
   Grid(role: .radio_group, label: label, columns: 6, gap: space.xxs, width: 264px, focus_group: .both) {
     children
@@ -286,7 +286,7 @@ component TimeCells {
 }
 
 component TimeCell {
-  property text: string
+  property text: Words
   property chosen: bool
   event choose()
   Box(

@@ -69,8 +69,8 @@ export intrinsic component View {
   // Meaning
   property role: Role = .generic
   property label: Label = .text("")
-  property hint: string = ""
-  property value_text: string = ""
+  property hint: Words = ""
+  property value_text: Words = ""
   property value_now: float = 0.0
   property value_min: float = 0.0
   property value_max: float = 0.0
@@ -173,7 +173,7 @@ export intrinsic component Scroll {
 
 /// Text. Strings in a children block become this.
 export intrinsic component Text {
-  property text: string = ""
+  property text: Words = ""
   /// `Span`s, instead of `text`.
   property children: View
   property overflow: Overflow = .wrap
@@ -186,7 +186,7 @@ export intrinsic component Text {
 
 /// Part of a `Text` with its own color, font or link.
 export intrinsic component Span {
-  property text: string
+  property text: Words
   property underline: bool = false
   property strikethrough: bool = false
 }
@@ -194,7 +194,7 @@ export intrinsic component Span {
 /// Text editing without any decoration. `TextField` is the finished control.
 export intrinsic component TextInput {
   property value: string
-  property placeholder: string = ""
+  property placeholder: Words = ""
   property multiline: bool = false
   /// Shows dots instead of characters.
   property secure: bool = false

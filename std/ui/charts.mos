@@ -2,7 +2,7 @@
 
 /// Values that belong together.
 export struct Series {
-  name: string
+  name: Words
   values: List<float>
 }
 
@@ -141,13 +141,13 @@ export enum ChartKind {
 /// Lines or bars with axes, a legend, and the values under the pointer.
 export component Chart {
   /// What it shows, such as "Visitors per day".
-  property label: string
+  property label: Words
   property series: List<Series>
   /// Words along the bottom, one per value.
-  property names: List<string>
+  property names: List<Words>
   property kind: ChartKind = .lines
   /// The words for a value.
-  property format: (float) -> string = v => if v.abs() >= 1000.0 { v.compact() } else { v.text() }
+  property format: (float) -> Words = v => if v.abs() >= 1000.0 { v.compact() } else { v.text() }
   property plot_height: px = 220px
   state marked: int? = none
 
@@ -276,10 +276,10 @@ draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
 
 /// Parts of a whole, with a legend. Best for two to five parts.
 export component Donut {
-  property label: string
-  property parts: List<(string, float)>
+  property label: Words
+  property parts: List<(Words, float)>
   /// The words for a value.
-  property format: (float) -> string = v => "$v"
+  property format: (float) -> Words = v => "$v"
   /// In the middle, such as the total.
   property children: View
   computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]

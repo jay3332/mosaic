@@ -58,7 +58,7 @@ export struct Border {
 /// The name of a view for assistive technology.
 export enum Label {
   /// Write a string.
-  case text(string)
+  case text(Words)
   /// Carries no information, and is skipped.
   case decorative
 }

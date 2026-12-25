@@ -2,10 +2,10 @@
 
 /// Parts of a page, one shown at a time.
 export component Tabs<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T
   /// What the chosen one shows.
   property children: View
@@ -48,7 +48,7 @@ export component Tabs<T: Equatable> {
 
 /// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it.
 export component NavItem {
-  property text: string
+  property text: Words
   property to: string
   property icon: IconData? = none
   /// Such as the number of unread messages.
@@ -83,7 +83,7 @@ export component NavItem {
 
 /// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
 export component SidebarLayout {
-  property title: string
+  property title: Words
   /// `NavItem`s, and headings between them.
   property navigation: View
   /// Below the places, such as the signed-in person.
@@ -133,7 +133,7 @@ export component SidebarLayout {
 /// The way from the start of the app to here. The last one is where the person is.
 export component Breadcrumbs {
   /// Words and places, in order.
-  property items: List<(string, string)>
+  property items: List<(Words, string)>
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
       if i > 0 { Icon(.chevron_right, size: 14px) }
@@ -148,8 +148,8 @@ export component Breadcrumbs {
 
 /// Content of a comfortable width in the middle of the screen, with a title.
 export component Page {
-  property title: string
-  property subtitle: string = ""
+  property title: Words
+  property subtitle: Words = ""
   /// Buttons beside the title.
   property actions: View? = none
   property children: View
@@ -179,8 +179,8 @@ export component Page {
 
 /// A part of a page with a title.
 export component Section {
-  property title: string
-  property text: string = ""
+  property title: Words
+  property text: Words = ""
   property children: View
   Column(gap: space.md) {
     Column(gap: space.xxs) {
@@ -193,7 +193,7 @@ export component Section {
 
 /// A line that opens to show more.
 export component Disclosure {
-  property title: string
+  property title: Words
   property children: View
   /// Open at first.
   property start_open: bool = false
