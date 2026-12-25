@@ -15,6 +15,8 @@ use crate::compare::c::{C, Way};
 #[cfg(feature = "js")]
 use crate::compare::js::JavaScript;
 use crate::compare::outside::Outside;
+#[cfg(feature = "js")]
+use crate::compare::page::Page;
 use crate::compare::parts::Parts;
 use crate::make::{self, Case, Features, Settings};
 
@@ -29,6 +31,7 @@ mosaic-fuzz corpus [folder]         runs the programs that once showed a mistake
 mosaic-fuzz reduce <file> <command> makes a file small while the command, which gets a path, ends with 0
 
 Kinds: pure      a function that uses all of the language without interfaces
+       nested    the same with optionals of optionals, such as int??, which no other kind has
        ui        components, with a script of what is done with them
        mistakes  both, with one mistake
        changed   both, in two forms that mean the same
@@ -42,7 +45,8 @@ Kinds: pure      a function that uses all of the language without interfaces
   --only a,b --without c the features
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
-                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface
+                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface;
+                         page page-dev, built in with js, for programs with one
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
                          what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small
@@ -90,6 +94,9 @@ impl Options {
         for is_dev in [false, true] {
             if self.parts.iter().any(|p| p == JavaScript::name(is_dev)) {
                 parts = parts.with(JavaScript::new(is_dev)?);
+            }
+            if self.parts.iter().any(|p| p == Page::name(is_dev)) {
+                parts = parts.with(Page::new(is_dev)?);
             }
         }
         #[cfg(feature = "c")]
@@ -203,6 +210,17 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             _ => return Err(format!("there is no option {arg}")),
         }
     }
+    #[cfg(feature = "js")]
+    {
+        // The stand-in for a browser doesn't lay out.
+        let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
+        o.set.measures = !o.parts.iter().any(is_page);
+    }
+    let targets = ["js", "js-dev", "page", "page-dev", "c", "c-gcc", "c-dev"];
+    let is_target = |part: &String| targets.contains(&part.as_str());
+    if !o.backends.is_empty() || o.parts.iter().any(is_target) {
+        o.set.allowed.works = false;
+    }
     Ok(o)
 }
 
@@ -220,6 +238,14 @@ fn chosen(o: &Options) -> Result<(&str, u64), String> {
 fn case(kind: &str, seed: u64, set: Settings) -> Result<Case, String> {
     match kind {
         "pure" => Ok(make::pure(seed, set)),
+        "nested" if !set.allowed.optionals => Err("nested needs the feature optionals".to_string()),
+        "nested" => Ok(make::pure(
+            seed,
+            Settings {
+                nested: true,
+                ..set
+            },
+        )),
         "ui" => Ok(make::interface(seed, set)),
         _ => Err(format!("there are no programs of the kind {kind} here")),
     }

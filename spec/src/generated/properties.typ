@@ -1,4 +1,5 @@
-// Made by spec/properties.py from std/ui/views.mos, std/core/{style,input}.mos and crates/mosaic_abi/src/lib.rs.
+// Made by spec/properties.py from std/ui/{views,scene3d}.mos, std/core/{style,input}.mos and
+// crates/mosaic_abi/src/lib.rs.
 // Don't edit: run `python3 spec/properties.py`.
 #import "../lib/spec.typ": *
 
@@ -41,6 +42,7 @@
     [`columns`], [`Tracks`], [_required_], [`Grid`], [layout], [`3` for equal columns, `.fit(min: 240px)` for as many equal ones as there is room for, or a list such as `[120px, 1fr, .hug]`. Equal columns stay equal, whatever is in them.],
     [`cursor`], [`Cursor`], [`.auto`], [every view], [meaning], [What the pointer looks like over it, such as `.pointer` over something to press. `.auto`, the default, leaves that open.],
     [`data`], [`IconData`], [_required_], [`Icon`], [layout], [Which icon, such as `.plus`. `mosaic icons` finds them by what they mean.],
+    [`direction`], [`TextDirection?`], [_inherited_], [every view], [layout, inherited], [Which way it and everything inside runs, for what is the same in every language: `.left_to_right` for code or the buttons of a player. `start`, `end` and `offset_x` go by it, here and inside, but where the view itself stands goes by what is around it. Unless it is set, it is that of the view around, and of the language at the outside.],
     [`disabled`], [`bool`], [`false`], [every view], [meaning], [Can't be used now, with everything inside: no presses, no keys and no focus. The look is up to `when disabled`.],
     [`enter`], [`Transition`], [_none_], [every view], [meaning], [Where it comes from when it is added, such as `.fade` or `.expand`. It only moves if its parent was there before, so a new screen appears at once, unless `with_parent` is set.],
     [`exit`], [`Transition`], [_none_], [every view], [meaning], [Where it goes when it is taken away, such as `.fade` or `.expand`. Meanwhile nobody can press it. If its parent goes too, it is gone at once, unless `with_parent` is set.],
@@ -172,6 +174,29 @@
   )
 }
 
+#let things = {
+  set text(size: 8pt)
+  set par(justify: false)
+  table(
+    columns: (62pt, 62pt, 66pt, 62pt, 1fr),
+    inset: (x: 3.5pt, y: 3.2pt),
+    align: left,
+    table.header[Argument][Type][Default][Taken by][Meaning],
+    [`at`], [`float3`], [`.zero`], [every thing], [Where it is, in what it is in.],
+    [`camera`], [`Camera`], [`Camera()`], [`Scene3D`], [From where it is seen.],
+    [`environment`], [`Environment`], [`.studio`], [`Scene3D`], [The light from all around, and what shiny things reflect.],
+    [`id`], [`string`], [_unset_], [every thing], [Name for tests and tools.],
+    [`label`], [`Label`], [_required_], [`Scene3D`], [What it shows, for people who can't see it. `.decorative` if it says nothing.],
+    [`material`], [`Material`], [`Material()`], [`Mesh`], [What it is made of.],
+    [`origin`], [`Align?`], [`none`], [`Mesh`], [The point of it that lies at `at`: `.bottom` stands there. `none` is the middle.],
+    [`roll`], [`deg`], [`0deg`], [every thing], [Clockwise as seen from its front. The first of the three angles.],
+    [`scale`], [`float`], [`1`], [every thing], [How large it is, with 1 as its normal size.],
+    [`shape`], [`Shape`], [_required_], [`Mesh`], [What shape a thing has.],
+    [`tilt`], [`deg`], [`0deg`], [every thing], [Raises its front, until it looks up at 90deg.],
+    [`turn`], [`deg`], [`0deg`], [every thing], [Turns its front to the right side. The last of the three angles.],
+  )
+}
+
 #let argument-types = {
   set text(size: 8pt)
   set par(justify: false)
@@ -222,5 +247,21 @@
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: px = 0px`, `offset_y: px = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motion? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
     [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],
+  )
+}
+
+#let space-types = {
+  set text(size: 8pt)
+  set par(justify: false)
+  table(
+    columns: (80pt, 34pt, 1fr),
+    inset: (x: 3.5pt, y: 3.2pt),
+    table.header[Type][Kind][Cases, or fields with their defaults],
+    [`Camera`], [struct], [`turn: deg = 0deg`, `tilt: deg = 15deg`, `zoom: float = 1`, `look_at: float3? = none`, `shows: float? = none`, `parallel: bool = false`],
+    [`Cover`], [enum], [`auto`, `glass`],
+    [`Environment`], [struct], [`kind: Surroundings`, `strength: float = 1`, `lamp: float = 1`, `visible: bool = false`],
+    [`Material`], [struct], [`color: Color = .white`, `roughness: float = 0.5`, `metal: float = 0`, `coat: float = 0`, `glow: Color = .black`, `lit: bool = true`, `both_sides: bool = false`, `cover: Cover = .auto`],
+    [`Shape`], [enum], [`box(width: float, height: float, depth: float, radius: float = 0)`, `sphere(radius: float)`, `cylinder(radius: float, height: float)`, `cone(radius: float, height: float)`, `capsule(radius: float, height: float)`, `plane(width: float, depth: float)`, `panel(width: float, height: float)`, `disc(radius: float)`, `ring(radius: float, thickness: float)`],
+    [`Surroundings`], [enum], [`studio`, `sky(sun: float3)`, `even(color: Color)`],
   )
 }

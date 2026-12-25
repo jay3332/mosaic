@@ -353,7 +353,8 @@ impl Checker<'_> {
                 | ItemKind::Layout(_)
                 | ItemKind::Draw(_)
                 | ItemKind::Platform(_) => {
-                    ty = Some(TypeTable::VIEW);
+                    let sig = self.view_sig(id);
+                    ty = Some(sig.map_or(TypeTable::VIEW, |sig| sig.shows().ty()));
                     ChoiceKind::Component
                 }
                 _ => ChoiceKind::Other,

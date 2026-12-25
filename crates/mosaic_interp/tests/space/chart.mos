@@ -1,0 +1,48 @@
+//! Rain in three cities, as bars that can be turned.
+
+import scene3d.{Camera, Group, Material, Mesh, Scene3D}
+
+/// `rain` is in mm, for each month.
+struct City { name: string, rain: List<float> }
+
+const cities = [
+  City("Rome", [67, 73, 58, 81, 53, 34, 19, 37, 73, 113, 115, 81]),
+  City("Lisbon", [100, 85, 53, 68, 54, 16, 4, 6, 33, 101, 127, 127]),
+  City("Oslo", [55, 41, 52, 48, 60, 79, 95, 102, 88, 92, 82, 56]),
+]
+
+export component RainChart {
+  state turn = 32deg
+  computed tints = [color.data_1, color.data_2, color.data_3]
+
+  Column {
+    Scene3D(
+      "Rain in three cities, month by month",
+      camera: Camera(turn: turn, tilt: 28deg),
+      height: 420px,
+      pad: space.xl,
+    ) {
+      for (row, city) in cities.enumerated() key city.name {
+        Group(at: float3(0, 0, row * 2)) {
+          for (i, mm) in city.rain.enumerated() key i { Bar(at: float3(i, 0, 0), mm: mm, tint: tints[row]) }
+        }
+      }
+    }
+    Button(on click => turn += 40deg) { "Turn it" }
+  }
+}
+
+component Bar {
+  property mm: float
+  property tint: Color
+
+  Mesh(.box(0.7, mm / 25, 0.7), origin: .bottom, material: Material(tint))
+}
+
+test "looks the same" {
+  let view = render RainChart() at (700px, 480px)
+  expect view.matches_picture("rain")
+  expect view.find(.image, "Rain in three cities, month by month").bounds.height == 420px
+  view.find(.button, "Turn it").click()
+  expect view.matches_picture("rain from the side")
+}

@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{CompId, CompUse, FuncId, TyId};
+use mosaic_ir::{CompId, CompUse, FuncId, TyId, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, Ident};
 
 use super::super::Body;
@@ -49,6 +49,18 @@ impl<'a> Body<'_, 'a> {
                 .path_entry(&one.name, module, Wanted::Value)
                 .is_none()
             {
+                continue;
+            }
+            if call.sig.shows() == ViewKind::Thing {
+                let of = call.sig.sig.name;
+                self.report(
+                    Diagnostic::error(
+                        "space.argument",
+                        span_of(&one.name),
+                        format!("a gesture does nothing for `{of}`, which is a thing in space"),
+                    )
+                    .note("the `Scene3D` that it is in can have it"),
+                );
                 continue;
             }
             if call.sig.target == ViewTarget::Node(NodeKind::Span) {
@@ -174,7 +186,7 @@ impl<'a> Body<'_, 'a> {
         {
             let title = format!("use `{better}`");
             diagnostic.fix(FixStatus::Likely, title, name.span, better)
-        } else if self.c.every_view().prop(name.name).is_some() {
+        } else if self.c.every(ViewKind::Flat).prop(name.name).is_some() {
             diagnostic.note(format!(
                 "views have `{}`: it stands next to `use {of}`, not in it",
                 name.name
@@ -202,7 +214,7 @@ impl<'a> Body<'_, 'a> {
         {
             let title = format!("use `{better}`");
             diagnostic.fix(FixStatus::Likely, title, name.span, better)
-        } else if self.c.every_view().event(name.name).is_some() {
+        } else if self.c.every(ViewKind::Flat).event(name.name).is_some() {
             diagnostic.note(format!(
                 "views have `{}`: its handler stands next to `use {of}`, not in it",
                 name.name

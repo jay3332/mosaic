@@ -2,7 +2,7 @@
 
 use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_ir::{
-    EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable,
+    EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable, ViewKind,
 };
 
 use crate::checker::Checker;
@@ -32,13 +32,15 @@ pub(crate) struct Lang {
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
     pub claim: Option<FuncId>,
+    pub in_background: Option<FuncId>,
     pub encode: Option<FuncId>,
     pub decode: Option<FuncId>,
     pub min: Option<FuncId>,
     pub max: Option<FuncId>,
     pub clamp: Option<FuncId>,
-    /// The declaration of the arguments that every view takes, `View` in the library. It isn't a component by itself.
-    pub every_view: Option<OtherId>,
+    /// The declarations of the arguments that every view of a kind takes, by the number of the kind. In the library they have the names of
+    /// the types, `View` and `ScenePart`. They aren't components by themselves.
+    pub every: [Option<OtherId>; ViewKind::ALL.len()],
     /// `list.at`, made here.
     pub list_at: Option<FuncId>,
     /// `map.get`, made here.
@@ -69,6 +71,7 @@ impl Checker<'_> {
                         "print" => &mut lang.print,
                         "asset" => &mut lang.asset,
                         "claim" => &mut lang.claim,
+                        "in_background" => &mut lang.in_background,
                         "min" => &mut lang.min,
                         "max" => &mut lang.max,
                         "clamp" => &mut lang.clamp,

@@ -149,7 +149,7 @@ func c(m: int) -> int = twice(n => m / n)
 >> const.stops 3:30 `1 / n`: this call can't be computed, because it divides by zero
 >>   note: `twice` is a `const` function, so it is called when the program is checked if all arguments are constant
 
-## too much work stays a call
+## too much work stays a call, with a warning for each function
 const func count(to: int) -> int {
   var n = 0
   while n < to { n += 1 }
@@ -157,9 +157,77 @@ const func count(to: int) -> int {
 }
 func a() -> int = count(10)
 func b() -> int = count(1_000_000_000)
+func c() -> int = count(1_000_000_000) + count(2_000_000_000)
+const func other(to: int) -> int = count(to) + 1
+func d() -> int = other(1_000_000_000)
+func e(to: int) -> int = other(to)
+const f: int = count(1_000_000_000)
 >> const.stops 6:19 `count(10)`: this call can't be computed, because it divides by zero
 >>   4:10 `1 / (n - to)`: it stops here
 >>   note: `count` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> warning const.too_much 7:19 `count(1_000_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
+>>   note: `count` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
+>> warning const.too_much 10:19 `other(1_000_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
+>>   note: `other` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
+>> warning const.too_much 12:16 `count(1_000_000_000)`: the constant `f` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+
+## too much work with type parameters and functions of traits
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = self }
+const func rounds<T: Sized>(value: T) -> int {
+  var n = 0
+  while n < value.size() { n += 1 }
+  return n
+}
+func a() -> int = rounds(5)
+func b() -> int = rounds(1_000_000_000)
+func c() -> int = rounds(2_000_000_000)
+>> warning const.too_much 9:19 `rounds(1_000_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
+>>   note: `rounds` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
+
+## constants that are too much work each have a warning
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = self }
+func rounds(to: int) -> int {
+  var n = 0
+  while n < to { n += 1 }
+  return n
+}
+func sized<T: Sized>(value: T) -> int = rounds(value.size())
+const a = rounds(1_000_000_000)
+const b = rounds(1_000_000_000) + 1
+const c = a + 1
+const d = rounds(5)
+func e() -> int = a + a + c + d
+>> warning const.too_much 9:11 `rounds(1_000_000_000)`: the constant `a` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+>> warning const.too_much 10:11 `rounds(1_000_000_000) + 1`: the constant `b` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+
+## the same with functions of traits
+trait Sized { func size() -> int }
+extend int: Sized { func size() -> int = self }
+func rounds<T: Sized>(value: T) -> int {
+  var n = 0
+  while n < value.size() { n += 1 }
+  return n
+}
+const a = rounds(1_000_000_000)
+const b = rounds(5)
+>> warning const.too_much 8:11 `rounds(1_000_000_000)`: the constant `a` is too much work to compute before the program runs, so it is computed when it is first used
+>>   note: up to 2 million calls and rounds of loops are tried at every check
+
+## as much work as there may be
+const func rounds(to: int) -> int {
+  var n = 0
+  while n < to { n += 1 }
+  return n
+}
+func a() -> int = rounds(1_999_999)
+func b() -> int = rounds(2_000_000)
+>> warning const.too_much 7:19 `rounds(2_000_000)`: this is too much work to compute before the program runs, so it is called when the program gets here
+>>   note: `rounds` is a `const` function: with constant arguments, up to 2 million calls and rounds of loops are tried at every check. If it is only for the running program, leave out `const`
 
 ## functions that call themselves
 const func down(n: int) -> int = if n == 0 { down(3) } else { n }
@@ -228,3 +296,32 @@ func b(text: string) -> bool = Regex.of("a(b)").matches(text)
 func c(text: string, pattern: string) -> bool = Regex.of(pattern).matches(text)
 >> const.stops 1:32 `Regex.of("a(b")`: this call can't be computed, because it panics with "the pattern “a(b” is wrong at character 2: This “(” is never closed. For the character itself, write “\(”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## the pattern of a text without cases
+func a(text: string) -> bool = Regex.of("(?i)é(").matches(text)
+func b(text: string) -> bool = Regex.of("(?i)ж(").matches(text)
+func c(text: string) -> bool = Regex.of("(?i)é").matches(text)
+func d(text: string) -> bool = Regex.of("(?i)Σµა(").matches(text)
+func e(text: string) -> bool = Regex.of("(?i)[α-ω").matches(text)
+func f(text: string) -> bool = Regex.of("(?i)[α-ω]+").matches(text)
+>> const.stops 1:32 `Regex.of("(?i)é(")`: this call can't be computed, because it panics with "the pattern “(?i)é(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 2:32 `Regex.of("(?i)ж(")`: this call can't be computed, because it panics with "the pattern “(?i)ж(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 4:32 `Regex.of("(?i)Σµა(")`: this call can't be computed, because it panics with "the pattern “(?i)Σµა(” is wrong at character 8: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 5:32 `Regex.of("(?i)[α-ω")`: this call can't be computed, because it panics with "the pattern “(?i)[α-ω” is wrong at character 5: This “[” is never closed. For the character itself, write “\[”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## numbers of the library that would stop
+func a() -> string = 255.text(base: 40)
+func b() -> int? = int.parse("ff", base: 1)
+func c() -> int = 10.pow(12)
+func d() -> string = 255.text(base: 16)
+func e(n: int) -> string = n.text(base: 40)
+>> const.stops 1:22 `255.text(base: 40)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
+>>   note: `int.text` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 2:20 `int.parse("ff", base: 1)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
+>>   note: `int.parse` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 3:19 `10.pow(12)`: this call can't be computed, because a result doesn't fit in its type
+>>   note: `int.pow` is a `const` function, so it is called when the program is checked if all arguments are constant

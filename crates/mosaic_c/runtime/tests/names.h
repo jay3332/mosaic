@@ -1,7 +1,7 @@
 // Names of properties, events and the like in Mosaic. Made by tools/abi.py.
 #include <stdint.h>
 
-enum { KIND_EXTENT, KIND_F32, KIND_ENUM, KIND_I32, KIND_TRACKS, KIND_BOOL, KIND_PAINT, KIND_COLOR, KIND_SHADOW, KIND_FONT, KIND_STR, KIND_MOTION, KIND_TRANSITION, KIND_IMAGE, KIND_ICON };
+enum { KIND_EXTENT, KIND_F32, KIND_ENUM, KIND_I32, KIND_TRACKS, KIND_BOOL, KIND_PAINT, KIND_COLOR, KIND_SHADOW, KIND_FONT, KIND_STR, KIND_MOTION, KIND_TRANSITION, KIND_IMAGE, KIND_ICON, KIND_NUMBERS };
 static const struct {
   const char *name;
   uint8_t kind;
@@ -122,9 +122,21 @@ static const struct {
     {"max_width_size", KIND_EXTENT},
     {"min_height_size", KIND_EXTENT},
     {"max_height_size", KIND_EXTENT},
+    {"direction", KIND_ENUM},
+    {"at", KIND_NUMBERS},
+    {"turn", KIND_NUMBERS},
+    {"tilt", KIND_NUMBERS},
+    {"roll", KIND_NUMBERS},
+    {"origin", KIND_NUMBERS},
+    {"shape", KIND_NUMBERS},
+    {"material", KIND_NUMBERS},
+    {"middle", KIND_NUMBERS},
+    {"distance", KIND_NUMBERS},
+    {"parallel", KIND_NUMBERS},
+    {"environment", KIND_NUMBERS},
 };
-static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
-static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};
+static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", "SceneView", "Group", "Mesh", 0};
+static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "measure", 0};
 static const char *const align_names[] = {"start", "center", "end", "stretch", "baseline", "top_start", "top", "top_end", "bottom_start", "bottom", "bottom_end", 0};
 static const char *const justify_names[] = {"start", "center", "end", "between", "around", "evenly", 0};
 static const char *const axis_names[] = {"vertical", "horizontal", "both", 0};

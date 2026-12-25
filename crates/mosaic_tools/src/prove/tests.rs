@@ -35,7 +35,7 @@ export component BookRow {
   Row(pad: space.md, gap: space.md) {
     Text(title, fill: true, overflow: .ellipsis)
     Text(note, color: color.text_muted)
-    Button(min_width: 64px, on click => open()) { \"Open\" }
+    Button(on click => open()) { \"Open\" }
   }
 
   spec {
@@ -56,13 +56,7 @@ fn what_is_offered_is_proved() {
     assert_eq!((counts.proved, counts.refuted), (1, 2));
     let fixes = &proven.problems[0].fixes;
     let titles: Vec<_> = fixes.iter().map(|fix| fix.title.as_str()).collect();
-    assert_eq!(
-        titles,
-        [
-            "cut `note` with `overflow: .ellipsis`",
-            "let long words of `note` break with `min_width: 0px`"
-        ]
-    );
+    assert_eq!(titles, ["cut `note` with `overflow: .ellipsis`"]);
     let [edit] = &fixes[0].edits[..] else {
         panic!("{:?}", fixes[0].edits)
     };
@@ -73,4 +67,47 @@ fn what_is_offered_is_proved() {
     let proven = prove(&workspace, None).unwrap();
     assert_eq!(proven.sum().proved, 3, "{changed}");
     assert_eq!(proven.exit(), Exit::Fine);
+}
+
+/// Things in space change nothing around their scene. What their components do by themselves isn't followed, and that is said.
+#[test]
+fn a_scene_has_a_box_and_a_name() {
+    let code = "\
+import scene3d.{Camera, Mesh, Scene3D}
+
+export component Towers {
+  property zoom: float
+  state wide = false
+
+  Row(pad: 8px) {
+    Scene3D(\"Three towers\", camera: Camera(zoom: zoom, shows: 2)) {
+      for i in 0..<3 { Mesh(.box(1, 2, 1), at: float3(i * 2, 0, 0)) }
+    }
+    Button(on click => wide = !wide) { \"Wide\" }
+  }
+
+  spec {
+    given self.width in 320px..1200px
+    assert fits(self)
+    assert self.height == 256px
+    assert self.children[0].width <= 320px
+    assert self.descendants.count == 3
+    assert no_dead_ends(self)
+  }
+}
+";
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", code)]);
+    assert!(!workspace.diagnostics().any(Diagnostic::is_error));
+    let proven = prove(&workspace, None).unwrap();
+    let counts = proven.sum();
+    assert_eq!((counts.proved, counts.refuted, counts.unknown), (4, 0, 1));
+    let [open] = &proven.problems[..] else {
+        panic!("{:?}", proven.problems)
+    };
+    let [label] = &open.labels[..] else {
+        panic!("{open:?}")
+    };
+    assert_eq!(label.message, "the prover doesn't follow things in space");
+    assert!(code[label.span.start as usize..].starts_with("Scene3D(\"Three towers\""));
 }

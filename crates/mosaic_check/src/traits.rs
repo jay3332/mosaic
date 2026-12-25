@@ -191,7 +191,7 @@ impl Checker<'_> {
             return false;
         }
         seen.push(ty);
-        if matches!(self.kind(ty), Ty::Func { .. } | Ty::View) {
+        if matches!(self.kind(ty), Ty::Func { .. }) || self.kind(ty).is_view() {
             return true;
         }
         let parts = self.parts_of(ty);

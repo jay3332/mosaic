@@ -362,11 +362,11 @@ mod driver {
             }
             device.submit();
             let commands = since(start);
-            let card = timer.and_then(Timer::wait);
-            if card.is_none() {
+            let card = timer.and_then(Timer::wait).or_else(|| {
                 let pixel = mosaic_paint::IRect::new(0, 0, 1, 1);
                 device.read(mosaic_gpu::Target::Texture(target), pixel);
-            }
+                timer.and_then(Timer::wait)
+            });
             // The first ones make what the next ones find.
             if i > 3 {
                 times.0[0].add(commands);

@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_ir::Program;
+use mosaic_shader::MOST_ROUNDS;
 
 use super::{Case, Rng, compile, setting, with_arguments};
 
@@ -82,7 +83,7 @@ pub fn random_cases(seed: u64, count: usize, computes: bool) -> (Program, Vec<Ca
         std::fs::write(format!("{to}/random.mos"), &g.out).expect("a folder");
     }
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(compile(&g.out), &names)
+    with_arguments(compile(&g.out), &names, MOST_ROUNDS)
 }
 
 /// The seeds that a test runs: `MOSAIC_SEEDS` of them, from `MOSAIC_SEED` on.
@@ -94,6 +95,8 @@ pub fn seeds() -> std::ops::Range<u64> {
 impl Gen {
     fn function(&mut self, name: &str) {
         self.lets.clear();
+        // Some give everything back that short branches or products change, so that nothing wrong is lost.
+        let gives_all = self.rng.below(3) == 0;
         let result = self.rng.pick(&[
             Kind::Int,
             Kind::Int,
@@ -107,6 +110,7 @@ impl Gen {
             self.out,
             "export func {name}(a: int, b: int, q: uint8, d: bool, u: uint32, e: (float32, float32)) -> {} {{",
             match result {
+                _ if gives_all => "int",
                 Kind::Int => "int",
                 Kind::Small => "uint8",
                 Kind::Bits => "uint32",
@@ -119,6 +123,14 @@ impl Gen {
         self.out += "  var s = Box(a: b & 255, b: q, c: d, xs: [a, 2, b])\n";
         for _ in 0..2 + self.rng.below(5) {
             self.statement(2, 1);
+        }
+        if gives_all {
+            match self.rng.below(2) {
+                0 => self.short(1),
+                _ => self.products(1),
+            }
+            self.out += "  return (y.wrapping_mul(4) ^ x).wrapping_add(s.a)\n}\n";
+            return;
         }
         let value = self.value(result, 3);
         writeln!(self.out, "  return {value}\n}}").unwrap();
@@ -136,8 +148,67 @@ impl Gen {
         self.lets.truncate(lets);
     }
 
+    /// Gives a whole number a value from others without a check, so compilers can join it with what is around it.
+    fn wrapping(&mut self, indent: usize) {
+        let [to, from, other] = [(); 3].map(|()| self.rng.pick(&["x", "y", "s.a"]));
+        let number = self.rng.pick(&["1", "3", "5", "8"]);
+        let value = match self.rng.below(7) {
+            0..=2 => format!("{from}.wrapping_add({other})"),
+            3 => format!("{from}.wrapping_add({number})"),
+            4 => format!("{from} ^ {other}"),
+            5 => format!("{from} & 255"),
+            _ => format!("{from} >> 2"),
+        };
+        self.line(indent, &format!("{to} = {value}"));
+    }
+
+    /// Products of numbers that are products and sums themselves, often with an even constant, and sums of products with a common factor. NVIDIA's
+    /// compiler for Vulkan took some of them for 0.
+    fn products(&mut self, indent: usize) {
+        for _ in 0..5 {
+            let to = self.rng.pick(&["x", "y", "s.a"]);
+            // The first two are as they came from outside.
+            let [a, b, c] = [(); 3].map(|()| self.rng.pick(&["a", "b", "x", "x", "y", "s.a"]));
+            let even = self.rng.pick(&["8", "64", "256", "65536"]);
+            let value = match self.rng.below(8) {
+                0 | 1 => format!("{a}.wrapping_mul({b}).wrapping_add({even})"),
+                2 => format!("{a}.wrapping_mul(5).wrapping_add({even})"),
+                3 | 4 => format!("{a}.wrapping_mul({b}).wrapping_add({c})"),
+                5 => format!("({a}.wrapping_mul({b}) & 255).wrapping_add({c})"),
+                _ => {
+                    let sum =
+                        format!("{a}.wrapping_mul({b}).wrapping_add({a}.wrapping_mul({even}))");
+                    format!("({sum} & 255).wrapping_add({c})")
+                }
+            };
+            self.line(indent, &format!("{to} = {value}"));
+        }
+    }
+
+    /// Short branches whose values come from each other, sometimes two that ask the same, or one that leaves a loop. NVIDIA's compiler for
+    /// Vulkan mixed up what was before them and what is after.
+    fn short(&mut self, indent: usize) {
+        let condition = self.rng.pick(&["d", "!d", "k > 99", "a < b", "s.c"]);
+        for _ in 0..1 + self.rng.below(2) {
+            self.line(indent, &format!("if {condition} {{"));
+            for _ in 0..1 + self.rng.below(3) {
+                self.wrapping(indent + 1);
+            }
+            if self.loops > 0 && self.rng.below(4) == 0 {
+                self.line(indent + 1, "break");
+            } else if self.rng.below(3) == 0 {
+                self.line(indent, "} else {");
+                self.wrapping(indent + 1);
+            }
+            self.line(indent, "}");
+            if self.rng.below(2) == 0 {
+                self.wrapping(indent);
+            }
+        }
+    }
+
     fn statement(&mut self, depth: u32, indent: usize) {
-        let choice = self.rng.below(if depth == 0 { 9 } else { 15 });
+        let choice = self.rng.below(if depth == 0 { 9 } else { 19 });
         let text = match choice {
             0 => format!("x = {}", self.value(Kind::Int, 2)),
             1 => {
@@ -188,6 +259,14 @@ impl Gen {
                 self.loops -= 1;
                 self.lets.truncate(lets);
                 "}".into()
+            }
+            15..=17 => {
+                self.short(indent);
+                return;
+            }
+            18 => {
+                self.products(indent);
+                return;
             }
             _ => {
                 let condition = self.value(Kind::Bool, 2);

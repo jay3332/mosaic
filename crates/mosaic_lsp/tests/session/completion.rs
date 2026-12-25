@@ -235,6 +235,10 @@ fn words_come_where_they_fit() {
         ("struct A {\n  a: int\n  priv‸\n}", "private"),
         ("service a {\n  private st‸\n}", "state"),
         ("struct A {\n  a: int\n  private mu‸\n}", "mutating func"),
+        ("con‸", "const"),
+        ("const f‸", "func"),
+        ("struct A {\n  a: int\n  const f‸\n}", "func"),
+        ("extend int {\n  static con‸\n}", "const func"),
         ("component A {\n  spec {\n    a‸\n  }\n}", "assert"),
         ("test \"adds\" {\n  ex‸\n}", "expect"),
         // What has begun goes on.
@@ -273,6 +277,9 @@ fn words_come_where_they_fit() {
     for word in ["return", "if", "state", "component"] {
         assert!(!list.has(word), "`{word}` after a dot");
     }
+    assert!(editor.complete("con‸").has("const func"));
+    let list = editor.complete("struct A {\n  a: int\n  c‸\n}");
+    assert!(list.has("const func") && list.has("static const func"));
     let list = editor.complete("‸");
     for word in [
         "component",
@@ -479,6 +486,8 @@ fn imports_know_modules_and_names() {
         ("import ga‸", "garden"),
         ("import garden.{Mo‸}", "Mood"),
         ("import garden.{Plant, ‸}", "Mood"),
+        ("import sce‸", "scene3d"),
+        ("import scene3d.{Me‸}", "Mesh"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");
@@ -486,6 +495,24 @@ fn imports_know_modules_and_names() {
     let mood = list.item("Mood");
     let docs = mood.at("documentation.value").and_then(Json::as_str);
     assert!(docs.is_some_and(|docs| docs.contains("How a plant feels")));
+}
+
+/// They are in the library, and need an import all the same.
+#[test]
+fn things_in_space_are_offered_with_their_import() {
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { Scene3‸ }");
+    let new = list.accept("Scene3D");
+    assert!(new.starts_with("import scene3d.{Scene3D}\n\n"), "{new}");
+    let scene =
+        "import scene3d.{Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mes‸\n  }\n}\n";
+    let list = editor.complete(scene);
+    let new = list.accept("Mesh");
+    assert!(new.starts_with("import scene3d.{Scene3D, Mesh}\n"), "{new}");
+    let own = "import scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mesh(sha‸)\n  }\n}\n";
+    assert_eq!(editor.complete(own).first(), "shape");
+    let every = own.replace("sha‸", ".sphere(1), til‸");
+    assert_eq!(editor.complete(&every).first(), "tilt");
 }
 
 #[test]

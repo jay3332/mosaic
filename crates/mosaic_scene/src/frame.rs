@@ -7,6 +7,7 @@ use mosaic_abi::{EventId, NodeKind};
 use crate::canvas::Canvas;
 use crate::node::{Content, Flags, Watcher, dirty};
 use crate::scene::Window;
+use crate::space::Step;
 use crate::tree::View;
 use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
 
@@ -43,6 +44,7 @@ impl Scene {
         motion::after_layout(self);
         self.arrange(host);
         self.draw_canvases(host);
+        self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
         let (moves, damage) = self.present();
@@ -67,6 +69,11 @@ impl Scene {
                 break;
             }
             if self.tell_sizes(host, now) {
+                continue;
+            }
+            if self.in_space(Step::Tell) {
+                self.deliver(host);
+                host.settle(self, now);
                 continue;
             }
             host.mounted(self, now);
@@ -260,7 +267,7 @@ impl Scene {
             if node.kind == NodeKind::Scroll {
                 node.set(Flags::SCROLL_CHECK);
             }
-            if node.kind == NodeKind::Canvas {
+            if matches!(node.kind, NodeKind::Canvas | NodeKind::SceneView) {
                 // Its content can get another size while its box stays.
                 canvases.push(ix);
             }
@@ -282,7 +289,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: Some(&ran),
         };
@@ -343,7 +349,7 @@ impl Scene {
         {
             self.nodes[parent].set(Flags::SCROLL_CHECK);
         }
-        if kind == NodeKind::Canvas {
+        if matches!(kind, NodeKind::Canvas | NodeKind::SceneView) {
             self.mark_redraw_if_resized(ix);
         }
         let node = &self.nodes[ix];
@@ -483,6 +489,9 @@ impl Scene {
     }
 
     fn mark_redraw_if_resized(&mut self, ix: u32) {
+        if self.in_space(Step::Resized(ix)) {
+            return;
+        }
         let size = self.drawing_size(ix);
         let same = matches!(&self.nodes[ix].content, Content::Canvas(d) if d.size == size);
         if !same {
@@ -491,17 +500,17 @@ impl Scene {
     }
 
     /// Size of the content box of a node.
-    fn drawing_size(&self, ix: u32) -> Size {
+    pub(crate) fn drawing_size(&self, ix: u32) -> Size {
         let node = &self.nodes[ix];
-        let [top, right, bottom, left] = self.geometry().insets(&node.layout);
-        let rect = node.full_rect(self.rtl);
+        let [top, right, bottom, left] = self.geometry().insets(node);
+        let rect = node.full_rect();
         Size {
             width: (rect.width - left - right).max(0.0),
             height: (rect.height - top - bottom).max(0.0),
         }
     }
 
-    /// Lets the program draw canvases that changed.
+    /// Lets the program draw canvases that changed, and paints scenes in space.
     fn draw_canvases(&mut self, host: &mut dyn Host) {
         for ix in std::mem::take(&mut self.redraw) {
             if !self.nodes[ix].has(Flags::REDRAW.and(Flags::ATTACHED)) {
@@ -512,9 +521,13 @@ impl Scene {
                 // The program doesn't have it anymore.
                 continue;
             }
+            if self.in_space(Step::Paint(ix)) {
+                continue;
+            }
             let size = self.drawing_size(ix);
             let fonts = self.fonts.get_mut();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            let rtl = self.nodes[ix].is_rtl();
+            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

@@ -19,9 +19,11 @@ mosaic_paint = { path = "crates/mosaic_paint" }
 mosaic_image = { path = "crates/mosaic_image" }
 mosaic_text = { path = "crates/mosaic_text" }
 mosaic_layout = { path = "crates/mosaic_layout" }
+mosaic_live = { path = "crates/mosaic_live" }
 mosaic_locale = { path = "crates/mosaic_locale" }
 mosaic_shader = { path = "crates/mosaic_shader" }
 mosaic_solver = { path = "crates/mosaic_solver" }
+mosaic_space = { path = "crates/mosaic_space" }
 mosaic_check = { path = "crates/mosaic_check" }
 mosaic_package = { path = "crates/mosaic_package" }
 mosaic_scene = { path = "crates/mosaic_scene" }

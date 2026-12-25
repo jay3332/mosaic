@@ -449,7 +449,7 @@ impl<'a> Checker<'a> {
         let what = match self.kind(ty) {
             Ty::Void => "has no value",
             Ty::Never => "never gets a value",
-            Ty::View => "only exists in a component",
+            Ty::View | Ty::ScenePart => "only exists in a component",
             Ty::Func { is_async, ret, .. } if *is_async || *ret == TypeTable::VOID => {
                 "can have effects"
             }

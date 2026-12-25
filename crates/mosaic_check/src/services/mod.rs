@@ -6,7 +6,7 @@ mod tests;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
-    BlockId, CellKind, Code, CompId, CompUse, Component, ExprKind, Program, ServiceId, View,
+    Block, BlockId, CellKind, Code, CompId, CompUse, Component, ExprKind, Program, ServiceId, View,
 };
 
 use crate::checker::Checker;
@@ -34,6 +34,7 @@ pub fn missing_services(program: &Program, root: CompId, provided: &[ServiceId])
     let mut reach = Reach {
         program,
         seen: Set::default(),
+        given: Set::default(),
         missing: Vec::new(),
     };
     let mut provided = provided.to_vec();
@@ -46,6 +47,8 @@ pub fn missing_services(program: &Program, root: CompId, provided: &[ServiceId])
 struct Reach<'p> {
     program: &'p Program,
     seen: Set<(CompId, Vec<ServiceId>)>,
+    /// Blocks in values, also with the services there: a function can show itself.
+    given: Set<(*const Block, Vec<ServiceId>)>,
     missing: Vec<Missing>,
 }
 
@@ -163,7 +166,10 @@ impl<'p> Reach<'p> {
         let mut look = Look::new(self.program);
         look.views_in(&value.expr);
         for block in look.blocks {
-            self.block(comp, block, provided, top, at);
+            let of = std::ptr::from_ref(&comp.blocks[block]);
+            if self.given.insert((of, provided.to_vec())) {
+                self.block(comp, block, provided, top, at);
+            }
         }
         for usage in &look.comps {
             self.instance(usage.comp, provided, top, at.unwrap_or(usage.span));
@@ -215,6 +221,8 @@ fn around_slots(program: &Program, id: CompId, depth: usize) -> Option<Vec<Servi
         });
     };
     let mut open: Vec<(BlockId, Vec<ServiceId>)> = Vec::new();
+    // Blocks that were given to other components: a function can show itself.
+    let mut seen: Set<(BlockId, Vec<ServiceId>)> = Set::default();
     if !comp.blocks.is_empty() {
         open.push((BlockId(0), Vec::new()));
     }
@@ -253,7 +261,8 @@ fn around_slots(program: &Program, id: CompId, depth: usize) -> Option<Vec<Servi
                         if passes_on {
                             add(&inside);
                         }
-                        open.extend(look.blocks.into_iter().map(|b| (b, inside.clone())));
+                        let blocks = look.blocks.into_iter().map(|b| (b, inside.clone()));
+                        open.extend(blocks.filter(|of| seen.insert(of.clone())));
                     }
                 }
                 View::ProvideService { service, body, .. } => {
@@ -273,9 +282,8 @@ fn is_view(program: &Program, code: &Code) -> bool {
         other => other,
     };
     match ty {
-        mosaic_ir::Ty::View => true,
-        mosaic_ir::Ty::Func { ret, .. } => *ret == mosaic_ir::TypeTable::VIEW,
-        _ => false,
+        mosaic_ir::Ty::Func { ret, .. } => mosaic_ir::ViewKind::of(*ret).is_some(),
+        _ => ty.is_view(),
     }
 }
 

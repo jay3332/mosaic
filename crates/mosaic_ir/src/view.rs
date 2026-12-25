@@ -5,7 +5,7 @@ use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
 
 use crate::{
     BlockId, CellId, Code, ContextId, Expr, Func, FuncId, GenericParam, Implements, Pattern,
-    Provided, ServiceId, TyId,
+    Provided, ServiceId, TyId, TypeTable,
 };
 
 /// Anything with instances.
@@ -17,6 +17,8 @@ pub struct Component {
     pub path: Symbol,
     /// Which kind of thing it is.
     pub kind: CompKind,
+    /// Where it can stand: the kind of its root view.
+    pub shows: ViewKind,
     /// How a drawing gives the color at each position, if it is written so.
     pub pixel: Option<Pixel>,
     /// `export`
@@ -37,6 +39,8 @@ pub struct Component {
     pub watches: Vec<Watch>,
     /// `mount` members: async functions without parameters.
     pub mounts: Vec<FuncId>,
+    /// What it says about the page that it is shown on, with `page(…)`: each fact at most once.
+    pub page: Vec<(PageFact, Code)>,
     /// View blocks. The first is the root, for kinds that have views.
     pub blocks: IndexVec<BlockId, Block>,
     /// The service it implements.
@@ -48,6 +52,106 @@ pub struct Component {
     pub uses_size: Option<Sides>,
     /// Where it is declared.
     pub span: Span,
+}
+
+/// Kinds of views, by where they can stand. Nothing makes one kind out of another. After `mono` all have the type of flat ones.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum ViewKind {
+    /// Among flat views, with the type `View`.
+    #[default]
+    Flat,
+    /// Among things in space, with the type `ScenePart`.
+    Thing,
+}
+
+impl ViewKind {
+    /// Every kind.
+    pub const ALL: [Self; 2] = [Self::Flat, Self::Thing];
+
+    /// The name of the type of such views. The library also has what all of them take under it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "View",
+            Self::Thing => "ScenePart",
+        }
+    }
+
+    /// The type that views of this kind have.
+    pub const fn ty(self) -> TyId {
+        match self {
+            Self::Flat => TypeTable::VIEW,
+            Self::Thing => TypeTable::SCENE_PART,
+        }
+    }
+
+    /// The kind of views with this type, if it is one of views.
+    pub fn of(ty: TyId) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.ty() == ty)
+    }
+
+    /// The kind of a node.
+    pub const fn of_node(node: NodeKind) -> Self {
+        if node.is_thing() {
+            Self::Thing
+        } else {
+            Self::Flat
+        }
+    }
+
+    /// The kind of what stands in a node.
+    pub const fn in_node(node: NodeKind) -> Self {
+        if node.is_thing() || matches!(node, NodeKind::SceneView) {
+            Self::Thing
+        } else {
+            Self::Flat
+        }
+    }
+}
+
+/// Something that a page says about itself. Of all components that are shown, the last one that says it counts, in the order of the tree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum PageFact {
+    /// `string`: the title of the window too, on every target.
+    Title,
+    /// `string`
+    Description,
+    /// `image?`: what is shown where people link to it.
+    Picture,
+    /// `bool`: whether search engines may list it.
+    Listed,
+    /// `Json?`: structured data.
+    About,
+    /// `List<string>`: addresses of other forms of it.
+    Also,
+}
+
+impl PageFact {
+    /// All of them.
+    pub const ALL: [Self; 6] = [
+        Self::Title,
+        Self::Description,
+        Self::Picture,
+        Self::Listed,
+        Self::About,
+        Self::Also,
+    ];
+
+    /// Its name in the program.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Description => "description",
+            Self::Picture => "picture",
+            Self::Listed => "listed",
+            Self::About => "about",
+            Self::Also => "also",
+        }
+    }
+
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|fact| fact.name() == name)
+    }
 }
 
 /// Sides of a size.
@@ -164,7 +268,15 @@ pub struct LoadText {
     pub inputs: Vec<CellId>,
     /// Cells that its text names, but that aren't inputs because it can write them.
     pub written: BitSet,
+    /// It waits for nothing but [`ExprKind::Background`](crate::ExprKind::Background), calls no service and writes no state. Then a run whose inputs
+    /// have changed may go on for a while ([`OUTDATED_FOR`]) before the next one begins, and if it ends by then, its result is the last value,
+    /// while the cell stays `loading`.
+    pub only_computes: bool,
 }
+
+/// For how long, in ms, a run of an `async computed` that [only computes](LoadText::only_computes) may go on, counted from the first change of an
+/// input since it began.
+pub const OUTDATED_FOR: f64 = 250.0;
 
 /// A property.
 #[derive(Clone, Debug)]

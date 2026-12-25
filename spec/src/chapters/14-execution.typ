@@ -136,7 +136,7 @@ In words: the cell has the new value afterwards. It counts as a change only if t
 
 === Waiting for a size <execution-size>
 
-The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
+The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`. A component that is a thing in space has no size (#code-ref("space.argument")).
 
 Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. Bodies of handlers and lambdas count as code of their own.
 

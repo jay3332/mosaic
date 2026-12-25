@@ -1,6 +1,8 @@
 use super::*;
 
 const PROGRAM: &str = "\
+import scene3d.{Camera, Material, Mesh, Scene3D}
+
 component Save {
   property label: string = \"Save\"
   Button(label, on click {})
@@ -23,6 +25,11 @@ component Nothing {
 component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
+}
+component Plate {
+  Scene3D(\"A plate\", camera: Camera(tilt: 0deg, shows: 1, parallel: true), size: 60px) {
+    Mesh(.panel(1, 1), material: Material(#ff0000, lit: false))
+  }
 }
 ";
 
@@ -60,6 +67,25 @@ fn a_sheet_has_the_pictures_as_they_are() {
                 "{shot}"
             );
         }
+    }
+}
+
+/// The picture of a scene in space is made again for each scale, and not a small one made larger.
+#[test]
+fn things_in_space_are_sharp_at_each_scale() {
+    const RED: u32 = 0xff00_00ff;
+    let mut shots = shots("Plate", &[("size", "60x60")]);
+    for scale in [1.0, 3.0] {
+        let picture = shots.single(0, Some(scale)).pixels;
+        let side = picture.bounds().right;
+        let row: Vec<u32> = (0..side).map(|x| picture.get(x, side / 2)).collect();
+        // The plate is 28.2px wide.
+        let red = row.iter().filter(|pixel| **pixel == RED).count() as f32 / scale;
+        assert!((26.0..=29.0).contains(&red), "{scale}: {red}");
+        let edges = row
+            .iter()
+            .filter(|pixel| **pixel != RED && **pixel != row[0]);
+        assert!(edges.count() <= 2, "{scale}");
     }
 }
 

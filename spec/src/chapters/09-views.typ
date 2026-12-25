@@ -21,6 +21,7 @@ It isn't run like the body of a function. It describes a list of views, in the o
   [`provide c = e { … }`], [The views of the block, which see the value (#sec("components-contexts"))],
 )
 
+In a block for things in space, the views have the type `ScenePart`, and a string isn't one of them (#sec("space-kinds")).
 An expression that converts to `string` or `View` only through an interpolation isn't enough: `count` is wrong where `"$count"` is right.
 A `View?` is unwrapped with `if let`. An arm of `match` may have a single statement after `=>` instead of a block.
 
@@ -155,6 +156,7 @@ These are implemented by each target. Everything else in the standard library is
   [`TextInput`], [Text that can be edited], [#sec("text-editing")],
   [`Image`, `Icon`], [A picture, and a drawing in the text color], [#sec("layout-pictures")],
   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
+  [`Scene3D`], [Things in space, as a camera sees them], [#sec("space")],
 )
 
 Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
@@ -169,7 +171,7 @@ An item stays, however far away it is, while it or something in it has the focus
 
 == Universal arguments <views-arguments>
 
-Every view, built in or not, accepts the #term("universal argument")[universal arguments]:
+Every view with a box in the window, built in or not, accepts the #term("universal argument")[universal arguments]. Things in space have a list of their own (#sec("appendix-properties-things")), for which the steps below are the same.
 
 #table(
   columns: (auto, 1fr),
@@ -204,7 +206,7 @@ Which of several values wins is defined in #sec("style-precedence").
 ```mosaic
 component Tag {
   property color: Color
-  Row(background: self.color, on click => print("tag")) { "tag" }
+  Row(background: color, on click => print("tag")) { "tag" }
 }
 
 component Example {

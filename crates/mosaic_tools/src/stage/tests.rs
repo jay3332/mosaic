@@ -37,7 +37,7 @@ fn refused(workspace: &Workspace, what: &str, settings: &[(&str, &str)]) -> Stri
 }
 
 /// The tree without places and sizes.
-fn words(stage: &Stage) -> String {
+fn words(stage: &mut Stage) -> String {
     let lines = stage.tree().lines.into_iter().map(|line| {
         let view = mosaic_scene::Line {
             place: mosaic_scene::Place::Inline,
@@ -157,17 +157,17 @@ fn addresses() {
     let app = workspace(&[("main.mos", APP)]);
     let mut first =
         Stage::of(Play::new(&app, &Subject::App(None), &Surroundings::default()).unwrap()).unwrap();
-    assert_eq!(words(&first), "First \"first\"");
+    assert_eq!(words(&mut first), "First \"first\"");
     assert_eq!(first.name(), "Places");
     assert_eq!(
         first.session().scene().window_size(),
         Size::new(300.0, 200.0)
     );
     let mut note = open_one(&app, "/note/7", &[]);
-    assert_eq!(words(&note), "Note \"note 7\"");
+    assert_eq!(words(&mut note), "Note \"note 7\"");
     assert_eq!(note.name(), "Places /note/7");
     assert_eq!(
-        words(&open_one(&app, "/files/a/b.txt", &[])),
+        words(&mut open_one(&app, "/files/a/b.txt", &[])),
         "Note \"note a/b.txt\""
     );
     let text = refused(&app, "/not/7", &[]);
@@ -192,7 +192,7 @@ fn errors_elsewhere_do_not_matter() {
     ];
     let mut small = workspace(&files);
     let mut good = open_one(&small, "Good", &[]);
-    assert_eq!(words(&good), "Text \"good\"");
+    assert_eq!(words(&mut good), "Text \"good\"");
     assert_eq!(good.notes().left_out, ["bad.mos", "uses_bad.mos"]);
     for what in ["Bad", "UsesBad"] {
         let text = refused(&small, what, &[]);
@@ -228,7 +228,8 @@ component Wrong {
     )]);
     let mut wrong = open_one(&small, "Wrong", &[("props", "{\"list\": [1]}")]);
     let stop = wrong.stop().unwrap();
-    assert_eq!(wrong.place(stop.span.unwrap()), "main.mos:7:18", "{stop:?}");
+    let place = stop.place.as_ref().map(ToString::to_string);
+    assert_eq!(place.as_deref(), Some("main.mos:7:18"), "{stop:?}");
     assert_eq!(wrong.notes().exit(), crate::Exit::Problem);
 
     let mut endless = open_one(&small, "Endless", &[]);
@@ -237,7 +238,7 @@ component Wrong {
     let stop = endless.stop().unwrap();
     assert_eq!(stop.code, "program.interrupted");
     assert!(stop.message.contains("doesn't end"), "{}", stop.message);
-    assert!(endless.place(stop.span.unwrap()).starts_with("main.mos:3:"));
+    assert_eq!(stop.place.unwrap().from.0, 3);
 }
 
 const PEOPLE: &str = "\
@@ -262,9 +263,9 @@ fn what_nobody_gives_is_made_up() {
         "{made_up:?}"
     );
     assert!(
-        words(&stage).contains("Ana de Vries, hi, false"),
+        words(&mut stage).contains("Ana de Vries, hi, false"),
         "{}",
-        words(&stage)
+        words(&mut stage)
     );
     let mut again = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);
     assert_eq!(again.notes().made_up, made_up);
@@ -294,10 +295,18 @@ service Fine for http {
 fn nothing_gets_out() {
     let small = workspace(&[("main.mos", LETTERS)]);
     let mut stage = open_one(&small, "Letters", &[]);
-    assert!(words(&stage).contains("waiting"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("waiting"),
+        "{}",
+        words(&mut stage)
+    );
     assert_eq!(stage.unanswered(), ["GET https://example.com/letters"]);
-    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
-    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+    let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
     let text = refused(&small, "Letters", &[("with", "http=Fin")]);
     assert!(
         text.contains("nothing called `Fin`") && text.contains("`Fine`"),
@@ -318,27 +327,34 @@ fn nothing_gets_out() {
     );
     let given = given.replace("status: int\n", "status: int = 200\n");
     let small = workspace(&[("main.mos", &given)]);
-    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
-    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+    let mut fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        words(&mut fine).contains("there: 200"),
+        "{}",
+        words(&mut fine)
+    );
 }
 
 /// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
 #[test]
 fn problems_are_told_where_they_are_written() {
+    // With numbers in these places, the checker says it already.
     let source = "\
 app Small {
   window Main { Shown() }
 }
 component Shown {
+  property height: px = 8px
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
+    Button(on click => {}, height: self.height, min_height: 8px, pad: 0px) { \"Go\" }
   }
 }
 component Around {
+  property size: px = 9px
   Box(
-    width: 9px,
-    height: 9px,
+    width: size,
+    height: size,
     label: \"Mark\",
     role: .button,
     on click => {},
@@ -351,8 +367,8 @@ component Around {
         let said = stage.notes().problems_text(Style::default());
         let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
         assert_eq!(small.len(), 2, "{said}");
-        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
-        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+        assert!(small[0].ends_with("main.mos:13:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
 }
 
@@ -374,35 +390,35 @@ export component A {
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut usual = open_one(&small, "A", &[]);
-    assert!(words(&usual).contains("light"), "{}", words(&usual));
+    assert!(words(&mut usual).contains("light"), "{}", words(&mut usual));
     let mut dark = open_one(&small, "A", &[("dark", "")]);
     let light = |stage: &mut Stage| stage.session().picture().get(389, 1) & 0xff;
     assert!(light(&mut usual) > 200 && light(&mut dark) < 60);
     let mut old = open_one(&small, "A", &[("theme", "TerminalTheme"), ("dark", "")]);
     assert!(light(&mut old) < 60);
-    assert!(words(&dark).contains("dark"), "{}", words(&dark));
-    let large = open_one(&small, "A", &[("text-scale", "2")]);
-    let height = |stage: &Stage| match stage.tree().lines[1].view.place {
+    assert!(words(&mut dark).contains("dark"), "{}", words(&mut dark));
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    let height = |stage: &mut Stage| match stage.tree().lines[1].view.place {
         mosaic_scene::Place::At(_, size) => size.height,
         _ => panic!(),
     };
     assert!(
-        height(&large) > 1.8 * height(&usual),
+        height(&mut large) > 1.8 * height(&mut usual),
         "{} and {}",
-        height(&large),
-        height(&usual)
+        height(&mut large),
+        height(&mut usual)
     );
-    let left = |stage: &Stage| match stage.tree().lines.last().unwrap().view.place {
+    let left = |stage: &mut Stage| match stage.tree().lines.last().unwrap().view.place {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
-    let mirrored = open_one(&small, "A", &[("rtl", "")]);
-    assert!(left(&mirrored) > 300.0 && left(&usual) < 100.0);
+    let mut mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mut mirrored) > 300.0 && left(&mut usual) < 100.0);
     // It has no Arabic, so it is in English for everybody.
-    let arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert_eq!(left(&arabic), left(&usual));
-    let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
-    assert_ne!(words(&later), words(&usual));
+    let mut arabic = open_one(&small, "A", &[("locale", "ar")]);
+    assert_eq!(left(&mut arabic), left(&mut usual));
+    let mut later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
+    assert_ne!(words(&mut later), words(&mut usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);
     assert!(text.contains("no theme `Nothing`"), "{text}");
 }
@@ -430,13 +446,25 @@ fn state_stays_after_an_edit() {
     let mut small = workspace(&[("main.mos", &source("Clicked"))]);
     let mut stage = open_one(&small, "Count", &[]);
     stage.session().act(&click()).unwrap();
-    assert!(words(&stage).contains("Clicked 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Clicked 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", &source("Pressed"))]);
     stage.reload(&small).unwrap();
-    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
     small.set_modules(&[("main.mos", "component Count { Text(1 + \"\") }")]);
     assert!(matches!(stage.reload(&small), Err(Refusal::Errors(_))));
-    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+    assert!(
+        words(&mut stage).contains("Pressed 1"),
+        "{}",
+        words(&mut stage)
+    );
 }
 
 /// A component around the current route shows it, also by itself.
@@ -453,8 +481,8 @@ component Home { Text(\"home\") }
 component Frame { Column { Text(\"around\"); Router() } }
 ",
     )]);
-    let stage = open_one(&small, "Frame", &[]);
-    assert_eq!(words(&stage), "Column\nText \"around\"\nHome \"home\"");
+    let mut stage = open_one(&small, "Frame", &[]);
+    assert_eq!(words(&mut stage), "Column\nText \"around\"\nHome \"home\"");
     let stage = open_one(&small, "Home", &[]);
     assert_eq!(stage.play().program.app.as_ref().unwrap().routes.len(), 0);
 }
@@ -508,7 +536,7 @@ component Nothing { if false { Text(\"a\") } }
     let text = of("30").to_string();
     assert_eq!(text.matches("Text \"row").count(), 30, "{text}");
     // A cell and what is written in it are one line.
-    let cell = words(&open_one(&small, "Cell", &[]));
+    let cell = words(&mut open_one(&small, "Cell", &[]));
     assert_eq!(cell, "Row cell \"A1, 3\" text \"3\"");
     let nothing = Subject::find(&small, "Nothing").unwrap();
     let seen = Seen::look(&small, &nothing, &[Surroundings::default()]).unwrap();
@@ -533,6 +561,10 @@ fn components_of_the_library_are_whole() {
                 continue;
             };
             if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
+                continue;
+            }
+            // The parts of a `Markdown` get a look with functions, which can't be made up.
+            if path.starts_with("std/ui/markdown_") {
                 continue;
             }
             let subject = Subject::Component {

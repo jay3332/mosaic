@@ -4,12 +4,14 @@ use std::hash::Hash;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
 use crate::index::DefinitionId;
+use crate::library::{Reach, reach};
 use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
@@ -49,13 +51,14 @@ const SIGN: &str = "`$` puts a value into a text, and the character itself is wr
 
 impl<'a> Checker<'a> {
     /// Reports a name that isn't known in a module. `locals` are names that are known at this place besides those of the
-    /// module.
+    /// module, and `holds` is the kind of the views around it, if it can be one of them.
     pub fn unknown_name(
         &mut self,
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
         locals: &[Symbol],
+        holds: Option<ViewKind>,
     ) {
         if name.name == Symbol::EMPTY {
             return;
@@ -100,6 +103,17 @@ impl<'a> Checker<'a> {
                     .note(format!("`{path}` is a module, which can be imported"))
                     .fix_edits(FixStatus::Certain, format!("import `{path}`"), vec![edit]),
             );
+            return;
+        }
+
+        if let Some((path, _, status)) = self.not_imported(name, module, wanted, holds) {
+            if !self.reports_import(module, name) {
+                return;
+            }
+            let edit = self.add_import(module, path, text);
+            let note = format!("the module `{path}` of the library exports it");
+            let title = format!("import it from `{path}`");
+            self.report(diagnostic.note(note).fix_edits(status, title, vec![edit]));
             return;
         }
 
@@ -386,6 +400,52 @@ impl<'a> Checker<'a> {
         true
     }
 
+    /// What a name means that lacks nothing but an import from the library, how that is imported, and whether it is certainly meant.
+    /// Who forgets the import of something certain means it, and is told so. Only among flat views, a name that other toolkits have
+    /// for one of them isn't ours.
+    pub fn not_imported(
+        &self,
+        name: Ident,
+        from: ModuleId,
+        wanted: Wanted,
+        holds: Option<ViewKind>,
+    ) -> Option<(&'static str, Def, FixStatus)> {
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let is_called = after.starts_with(['(', '{']) || after.starts_with(" {");
+        if !is_called && !name.name.as_str().starts_with(char::is_uppercase) {
+            return None;
+        }
+        let (own, hidden) = self.elsewhere(name.name, from, wanted);
+        let is_flat = holds == Some(ViewKind::Flat) && is_view_elsewhere(name.name);
+        if is_flat || !own.is_empty() || hidden.is_some() {
+            return None;
+        }
+        self.modules.iter().find_map(|module| {
+            let Reach::Import(path) = reach(&module.path) else {
+                return None;
+            };
+            let entry = module.names.get(&name.name).filter(|_| module.is_std)?;
+            let is_meant = entry.exported
+                && entry.import.is_none()
+                && wanted.accepts(entry.def)
+                && !self.has_own(path, from);
+            // Many programs have an `Item` of their own. Nobody calls something else `Markdown`, and a `Material` belongs to things in space.
+            let status = match entry.def {
+                Def::Other(_) => FixStatus::Certain,
+                _ if path == "scene3d" => FixStatus::Certain,
+                _ => FixStatus::Likely,
+            };
+            is_meant.then_some((path, entry.def, status))
+        })
+    }
+
+    /// Whether the package has a module of its own with the name of one of the library, which an import would find first.
+    fn has_own(&self, path: &str, from: ModuleId) -> bool {
+        let package = self.modules[from].package;
+        let mut modules = self.modules.iter_enumerated();
+        modules.any(|(id, m)| id != from && m.package == package && m.path == path)
+    }
+
     /// How a module is imported whose last name is this one.
     fn module_called(&self, name: Symbol, from: ModuleId) -> Option<String> {
         let paths = self.modules.iter_enumerated().filter_map(|(id, module)| {
@@ -393,7 +453,13 @@ impl<'a> Checker<'a> {
             let matches = id != from && !module.is_std && last == Some(name.as_str());
             matches.then(|| self.path_from(id, from)).flatten()
         });
-        paths.min_by_key(|path| (path.len(), path.clone()))
+        let own = paths.min_by_key(|path| (path.len(), path.clone()));
+        own.or_else(|| {
+            let mut library = self.modules.iter().filter(|module| module.is_std);
+            library
+                .any(|module| reach(&module.path) == Reach::Import(name.as_str()))
+                .then(|| name.as_str().to_owned())
+        })
     }
 
     /// How a module is written in the imports of another one, if it can be.
@@ -535,24 +601,28 @@ impl<'a> Checker<'a> {
 
     /// The edit that makes `name` of the module at `path` known in `module`.
     pub fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
-        let ast = self.modules[module].ast;
-        for item in &ast.items {
-            let ItemKind::Import(import) = &item.kind else {
-                continue;
+        if let Some(names) = self.names_of(module, path)
+            && let Some(end) = names.last()
+        {
+            let end = end.alias.unwrap_or(end.name).span;
+            return Edit {
+                span: end.at_end(),
+                text: format!(", {name}"),
             };
-            let parts: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
-            if parts.join(".") == path
-                && let Some(names) = &import.names
-                && let Some(end) = names.last()
-            {
-                let end = end.alias.unwrap_or(end.name).span;
-                return Edit {
-                    span: end.at_end(),
-                    text: format!(", {name}"),
-                };
-            }
         }
         self.add_line(module, &format!("import {path}.{{{name}}}"))
+    }
+
+    /// The names that a module imports from the one at `path`.
+    fn names_of(&self, module: ModuleId, path: &str) -> Option<&'a [ast::ImportName]> {
+        self.modules[module].ast.items.iter().find_map(|item| {
+            let ItemKind::Import(import) = &item.kind else {
+                return None;
+            };
+            let parts: Vec<&str> = import.path.iter().map(|p| p.name.as_str()).collect();
+            let names = import.names.as_deref()?;
+            (parts.join(".") == path && !names.is_empty()).then_some(names)
+        })
     }
 
     /// The edit that adds an import to those that are there.
@@ -600,6 +670,11 @@ fn is_place_for<T: Eq + Hash>(
     }
     reported.insert(what, place);
     true
+}
+
+/// Whether other toolkits have a view with this name, as they have a `Group` for flat views.
+pub fn is_view_elsewhere(name: Symbol) -> bool {
+    foreign(name.as_str(), Use::Component).is_some()
 }
 
 /// The elements of HTML that people write out of habit, as far as they have a component here.

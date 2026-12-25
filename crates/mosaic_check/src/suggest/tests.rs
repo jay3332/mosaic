@@ -5,6 +5,7 @@ use mosaic_syntax::token::TokenKind as T;
 use mosaic_syntax::{lex, parse};
 
 use super::*;
+use crate::{Reach, reach};
 
 const ALL: &[(&str, &[Foreign])] = &[
     ("types", types::TYPES),
@@ -17,7 +18,8 @@ const ALL: &[(&str, &[Foreign])] = &[
     ("tested", testing::MEMBERS),
 ];
 
-/// The names that the library declares, by the word in front of them. Fields are under `:`.
+/// The names that the library declares and everybody knows without an import, by the word in front of them. Fields are
+/// under `:`.
 fn library() -> BTreeMap<String, BTreeSet<String>> {
     let mut names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut add = |word: &str, name: &str| {
@@ -28,7 +30,11 @@ fn library() -> BTreeMap<String, BTreeSet<String>> {
     };
     let project = crate::Project::new();
     for file in project.files() {
-        let text = &project.sources().file(file).text;
+        let mosaic_base::SourceFile { path, text, .. } = project.sources().file(file);
+        let module = path.trim_start_matches("std/").trim_end_matches(".mos");
+        if reach(&module.replace('/', ".")) != Reach::Everywhere {
+            continue;
+        }
         let tokens = lex(file, text).tokens;
         let word = |i: usize| {
             tokens

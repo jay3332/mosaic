@@ -577,7 +577,7 @@ fn the_appearance_changes() {
         "true"
     };
     let Some(dark) = mac::Dark::new() else {
-        eprintln!("skipped: the appearance can't be changed");
+        left_out("the appearance can't be changed");
         return;
     };
     probe.wait_for(&["appearance", &format!("dark: {now}")]);
@@ -660,7 +660,7 @@ fn the_accent_color_changes() {
 fn displays_with_many_pixels() {
     let _alone = alone();
     let Some(display) = mac::Display::new(1280, 800, 120.0) else {
-        eprintln!("skipped: no other display is possible");
+        left_out("no other display is possible");
         return;
     };
     std::thread::sleep(Duration::from_secs(3));
@@ -732,7 +732,7 @@ fn screenshot(folder: &Folder) -> Option<Image> {
     let mut command = Command::new("screencapture");
     let taken = command.arg("-x").arg(&png).status();
     if !taken.is_ok_and(|s| s.success()) || !png.exists() {
-        eprintln!("skipped: screenshots aren't allowed");
+        left_out("screenshots aren't allowed");
         return None;
     }
     convert(folder, &png)

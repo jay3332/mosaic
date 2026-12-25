@@ -3,7 +3,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
-use mosaic_ir::{Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
+use mosaic_ir::{Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{self, BinaryOp as Op, ExprKind as Kind, Ident, ItemKind, TypeMember};
 
 use super::infer::Given;
@@ -354,7 +354,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `a ?? b`. In `c < a ?? b`, the comparison is worked out first, and `c < (a ?? b)` is meant.
-    pub(super) fn coalesce(
+    pub(super) fn coalesce_after_test(
         &mut self,
         a: &'a ast::Expr,
         b: &'a ast::Expr,
@@ -698,7 +698,8 @@ impl<'a> Body<'_, 'a> {
             Def::Other(id) => self.c.others[id].is_view(),
             _ => false,
         };
-        if matches!(self.c.kind(ty), Ty::View | Ty::Str)
+        if ViewKind::of(ty).is_some()
+            || ty == TypeTable::STR
             || !self.c.prelude.get(&name).is_some_and(is_component)
         {
             return false;
@@ -749,7 +750,7 @@ impl<'a> Body<'_, 'a> {
                 let Some(sig) = self.c.view_sig(id) else {
                     return false;
                 };
-                let every = self.c.every_view();
+                let every = self.c.every(sig.shows());
                 let has =
                     |event: &Symbol| sig.event(*event).is_some() || every.event(*event).is_some();
                 if !events.iter().all(has) {

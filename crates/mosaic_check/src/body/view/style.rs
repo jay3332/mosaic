@@ -4,7 +4,7 @@ use mosaic_abi::{Interaction, PropId};
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
-    PatternVar, StyleCond, TyId, TypeTable, UnaryOp,
+    PatternVar, StyleCond, TyId, TypeTable, UnaryOp, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, StyleKind};
 
@@ -226,6 +226,9 @@ impl<'a> Body<'_, 'a> {
         let is_live = is_live || self.has_interaction(cond);
         let at = cond.span;
         let cond = self.style_cond(cond);
+        if of.sig.shows() == ViewKind::Thing {
+            self.no_state_of_thing(&of.sig, &cond, at);
+        }
         let outer = self.open_rule(&cond, at);
         let body = self.styles(of, styles, is_live);
         self.close_rule(outer);
@@ -296,7 +299,7 @@ impl<'a> Body<'_, 'a> {
             self.c.index.refer(name.span, of.sig.prop_defs[prop]);
             let ty = of.types[prop];
             let value = self.styled(name.name, raw, value, ty);
-            if is_node && ty == TypeTable::VIEW {
+            if is_node && ViewKind::of(ty).is_some() {
                 self.not_in_rule(name, "is a view, which can't depend on a condition here");
             } else if is_node {
                 self.attrs(name.name, value, ranked);
@@ -324,8 +327,8 @@ impl<'a> Body<'_, 'a> {
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
-        if name.name == "theme" {
-            self.no_theme_here(name);
+        if name.name == "theme" || name.name == "direction" {
+            self.only_for_the_whole(name);
             return;
         }
         self.attrs(name.name, value, ranked);
@@ -348,16 +351,21 @@ impl<'a> Body<'_, 'a> {
         code
     }
 
-    /// The theme decides which templates there are, so nothing that depends on it can choose one.
-    fn no_theme_here(&mut self, name: Ident) {
+    /// The theme decides which templates there are, so nothing that depends on it can choose one. And what code reads as `direction` in a view
+    /// has to be known where the view is written.
+    fn only_for_the_whole(&mut self, name: Ident) {
+        let is_theme = name.name == "theme";
         if self.is_template() {
+            let what = if is_theme {
+                "a template can't set the theme, which decides what tokens and templates mean"
+            } else {
+                "a template can't set the direction, which all code in the view reads"
+            };
             self.report(
-                Diagnostic::error(
-                    "template.property",
-                    name.span,
-                    "a template can't set the theme, which decides what tokens and templates mean",
-                )
-                .note("give the view an argument `theme: …` where the template is used"),
+                Diagnostic::error("template.property", name.span, what).note(format!(
+                    "give the view an argument `{}: …` where the template is used",
+                    name.name
+                )),
             );
         } else {
             self.not_in_rule(

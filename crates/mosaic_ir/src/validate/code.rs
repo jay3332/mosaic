@@ -7,7 +7,7 @@ use super::{Stage, Validator, local_name};
 use crate::{
     BlockId, CellId, CellKind, Code, CompId, Const, Dim, Expr, ExprKind, Func, FuncId, Iter,
     JsonOp, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Render, Stmt,
-    StmtKind, Ty, TyId, TypeTable, UnaryOp, print,
+    StmtKind, Ty, TyId, TypeTable, UnaryOp, ViewKind, print,
     types_util::{Env, binary_type, converts, matches},
 };
 
@@ -449,7 +449,15 @@ impl<'v, 'a> Body<'v, 'a> {
             | ExprKind::CallValue(..)
             | ExprKind::CallTrait { .. }
             | ExprKind::CallService(..)
-            | ExprKind::Closure(..) => self.any_call(e),
+            | ExprKind::Closure(..)
+            | ExprKind::Background(..) => self.any_call(e),
+            ExprKind::Known(cell) => {
+                let cell = self.at.comp.map(|c| program.comps[c].cells[*cell].ty);
+                let fine = matches!((self.ty(e.ty), cell), (Ty::Optional(a), Some(b)) if *a == b);
+                if !fine {
+                    self.error(e, "what is known of a cell is an optional of its type");
+                }
+            }
             ExprKind::ServiceCell(service, i) => {
                 match program.services[*service].cells.get(*i as usize) {
                     Some((_, ty)) => self.result(e, *ty),
@@ -563,7 +571,8 @@ impl<'v, 'a> Body<'v, 'a> {
             ExprKind::ViewBlock(block) => self.view_block(e, *block),
             ExprKind::MakeView(usage) => {
                 self.comp_use(usage);
-                self.result(e, TypeTable::VIEW);
+                let shows = self.v.program.comps[usage.comp].shows;
+                self.result(e, self.v.view_type(shows));
             }
             ExprKind::MakeService(comp, props) => {
                 self.props(e, *comp, &[], props);

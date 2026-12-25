@@ -184,7 +184,7 @@ impl Card for Web {
                 }
                 Ok(Some(Answer {
                     stopped: (stopped >= 0.0).then_some(stopped as usize),
-                    words,
+                    words: words.into(),
                     time: (time > 0.0).then_some(time),
                 }))
             }

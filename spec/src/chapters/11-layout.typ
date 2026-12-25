@@ -3,7 +3,7 @@
 = Layout <layout>
 
 Layout gives every view a box. This chapter defines the boxes by calculation, so that two implementations get the same ones.
-It depends on nothing but the tree of views with their properties, the size of the window, the writing direction, and what #sec("text") says about the size of text.
+It depends on nothing but the tree of views with their properties, the size of the window, the writing directions, and what #sec("text") says about the size of text.
 
 #note[The calculation goes over the tree four times: content widths from the inside out, widths from the outside in, content heights from the inside out, then heights and positions from the outside in. A width never depends on a height, except on one given in `px` together with a ratio. So the time is linear in the number of views, and every box is a result of adding, comparing and dividing.]
 
@@ -78,7 +78,8 @@ Row {
 }
 ```]
 
-*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
+*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. A view with the argument `direction` has another one, and so has everything inside of it (#sec("style-direction")). `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a parent that runs from right to left and has the width $W$, a child at $x$ with the width $w$ is $W - x - w$ from the left.
+Where a view is, beside others or in a cell, goes by the direction of its parent. By its own go its padding, its border, its corners, its `offset_x` and what is in it. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
@@ -100,6 +101,7 @@ $N(v)$ and $L(v)$ are those of the content. $n(v)$ and $l(v)$ are what $v$ count
   [`Scroll` both ways], [largest $n(c)$], [$L(v)$ is the border alone],
   [`Grid`], [see #sec("layout-grid")], [see #sec("layout-grid")],
   [`layout`, `draw`, `platform`], [see #sec("layout-custom")], [see #sec("layout-custom")],
+  [`Scene3D`], [320], [0],
   [`Image`, `Icon`], [see #sec("layout-pictures")], [see #sec("layout-pictures")],
 )
 
@@ -114,7 +116,7 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 - In a `Box`, if $X$ isn't a length and `min_width` is set, $l(c) = max("min_width", "frame"_x (c))$.
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
 
-*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
+*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, for a `draw` it is $"inset"_y$, and for a `Scene3D` it is 240 and $"inset"_y$.
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
 *Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
@@ -415,7 +417,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
 + A weight is all of the room. `.auto` and `.hug` give the width $min(N, max(L, "room"))$ and the height $H$.
 + The size is then limited to at most `max_width` and the room, and after that to at least `min_width` and $"frame"_x$; likewise for the height.
 
-*Place.* Everything here is mirrored in a window from right to left.
+*Place.* Everything here is mirrored if the view that the layer is in runs from right to left, whatever the direction of the layer itself is.
 
 #table(
   columns: (auto, 1fr),
@@ -566,7 +568,7 @@ A pixel whose function stops (#sec("execution-stopping")) doesn't stop the progr
 
 #stop-rule("gpu.too_long")[The loops of one pixel take more than 65,536 rounds together.]
 
-#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Where `pixel` runs on the processor, loops may go on for longer.]
+#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Arithmetic that gives NaN, such as `0.0 / 0.0`, may give any number there. What is NaN is compared as in #sec("expressions-operators"), also by `min`, `max`, `clamp`, `match` and `is_nan`, except in a browser whose WebGL or WebGPU has no NaN, which their standards allow. Where `pixel` runs on the processor, loops may go on for longer.]
 
 #error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
 Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").

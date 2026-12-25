@@ -65,6 +65,27 @@ const checks = {
     }));
     same(found, Array(7).fill(true));
   },
+  async pictures(page) {
+    const press = name => page.getByRole('button', { name }).click(), lines = () => page.evaluate(() => ['usual', 'own'].map(id => {
+      const icon = document.getElementById(id);
+      return parseFloat(getComputedStyle(icon.querySelector('path') ?? icon).strokeWidth);
+    }));
+    // The element that paints it is as large as the grid.
+    const isPainted = () => page.evaluate(() => {
+      const tiles = document.getElementById('tiles'), size = el => { const { width, height } = el.getBoundingClientRect(); return [width, height]; };
+      return [tiles, ...tiles.querySelectorAll('*')].some(el => [undefined, '::before'].some(part => {
+        const { backgroundImage, display } = getComputedStyle(el, part);
+        return /radial/.test(backgroundImage) && display !== 'none' && size(el).join() === size(tiles).join() && size(el)[0] >= 200 && size(el)[1] >= 20;
+      }));
+    });
+    for (const count of [1, 0]) {
+      await page.waitForFunction(count => document.querySelectorAll('[aria-label^=tile]').length === count, count);
+      same([count, await isPainted()], [count, true]), await press('Rows');
+    }
+    same(await lines(), [2, 3]);
+    await press('Bold'), await page.waitForTimeout(100), same(await lines(), [5, 5]);
+    await press('Bold'), await page.waitForTimeout(100), same(await lines(), [2, 3]);
+  },
   async fingers(page) {
     const input = await page.context().newCDPSession(page), top = () => page.evaluate(() => document.querySelector('.Sy').scrollTop), moved = () => page.evaluate(() => document.getElementById('moved')?.textContent);
     const swipe = async (id, by) => {

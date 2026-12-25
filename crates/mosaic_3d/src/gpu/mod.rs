@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use mosaic_gpu::device::{
     Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw as Call, Edge, Filter, Format, Layout,
-    Load, Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
+    Load, Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Spirv, Target, Texture,
+    TextureInfo,
 };
 use mosaic_paint::IRect;
 
@@ -62,6 +63,13 @@ const SOLID: &str = "#define SOLID\n";
 const TINT: &str = "#define TINT\n";
 const SHADOW: &str = "#define SHADOW\n";
 const FADING: &str = "#define FADING\n";
+
+/// The shaders for Vulkan, which `ci/spirv.py` has made of the others.
+const PACKED: &[u8] = if Spirv::ARE_USED {
+    include_bytes!("packed.spv")
+} else {
+    &[]
+};
 
 /// Bytes of a vertex: positions, then normals, tangents and colors as short numbers around the places in textures.
 const VERTEX: u32 = 52;
@@ -1051,6 +1059,19 @@ impl GpuPainter {
         };
         let before = [holes, more].concat();
         let fragment = [&before[..], fragment].concat();
+        // The places of both parts in that file.
+        let (corners, pixels) = match how.kind {
+            Kind::Clear | Kind::Glass => (0, Some(1)),
+            Kind::Solid { holes: false } => (0, Some(2)),
+            Kind::Solid { holes: true } => (0, Some(3)),
+            Kind::Tint => (0, Some(4)),
+            Kind::Shadow => (0, Some(5)),
+            Kind::Fading { holes: false } => (0, Some(6)),
+            Kind::Fading { holes: true } => (0, Some(7)),
+            Kind::Caster { holes: false } => (8, None),
+            Kind::Caster { holes: true } => (9, Some(10)),
+            Kind::Behind => (11, Some(12)),
+        };
         let mix = match how.kind {
             Kind::Clear | Kind::Shadow | Kind::Fading { .. } => Mix::Over,
             Kind::Tint => Mix::Times,
@@ -1061,6 +1082,7 @@ impl GpuPainter {
                 shader: Shader {
                     glsl: [vertex, &fragment],
                     metal: &[&before, metal],
+                    spirv: Spirv::Packed(PACKED, corners, pixels),
                 },
                 layouts,
                 primitive: if how.kind == Kind::Behind {
@@ -1070,8 +1092,8 @@ impl GpuPainter {
                 },
                 mix,
                 depth: match how.kind {
-                    Kind::Behind => Depth::Ignore,
-                    Kind::Clear | Kind::Tint | Kind::Shadow => Depth::Test,
+                    // The environment comes first, and everything else covers it.
+                    Kind::Behind | Kind::Clear | Kind::Tint | Kind::Shadow => Depth::Test,
                     _ => Depth::Nearer,
                 },
                 cull: match how.cull {

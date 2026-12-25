@@ -1,0 +1,43 @@
+//! Reads what `ValueKind::Numbers` says.
+
+use mosaic_3d::{Vec3, vec3};
+
+/// The rest of a list. What is missing in it counts as 0, so reading can't fail.
+#[derive(Clone, Copy)]
+pub(crate) struct Numbers<'a>(pub &'a [f32]);
+
+impl Numbers<'_> {
+    pub fn next(&mut self) -> f32 {
+        let Some((&first, rest)) = self.0.split_first() else {
+            return 0.0;
+        };
+        self.0 = rest;
+        first
+    }
+
+    /// `bool`, or whether there is a value.
+    pub fn flag(&mut self) -> bool {
+        self.next() != 0.0
+    }
+
+    /// The name of a case, from the list of all cases.
+    pub fn case(&mut self, all: &[&'static str]) -> &'static str {
+        all.get(self.next() as usize).copied().unwrap_or("")
+    }
+
+    /// A length. There is nothing smaller than nothing.
+    pub fn length(&mut self) -> f32 {
+        self.next().max(0.0)
+    }
+
+    pub fn place(&mut self) -> Vec3 {
+        vec3(self.next(), self.next(), self.next())
+    }
+
+    /// A color as people write it, in linear light, and its opacity.
+    pub fn color(&mut self) -> (Vec3, f32) {
+        let part = |v: f32| mosaic_3d::math::to_linear(v.clamp(0.0, 1.0));
+        let color = vec3(part(self.next()), part(self.next()), part(self.next()));
+        (color, self.next().clamp(0.0, 1.0))
+    }
+}

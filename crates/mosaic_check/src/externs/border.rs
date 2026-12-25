@@ -204,7 +204,7 @@ impl Checker<'_> {
             Ty::Tuple(_) => refused(format!(
                 "{name} has no tuples; a struct in this block gives the parts names"
             )),
-            Ty::View => refused("views only exist in the program itself".into()),
+            Ty::View | Ty::ScenePart => refused("views only exist in the program itself".into()),
             _ => refused(format!("{name} has nothing that corresponds to it")),
         }
     }

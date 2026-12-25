@@ -8,14 +8,14 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
-    Cell, CellId, CellKind, CompId, CompKind, FuncBody, GenericParam, Prop, TypeTable,
+    Cell, CellId, CellKind, CompId, CompKind, FuncBody, GenericParam, Prop, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind, TypeKind};
 
 use crate::body::Styling;
 use crate::checker::Checker;
 use crate::comps::{CellInfo, CellState, Change, InstanceKind, InstanceName, Sort, no_code};
-use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::decl::{Def, ModuleId, OtherId, Sig, TypeDef, TypeParams};
 use crate::hash::{Map, Set};
 use crate::members::Env;
 use crate::text::similar;
@@ -96,7 +96,7 @@ impl<'a> Checker<'a> {
         let mut members: Map<Symbol, InstanceName> = Map::default();
         let mut props = Vec::new();
         // What every view takes isn't something that a view has.
-        let has_props = target.is_some() && target != self.lang.every_view;
+        let has_props = target.is_some() && !self.lang.every.contains(&target);
         let view = view.filter(|_| has_props);
         for (i, param) in view.iter().flat_map(|v| v.sig.params.iter().enumerate()) {
             let cell = Cell {
@@ -208,7 +208,7 @@ impl<'a> Checker<'a> {
 
     /// What stands after `for`.
     pub fn template_target(&mut self, ty: &'a ast::Type, module: ModuleId) -> Option<OtherId> {
-        let every = self.lang.every_view;
+        let every = self.lang.every[ViewKind::Flat as usize];
         let TypeKind::Named(path, args) = &ty.kind else {
             self.no_target(ty.span, "a type");
             return None;
@@ -243,6 +243,9 @@ impl<'a> Checker<'a> {
         let entry = self.path_entry(path, module, Wanted::Value)?;
         match entry.def {
             Def::Other(id) if self.others[id].is_view() => Some(id),
+            Def::Type(TypeDef::Plain(ty)) if let Some(kind) = ViewKind::of(ty) => {
+                self.lang.every[kind as usize]
+            }
             Def::Error => None,
             def => {
                 let what = self.what(def);
@@ -263,8 +266,9 @@ impl<'a> Checker<'a> {
         if name.name == Symbol::EMPTY {
             return;
         }
-        if self.is_elsewhere(name.name, module) {
-            self.unknown_name(name, module, Wanted::Value, &[]);
+        let missing = self.not_imported(name, module, Wanted::Value, None);
+        if self.is_elsewhere(name.name, module) || missing.is_some() {
+            self.unknown_name(name, module, Wanted::Value, &[], None);
             return;
         }
         let mut diagnostic = Diagnostic::error(
@@ -303,7 +307,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let all = self.templates_called(path, module)?;
-        let every = self.lang.every_view;
+        let every = self.every_like(on);
         let is_for = |target| {
             let of = |id: &TemplateId| self.templates.infos[*id].target == target;
             all.templates.iter().copied().find(of)
@@ -372,6 +376,12 @@ impl<'a> Checker<'a> {
         Some(all)
     }
 
+    /// What stands for all views of the same kind after the `for` of a template.
+    fn every_like(&self, on: OtherId) -> Option<OtherId> {
+        let kind = self.view_sig(on).map(|sig| sig.shows());
+        self.lang.every[kind.unwrap_or_default() as usize]
+    }
+
     fn unknown_template(&mut self, name: Ident, all: &Called, module: ModuleId, on: OtherId) {
         let of = self
             .view_sig(on)
@@ -396,7 +406,7 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(format!("`{}` is {}", name.name, self.what(def)));
         }
         // Another one that would do.
-        let every = self.lang.every_view;
+        let every = self.every_like(on);
         let mut near: Vec<&str> = infos
             .iter()
             .filter(|t| t.target == Some(on) || t.target == every)

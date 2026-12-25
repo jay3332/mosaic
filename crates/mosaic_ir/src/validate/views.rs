@@ -11,7 +11,8 @@ use super::{
 use crate::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Dim,
     Handler, HandlerEvent, Implements, Node, Pixel, Rule, StyleCond, Ty, TyId, TypeTable, View,
-    types_util::{Env, matches, underlying},
+    ViewKind,
+    types_util::{Env, matches, of_numbers, underlying},
 };
 
 /// Blocks shown by something so far.
@@ -69,11 +70,58 @@ impl<'a> Validator<'a> {
             for view in &decl.views {
                 self.view(at, view, &mut shown);
             }
+            let kind = self.kind(c, &decl.views);
+            self.ensure(
+                block != BlockId(0) || kind.is_none_or(|kind| kind == c.shows),
+                || format!("isn't of the kind {:?}", c.shows),
+            );
         }
         for (block, times) in shown.0.iter().enumerate().skip(1) {
             self.ensure(*times <= 1, || {
                 format!("block {block} is shown by {times} views")
             });
+        }
+    }
+
+    /// The kind of these views, which have to be of the same one. `None` when nothing says it.
+    pub(super) fn kind(&mut self, c: &Component, views: &[View]) -> Option<ViewKind> {
+        let mut kinds = Vec::new();
+        self.kinds(c, views, &mut kinds);
+        let first = *kinds.first()?;
+        self.ensure(kinds.iter().all(|kind| *kind == first), || {
+            "a thing in space and a flat view stand side by side".into()
+        });
+        Some(first)
+    }
+
+    /// The type that views of a kind have at this stage.
+    pub(super) fn view_type(&self, kind: ViewKind) -> TyId {
+        match self.stage {
+            Stage::Checked => kind.ty(),
+            Stage::Mono => TypeTable::VIEW,
+        }
+    }
+
+    fn kinds(&self, c: &Component, views: &[View], out: &mut Vec<ViewKind>) {
+        for view in views {
+            let mut inside = |block: BlockId| self.kinds(c, &c.blocks[block].views, out);
+            match view {
+                View::Node(node) => out.push(ViewKind::of_node(node.kind)),
+                View::Comp(usage) => out.push(self.program.comps[usage.comp].shows),
+                // After `mono` things have the type of flat views.
+                View::Slot { value, .. } if self.stage == Stage::Checked => {
+                    out.extend(ViewKind::of(value.expr.ty));
+                }
+                View::Slot { .. } => {}
+                View::If { then, or_else, .. } => {
+                    inside(*then);
+                    or_else.iter().for_each(|block| inside(*block));
+                }
+                View::Match { arms, .. } => arms.iter().for_each(|arm| inside(arm.body)),
+                View::For { body, .. }
+                | View::ProvideContext { body, .. }
+                | View::ProvideService { body, .. } => inside(*body),
+            }
         }
     }
 
@@ -312,6 +360,12 @@ impl<'a> Validator<'a> {
             self.code(at, &watch.value, ty);
             started.push((watch.func, "watch"));
         }
+        for (index, (fact, code)) in c.page.iter().enumerate() {
+            self.code(at, code, code.expr.ty);
+            self.ensure(c.page[..index].iter().all(|(f, _)| f != fact), || {
+                format!("says `{}` of its page twice", fact.name())
+            });
+        }
         started.extend(c.mounts.iter().map(|m| (*m, "mount")));
         for (func, what) in started {
             let params = self.runs_in(func, id, what);
@@ -418,6 +472,14 @@ impl<'a> Validator<'a> {
                 for child in &node.children {
                     self.view(at, child, shown);
                 }
+                if let Some(comp) = at.comp {
+                    let program = self.program;
+                    let kind = self.kind(&program.comps[comp], &node.children);
+                    let fits = ViewKind::in_node(node.kind);
+                    self.ensure(kind.is_none_or(|kind| kind == fits), || {
+                        format!("a `{}` with children of another kind", node.kind.name())
+                    });
+                }
             }
             View::Comp(usage) => {
                 self.comp_use(at, usage);
@@ -497,7 +559,8 @@ impl<'a> Validator<'a> {
                 }
             }
             View::Slot { value, .. } => {
-                self.code(at, value, TypeTable::VIEW);
+                let kind = ViewKind::of(value.expr.ty).unwrap_or_default();
+                self.code(at, value, kind.ty());
             }
             View::ProvideContext {
                 context,
@@ -675,6 +738,7 @@ impl<'a> Validator<'a> {
             EventId::Wheel => named("Wheel"),
             EventId::Key => named("Key"),
             EventId::Resize => named("Size"),
+            EventId::Measure => named("Seen"),
             EventId::Scroll => named("ScrollPosition"),
             EventId::Change => params == [TypeTable::STR],
             EventId::Drop => {
@@ -822,6 +886,7 @@ impl<'a> Validator<'a> {
             ValueKind::Shadow => is_struct("Shadow"),
             ValueKind::Transition => is_struct("Transition"),
             ValueKind::Icon => is_struct("IconData"),
+            ValueKind::Numbers => of_numbers(self.program, ty),
         }
     }
 }

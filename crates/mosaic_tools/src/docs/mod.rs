@@ -10,7 +10,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::Project;
+use mosaic_check::{Project, Reach, reach};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -41,6 +41,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
+    /// The module of the library that has to be imported for it: `scene3d`.
+    pub import: Option<&'static str>,
     /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
     pub is_built_in: bool,
     /// What has this name.
@@ -122,6 +124,15 @@ impl<'a> Library<'a> {
             if package.is_none() && path.starts_with("std/icons/") {
                 continue;
             }
+            let name_in_std = match package {
+                None => path.trim_start_matches("std/").trim_end_matches(".mos"),
+                Some(_) => "",
+            };
+            let import = match reach(&name_in_std.replace('/', ".")) {
+                Reach::Everywhere => None,
+                Reach::Import(name) => Some(name),
+                Reach::Inside => continue,
+            };
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
@@ -153,31 +164,40 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if path == "std/core/json.mos" && found.kind == Kind::Func {
-                        let name = format!("json.{}", found.name);
+                    let module = import.or((path == "std/core/json.mos").then_some("json"));
+                    if let Some(module) = module
+                        && found.kind == Kind::Func
+                    {
+                        let name = format!("{module}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }
                 }
                 let is_built_in = package.is_none() && path == "std/ui/views.mos";
                 let package = package.as_ref().map(|(_, name)| name.as_str());
-                library.add(found, package, is_built_in);
+                library.add(found, package, import, is_built_in);
             }
         }
         library.describe();
         library
     }
 
-    fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
-        let same = self
-            .pages
-            .iter_mut()
-            .find(|page| page.name == found.name && page.package.as_deref() == package);
+    fn add(
+        &mut self,
+        found: Declaration,
+        package: Option<&str>,
+        import: Option<&'static str>,
+        is_built_in: bool,
+    ) {
+        let same = self.pages.iter_mut().find(|page| {
+            page.name == found.name && page.package.as_deref() == package && page.import == import
+        });
         match same {
             Some(page) => page.declarations.push(found),
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
+                import,
                 is_built_in,
                 declarations: vec![found],
             }),
@@ -469,8 +489,13 @@ impl<'a> Library<'a> {
         }
         let named = self.named(question);
         let mut known = self.known_elsewhere(question);
-        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
-        if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
+        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`. `@State` is the word of the
+        // language, but `@Environment` has nothing to do with the type.
+        let is_ours = |topic: &Topic| match question.starts_with('@') {
+            true => matches!(topic, Topic::Language(_)),
+            false => *topic == topic.whole(),
+        };
+        if !known.is_empty() && !named.iter().any(is_ours) {
             // `justify-content` is the `justify` of several containers.
             if known.len() == 1 || known.iter().all(|topic| self.is_built_in(*topic)) {
                 return Ok(Docs::found(self, question, known, named));
@@ -499,6 +524,11 @@ impl<'a> Library<'a> {
 }
 
 impl Page {
+    /// What has to be imported for it.
+    fn origin(&self) -> Option<&str> {
+        self.package.as_deref().or(self.import)
+    }
+
     /// Whether it has the arguments and events of every view.
     fn is_view(&self) -> bool {
         self.is_built_in && self.name == "View"

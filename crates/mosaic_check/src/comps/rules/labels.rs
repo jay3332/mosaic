@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
-    Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
+    FuncId, Handler, HandlerEvent, Node, Program, Rule, View, ViewKind,
 };
 
 use super::walk::{Look, attr, blocks_of, parts};
@@ -59,6 +59,10 @@ fn add_new(names: &mut Vec<Name>, name: Name) {
 struct Names<'p> {
     program: &'p Program,
     seen: Map<CompId, Seen>,
+    /// The functions that were followed for the value that is looked at. One in itself adds nothing.
+    followed: Set<FuncId>,
+    /// The defaults around what is looked at. One in itself adds nothing either.
+    defaults: Vec<*const Code>,
 }
 
 /// What a value of a text or label says.
@@ -180,6 +184,9 @@ impl Names<'_> {
         }
         // A component in itself adds nothing.
         self.seen.insert(id, Seen::default());
+        // What it shows doesn't depend on where somebody asked first.
+        let followed = std::mem::take(&mut self.followed);
+        let defaults = std::mem::take(&mut self.defaults);
         let program = self.program;
         let comp = &program.comps[id];
         let mut seen = Seen::default();
@@ -202,6 +209,7 @@ impl Names<'_> {
                 _ => {}
             }
         }
+        (self.followed, self.defaults) = (followed, defaults);
         self.seen.insert(id, seen.clone());
         seen
     }
@@ -255,8 +263,12 @@ impl Names<'_> {
             }
             let of = &program.comps[usage.comp];
             let default = of.props.iter().find(|p| p.cell == *prop);
-            if let Some(code) = default.and_then(|p| p.default.as_ref()) {
+            if let Some(code) = default.and_then(|p| p.default.as_ref())
+                && !self.defaults.contains(&std::ptr::from_ref(code))
+            {
+                self.defaults.push(code);
                 let value = self.value(of, code);
+                self.defaults.pop();
                 found.has_one |= !value.is_empty();
             }
         }
@@ -266,16 +278,16 @@ impl Names<'_> {
     /// The text in the value of a property: a view, a string or a label.
     fn value(&mut self, comp: &Component, code: &Code) -> Name {
         let ty = &self.program.types;
-        let is_view = |ty| {
-            matches!(ty, mosaic_ir::Ty::View)
-                || matches!(ty, mosaic_ir::Ty::Func { ret, .. } if ret == TypeTable::VIEW)
+        let is_view = |ty: &mosaic_ir::Ty| {
+            ty.is_view()
+                || matches!(ty, mosaic_ir::Ty::Func { ret, .. } if ViewKind::of(*ret).is_some())
         };
         let of = ty.get(code.expr.ty);
         let below = match of {
             mosaic_ir::Ty::Optional(inner) => ty.get(*inner),
             other => other,
         };
-        if is_view(below.clone()) {
+        if is_view(below) {
             return self.shown(comp, &code.expr);
         }
         words(comp, &code.expr)
@@ -291,17 +303,22 @@ impl Names<'_> {
                 props: vec![*cell],
             };
         }
-        let mut look = Look::new(self.program);
-        look.view(e);
-        if look.passed {
-            return Name::FOUND;
+        let is_outermost = self.followed.is_empty();
+        let look = Look::onward(self.program, e, &mut self.followed);
+        let mut name = Name {
+            has_one: look.passed,
+            props: Vec::new(),
+        };
+        if !look.passed {
+            for block in look.blocks {
+                name.add(self.block(comp, block));
+            }
+            for usage in &look.comps {
+                name.add(self.usage(comp, usage));
+            }
         }
-        let mut name = Name::default();
-        for block in look.blocks {
-            name.add(self.block(comp, block));
-        }
-        for usage in &look.comps {
-            name.add(self.usage(comp, usage));
+        if is_outermost {
+            self.followed.clear();
         }
         name
     }
@@ -374,6 +391,8 @@ impl Checker<'_> {
         let mut names = Names {
             program,
             seen: Map::default(),
+            followed: Set::default(),
+            defaults: Vec::new(),
         };
         let mut wrong: Vec<Span> = Vec::new();
         // Controls at the root of a component can also get their label where it is used.

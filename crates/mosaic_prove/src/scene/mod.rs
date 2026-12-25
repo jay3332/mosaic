@@ -10,7 +10,7 @@ mod text;
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Span;
 use mosaic_ir::{
     Attr, BlockId, Code, CompId, CompKind, CompUse, FuncId, Handler, HandlerEvent, Node, Rule,
@@ -652,9 +652,21 @@ impl Machine<'_> {
             text,
         };
         let id = self.add_node(node.kind, style, content, seen, at);
-        if node.kind == NodeKind::Text {
+        match node.kind {
             // What is inside are pieces of the text.
-            return;
+            NodeKind::Text => return,
+            NodeKind::SceneView => {
+                // Things have no boxes, but their components may do something by themselves. This is the only view of a component of
+                // the library, and people know the call of that.
+                let made = self.scene.instances.last().and_then(|c| c.made.as_ref());
+                self.scene.hidden.push(Issue {
+                    when: at.there.clone(),
+                    span: made.map_or(node.span, |(usage, ..)| usage.span),
+                    kind: IssueKind::Outside("things in space".into()),
+                });
+                return;
+            }
+            _ => {}
         }
         let inside = At {
             parent: Some(id),
@@ -805,7 +817,9 @@ impl Machine<'_> {
         when: &Formula,
         at: &At,
     ) {
-        if is_false(when) || attr.prop == PropId::Theme {
+        // From where a scene in space is seen changes no box, text or color of a view.
+        let matters = attr.prop != PropId::Theme && attr.prop.kind() != ValueKind::Numbers;
+        if is_false(when) || !matters {
             return;
         }
         let at = at.only(when);

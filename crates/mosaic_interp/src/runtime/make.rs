@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_ir::{BlockId, CellId, Sides};
 use mosaic_scene::{NodeId, Size, Str};
 
@@ -97,6 +97,9 @@ impl Runtime {
                 known.seen = self.now.now();
             }
             inst.watches.borrow_mut().push(known);
+        }
+        if plan.title.is_some() {
+            self.titled.push(Rc::downgrade(scope));
         }
         inst.looked.set(self.now.now());
         if !plan.mounts.is_empty() {
@@ -361,7 +364,11 @@ impl Runtime {
     ) -> Result<Rc<NodeView>, Trap> {
         let window = place.window;
         let style = self.style_for(window, plan.layer.style)?;
-        let id = self.scene_of(window).create(plan.kind, style);
+        let scene = self.scene_of(window);
+        if plan.kind == NodeKind::SceneView || plan.kind.is_thing() {
+            scene.use_space(|| Box::new(mosaic_space::Space::new()));
+        }
+        let id = scene.create(plan.kind, style);
         let level = self.level_of(plan, scope, place)?;
         if let Some(level) = &level {
             self.use_theme(window, id, level);

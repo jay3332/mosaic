@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable};
+use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, StyleKind};
 
 use super::super::infer::{Callee, Defaults, Given};
@@ -38,7 +38,8 @@ impl<'a> Checker<'a> {
         }
         let target = self.templates.infos[id].target;
         let sig = target.and_then(|target| self.view_sig(target));
-        let every = self.every_view();
+        let kind = sig.as_ref().map(|sig| sig.shows()).unwrap_or_default();
+        let every = self.every(kind);
         let is_known = sig.is_some();
         // What every view takes isn't what a view has itself.
         let sig = sig.filter(|sig| sig.target != ViewTarget::Every);
@@ -49,7 +50,7 @@ impl<'a> Checker<'a> {
                     generics: Vec::new(),
                     params: Vec::new(),
                     this: None,
-                    ret: TypeTable::VIEW,
+                    ret: kind.ty(),
                     is_async: false,
                 }),
                 prop_defs: Vec::new(),
@@ -299,17 +300,45 @@ impl<'a> Body<'_, 'a> {
         (!found.failed).then_some(found.values)
     }
 
-    /// What the template with this code is for, if that has no size that its rules can ask for.
-    pub(in crate::body) fn template_without_size(&self) -> Option<Symbol> {
-        let Sort::Template(id) = self.c.comps[self.comp()?].sort else {
-            return None;
+    /// What the code is for, if that knows nothing of itself: a component that is a thing, or a built-in view that has a template. The size
+    /// is all that others with one can be asked for.
+    pub(in crate::body) fn without_facts(&self) -> Option<(Symbol, ViewKind)> {
+        let comp = self.comp()?;
+        let Sort::Template(id) = self.c.comps[comp].sort else {
+            let of = &self.c.program.comps[comp];
+            return (of.shows == ViewKind::Thing).then_some((of.name, of.shows));
         };
         let target = self.c.templates.infos[id].target;
         let sig = target.and_then(|target| self.c.view_sig(target))?;
-        (!matches!(sig.target, ViewTarget::Comp(_))).then_some(sig.sig.name)
+        let has_size = sig.shows() == ViewKind::Flat && matches!(sig.target, ViewTarget::Comp(_));
+        (!has_size).then(|| (sig.sig.name, sig.shows()))
     }
 
-    pub(in crate::body) fn no_own_size(&mut self, of: Symbol, size: &str, at: Span) {
+    /// Reports something that a view would know about itself, such as `self.width`, where there is nothing to know.
+    pub(in crate::body) fn no_own_fact(
+        &mut self,
+        of: Symbol,
+        kind: ViewKind,
+        fact: &str,
+        at: Span,
+    ) {
+        if kind == ViewKind::Thing {
+            let note = match fact {
+                "self.width" | "self.height" => "a property can say how large its shapes are",
+                _ => {
+                    "the component that shows the `Scene3D` knows it, and can hand it on as a property"
+                }
+            };
+            self.report(
+                Diagnostic::error(
+                    "space.argument",
+                    at,
+                    format!("`{of}` is a thing in space, which has no `{fact}`"),
+                )
+                .note(note),
+            );
+            return;
+        }
         self.report(
             Diagnostic::error(
                 "template.property",
@@ -317,8 +346,8 @@ impl<'a> Body<'_, 'a> {
                 format!("only components know their size, and `{of}` is a view that is built in"),
             )
             .note(format!(
-                "make a component that shows it, which can use its own `{size}`, or use `{}`",
-                size.replace("self", "window")
+                "make a component that shows it, which can use its own `{fact}`, or use `{}`",
+                fact.replace("self", "window")
             )),
         );
     }

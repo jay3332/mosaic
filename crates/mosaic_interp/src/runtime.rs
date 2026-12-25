@@ -14,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod page;
 mod pixels;
 mod remove;
 mod routes;
@@ -26,6 +27,7 @@ mod trace;
 mod turns;
 mod update;
 mod windows;
+mod works;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -103,6 +105,7 @@ pub struct Runtime {
     speech: locale::Speech,
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
+    spirv: Option<Translate>,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -115,6 +118,8 @@ pub struct Runtime {
     /// Facts for services without any window.
     nowhere: Around,
     look: Look,
+    /// Instances that give their page a title, in no order.
+    titled: Vec<Weak<Scope>>,
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
@@ -162,6 +167,20 @@ pub struct Runtime {
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, Rc<Task>>,
 
+    // Works in the background
+    /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
+    works: BTreeMap<u64, works::Work>,
+    /// The calls of the one that has begun. While it runs, this is the stack of everything else.
+    work_stack: Stack,
+    /// How long the one that runs may go on, if it may not run to its end.
+    pub(crate) slice: Option<works::Slice>,
+    /// What the one that runs has printed.
+    printed: Option<Vec<String>>,
+    /// The time at which they last had their part of a picture.
+    sliced_at: f64,
+    /// Works wait until somebody says so: see [`Runtime::hold_works`].
+    holds_works: bool,
+
     // Frames
     /// Which window's scene is outside, while it calls.
     lent: Option<u32>,
@@ -197,6 +216,9 @@ pub struct Runtime {
     recorder: Option<Box<trace::Recorder>>,
 }
 
+/// Makes words for Vulkan of both texts for OpenGL.
+pub type Translate = fn([&str; 2]) -> Result<[Vec<u32>; 2], String>;
+
 /// Settings of a [`Runtime`].
 #[derive(Clone)]
 pub struct Options {
@@ -214,6 +236,8 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// Makes their words for Vulkan: `mosaic_spirv::pixel`. Only those who paint with it need this.
+    pub spirv: Option<Translate>,
     /// How a place in the source is written, `app.mos:12:3`, for `on stop` of the app. Without it, no place is known there.
     pub places: Option<Rc<dyn Fn(Span) -> String>>,
 }
@@ -229,6 +253,7 @@ impl Default for Options {
             stack_limit: 1 << 20,
             look: Look::default(),
             shaders: None,
+            spirv: None,
         }
     }
 }
@@ -311,6 +336,7 @@ impl Runtime {
             speech: locale::Speech::default(),
             shaders: pixels::Shaders::default(),
             shader_runner: options.shaders,
+            spirv: options.spirv,
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
@@ -327,6 +353,7 @@ impl Runtime {
             },
             look,
             removed: Vec::new(),
+            titled: Vec::new(),
             removed_before: 0,
             going: Default::default(),
             routes: Vec::new(),
@@ -355,6 +382,12 @@ impl Runtime {
             known: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
+            works: BTreeMap::new(),
+            work_stack: Stack::default(),
+            slice: None,
+            printed: None,
+            sliced_at: f64::NEG_INFINITY,
+            holds_works: false,
             lent: None,
             spare: None,
             frame_rounds: 0,

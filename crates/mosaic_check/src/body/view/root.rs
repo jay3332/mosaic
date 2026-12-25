@@ -2,16 +2,17 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellKind, Code, CompId, CompUse, Const, Expr, ExprKind, FuncBody, FuncId, TypeTable,
-    View,
+    View, ViewKind,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
 use super::super::Body;
 use super::super::LocalName;
 use super::sheet::{Sheet, moved};
+use super::space::Holds;
 use super::style::Ranked;
 use crate::checker::Checker;
 use crate::comps::{CodeRole, Sort};
@@ -53,6 +54,7 @@ impl<'a> Checker<'a> {
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::View);
         let mut meaning = Sheet::default();
+        body.holds = Holds::of(body.c.program.comps[comp].shows);
         for args in semantics {
             let sheet = body.semantics(args);
             meaning.over(sheet, &body.c.program.types);
@@ -66,7 +68,7 @@ impl<'a> Checker<'a> {
         // A missing label says nothing about the views themselves.
         let is_wrong = |d: &Diagnostic| d.is_error() && d.code != "access.no_label";
         let is_right = !body.c.diagnostics[reported..].iter().any(is_wrong);
-        if !body.count_roots(stmts) {
+        if !body.count_roots(stmts) || !body.c.comps[comp].both_kinds.is_empty() {
             body.c.comps[comp].is_broken = true;
         } else {
             let mut calls = Vec::new();
@@ -94,6 +96,20 @@ impl<'a> Checker<'a> {
         self.diagnostics.truncate(reported);
         self.comps[comp].has_root = Some(found);
         found
+    }
+
+    /// The source of views, put into the braces of a container.
+    pub fn inside_of(&self, container: &str, views: Span) -> String {
+        let text = self.text(views);
+        let source = &self.project.sources.file(views.file).text;
+        let line = source[..views.start as usize].rfind('\n');
+        let before = &source[line.map_or(0, |i| i + 1)..views.start as usize];
+        if !before.trim().is_empty() {
+            return format!("{container} {{ {text} }}");
+        }
+        // Texts over several lines would get other content, but those are rare among views.
+        let inner = text.replace('\n', "\n  ");
+        format!("{container} {{\n{before}  {inner}\n{before}}}")
     }
 
     /// The component that a call of a function makes, if the function does nothing else.
@@ -152,7 +168,7 @@ impl<'a> Body<'_, 'a> {
                 let mut funcs = of.funcs.iter();
                 let render = funcs.find(|(name, func)| {
                     let func = &self.c.program.funcs[*func];
-                    func.ret == TypeTable::VIEW
+                    ViewKind::of(func.ret).is_some()
                         && func.params == 0
                         && !self.c.comps[comp].used.contains(name)
                 });
@@ -226,7 +242,7 @@ impl<'a> Body<'_, 'a> {
                     word,
                     "a loop can show many views or none, and a component has one root view",
                 );
-                let diagnostic = self.in_column(diagnostic, stmt.span, "Column");
+                let diagnostic = self.in_column(diagnostic, stmt.span, self.container());
                 self.report(diagnostic);
                 false
             }
@@ -276,34 +292,45 @@ impl<'a> Body<'_, 'a> {
             "a component has one root view, and this is another one",
         )
         .label(first, "the first one is here");
+        let container = self.container();
+        let (comp, _) = self.here();
+        let things = &self.c.comps[comp].things;
         let diagnostic = match are_together {
-            true => self.in_column(diagnostic, all, "Column"),
+            _ if !things.is_empty() => {
+                let diagnostic =
+                    diagnostic.note("a thing in space needs a scene to stand beside flat views");
+                self.c.in_scene(diagnostic, things, self.env.module)
+            }
+            true => self.in_column(diagnostic, all, container),
+            false if container == "Group" => {
+                diagnostic.note("a `Group` around them makes them one")
+            }
             false => diagnostic.note("a `Column`, `Row` or `Box` around them makes them one"),
         };
         self.report(diagnostic);
     }
 
+    /// What can hold all views of this component.
+    fn container(&self) -> &'static str {
+        let (comp, _) = self.here();
+        let is_mixed = !self.c.comps[comp].both_kinds.is_empty();
+        match self.c.program.comps[comp].shows {
+            ViewKind::Thing if !is_mixed => "Group",
+            _ => "Column",
+        }
+    }
+
     /// Offers to put views into a container.
     fn in_column(&self, diagnostic: Diagnostic, views: Span, container: &str) -> Diagnostic {
-        let text = self.c.text(views);
-        let source = &self.c.project.sources.file(views.file).text;
-        let line = source[..views.start as usize]
-            .rfind('\n')
-            .map_or(0, |i| i + 1);
-        let before = &source[line..views.start as usize];
-        let new = if before.trim().is_empty() {
-            // Texts over several lines would get other content, but those are rare among views.
-            let inner = text.replace('\n', "\n  ");
-            format!("{container} {{\n{before}  {inner}\n{before}}}")
-        } else {
-            format!("{container} {{ {text} }}")
-        };
-        diagnostic.fix(
-            FixStatus::Likely,
-            format!("put it all into a `{container}`"),
-            views,
-            new,
-        )
+        let mut edits = vec![Edit {
+            span: views,
+            text: self.c.inside_of(container, views),
+        }];
+        if container == "Group" {
+            edits.extend(self.c.import_for_space(self.env.module, container));
+        }
+        let title = format!("put it all into a `{container}`");
+        diagnostic.fix_edits(FixStatus::Likely, title, edits)
     }
 
     // Marking
@@ -372,7 +399,10 @@ impl<'a> Body<'_, 'a> {
                             usage.span,
                             "this function shows several views or none, and a component has one root view",
                         )
-                        .note("put the views of the function into a `Column`, or this call"),
+                        .note(format!(
+                            "put the views of the function into a `{}`, or this call",
+                            self.container()
+                        )),
                     );
                 }
                 is_right
@@ -410,12 +440,15 @@ impl<'a> Body<'_, 'a> {
                     return is_right;
                 }
                 let span = *span;
+                let name = self.c.program.comps[comp].shows.name();
                 let diagnostic = Diagnostic::error(
                     "component.root",
                     span,
-                    "a `View` can hold several views or none, and a component has one root view",
+                    format!(
+                        "a `{name}` can hold several views or none, and a component has one root view"
+                    ),
                 );
-                let diagnostic = self.in_column(diagnostic, span, "Column");
+                let diagnostic = self.in_column(diagnostic, span, self.container());
                 self.report(diagnostic);
                 false
             }
@@ -502,7 +535,10 @@ impl<'a> Body<'_, 'a> {
                     value.expr.span,
                     "this function shows several views or none, and a component has one root view",
                 )
-                .note("put the views of the function into a `Column`"),
+                .note(format!(
+                    "put the views of the function into a `{}`",
+                    self.container()
+                )),
             );
         }
         is_right
@@ -512,7 +548,11 @@ impl<'a> Body<'_, 'a> {
 
     /// `semantics(role: .slider, label: label)`
     fn semantics(&mut self, args: &'a [ast::Arg]) -> Sheet {
-        let every = self.c.every_view();
+        if self.holds.kind == ViewKind::Thing {
+            self.no_meaning_of_thing(args);
+            return Sheet::default();
+        }
+        let every = self.c.every(ViewKind::Flat);
         let mut ranked = Ranked::default();
         let mut given: Vec<(Symbol, Span)> = Vec::new();
         for arg in args {

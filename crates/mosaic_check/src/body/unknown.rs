@@ -7,14 +7,14 @@ use mosaic_syntax::ast::{self, Ident};
 use super::Body;
 use super::instance::FACTS;
 use crate::comps::{CodeRole, Sort};
-use crate::decl::{Def, DefaultOf, Needed, OtherId};
+use crate::decl::{Def, DefaultOf, Entry, Needed, OtherId};
 use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 impl<'a> Body<'_, 'a> {
     /// A service or context that is used without saying so.
     pub(super) fn not_consumed(&mut self, name: Ident, what: &str) {
-        if !self.unknown.insert(name.name) {
+        if !self.is_first_unknown(name.name) {
             return;
         }
         if self.role == Some(CodeRole::Default) && what == "service" {
@@ -99,7 +99,7 @@ impl<'a> Body<'_, 'a> {
 
     /// A default that uses something which only exists in the function or struct itself.
     pub(super) fn default_uses(&mut self, name: Ident) {
-        if !self.unknown.insert(name.name) {
+        if !self.is_first_unknown(name.name) {
             return;
         }
         let what = match self.default_of {
@@ -155,7 +155,7 @@ impl<'a> Body<'_, 'a> {
             self.default_uses(name);
             return;
         }
-        if !self.unknown.insert(name.name) {
+        if !self.is_first_unknown(name.name) {
             self.c.fix_again(name);
             return;
         }
@@ -243,9 +243,28 @@ impl<'a> Body<'_, 'a> {
             known.extend(Interaction::ALL.iter().map(|i| Symbol::new(i.name())));
         }
         self.uses_similar(name.name);
-        self.c
-            .unknown_name(name, self.env.module, Wanted::Value, &known);
+        let (module, wanted) = (self.env.module, Wanted::Value);
+        let holds = Some(self.holds.kind);
+        let missing = self.c.not_imported(name, module, wanted, holds);
+        let missing = missing.filter(|(.., status)| *status == FixStatus::Certain);
+        let missing = missing.map(|(_, def, _)| Entry {
+            def,
+            exported: true,
+            span: name.span,
+            import: None,
+        });
+        self.unknown.insert(name.name, missing);
+        self.c.unknown_name(name, module, wanted, &known, holds);
         self.has_ended(name);
+    }
+
+    /// Whether a name wasn't reported as unknown in this code. From now on it was.
+    pub(super) fn is_first_unknown(&mut self, name: Symbol) -> bool {
+        let is_first = !self.unknown.contains_key(&name);
+        if is_first {
+            self.unknown.insert(name, None);
+        }
+        is_first
     }
 
     /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.

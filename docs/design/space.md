@@ -549,7 +549,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 ## Changes of the language
 
-The sentences are proposed as [a patch](../work/local/space-spec.patch): a new chapter 21 about things in space, and what the others need to say.
+The specification has the sentences for what is built: chapter 21 about things in space, and what the others need to say. Those for the rest are proposed as [a patch](../work/local/space-spec.patch).
 
 | | Change | Chapter |
 | --- | --- | --- |

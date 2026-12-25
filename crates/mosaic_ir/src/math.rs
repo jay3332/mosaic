@@ -256,11 +256,20 @@ pub fn sin_float32(x: f64) -> f64 {
     if abs(x) < 0.0004 {
         return x;
     }
+    let mut count = (x * 0.6366197723675814 + 0.5).floor();
+    let mut a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8;
     if x.is_nan() || abs(x) >= 100000000.0 {
-        return narrow(sin(x));
+        let (a1, b1) = plus(
+            x * 0.6366197727620602 % 4.0,
+            x * -3.9447882200366324e-10 % 4.0,
+        );
+        let (a2, b2) = pair_plus(a1, b1, x * -3.2607514111347406e-19 % 4.0);
+        let (a3, b3) = pair_plus(a2, b2, x * 2.2665978068126013e-28 % 4.0);
+        let (a4, b4) = pair_plus(a3, b3, x * -1.8556067867791066e-37 % 4.0);
+        let (a5, b5) = pair_plus(a4, b4, x * -7.031438860769249e-47 % 4.0);
+        count = (a5 + 0.5).floor();
+        a = ((a5 - count) + b5) * 1.5707963267948966;
     }
-    let count = (x * 0.6366197723675814 + 0.5).floor();
-    let a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8;
     let quadrant = count - (count * 0.25).floor() * 4.0;
     let z = a * a;
     let w = z * z;

@@ -134,7 +134,10 @@ fn makes_programs() {
     let publish =
         "[publish]\nmaintainer = \"Ada Example <ada@example.com>\"\nsummary = \"Says hello\"\n";
     let folder = Folder::new(&[
-        ("mosaic.toml", &[MANIFEST, publish].concat()),
+        (
+            "mosaic.toml",
+            &[MANIFEST, "renderer = \"gpu\"\n", publish].concat(),
+        ),
         (
             "src/main.mos",
             &APP.replace("targets { web, terminal }", "title = \"Small Ö\"")
@@ -175,10 +178,16 @@ fn makes_programs() {
         ] {
             assert!(ran.out.contains(part), "{part}: {}", ran.out);
         }
+        assert!(!ran.out.contains("graphics cards"), "{}", ran.out);
     }
     let system = std::env::consts::OS;
-    let ran = folder.run(&["build", "-t", system]);
+    let ran = folder.run(&["build", "-t", system, "--explain-size"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    if !cfg!(target_env = "msvc") {
+        assert!(ran.out.contains("mosaic_gpu"), "{}", ran.out);
+    }
+    let why = "because `mosaic.toml` has `renderer = \"gpu\"`";
+    assert!(ran.out.replace("\n  ", " ").contains(why), "{}", ran.out);
     let made = folder.path().join("dist").join(system);
     let files: &[&str] = match system {
         "macos" => &[
@@ -302,6 +311,51 @@ fn takes_packages_along() {
     let first = folder.read("dist/web/packages/twice/twice.js");
     assert_eq!(first, "export { twice } from \"./more.js\";\n");
     assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
+}
+
+/// Nothing is built that would show an empty box in the place of a scene.
+#[test]
+fn says_what_cant_show_things_in_space() {
+    let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
+    let app = APP.replace("\"Hello\"\n", &format!("{scene}\n"));
+    let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
+    for (target, what) in [
+        ("web", "programs for the web"),
+        ("terminal", "programs in a terminal"),
+    ] {
+        let ran = folder.run(&["build", "-t", target]);
+        assert_eq!(ran.code, Some(1), "{}", ran.err);
+        let message = format!("error[program.unsupported]: {what} can't show things in space yet");
+        assert!(ran.out.contains(&message), "{}", ran.out);
+        assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
+        assert!(!folder.path().join("dist").join(target).exists());
+    }
+    // Where nobody shows the scene, nothing is wrong.
+    folder.write(
+        "src/main.mos",
+        format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn libraries_have_nothing_in_space() {
+    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\n";
+    let folder = Folder::package(&format!("import scene3d.{{Mesh}}\n\n{ball}"));
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    assert!(ran.err.contains("exports nothing"), "{}", ran.err);
+    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\n";
+    folder.write(
+        "src/main.mos",
+        format!("import scene3d.{{Mesh, Scene3D}}\n\n{ball}{shown}"),
+    );
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let message = "error[program.unsupported]: libraries can't show things in space yet";
+    assert!(ran.out.contains(message), "{}", ran.out);
+    assert!(ran.out.contains("src/main.mos:7:3"), "{}", ran.out);
 }
 
 const LIBRARY: &str = "\

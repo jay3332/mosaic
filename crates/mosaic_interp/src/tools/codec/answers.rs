@@ -14,7 +14,7 @@ fn read_trap(json: &Json) -> Option<Trap> {
         return None;
     };
     let code = code.as_str()?;
-    let code = Code::ALL.into_iter().find(|known| known.name() == code)?;
+    let code = Code::from_name(code)?;
     Some(Trap::new(code, message.as_str()?))
 }
 
@@ -73,15 +73,14 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
         Outside::Picture(Some(picture)) => {
             let pixels = picture.image.pixmap();
             let bytes = pixels.pixels().iter().flat_map(|p| p.to_ne_bytes());
-            one(
-                "picture",
-                list([
-                    pixels.width().into(),
-                    pixels.height().into(),
-                    size(picture.size),
-                    hex(&bytes.collect::<Vec<_>>()).into(),
-                ]),
-            )
+            let mut parts = vec![
+                pixels.width().into(),
+                pixels.height().into(),
+                size(picture.size),
+                hex(&bytes.collect::<Vec<_>>()).into(),
+            ];
+            parts.extend(picture.drawing.as_ref().map(|file| hex(file).into()));
+            one("picture", list(parts))
         }
         Outside::Foreign(done) => one("foreign", result(done, value, trap)),
         Outside::Lost(why) => one("lost", why.as_str().into()),
@@ -106,12 +105,18 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
         "language" => Outside::Language(string(first)?),
         "matches" => Outside::Matches(read_result(first, Json::as_bool, read_trap)?),
         "picture" => Outside::Picture(match first.as_arr() {
-            Some([width, height, size, bytes]) => Some(outside::picture(
-                read_count(width)?,
-                read_count(height)?,
-                read_size(size)?,
-                &from_hex(bytes.as_str()?)?,
-            )?),
+            Some([width, height, size, bytes, drawing @ ..]) => {
+                let mut picture = outside::picture(
+                    read_count(width)?,
+                    read_count(height)?,
+                    read_size(size)?,
+                    &from_hex(bytes.as_str()?)?,
+                )?;
+                if let [file] = drawing {
+                    picture.drawing = Some(from_hex(file.as_str()?)?.into());
+                }
+                Some(picture)
+            }
             Some([width, bytes]) => {
                 let bytes = from_hex(bytes.as_str()?)?;
                 let values = bytes.as_chunks().0.iter().map(|v| f32::from_le_bytes(*v));

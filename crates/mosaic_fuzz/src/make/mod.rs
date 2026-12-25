@@ -12,6 +12,7 @@ pub mod expr;
 pub mod items;
 pub mod library;
 pub mod named;
+pub mod nested;
 pub mod own;
 pub mod parts;
 pub mod patterns;
@@ -40,6 +41,10 @@ pub struct Settings {
     pub stops: u32,
     /// Which features may be there.
     pub allowed: Features,
+    /// Whether programs may print how large views are and where. Some backends don't know.
+    pub measures: bool,
+    /// Whether every program has an optional of an optional, instead of none.
+    pub nested: bool,
 }
 
 impl Default for Settings {
@@ -50,6 +55,8 @@ impl Default for Settings {
             mixing: 75,
             stops: 15,
             allowed: Features::all(),
+            measures: true,
+            nested: false,
         }
     }
 }
@@ -144,6 +151,8 @@ features! {
     services,
     /// Tasks, and `async computed`.
     tasks,
+    /// Work in the background. The targets that make programs don't have it yet, so it is left out where they are asked for.
+    works,
     /// Views in slots.
     slots,
     /// Text fields and checkboxes with `bind`.
@@ -262,8 +271,15 @@ pub struct Gen {
 
 /// Writes a program without an interface that does more than run it.
 pub fn pure(seed: u64, settings: Settings) -> Case {
-    let mut g = Gen::new(seed, settings);
-    g.pure_program()
+    let mut seed = seed;
+    loop {
+        let mut g = Gen::new(seed, settings);
+        let case = g.pure_program();
+        if nested::has_nested(&case.program) == settings.nested {
+            return case;
+        }
+        seed = g.rng.bits();
+    }
 }
 
 /// Writes a program with an interface and a script for it.
@@ -272,7 +288,8 @@ pub fn interface(seed: u64, settings: Settings) -> Case {
     // Few programs run for so long that even this crate gives up. Those are of no use.
     loop {
         let mut g = Gen::new(seed, settings);
-        if let Some(case) = g.interface_program() {
+        let case = g.interface_program();
+        if let Some(case) = case.filter(|c| nested::has_nested(&c.program) == settings.nested) {
             return case;
         }
         seed = g.rng.bits();

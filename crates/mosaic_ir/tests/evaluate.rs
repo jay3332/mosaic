@@ -166,9 +166,22 @@ fn text() {
     gives("\"ABC\"", |b| {
         intrinsic(b, "string.upper", vec![string("aBc")], T::STR)
     });
+    gives("\"STRASSE ÉŸ ЖЁ ΛΣ Ა\"", |b| {
+        intrinsic(b, "string.upper", vec![string("straße éÿ жё λς ა")], T::STR)
+    });
     // Depends on the version of Unicode, so every backend does it the same way while running.
     assert!(
-        left(|b| intrinsic(b, "string.upper", vec![string("ß")], T::STR)).contains("string.upper")
+        left(|b| intrinsic(b, "string.upper", vec![string("ƛ")], T::STR)).contains("string.upper")
+    );
+    gives("\"λ\"", |b| {
+        intrinsic(b, "string.lower", vec![string("Λ")], T::STR)
+    });
+    gives("\"σ\"", |b| {
+        intrinsic(b, "string.lower", vec![string("Σ")], T::STR)
+    });
+    // Whether it is `σ` or `ς` depends on what else belongs to a word.
+    assert!(
+        left(|b| intrinsic(b, "string.lower", vec![string("ΑΣ")], T::STR)).contains("string.lower")
     );
     gives("\"1.0 and 0.1\"", |_| {
         let show = |f| convert(Conversion::ToString, float(f), T::STR);
@@ -515,7 +528,7 @@ fn constants_that_stop_say_why() {
             let i = f.name("i", T::INT);
             let odd = binary(BinaryOp::BitAnd, f.get(i), int(1));
             let step = assign(sum, binary(BinaryOp::BitXor, f.get(sum), odd));
-            let rounds = for_range(i, int(0), int(2_000_000), vec![step]);
+            let rounds = for_range(i, int(0), int(1_000_000), vec![step]);
             block(vec![declare, rounds], f.get(sum))
         });
         let slow = make(ExprKind::Call(slow, vec![], vec![]), T::INT);
@@ -830,6 +843,6 @@ fn much_work() {
         }
     };
     // One of them is the call.
-    gives("9999999", rounds(9_999_999));
-    assert_eq!(outcome(rounds(10_000_000)), Outcome::Unknown);
+    gives("1999999", rounds(1_999_999));
+    assert_eq!(outcome(rounds(2_000_000)), Outcome::TooMuch);
 }

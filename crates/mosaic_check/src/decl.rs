@@ -13,6 +13,7 @@ use crate::checker::Mention;
 use crate::effects::Effect;
 use crate::hash::Map;
 use crate::index::DefinitionId;
+use crate::library::{Reach, reach};
 use crate::project::PackageId;
 
 define_index! {
@@ -41,6 +42,16 @@ pub(crate) struct Module<'a> {
     /// Which imports something in the module has used, by [`Entry::import`].
     pub imports: Vec<Imported>,
     pub def: DefinitionId,
+}
+
+impl Module<'_> {
+    /// Its path as an import has it: `cards.track_row`, and `scene3d` for a part of the library.
+    pub fn written_path(&self) -> String {
+        match reach(&self.path) {
+            Reach::Import(name) if self.is_std => name.to_owned(),
+            _ => self.path.clone(),
+        }
+    }
 }
 
 /// A name that an import binds.

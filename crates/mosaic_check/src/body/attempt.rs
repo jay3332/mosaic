@@ -6,7 +6,8 @@ use mosaic_syntax::ast;
 
 use super::Body;
 use crate::again::{Before, keep};
-use crate::hash::Set;
+use crate::decl::Entry;
+use crate::hash::Map;
 use crate::refine::Facts;
 use crate::text::is_inside;
 
@@ -49,7 +50,7 @@ impl Attempts {
 /// What was there before some code was checked for the first time.
 pub(super) struct Mark {
     found: Before,
-    unknown: Set<Symbol>,
+    unknown: Map<Symbol, Option<Entry>>,
     needs_wrong: bool,
     comps: usize,
     /// In the component around the code: blocks, codes, loops and uses of its size.
@@ -105,6 +106,20 @@ impl<'a> Body<'_, 'a> {
         }
         self.attempts.leave();
         ty
+    }
+
+    /// Whether an expression that has been checked can stand where a type is expected.
+    pub(super) fn is_right_as(&mut self, e: &'a ast::Expr, ty: TyId) -> bool {
+        self.attempts.enter(e.span);
+        let mut is_right = false;
+        if self.attempts.can_repeat(e.span) {
+            let start = self.begin();
+            let value = self.check(e, ty);
+            is_right = !self.is_wrong_since(&start, e.span) && !self.c.has_error(value.ty);
+            self.start_again(start, e.span);
+        }
+        self.attempts.leave();
+        is_right
     }
 
     fn begin(&mut self) -> Start {

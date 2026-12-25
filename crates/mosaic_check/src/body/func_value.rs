@@ -50,6 +50,9 @@ impl<'a> Body<'_, 'a> {
         if self.c.lang.claim == Some(func) {
             return self.claim_as_value(span, function);
         }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background_as_value(span);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);
@@ -113,7 +116,7 @@ impl<'a> Body<'_, 'a> {
                     );
                     let how =
                         self.c
-                            .with_trait(diagnostic, arg, (*of, &trait_args), span, &self.env);
+                            .how_to_have(diagnostic, arg, (*of, &trait_args), span, &self.env);
                     self.report(how);
                     return self.error(span);
                 }

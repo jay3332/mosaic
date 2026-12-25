@@ -5,12 +5,16 @@
 //! `MOSAIC_SOFTWARE` says that the browser has no real graphics card.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::process::{Command, Stdio};
 
 use common::orders::{Tasks, shaders};
 use common::shader::chrome::{Reply, serve};
 use common::shader::random::{random_cases, seeds};
+use common::shader::rounds::random_loops;
 use common::shader::{Judge, cases};
 use common::{Letter, Mail};
 
@@ -35,6 +39,7 @@ fn run(only: &str) {
     println!("{only}: the program has {} bytes", web.len());
     let mut all = vec![cases()];
     all.extend(seeds().map(|seed| random_cases(seed, 60, false)));
+    all.extend(seeds().map(|seed| random_loops(seed, 60)));
     let tasks: Vec<_> = all
         .iter()
         .map(|(program, cases)| Tasks::new(program, cases))
@@ -95,6 +100,6 @@ fn no_memory_in_webgl2() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/memory.mjs");
     match Command::new("node").arg(script).status() {
         Ok(status) => assert!(status.success()),
-        Err(reason) => println!("skipped: there is no Node: {reason}"),
+        Err(reason) => left_out(format_args!("there is no Node: {reason}")),
     }
 }

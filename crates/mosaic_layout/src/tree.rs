@@ -141,6 +141,12 @@ pub trait Tree {
     fn kind(&self, id: Self::Id) -> NodeKind;
     /// What the node asks for.
     fn style(&self, id: Self::Id) -> &LayoutStyle;
+    /// Whether start is at the right side of a node, for its padding and for what is in it. Where the node itself stands
+    /// goes by its parent. `window` says the same of the window, which is the answer for nodes that have no other.
+    /// Another answer than before counts as a change of the style.
+    fn is_rtl(&self, _id: Self::Id, window: bool) -> bool {
+        window
+    }
     /// The node it is in. `None` for the root and for nodes that are not in the tree.
     fn parent(&self, id: Self::Id) -> Option<Self::Id>;
     /// The nodes in it, in order.
@@ -193,6 +199,9 @@ pub const UNLIMITED: f32 = 1e9;
 /// Natural content width of a `TextInput`, so that typing never moves anything.
 pub const TEXT_INPUT_WIDTH: f32 = 160.0;
 
+/// Natural content size of a scene in space.
+pub(crate) const SCENE_SIZE: Size = Size::new(320.0, 240.0);
+
 /// What layout knows about one node. The tree stores one per node and otherwise leaves it alone.
 #[derive(Clone, Debug, Default)]
 pub struct NodeCache {
@@ -224,6 +233,14 @@ pub struct NodeCache {
 }
 
 impl NodeCache {
+    /// That of a node that is in the tree, but that layout doesn't know, because it isn't in the window. It is never
+    /// shown.
+    pub fn hidden() -> Self {
+        let cache = Self::default();
+        cache.set(Flags::HIDDEN);
+        cache
+    }
+
     /// Its box, relative to the top left corner of its parent's box. For a root, the position is 0.
     pub fn rect(&self) -> Rect {
         self.rect.get()

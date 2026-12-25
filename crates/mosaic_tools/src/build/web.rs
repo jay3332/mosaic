@@ -11,7 +11,7 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Content, Options, Said, level, parts};
+use super::{Content, Options, Said, fonts, level, no_scene, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
 use crate::files::{describe, shown};
@@ -64,12 +64,16 @@ pub fn page(
     // What only runs on other systems stays out.
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
+        defaults: options.keeps_state,
         ..MonoOptions::app()
     };
     let program = match mono_with(checked.program.clone(), &only) {
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found])),
     };
+    if let Some(found) = no_scene(&program, "programs for the web") {
+        return Ok(Err(vec![found]));
+    }
     let how = if options.develop {
         OptOptions::default()
     } else {
@@ -85,7 +89,10 @@ pub fn page(
             mosaic_js::Fidelity::Normal
         },
         ..if options.develop {
-            mosaic_js::Options::dev(Entry::App)
+            mosaic_js::Options {
+                keeps_state: options.keeps_state,
+                ..mosaic_js::Options::dev(Entry::App)
+            }
         } else {
             mosaic_js::Options::release(Entry::App)
         }
@@ -127,7 +134,16 @@ pub fn page(
         files.push((file.path.clone(), text.into_bytes()));
     }
     files.extend(shipped.files.iter().cloned());
-    for asset in &checked.assets {
+    let fonts = fonts::for_page(workspace, checked)?;
+    if !fonts.css.is_empty() {
+        for (path, bytes) in &mut files {
+            if path.ends_with(".html") {
+                *bytes = with_fonts(&String::from_utf8_lossy(bytes), &fonts.css).into_bytes();
+            }
+        }
+    }
+    files.extend(fonts.files);
+    for asset in checked.assets.iter().filter(|asset| !asset.is_font()) {
         let Some(from) = workspace.project().place_of_asset(asset) else {
             continue;
         };
@@ -136,7 +152,8 @@ pub fn page(
     let notes = output.empty.iter().map(|(place, why)| {
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
     });
-    let notes = notes.chain(shipped.notes.iter().cloned()).collect();
+    let notes = notes.chain(shipped.notes.iter().cloned());
+    let notes = notes.chain(fonts.notes).collect();
     let mut parts = Vec::new();
     if options.explain {
         // The map would say in the script where it is, so there is another one for this.
@@ -173,6 +190,15 @@ fn without_folders(map: &str, workspace: &Workspace) -> String {
         map = map.replace(text.trim_end_matches('"'), new);
     }
     map
+}
+
+/// Puts the rules for fonts before all others of a page.
+fn with_fonts(page: &str, css: &str) -> String {
+    if page.contains("<style>") {
+        return page.replacen("<style>", &format!("<style>{css}"), 1);
+    }
+    let link = "<link rel=stylesheet";
+    page.replacen(link, &format!("<style>{css}</style>{link}"), 1)
 }
 
 fn read(place: &Path) -> Result<Vec<u8>, Failure> {

@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, ContextId, Expr, ExprKind, Ty, TyId, TypeTable, Watch,
+    BlockId, CellId, CellKind, Code, CompId, ContextId, Expr, ExprKind, Ty, TyId, ViewKind, Watch,
 };
 use mosaic_syntax::ast::{self, MemberKind};
 
@@ -50,6 +50,7 @@ impl<'a> Checker<'a> {
         let mut views = Vec::new();
         let mut semantics: Vec<&'a [ast::Arg]> = Vec::new();
         let mut first_semantics = None;
+        let mut first_page = None;
         for of in &written {
             match &of.member.kind {
                 MemberKind::Watch { value, needs, body } => {
@@ -75,6 +76,22 @@ impl<'a> Checker<'a> {
                         );
                     }
                     semantics.push(args);
+                }
+                MemberKind::Page(args) => {
+                    let word = self.first_word(of);
+                    if let Some(first) = first_page {
+                        self.report(
+                            Diagnostic::error(
+                                "component.page",
+                                word,
+                                "a component has one `page`, which can say everything",
+                            )
+                            .label(first, "the first one is here"),
+                        );
+                        continue;
+                    }
+                    first_page = Some(word);
+                    self.page_facts(comp, of.module, args);
                 }
                 MemberKind::View(stmt) => views.push(stmt),
                 MemberKind::Spec(spec) => self.spec(comp, of.module, spec, of.quiet),
@@ -113,12 +130,12 @@ impl<'a> Checker<'a> {
             let of = &self.program.comps[comp];
             let prop = &of.props[i];
             let cell = &of.cells[prop.cell];
-            if prop.default.is_some() || cell.ty != TypeTable::VIEW {
+            if prop.default.is_some() || ViewKind::of(cell.ty).is_none() {
                 continue;
             }
-            let span = cell.span;
+            let (ty, span) = (cell.ty, cell.span);
             let block = self.new_block(comp, Some(BlockId(0)));
-            let value = Expr::new(ExprKind::ViewBlock(block), TypeTable::VIEW, span);
+            let value = Expr::new(ExprKind::ViewBlock(block), ty, span);
             self.program.comps[comp].props[i].default = Some(Code::constant(value));
         }
     }
@@ -131,7 +148,7 @@ impl<'a> Checker<'a> {
         let diagnostic = Diagnostic::error(
             "state.view",
             at,
-            format!("{what} can't hold a `View`, which belongs to the place where it is made"),
+            format!("{what} can't hold a view, which belongs to the place where it is made"),
         );
         self.report(
             diagnostic
@@ -145,7 +162,7 @@ impl<'a> Checker<'a> {
             return false;
         }
         match self.kind(ty) {
-            Ty::View => return true,
+            Ty::View | Ty::ScenePart => return true,
             Ty::Func { .. } => return false,
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;

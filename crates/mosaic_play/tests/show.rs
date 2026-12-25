@@ -84,6 +84,23 @@ fn a_program_runs_and_is_painted() {
 }
 
 #[test]
+fn things_in_space_are_painted() {
+    let mut play = Play::new();
+    let cube = r#"
+import scene3d.{Mesh, Scene3D}
+
+export component Cube {
+  Scene3D("A cube", height: 100px) { Mesh(.box(1, 1, 1)) }
+}
+"#;
+    let shown = show(&mut play, cube, "");
+    assert_eq!(strings(&shown, "components"), ["main.Cube"], "{shown}");
+    frame(&mut play, 0);
+    let at = |x: usize, y: usize| &play.picture()[(y * 200 + x) * 4..][..4];
+    assert!(at(100, 50) != at(2, 2), "the cube is in the middle");
+}
+
+#[test]
 fn state_stays_when_the_code_changes() {
     let mut play = Play::new();
     show(&mut play, COUNTER, "");

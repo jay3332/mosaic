@@ -1,0 +1,571 @@
+//! The things in scenes in space: keeps them as the program describes them, finds out how much room they take, and
+//! gives pictures of them.
+//!
+//! It knows neither the language nor the window. `mosaic_scene` has it as a [`mosaic_abi::Space`], and only in programs
+//! that show a scene.
+#![forbid(unsafe_code)]
+
+mod camera;
+mod made;
+mod numbers;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use mosaic_3d::{
+    Environment, Id, Material, Matrix, Mesh, Painter, Place, Scene, Thing, Turn, Vec3, vec3,
+};
+use mosaic_abi::{Align, Around, NodeKind, PropId, Shot};
+
+use camera::Sight;
+use made::{Kept, Surroundings, WHITE};
+use numbers::Numbers;
+
+/// Everything in the scenes of one window.
+#[derive(Default)]
+pub struct Space {
+    ones: Vec<Option<One>>,
+    /// Numbers of `ones` that can be given out again.
+    free: Vec<u32>,
+    /// What the scenes among them are.
+    worlds: HashMap<u32, World>,
+    shapes: Kept<Mesh>,
+    materials: Kept<Material>,
+    lights: Kept<Environment>,
+    painter: Painter,
+}
+
+/// A scene or a thing. A scene is at the origin.
+#[derive(Default)]
+struct One {
+    /// What it is in. A list that still has it after it went elsewhere doesn't count.
+    around: Option<u32>,
+    inside: Vec<u32>,
+    place: Place,
+    /// Nothing for a group.
+    shown: Option<(Arc<Mesh>, Arc<Material>)>,
+    /// The point of the shape that lies at its place, and from which places in it count.
+    origin: Vec3,
+    /// What the renderer calls it, as soon as it has it.
+    object: Option<Id>,
+    /// The renderer doesn't know yet what it is now.
+    changed: bool,
+}
+
+/// What a scene has besides its things.
+struct World {
+    sight: Sight,
+    light: Surroundings,
+    /// What the renderer has of it.
+    scene: Scene,
+    lamp: Id,
+    /// Something in it isn't in `scene` yet, or not as it is now.
+    changed: bool,
+    /// What is in what has changed too.
+    arranged: bool,
+    /// How many things it had, and the room that they took.
+    count: usize,
+    around: Option<Around>,
+}
+
+impl World {
+    fn new(light: Surroundings) -> Self {
+        let (scene, lamp) = lit(&light);
+        Self {
+            sight: Sight::default(),
+            light,
+            scene,
+            lamp,
+            changed: true,
+            arranged: false,
+            count: 0,
+            around: None,
+        }
+    }
+}
+
+/// A scene with nothing but light, and its lamp.
+fn lit(light: &Surroundings) -> (Scene, Id) {
+    let mut scene = Scene::new();
+    let lamp = scene.add(light.lamp, Place::ORIGIN);
+    scene.set_environment(Some(light.light.clone()), light.strength, 0.0);
+    (scene, lamp)
+}
+
+impl Space {
+    /// Without anything in it.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn one(&mut self, number: u32) -> Option<&mut One> {
+        self.ones.get_mut(number as usize)?.as_mut()
+    }
+
+    /// The scene that something is in, or that it is.
+    fn world(&mut self, mut number: u32) -> Option<&mut World> {
+        // While things change places, two of them can be in each other for a moment. So this has to end by itself.
+        for _ in 0..self.ones.len() {
+            match self.one(number)?.around {
+                Some(around) => number = around,
+                None => break,
+            }
+        }
+        self.worlds.get_mut(&number)
+    }
+
+    /// Gives the renderer what has changed in a scene, and finds out how much room everything takes.
+    fn settle(&mut self, scene: u32) -> Option<&mut World> {
+        let world = self.worlds.get_mut(&scene)?;
+        if !std::mem::take(&mut world.changed) {
+            return Some(world);
+        }
+        // The renderer goes by the order in which things were added. So that equal scenes have equal pictures, however
+        // they became what they are, all are added again in the order of the program.
+        let again = std::mem::take(&mut world.arranged);
+        if again {
+            (world.scene, world.lamp) = lit(&world.light);
+        }
+        let mut open: Vec<(u32, Parent)> = Vec::new();
+        let follow = |open: &mut Vec<(u32, Parent)>, one: &One, parent: Parent| {
+            open.extend(one.inside.iter().rev().map(|&number| (number, parent)));
+        };
+        if let Some(Some(one)) = self.ones.get(scene as usize) {
+            let parent = Parent {
+                number: scene,
+                object: None,
+                matrix: Matrix::IDENTITY,
+                origin: Vec3::ZERO,
+            };
+            follow(&mut open, one, parent);
+        }
+        let mut corners = Vec::new();
+        let (mut count, mut has_new) = (0, false);
+        while let Some((number, parent)) = open.pop() {
+            let one = self.ones.get_mut(number as usize).and_then(Option::as_mut);
+            let Some(one) = one.filter(|one| one.around == Some(parent.number)) else {
+                continue;
+            };
+            count += 1;
+            has_new |= one.object.is_none();
+            let mut place = one.place;
+            place.at += parent.origin - place.turn.apply(one.origin * place.scale);
+            let is_changed = std::mem::take(&mut one.changed);
+            let object = match one.object {
+                Some(object) if !again => {
+                    world.scene.set_place(object, place);
+                    if is_changed {
+                        world.scene.set_thing(object, one.thing());
+                    }
+                    object
+                }
+                _ => match parent.object {
+                    None => world.scene.add(one.thing(), place),
+                    Some(around) => {
+                        let added = world.scene.add_to(around, one.thing(), place);
+                        added.expect("what is around a thing was added before it")
+                    }
+                },
+            };
+            one.object = Some(object);
+            let matrix = parent.matrix * place.matrix();
+            if let Some((mesh, _)) = &one.shown {
+                let places = mesh.bounds().corners().map(|c| matrix.point(c));
+                corners.extend(places.into_iter().filter(|c| c.is_finite()));
+            }
+            let here = Parent {
+                number,
+                object: Some(object),
+                matrix,
+                origin: one.origin,
+            };
+            follow(&mut open, one, here);
+        }
+        let is_same = !has_new && count == world.count;
+        world.count = count;
+        world.around = Some(camera::around(&corners, world.around.filter(|_| is_same)));
+        Some(world)
+    }
+}
+
+/// What the things in a list are in.
+#[derive(Clone, Copy)]
+struct Parent {
+    number: u32,
+    /// Nothing for the scene.
+    object: Option<Id>,
+    matrix: Matrix,
+    /// From where their places count.
+    origin: Vec3,
+}
+
+impl One {
+    fn thing(&self) -> Thing {
+        match &self.shown {
+            Some((mesh, material)) => Thing::Mesh(mesh.clone(), material.clone()),
+            None => Thing::Group,
+        }
+    }
+}
+
+/// The point of the box around a shape that `origin` names, with the start at the left. It is in the middle in each
+/// direction that the name leaves out.
+fn origin(align: Option<Align>, mesh: &Mesh) -> Vec3 {
+    use Align::{Bottom, BottomEnd, BottomStart, End, Start, Top, TopEnd, TopStart};
+    let bounds = mesh.bounds();
+    let (small, middle, large) = (bounds.min, bounds.center(), bounds.max);
+    let x = match align {
+        Some(Start | TopStart | BottomStart) => small.x,
+        Some(End | TopEnd | BottomEnd) => large.x,
+        _ => middle.x,
+    };
+    let y = match align {
+        Some(Top | TopStart | TopEnd) => large.y,
+        Some(Bottom | BottomStart | BottomEnd) => small.y,
+        _ => middle.y,
+    };
+    let point = vec3(x, y, middle.z);
+    // A shape without corners has no box.
+    if point.is_finite() { point } else { Vec3::ZERO }
+}
+
+impl mosaic_abi::Space for Space {
+    fn add(&mut self, kind: NodeKind) -> u32 {
+        let number = self.free.pop().unwrap_or_else(|| {
+            self.ones.push(None);
+            self.ones.len() as u32 - 1
+        });
+        self.ones[number as usize] = Some(One::default());
+        if kind == NodeKind::SceneView {
+            // In the dark, until it is described.
+            let light = Surroundings::new(Numbers(&[]), &mut self.lights);
+            self.worlds.insert(number, World::new(light));
+        }
+        number
+    }
+
+    fn remove(&mut self, number: u32) {
+        if self.one(number).is_some() {
+            self.ones[number as usize] = None;
+            self.free.push(number);
+            self.worlds.remove(&number);
+        }
+    }
+
+    fn arrange(&mut self, around: u32, inside: &[u32]) {
+        for &number in inside {
+            if let Some(one) = self.one(number)
+                && one.around != Some(around)
+            {
+                one.around = Some(around);
+                one.object = None;
+            }
+        }
+        if let Some(one) = self.one(around) {
+            one.inside.clear();
+            one.inside.extend_from_slice(inside);
+        }
+        if let Some(world) = self.world(around) {
+            (world.changed, world.arranged) = (true, true);
+        }
+    }
+
+    fn describe(&mut self, number: u32, values: &[(PropId, &[f32])]) {
+        let value = |wanted: PropId| {
+            let found = values.iter().find(|(prop, _)| *prop == wanted);
+            found.map(|(_, numbers)| Numbers(numbers))
+        };
+        let number_of = |prop: PropId| value(prop).map_or(0.0, |mut n| n.next());
+        let place_of = |prop: PropId| value(prop).map_or(Vec3::ZERO, |mut n| n.place());
+        if let Some(world) = self.worlds.get_mut(&number) {
+            world.sight = Sight {
+                middle: place_of(PropId::Middle),
+                distance: number_of(PropId::Distance),
+                turn: number_of(PropId::Turn),
+                tilt: number_of(PropId::Tilt),
+                parallel: number_of(PropId::Parallel) != 0.0,
+            };
+            let numbers = value(PropId::Environment).unwrap_or(Numbers(&[]));
+            let light = Surroundings::new(numbers, &mut self.lights);
+            let all_around = Some(light.light.clone());
+            world.scene.set_thing(world.lamp, light.lamp);
+            world.scene.set_environment(all_around, light.strength, 0.0);
+            world.light = light;
+            return;
+        }
+        let Some(Some(one)) = self.ones.get_mut(number as usize) else {
+            return;
+        };
+        let turned = Turn::y(number_of(PropId::Turn)) * Turn::x(-number_of(PropId::Tilt));
+        one.place = Place {
+            at: place_of(PropId::At),
+            turn: turned * Turn::z(-number_of(PropId::Roll)),
+            scale: Vec3::ONE * value(PropId::Scale).map_or(1.0, |mut n| n.next()),
+        };
+        one.shown = value(PropId::Shape).map(|shape| {
+            let mesh = |n: Numbers| Arc::new(made::shape(n));
+            let material = |n: Numbers| Arc::new(made::material(n));
+            let of = value(PropId::Material).map_or(&WHITE[..], |n| n.0);
+            (
+                self.shapes.get(shape.0, mesh),
+                self.materials.get(of, material),
+            )
+        });
+        let align = value(PropId::Origin).and_then(|mut n| Align::from_u8(n.next() as u8));
+        let origin = one.shown.as_ref().map(|(mesh, _)| origin(align, mesh));
+        one.origin = origin.unwrap_or(Vec3::ZERO);
+        one.changed = true;
+        if let Some(world) = self.world(number) {
+            world.changed = true;
+        }
+    }
+
+    fn around(&mut self, scene: u32) -> Around {
+        let world = self.settle(scene);
+        let around = world.and_then(|world| world.around);
+        around.unwrap_or_else(|| camera::around(&[], None))
+    }
+
+    fn paint(&mut self, scene: u32, shot: &Shot, to: &mut [u32]) {
+        let width = shot.width as usize;
+        if width == 0 || to.len() != width * shot.height as usize {
+            return;
+        }
+        // Its memory is kept for the next picture.
+        let mut painter = std::mem::take(&mut self.painter);
+        let world = self.settle(scene);
+        if let Some((world, larger)) = world.and_then(|w| w.sight.view(shot).map(|v| (w, v))) {
+            let mut view = larger.view;
+            view.background = world.light.background;
+            let picture = painter.paint(&mut world.scene, &view);
+            let rows = picture.pixels().chunks_exact(view.width as usize);
+            for (row, from) in to.chunks_exact_mut(width).zip(rows.skip(larger.top)) {
+                row.copy_from_slice(&from[larger.left..][..width]);
+            }
+        } else {
+            to.fill(0);
+        }
+        self.painter = painter;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mosaic_abi::Space as Keeps;
+
+    use super::*;
+
+    const BOTTOM: [f32; 1] = [Align::Bottom as u8 as f32];
+
+    /// A scene that is seen a little from above and from the right.
+    fn scene(space: &mut Space) -> u32 {
+        let scene = space.add(NodeKind::SceneView);
+        let values: [(PropId, &[f32]); 4] = [
+            (PropId::Distance, &[9.0]),
+            (PropId::Turn, &[30.0]),
+            (PropId::Tilt, &[20.0]),
+            (PropId::Environment, &[0.0, 1.0, 1.0, 0.0]),
+        ];
+        space.describe(scene, &values);
+        scene
+    }
+
+    /// A box with a color, whose lower side is at a place.
+    fn block(space: &mut Space, size: [f32; 3], at: [f32; 3], red: f32) -> u32 {
+        let number = space.add(NodeKind::Mesh);
+        put(space, number, size, at, red);
+        number
+    }
+
+    fn put(space: &mut Space, number: u32, [w, h, d]: [f32; 3], at: [f32; 3], red: f32) {
+        let mut material = WHITE;
+        material[0] = red;
+        let values: [(PropId, &[f32]); 4] = [
+            (PropId::At, &at),
+            (PropId::Origin, &BOTTOM),
+            (PropId::Shape, &[0.0, w, h, d, 0.0]),
+            (PropId::Material, &material),
+        ];
+        space.describe(number, &values);
+    }
+
+    fn picture(space: &mut Space, scene: u32) -> Vec<u32> {
+        let shot = Shot {
+            width: 64,
+            height: 48,
+            room: [0, 0, 64, 48],
+        };
+        let mut pixels = vec![7; 64 * 48];
+        space.paint(scene, &shot, &mut pixels);
+        pixels
+    }
+
+    #[test]
+    fn equal_scenes_have_equal_pictures() {
+        // They share a side, so the order decides what is seen there.
+        let sizes = [[2.0, 1.0, 2.0], [2.0, 2.0, 2.0], [1.0, 2.0, 2.0]];
+        let mut one = Space::new();
+        let first = scene(&mut one);
+        let blocks = sizes.map(|size| block(&mut one, size, [0.0; 3], size[0] - 1.0));
+        one.arrange(first, &blocks);
+        let wanted = picture(&mut one, first);
+        assert!(wanted.iter().any(|p| *p != 0) && wanted.contains(&0));
+        assert_eq!(picture(&mut one, first), wanted);
+
+        // The same in another way: from the end, with some that go again, and that were something else.
+        let mut two = Space::new();
+        let second = scene(&mut two);
+        let blocks = [2, 1, 0].map(|i| block(&mut two, [1.0; 3], [i as f32; 3], 0.5));
+        two.arrange(second, &blocks[..1]);
+        picture(&mut two, second);
+        two.arrange(second, &blocks);
+        picture(&mut two, second);
+        two.remove(blocks[1]);
+        let again = block(&mut two, [1.0; 3], [5.0; 3], 0.5);
+        two.arrange(second, &[blocks[2], again, blocks[0]]);
+        for (number, size) in [blocks[2], again, blocks[0]].into_iter().zip(sizes) {
+            put(&mut two, number, size, [0.0; 3], size[0] - 1.0);
+        }
+        assert_eq!(picture(&mut two, second), wanted);
+    }
+
+    #[test]
+    fn angles_are_those_of_the_specification() {
+        let mut space = Space::new();
+        let number = space.add(NodeKind::Group);
+        for [a, b, c] in [[90.0, 0.0, 0.0], [0.0, 90.0, 0.0], [20.0, -50.0, 160.0]] {
+            let values: [(PropId, &[f32]); 3] = [
+                (PropId::Turn, &[a]),
+                (PropId::Tilt, &[b]),
+                (PropId::Roll, &[c]),
+            ];
+            space.describe(number, &values);
+            let turn = space.one(number).unwrap().place.turn;
+            let [(sa, ca), (sb, cb), (sc, cc)] = [a, b, c].map(|v: f32| v.to_radians().sin_cos());
+            for q in [Vec3::X, Vec3::Y, Vec3::Z, vec3(0.3, -2.0, 1.0)] {
+                let r = vec3(q.x * cc + q.y * sc, q.y * cc - q.x * sc, q.z);
+                let u = vec3(r.x, r.y * cb + r.z * sb, r.z * cb - r.y * sb);
+                let t = vec3(u.x * ca + u.z * sa, u.y, u.z * ca - u.x * sa);
+                assert!((turn.apply(q) - t).length() < 1e-5, "{a} {b} {c} {q:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn places_count_from_the_origin_of_what_is_around() {
+        let mut space = Space::new();
+        let scene = scene(&mut space);
+        let low = block(&mut space, [2.0, 3.0, 2.0], [1.0, 0.0, 0.0], 1.0);
+        // On the lower one: 3 above its lower side.
+        let high = block(&mut space, [2.0, 1.0, 2.0], [0.0, 3.0, 0.0], 1.0);
+        space.arrange(scene, &[low]);
+        assert_eq!(space.around(scene).middle, [1.0, 1.5, 0.0]);
+        space.arrange(low, &[high]);
+        let around = space.around(scene);
+        assert_eq!((around.middle, around.height), ([1.0, 2.0, 0.0], 4.0));
+        // Twice as large, and lying on its side: up is to the right then, also for what is in it.
+        let values: [(PropId, &[f32]); 5] = [
+            (PropId::At, &[1.0, 0.0, 0.0]),
+            (PropId::Scale, &[2.0]),
+            (PropId::Roll, &[90.0]),
+            (PropId::Origin, &BOTTOM),
+            (PropId::Shape, &[0.0, 2.0, 3.0, 2.0, 0.0]),
+        ];
+        space.describe(low, &values);
+        // The room that it had before is only forgotten when it goes.
+        space.arrange(scene, &[]);
+        space.around(scene);
+        space.arrange(scene, &[low]);
+        let around = space.around(scene);
+        let far = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(far(around.middle[0], 5.0) && far(around.middle[1], 0.0));
+        assert!(far(around.height, 4.0));
+    }
+
+    #[test]
+    fn everything_becomes_smaller_only_when_something_goes() {
+        let mut space = Space::new();
+        let scene = scene(&mut space);
+        let still = block(&mut space, [2.0; 3], [0.0; 3], 1.0);
+        let ball = block(&mut space, [2.0; 3], [9.0, 0.0, 0.0], 1.0);
+        space.arrange(scene, &[still, ball]);
+        let wide = space.around(scene);
+        assert_eq!(wide.middle[0], 4.5);
+        put(&mut space, ball, [2.0; 3], [3.0, 0.0, 0.0], 1.0);
+        assert_eq!(space.around(scene), wide);
+        // Another order is no reason either.
+        space.arrange(scene, &[ball, still]);
+        assert_eq!(space.around(scene), wide);
+        space.remove(ball);
+        space.arrange(scene, &[still]);
+        let narrow = space.around(scene);
+        assert_eq!((narrow.middle, narrow.height), ([0.0, 1.0, 0.0], 2.0));
+        space.remove(still);
+        space.arrange(scene, &[]);
+        let nothing = space.around(scene);
+        assert_eq!((nothing.radius, nothing.height), (1.0, 0.0));
+    }
+
+    #[test]
+    fn things_change_places_with_what_is_in_them() {
+        let mut space = Space::new();
+        let scene = scene(&mut space);
+        let group = space.add(NodeKind::Group);
+        let red = block(&mut space, [1.0; 3], [0.0; 3], 1.0);
+        space.arrange(scene, &[group]);
+        space.arrange(group, &[red]);
+        let wanted = (space.around(scene), picture(&mut space, scene));
+        // For a moment, each is in the other.
+        space.arrange(red, &[group]);
+        space.arrange(group, &[]);
+        space.arrange(scene, &[red]);
+        assert_eq!((space.around(scene), picture(&mut space, scene)), wanted);
+    }
+
+    #[test]
+    fn numbers_that_are_not_there_have_no_effect() {
+        let mut space = Space::new();
+        space.describe(3, &[(PropId::Shape, &[0.0, 1.0])]);
+        space.arrange(5, &[1, 2]);
+        space.remove(8);
+        let scene = scene(&mut space);
+        space.arrange(scene, &[scene + 1, 77]);
+        assert_eq!(picture(&mut space, scene), vec![0; 64 * 48]);
+        // A picture without room stays as it is, and so does one of another size.
+        let mut pixels = [7; 3];
+        let shot = Shot {
+            width: 0,
+            height: 9,
+            room: [0; 4],
+        };
+        space.paint(scene, &shot, &mut pixels);
+        assert_eq!(pixels, [7; 3]);
+        // The number of what is gone is given out again, but what had it in its list doesn't get the new one.
+        let old = block(&mut space, [1.0; 3], [0.0; 3], 1.0);
+        space.arrange(scene, &[old]);
+        space.remove(old);
+        let new = block(&mut space, [1.0; 3], [0.0; 3], 1.0);
+        assert_eq!(old, new);
+        assert_eq!(space.around(scene).height, 0.0);
+    }
+
+    #[test]
+    fn senseless_places_show_nothing() {
+        for v in [f32::NAN, f32::INFINITY, 1e38] {
+            let mut space = Space::new();
+            let scene = scene(&mut space);
+            let one = block(&mut space, [1.0; 3], [v, 0.0, 0.0], 1.0);
+            let two = space.add(NodeKind::Mesh);
+            let values: [(PropId, &[f32]); 3] = [
+                (PropId::Shape, &[1.0, 1.0]),
+                (PropId::Scale, &[v]),
+                (PropId::Turn, &[v]),
+            ];
+            space.describe(two, &values);
+            space.arrange(scene, &[one, two]);
+            let around = space.around(scene);
+            assert!(around.height.is_finite() || v == 1e38);
+            picture(&mut space, scene);
+        }
+    }
+}

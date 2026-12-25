@@ -268,7 +268,7 @@ impl<'a> Sight<'a> {
     fn write_lines(&mut self, node: &Node) -> Range<usize> {
         let from = self.lines.len();
         let geometry = self.scene.geometry();
-        let [top, right, bottom, left] = geometry.insets(&node.layout);
+        let [top, right, bottom, left] = geometry.insets(node);
         let r = node.rect();
         let width = r.width - left - right;
         let (block, x, y, within) = match &node.content {
@@ -344,6 +344,7 @@ impl<'a> Sight<'a> {
         let own = self.own_box(n);
         let is_solid = match &node.content {
             Content::Image(_) | Content::Icon(_) | Content::Canvas(_) | Content::Input(_) => true,
+            Content::Space(_) => true,
             _ => node.kind == NodeKind::Platform || self.is_painted(n),
         };
         if is_solid {

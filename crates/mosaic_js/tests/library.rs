@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use common::interp::{Random, is_data, show};
@@ -61,6 +62,8 @@ const MAKES_BIG: &[&str] = &[
     "filled",
     "range",
     "table",
+    // How many signs a mark has left is as long as the text at most.
+    "flat",
 ];
 
 /// Whether both say that a text is no JSON, which every browser does in its own words.
@@ -114,10 +117,22 @@ fn themed(program: &Program) -> BitSet {
 /// Compares all functions of a program that can be called with constants.
 fn check(name: &str, project: &Project) {
     let original = compile(project).unwrap_or_else(|e| panic!("{e}"));
-    compare(name, &original);
+    compare(name, &original, &HashMap::new());
 }
 
-fn compare(name: &str, original: &Program) {
+/// How often each function is there, by its name and place: a generic one is there once for each of its types.
+fn instances(program: &Program) -> HashMap<(String, u32), usize> {
+    let mut all = HashMap::new();
+    for f in &program.funcs {
+        *all.entry((f.name.to_string(), f.span.start)).or_default() += 1;
+    }
+    all
+}
+
+/// Leaves out what is there as often in `known`, which other tests are about.
+fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>) {
+    let mut own = instances(original);
+    own.retain(|which, count| known.get(which) != Some(count));
     for is_dev in [true, false] {
         let options = if is_dev {
             Options::dev(Default::default())
@@ -162,7 +177,8 @@ fn compare(name: &str, original: &Program) {
                 .iter()
                 .chain([&f.ret])
                 .all(|ty| is_data(&program, *ty));
-            if !is_plain || !has_data {
+            let is_own = own.contains_key(&(f.name.to_string(), f.span.start));
+            if !is_plain || !has_data || !is_own {
                 continue;
             }
             functions += 1;
@@ -433,11 +449,14 @@ fn examples() {
         .filter(|path| path.extension().is_some_and(|e| e == "mos"))
         .collect();
     files.sort();
+    let library =
+        compile(&Project::single("library.mos", String::new())).expect("an empty program");
+    let library = instances(&library);
     for path in files {
         let name = path.file_stem().expect("a name").to_string_lossy();
         let source = std::fs::read_to_string(&path).expect("a text");
         match compile(&Project::single(&format!("{name}.mos"), source)) {
-            Ok(program) => compare(&name, &program),
+            Ok(program) => compare(&name, &program, &library),
             // Checking the examples is the work of other tests.
             Err(e) => println!("{name}: left out, {}", e.lines().next().unwrap_or("")),
         }

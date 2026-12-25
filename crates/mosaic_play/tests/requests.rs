@@ -403,6 +403,23 @@ fn routes_without_an_address() {
     assert_eq!(page.matches("history.replaceState(['/'], '')").count(), 1);
 }
 
+/// The generator would show an empty box. What is painted here with `show` isn't made by it.
+#[test]
+#[cfg(feature = "web")]
+fn a_scene_cant_be_compiled() {
+    let program = "import scene3d.{Mesh, Scene3D}\n\ncomponent Ball {\n  Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n}\n\napp Small { window Main { Ball() } }\n";
+    let answer = about(
+        &mut Play::new(),
+        "compile",
+        &[("main.mos", program)],
+        Json::Null,
+    );
+    assert!(!is_ok(&answer), "{answer}");
+    let reason = "programs for the web can't show things in space yet";
+    assert_eq!(string(&answer, "reason"), reason);
+    assert_eq!(number(&answer, "missing.0.line"), 4, "{answer}");
+}
+
 #[test]
 fn a_function_that_runs() {
     let mut play = Play::new();

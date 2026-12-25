@@ -13,6 +13,7 @@ mod asset;
 mod assigned;
 mod async_;
 mod attempt;
+mod background;
 mod bare_tokens;
 mod behind;
 mod call;
@@ -21,11 +22,13 @@ mod collections;
 mod compare;
 mod control;
 mod convert;
+mod css;
 mod expr;
 mod flexible;
 mod follow;
 mod func_value;
 mod gesture;
+mod grouped;
 mod heard;
 mod held;
 mod here;
@@ -36,9 +39,11 @@ mod instance;
 mod items;
 mod json;
 mod kernel;
+mod keys;
 mod lambda;
 mod lanes;
 mod looks;
+mod loops;
 mod meant;
 mod members;
 mod mismatch;
@@ -47,6 +52,7 @@ mod names;
 mod operands;
 mod ops;
 mod optional;
+mod other_words;
 mod own_size;
 mod pattern;
 mod pattern_values;
@@ -60,6 +66,7 @@ mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;
+mod sums;
 mod target;
 mod terms;
 pub(crate) mod test;
@@ -72,11 +79,12 @@ mod unused;
 mod variables;
 mod vectors;
 mod view;
+mod writable;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, StmtKind,
-    ThemeId, Ty, TyId, TypeTable,
+    ThemeId, Ty, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast;
 
@@ -89,9 +97,9 @@ pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
-use crate::decl::{DefaultOf, Need, TypeParams};
+use crate::decl::{DefaultOf, Entry, Need, TypeParams};
 use crate::effects::{Effect, EffectKind};
-use crate::hash::{Map, Set};
+use crate::hash::Map;
 use crate::index::DefinitionId;
 use crate::members::Env;
 use crate::refine::Term;
@@ -193,6 +201,8 @@ struct Frame {
     handler: Option<Brings>,
     /// The type that is expected for the lambda isn't `async`.
     sync_wanted: bool,
+    /// The lambda runs in the background.
+    is_work: bool,
     /// The lambda does something that no lambda can.
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
@@ -229,6 +239,8 @@ struct Brings {
 struct Passing {
     /// The parameter is declared with a type of functions that have no effects.
     must_be_pure: bool,
+    /// It is what `in_background` gets.
+    is_work: bool,
 }
 
 /// What a call does with functions that it is given.
@@ -296,6 +308,8 @@ pub(crate) struct Body<'c, 'a> {
     shown: Vec<view::Shown>,
     /// The views stand in a `Text`, which shows only strings and `Span`s.
     in_text: bool,
+    /// What can stand in the block of views around the code.
+    holds: view::Holds<'a>,
     /// The code is the condition of a rule.
     in_rule: bool,
     /// The rules around the code, and those beside them.
@@ -326,8 +340,8 @@ pub(crate) struct Body<'c, 'a> {
     theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
-    /// Names that were reported as unknown in this code.
-    unknown: Set<Symbol>,
+    /// Names that were reported as unknown in this code, and what they mean if they only lack an import from the library.
+    unknown: Map<Symbol, Option<Entry>>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
@@ -336,6 +350,8 @@ pub(crate) struct Body<'c, 'a> {
     not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
+    /// The next argument is what `in_background` gets.
+    starts_work: bool,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
@@ -380,6 +396,7 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet: false,
             shown: Vec::new(),
             in_text: false,
+            holds: view::Holds::default(),
             in_rule: false,
             written: view::Written::default(),
             not_bound: Vec::new(),
@@ -395,11 +412,12 @@ impl<'c, 'a> Body<'c, 'a> {
             is_constant: false,
             theme: None,
             needs_wrong: false,
-            unknown: Set::default(),
+            unknown: Map::default(),
             task_ok: false,
             statement: None,
             not_first: None,
             passing: None,
+            starts_work: false,
             implied: None,
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
@@ -427,6 +445,7 @@ impl<'c, 'a> Body<'c, 'a> {
             lambda: None,
             handler: None,
             sync_wanted: false,
+            is_work: false,
             is_wrong: false,
             returns_none: false,
             last: None,
@@ -544,8 +563,12 @@ impl<'a> Body<'_, 'a> {
                 self.self_var = Some(var);
             }
             if i >= written {
-                // Its name means the entry in `needs`, which knows whether it is used.
+                // Its name means the entry in `needs`, which knows whether it is used. In its place stands the name of
+                // the function, so nothing is defined there.
                 self.names.pop();
+                let def = std::mem::replace(&mut self.vars[var].def, DefinitionId(u32::MAX));
+                self.c.index.definitions.raw.truncate(def.0 as usize);
+                self.c.index.references.pop();
                 self.contexts.push((contexts[i - written], var));
             }
         }
@@ -555,13 +578,16 @@ impl<'a> Body<'_, 'a> {
 
     /// The body of a function that is written with `=` or as a block.
     fn function_code(&mut self, code: &'a ast::FuncBody, ret: TyId, ast: &'a ast::Func) -> Expr {
+        if let Some(kind) = ViewKind::of(ret) {
+            let holds = view::Holds::result(kind, ast.ret.as_ref().map(|ty| ty.span));
+            return match code {
+                ast::FuncBody::Expr(e) => self.view_value(e.span, holds, |b, out| b.view(e, out)),
+                ast::FuncBody::Block(block) => {
+                    self.view_value(block.span, holds, |b, out| b.views(block, out))
+                }
+            };
+        }
         match code {
-            ast::FuncBody::Expr(e) if ret == TypeTable::VIEW => {
-                self.view_value(e.span, |b, out| b.view(e, out))
-            }
-            ast::FuncBody::Block(block) if ret == TypeTable::VIEW => {
-                self.view_value(block.span, |b, out| b.views(block, out))
-            }
             ast::FuncBody::Expr(e) if ret == TypeTable::VOID => {
                 let value = self.run(e);
                 let ty = match self.c.kind(value.ty) {

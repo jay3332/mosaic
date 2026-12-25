@@ -7,7 +7,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
     CellId, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Node,
-    Ty, TyId, TypeTable, View,
+    Ty, TyId, TypeTable, View, ViewKind,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
@@ -18,6 +18,7 @@ use super::args::{EventOf, Use};
 use super::bind::Bound;
 use super::fit::Fitter;
 use super::sheet::{Own, Styling, alone, moved};
+use super::space::Holds;
 use super::style::Ranked;
 use super::template::has_use;
 use crate::checker::Checker;
@@ -113,9 +114,11 @@ impl<'a> Body<'_, 'a> {
         self.c
             .note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
         let in_text = call.sig.target == ViewTarget::Node(NodeKind::Text);
-        let outer = std::mem::replace(&mut self.in_text, in_text);
+        let inside = self.inside_of(&call);
+        let outer = (self.in_text, self.holds);
+        (self.in_text, self.holds) = (in_text, inside);
         let slot = self.children(&mut call, &mut children);
-        self.in_text = outer;
+        (self.in_text, self.holds) = outer;
         let handlers = self.handlers(&call, &bounds);
         self.must_have(&call, slot.is_some());
         self.unhandled(&call, &handlers);
@@ -208,7 +211,7 @@ impl<'a> Body<'_, 'a> {
     ) {
         for value in &call.own.clone() {
             let ty = call.types[value.prop];
-            if ty == TypeTable::VIEW {
+            if ViewKind::of(ty).is_some() {
                 let span = value.value.span;
                 if call.sig.target == ViewTarget::Node(NodeKind::Text) {
                     self.not_in_text(span, "a value of the type `View`");
@@ -230,6 +233,9 @@ impl<'a> Body<'_, 'a> {
             } else {
                 self.styled(value.name, value.mode == ArgMode::Raw, value.value, ty)
             };
+            if value.name == "origin" {
+                self.point_of_shape(&code);
+            }
             call.values[value.prop] = Some(code.clone());
             self.attrs(value.name, code, ranked);
         }
@@ -260,6 +266,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.enter(Ret::Nothing, false);
+        let shown = call.sig.sig.ret;
         let found = self.apart(|b| {
             let args: Vec<Arg<'a>> = call
                 .own
@@ -275,19 +282,13 @@ impl<'a> Body<'_, 'a> {
                     arg.bound(found, right.contains(&value.prop))
                 })
                 .collect();
-            b.infer(
-                &callee,
-                args,
-                call.given,
-                Some(TypeTable::VIEW),
-                call.is_wrong,
-            )
+            b.infer(&callee, args, call.given, Some(shown), call.is_wrong)
         });
         for (param, span) in &found.lambdas {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = super::super::infer::closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, TypeTable::VIEW, *span, call.given.name);
+                self.lambda_runs(func, Direct::No, shown, *span, call.given.name);
             }
         }
         // Each value is code of its own, but they are checked together.
@@ -340,6 +341,21 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// What can stand in the braces of a call.
+    fn inside_of(&self, call: &Use<'a>) -> Holds<'a> {
+        let Some(block) = call.given.children else {
+            return self.holds;
+        };
+        let slot = call.sig.prop(Symbol::new("children"));
+        let slot = slot.map(|prop| self.c.below_optionals(call.types[prop]));
+        let kind = match call.sig.target {
+            ViewTarget::Node(node) => ViewKind::in_node(node),
+            // Without a slot nothing can stand there. In a thing, things are meant.
+            _ => slot.and_then(ViewKind::of).unwrap_or(call.sig.shows()),
+        };
+        self.holds.inside(kind, call.given.span, block)
+    }
+
     /// What stands in the braces. A node has them as its children, and gets a value for a slot of a component.
     fn children(&mut self, call: &mut Use<'a>, out: &mut Vec<View>) -> Option<(usize, Expr)> {
         let block = call.given.children?;
@@ -356,11 +372,17 @@ impl<'a> Body<'_, 'a> {
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
                 let mut slots = call.sig.sig.params.iter();
-                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
-                {
-                    let slot = slot.name;
+                let slot = slots.find_map(|p| {
+                    let kind = ViewKind::of(self.c.below_optionals(p.ty))?;
+                    Some((p.name, kind))
+                });
+                if let Some((slot, kind)) = slot {
+                    let (view, ty) = match kind {
+                        ViewKind::Flat => ("Text(\"…\")", "View"),
+                        ViewKind::Thing => ("Mesh(…)", "ScenePart"),
+                    };
                     diagnostic = diagnostic.note(format!(
-                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                        "its views are given by name: `{name}({slot}: {view})`; only a property `children: {ty}` gets what stands in braces"
                     ));
                 }
                 if block.stmts.is_empty() {
@@ -390,8 +412,9 @@ impl<'a> Body<'_, 'a> {
         let prop = prop?;
         let id = self.inner_block();
         self.fill(id, |b, out| b.views(block, out));
-        let value = Expr::new(ExprKind::ViewBlock(id), TypeTable::VIEW, block.span);
-        self.c.index.types.push((block.span, TypeTable::VIEW));
+        let shown = self.holds.kind.ty();
+        let value = Expr::new(ExprKind::ViewBlock(id), shown, block.span);
+        self.c.index.types.push((block.span, shown));
         let ty = call.types[prop];
         match self.try_convert(value, ty) {
             Ok(value) => Some((prop, value)),
@@ -401,7 +424,7 @@ impl<'a> Body<'_, 'a> {
                     "component.no_children",
                     brace,
                     format!(
-                        "the property `children` of `{}` is a `{shown}`, and braces hold a `View`",
+                        "the property `children` of `{}` is a `{shown}`, and braces hold views",
                         call.sig.sig.name
                     ),
                 ));
@@ -497,8 +520,8 @@ impl<'a> Body<'_, 'a> {
         let comp = call.sig.comp()?;
         let Some(default) = self.default_code(call, comp, prop) else {
             // That there is no value was reported, unless it is a slot.
-            let is_slot = call.types[prop] == TypeTable::VIEW;
-            return is_slot.then(|| self.empty_slot(at));
+            let ty = call.types[prop];
+            return ViewKind::of(ty).map(|_| self.empty_slot(ty, at));
         };
         // It can depend on other properties, which are what this call makes them.
         let mut open = vec![default.clone()];
@@ -530,9 +553,9 @@ impl<'a> Body<'_, 'a> {
         props.iter().find(|p| p.cell == cell)?.default.clone()
     }
 
-    fn empty_slot(&mut self, span: Span) -> Code {
+    fn empty_slot(&mut self, ty: TyId, span: Span) -> Code {
         let id = self.inner_block();
-        Code::constant(Expr::new(ExprKind::ViewBlock(id), TypeTable::VIEW, span))
+        Code::constant(Expr::new(ExprKind::ViewBlock(id), ty, span))
     }
 
     /// Reports properties without a value.
@@ -856,7 +879,9 @@ impl Checker<'_> {
         let mut look = |e: &Expr, funcs: &mut Vec<FuncId>| {
             each_expr(e, &mut |e| match &e.kind {
                 ExprKind::Cell(cell) if !read.contains(cell) => read.push(*cell),
-                ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+                ExprKind::Call(func, ..)
+                | ExprKind::Closure(func, _)
+                | ExprKind::Background(func, _) => {
                     let owner = self.program.funcs[*func].owner;
                     if owner.is_some_and(|(of, _)| of == comp) && !funcs.contains(func) {
                         funcs.push(*func);

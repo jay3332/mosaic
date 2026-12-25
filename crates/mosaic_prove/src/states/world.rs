@@ -12,7 +12,7 @@ use mosaic_ir::visit::{VisitorMut, write};
 use mosaic_ir::{
     Attr, Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component,
     ContextId, Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, Implements,
-    Local, LocalId, Node, Program, ServiceId, Ty, TyId, TypeTable, Watch,
+    Local, LocalId, Node, Program, ServiceId, Ty, TyId, TypeTable, ViewKind, Watch,
 };
 
 /// Asks whether a function of a service answers at once. The number of the function follows.
@@ -179,6 +179,7 @@ impl World {
             name: service.name,
             path: format!("world.{}", service.name).as_str().into(),
             kind: CompKind::Service,
+            shows: ViewKind::Flat,
             pixel: None,
             exported: false,
             generics: Vec::new(),
@@ -189,6 +190,7 @@ impl World {
             funcs: Vec::new(),
             watches: Vec::new(),
             mounts: Vec::new(),
+            page: Vec::new(),
             blocks: [Block {
                 parent: None,
                 params: Vec::new(),

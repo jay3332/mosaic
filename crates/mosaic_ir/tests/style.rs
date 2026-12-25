@@ -136,6 +136,48 @@ $1 as Bool = @open";
     shows(&f, &node, same, same);
 }
 
+/// A scene has one value for each token, by its type, and any type can give numbers.
+#[test]
+fn a_token_for_numbers_has_a_slot() {
+    let f = fixture();
+    let node = bare(
+        vec![
+            attr(PropId::Color, f.accent.clone()),
+            attr(PropId::Material, f.accent.clone()),
+        ],
+        vec![],
+    );
+    let same = "\
+color: color.accent
+material: $0
+$0 as Numbers = color.accent";
+    shows(&f, &node, same, same);
+}
+
+/// `enter` and `exit` have different motions when the transition says none, so the same code has a slot for each.
+#[test]
+fn coming_and_leaving_are_different() {
+    let f = fixture();
+    let node = bare(
+        vec![
+            attr(PropId::Enter, f.size.clone()),
+            attr(PropId::Exit, f.size.clone()),
+            attr(PropId::PadTop, f.size.clone()),
+            attr(PropId::PadEnd, f.size.clone()),
+        ],
+        vec![],
+    );
+    let same = "\
+pad_top: $2
+pad_end: $2
+enter: $0
+exit: $1
+$0 as Transition = @size
+$1 as Transition = @size
+$2 as F32 = @size";
+    shows(&f, &node, same, same);
+}
+
 #[test]
 fn optionals() {
     let mut f = fixture();

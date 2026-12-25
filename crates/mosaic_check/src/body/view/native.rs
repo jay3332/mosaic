@@ -6,7 +6,7 @@ use std::sync::Arc;
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::{
     BinaryOp, CellKind, Code, CompId, Component, Const, Expr, ExprKind, Local, LocalId, StyleCond,
-    Ty, TyId, TypeTable, UnaryOp,
+    Ty, TyId, TypeTable, UnaryOp, ViewKind,
 };
 use mosaic_syntax::ast::{ItemKind, MemberKind};
 
@@ -19,9 +19,9 @@ use crate::index::DefinitionId;
 use crate::members::Env;
 
 impl Checker<'_> {
-    /// What every view takes.
-    pub(crate) fn every_view(&self) -> Arc<ViewSig> {
-        let found = self.lang.every_view.and_then(|id| self.view_sig(id));
+    /// What every view of a kind takes.
+    pub(crate) fn every(&self, kind: ViewKind) -> Arc<ViewSig> {
+        let found = self.lang.every[kind as usize].and_then(|id| self.view_sig(id));
         found.unwrap_or_else(nothing)
     }
 
@@ -29,7 +29,7 @@ impl Checker<'_> {
     pub(super) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
-            _ => self.every_view(),
+            _ => self.every(sig.shows()),
         }
     }
 

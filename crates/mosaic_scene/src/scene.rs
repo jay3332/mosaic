@@ -16,9 +16,10 @@ use crate::input::InputState;
 use crate::look::whole;
 use crate::motion::MotionState;
 use crate::node::{Content, Flags, NIL, Nodes, Watcher, bit, dirty};
-use crate::picture::Pictures;
+use crate::picture::{Pictures, Shows};
 use crate::place::Grid;
 use crate::sheet::{Sheets, StyleId};
+use crate::space::{Spaces, Step};
 use crate::theme::Theme;
 use crate::{
     Ask, EventData, ImageRef, NodeId, Picture, Point, Size, StyleDef, System, Value, access, fill,
@@ -121,6 +122,8 @@ pub struct Scene {
     pub(crate) edit: EditState,
     pub(crate) motion: MotionState,
     pub(crate) access: access::AccessState,
+    /// Who keeps the things in space, if there are any.
+    pub(crate) spaces: Option<Spaces>,
 
     // Memory that is used again.
     pub(crate) work: Vec<u32>,
@@ -189,6 +192,7 @@ impl Scene {
             edit: EditState::default(),
             motion: MotionState::default(),
             access: access::AccessState::default(),
+            spaces: None,
             work: Vec::new(),
             moved: Vec::new(),
             values: Vec::new(),
@@ -244,22 +248,8 @@ impl Scene {
         }
         self.adjust_layout(self.root);
         self.window_changed = true;
-        access::moved(self);
-        self.damage.all();
-        self.texts_changed();
-        // Some icons are shown the other way round.
-        for ix in self.nodes.alive().collect::<Vec<_>>() {
-            if self.nodes[ix].kind == NodeKind::Icon {
-                self.dirty(ix, dirty::CONTENT);
-            }
-        }
-        for at in 0..self.scrolls.len() {
-            let ix = self.scrolls[at];
-            if let Some(scroll) = self.nodes[ix].scroll_mut() {
-                scroll.offset.x = -scroll.offset.x;
-            }
-        }
-        self.recount();
+        // Views take it over from the root, up to those with a direction of their own.
+        self.dirty(self.root, dirty::INHERITED);
     }
 
     /// The kind of system the program runs on. Shortcuts and handles of selected text go by it.
@@ -272,6 +262,7 @@ impl Scene {
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {
             self.mark_paint(ix, Flags::RECOUNT);
+            self.in_space(Step::Resized(ix));
         }
     }
 
@@ -305,6 +296,7 @@ impl Scene {
         if kind == NodeKind::Canvas {
             self.nodes[ix].set(Flags::REDRAW);
         }
+        self.in_space(Step::Made(ix));
         self.nodes.id(ix)
     }
 
@@ -477,6 +469,9 @@ impl Scene {
 
     /// Notes that a node got or lost children, or their order changed.
     pub(crate) fn children_changed(&mut self, ix: u32) {
+        if self.in_space(Step::Arranged(ix)) {
+            return;
+        }
         access::changed(self, ix);
         self.note_reorder(ix, 0.0);
         let node = &mut self.nodes[ix];
@@ -530,7 +525,9 @@ impl Scene {
             && let Some(ix) = work.pop()
         {
             work.extend_from_slice(self.nodes.children(ix));
+            self.in_space(Step::Gone(ix));
             self.nodes.free(ix);
+            self.pictures.forget_node(ix);
         }
         self.work = work;
     }
@@ -562,6 +559,10 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
+            if node.is_thing() {
+                node.cache = NodeCache::hidden();
+                node.is_painted();
+            }
             if node.has(Flags::WATCHED) {
                 // The conditions inside it are about that until it is laid out.
                 node.own().width = 0.0;
@@ -826,7 +827,6 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
-            rtl: self.rtl,
         }
     }
 
@@ -899,10 +899,34 @@ impl Scene {
         }
     }
 
+    /// Says that a picture that was [wanted](crate::Host::image_wanted) can't be shown. What was shown before it doesn't stay any longer.
+    pub fn no_image(&mut self, image: ImageRef) {
+        self.pictures.set_broken(image);
+        self.image_came(image);
+    }
+
+    /// Shows what those show now that had another picture until this one is there, or never will be.
+    fn image_came(&mut self, image: ImageRef) {
+        for (ix, place) in self.pictures.came(image) {
+            match place {
+                Shows::Content => self.mark_layout(ix, false),
+                Shows::Background => {}
+                Shows::Scrim => self.damage.all(),
+            }
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// The picture that a host has given for this number.
+    pub fn image(&self, image: ImageRef) -> Option<&Picture> {
+        self.pictures.get(image)
+    }
+
     /// Gives a picture to all views that show it, or takes it away.
     pub fn set_image(&mut self, image: ImageRef, picture: Option<Picture>) {
         let before = self.pictures.size(image);
         self.pictures.set(image, picture);
+        self.image_came(image);
         let resized = before != self.pictures.size(image);
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {

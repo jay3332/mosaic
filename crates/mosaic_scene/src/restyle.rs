@@ -8,7 +8,9 @@ use mosaic_layout::{Edges, LayoutStyle};
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
+use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
+use crate::space::Step;
 use crate::{Facts, Fill, Motion, Scene, Value, access, edit, motion};
 
 /// How often rules that change what they depend on are looked at again.
@@ -223,6 +225,10 @@ impl Scene {
         }
         if what & dirty::LOOK != 0 {
             self.update_look(ix);
+            if self.nodes[ix].is_thing() {
+                // How large it is, is a part of its place.
+                what |= dirty::CONTENT;
+            }
         }
         if what & dirty::INHERITED != 0 {
             self.update_inherited(ix);
@@ -485,6 +491,16 @@ impl Scene {
                 self.want_pictures(&paint.clone());
             }
         }
+        let was = self.nodes[ix].look.clone();
+        for (place, old, new) in [
+            (Shows::Background, &was.background, &look.background),
+            (Shows::Scrim, &was.scrim, &look.scrim),
+        ] {
+            if matches!(old, Fill::Paint(_)) && old != new {
+                let (old, new) = (pictures_of(old), pictures_of(new));
+                self.pictures.replace(ix, place, &old, &new);
+            }
+        }
         if look.z != 0
             && let Some(parent) = self.nodes.parent(ix)
         {
@@ -524,7 +540,10 @@ impl Scene {
     fn update_inherited(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let from = match node.parent {
-            NIL => Rc::default(),
+            NIL => Rc::new(Inherited {
+                rtl: self.rtl,
+                ..Inherited::default()
+            }),
             parent => self.nodes[parent].inherited.inside(),
         };
         let from = match node.own_theme() {
@@ -582,6 +601,7 @@ impl Scene {
             old.color != new.color,
         );
         let resizes = old.text.line != new.text.line;
+        let turns = old.rtl != new.rtl;
         match node.kind {
             NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
                 if reshapes {
@@ -604,7 +624,33 @@ impl Scene {
         if ring {
             self.mark_paint(ix, Flags::REPAINT);
         }
+        if turns {
+            self.turn_round(ix);
+        }
         self.dirty_children(ix, dirty::INHERITED);
+    }
+
+    /// Start is at the other side of a node than before.
+    fn turn_round(&mut self, ix: u32) {
+        let node = &mut self.nodes[ix];
+        if let Some(scroll) = node.scroll_mut() {
+            scroll.offset.x = -scroll.offset.x;
+        }
+        if let Content::Canvas(drawing) = &mut node.content {
+            drawing.outdate();
+            self.mark_redraw(ix);
+        }
+        // Some icons are shown the other way round.
+        if self.nodes[ix].kind == NodeKind::Icon {
+            self.dirty(ix, dirty::CONTENT);
+        }
+        self.mark_layout(ix, true);
+        if !self.nodes[ix].has(Flags::FRESH) {
+            // Where it was painted can't be told from how it is now.
+            self.damage.all();
+            self.recount();
+            crate::access::moved(self);
+        }
     }
 
     fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
@@ -651,7 +697,9 @@ impl Scene {
             NodeKind::Scroll => self.update_scroll_style(ix),
             NodeKind::Layer => self.update_layer_style(ix),
             NodeKind::Column => self.update_lazy_style(ix),
-            _ => {}
+            _ => {
+                self.in_space(Step::Describe(ix));
+            }
         }
     }
 
@@ -667,13 +715,18 @@ impl Scene {
         });
         self.pictures.want(new.source);
         let node = &mut self.nodes[ix];
-        let before = match &node.content {
+        let old = match &node.content {
             Content::Image(image) if *image == new => return,
-            Content::Image(image) => self.pictures.size(image.source),
-            _ => crate::Size::default(),
+            Content::Image(image) => image.source,
+            _ => crate::ImageRef(0),
         };
         node.content = Content::Image(new);
-        if before != self.pictures.size(new.source) {
+        let before = self.pictures.shown_size(ix, old);
+        if old != new.source {
+            self.pictures
+                .replace(ix, Shows::Content, &[old], &[new.source]);
+        }
+        if before != self.pictures.shown_size(ix, new.source) {
             self.mark_layout(ix, false);
         }
         self.mark_paint(ix, Flags::REPAINT);
@@ -699,7 +752,7 @@ impl Scene {
             } else {
                 own
             };
-            let mirrored = self.rtl && mirror && icon.mirrored;
+            let mirrored = self.nodes[ix].is_rtl() && mirror && icon.mirrored;
             let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,

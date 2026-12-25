@@ -4,9 +4,11 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::{
     BlockId, Cell, CellKind, Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable,
+    ViewKind,
 };
 use mosaic_syntax::ast;
 
+use super::view::Holds;
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
@@ -30,6 +32,8 @@ struct Shape {
     is_wrong: bool,
     /// A function that isn't `async` is expected.
     sync_wanted: bool,
+    /// It runs in the background.
+    is_work: bool,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -43,7 +47,8 @@ impl<'a> Body<'_, 'a> {
 
     fn lambda_value(&mut self, l: &'a ast::Lambda, span: Span, want: Want) -> Expr {
         let passing = self.passing.take();
-        let shape = self.shape_of(l, span, want);
+        let mut shape = self.shape_of(l, span, want);
+        shape.is_work = passing.is_some_and(|p| p.is_work);
         let block = match &l.body.kind {
             ast::ExprKind::Block(block) => Some(block),
             _ => None,
@@ -138,6 +143,7 @@ impl<'a> Body<'_, 'a> {
             is_short: false,
             is_wrong: false,
             sync_wanted: false,
+            is_work: false,
         };
         let mut wanted = None;
         match expected {
@@ -424,6 +430,7 @@ impl<'a> Body<'_, 'a> {
         let frame = self.frame();
         frame.lambda = Some(span);
         frame.sync_wanted = shape.sync_wanted;
+        frame.is_work = shape.is_work;
         frame.params = l.params.len() as u32;
         // It runs later, when states can have other values. Variables keep theirs.
         self.states_changed();
@@ -446,9 +453,12 @@ impl<'a> Body<'_, 'a> {
     fn lambda_body(&mut self, l: &'a ast::Lambda, shape: &Shape, known: Want) -> Expr {
         let body = &l.body;
         if let ast::ExprKind::Block(block) = &body.kind {
-            return match known {
-                Some(TypeTable::VIEW) => self.view_value(block.span, |b, out| b.views(block, out)),
-                Some(ret) => self.function_block(block, ret, None),
+            return match known.map(|ret| (ret, ViewKind::of(ret))) {
+                Some((_, Some(kind))) => {
+                    let holds = Holds::of(kind);
+                    self.view_value(block.span, holds, |b, out| b.views(block, out))
+                }
+                Some((ret, None)) => self.function_block(block, ret, None),
                 None => self.steps(block),
             };
         }
@@ -583,7 +593,7 @@ impl<'a> Body<'_, 'a> {
         // Without parameters a block is a view, and no function that gives one.
         if captures == 0
             && params > 0
-            && ret == TypeTable::VIEW
+            && ViewKind::of(ret).is_some()
             && !shape.is_async
             && let Some(block) = self.only_views(&frame, &code)
         {

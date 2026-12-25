@@ -16,6 +16,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `look.rs`, `restyle.rs` | Computed values, and computing only those that changed |
 | `frame.rs` | `Scene::frame`: the order of everything, and calls to the host |
 | `tree.rs`, `text.rs`, `picture.rs`, `canvas.rs` | What `mosaic_layout` sees; paragraphs; images and icons; `draw` |
+| `space/` | [Scenes in space](#scenes-in-space): their things, their pictures and what a program knows about them |
 | `scroll.rs`, `lazy.rs`, `layer.rs` | Offsets and sticky views; items made on demand; what lies above the window |
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
@@ -46,10 +47,11 @@ A flag of the node says whether it is in a list, so a list never has a node twic
 2. Repeat, at most 100 times:
    1. `arrange`: styles, paragraphs, layout, heights of lazy items, scrolls, `Host::items`, sticky views, layers, until nothing is noted anymore. Layout calls `Host::arrange`.
    2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame: `again` says that it was, and a host that knows more about who uses which side of the size decides itself what waits for the next frame.
-   3. `Host::mounted`. If it changed something, start again.
-   4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again. Looking under the pointer stops after 3 times: a view that moves away when it is hovered would never come to an end. `input::keep_states` makes the states agree with what was told last.
+   3. What scenes in space know about themselves goes to the program. If something of it is new, start again.
+   4. `Host::mounted`. If it changed something, start again.
+   5. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again. Looking under the pointer stops after 3 times: a view that moves away when it is hovered would never come to an end. `input::keep_states` makes the states agree with what was told last.
 3. `motion::after_layout`, and `arrange` once more for what it changed.
-4. `draw_canvases` calls `Host::draw`. `input::update_bars` decides how scroll bars look.
+4. `draw_canvases` calls `Host::draw`, and gets the pictures of scenes in space. `input::update_bars` decides how scroll bars look.
 5. `present` compares with the last picture and gives back moves and damage.
 
 `input` changes state at once and calls the program for each event. Everything else waits for the next frame.
@@ -81,7 +83,7 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 | `Scene::input` | host | All input. True if something was done with it: only a key that nobody used types something |
 | `Scene::focus`, `focused`, `claim` | host | `focus.to`, and `claim()` of gestures |
 | `detached(ix)` | `scene.rs`, for each node with state that leaves the tree | Its state goes, but presses and the focus wait to see whether it comes back in the same turn |
-| `after_layout()` | `frame`, step 2.4, up to 3 times | Hover, the focus and `pressed` may have to change without input, and long presses are due |
+| `after_layout()` | `frame`, step 2.5, up to 3 times | Hover, the focus and `pressed` may have to change without input, and long presses are due |
 | `next()` | end of `frame` | When something happens without input: long presses, hints, bars that fade |
 | `wants_focus(ix)` | `restyle.rs`, for a new view with `autofocus` | `after_layout` gives it the focus if nobody else asked for it, or the first view inside that can have it |
 | `held_children(ix)` | `lazy.rs` | Items that stay though they are out of sight, since the focus, a press, a gesture or the start of a drag is in them |
@@ -203,6 +205,23 @@ For contrast the window is painted three times: without letters and icons, with 
 
 A check that is wrong once isn't used again, so each has to be sure. When it can't be, it says nothing: views in motion, decoration that sticks out, the next page of several, disabled controls. `tests/interfaces.rs` has whole windows that are made well, in light and dark. Add what a new check is about to them, and to `tests/problems.rs` a window in which just that is broken.
 
+## Scenes in space
+
+A `SceneView` is a view like others for layout, for input and for everything around it. The things in it, a `Group` or a `Mesh`,
+are nodes too, so a program makes, changes and removes them as it does with views. But no layout knows them, nobody can point at
+them yet, and whoever asks for their box finds them hidden.
+
+They are kept by a `mosaic_abi::Space`, which also paints. `mosaic_space` is one, and this crate doesn't know it: whoever runs a
+program that shows scenes says how to make one with `Scene::use_space`. The rest of this crate goes through `Scene::in_space`
+with a `Step`, which does nothing before that.
+
+What does it is `space/things.rs`, which is there only with the feature `space`. Native programs and terminals leave that out.
+Then `space/nothing.rs` stands in its place, with types that nobody can have a value of, and the compiler leaves out whatever is
+about one. So a program without a scene has neither the code nor the memory.
+
+A scene gets a new picture in the frame in which its size, its values, or something in it changed. The picture stays with the
+node, so what else moves in the window doesn't paint the scene again.
+
 ## Terminals
 
 A scene whose fonts are `FontDb::cells` is one for a terminal, and everything else follows from that. `mosaic_tui` is what uses it.
@@ -214,7 +233,7 @@ A scene whose fonts are `FontDb::cells` is one for a terminal, and everything el
   part of the window is the same as for all of it, apart from its clip. What has an opacity of its own or a `blend` comes between `open` and `close`.
 - **Editing** has no caret or handles of its own there (`edit/cells.rs`): `Ask::TextInput` says where the terminal puts its cursor.
 
-A program that is only for terminals leaves out the features `shaping`, `fonts` and `picture-emoji`, which is most of the size of text. It wants `bidi`.
+A program that is only for terminals leaves out the features `shaping`, `fonts` and `picture-emoji`, which is most of the size of text, and `space`. It wants `bidi`.
 
 ## More than `runtime.md` says
 

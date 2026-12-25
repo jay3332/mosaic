@@ -1,7 +1,7 @@
 //! What can stand at the cursor, the likeliest first.
 
 mod entry;
-mod imports;
+pub(crate) mod imports;
 mod next;
 mod place;
 mod values;

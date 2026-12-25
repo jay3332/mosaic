@@ -36,6 +36,9 @@ enum View {
     },
 }
 
+/// The page with what every thing in space takes, as `View` has it for all other views.
+const THINGS: &str = "ScenePart";
+
 /// How many results a search shows.
 const RESULTS: usize = 10;
 
@@ -129,7 +132,7 @@ impl<'a> Docs<'a> {
             }
         };
         let kind = style.dim(kind);
-        let package = match &page.package {
+        let package = match page.origin() {
             Some(package) => style.dim(&format!(" in {package}")),
             None => String::new(),
         };
@@ -297,7 +300,7 @@ impl<'a> Docs<'a> {
 
     fn declaration_text(&self, page: &Page, d: &Declaration, style: Style, out: &mut String) {
         out.push_str(&head(d, style));
-        if let Some(package) = &page.package {
+        if let Some(package) = page.origin() {
             out.push_str(&style.dim(&format!(" in {package}")));
         }
         out.push('\n');
@@ -337,10 +340,30 @@ impl<'a> Docs<'a> {
         if page.is_view() {
             let more = style.name("mosaic docs width");
             out.push_str(&format!("  and all about one of them: {more}\n"));
-        } else if d.kind == Kind::Component {
-            let more = style.name("mosaic docs View");
-            out.push_str(&format!("  and everything that all views take: {more}\n"));
+        } else if d.kind == Kind::Component && d.name != THINGS {
+            // Of what has to be imported, only things in space are built in.
+            let whole = self.library.sources().slice(d.whole);
+            let (of, name) = match page.import.is_some() && whole.contains("intrinsic component") {
+                true => ("things in space", THINGS),
+                false => ("views", "View"),
+            };
+            let more = style.name(&format!("mosaic docs {name}"));
+            out.push_str(&format!("  and everything that all {of} take: {more}\n"));
+            if page.package.is_some() && self.may_have_things() {
+                let more = style.name(&format!("mosaic docs {THINGS}"));
+                out.push_str(&format!("  or, if it is a thing in space: {more}\n"));
+            }
         }
+    }
+
+    /// Whether components of packages can be things in space. Which ones are, their root views say, and nothing here follows those.
+    fn may_have_things(&self) -> bool {
+        let pages = self.library.pages.iter();
+        let own = pages.filter(|page| page.package.is_some());
+        own.flat_map(|page| &page.declarations).any(|d| {
+            let file = self.library.sources().file(d.file);
+            file.text.contains("import scene3d")
+        })
     }
 
     /// What can be written after `use` in a component.
@@ -395,6 +418,9 @@ impl<'a> Docs<'a> {
         let mut add = |key: &str, value: Json| fields.push((key.into(), value));
         if let Some(package) = &page.package {
             add("package", package.as_str().into());
+        }
+        if let Some(import) = page.import {
+            add("import", import.into());
         }
         match library.part(topic) {
             Some((declaration, part)) => {

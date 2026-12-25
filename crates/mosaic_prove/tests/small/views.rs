@@ -611,7 +611,7 @@ impl Small {
             }),
             ValueKind::Bool => Some(T::BOOL),
             ValueKind::I32 => Some(T::INT),
-            ValueKind::F32 | ValueKind::Image => None,
+            ValueKind::F32 | ValueKind::Image | ValueKind::Numbers => None,
         };
         let mut env = Env::in_block(comp, block);
         // An optional leaves the property out if it is `none`.

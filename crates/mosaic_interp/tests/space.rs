@@ -1,0 +1,304 @@
+//! Things in space, painted by the processor.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use mosaic_check::Project;
+use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Action, Outcome, Session, Setup, TestOptions, run_tests};
+use mosaic_interp::{Look, Options};
+use mosaic_ir::Program;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_paint::Pixmap;
+use mosaic_scene::Size;
+
+const CHART: &str = include_str!("space/chart.mos");
+
+fn compile(project: &Project, level: OptLevel) -> Program {
+    let checked = mosaic_check::check(project);
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        panic!("{shown}");
+    }
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let options = OptOptions {
+        level,
+        keep_unused: true,
+        ..OptOptions::default()
+    };
+    opt(program, &options)
+}
+
+/// `App` of a program with the names of `scene3d`.
+fn start(source: &str, size: Size) -> Session {
+    let names = "Camera, Environment, Group, Material, Mesh, Scene3D, ScenePart";
+    let source = format!("import scene3d.{{{names}}}\n{source}");
+    let program = compile(&Project::single("main.mos", source), OptLevel::Release);
+    let setup = Setup {
+        component: Some("App".to_owned()),
+        size,
+        ..Setup::default()
+    };
+    let platform = Box::new(Memory::default());
+    let session = Session::start(Rc::new(program), platform, setup, Options::default());
+    let session = session.expect("the setup is right");
+    assert_eq!(session.stopped(), None);
+    session
+}
+
+fn click(session: &mut Session, name: &str) {
+    for action in Action::parse_all(&format!("click {name:?}")).expect("an action") {
+        session.act(&action).expect("the view is there");
+    }
+    assert_eq!(session.stopped(), None);
+}
+
+/// A new empty folder.
+fn folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("mosaic-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder for pictures");
+    folder
+}
+
+/// Keeps a picture in the folder of `MOSAIC_KEEP`, for whoever wants to look at it.
+fn keep(name: &str, picture: &Pixmap) {
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join(format!("{name}.png"));
+        std::fs::write(file, mosaic_paint::png::encode(picture)).expect("a folder for pictures");
+    }
+}
+
+/// The first run approves the pictures. The next ones must have the same pixels, whatever the optimizer did.
+#[test]
+fn a_chart_looks_the_same_every_time() {
+    let folder = folder("space");
+    let project = Project::single("chart.mos", CHART);
+    let file = project.find("chart.mos").expect("it was added");
+    let options = TestOptions {
+        folders: HashMap::from([(file, folder.clone())]),
+        ..TestOptions::default()
+    };
+    for (round, level) in [OptLevel::None, OptLevel::None, OptLevel::Release]
+        .into_iter()
+        .enumerate()
+    {
+        let program = compile(&project, level);
+        let report = run_tests(&program, project.sources(), &options, &mut |_| ());
+        assert_eq!(report.results.len(), 1);
+        for result in &report.results {
+            assert!(
+                matches!(result.outcome, Outcome::Passed),
+                "round {round}: {:?}",
+                result.outcome
+            );
+        }
+    }
+    let names = ["rain.png", "rain from the side.png"];
+    let pictures = names.map(|name| std::fs::read(folder.join(name)).expect("the picture"));
+    assert!(pictures[0] != pictures[1], "it was turned");
+    if let Ok(kept) = std::env::var("MOSAIC_KEEP") {
+        for (name, picture) in names.iter().zip(&pictures) {
+            std::fs::write(std::path::Path::new(&kept).join(name), picture).expect("a folder");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// 94px for each length of 1, with the zero in the middle of 200px.
+const FRONT: &str = "
+const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
+";
+
+/// Colors as `0xAABBGGRR`.
+const WHITE: u32 = 0xffff_ffff;
+const RED: u32 = 0xff00_00ff;
+const BLUE: u32 = 0xffff_0000;
+
+#[test]
+fn a_picture_follows_the_state() {
+    let source = r#"
+component Dot { Mesh(.sphere(0.3), material: Material(#0000ff, lit: false)) }
+component App {
+  state has_dot = false
+  state x = -0.5
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      Mesh(.box(1, 1, 1), at: float3(x, 0, 0), material: Material(#ff0000, lit: false))
+      if has_dot { Dot(at: float3(0.5, 0, 0)) }
+    }
+    Row {
+      Button(on click => has_dot = !has_dot) { "Dot" }
+      Button(on click => x = 0.5) { "Move" }
+    }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
+    let shown = |session: &mut Session| {
+        let picture = session.picture();
+        [53, 147].map(|x| picture.get(x, 100))
+    };
+    assert_eq!(shown(&mut session), [RED, WHITE]);
+    click(&mut session, "Dot");
+    assert_eq!(shown(&mut session), [RED, BLUE]);
+    // The box is nearer to the camera.
+    click(&mut session, "Move");
+    assert_eq!(shown(&mut session), [WHITE, RED]);
+    click(&mut session, "Dot");
+    assert_eq!(shown(&mut session), [WHITE, RED]);
+}
+
+/// Built-in views get only what a program says, so what has defaults has to know them as the library writes them.
+#[test]
+fn what_is_not_said_has_its_default() {
+    let shapes = [
+        "box(1, 1, 1)",
+        "sphere(1)",
+        "cylinder(1, 1)",
+        "cone(1, 1)",
+        "capsule(1, 3)",
+        "plane(1, 1)",
+        "panel(1, 1)",
+        "disc(1)",
+        "ring(1, 0.3)",
+    ];
+    let all = "at: .zero, turn: 0deg, tilt: 0deg, roll: 0deg, scale: 1, origin: none, material: Material()";
+    let row = |more: &str| {
+        let scene = "Scene3D(.decorative, size: 40px, background: #000000)";
+        let scenes = shapes.map(|shape| format!("{scene} {{ Mesh(.{shape}{more}) }}"));
+        format!("Row {{ {} }}", scenes.join("; "))
+    };
+    let (short, long) = (row(""), row(&format!(", {all}")));
+    let source = format!("component App {{ Column(align: .start) {{ {short}; {long} }} }}");
+    let picture = start(&source, Size::new(360.0, 80.0)).picture();
+    keep("defaults", &picture);
+    for (left, shape) in (0..).step_by(40).zip(shapes) {
+        let places = (0..40).flat_map(|y| (left..left + 40).map(move |x| (x, y)));
+        let mut seen = places.map(|(x, y)| [picture.get(x, y), picture.get(x, y + 40)]);
+        assert!(seen.clone().all(|[short, long]| short == long), "{shape}");
+        assert!(seen.any(|[short, _]| short != 0xff00_0000), "{shape}");
+    }
+}
+
+/// They are those of flat views beside it, when the look changes too, and where a part has a theme of its own.
+#[test]
+fn colors_come_from_the_theme() {
+    let source = r#"
+component Pair {
+  Row {
+    Box(size: 40px, background: color.data_1)
+    Scene3D(.decorative, camera: front, size: 40px) { Mesh(.panel(4, 4), material: Material(color.data_1, lit: false)) }
+  }
+}
+component App {
+  Column(align: .start) {
+    Pair()
+    Box(theme: BaseDark) { Pair() }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(80.0, 80.0));
+    let mut colors = |dark: bool| {
+        let look = session.setup().look;
+        session.set_look(Look { dark, ..look });
+        let picture = session.picture();
+        [20, 60].map(|y| {
+            assert_eq!(picture.get(20, y), picture.get(60, y));
+            picture.get(20, y)
+        })
+    };
+    let [light, dark] = colors(false);
+    assert_ne!(light, dark);
+    assert_eq!(colors(true), [dark, dark]);
+    assert_eq!(colors(false), [light, dark]);
+}
+
+/// Things in things, given by a slot and by a function, at the places that all of them have together.
+#[test]
+fn things_come_in_every_way_that_views_do() {
+    let source = r#"
+component Pair {
+  property first: ScenePart
+  property second: () -> ScenePart
+  Group(scale: 0.5) {
+    Group(at: float3(-1, 0, 0)) { first }
+    Group(at: float3(1, 0, 0)) { second() }
+  }
+}
+func plate(color: Color) -> ScenePart { Mesh(.panel(1, 1), material: Material(color, lit: false)) }
+component App {
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      Pair(first: plate(#ff0000), second: () => plate(#0000ff))
+    }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
+    let picture = session.picture();
+    // Plates with sides of 47px, whose middles are 47px beside the middle.
+    let row = [27, 53, 73, 80, 120, 127, 147, 173].map(|x| picture.get(x, 100));
+    assert_eq!(row, [WHITE, RED, RED, WHITE, WHITE, BLUE, BLUE, WHITE]);
+    let column = [73, 79, 121, 127].map(|y| picture.get(53, y));
+    assert_eq!(column, [WHITE, RED, RED, WHITE]);
+}
+
+/// Without `look_at` and `shows`, the camera sees everything, and goes back when there is more.
+#[test]
+fn the_camera_sees_everything() {
+    let source = r#"
+component App {
+  state count = 1
+  // The button has a shadow.
+  Column(align: .start, gap: 20px) {
+    Scene3D(.decorative, width: 300px, height: 200px, background: #ffffff) {
+      for i in 0..<count { Mesh(.box(1, 1, 1), at: float3(i * 2, 0, 0), material: Material(#ff0000, lit: false)) }
+    }
+    Button(on click => count += 3) { "More" }
+  }
+}"#;
+    let mut session = start(source, Size::new(300.0, 300.0));
+    let red = |session: &mut Session, name: &str| {
+        let picture = session.picture();
+        keep(name, &picture);
+        let edge = (0..300).map(|x| (x, 0)).chain((0..300).map(|x| (x, 199)));
+        let edge = edge.chain((0..200).flat_map(|y| [(0, y), (299, y)]));
+        assert!(edge.into_iter().all(|(x, y)| picture.get(x, y) == WHITE));
+        let all = (0..200).flat_map(|y| (0..300).map(move |x| (x, y)));
+        all.filter(|(x, y)| picture.get(*x, *y) == RED).count()
+    };
+    let one = red(&mut session, "one box");
+    assert!(one > 300 * 200 / 5, "{one}");
+    click(&mut session, "More");
+    let four = red(&mut session, "four boxes");
+    assert!(four > 300 * 200 / 20 && four < one, "{four}");
+}
+
+/// People reach the whole scene, by its label. The things in it are lines of their own, without places in the window.
+#[test]
+fn a_tree_has_the_things() {
+    let source = r#"
+component Tower {
+  property floors: int
+  Group { for i in 0..<floors { Mesh(.box(1, 1, 1), at: float3(0, i, 0), id: "floor $i") } }
+}
+component App { Scene3D("A tower", size: 200px) { Tower(floors: 2) } }"#;
+    let session = start(source, Size::new(200.0, 200.0));
+    let tree = session.tree();
+    let lines: Vec<&str> = tree.lines().map(str::trim).collect();
+    assert!(
+        lines.iter().any(|line| line.contains("\"A tower\"")),
+        "{tree}"
+    );
+    let inside = &lines[lines.len() - 3..];
+    let expected = [
+        "Tower in space",
+        "Mesh #floor 0 in space",
+        "Mesh #floor 1 in space",
+    ];
+    assert_eq!(inside, expected, "{tree}");
+}

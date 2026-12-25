@@ -785,7 +785,12 @@ export component CommandPalette {
                   )
                 }
                 if let keys = command.keys {
-                  Keys(shortcut: keys, color: if i == at { color.text } else { color.text_muted })
+                  Keys(
+                    shortcut: keys,
+                    color: if i == at { color.text } else { color.text_muted },
+                    // In a row of a terminal, the ground of a key would be a hole.
+                    background: if look.ruled { color.fill } else { .clear },
+                  )
                 }
               }
             }

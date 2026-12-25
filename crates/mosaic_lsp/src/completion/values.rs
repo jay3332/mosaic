@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use mosaic_base::{FileId, Symbol};
 use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project};
-use mosaic_ir::{Ty, TyId, TypeTable};
+use mosaic_ir::{Ty, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{Item, ItemKind, Member, MemberKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -59,7 +59,7 @@ impl List<'_> {
             entry.definition = choice.definition;
             if let Some(ty) = choice
                 .ty
-                .filter(|ty| *ty != TypeTable::VOID && *ty != TypeTable::VIEW)
+                .filter(|ty| *ty != TypeTable::VOID && ViewKind::of(*ty).is_none())
             {
                 entry.detail = analysis.show(ty);
             }
@@ -208,11 +208,12 @@ impl List<'_> {
                 ChoiceKind::Component => -15,
                 // A text or a view of its own can stand in a view, but no other type can.
                 _ => match choice.ty {
-                    Some(TypeTable::STR | TypeTable::VIEW) => 0,
+                    Some(TypeTable::STR) => 0,
+                    Some(ty) if ViewKind::of(ty).is_some() => 0,
                     _ => 25,
                 },
             };
-        } else if let Some(wanted) = self.here.wanted.filter(|ty| *ty != TypeTable::VIEW) {
+        } else if let Some(wanted) = self.here.wanted.filter(|ty| ViewKind::of(*ty).is_none()) {
             rank += match choice.ty {
                 // A struct is made by calling its name. Of others, members can still fit.
                 _ if choice.kind == ChoiceKind::Type => {

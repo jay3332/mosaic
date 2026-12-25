@@ -40,7 +40,7 @@ pub(crate) struct Draw<'a> {
     /// that isn't there completely.
     pub layer: u32,
     /// How far away its middle is.
-    far: f32,
+    pub far: f32,
 }
 
 impl Draw<'_> {

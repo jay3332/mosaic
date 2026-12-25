@@ -167,13 +167,15 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known() || {
-                let finished = self.platform.finished();
-                finished.is_some_and(|(id, answer)| {
-                    self.finished(id, answer);
-                    true
-                })
-            };
+            let answered = self.go_on_with_known()
+                || {
+                    let finished = self.platform.finished();
+                    finished.is_some_and(|(id, answer)| {
+                        self.finished(id, answer);
+                        true
+                    })
+                }
+                || self.go_on_with_work(None);
             if answered {
                 answers += 1;
                 frames = 0;
@@ -277,9 +279,7 @@ impl Runtime {
         if !self.windows[window as usize].is_moving {
             return Ok(look(self.scene_of(window)));
         }
-        let is_stale = self.windows[window as usize].is_stale;
-        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
-        self.windows[window as usize].is_stale = is_stale;
+        let result = self.at_rest(window, |scene| look(scene));
         self.stopped.clone().map_or(Ok(result), Err)
     }
 

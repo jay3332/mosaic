@@ -56,11 +56,28 @@ fn a_page_follows_its_source() {
     assert!(line.starts_with("Changed in "), "{line}");
     assert!(get(&address, "/app.js").contains("Two"));
 
-    folder.write("src/main.mos", APP.replace("\"One\"", "Text(1 + true)"));
-    let line = next();
-    assert!(line.starts_with("error[type.operator]"), "{line}");
-    // The last one that worked is still there.
-    assert!(get(&address, "/app.js").contains("Two"));
+    let scene = APP.replace("\"One\"", "Scene3D(\"A ball\") { Mesh(.sphere(1)) }");
+    for (source, message) in [
+        (
+            APP.replace("\"One\"", "Text(1 + true)"),
+            "error[type.operator]",
+        ),
+        (
+            format!("import scene3d.{{Mesh, Scene3D}}\n\n{scene}"),
+            "error[program.unsupported]: programs for the web can't show things in space yet",
+        ),
+    ] {
+        folder.write("src/main.mos", source);
+        let line = loop {
+            let line = next();
+            if line.starts_with("error[") {
+                break line;
+            }
+        };
+        assert!(line.starts_with(message), "{line}");
+        // The last one that worked is still there.
+        assert!(get(&address, "/app.js").contains("Two"));
+    }
     folder.write("src/main.mos", APP);
     let begun = Instant::now();
     while !get(&address, "/app.js").contains("One") {

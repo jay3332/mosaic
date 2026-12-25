@@ -6,7 +6,8 @@
 
 Names, types and defaults come from std/ui/views.mos, what a property affects, and whether it is inherited or can be
 animated, from crates/mosaic_abi/src/lib.rs, and the types of arguments from std/core/style.mos and std/core/input.mos.
-A property that is in only one of the first two is an error, so the two can't drift apart unnoticed either.
+What is about things in space comes from std/ui/scene3d.mos. A property that is in only one of the first two, or of the
+last two, is an error, so they can't drift apart unnoticed either.
 """
 
 import argparse
@@ -17,6 +18,7 @@ from pathlib import Path
 SPEC = Path(__file__).resolve().parent
 ROOT = SPEC.parent
 VIEWS = ROOT / "std/ui/views.mos"
+SPACE = ROOT / "std/ui/scene3d.mos"
 ABI = ROOT / "crates/mosaic_abi/src/lib.rs"
 STYLE = ROOT / "std/core/style.mos"
 INPUT = ROOT / "std/core/input.mos"
@@ -52,7 +54,7 @@ UNSET = {
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
 AHEAD = {}
-INHERITED = ["color", "font", "text_align", "focus_ring"]
+INHERITED = ["color", "font", "text_align", "focus_ring", "direction"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
     "border": "A line along every edge, inside the box.",
@@ -118,11 +120,11 @@ def abi_events():
     return {name: docs.strip() for docs, name in re.findall(r'///([^\n]*)\n\s*\w+ = "(\w+)"', body)}
 
 
-def components(path):
+def components(path, needed):
     """Properties and events of every `intrinsic component`."""
     text = path.read_text(encoding="utf-8")
     out = {}
-    for m in re.finditer(r"^export intrinsic component (\w+)", text, re.M):
+    for m in re.finditer(r"^(?:export )?intrinsic component (\w+)", text, re.M):
         docs, properties, events = [], [], []
         for line in braces(text, m.end()).splitlines():
             line = line.strip()
@@ -139,9 +141,19 @@ def components(path):
                 fail(f"{path.name}: not understood: {line}")
             docs = []
         out[m[1]] = (properties, events)
-    if "View" not in out:
-        fail("View is gone from views.mos")
+    if needed not in out:
+        fail(f"{needed} is gone from {path.name}")
     return out
+
+
+def scene():
+    """The properties of `Scene3D`, which is written in Mosaic around a view of its own."""
+    text = SPACE.read_text(encoding="utf-8")
+    body = braces(text, text.index("\nexport component Scene3D"))
+    found = re.findall(r"((?:\s*///[^\n]*\n)*)\s*property (\w+): (.+?)(?: = (.+))?\n", body)
+    if len(found) != len(re.findall(r"^\s*property ", body, re.M)):
+        fail("a property of Scene3D isn't understood")
+    return [(n, t, d or None, " ".join(line.strip()[3:].strip() for line in docs.strip().splitlines())) for docs, n, t, d in found]
 
 
 def types(path):
@@ -176,7 +188,7 @@ def prose(text):
 
 
 def generate():
-    abi, all_components = abi_properties(), components(VIEWS)
+    abi, all_components, space = abi_properties(), components(VIEWS, "View"), components(SPACE, "ScenePart")
     if known := sorted(set(abi) & set(AHEAD)):
         fail(f"mosaic_abi has it now, so it isn't ahead any more: {', '.join(known)}")
     abi |= AHEAD
@@ -187,7 +199,7 @@ def generate():
         targets = SEVERAL.get(name) or [name]
         for target in targets:
             if target not in abi:
-                fail(f"`{name}` of `{owner}` is in views.mos, but `{target}` isn't in mosaic_abi")
+                fail(f"`{name}` of `{owner}` is in the library, but `{target}` isn't in mosaic_abi")
             reached.add(target)
         infos = [abi[t] for t in targets]
         affects = "layout" if any(i["affects"] == "layout" for i in infos) else infos[0]["affects"]
@@ -217,6 +229,17 @@ def generate():
             if name == "children":
                 continue
             add("every view" if owner == "View" else owner, name, kind, default, docs)
+    in_space = [("Scene3D", *of_scene) for of_scene in scene()]
+    for owner, (properties, _) in space.items():
+        for name, kind, default, docs in properties:
+            if name == "children":
+                continue
+            if name not in abi:
+                fail(f"`{name}` of `{owner}` is in scene3d.mos, but not in mosaic_abi")
+            reached.add(name)
+            # What a scene is made of is only for the module.
+            if owner != "SceneView":
+                in_space.append((owner, name, kind, default, docs or abi[name]["docs"]))
     if missing := sorted(set(abi) - reached):
         fail(f"in mosaic_abi, but no view takes it: {', '.join(missing)}")
     names = {name for name, *_ in universal}
@@ -225,7 +248,8 @@ def generate():
             fail(f"`{name}` in this script is not a property any more")
 
     out = [
-        "// Made by spec/properties.py from std/ui/views.mos, std/core/{style,input}.mos and crates/mosaic_abi/src/lib.rs.",
+        "// Made by spec/properties.py from std/ui/{views,scene3d}.mos, std/core/{style,input}.mos and",
+        "// crates/mosaic_abi/src/lib.rs.",
         "// Don't edit: run `python3 spec/properties.py`.",
         '#import "../lib/spec.typ": *',
         "",
@@ -257,6 +281,9 @@ def generate():
     out += ["  )", "}", ""]
 
     documented, order, events = abi_events(), [], {}
+    for name, *_ in space["SceneView"][1]:
+        # Only the module hears it.
+        documented.pop(name, None) or fail(f"event `{name}` is in scene3d.mos, but not in mosaic_abi")
     for owner, (_, declared) in all_components.items():
         for name, optional, params, docs in declared:
             if name not in documented:
@@ -282,11 +309,36 @@ def generate():
         out.append(f"    [{raw(name)}], [{params}], [{owners}], [{prose(uses[0][3] or documented[name])}],")
     out += ["  )", "}", ""]
 
+    out += [
+        "#let things = {",
+        "  set text(size: 8pt)",
+        "  set par(justify: false)",
+        "  table(",
+        "    columns: (62pt, 62pt, 66pt, 62pt, 1fr),",
+        "    inset: (x: 3.5pt, y: 3.2pt),",
+        "    align: left,",
+        "    table.header[Argument][Type][Default][Taken by][Meaning],",
+    ]
+    for owner, name, kind, default, docs in sorted(in_space, key=lambda row: (row[1], row[0])):
+        if name == "children":
+            continue
+        shown = "[_required_]" if default is None else "[_unset_]" if name in UNSET else f"[{raw(default)}]"
+        taken_by = "every thing" if owner == "ScenePart" else f"`{owner}`"
+        out.append(f"    [{raw(name)}], [{raw(kind)}], {shown}, [{taken_by}], [{prose(docs)}],")
+    out += ["  )", "}", ""]
+
     listed = sorted(types(STYLE) + types(INPUT))
     if len(listed) < 25:
         fail("the types of arguments aren't understood")
-    out += [
-        "#let argument-types = {",
+    out += type_table("argument-types", listed)
+    out += type_table("space-types", sorted(types(SPACE)))
+    return "\n".join(out)
+
+
+def type_table(name, listed):
+    """The lines of a table with types and what they consist of."""
+    out = [
+        f"#let {name} = {{",
         "  set text(size: 8pt)",
         "  set par(justify: false)",
         "  table(",
@@ -297,8 +349,7 @@ def generate():
     for name, kind, parts in listed:
         shown = ", ".join(raw(p) for p in parts)
         out.append(f"    [{raw(name)}], [{kind}], [{shown}],")
-    out += ["  )", "}", ""]
-    return "\n".join(out)
+    return out + ["  )", "}", ""]
 
 
 def main():

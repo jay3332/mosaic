@@ -16,6 +16,7 @@ use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
 use crate::sort::sort_by;
+use crate::space::{SpaceNode, ThingNode};
 use crate::text::{SpanNode, TextNode};
 use crate::{Point, Size, Value};
 
@@ -155,6 +156,10 @@ pub(crate) enum Content {
     Layer(Box<LayerNode>),
     Canvas(Box<Drawing>),
     Lazy(Box<LazyNode>),
+    #[cfg_attr(not(feature = "space"), allow(dead_code))]
+    Space(Box<SpaceNode>),
+    #[cfg_attr(not(feature = "space"), allow(dead_code))]
+    Thing(ThingNode),
 }
 
 /// What few nodes have.
@@ -528,13 +533,19 @@ impl Node {
         };
     }
 
+    /// Whether start is at its right side, in it and for everything that it says about itself. Where it stands goes by
+    /// what is around it.
+    pub fn is_rtl(&self) -> bool {
+        self.inherited.rtl
+    }
+
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
-    pub fn full_rect(&self, rtl: bool) -> Rect {
+    pub fn full_rect(&self) -> Rect {
         let mut rect = self.rect();
         if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
-            if rtl {
+            if self.is_rtl() {
                 rect.x += rect.width - size.width;
             }
             (rect.width, rect.height) = (size.width, size.height);

@@ -104,6 +104,28 @@ fn tracks(value: &Value) -> Tracks {
     }
 }
 
+/// All numbers in a value, as [`ValueKind::Numbers`] says.
+fn numbers(value: &Value, out: &mut Vec<f32>) {
+    match value {
+        Value::Bool(is) => out.push(f32::from(u8::from(*is))),
+        Value::Int(n) => out.push(*n as f32),
+        Value::Color(color) => {
+            let parts = color.to_be_bytes();
+            out.extend(parts.map(|part| f32::from(part) / 255.0));
+        }
+        Value::Struct(parts) => parts.iter().for_each(|part| numbers(part, out)),
+        Value::Enum(case, parts) => {
+            out.push(*case as f32);
+            parts.iter().for_each(|part| numbers(part, out));
+        }
+        Value::List(items) => {
+            out.push(items.len() as f32);
+            items.iter().for_each(|item| numbers(&item, out));
+        }
+        other => out.push(number(other)),
+    }
+}
+
 /// A value of a property in a style or a theme, which last as long as the program.
 pub(super) fn lasting(value: &Value, kind: ValueKind, images: &mut Images) -> Out {
     let out = to_scene(value, kind, None, images);
@@ -162,6 +184,11 @@ pub(super) fn to_scene(
                 },
                 mirrored: parts[5].as_bool(),
             }))
+        }
+        ValueKind::Numbers => {
+            let mut all = Vec::new();
+            numbers(value, &mut all);
+            Out::Numbers(all.into())
         }
     }
 }
@@ -276,5 +303,23 @@ mod tests {
             )),
             Out::Paint(_)
         ));
+    }
+
+    #[test]
+    fn numbers_come_one_after_the_other() {
+        let mut images = Images::default();
+        let mut convert = |value: &Value| to_scene(value, ValueKind::Numbers, None, &mut images);
+        let of = |all: &[f32]| Out::Numbers(all.into());
+        let place = Value::structure([1.0, 2.0, 3.0].map(Value::Float));
+        let sky = Value::case(1, [place.clone()]);
+        let whole = Value::structure([sky, Value::Bool(true), Value::Color(0xff00_33ff)]);
+        assert_eq!(
+            convert(&whole),
+            of(&[1.0, 1.0, 2.0, 3.0, 1.0, 1.0, 0.0, 0.2, 1.0])
+        );
+        let list = Value::list(vec![Value::Int(7), Value::Int(8)]);
+        assert_eq!(convert(&list), of(&[2.0, 7.0, 8.0]));
+        assert_eq!(convert(&Value::Float(30.0)), of(&[30.0]));
+        assert_eq!(convert(&Value::None), Out::Unset);
     }
 }

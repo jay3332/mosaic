@@ -466,6 +466,8 @@ func shown(a: Tree<int>) -> string = "$a"
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
 >> generic.infinite 5:8 `Out`: `Out` needs itself with ever larger types: with `T?` for `T`, and so on
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> type.too_large 7:49 `a == b`: the type of this has more than 2000 parts
+>>   note: a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part
 >> type.not_describable 8:40 `a`: a `Tree<int>` has no text
 >>   note: `extend Tree<int>: Describable { … }` gives it
 
@@ -517,7 +519,7 @@ func g(b: Block) -> bool = b is .heading("a")
 >> call.arguments 7:75 `)`: `line` also needs `a: int`
 >>   3:13 `a`: declared here
 >> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
->>   note: it has `.both`, `.heading`, `.line` and `.word`
+>>   note: it has `.line`, `.heading`, `.both` and `.word`
 >> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
 >>   4:13 `text`: declared here
 >>   note: it takes `text: string`
@@ -702,3 +704,100 @@ component Pen {
 }
 >> type.mismatch 2:23 `4px`: this is a `px`, and a `string` is expected
 >>   fix (likely): write the type `px`: 2:14 `string` -> `px`
+
+## types that grow with each step
+struct Two<T> { a: T; b: T }
+func twice<T>(a: T) -> (T, T) = (a, a)
+func tuples() -> int {
+  let a = (1, 2, 3, 4, 5, 6, 7, 8)
+  let b = (a, a, a, a, a, a, a, a)
+  let c = (b, b, b, b, b, b, b, b)
+  let d = (c, c, c, c, c, c, c, c)
+  let e = (d, d, d, d, d, d, d, d)
+  return e.0.0.0.0.0
+}
+func calls() -> int {
+  let a = twice(twice(twice(twice(twice(twice(1))))))
+  let b = twice(twice(twice(twice(twice(twice(a))))))
+  return b.0.0.0.0.0.0.0.0.0.0.0.0
+}
+func structs() -> int {
+  let a = twice(twice(twice(twice(twice(twice(1))))))
+  let b = Two(a: a, b: a)
+  let c = Two(a: (b, b, b, b), b: (b, b, b, b))
+  let d = Two(a: (c, c, c, c), b: (c, c, c, c))
+  return d.a.0.a.0.a.0.0.0.0.0.0
+}
+func lists() -> int {
+  let a = [1]
+  let b = [a, a]
+  let c = [b, b]
+  return [c, c].count
+}
+>> type.too_large 7:11 `(c, c, c, c, c, c, c, c)`: the type of this has more than 2000 parts
+>>   note: a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part
+>> type.too_large 13:23 `twice(twice(twice(twice(a))))`: the type of this has more than 2000 parts
+>>   note: a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part
+>> type.too_large 20:18 `(c, c, c, c)`: the type of this has more than 2000 parts
+>>   note: a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part
+>> type.too_large 20:35 `(c, c, c, c)`: the type of this has more than 2000 parts
+>>   note: a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part
+
+## a value in a struct of its own
+struct Meter { value: float }
+struct Hidden { private value: float = 1.0; name: string = "a" }
+component Page {
+  state text = History("")
+  state count: History<int> = History(0)
+  func change() {
+    text = "b"
+    count = count + 1
+    text = 3
+    let a: string = text
+    print("$a ${count.value > 3 || count > 3}")
+  }
+  Column {
+    Text(text)
+    Text("$count")
+    TextField("a", value: bind text)
+    Button("a", on click => change())
+  }
+}
+func double(m: Meter) -> float = m * 2.0
+>> type.mismatch 7:12 `"b"`: this is a `string`, and a `History<string>` is expected
+>>   fix (likely): change its `value`: 7:9 `` -> `.value`
+>> type.operator 8:13 `count + 1`: `+` doesn't work between a `History<int>` and a number
+>>   note: what is in it is its `value`, as in `count.value`
+>> type.mismatch 9:12 `3`: this is an `int`, and a `History<string>` is expected
+>> type.mismatch 10:21 `text`: this is a `History<string>`, and a `string` is expected
+>>   fix (likely): use its `value`: 10:21 `text` -> `text.value`
+>> type.operator 11:36 `count > 3`: `>` can't compare a `History<int>` with an `int`
+>>   fix (likely): use its `value`: 11:36 `count` -> `count.value`
+>> type.mismatch 14:10 `text`: this is a `History<string>`, and a `string` is expected
+>>   fix (likely): use its `value`: 14:10 `text` -> `text.value`
+>> type.not_describable 15:12 `count`: a `History<int>` has no text
+>>   fix (likely): show its `value`: 15:12 `count` -> `{count.value}`
+>> bind.type 16:32 `text`: this is a `History<string>`, and `value` is a `string`
+>>   fix (likely): bind its `value`: 16:36 `` -> `.value`
+>> type.operator 20:34 `m * 2.0`: `*` doesn't work between a `Meter` and a number
+>>   fix (likely): use its `value`: 20:34 `m` -> `m.value`
+
+## lengths and angles where a number is expected
+theme A { look { hue = 90deg } }
+func f() -> float = 90deg
+func g() -> int = 12px
+func h() -> float = 1.5deg
+func i(width: px) -> float = width
+>> type.mismatch 1:24 `90deg`: this is a `deg`, and a `Hue` is expected
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): write `90.0`: 1:24 `90deg` -> `90.0`
+>> type.mismatch 2:21 `90deg`: this is a `deg`, and a `float` is expected
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): write `90.0`: 2:21 `90deg` -> `90.0`
+>> type.mismatch 3:19 `12px`: this is a `px`, and an `int` is expected
+>>   fix (likely): write `12`: 3:19 `12px` -> `12`
+>> type.mismatch 4:21 `1.5deg`: this is a `deg`, and a `float` is expected
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): write `1.5`: 4:21 `1.5deg` -> `1.5`
+>> type.mismatch 5:30 `width`: this is a `px`, and a `float` is expected
+>>   fix (likely): divide by `1px`: 5:30 `width` -> `width / 1px`

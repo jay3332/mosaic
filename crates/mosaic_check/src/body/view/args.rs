@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
-use mosaic_ir::{Code, TyId, TypeTable};
+use mosaic_ir::{Code, TyId, TypeTable, ViewKind};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
@@ -488,6 +488,10 @@ impl<'a> Body<'_, 'a> {
             self.unknown_parameter(sig, name, args);
             return;
         }
+        if sig.shows() == ViewKind::Thing {
+            self.not_on_thing(sig, name, args);
+            return;
+        }
         let of = sig.sig.name;
         let text = name.name.as_str();
         let every = self.c.every_of(sig);
@@ -713,6 +717,10 @@ impl<'a> Body<'_, 'a> {
         }
         if let ViewTarget::Gesture(_) = call.sig.target {
             self.unknown_event_of_gesture(call, name);
+            return;
+        }
+        if call.sig.shows() == ViewKind::Thing {
+            self.no_event_of_thing(&call.sig, name);
             return;
         }
         let text = name.name.as_str();

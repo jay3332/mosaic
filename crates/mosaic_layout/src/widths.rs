@@ -8,7 +8,7 @@ use crate::{
     custom::DEEPEST,
     flex::{self, Item},
     heights::leaf_height,
-    tree::{Flags, at_least, at_most, if_so, length, positive},
+    tree::{Flags, SCENE_SIZE, at_least, at_most, if_so, length, positive},
     wants::{Main, Model, Place, align_of},
 };
 
@@ -260,6 +260,7 @@ fn leaf_content<T: Tree>(tree: &T, id: T::Id, kind: NodeKind) {
             content.natural = TEXT_INPUT_WIDTH;
             facts = facts.and(if_so(tree.one_line(id).is_some(), Flags::SHRINKS_Y));
         }
+        NodeKind::SceneView => content.natural = SCENE_SIZE.width,
         NodeKind::Image => {
             let size = tree.picture_size(id);
             let (width, height) = (length(size.width), length(size.height));

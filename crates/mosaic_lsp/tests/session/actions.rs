@@ -220,3 +220,24 @@ fn views_get_containers_and_lose_them() {
         );
     }
 }
+
+#[test]
+fn things_in_space_get_a_group_and_lose_it() {
+    let start = "import scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"A ball\") {\n    Mesh(.sphere(1), at: float3(0, 1, 0), turn: 30deg)\n  }\n}\n";
+    let mut session = Session::new(start);
+    let found = actions(&mut session, "    Me‸sh", Some("refactor"));
+    let titles: Vec<&str> = found.iter().map(|(title, _)| title.as_str()).collect();
+    assert_eq!(titles, ["Put `Mesh` into a `Group`"]);
+    let grouped = &found[0].1;
+    assert!(grouped.contains("{Mesh, Scene3D, Group}"), "{grouped}");
+    session.replace(grouped);
+    assert_eq!(session.codes(), [""; 0], "{grouped}");
+    let found = actions(&mut session, "    Gro‸up", Some("refactor"));
+    let away = "Take away `Group` around its children";
+    assert!(found.iter().any(|(title, _)| title == away), "{found:?}");
+    // The ball can't stand where the scene does.
+    let found = actions(&mut session, "  Scene‸3D", Some("refactor"));
+    let titles = found.iter().map(|(title, _)| title.as_str());
+    let containers = ["Row", "Column", "Box"].map(|name| format!("Put `Scene3D` into a `{name}`"));
+    assert_eq!(titles.collect::<Vec<_>>(), containers);
+}

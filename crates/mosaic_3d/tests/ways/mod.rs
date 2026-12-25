@@ -1,16 +1,25 @@
 //! Both ways to paint a scene, for tests.
 #![allow(dead_code)]
 
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
+
 use mosaic_3d::{GpuPainter, Painter, Scene, Stats, View};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Device, Gpu, Target};
 use mosaic_paint::{IRect, Pixmap};
 
-/// The card, if there is one.
+/// The driver to test, if there is one. `tests/vulkan.rs` has all of `same.rs` in it, with another one.
 pub fn gpu() -> Option<Gpu> {
-    Gpu::offscreen()
-        .map_err(|reason| eprintln!("skipped: {reason}"))
-        .ok()
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    let made = if env!("CARGO_CRATE_NAME") == "vulkan" {
+        Gpu::vulkan_through(|device| device)
+    } else {
+        Gpu::offscreen()
+    };
+    #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
+    let made = Gpu::offscreen();
+    made.map_err(|reason| left_out::left_out(reason)).ok()
 }
 
 /// Paints with the device, reads the picture, and gives everything back: a painter that is dropped leaves it on the device,

@@ -1,33 +1,47 @@
-//! Large links to where one can go next.
+//! Large links to the page before this one, and the one after it.
 
-import floor.{Tile}
-import sizes.{sizes}
+import theme.{letters}
 
-/// A tile that leads somewhere: a word about it, and its name in large letters.
 export component Turn {
-  property says: string
   property name: string
   property to: string
   property is_code: bool = false
-  /// The name at the bottom of the tile, which is higher than what is in it.
-  property is_tall: bool = false
-  consume sizes
-  // The colors of the texts depend on the pointer too, and `hovered` is only about the tile itself.
+  /// Whether it goes back.
+  property is_back: bool = false
+  // The colors of what is in it depend on the pointer too, and `hovered` is only about the view itself.
   state inside = false
+  computed ground = if inside { color.text_accent } else if is_back { .clear } else { color.text }
+  computed front = if inside || !is_back { color.surface } else { color.text }
 
-  Tile(
-    gap: raw 4px,
-    justify: if is_tall { .between } else { .start },
+  Row(
     href: to,
-    background: if inside { color.accent } else { color.surface },
+    gap: raw 10px,
+    min_height: 60px,
+    pad_x: raw 20px,
+    pad_y: raw 6px,
+    radius: raw 30px,
+    border: Border(if inside { color.text_accent } else { color.text }, 2px),
+    background: ground,
     animate: motion.quick,
     on hover(now) => inside = now,
   ) {
-    Text(says, font: font.small, color: if inside { color.on_accent } else { color.text_muted })
+    if is_back { Icon(.chevron_left, size: 22px, color: front) }
+    Text(
+      if is_back { "Before" } else { "Next" },
+      font: letters(15px, 1.2, weight: 500),
+      color: front,
+      opacity: 80%,
+    )
     Text(
       name,
-      font: if is_code { sizes.say_font.with(family: look.code_font) } else { sizes.say_font },
-      color: if inside { color.on_accent } else { color.text },
+      font: if is_code {
+        Font(look.code_font, size: 18px, line: 24px, weight: 600)
+      } else {
+        letters(20px, 1.2, weight: 600)
+      },
+      color: front,
+      fill: true,
     )
+    if !is_back { Icon(.chevron_right, size: 22px, color: front) }
   }
 }

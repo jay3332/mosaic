@@ -45,6 +45,8 @@ pub enum Value {
     Image(ImageRef),
     /// A vector icon.
     Icon(Rc<Icon>),
+    /// Anything that is made of numbers, as [`ValueKind::Numbers`] says.
+    Numbers(Rc<[f32]>),
 }
 
 /// A font at a size.
@@ -249,6 +251,7 @@ impl Value {
                 | (Self::Tracks(_), ValueKind::Tracks)
                 | (Self::Image(_), ValueKind::Image)
                 | (Self::Icon(_), ValueKind::Icon)
+                | (Self::Numbers(_), ValueKind::Numbers)
         )
     }
 
@@ -306,6 +309,13 @@ impl PartialEq for Value {
             (Self::Tracks(a), Self::Tracks(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Image(a), Self::Image(b)) => a == b,
             (Self::Icon(a), Self::Icon(b)) => Rc::ptr_eq(a, b) || a == b,
+            // Only things in space have them.
+            (Self::Numbers(a), Self::Numbers(b)) if cfg!(feature = "space") => {
+                Rc::ptr_eq(a, b)
+                    || a.iter()
+                        .map(|v| v.to_bits())
+                        .eq(b.iter().map(|v| v.to_bits()))
+            }
             _ => false,
         }
     }

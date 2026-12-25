@@ -89,6 +89,9 @@ impl<'a> Body<'_, 'a> {
                 })
             }
             ast::ExprKind::Name(symbol) => {
+                if self.names_token(*symbol, name) {
+                    return Some(Root::Other);
+                }
                 let what = match self.find(*symbol)? {
                     Named::Need(i) => self.needs[i].what,
                     Named::Consumed(i) => {
@@ -141,6 +144,21 @@ impl<'a> Body<'_, 'a> {
             },
             _ => false,
         }
+    }
+
+    /// `store()` for a service that leaves functions open: what to say about it isn't that `store` has to be consumed.
+    pub(super) fn open_service(&mut self, name: Ident) -> Option<Target<'a>> {
+        let Some(Named::Entry(entry)) = self.find(name.name) else {
+            return None;
+        };
+        let Def::Service(id) = entry.def else {
+            return None;
+        };
+        if self.c.services[id].made.is_some() {
+            return None;
+        }
+        self.c.index.refer(name.span, self.c.services[id].place.def);
+        Some(Target::NotAValue(entry.def))
     }
 
     /// Whether a name stands for a service here, or for `window` as a component knows it.
@@ -207,11 +225,12 @@ impl<'a> Body<'_, 'a> {
             {
                 return Some(Named::Instance(param));
             }
-            if sort != Sort::Made && self.c.knows_group(module, name) {
-                return Some(Named::Group(name));
-            }
+            // It can have the name of a group. `names_token` says when the group is meant.
             if !is_default && let Some(found) = self.instance_name(name) {
                 return Some(Named::Instance(found));
+            }
+            if sort != Sort::Made && self.c.knows_group(module, name) {
+                return Some(Named::Group(name));
             }
             if let Some(i) = self.consumed(name) {
                 return Some(Named::Consumed(i));
@@ -242,10 +261,64 @@ impl<'a> Body<'_, 'a> {
         is_group.then_some(Named::Group(name))
     }
 
+    /// Whether `group.name` is a token, also if a member of the component has the name of the group.
+    pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
+        let tokens = self.c.tokens.groups.get(&group);
+        tokens.is_some_and(|tokens| tokens.contains_key(&name))
+            && self.c.knows_group(self.env.module, group)
+            && matches!(self.find(group), Some(Named::Group(_) | Named::Instance(_)))
+    }
+
     /// Whether the code belongs to something that is shown.
     pub(super) fn has_facts(&self) -> bool {
         self.comp()
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
+    }
+
+    /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
+    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
+        if crate::collect::is_reserved(name.name)
+            && let Some(Named::Var(var)) = self.find(name.name)
+            && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
+            && let Some(entry) = self.c.lookup(self.env.module, name.name)
+        {
+            return self.entry(entry, name);
+        }
+        self.named(name)
+    }
+
+    /// The type before the `.` in `int.parse(text)` after `let int = 1`, if only the type has the member.
+    pub(super) fn type_with_taken_name(
+        &mut self,
+        object: &ast::Expr,
+        name: Ident,
+    ) -> Option<TypeOrName> {
+        let ast::ExprKind::Name(symbol) = object.kind else {
+            return None;
+        };
+        if !crate::collect::is_reserved(symbol) {
+            return None;
+        }
+        let Some(Named::Var(var)) = self.find(symbol) else {
+            return None;
+        };
+        let ty = self.vars[var].ty;
+        if !self.c.value_members(ty, name.name, &self.env).is_empty() {
+            return None;
+        }
+        let entry = self.c.lookup(self.env.module, symbol)?;
+        let Def::Type(def) = entry.def else {
+            return None;
+        };
+        let of = self.type_named(def);
+        let found = self.c.type_members(of, name.name, &self.env);
+        if found.is_empty() {
+            return None;
+        }
+        if let Some(def) = self.c.definition_of(entry.def) {
+            self.c.index.refer(object.span, def);
+        }
+        Some(of)
     }
 
     /// What a name by itself stands for.
@@ -257,7 +330,11 @@ impl<'a> Body<'_, 'a> {
         match self.find(name.name) {
             None => {
                 self.unknown(name);
-                Target::Error
+                // Everything else is checked as if a missing import was there.
+                match self.unknown.get(&name.name).copied().flatten() {
+                    Some(entry) => self.entry(entry, name),
+                    None => Target::Error,
+                }
             }
             Some(Named::Var(var)) => {
                 self.c.index.refer(name.span, self.vars[var].def);
@@ -386,19 +463,15 @@ impl<'a> Body<'_, 'a> {
 
     /// `color` without a token after it.
     fn group_alone(&mut self, group: Symbol, span: Span) {
-        let mut diagnostic = Diagnostic::error(
+        let diagnostic = Diagnostic::error(
             "name.not_a_value",
             span,
             format!("`{group}` is a group of tokens, not a value"),
         );
-        diagnostic = if self.instance_name(group).is_some() {
-            let shown = format!("self.{group}");
-            diagnostic.fix(
-                FixStatus::Certain,
-                format!("use the member with this name: `{shown}`"),
-                span,
-                shown,
-            )
+        let diagnostic = if let Some(hidden) =
+            self.c.modules[self.env.module].names.get(&group).copied()
+        {
+            self.hidden_by_group(group, hidden, span)
         } else {
             let tokens = self.c.tokens.groups[&group].keys();
             match tokens.map(|n| n.as_str()).min() {
@@ -409,6 +482,39 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
+    /// `look(3)` in a component, where the module has a function with the name of a group.
+    fn hidden_by_group(&mut self, group: Symbol, hidden: Entry, span: Span) -> Diagnostic {
+        let what = self.c.what(hidden.def);
+        let what = what.split_once(' ').map_or(what, |(_, what)| what);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            span,
+            format!("`{group}` is a group of tokens here, not the {what} with this name"),
+        );
+        let def = self.c.definition_of(hidden.def);
+        if let Some(def) = def {
+            // Another name is for all uses, and this is one.
+            self.c.index.refer(span, def);
+            let declared = self.c.index.definitions[def].span;
+            diagnostic = diagnostic.label(declared, format!("the {what} needs another name"));
+        }
+        if let Some(origin) = self.c.origin_of_group(self.env.module, group) {
+            diagnostic = diagnostic.label(origin, "the group is declared here");
+        }
+        // Elsewhere an `import` would have the old name.
+        let new = match hidden.def {
+            Def::Func(_) => format!("{group}_of"),
+            _ => format!("{group}_value"),
+        };
+        let new = Symbol::new(&new);
+        let is_free = !self.c.modules[self.env.module].names.contains_key(&new);
+        if hidden.import.is_none() && !hidden.exported && is_free {
+            let title = format!("give the {what} another name");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, hidden.span, new.as_str());
+        }
+        diagnostic
+    }
+
     /// `color.accent`
     pub(super) fn token(&mut self, group: Symbol, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {
@@ -416,7 +522,6 @@ impl<'a> Body<'_, 'a> {
         }
         self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
-            // The member that the group hides may be meant.
             self.c.unknown_token(group, name);
             return Target::Error;
         };
@@ -462,8 +567,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => {
-                // It has the type parameters of the component.
-                let own = self.env.generics.iter().enumerate();
+                // It has the type parameters of the component. Those of the function around the call are others.
+                let shared = self
+                    .comp()
+                    .map(|comp| self.c.comps[comp].env.generics.len());
+                let own = self.env.generics.iter().take(shared.unwrap_or(0));
+                let own = own.enumerate();
                 let own: Vec<_> = own
                     .map(|(i, name)| mosaic_ir::Ty::Param(i as u32, name.name))
                     .collect();

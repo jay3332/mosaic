@@ -21,10 +21,13 @@ mod handler;
 mod limits;
 mod literal;
 mod native;
+mod page;
+mod provide;
 mod render;
 mod root;
 mod sheet;
 mod sized;
+mod space;
 mod style;
 mod template;
 mod text;
@@ -32,7 +35,7 @@ mod text;
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, Prop,
-    Ty, TyId, TypeTable, View,
+    Ty, TyId, View,
 };
 use mosaic_syntax::ast::Ident;
 
@@ -41,6 +44,7 @@ pub(super) use dead::Written;
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;
+pub(super) use space::Holds;
 
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;
@@ -197,12 +201,25 @@ impl<'a> Body<'_, 'a> {
         (cell, ty)
     }
 
-    /// Views where a value of the type `View` is needed.
+    /// Views where a value of the type `View` is needed, or one of the type of another kind.
     pub(super) fn view_value(
+        &mut self,
+        span: Span,
+        holds: Holds<'a>,
+        views: impl FnOnce(&mut Self, &mut Vec<View>),
+    ) -> Expr {
+        let around = std::mem::replace(&mut self.holds, holds);
+        let value = self.view_value_here(span, views);
+        self.holds = around;
+        value
+    }
+
+    fn view_value_here(
         &mut self,
         span: Span,
         views: impl FnOnce(&mut Self, &mut Vec<View>),
     ) -> Expr {
+        let shown = self.holds.kind.ty();
         let outer = self.inside;
         let (comp, block) = match outer {
             Some((comp, block)) => (comp, self.c.new_block(comp, Some(block))),
@@ -229,16 +246,16 @@ impl<'a> Body<'_, 'a> {
         }
         let block = |ty| Expr::new(ExprKind::ViewBlock(block), ty, span);
         if captured.is_empty() {
-            return block(TypeTable::VIEW);
+            return block(shown);
         }
         let values: Vec<Expr> = captured.iter().map(|(v, _)| self.read(*v, span)).collect();
         let ty = self.c.ty(Ty::Func {
             is_async: false,
             params: values.iter().map(|v| v.ty).collect(),
-            ret: TypeTable::VIEW,
+            ret: shown,
         });
         let kind = ExprKind::CallValue(Box::new(block(ty)), values);
-        Expr::new(kind, TypeTable::VIEW, span)
+        Expr::new(kind, shown, span)
     }
 
     /// A component for the views of a function, which gets the variables as properties.
@@ -254,6 +271,7 @@ impl<'a> Body<'_, 'a> {
         let comp = self
             .c
             .new_comp(name, module, Sort::Made, CompKind::View, env, names);
+        self.c.program.comps[comp].shows = self.holds.kind;
         self.c.new_block(comp, None);
         let consumed = self.needs.iter().map(|need| Consumed {
             name: need.name,
@@ -285,6 +303,10 @@ impl<'a> Body<'_, 'a> {
             outer_gestures: Vec::new(),
             span,
         };
-        Expr::new(ExprKind::MakeView(Box::new(use_)), TypeTable::VIEW, span)
+        Expr::new(
+            ExprKind::MakeView(Box::new(use_)),
+            self.holds.kind.ty(),
+            span,
+        )
     }
 }

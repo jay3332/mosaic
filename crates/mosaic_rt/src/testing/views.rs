@@ -10,7 +10,9 @@ use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size,
 use super::hands::{self, Act, Hands, Window};
 use super::text::{spoken, text};
 use super::tree::{self, describe};
-use super::{At, Code, Look, Shown, Trap, busy, do_what_is_left, leave_test, state, time};
+use super::{
+    At, Code, Look, Shown, Trap, busy, do_what_is_left, follow_test, leave_test, state, time,
+};
 use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
 use crate::host::Program;
@@ -92,6 +94,7 @@ impl Window for Rendered {
                 "only the code of a test can look at what it has rendered",
             ));
         }
+        follow_test()?;
         let scene = with(|rt| rt.windows[self.0].scene().map(std::ptr::from_mut));
         let scene = scene.expect("no scene is at work while the code of a test runs");
         // SAFETY: the scene stays as long as its window, which is never closed before the end. Nobody else uses it while the code of the test
@@ -158,7 +161,9 @@ fn look<R>(of: u32, at: At, f: impl FnOnce(&Scene, NodeId) -> R) -> R {
 /// Looks at a window with everything where it is without motion.
 fn see_at_rest<R>(window: usize, at: At, f: impl FnOnce(&Scene) -> R) -> R {
     if state(|state| state.windows[window].is_moving) {
-        at_work(window, |scene| scene.at_rest(&mut Program { window }, f))
+        at_work(window, |scene| {
+            scene.at_rest(&mut Program { window }, |scene| f(scene))
+        })
     } else {
         see(window as u32, at, |scene| Ok(f(scene)))
     }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
@@ -10,6 +10,7 @@ use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
+use super::view::Holds;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
@@ -50,10 +51,14 @@ impl<'a> Body<'_, 'a> {
             parens: call.args_span,
         };
         let target = match &callee.kind {
-            ast::ExprKind::Name(name) => self.named(ast::Ident {
-                name: *name,
-                span: callee.span,
-            }),
+            ast::ExprKind::Name(name) => {
+                let name = ast::Ident {
+                    name: *name,
+                    span: callee.span,
+                };
+                self.open_service(name)
+                    .unwrap_or_else(|| self.named_in_call(name))
+            }
             ast::ExprKind::Member {
                 object,
                 name,
@@ -211,26 +216,37 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Checks arguments of something that is wrong itself, so that names in them count as used.
+    /// Checks what is given to something that is wrong itself, so that names in it count as used.
     pub(super) fn quietly(&mut self, given: Given<'a>) {
         for arg in given.args {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {
                 self.quietly_expr(value);
             }
         }
+        if let Some(block) = given.children {
+            let holds = self.holds;
+            self.only_names(block.span, |b| {
+                b.view_value(block.span, holds, |b, out| b.views(block, out))
+            });
+        }
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
     pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
+        self.only_names(value.span, |b| b.expr(value, Some(TypeTable::ERROR)))
+    }
+
+    /// Checks something at `span` that belongs to a mistake. What only follows from that isn't worth a word, but unknown
+    /// names are.
+    fn only_names(&mut self, span: Span, check: impl FnOnce(&mut Self) -> Expr) -> Expr {
         let marks = self.c.diagnostics.len();
-        let checked = self.expr(value, Some(TypeTable::ERROR));
-        // What only follows from the missing function isn't worth a word, but unknown names are.
+        let checked = check(self);
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            ) || !is_inside(d.span, value.span)
+            ) || !is_inside(d.span, span)
         });
         self.c.diagnostics.extend(kept);
         checked
@@ -239,7 +255,10 @@ impl<'a> Body<'_, 'a> {
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
             let marks = self.c.diagnostics.len();
-            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let kind = self.c.view_sig(id).map(|sig| sig.shows());
+            let holds = Holds::of(kind.unwrap_or_default());
+            let value =
+                self.view_value(given.span, holds, |b, out| b.use_component(id, given, out));
             if self.is_for_package(id, given, marks) {
                 return self.error(given.span);
             }
@@ -280,7 +299,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that a function is called.
-    fn called(&mut self, func: FuncId, given: Given<'a>) {
+    pub(super) fn called(&mut self, func: FuncId, given: Given<'a>) {
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
     }
@@ -316,6 +335,9 @@ impl<'a> Body<'_, 'a> {
         }
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background(func, sig, known, given, want);
         }
         if let Some(value) = &this
             && given.args.is_empty()
@@ -544,9 +566,24 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("`{text}` is a `{shown}`, not a function"),
                 );
+                let copy = self.copy_with(&value, given, want);
                 match given.parens {
+                    _ if let Some(edits) = copy => diagnostic.fix_edits(
+                        FixStatus::Likely,
+                        "use `with`, which gives a changed copy",
+                        edits,
+                    ),
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
-                        diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
+                        // Where something else is needed, that would only lead to the next mistake.
+                        match self.stands_as(value.ty, given, want) {
+                            true => {
+                                let title = "remove the parentheses";
+                                diagnostic.fix(FixStatus::Certain, title, parens, "")
+                            }
+                            false => diagnostic.note(format!(
+                                "`{text}` without the parentheses gives the `{shown}`"
+                            )),
+                        }
                     }
                     _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
                         "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
@@ -593,6 +630,58 @@ impl<'a> Body<'_, 'a> {
         );
         let expr = after(called.before, expr);
         self.maybe_task(expr, is_async, given)
+    }
+
+    /// The name of the member that is read of a call: `size` in `style.bold().size`.
+    fn member_after(&self, given: Given<'a>) -> Option<Symbol> {
+        let text = &self.c.project.sources.file(given.span.file).text;
+        let after = text[given.span.end as usize..].trim_start();
+        let after = after
+            .strip_prefix("?.")
+            .or_else(|| after.strip_prefix('.'))?;
+        let end = after.find(|c: char| !c.is_alphanumeric() && c != '_');
+        Some(Symbol::new(&after[..end.unwrap_or(after.len())]))
+    }
+
+    /// Whether a type is right where a call is written, as far as what is around it says.
+    fn stands_as(&mut self, ty: TyId, given: Given<'a>, want: Want) -> bool {
+        match self.member_after(given) {
+            Some(name) => !self.c.value_members(ty, name, &self.env).is_empty(),
+            None => want.is_none_or(|want| self.fits(ty, want)),
+        }
+    }
+
+    /// `.fade.with(with_parent: true)` for `.fade.with_parent()`, and `style.with(size: 4)` for `style.size(4)`: a field of a
+    /// struct is called as if it gave a changed one.
+    fn copy_with(&mut self, value: &Expr, given: Given<'a>, want: Want) -> Option<Vec<Edit>> {
+        let ExprKind::Field(object, at) = &value.kind else {
+            return None;
+        };
+        let parens = given.parens?;
+        let Ty::Struct(id, _) = *self.c.kind(object.ty) else {
+            return None;
+        };
+        let field = self.c.program.structs[id].fields[*at as usize].name;
+        // Not for `(style.size)(4)`.
+        if self.c.text(given.name) != field.as_str() {
+            return None;
+        }
+        let edit = |span: Span, text: String| Edit { span, text };
+        let head = edit(given.name, "with".into());
+        match given.args {
+            _ if given.children.is_some() => None,
+            [] if value.ty == TypeTable::BOOL
+                && !self.stands_as(value.ty, given, want)
+                && self.stands_as(object.ty, given, want) =>
+            {
+                Some(vec![head, edit(parens, format!("({field}: true)"))])
+            }
+            [only] if matches!(only.kind, ast::ArgKind::Value { name: None, .. }) => {
+                let label = edit(only.span.at_start(), format!("{field}: "));
+                Some(vec![head, label])
+            }
+            _ => None,
+        }
     }
 
     /// Of functions with the same name, the one that the arguments are for.

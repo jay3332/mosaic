@@ -64,6 +64,9 @@ pub enum Target {
     Text(String),
     /// `button "Save" 2`: the second one of several that are alike.
     Nth(Box<Target>, usize),
+    /// A view that was found before. Nobody can write this: the number means nothing to people, and is another one when the program runs
+    /// again.
+    View(NodeId),
 }
 
 /// Named keys with what they are called.
@@ -212,9 +215,7 @@ impl Action {
                 };
                 let value = match &rest[1..] {
                     [Word::Quoted(text)] => Json::Str(text.clone()),
-                    [Word::Plain(text)] => {
-                        Json::parse(text).unwrap_or_else(|_| Json::Str(text.clone()))
-                    }
+                    [Word::Plain(text)] => plain(text),
                     words => {
                         let text: Vec<_> = words.iter().map(Word::to_string).collect();
                         Json::parse(&text.join(" ")).map_err(|why| {
@@ -279,6 +280,16 @@ impl Action {
     }
 }
 
+/// A value without quotes: `none` and `.mine` as they are written in a program, or JSON, or else a text.
+fn plain(text: &str) -> Json {
+    let case = text.strip_prefix('.');
+    match case.filter(|case| case.starts_with(|c: char| c.is_alphabetic())) {
+        Some(case) => Json::Str(case.to_owned()),
+        None if text == "none" => Json::Null,
+        None => Json::parse(text).unwrap_or_else(|_| Json::Str(text.to_owned())),
+    }
+}
+
 fn unknown(verb: &str) -> Wrong {
     let near = closest(verb, Action::VERBS).map(|near| format!(" Is it `{near}`?"));
     Wrong(format!(
@@ -331,7 +342,11 @@ fn quoted(text: &str) -> String {
 }
 
 impl Keys {
-    fn parse(text: &str) -> Result<Self, Wrong> {
+    /// Reads `enter`, `a` or `control+shift+a`.
+    ///
+    /// # Errors
+    /// Says which keys there are.
+    pub fn parse(text: &str) -> Result<Self, Wrong> {
         let mut modifiers = Modifiers::default();
         let mut rest = text;
         while let Some((held, more)) = rest.split_once('+').filter(|(_, more)| !more.is_empty()) {
@@ -448,6 +463,11 @@ impl Target {
                 testing::find(scene, None, *role, label).only(&self.to_string())
             }
             Self::Text(_) => testing::only(scene, self.all(scene), &format!("view {self}")),
+            Self::View(node) if testing::is_there(scene, *node) => Ok(*node),
+            Self::View(_) => {
+                let message = "this view isn't there any more";
+                Err(Trap::new(Code::TestGone, message))
+            }
         }
     }
 
@@ -462,6 +482,10 @@ impl Target {
                 .into_iter()
                 .collect(),
             Self::Role(role, label) => testing::find(scene, None, *role, label).found,
+            Self::View(node) => {
+                let is_there = testing::is_there(scene, *node);
+                is_there.then_some(*node).into_iter().collect()
+            }
             Self::Text(text) => {
                 let items = testing::items(scene);
                 let is_control = |item: &&Item| testing::can_focus(scene, item.node);
@@ -485,13 +509,7 @@ impl Target {
     /// The text field that is meant, which can also be called by what it says while it is empty.
     fn find_field(&self, scene: &Scene) -> Result<NodeId, Trap> {
         if let Self::Text(text) = self {
-            let mut fields = Vec::new();
-            for item in testing::items(scene) {
-                let is_field = scene.kind(item.node) == Some(NodeKind::TextInput);
-                if is_field && (item.label == *text || placeholder(scene, item.node) == *text) {
-                    fields.push(item.node);
-                }
-            }
+            let fields = fields(scene, text);
             if let [field] = fields[..] {
                 return Ok(field);
             }
@@ -502,6 +520,16 @@ impl Target {
         let node = self.find(scene)?;
         testing::text_field(scene, node)
     }
+}
+
+/// Text fields that are called this, or say this while they are empty.
+pub(super) fn fields(scene: &Scene, text: &str) -> Vec<NodeId> {
+    let items = testing::items(scene).into_iter();
+    let fields = items.filter(|item| {
+        let is_field = scene.kind(item.node) == Some(NodeKind::TextInput);
+        is_field && (item.label == text || placeholder(scene, item.node) == text)
+    });
+    fields.map(|item| item.node).collect()
 }
 
 fn placeholder(scene: &Scene, node: NodeId) -> String {
@@ -535,6 +563,7 @@ impl fmt::Display for Target {
             Self::Id(id) => write!(f, "#{id}"),
             Self::Text(text) => f.write_str(&quoted(text)),
             Self::Nth(target, nth) => write!(f, "{target} {nth}"),
+            Self::View(node) => write!(f, "the view {}", node.to_u64()),
         }
     }
 }

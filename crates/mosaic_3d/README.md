@@ -172,6 +172,7 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | Next to the code | Compares formulas with integrals computed by brute force, and shadows with rays. In random scenes, what rays meet, what can be seen, and the boxes around things in the world and in the picture are compared with a slow search over all triangles (`src/scene/slow.rs`). Pictures are stopped at any moment |
 | `same` | Paints scenes with both painters and compares them, also random ones: everything there is, in groups that are turned, squashed, mirrored and partly there |
 | `looks` | What pictures have to show, in both painters: opacity is a mixture of two pictures, a page shows only shadows, and with fewer corners nothing looks different |
+| `vulkan` | The same with Vulkan, for which `VK_ICD_FILENAMES` chooses the driver. Without one it takes SwiftShader from Chrome |
 | `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
 | `strangers` | Small files that would take forever or all memory, and rare rules of glTF: mirrored skeletons, materials without light, tangents without normals |
 | `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |

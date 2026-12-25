@@ -92,6 +92,7 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::Float => out.push_str("float"),
         Ty::Dim(dim) => out.push_str(dim.name()),
         Ty::View => out.push_str("View"),
+        Ty::ScenePart => out.push_str("ScenePart"),
         Ty::Optional(inner) => {
             let parens = matches!(program.types.get(*inner), Ty::Func { .. });
             if parens {

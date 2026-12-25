@@ -1,5 +1,5 @@
 // Whether an effect that changes nothing shows what is behind it: `node behind.mjs <folder> <width>x<height> [scale] [names of buttons]`. `wheel` scrolls under
-// the last canvas, and `moves Name` presses a button and tells in how many of 8 looks the canvas has changed. After the start and after each other step, a line of JSON:
+// the last canvas, `types Label: text` writes into a field, `selects Label` selects all in one, `selects "text"` selects a text of the page, and `moves Name` presses a button and tells in how many of 8 looks the canvas has changed. After the start and after each other step, a line of JSON:
 // `[pixels that are off by more than 24, greatest difference, all pixels]`, between the last canvas of the page and the page without it. With
 // `PICTURES=<folder>` both are written there.
 import { createRequire } from 'node:module';
@@ -11,6 +11,11 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const [folder, size, scale = '1', ...buttons] = process.argv.slice(2), [width, height] = size.split('x').map(Number);
 const { address, close } = await serve(folder), browser = await chromium.launch();
 const { page, problems } = await open(browser, address, { viewport: { width, height }, deviceScaleFactor: +scale });
+// Another server, which allows every page to read its pictures.
+await page.route('https://pictures.test/**', route => route.fulfill({
+  contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' },
+  body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><path fill="#c02060" d="M0 0h40v40H0z"/><path fill="#ffe080" d="M0 0h20v20H0z"/></svg>',
+}));
 let count = 0;
 const read = () => page.evaluate(() => [...document.querySelectorAll('canvas')].at(-1).toDataURL());
 const compare = async () => {
@@ -51,7 +56,20 @@ for (const name of buttons) {
   if (name === 'wheel') {
     const { x, y } = await page.evaluate(() => { const { x, y } = [...document.querySelectorAll('canvas')].at(-1).getBoundingClientRect(); return { x, y } });
     await page.mouse.move(x + 20, y + 20), await page.mouse.wheel(0, 130);
-  } else await page.getByRole('button', { name: name.replace('moves ', '') }).click();
+  } else if (name.startsWith('types ')) {
+    const [, label, text] = /^types (.*?): (.*)$/.exec(name);
+    await page.getByLabel(label).focus(), await page.keyboard.press('End'), await page.keyboard.type(text);
+  } else if (name.startsWith('selects "')) {
+    await page.evaluate(text => {
+      const all = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (all.nextNode()) {
+        const at = all.currentNode.data.indexOf(text);
+        if (at >= 0) return getSelection().setBaseAndExtent(all.currentNode, at, all.currentNode, at + text.length);
+      }
+      throw Error(`no ${text}`);
+    }, name.slice(9, -1));
+  } else if (name.startsWith('selects ')) await page.getByLabel(name.slice(8)).selectText();
+  else await page.getByRole('button', { name: name.replace('moves ', '') }).click();
   if (!name.startsWith('moves ')) {
     await compare();
     continue;

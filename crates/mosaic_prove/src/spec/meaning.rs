@@ -82,7 +82,7 @@ impl Machine<'_> {
                 let label = self.string_of(&settings, PropId::Label);
                 let named = !self.is_empty(&label);
                 let role = match kind {
-                    NodeKind::Image | NodeKind::Icon => Role::Image,
+                    NodeKind::Image | NodeKind::Icon | NodeKind::SceneView => Role::Image,
                     _ => Role::Group,
                 };
                 add(named, Some(role));
@@ -215,7 +215,7 @@ impl Machine<'_> {
         }
         match self.g.node(id).kind {
             NodeKind::Text => out.extend(text.map(|text| (when, text))),
-            NodeKind::Image | NodeKind::Icon => {
+            NodeKind::Image | NodeKind::Icon | NodeKind::SceneView => {
                 let label = self.string_of(&settings, PropId::Label);
                 out.push((when, label));
             }

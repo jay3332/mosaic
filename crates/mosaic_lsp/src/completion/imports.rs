@@ -162,7 +162,9 @@ pub fn elsewhere<'a>(
 ) -> Vec<Found<'a>> {
     let mut found = Vec::new();
     for file in project.files() {
-        if file == own || project.is_std(file) {
+        // Of the library, only a few modules have to be imported. The names of the others are known.
+        let is_known = project.is_std(file) && project.import_path(file, own).is_none();
+        if file == own || is_known {
             continue;
         }
         let mut path = None;
@@ -197,6 +199,24 @@ pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -
     let (at, text) = import(document, text, &found.path, found.name.name.as_str(), file);
     entry.import = Some((at, text, found.path.clone()));
     entry
+}
+
+/// The change of a document that imports a name, if it hasn't imported it yet.
+pub fn missing(
+    document: &Parsed,
+    text: &str,
+    path: &str,
+    name: &str,
+    file: FileId,
+) -> Option<(Span, String)> {
+    let is_there = document.module.items.iter().any(|item| match &item.kind {
+        ItemKind::Import(import) => {
+            let mut names = import.names.iter().flatten();
+            names.any(|one| one.name.name == name && one.alias.is_none())
+        }
+        _ => false,
+    });
+    (!is_there).then(|| import(document, text, path, name, file))
 }
 
 /// The change of a document that imports a name.

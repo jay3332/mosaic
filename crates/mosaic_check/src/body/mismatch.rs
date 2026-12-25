@@ -1,14 +1,16 @@
 //! What to say when a value has the wrong type.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{BinaryOp, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
+use super::keys::FITS;
 use super::meant::WEIGHT;
-use crate::decl::Sig;
+use crate::decl::{MemberKind, Sig};
+use crate::members::Candidate;
 use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
 
@@ -33,6 +35,9 @@ impl<'a> Body<'_, 'a> {
     /// Reports that a value doesn't fit its place, with the call that converts it if there is one.
     pub(super) fn mismatch(&mut self, value: &Expr, to: TyId, span: Span) {
         if self.c.has_error(value.ty) || self.c.has_error(to) {
+            return;
+        }
+        if self.is_wrong_kind(value, to) {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
@@ -304,6 +309,19 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
+    pub(super) fn object_of(&self, e: &ast::Expr) -> String {
+        match e.kind {
+            ast::ExprKind::Name(_)
+            | ast::ExprKind::Member { .. }
+            | ast::ExprKind::Call(_)
+            | ast::ExprKind::Index(..)
+            | ast::ExprKind::List(_)
+            | ast::ExprKind::Paren(_) => self.c.text(e.span).to_owned(),
+            _ => self.as_object(e.span),
+        }
+    }
+
+    /// The same for code of which only the place is known.
     pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text
@@ -372,6 +390,25 @@ impl<'a> Body<'_, 'a> {
         }
         if base == TypeTable::STR && self.is_shortcut(target) {
             return self.with_shortcut(diagnostic, span);
+        }
+        if target == TypeTable::STR && self.is_shortcut(base) {
+            return diagnostic.note(FITS);
+        }
+        if let Some(inner) = self.value_inside(base)
+            && self.fits(inner, to)
+        {
+            let title = "use its `value`".to_owned();
+            return replace(
+                diagnostic,
+                FixStatus::Likely,
+                title,
+                format!("{object}.value"),
+            );
+        }
+        if base == TypeTable::STR
+            && let Some(css) = self.css_at(target, span)
+        {
+            return css.say(diagnostic, &text, span);
         }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
@@ -487,6 +524,23 @@ impl<'a> Body<'_, 'a> {
             }
             (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
                 diagnostic.note(note)
+            }
+            // `hue = 90deg` in a theme, where a `Hue` is a number.
+            (Ty::Dim(_), Ty::Refined(_)) => {
+                let plain = self.c.underlying(target);
+                self.with_conversion(diagnostic, from, plain, span)
+            }
+            (Ty::Dim(Dim::Px | Dim::Deg), Ty::Float | Ty::Int(IntTy::I32))
+                if let Some(number) = text.strip_suffix(unit_word(base).trim_start_matches('1'))
+                    && !number.is_empty()
+                    && number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    && (target == TypeTable::FLOAT || !number.contains('.')) =>
+            {
+                let is_whole = target != TypeTable::FLOAT || number.contains('.');
+                let fraction = if is_whole { "" } else { ".0" };
+                let diagnostic = with_radians(diagnostic, base);
+                let new = format!("{number}{fraction}");
+                replace(diagnostic, FixStatus::Likely, format!("write `{new}`"), new)
             }
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
@@ -613,6 +667,31 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// What is in a struct around one value, such as `History<string>`.
+    pub(super) fn value_inside(&mut self, ty: TyId) -> Option<TyId> {
+        let Ty::Struct(id, args) = self.c.kind(ty).clone() else {
+            return None;
+        };
+        // One that is private elsewhere isn't found.
+        let found = self.c.value_members(ty, Symbol::new("value"), &self.env);
+        let [Candidate::Member { id: member, .. }] = found[..] else {
+            return None;
+        };
+        let MemberKind::Field(at) = self.c.members[member].kind else {
+            return None;
+        };
+        let inner = self.c.program.structs[id].fields[at as usize].ty;
+        Some(self.c.subst(inner, &args, None))
+    }
+
+    /// Which side of an operator is a struct around a value that fits the other side.
+    pub(super) fn value_beside(&mut self, sides: [(TyId, Span, TyId); 2]) -> Option<Span> {
+        sides.into_iter().find_map(|(ty, side, other)| {
+            let inside = self.value_inside(ty)?;
+            self.join_two(inside, other).map(|_| side)
+        })
+    }
+
     /// How sure it is that a value of another type at `span` is meant as a text: where a text is only shown, it is.
     fn status_of_text(&self, target: TyId, span: Span) -> FixStatus {
         let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
@@ -631,21 +710,15 @@ impl<'a> Body<'_, 'a> {
     /// The literal in a text such as `"10px"` or `"#ff0000"`, if one of its type fits.
     fn without_quotes(&mut self, text: &str, to: TyId) -> Option<String> {
         let bare = text.strip_prefix('"')?.strip_suffix('"')?;
-        let ty = if let Some(digits) = bare.strip_prefix('#') {
-            let is_color = matches!(digits.len(), 3 | 4 | 6 | 8)
-                && digits.chars().all(|c| c.is_ascii_hexdigit());
-            is_color.then_some(TypeTable::COLOR)?
-        } else {
-            let at = bare.find(|c: char| !c.is_ascii_digit() && c != '.')?;
-            bare[..at].parse::<f64>().ok()?;
-            match &bare[at..] {
-                "px" => TypeTable::PX,
-                "fr" => TypeTable::FR,
-                "deg" => TypeTable::DEG,
-                "ms" | "s" | "min" | "h" => TypeTable::DURATION,
-                "%" | "x" => TypeTable::RATIO,
-                _ => return None,
-            }
+        let at = bare.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+        bare[..at].parse::<f64>().ok()?;
+        let ty = match &bare[at..] {
+            "px" => TypeTable::PX,
+            "fr" => TypeTable::FR,
+            "deg" => TypeTable::DEG,
+            "ms" | "s" | "min" | "h" => TypeTable::DURATION,
+            "%" | "x" => TypeTable::RATIO,
+            _ => return None,
         };
         self.fits(ty, to).then(|| bare.to_string())
     }

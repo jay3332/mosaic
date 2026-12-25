@@ -16,7 +16,6 @@ pub(crate) struct View<'a> {
     pub nodes: &'a Nodes,
     pub fonts: &'a RefCell<FontDb>,
     pub pictures: &'a Pictures,
-    pub rtl: bool,
     /// Not there when only finished boxes are looked at.
     pub host: Option<RefCell<&'a mut dyn Host>>,
     /// The nodes whose layouts were run.
@@ -44,6 +43,10 @@ impl Tree for View<'_> {
 
     fn cache(&self, id: u32) -> &NodeCache {
         &self.nodes[id].cache
+    }
+
+    fn is_rtl(&self, id: u32, _window: bool) -> bool {
+        self.nodes[id].is_rtl()
     }
 
     fn room(&self, id: u32) -> f32 {
@@ -86,7 +89,7 @@ impl Tree for View<'_> {
 
     fn picture_size(&self, id: u32) -> LayoutSize {
         match &self.nodes[id].content {
-            Content::Image(image) => self.pictures.size(image.source).into(),
+            Content::Image(image) => self.pictures.shown_size(id, image.source).into(),
             // As high as a line of the text around it, and as wide.
             Content::Icon(_) => {
                 let line = self.nodes[id].inherited.text.line;
@@ -146,7 +149,7 @@ impl View<'_> {
             if self.nodes[child].has(Flags::FRESH) || !self.nodes[child].was_placed() {
                 continue;
             }
-            let x = match self.rtl {
+            let x = match node.is_rtl() {
                 true => node.shown.width - was.x - was.width,
                 false => was.x,
             };
@@ -176,7 +179,6 @@ impl Arranged<'_, '_, '_> {
             nodes: self.view.nodes,
             fonts: self.view.fonts,
             pictures: self.view.pictures,
-            rtl: self.view.rtl,
             host: Some(RefCell::new(host)),
             ran: self.view.ran,
         };

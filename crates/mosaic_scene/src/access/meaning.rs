@@ -180,7 +180,7 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
         _ if is_pressed => Role::Button,
         NodeKind::Text if m.level != 0 => Role::Heading,
         NodeKind::Text if !paragraph(scene, node).is_empty() => Role::Text,
-        NodeKind::Image | NodeKind::Icon if is_labelled => Role::Image,
+        NodeKind::Image | NodeKind::Icon | NodeKind::SceneView if is_labelled => Role::Image,
         NodeKind::Text | NodeKind::Span | NodeKind::Image | NodeKind::Icon => Role::None,
         _ if is_labelled => Role::Group,
         _ => Role::None,

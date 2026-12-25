@@ -284,6 +284,30 @@ fn without_a_terminal() {
     assert_ne!(ran.code, Some(0));
 }
 
+/// It says so at once, and shows no empty box.
+#[test]
+fn a_scene_in_a_terminal() {
+    let program = "import scene3d.{Mesh, Scene3D}\n\ncomponent Ball {\n  Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n}\n";
+    let folder = Folder::new(&[("ball.mos", program)]);
+    let run = ["run", "ball.mos", "--target", "terminal"];
+    let ran = folder.run(&run);
+    assert_eq!(ran.code, Some(1));
+    assert_eq!(ran.out, "");
+    let message = "programs in a terminal can't show things in space yet";
+    assert!(ran.err.contains(message), "{}", ran.err);
+    assert!(ran.err.contains("ball.mos:4:3"), "{}", ran.err);
+
+    // A program can show something else there.
+    let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
+    let either = format!(
+        "consume system\n  if system.platform() == \"terminal\" {{ \"No ball here\" }} else {{ {scene} }}"
+    );
+    folder.write("ball.mos", program.replace(scene, &either));
+    let ran = folder.run(&run);
+    assert_eq!(ran.code, Some(0), "{}", ran.err);
+    assert!(ran.out.contains("No ball here"), "{}", ran.out);
+}
+
 /// Somebody can end it from outside, and the terminal is as it was.
 #[test]
 fn ended_from_outside() {

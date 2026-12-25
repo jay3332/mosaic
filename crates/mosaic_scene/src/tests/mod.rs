@@ -8,6 +8,7 @@ mod cells;
 mod effects;
 mod frames;
 mod hooks;
+mod images;
 mod input;
 mod interfaces;
 #[cfg(feature = "accesskit")]
@@ -21,6 +22,8 @@ mod problems;
 mod random;
 mod scrolling;
 mod seams;
+#[cfg(feature = "space")]
+mod space;
 mod styles;
 mod torture;
 mod trees;
@@ -49,6 +52,7 @@ pub(crate) enum Call {
     Settle,
     Mounted,
     Image(ImageRef),
+    Larger(ImageRef, u32, u32),
 }
 
 type OnEvent = Box<dyn FnMut(&mut Scene, NodeId, EventId, &EventData)>;
@@ -142,6 +146,10 @@ impl Host for Fake {
         if let Some(picture) = self.images.get(&image.0) {
             scene.set_image(image, Some(picture.clone()));
         }
+    }
+
+    fn larger_image_wanted(&mut self, _: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        self.calls.push(Call::Larger(image, width, height));
     }
 }
 
