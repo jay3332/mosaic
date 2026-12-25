@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 12:23 UTC
+Updated: 2026-12-25 12:36 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -54,7 +54,7 @@ void main() { a[gl_GlobalInvocationID.x] = a[gl_GlobalInvocationID.x] / 2.0; }
 
 From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR_dynamic_rendering` 79.85 % on Windows and 97.48 % on Linux, `VK_KHR_push_descriptor` 89.74 % and 97.25 %). What Mesa's drivers promise is in `docs/features.txt` of its version 27.0.0-devel (`VK_KHR_unified_image_layouts`, `VK_KHR_push_descriptor`), and the 4,096 allocations in `src/nouveau/vulkan/nvk_physical_device.c`. That 27 % of Android's devices have Vulkan 1.3 comes from Google's numbers of November 2025, as one of the designs quotes them. The numbers of lines are estimates.
 
-**Nobody has tried yet:** any window; Windows with a card, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
+**Nobody has tried yet:** any window; Windows with a card, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 
