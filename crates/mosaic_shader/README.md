@@ -12,8 +12,8 @@ let why = module.stop(number);                                        // what st
 ```
 
 Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, numbers below 1.2e-38 and whether arithmetic
-gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a kernel whose
-floating-point numbers are all `float32` gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
+gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a
+kernel whose floating-point numbers are all `float32` gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
 
 ## How it works
 

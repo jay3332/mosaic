@@ -40,7 +40,7 @@ pub struct Surroundings {
     pub text_scale: f32,
     /// Less motion is preferred.
     pub reduced_motion: bool,
-    /// People use fingers, so controls have to be larger.
+    /// People use fingers, so controls have to be larger, and nothing can hover.
     pub touch: bool,
     /// The program is in a terminal, and has its themes for that. Whoever shows it there also gives it the fonts of `mosaic_tui`.
     pub terminal: bool,
@@ -178,7 +178,11 @@ impl Setting {
     pub const REDUCED_MOTION: Self =
         setting("reduced-motion", None, "As for people who want less motion");
     /// Fingers.
-    pub const TOUCH: Self = setting("touch", None, "For fingers, which need larger controls");
+    pub const TOUCH: Self = setting(
+        "touch",
+        None,
+        "For fingers, which need larger controls and can't hover",
+    );
     /// Stand-ins for services.
     pub const WITH: Self = setting(
         "with",
