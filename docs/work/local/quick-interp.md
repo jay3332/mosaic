@@ -1,6 +1,6 @@
 # The interpreter is quick where most programs spend their time
 Status: working
-Updated: 2026-12-25 05:00 UTC
+Updated: 2026-12-25 05:33 UTC
 Paths: `crates/mosaic_interp`; for the functions of `float32` also `std/core/math.mos`, `crates/mosaic_ir/src/math.rs` with its test, and three names in `crates/mosaic_shader/src/lower/call.rs`
 
 Everything in the example `bench` takes less than 40 times as long as C, without `unsafe`, and values are as large as before. What is written to a cell but is still the same in memory isn't a change any more, `==` looks at the memory first, sorting by a tuple doesn't make tuples again and again, and `float32` has its own `sin`, `exp` and `pow`.
@@ -39,9 +39,42 @@ What a row costs is spread out. Of the part that is the interpreter's, making th
 
 **`float32`** has `sin`, `exp` and `pow`. It had none before, so `float(x).pow(…)` was the only way. They are written in Mosaic like the rest of `math.mos`, with a port in Rust that gives the same bits.
 
+The example `library` times all of this (`cargo run --release -p mosaic_interp --features check --example library -- --plain` for programs as `mosaic run` optimizes them).
+
+| ms, while the computer was busy | before | now |
+|---|---|---|
+| 5,000 structs sorted by a tuple of two `int`, 20 times | 2127 | 18 |
+| the same by one `int` | 1795 | 11 |
+| the same with `sorted_with` | 1430 | 406 |
+| `==` for two names of a list of 5,000 structs, 1,000 times | 289 | 0.3 |
+| 1,000 clicks on `pair = pair`, on which a `computed` with a loop over 5,000 items depends | 252 | 4 to 40 |
+| `pow` of 100,000 `float32` | 1739 | 352 |
+| `sin` | 706 | 140 |
+| `exp` | 238 | 95 |
+
 ## How it was tested
+On a Mac with an M1 Max, with some ten others building beside it (a load of 200 to 260). All with `nice` and at most four jobs.
+
+- `cargo test -p mosaic_interp` before the last merge: all pass but the two in `tests/incremental`, which the shared branch has corrected since.
+- `cargo test -p mosaic_interp --features check` after the merge with a517ea97: these fail, and the same ones fail in a517ea97 alone: `examples` in `blocks`, `library` in `components`, `seams` in `library`, `services_take_their_places`, `tasks_of_a_service` and `the_time_between_two_frames` in `model`, `each_service_ends_in_a_turn_of_its_own` in `programs`, `a_stopped_program_can_be_corrected` in `windows`. All others pass.
+- `cargo clippy -p mosaic_interp --all-targets --features check --no-deps -- -D warnings`: nothing before the merge. After it, one `match` in `src/runtime/services.rs`, line 115, which came with the shared branch.
+- `mosaic_ir` and `mosaic_shader`: all pass after the merge. `mosaic_js`: the same tests fail as in a517ea97 alone, most of them for the table of style sheets.
+- 1,000,000 random programs of statements that change fields of items, against the reference (`SEEDS=1000000 cargo test --release -p mosaic_interp --lib items_change`): no difference. They had found one mistake before: a product that belonged to a field was taken into the sum that used it, and the field was never written.
+- `MATH_ROUNDS=40000000 cargo test --release -p mosaic_ir --test math float32 -- --nocapture` compares the functions of `float32` with the more precise ones, rounded: no wrong result in 120 million for `sin` and in 80 million for `exp`, and one in 160 million for `pow`, which was the number beside the right one.
+- New tests: `the_same_again_is_no_change` in `tests/rules/turns.rs`, `sharing_memory` in `value/compare.rs`, `sorting` and `a_key_that_stops` in `tests/library.rs`.
+
 ## Questions
 1. `sin`, `exp` and `pow` of a `float32` give a `float32`, and `pow` takes a `float` as its exponent, so `x.pow(0.41666667)` has all digits of the exponent. The design doesn't say so. Done like this meanwhile.
-2. The other functions (`cos`, `ln`, `sqrt`, `abs`) aren't there for `float32`. Section 18 of the additions wants `sqrt`, `abs` "and the others". Should they come with the same change as `sin`, or with those? Not done meanwhile.
+2. `cos`, `ln` and the rest aren't there for `float32`; `sqrt`, `abs` and some others are since `core-2`. Shall they come too? The design names only three, so not done meanwhile.
 
 ## For others
+1. `mosaic_scene/src/input/hit.rs`, line 145: the hit test looks at every new row of a long list, about 3,500 instructions for each. `geometry.visible` can leave out children only after a layout, and `update_hover` (`hover.rs`, line 25) runs in the turn of the click, when the new rows have none yet. That is a quarter of what 1,000 new rows cost without a frame. To see it: `views again 100` under a profiler. Nodes without a layout can't be hit, so they should be left out.
+
+## To go on
+Finished: fields of items, rows, what counts as a change, `==`, sorting by a key, and `float32`. Nothing is half done.
+
+Still to do:
+- The numbers on a quiet computer, old and new in turns, for both tables above.
+- The tests of `mosaic_c`, `mosaic_check`, `mosaic_gpu`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_tools` and `mosaic_compute` with the new functions of `math.mos`.
+
+Tried and dropped: reading a cell of a `computed` without a call of its own. It saves a frame, so a recursion that is too deep would stop later than before.

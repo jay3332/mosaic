@@ -191,7 +191,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// Whether this is what `list.sorted(by: …)` does in the library, with keys that can be worked out before: a call of `List.sorted_with` with
-    /// the function `(a, b) => by(a).compare(by(b))`.
+    /// its function `(a, b) => by(a).compare(by(b))`. It has another form after optimizing, so it is known by its name.
     fn sorts_by_key(&self, id: FuncId, args: &[Expr]) -> bool {
         let program = self.program;
         let sort = &program.funcs[id];
@@ -200,29 +200,15 @@ impl<'p> Compiler<'p> {
             return false;
         };
         let order = &program.funcs[*order];
-        let FuncBody::Expr(body) = &order.body else {
+        let [by] = &captures[..] else { return false };
+        let Ty::Func { ret: key, .. } = program.types.get(by.ty) else {
             return false;
         };
-        let ExprKind::Call(compare, _, keys) = &body.kind else {
-            return false;
-        };
-        let [a, b] = &keys[..] else { return false };
-        let is_key = |key: &Expr, item: u32| {
-            let ExprKind::CallValue(by, item_of) = &key.kind else {
-                return false;
-            };
-            let is_local = |e: &Expr, at| matches!(e.kind, ExprKind::Local(LocalId(i)) if i == at);
-            is_local(by, 0) && matches!(&item_of[..], [e] if is_local(e, item))
-        };
-        // Nobody else can put these functions into the file of the library.
+        // Nobody else can put functions into the file of the library.
         sort.name.as_str().split('<').next() == Some("List.sorted_with")
-            && order.name.as_str().starts_with("List.sorted.lambda")
+            && order.name.as_str().split('<').next() == Some("List.sorted.lambda")
             && sort.span.file == order.span.file
-            && captures.len() == 1
-            && program.funcs[*compare].name.as_str().ends_with(".compare")
-            && is_key(a, 1)
-            && is_key(b, 2)
-            && intrinsics::sorting::has_order(program, a.ty)
+            && intrinsics::sorting::has_order(program, *key)
     }
 
     /// Sorts at once if the function that gives the keys allows it, and lets the library do it otherwise.
