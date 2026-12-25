@@ -185,7 +185,8 @@ impl<I: Copy + Eq> Layout<I> {
                 continue;
             }
             if cache.is_hidden() {
-                self.hidden.push(id);
+                // Now, so that nothing inside it is placed after all.
+                self.empty(tree, id);
             } else if !cache.has(Flags::ARRANGED) {
                 self.arrange(tree, id);
             }
@@ -201,7 +202,11 @@ impl<I: Copy + Eq> Layout<I> {
         for (id, before) in self.tried.drain(..) {
             let cache = tree.cache(id);
             cache.clear(Flags::MOVED);
-            if before != Some(cache.rect.get()) {
+            let is_arranged = |parent| tree.cache(parent).has(Flags::ARRANGED);
+            if before.is_none() && !tree.parent(id).is_none_or(is_arranged) {
+                // Inside something hidden, and only tried out so far: it is new when it is shown.
+                cache.clear(Flags::PLACED);
+            } else if before != Some(cache.rect.get()) {
                 self.moved.push(id);
             }
         }
@@ -211,29 +216,34 @@ impl<I: Copy + Eq> Layout<I> {
     /// Takes the boxes away from everything inside of hidden children, whatever they were before.
     fn empty_hidden<T: Tree<Id = I>>(&mut self, tree: &T) {
         while let Some(top) = self.hidden.pop() {
-            let cache = tree.cache(top);
-            if !cache.is_hidden() {
-                continue;
+            if tree.cache(top).is_hidden() {
+                self.empty(tree, top);
             }
-            cache.clear(Flags::ARRANGED);
-            self.order.push((top, false));
-            while let Some((id, _)) = self.order.pop() {
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    // It has a box of its own.
-                    if cache.has(Flags::LAYER) {
-                        continue;
-                    }
-                    cache.clear(Flags::ARRANGED);
-                    let old = cache.rect.replace(Rect::default());
-                    if old != Rect::default()
-                        && cache.has(Flags::PLACED)
-                        && !cache.has(Flags::MOVED)
-                    {
-                        self.moved.push(child);
-                    }
-                    self.order.push((child, false));
+        }
+    }
+
+    /// Takes the boxes away from everything inside a node.
+    fn empty<T: Tree<Id = I>>(&mut self, tree: &T, top: I) {
+        tree.cache(top).clear(Flags::ARRANGED);
+        self.order.push((top, false));
+        while let Some((id, _)) = self.order.pop() {
+            // A `layout` has to place its children again when it is shown.
+            tree.cache(id).set(Flags::RUNS_AGAIN);
+            for &child in tree.children(id) {
+                let cache = tree.cache(child);
+                // It has a box of its own.
+                if cache.has(Flags::LAYER) {
+                    continue;
                 }
+                cache.clear(Flags::ARRANGED);
+                let old = cache.rect.replace(Rect::default());
+                if old != Rect::default()
+                    && cache.has(Flags::PLACED)
+                    && !cache.has(Flags::MOVED)
+                {
+                    self.moved.push(child);
+                }
+                self.order.push((child, false));
             }
         }
     }

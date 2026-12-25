@@ -191,7 +191,8 @@ export default grammar({
     struct_declaration: $ => seq(
       optional($.modifiers),
       'struct',
-      field('name', $.type_identifier),
+      // `float2` is the only kind of name in lower case, and only the standard library declares it.
+      field('name', choice($.type_identifier, alias($.identifier, $.type_identifier))),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.struct_body),
     ),

@@ -148,7 +148,6 @@ fn name_of(kind: &ItemKind) -> Symbol {
 impl Lower {
     fn common_types(&mut self) {
         let named = [
-            ("int", Ty::Int(mosaic_ir::IntTy::I32)),
             ("float", Ty::Float),
             ("string", Ty::Str),
             ("char", Ty::Char),
@@ -164,7 +163,9 @@ impl Lower {
             ("fr", Ty::Dim(Dim::Fr)),
             ("ByteSize", Ty::Dim(Dim::Bytes)),
         ];
-        for (name, ty) in named {
+        use mosaic_ir::IntTy::{I8, I16, I32, I64, U8, U16, U32, U64};
+        let integers = [I8, I16, I32, I64, U8, U16, U32, U64].map(|ty| (ty.name(), Ty::Int(ty)));
+        for (name, ty) in named.into_iter().chain(integers) {
             let ty = self.b.ty(ty);
             self.types.insert(name.into(), ty);
         }

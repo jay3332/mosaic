@@ -28,14 +28,9 @@ impl Parser<'_> {
                 continue;
             }
             if is_closer(self.tok.kind) {
-                if self
-                    .recovery
-                    .namespace_end
-                    .take_if(|end| *end == self.pos)
-                    .is_some()
-                {
-                    self.bump();
-                } else if std::mem::take(&mut body) && self.at(T::RBrace) {
+                let ends = |end: &mut usize| *end == self.pos;
+                let of_namespace = self.recovery.namespace_end.take_if(ends).is_some();
+                if of_namespace || std::mem::take(&mut body) && self.at(T::RBrace) {
                     self.bump();
                 } else {
                     self.unexpected();

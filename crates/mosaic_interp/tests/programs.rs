@@ -824,7 +824,7 @@ mounted at 10
 }
 
 #[test]
-fn each_service_ends_in_a_turn_of_its_own() {
+fn all_services_end_in_one_turn() {
     check(
         "the end",
         r#"
@@ -861,7 +861,6 @@ test "end" {
 /* log
 0 0
 the view ends
-left: 1
 the store ends
 */
 "#,

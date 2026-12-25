@@ -220,7 +220,7 @@ impl<I: Copy + Eq> Layout<I> {
             }
         }
         tree.cache(id)
-            .put(Flags::RAN_FOR_HEIGHT, height < UNLIMITED);
+            .put(Flags::RUNS_AGAIN, height < UNLIMITED);
         let style = tree.style(id);
         let mut size = Size::default();
         self.trying += 1;
