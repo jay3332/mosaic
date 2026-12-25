@@ -341,11 +341,18 @@ impl Geometry {
 
     /// The width of a node.
     pub(crate) fn find_width(&mut self, id: NodeId) -> Term {
+        let kind = self.node(id).kind;
         if self.is_unknown(id) {
+            let parent = self.node(id).parent;
+            if kind != NodeKind::Layer
+                && let Some(parent) = parent
+                && self.model(parent) == Model::Row
+            {
+                return self.share(id, true);
+            }
             let why = self.cx.note("the width of something unknown");
             return self.cx.loose_real(why, Range::from(0));
         }
-        let kind = self.node(id).kind;
         if kind == NodeKind::Layer {
             return self.layer_width(id);
         }

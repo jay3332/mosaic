@@ -35,6 +35,13 @@ pub(super) fn reach(cx: &Cx, roots: &Roots) -> HashSet<CompId> {
     }
     while let Some(comp) = find.waiting.pop() {
         find.component(&cx.program.comps[comp]);
+        let level = roots
+            .tests
+            .as_ref()
+            .and_then(|tests| tests.levels.get(&comp));
+        for (_, func) in level.into_iter().flat_map(|level| &level.gives) {
+            find.func_id(func, None);
+        }
     }
     find.comps
 }

@@ -49,6 +49,8 @@ pub(super) fn show(
     let Some(window) = rt.windows().next() else {
         return ending(&rt);
     };
+    // As in a test, where motion takes no time: what goes away doesn't lie over the rest until then.
+    rt.window_scene(window).set_still(true);
     let mut person = Person {
         rt,
         window,

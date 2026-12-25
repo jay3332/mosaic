@@ -95,8 +95,7 @@ func f(given: Counter?, pages: List<Page>) {
 >> assign.mutating 8:18 `counter`: this changes `self`, and only a `mutating func` can do that
 >>   fix (likely): make `press` mutating: 8:3 `` -> `mutating `
 >> assign.mutating 14:3 `own`: `own` is a `let`, so it can't be changed by `up`
->>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
->> assign.target 15:3 `own?.n`: `own` is a `let`, so it can't be assigned to
+>>   15:3 `own?.n`: `own` is a `let`, so it can't be assigned to
 >>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
 >> assign.target 16:3 `given?.n`: `given` is a parameter, so it can't be assigned to
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = given`
@@ -360,3 +359,35 @@ component Page {
 >> type.optional 17:82 `title`: this is a `Mail?`, which can be `none` and then has no `title`
 >>   17:38 `selected == none`: this doesn't change the type of `selected`
 >>   note: `let selected = selected else { … }` leaves if there is none, and gives the value itself a name
+
+## an optional on the right of `??`, or behind branches there
+func parse(text: string) -> int? = int.parse(text)
+
+func from_branches(text: string, other: string) -> int? = parse(text) ?? if text == "a" { parse(other) } else { none }
+
+func from_arms(text: string) -> int? = parse(text) ?? (match text.count { case 1 => parse("1"); case _ => 4 })
+
+func always(text: string, is_big: bool) -> int = parse(text) ?? if is_big { 10 } else { 1 }
+
+// `U` is what the lambda gives, not what is expected at the end.
+func inside(text: string?, n: int?) -> int? = text.map(_ => n) ?? 5
+
+func same<T>(make: () -> T) -> T = make()
+
+func none_in_some() -> int?? = same(() => none)
+
+func made<T>() -> T? = none
+
+func from_place() -> List<int> = made() ?? []
+
+func wrong(text: string) -> int = parse(text) ?? if text == "a" { parse("1") } else { 2 }
+
+func unknown(text: string) {
+  match parse(text) ?? nothing {
+    case n => print("$n")
+    case _ => print("none")
+  }
+}
+>> type.optional 20:35 `parse(text) ?? if text == "a" { parse("1") } else { 2 }`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> name.unknown 23:24 `nothing`: there is no name `nothing` here

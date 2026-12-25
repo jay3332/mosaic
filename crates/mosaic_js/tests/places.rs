@@ -47,21 +47,6 @@ app Routes {
 }
 "#;
 
-/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one.
-fn has_browser() -> bool {
-    let check = std::process::Command::new("node")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args(["-e", "require('playwright')"])
-        .output();
-    let found = check.is_ok_and(|output| output.status.success());
-    let wanted = std::env::var_os("MOSAIC_BROWSER").is_some_and(|value| value == "1");
-    assert!(found || !wanted, "Playwright isn't installed");
-    if !found {
-        eprintln!("not tested: Playwright isn't installed");
-    }
-    found
-}
-
 /// Makes the page of an app, and gives the folder in which it is.
 fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
     let project = Project::single("places.mos", source.to_owned());
@@ -101,7 +86,7 @@ fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
 
 #[test]
 fn a_page_and_its_history() {
-    if !has_browser() {
+    if !common::has_browser() {
         return;
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/places.js");
@@ -116,7 +101,7 @@ fn a_page_and_its_history() {
 
 #[test]
 fn links_find_a_router_that_nothing_else_uses() {
-    if !has_browser() {
+    if !common::has_browser() {
         return;
     }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/routes.js");

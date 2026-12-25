@@ -370,6 +370,7 @@ component App {
       Text("mine ${(space.md / 1px).round()}")
     }
     Label(name: "call", theme: Night)
+    Label(name: "changes", theme: if night { Night } else { Light })
     Button(on click => night = !night) { "switch" }
   }
 }
@@ -385,11 +386,14 @@ test "parts" {
 out 16 false
 in 16 false mine 16
 call 20 true
+changes 16 false
 switch
 in: other space
+changes: other space
 out 16 false
 in 20 true mine 20
 call 20 true
+changes 20 true
 switch
 */
 "#,
