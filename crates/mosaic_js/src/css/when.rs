@@ -557,7 +557,9 @@ mod tests {
         let inner = vec![of(Fact::State(Interaction::Hovered))];
         // What is true everywhere stays outside.
         let nothing = |_| false;
-        let seen = hovered.and(&small).seen_around(7, Count::One, false, &nothing);
+        let seen = hovered
+            .and(&small)
+            .seen_around(7, Count::One, false, &nothing);
         let expected = [
             Fact::CanHover,
             Fact::Window(Widths {
@@ -586,7 +588,11 @@ mod tests {
             },
         ));
         assert_eq!(narrow.seen_around(7, Count::One, false, &|c| c == 1), None);
-        assert!(narrow.seen_around(7, Count::One, false, &|c| c == 2).is_some());
+        assert!(
+            narrow
+                .seen_around(7, Count::One, false, &|c| c == 2)
+                .is_some()
+        );
     }
 
     #[test]
@@ -597,10 +603,14 @@ mod tests {
         };
         let (hovered, pressed) = (Interaction::Hovered, Interaction::Pressed);
         let both = When::fact(Fact::State(hovered)).and(&When::fact(Fact::State(pressed)));
-        let not_pressed = When::fact(Fact::State(hovered)).and(&When::fact(Fact::State(pressed)).not());
+        let not_pressed =
+            When::fact(Fact::State(hovered)).and(&When::fact(Fact::State(pressed)).not());
         let inside = |all: &When| When::fact(Fact::Content(7, true, all.0[0].clone()));
         assert_eq!(of(true, hovered).and(&of(true, pressed)), inside(&both));
-        assert_eq!(of(true, hovered).and(&of(true, pressed).not()), inside(&not_pressed));
+        assert_eq!(
+            of(true, hovered).and(&of(true, pressed).not()),
+            inside(&not_pressed)
+        );
         assert_eq!(of(true, pressed).not().and(&of(true, hovered)).0.len(), 1);
         assert!(of(true, hovered).and(&of(true, hovered).not()).is_never());
         // Of several, one can be hovered and another one pressed.

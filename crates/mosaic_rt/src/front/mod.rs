@@ -156,8 +156,11 @@ pub(crate) fn begin_test(app: &'static App, language: String) {
     with(|rt| rt.fake = Some(crate::services::clock::Fake::NEW));
 }
 
+/// Makes a PNG file.
 #[cfg(feature = "test")]
-pub(crate) use png::encode;
+pub(crate) fn encode(picture: &mosaic_paint::Pixmap) -> Vec<u8> {
+    png::encode(picture)
+}
 
 /// Starts the program, before its first window opens.
 fn begin(app: &'static App, language: String) {

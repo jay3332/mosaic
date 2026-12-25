@@ -8,6 +8,9 @@ use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
 use super::session::Session;
 
+/// What is there before a program starts.
+const PROMPT: &str = "$ ls\na  b  c\n$ program";
+
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kind {
@@ -211,6 +214,8 @@ impl Play {
     }
 
     pub fn resize(&mut self, size: (u16, u16)) {
+        // What the program has written before it knows of it can be for more room, for as long as the machine is busy.
+        self.session.terminal.is_changing = true;
         self.session.resize(size.0, size.1);
         self.rest(300);
     }
@@ -227,7 +232,7 @@ impl Play {
         picture::save(&name, self.screen(), &palette);
     }
 
-    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what the program wrote after that.
+    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what there is below the prompt then.
     #[track_caller]
     pub fn quit(self) -> String {
         self.finish().0
@@ -249,10 +254,12 @@ impl Play {
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
+        let after = text.strip_prefix(PROMPT);
+        let after = after.unwrap_or_else(|| panic!("what was there before is gone:\n{text}"));
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");
-        (text, self.data)
+        (after.trim_start_matches('\n').to_owned(), self.data)
     }
 }
 

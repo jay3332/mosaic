@@ -1,6 +1,6 @@
 //! Making values of JSON.
 
-use mosaic_ir::const_intrinsics::{parse_color, parse_int};
+use mosaic_ir::const_intrinsics::{parse_color, parse_int, parse_whole};
 use mosaic_ir::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId, TypeTable};
 
 use super::tape::{Kind, Tape};
@@ -128,7 +128,7 @@ impl Reader<'_, '_, '_> {
         }
         let written = self.tape.number(part);
         let (least, greatest) = ty.range();
-        match whole(written).filter(|value| (least..=greatest).contains(value)) {
+        match parse_whole(written).filter(|value| (least..=greatest).contains(value)) {
             // Only a `uint64` can be greater than an `i64`.
             Some(value) if ty == IntTy::U64 => Ok(Value::UInt64(value as u64)),
             Some(value) => Ok(Value::Int(value as i64)),
@@ -452,70 +452,4 @@ fn entries_by_name(tape: &Tape<'_>, object: usize, names: &[(&str, TyId)]) -> Ve
     }
     entries.retain(|(place, value)| last[*place] == *value);
     entries
-}
-
-/// The value of a number if it is a whole one, however it is written. Numbers with more than 30 digits are left out: they fit no type.
-fn whole(written: &str) -> Option<i128> {
-    let (sign, digits) = match written.strip_prefix('-') {
-        Some(rest) => (-1, rest),
-        None => (1, written),
-    };
-    if digits.len() < 20 && digits.bytes().all(|b| b.is_ascii_digit()) {
-        return digits.parse::<i128>().ok().map(|value| sign * value);
-    }
-    let (number, exponent) = digits.split_once(['e', 'E']).unwrap_or((digits, "0"));
-    let (before, after) = number.split_once('.').unwrap_or((number, ""));
-    let all = format!("{before}{after}");
-    let digits = all.trim_start_matches('0');
-    let short = digits.trim_end_matches('0');
-    if short.is_empty() {
-        return Some(0);
-    }
-    // An exponent that doesn't fit is far too large or small. Texts have less than 2^31 digits.
-    let far = if exponent.starts_with('-') {
-        i64::MIN / 2
-    } else {
-        i64::MAX / 2
-    };
-    let exponent = exponent
-        .parse::<i64>()
-        .unwrap_or(far)
-        .clamp(i64::MIN / 2, i64::MAX / 2);
-    let zeros = exponent - after.len() as i64 + (digits.len() - short.len()) as i64;
-    if zeros < 0 || short.len() as i64 + zeros > 30 {
-        return None;
-    }
-    let value: i128 = short.parse().ok()?;
-    Some(sign * value * 10_i128.pow(zeros as u32))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::whole;
-
-    #[test]
-    fn whole_numbers() {
-        for (written, value) in [
-            ("0", Some(0)),
-            ("-0", Some(0)),
-            ("-0.0e5", Some(0)),
-            ("0e99999999999999999999", Some(0)),
-            ("12", Some(12)),
-            ("-12.00", Some(-12)),
-            ("1e3", Some(1000)),
-            ("1E+3", Some(1000)),
-            ("1200e-2", Some(12)),
-            ("0.5e1", Some(5)),
-            ("0.05e1", None),
-            ("5.5", None),
-            ("1e-1", None),
-            ("9007199254740993.0", Some(9_007_199_254_740_993)),
-            ("18446744073709551615", Some(18_446_744_073_709_551_615)),
-            ("1e400", None),
-            ("1e99999999999999999999", None),
-            ("1e-99999999999999999999", None),
-        ] {
-            assert_eq!(whole(written), value, "{written}");
-        }
-    }
 }

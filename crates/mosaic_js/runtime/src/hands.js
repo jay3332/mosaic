@@ -302,7 +302,7 @@ export const pressAt = (at, detail) => {
   mouse('pointerdown', at, { buttons: 1, pressure: .5, detail: 0 });
   // Not prevented, it gives the focus to what can have it.
   if (mouse('mousedown', at, { buttons: 1, detail }) && at[2].isConnected) {
-    const el = nearest(at[2], n => focusables([n])[0] === n);
+    const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
     if (el) el.focus();
     else document.activeElement?.blur();
   }

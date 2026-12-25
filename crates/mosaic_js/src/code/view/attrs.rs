@@ -2,20 +2,20 @@
 
 use std::collections::HashMap;
 
-use mosaic_abi::{Address, EventId, NodeKind, PropId, Role};
+use mosaic_abi::{EventId, NodeKind, PropId, Role};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::style::{Cond, Layer, Slot, Source, Style, StyleValue};
 use mosaic_ir::{Expr, ExprKind, Node, Ty};
 
 use super::element::{self, bare, case};
 use super::html::{Element, NodeRef, Part};
+use super::meaning::camel;
 use super::plan::{NodeIx, UseIx, address};
 use super::values::End;
 use crate::code::{Gen, Want};
 use crate::css::{Leaf, Reading, Target, Test, ViewCss, What, each_result};
 use crate::js::tree::{Binary, StmtKind as Js};
 use crate::js::{self, Stmt, Var, read, scope};
-use crate::runtime;
 
 /// Something that a view says about itself.
 pub(super) enum Found {
@@ -48,23 +48,6 @@ pub(super) struct Host {
     pub role: Option<Role>,
 }
 
-/// An attribute with the property of the DOM that sets it, if it has one.
-struct Attribute {
-    html: &'static str,
-    dom: Option<&'static str>,
-}
-
-const fn dom(html: &'static str, dom: &'static str) -> Attribute {
-    Attribute {
-        html,
-        dom: Some(dom),
-    }
-}
-
-const fn plain(html: &'static str) -> Attribute {
-    Attribute { html, dom: None }
-}
-
 impl<'p> Gen<'p> {
     /// Generates a node with everything in it.
     pub(super) fn node(&mut self, id: NodeIx) -> Part {
@@ -78,7 +61,11 @@ impl<'p> Gen<'p> {
             element.set("class", classes);
         }
         let count = elements.len();
-        let inner = if node.kind == NodeKind::TextInput { count - 1 } else { 0 };
+        let inner = if node.kind == NodeKind::TextInput {
+            count - 1
+        } else {
+            0
+        };
         let host = Host {
             outer: elements[0].node.clone(),
             inner: elements[inner].node.clone(),
@@ -129,7 +116,12 @@ impl<'p> Gen<'p> {
             children.extend(self.views_in(&node.children, Some(&parent), is_alone));
             self.frame().is_lazy = outer;
         }
-        self.handlers(&node.handlers, &host.inner, of.element.tag == "button", &|_| false);
+        self.handlers(
+            &node.handlers,
+            &host.inner,
+            of.element.tag == "button",
+            &|_| false,
+        );
         self.gestures(&node.gestures, &host.outer);
         self.motions(css, &of.style, &of.layer, &host);
         self.after_children(node, &of.style, &of.layer, &host);
@@ -207,7 +199,9 @@ impl<'p> Gen<'p> {
             }
         }
         if let (Some(classes), Some(_)) = (&css.around, &own.around) {
-            let list = js::Expr::from(found).member("parentNode").member("classList");
+            let list = js::Expr::from(found)
+                .member("parentNode")
+                .member("classList");
             let names = classes.split(' ').filter(|name| !name.is_empty());
             let names = names.map(js::Expr::str).collect();
             self.once(vec![Stmt::expr(js::Expr::method(list, "add", names))]);
@@ -281,8 +275,13 @@ impl<'p> Gen<'p> {
             });
         }
         for value in &css.values {
-            let (stmts, text, bits) =
-                self.written(layer, value.slot, &value.reading, &value.leaves, value.unset());
+            let (stmts, text, bits) = self.written(
+                layer,
+                value.slot,
+                &value.reading,
+                &value.leaves,
+                value.unset(),
+            );
             let n = js::Expr::from(node.var(&mut self.script.vars));
             let style = n.member("style");
             let target = value.target.clone();
@@ -321,7 +320,7 @@ impl<'p> Gen<'p> {
         self.piece(bits, stmts);
     }
 
-    fn slot<'a>(&self, layer: &'a Layer<'p>, index: u8) -> (&'a Slot<'p>, bool) {
+    pub(super) fn slot<'a>(&self, layer: &'a Layer<'p>, index: u8) -> (&'a Slot<'p>, bool) {
         let slot = (layer.slots.iter())
             .find(|slot| slot.index == index || slot.some == Some(index))
             .expect("every number of a style has a slot");
@@ -352,18 +351,13 @@ impl<'p> Gen<'p> {
         let bits = self.bits_of(code);
         let comp = self.body.cells.comp();
         let outer = std::mem::replace(&mut self.views.ends, ends(expr));
-        let (stmts, value) =
-            self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
+        let (stmts, value) = self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
         self.views.ends = outer;
         (stmts, value, bits)
     }
 
     /// The value in a slot as the program has it, `undefined` if there is none.
-    pub(super) fn slot_with(
-        &mut self,
-        layer: &Layer<'p>,
-        index: u8,
-    ) -> (Vec<Stmt>, js::Expr, u32) {
+    pub(super) fn slot_with(&mut self, layer: &Layer<'p>, index: u8) -> (Vec<Stmt>, js::Expr, u32) {
         let (slot, _) = self.slot(layer, index);
         self.slot_value(slot, |_| HashMap::new())
     }
@@ -479,7 +473,10 @@ impl<'p> Gen<'p> {
                 let least = js::Expr::binary(Binary::Ge, width.clone(), from);
                 let less = js::Expr::binary(Binary::Lt, width, below);
                 let both = js::Expr::binary(Binary::And, least, less);
-                (js::Expr::cond(known.into(), both, js::Expr::Bool(false)), bits)
+                (
+                    js::Expr::cond(known.into(), both, js::Expr::Bool(false)),
+                    bits,
+                )
             }
             Cond::Dark | Cond::ReducedMotion | Cond::WindowWidth(_) => {
                 let media = match cond {
@@ -615,456 +612,6 @@ impl<'p> Gen<'p> {
         }
     }
 
-    // Meaning
-
-    /// Attributes, and what the program does with them.
-    #[allow(clippy::too_many_lines, reason = "a table")]
-    fn meaning(
-        &mut self,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-        mut html: Option<&mut Element>,
-    ) {
-        use PropId as P;
-        let words = |words: &[&str]| -> js::Expr {
-            js::Expr::Array(
-                (words.iter())
-                    .map(|word| match *word {
-                        "" => js::Expr::Null,
-                        word => js::Expr::str(word),
-                    })
-                    .collect(),
-            )
-        };
-        const STATES: &[&str] = &["", "false", "true", "mixed"];
-        // ARIA knows values only for controls. For others the value is their description, and tests see by the empty attribute that it is one.
-        let describes = matches!(host.element.role, Some("img" | "group"))
-            && element::has(style, P::ValueText)
-            && !element::has(style, P::Hint);
-        if describes {
-            match &mut html {
-                Some(html) => html.set("aria-valuetext", ""),
-                None => {
-                    let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    let args = vec![js::Expr::str("aria-valuetext"), js::Expr::str("")];
-                    let set = js::Expr::method(n, "setAttribute", args);
-                    self.once(vec![Stmt::expr(set)]);
-                }
-            }
-        }
-        for prop in [
-            P::Id,
-            P::Role,
-            P::Label,
-            P::Hint,
-            P::ValueText,
-            P::Checked,
-            P::Selected,
-            P::Expanded,
-            P::Disabled,
-            P::Live,
-            P::Hidden,
-            P::Inert,
-            P::Level,
-            P::Focusable,
-            P::TabIndex,
-        ] {
-            if prop == P::Role && !host.element.sets_role && !(host.is_made && host.role.is_none()) {
-                continue;
-            }
-            let Some(found) = self.found(style, layer, prop) else {
-                continue;
-            };
-            let ty = self.type_of(style, layer, prop);
-            let is_bool = ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Bool));
-            let element = &host.element;
-            let attribute = match prop {
-                P::Id => dom("id", "id"),
-                P::Role => plain("role"),
-                P::Label if host.kind == NodeKind::Image => dom("alt", "alt"),
-                P::Label => dom("aria-label", "ariaLabel"),
-                P::Hint => plain("aria-description"),
-                P::ValueText if describes => plain("aria-description"),
-                P::ValueText => dom("aria-valuetext", "ariaValueText"),
-                P::Checked if element.tag == "button" && element.role.is_none() => {
-                    dom("aria-pressed", "ariaPressed")
-                }
-                P::Checked => dom("aria-checked", "ariaChecked"),
-                P::Selected => {
-                    let selector = element.selected();
-                    if selector == "[aria-selected=true]" {
-                        dom("aria-selected", "ariaSelected")
-                    } else {
-                        dom("aria-current", "ariaCurrent")
-                    }
-                }
-                P::Expanded => dom("aria-expanded", "ariaExpanded"),
-                P::Disabled if element.has_disabled || host.kind == NodeKind::TextInput => {
-                    dom("disabled", "disabled")
-                }
-                P::Disabled => dom("aria-disabled", "ariaDisabled"),
-                P::Live => dom("aria-live", "ariaLive"),
-                P::Hidden => dom("aria-hidden", "ariaHidden"),
-                P::Inert => dom("inert", "inert"),
-                P::Level => dom("aria-level", "ariaLevel"),
-                _ => dom("tabindex", "tabIndex"),
-            };
-            // What the property of the DOM gets for a value of the program.
-            let is_native = matches!(attribute.html, "disabled" | "inert");
-            let convert = |g: &mut Self, value: js::Expr| -> js::Expr {
-                let or_null = |value: js::Expr, text: &str| {
-                    js::Expr::cond(value, js::Expr::str(text), js::Expr::Null)
-                };
-                match prop {
-                    P::Role => {
-                        let names = super::element::aria_words();
-                        js::Expr::binary(
-                            Binary::Else,
-                            words(&names).index(value),
-                            js::Expr::Null,
-                        )
-                    }
-                    P::Label => g.label(value, ty, host.kind == NodeKind::Image),
-                    P::Hint | P::ValueText => js::Expr::binary(Binary::Or, value, js::Expr::Null),
-                    P::Checked | P::Expanded if !is_bool => {
-                        let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
-                        words(STATES).index(value)
-                    }
-                    P::Checked | P::Expanded => value,
-                    P::Selected if attribute.html == "aria-current" => {
-                        let word = if element.tag == "a" { "page" } else { "true" };
-                        or_null(value, word)
-                    }
-                    P::Selected => js::Expr::binary(Binary::Else, value, js::Expr::Bool(false)),
-                    _ if is_native => value.negated().negated(),
-                    P::Disabled | P::Hidden => or_null(value, "true"),
-                    P::Live => {
-                        let value = js::Expr::binary(Binary::Else, value, js::Expr::int(0));
-                        words(&["", "polite", "assertive"]).index(value)
-                    }
-                    P::Focusable => js::Expr::cond(value, js::Expr::int(0), js::Expr::int(-1)),
-                    _ => value,
-                }
-            };
-            match found {
-                Found::Constant(value) => {
-                    let Some(text) = self.constant_attribute(prop, &value, is_bool, element.tag)
-                    else {
-                        continue;
-                    };
-                    match &mut html {
-                        // Its element has it by itself.
-                        Some(_) if prop == P::Focusable || prop == P::Level => {}
-                        Some(html) if prop == P::Hidden || prop == P::Label && text == "\0" => {
-                            html.set("aria-hidden", "true");
-                        }
-                        Some(html) if text == "\0" => html.set(attribute.html, ""),
-                        Some(html) => html.set(attribute.html, &text),
-                        None => {
-                            let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                            let (name, text) = if text == "\0" && prop == P::Label {
-                                ("aria-hidden", "true")
-                            } else {
-                                (attribute.html, text.trim_matches('\0'))
-                            };
-                            let args = vec![js::Expr::str(name), js::Expr::str(text)];
-                            let set = js::Expr::method(n, "setAttribute", args);
-                            self.once(vec![Stmt::expr(set)]);
-                        }
-                    }
-                }
-                Found::Computed {
-                    mut stmts,
-                    value,
-                    bits,
-                } => {
-                    let (more, value) = self.apart(|g| convert(g, value));
-                    stmts.extend(more);
-                    let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                    // What the element says before the first change.
-                    let first = (is_native && html.is_some()).then_some(js::Expr::Bool(false));
-                    self.set_when_new(stmts, value, bits, first, |value| match attribute.dom {
-                        Some(name) => js::Expr::assign(n.member(name), value),
-                        None => {
-                            // `null` would be a word.
-                            let set = js::Expr::method(
-                                n.clone(),
-                                "setAttribute",
-                                vec![js::Expr::str(attribute.html), value.clone()],
-                            );
-                            let remove = js::Expr::method(
-                                n,
-                                "removeAttribute",
-                                vec![js::Expr::str(attribute.html)],
-                            );
-                            js::Expr::cond(value, set, remove)
-                        }
-                    });
-                }
-            }
-            if prop == P::Id && self.uses_ids() {
-                let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                let o = self.owner();
-                self.once(vec![Stmt::expr(js::Expr::assign(n.member("_by"), o))]);
-            }
-        }
-        if host.kind == NodeKind::Icon
-            && let Some(html) = &mut html
-            && !element::has(style, P::Label)
-        {
-            html.set("aria-hidden", "true");
-        } else if host.kind == NodeKind::Icon
-            && let Some(html) = &mut html
-        {
-            html.set("role", "img");
-        } else if host.kind == NodeKind::Image
-            && let Some(html) = &mut html
-            && !element::has(style, P::Label)
-        {
-            html.set("alt", "");
-        }
-        self.numbers(style, layer, host, html.as_deref_mut());
-        self.focus(style, layer, host);
-        self.link(style, layer, host, html);
-    }
-
-    /// The type of a computed property.
-    fn type_of(&self, style: &Style, layer: &Layer<'p>, prop: PropId) -> Option<mosaic_ir::TyId> {
-        let rules = style.rules.iter().flat_map(|rule| &rule.values);
-        let mut given = rules.chain(&style.base).filter(|(p, _)| *p == prop);
-        given.find_map(|(_, value)| match value {
-            StyleValue::Slot(index) => match self.slot(layer, *index).0.source {
-                Source::Code { expr, .. } => {
-                    let mut ty = expr.ty;
-                    if let Ty::Optional(inner) = self.types.get(ty) {
-                        ty = *inner;
-                    }
-                    Some(ty)
-                }
-                Source::SelfWidth(_) => None,
-            },
-            StyleValue::Const(value) => Some(bare(value.expr()).ty),
-            StyleValue::Token(_) => None,
-        })
-    }
-
-    /// The text of a `Label`. One that is decorative has none.
-    fn label(
-        &mut self,
-        value: js::Expr,
-        ty: Option<mosaic_ir::TyId>,
-        is_image: bool,
-    ) -> js::Expr {
-        let none = || if is_image { js::Expr::str("") } else { js::Expr::Null };
-        if ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Enum(..))) {
-            let value = self.stable("label", value);
-            // `{ _tag: 0, _0: text }`
-            let text = js::Expr::Member(Box::new(value), js::Name::new("_0"), true);
-            return js::Expr::binary(Binary::Or, text, none());
-        }
-        js::Expr::binary(Binary::Or, value, none())
-    }
-
-    /// The text of an attribute that never changes. `"\0"` is an attribute without a value, and nothing no attribute.
-    fn constant_attribute(
-        &self,
-        prop: PropId,
-        value: &js::Expr,
-        is_bool: bool,
-        tag: &str,
-    ) -> Option<String> {
-        use PropId as P;
-        let number = |value: &js::Expr| match value {
-            js::Expr::Num(x) => Some(*x as usize),
-            js::Expr::Bool(x) => Some(usize::from(*x)),
-            _ => None,
-        };
-        let yes = matches!(value, js::Expr::Bool(true));
-        match prop {
-            P::Role => {
-                let words = super::element::aria_words();
-                let word = words.get(number(value)?)?;
-                (!word.is_empty()).then(|| (*word).to_owned())
-            }
-            P::Label => match value {
-                js::Expr::Str(text) => Some(text.as_str().to_owned()),
-                js::Expr::Object(props) => match props.get(1) {
-                    Some(js::tree::Prop::Named(_, js::Expr::Str(text))) => {
-                        Some(text.as_str().to_owned())
-                    }
-                    _ => Some("\0".to_owned()),
-                },
-                _ => None,
-            },
-            P::Checked | P::Expanded if is_bool => Some(yes.to_string()),
-            P::Checked | P::Expanded => match number(value)? {
-                1 => Some("false".to_owned()),
-                2 => Some("true".to_owned()),
-                3 => Some("mixed".to_owned()),
-                _ => None,
-            },
-            P::Selected => yes.then(|| if tag == "a" { "page" } else { "true" }.to_owned()),
-            P::Disabled | P::Hidden if tag == "button" && prop == P::Disabled => {
-                yes.then(|| "\0".to_owned())
-            }
-            P::Disabled | P::Hidden => yes.then(|| "true".to_owned()),
-            P::Inert => yes.then(|| "\0".to_owned()),
-            P::Live => match number(value)? {
-                1 => Some("polite".to_owned()),
-                2 => Some("assertive".to_owned()),
-                _ => None,
-            },
-            P::Focusable => yes.then(|| "0".to_owned()),
-            _ => match value {
-                js::Expr::Str(text) if text.as_str().is_empty() => None,
-                js::Expr::Str(text) => Some(text.as_str().to_owned()),
-                js::Expr::Num(x) => Some(x.to_string()),
-                _ => None,
-            },
-        }
-    }
-
-    /// `value_now`, `value_min` and `value_max`
-    fn numbers(
-        &mut self,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-        html: Option<&mut Element>,
-    ) {
-        let props = [PropId::ValueNow, PropId::ValueMin, PropId::ValueMax];
-        if !props.iter().any(|prop| element::has(style, *prop)) {
-            return;
-        }
-        let mut values = Vec::with_capacity(3);
-        let mut bits = 0;
-        let mut stmts = Vec::new();
-        for prop in props {
-            values.push(match self.found(style, layer, prop) {
-                None => js::Expr::int(0),
-                Some(Found::Constant(value)) => value,
-                Some(Found::Computed {
-                    stmts: more,
-                    value,
-                    bits: also,
-                }) => {
-                    stmts.extend(more);
-                    bits |= also;
-                    js::Expr::binary(Binary::Else, value, js::Expr::int(0))
-                }
-            });
-        }
-        if let (Some(html), [js::Expr::Num(now), js::Expr::Num(min), js::Expr::Num(max)]) =
-            (html, &*values)
-        {
-            if *now != 0.0 || min != max {
-                for (name, x) in ["now", "min", "max"].iter().zip([now, min, max]) {
-                    html.set(&format!("aria-value{name}"), &x.to_string());
-                }
-            }
-            return;
-        }
-        let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-        let mut args = vec![n];
-        args.extend(values);
-        let set = self.call("setRange", args, Span::default());
-        stmts.push(Stmt::expr(set));
-        self.piece(bits, stmts);
-    }
-
-    /// `autofocus` and `focus_group`
-    fn focus(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
-        match self.found(style, layer, PropId::Autofocus) {
-            None | Some(Found::Constant(js::Expr::Bool(false))) => {}
-            Some(found) => {
-                self.uses(runtime::Part::FOCUS);
-                let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                let focus = Stmt::expr(self.call("autofocus", vec![n], Span::default()));
-                let (mut stmts, test) = match found {
-                    Found::Constant(value) => (Vec::new(), value),
-                    Found::Computed { stmts, value, .. } => (stmts, value),
-                };
-                if matches!(test, js::Expr::Bool(true)) {
-                    stmts.push(focus);
-                } else {
-                    stmts.push(Stmt::new(Js::If(test, vec![focus], Vec::new())));
-                }
-                self.once(stmts);
-            }
-        }
-        if let Some(found) = self.found(style, layer, PropId::FocusGroup) {
-            self.uses(runtime::Part::GROUP);
-            self.views.listeners.insert(super::events::Listener::Key);
-            let n = js::Expr::from(host.outer.var(&mut self.script.vars));
-            let (stmts, value, bits) = found.parts();
-            // The cases of `Axis` are what the runtime counts with, and `none` is no group.
-            self.set_when_new(stmts, value, bits, None, |value| {
-                let group = match value {
-                    js::Expr::Num(_) => value,
-                    js::Expr::Null => js::Expr::Undefined,
-                    value => js::Expr::binary(Binary::Else, value, js::Expr::Undefined),
-                };
-                js::Expr::assign(n.member("_group"), group)
-            });
-        }
-    }
-
-    /// `href`
-    fn link(
-        &mut self,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-        html: Option<&mut Element>,
-    ) {
-        let Some(found) = self.found(style, layer, PropId::Href) else {
-            return;
-        };
-        self.uses(runtime::Part::LINK);
-        self.views.listeners.insert(super::events::Listener::Click);
-        let is_anchor = host.element.tag == "a";
-        match found {
-            Found::Constant(js::Expr::Str(href)) => {
-                let Some(place) = Address::read(href.as_str()) else {
-                    return;
-                };
-                let is_inside = matches!(place, Address::Inside(_));
-                match html {
-                    Some(html) if is_anchor => {
-                        let base = self.options.base_path.trim_end_matches('/');
-                        let there = href.as_str().trim();
-                        let there = if is_inside {
-                            format!("{base}{there}")
-                        } else {
-                            there.to_owned()
-                        };
-                        html.set("href", &there);
-                    }
-                    _ => {
-                        let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                        let args = vec![n, js::Expr::Str(href)];
-                        let set = self.call("setLink", args, Span::default());
-                        self.once(vec![Stmt::expr(set)]);
-                    }
-                }
-                if is_inside {
-                    self.goes_inside(host);
-                }
-            }
-            found => {
-                let (stmts, value, bits) = found.parts();
-                let value = js::Expr::binary(Binary::Else, value, js::Expr::str(""));
-                let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-                let set = self.of_runtime("setLink");
-                self.set_when_new(stmts, value, bits, None, |value| {
-                    js::Expr::call(set, vec![n, value], Span::default())
-                });
-                self.goes_inside(host);
-            }
-        }
-    }
-
     // Text
 
     /// The text of a `Text` or `Span`.
@@ -1093,21 +640,4 @@ impl Found {
             Self::Computed { stmts, value, bits } => (stmts, value, bits),
         }
     }
-}
-
-/// `background-color` as `backgroundColor`
-fn camel(name: &str) -> String {
-    let mut out = String::with_capacity(name.len());
-    let mut is_start = false;
-    for c in name.chars() {
-        match c {
-            '-' => is_start = true,
-            c if std::mem::take(&mut is_start) && !out.is_empty() => {
-                out.extend(c.to_uppercase());
-            }
-            c => out.push(c),
-        }
-    }
-    // `-webkit-…` begins with a capital letter there, which the DOM takes in both forms.
-    out
 }

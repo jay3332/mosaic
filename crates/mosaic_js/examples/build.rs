@@ -12,8 +12,9 @@ use mosaic_ir::print;
 use mosaic_js::{Entry, Options, generate};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let (flags, paths): (Vec<_>, Vec<_>) =
-        std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
+    let (flags, paths): (Vec<_>, Vec<_>) = std::env::args()
+        .skip(1)
+        .partition(|arg| arg.starts_with("--"));
     let has = |flag: &str| flags.iter().any(|f| f == flag);
     let [file, rest @ ..] = &*paths else {
         return Err("which file?".into());
@@ -47,8 +48,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("{}", print::program(&program));
         return Ok(());
     }
-    let entry = if has("--tests") { Entry::Tests } else { Entry::App };
-    let options = if has("--dev") { Options::dev(entry) } else { Options::release(entry) };
+    let entry = if has("--tests") {
+        Entry::Tests
+    } else {
+        Entry::App
+    };
+    let options = if has("--dev") {
+        Options::dev(entry)
+    } else {
+        Options::release(entry)
+    };
     match generate(&program, Some(project.sources()), &options) {
         Ok(output) => {
             let folder = Path::new(rest.first().ok_or("which folder?")?);

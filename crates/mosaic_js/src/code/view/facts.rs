@@ -12,8 +12,8 @@ use mosaic_ir::{
     HandlerEvent, Program, ThemeId, Ty,
 };
 
-use super::Moving;
 use super::super::calls::{Calls, cells_of, does_something};
+use super::Moving;
 
 /// Facts about all components.
 pub(in crate::code) struct Facts {
@@ -57,7 +57,11 @@ impl AsksFocus {
             }
             fn expr(&mut self, e: &Expr) {
                 if let ExprKind::CallService(service, method, ..) = &e.kind {
-                    let all = self.0.comps.iter().filter_map(|comp| comp.implements.as_ref());
+                    let all = self
+                        .0
+                        .comps
+                        .iter()
+                        .filter_map(|comp| comp.implements.as_ref());
                     for of in all.filter(|of| of.service == *service) {
                         self.called(of.methods[*method as usize]);
                     }
@@ -113,9 +117,17 @@ impl Facts {
                 let Some(from) = from else { continue };
                 for (reads, asks, comp, cell) in usage {
                     if !moving.contains(&(*comp, *cell))
-                        && (*asks || reads.iter().any(|id| {
-                            changes(program, services, &moving, *from, CellId::new(id), &mut BitSet::new())
-                        }))
+                        && (*asks
+                            || reads.iter().any(|id| {
+                                changes(
+                                    program,
+                                    services,
+                                    &moving,
+                                    *from,
+                                    CellId::new(id),
+                                    &mut BitSet::new(),
+                                )
+                            }))
                     {
                         moving.insert((*comp, *cell));
                         goes_on = true;
@@ -125,7 +137,12 @@ impl Facts {
         }
         // Routes are shown with new parameters as long as they are the same.
         for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-            moving.extend(program.comps[*comp].props.iter().map(|prop| (*comp, prop.cell)));
+            moving.extend(
+                program.comps[*comp]
+                    .props
+                    .iter()
+                    .map(|prop| (*comp, prop.cell)),
+            );
         }
         let mut looks = Looks {
             program,
@@ -142,7 +159,9 @@ impl Facts {
         }
         let mut varying = BitSet::new();
         for token in program.tokens.indices() {
-            let mut values = themes.iter().map(|theme| &program.themes[*theme].values[token]);
+            let mut values = themes
+                .iter()
+                .map(|theme| &program.themes[*theme].values[token]);
             let first = values.next().and_then(Constant::new);
             if first.is_none() || !values.all(|value| Constant::new(value) == first) {
                 varying.insert(token.index());
@@ -164,7 +183,9 @@ impl Facts {
 pub(super) fn usual_themes(program: &Program) -> Vec<ThemeId> {
     let named = |name: &str| {
         let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, theme)| theme.name == name).map(|(id, _)| id)
+        themes
+            .find(|(_, theme)| theme.name == name)
+            .map(|(id, _)| id)
     };
     let (light, dark) = match &program.app {
         Some(app) => (Some(app.theme), Some(app.dark_theme)),
@@ -220,7 +241,8 @@ fn changes(
         CellKind::Computed(code) | CellKind::Let(code) => {
             let read = cells_of(program, code);
             !services.in_expr(&code.expr).is_empty()
-                || (read.iter()).any(|id| changes(program, services, moving, comp, CellId::new(id), seen))
+                || (read.iter())
+                    .any(|id| changes(program, services, moving, comp, CellId::new(id), seen))
         }
         _ => true,
     }

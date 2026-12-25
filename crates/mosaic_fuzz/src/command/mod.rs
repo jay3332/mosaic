@@ -86,9 +86,11 @@ impl Options {
                 parts = parts.with(C::new(way)?);
             }
         }
-        Ok((self.backends.iter()).fold(parts, |parts, (name, command)| {
-            parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
-        }))
+        Ok(
+            (self.backends.iter()).fold(parts, |parts, (name, command)| {
+                parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
+            }),
+        )
     }
 }
 

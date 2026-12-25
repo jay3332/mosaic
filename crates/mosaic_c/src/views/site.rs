@@ -368,6 +368,9 @@ impl Host for Site<'_, '_, '_> {
         if self.views.cx.services.is_themed(func) {
             return Some(self.plan.around(self.spot));
         }
+        if self.views.cx.services.is_placed(func) {
+            return Some("&self->inst".into());
+        }
         let (comp, block) = self.views.cx.program.funcs[func].owner?;
         (comp == self.plan.id).then(|| {
             let frame = self.plan.frame_with(block);

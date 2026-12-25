@@ -139,7 +139,8 @@ pub(in crate::code) fn attribute(out: &mut String, name: &str, value: &str) {
     if value.is_empty() {
         return;
     }
-    let is_plain = |c: char| !matches!(c, ' ' | '"' | '\'' | '=' | '<' | '>' | '`' | '&') && !c.is_control();
+    let is_plain =
+        |c: char| !matches!(c, ' ' | '"' | '\'' | '=' | '<' | '>' | '`' | '&') && !c.is_control();
     if value.chars().all(is_plain) && !value.ends_with('/') {
         let _ = write!(out, "={value}");
     } else {
@@ -190,7 +191,12 @@ pub(in crate::code) fn settle_holes(parts: &[Part]) {
 }
 
 /// Declares the variables of all nodes that somebody has asked for. `of` is what the parts are in.
-pub(in crate::code) fn find(parts: &[Part], of: &js::Expr, out: &mut Vec<(Var, js::Expr)>, vars: &mut Vars) {
+pub(in crate::code) fn find(
+    parts: &[Part],
+    of: &js::Expr,
+    out: &mut Vec<(Var, js::Expr)>,
+    vars: &mut Vars,
+) {
     let nodes: Vec<&Part> = parts.iter().filter(|part| part.is_node()).collect();
     let mut last: Option<(usize, js::Expr)> = None;
     for (i, part) in nodes.iter().enumerate() {
@@ -252,7 +258,9 @@ pub(in crate::code) fn declaration(found: Vec<(Var, js::Expr)>) -> Option<Stmt> 
         return None;
     }
     let parts = found.into_iter();
-    let parts = parts.map(|(var, value)| (Binding::Var(var), Some(value))).collect();
+    let parts = parts
+        .map(|(var, value)| (Binding::Var(var), Some(value)))
+        .collect();
     Some(Stmt::new(Js::Let(Let::Const, parts)))
 }
 

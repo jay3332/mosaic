@@ -147,7 +147,11 @@ impl Backend for JavaScript {
     }
 
     fn run_checked(&mut self, calls: &[(&Job, &Accepted)]) -> Vec<Option<Outcome>> {
-        let level = if self.is_dev { None } else { Some(Level::Balanced) };
+        let level = if self.is_dev {
+            None
+        } else {
+            Some(Level::Balanced)
+        };
         batch::run(self, level, calls)
     }
 }

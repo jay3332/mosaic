@@ -90,7 +90,10 @@ impl Calls {
 
     /// Those that a function depends on.
     pub fn in_func(&self, id: FuncId) -> BTreeMap<ServiceId, u32> {
-        self.by_func.get(&id).map(|found| self.with_bits(found)).unwrap_or_default()
+        self.by_func
+            .get(&id)
+            .map(|found| self.with_bits(found))
+            .unwrap_or_default()
     }
 
     /// Those that anything in a component depends on that is computed again: cells, views and what `watch` looks at. For a service also what its
@@ -109,7 +112,10 @@ impl Calls {
 
     /// The bits of a cell of a service.
     pub fn cell(&self, service: ServiceId, cell: u32) -> u32 {
-        self.bits.get(&Used::Cell(service, cell)).copied().unwrap_or(0)
+        self.bits
+            .get(&Used::Cell(service, cell))
+            .copied()
+            .unwrap_or(0)
     }
 
     fn with_bits(&self, found: &BTreeSet<Used>) -> BTreeMap<ServiceId, u32> {
@@ -144,7 +150,11 @@ impl Calls {
                 Used::Func(_, i) => {
                     let func = of.methods[i as usize];
                     let cells = self.cells(program, comp, &program.funcs[func].reads);
-                    if self.in_func(func).is_empty() { cells } else { ALL }
+                    if self.in_func(func).is_empty() {
+                        cells
+                    } else {
+                        ALL
+                    }
                 }
                 Used::Cell(_, i) => {
                     let mut read = BitSet::new();

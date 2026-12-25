@@ -116,6 +116,9 @@ impl C {
 /// tests use it too.
 const RUNNER: &str = include_str!("../../../mosaic_c/tests/common/runner.c");
 
+/// What a program needs of the other part of the runtime.
+const ENGLISH: &str = include_str!("english.c");
+
 /// A scene for the core, which has no shell here.
 const SCENE: [(&str, &str); 4] = [
     (
@@ -153,10 +156,14 @@ impl Batch for C {
         }
         // The core without a shell: time goes on when all wait.
         let fake = self.folder.path().join(SCENE[0].0).display().to_string();
-        let checked = if options.sanitize { "#define CHECKED\n" } else { "" };
+        let checked = if options.sanitize {
+            "#define CHECKED\n"
+        } else {
+            ""
+        };
         let runner = File {
             name: "runner.c".into(),
-            text: format!("{checked}#define FAKE_SCENE {fake:?}\n{RUNNER}"),
+            text: format!("{checked}#define FAKE_SCENE {fake:?}\n{RUNNER}{ENGLISH}"),
         };
         let build = Build {
             options: &options,
@@ -258,7 +265,11 @@ impl Backend for C {
     }
 
     fn run_checked(&mut self, calls: &[(&Job, &Accepted)]) -> Vec<Option<Outcome>> {
-        let level = if self.way == Way::Dev { None } else { Some(Level::Balanced) };
+        let level = if self.way == Way::Dev {
+            None
+        } else {
+            Some(Level::Balanced)
+        };
         batch::run(self, level, calls)
     }
 }

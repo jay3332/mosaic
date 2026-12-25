@@ -322,6 +322,8 @@ typedef struct mos_around {
 // What a frame that is made at `pos` of `up` has around it, owned. It keeps the last values when the window is closed.
 // A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
 mos_around *mos_around_of(mos_frame *up, uint32_t pos);
+// The same for an instance, only to look at it now. Null gives what is around code that has no window.
+const mos_around *mos_around_at(const mos_frame *f);
 enum { MOS_AROUND_ID = -1 };
 // Opens a window that shows a view, as mos_window_open opens one of the program.
 mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around);

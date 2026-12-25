@@ -42,7 +42,9 @@ pub(super) fn of_expr<'p>(e: &'p Expr, out: &mut Vec<&'p Expr>) {
         | E::Call(_, _, parts)
         | E::CallService(_, _, parts)
         | E::CallTrait { values: parts, .. } => out.extend(parts),
-        E::Map(entries) => entries.iter().for_each(|(key, value)| out.extend([key, value])),
+        E::Map(entries) => entries
+            .iter()
+            .for_each(|(key, value)| out.extend([key, value])),
         E::CallMut(_, _, place, parts) => {
             of_place(place, out);
             out.extend(parts);

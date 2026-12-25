@@ -4,8 +4,8 @@ use mosaic_base::{BitSet, Diagnostic, IndexVec, Span};
 
 use super::{Args, Mono};
 use crate::{
-    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Pattern,
-    TraitId, Ty, TyId, TypeTable, print,
+    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
+    Pattern, TraitId, Ty, TyId, TypeTable, print,
 };
 
 /// An implementation by its place in [`crate::Program::impls`], with what its type parameters are.

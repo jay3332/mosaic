@@ -605,7 +605,9 @@ fn constants(program: &mut Program, rng: &mut Rng) -> bool {
         .walk_program(program);
         let place = rng.below(program.items.len() + 1);
         let ty = value.ty.clone();
-        program.items.insert(place, Item::Const(id, Some(ty), value));
+        program
+            .items
+            .insert(place, Item::Const(id, Some(ty), value));
     }
     any
 }

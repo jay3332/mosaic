@@ -141,7 +141,12 @@ impl<'p> Closed<'p> {
             )
         });
         // What is written there already, or can only stand in a loop.
-        if !is_data || matches!(e.kind, Kind::Lit(..) | Kind::None | Kind::Const(_) | Kind::Range(..)) {
+        if !is_data
+            || matches!(
+                e.kind,
+                Kind::Lit(..) | Kind::None | Kind::Const(_) | Kind::Range(..)
+            )
+        {
             return false;
         }
         let mut look = Look::default();

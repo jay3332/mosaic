@@ -4,7 +4,9 @@
 //! Each foreign function that is used gets a function at the top of the script, which `runtime/src/extern.js` does most of the work for.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print};
+use mosaic_ir::{
+    CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print,
+};
 
 use super::make::new;
 use super::{Gen, Helper};

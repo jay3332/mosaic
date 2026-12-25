@@ -522,6 +522,7 @@ dependencies = [
  "mosaic_ir",
  "mosaic_layout",
  "mosaic_locale",
+ "mosaic_scene",
  "mosaic_syntax",
 ]
 

@@ -160,7 +160,9 @@ draw Named(time: float) {
 >> warning statement.unused 2:39 `at.minus(at)`: nothing uses this value, and making it does nothing else
 >> layout.function 5:8 `pixel`: `Channels` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
 >> layout.function 8:8 `pixel`: `Alone` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 8:23 `` -> `, size: Size`
 >> layout.function 11:8 `pixel`: `Third` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 11:43 `float` -> `Layer`
 >> layout.function 13:6 `Named`: `Named` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   fix (certain): call `color` so: 14:8 `color` -> `pixel`
 

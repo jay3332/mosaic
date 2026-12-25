@@ -2,6 +2,9 @@
 #include "mosaic/inst.h"
 
 #include "mosaic/program.h"
+#ifdef MOS_TESTS
+#include "mosaic/test.h"
+#endif
 
 const mos_app *mos_program;
 uint32_t mos_turn = 1;
@@ -19,24 +22,40 @@ void mos_fn_free(mos_fn *fn) {
 
 // Order ---------------------------------------------------------------------------------------------------------------
 
+// What a frame is in. A service in a test belongs to a window, but stands before it like all others: see mos_test_own.
+static const mos_frame *outer(const mos_frame *f) {
+#ifdef MOS_TESTS
+  if (f->pos >= MOS_TEST_ITSELF) return NULL;
+#endif
+  return f->up;
+}
+
 static uint32_t depth_of(const mos_frame *f) {
   uint32_t depth = 0;
-  while ((f = f->up)) depth++;
+  while ((f = outer(f))) depth++;
   return depth;
+}
+
+static uint32_t place_in(const mos_frame *f) {
+#ifdef MOS_TESTS
+  if (f->pos >= MOS_TEST_ITSELF) return 0;
+#endif
+  return f->pos;
 }
 
 // Below 0 when `a` comes before `b` in the tree: parents before what is in them, and the rest as written. Services come first.
 static int order(const mos_frame *a, const mos_frame *b) {
   if (a == b) return 0;
   int deeper = 0;
-  if (a->up != b->up) {
+  if (outer(a) != outer(b)) {
     uint32_t da = depth_of(a), db = depth_of(b);
-    for (; da > db; da--) a = a->up, deeper = 1;
-    for (; db > da; db--) b = b->up, deeper = -1;
+    for (; da > db; da--) a = outer(a), deeper = 1;
+    for (; db > da; db--) b = outer(b), deeper = -1;
     if (a == b) return deeper;
-    while (a->up != b->up) a = a->up, b = b->up;
+    while (outer(a) != outer(b)) a = outer(a), b = outer(b);
   }
-  if (a->pos != b->pos) return a->pos < b->pos ? -1 : 1;
+  uint32_t pa = place_in(a), pb = place_in(b);
+  if (pa != pb) return pa < pb ? -1 : 1;
   return a->index <= b->index ? -1 : 1; // when `a` is only a place: before what is there
 }
 
@@ -424,6 +443,10 @@ mos_around *mos_around_of(mos_frame *up, uint32_t pos) {
   mos_around *a = own ? (mos_around *)(uintptr_t)own : around_of(up);
   mos_keep(a);
   return a;
+}
+const mos_around *mos_around_at(const mos_frame *f) {
+  const void *own = f ? mos_provided(f->up, f->pos, (uint32_t)MOS_AROUND_ID) : NULL;
+  return own ? own : around_of(f);
 }
 void mos_around_free(mos_around *a) {
   if (a->outer) {

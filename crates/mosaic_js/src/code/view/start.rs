@@ -83,7 +83,11 @@ impl<'p> Gen<'p> {
         start.extend(self.listeners());
         let make = self.first_window(comp, maker);
         let body = js::Expr::global("document").member("body");
-        start.push(Stmt::expr(self.call("run", vec![make, body], Span::default())));
+        start.push(Stmt::expr(self.call(
+            "run",
+            vec![make, body],
+            Span::default(),
+        )));
         self.script.start.extend(start);
         self.finish();
     }
@@ -98,7 +102,10 @@ impl<'p> Gen<'p> {
         let window = (program.app.iter())
             .flat_map(|app| &app.windows)
             .find(|window| window.comp == comp);
-        let args: Vec<_> = window.map_or(&[][..], |window| &window.args).iter().collect();
+        let args: Vec<_> = window
+            .map_or(&[][..], |window| &window.args)
+            .iter()
+            .collect();
         let mut body = Vec::new();
         let mut given = std::collections::HashMap::new();
         for (name, value) in args {
@@ -108,9 +115,7 @@ impl<'p> Gen<'p> {
         }
         let up = self.var("up");
         let mut values = vec![up.into()];
-        values.extend(self.props_outside(of, &mut body, |prop| {
-            given.remove(&of.cells[prop].name)
-        }));
+        values.extend(self.props_outside(of, &mut body, |prop| given.remove(&of.cells[prop].name)));
         while matches!(values.last(), Some(js::Expr::Null | js::Expr::Undefined)) {
             values.pop();
         }

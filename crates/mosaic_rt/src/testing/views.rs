@@ -89,9 +89,9 @@ impl Window for Rendered {
 }
 
 /// Looks at a window.
-fn see<R>(window: u32, at: At, f: impl FnOnce(&Scene) -> Result<R, Trap>) -> R {
+fn see<R>(window: u32, at: At, f: impl FnOnce(&mut Scene) -> Result<R, Trap>) -> R {
     let mut window = Rendered(window as usize);
-    let result = window.scene().and_then(|scene| f(scene));
+    let result = window.scene().and_then(f);
     result.unwrap_or_else(|trap| trap.stop(at))
 }
 

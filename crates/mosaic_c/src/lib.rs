@@ -22,6 +22,8 @@ pub mod types;
 pub mod views;
 pub mod whole;
 
+use std::borrow::Cow;
+
 use mosaic_base::SourceMap;
 use mosaic_ir::{FuncId, Program};
 
@@ -61,7 +63,16 @@ pub fn generate_program(
     roots: Roots,
 ) -> Output {
     parallel::with_stack(|| {
-        let cx = Cx::new(program, sources, options);
+        // A `mount` with `defer`s of its own is a task that stays until its instance is removed, even if it never waits.
+        let stay: Vec<FuncId> = (program.comps.iter().flat_map(|comp| &comp.mounts).copied())
+            .filter(|func| !program.funcs[*func].is_async)
+            .filter(|func| !code::task::lasting(program, *func).is_empty())
+            .collect();
+        let mut program = Cow::Borrowed(program);
+        for func in stay {
+            program.to_mut().funcs[func].is_async = true;
+        }
+        let cx = Cx::new(&program, sources, options);
         let mut funcs = options.exports.clone();
         funcs.extend(&roots.funcs);
         let items: Vec<Item> = roots.is_app.then_some(Item::App).into_iter().collect();

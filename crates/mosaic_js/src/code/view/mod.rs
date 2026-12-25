@@ -11,12 +11,14 @@ mod element;
 mod events;
 mod facts;
 mod html;
+mod meaning;
 mod parts;
 mod place;
 pub(super) mod plan;
 mod special;
 mod start;
 mod surroundings;
+mod uses;
 mod values;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -31,8 +33,8 @@ use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
-pub(super) use surroundings::Size;
 use plan::Plan;
+pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.
 #[derive(Default)]

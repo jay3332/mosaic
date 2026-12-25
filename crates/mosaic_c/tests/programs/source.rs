@@ -58,8 +58,17 @@ impl Case {
         }
     }
 
-    /// Reads and checks it.
+    /// Reads and checks it, for a program that shows something.
     pub fn read(&self) -> Result<Source, String> {
+        self.check(true)
+    }
+
+    /// Reads and checks it for its `test` blocks.
+    pub fn read_tests(&self) -> Result<Source, String> {
+        self.check(false)
+    }
+
+    fn check(&self, shows: bool) -> Result<Source, String> {
         let loaded = mosaic_check::load(&self.path);
         let checked = mosaic_check::check(&loaded.project);
         let wrong: Vec<_> = (loaded.diagnostics.iter().chain(&checked.diagnostics))
@@ -93,7 +102,7 @@ impl Case {
         };
         let shown = match &self.shows {
             Some(name) => Some(named(name).ok_or("there is no such component")?),
-            None if program.app.is_some() => None,
+            None if program.app.is_some() || !shows => None,
             None => shown(&loaded.project, &program),
         };
         if let Some(comp) = shown {

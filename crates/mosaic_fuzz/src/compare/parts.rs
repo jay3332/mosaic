@@ -120,7 +120,10 @@ impl Parts {
     /// What a backend does is compared with what this crate knows about the program, or else with
     /// what the interpreter does.
     pub fn compare(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
-        self.look(cases).into_iter().map(|seen| seen.found).collect()
+        self.look(cases)
+            .into_iter()
+            .map(|seen| seen.found)
+            .collect()
     }
 
     fn look(&mut self, cases: &[Case]) -> Vec<Seen> {
@@ -212,7 +215,11 @@ impl Parts {
         right: &mut Option<Outcome>,
         found: &mut Vec<Finding>,
     ) {
-        let levels = || Level::ALL.into_iter().filter(|l| *l == Level::Dev || !may_differ(&job.source));
+        let levels = || {
+            Level::ALL
+                .into_iter()
+                .filter(|l| *l == Level::Dev || !may_differ(&job.source))
+        };
         let has_level = |level: &Level| self.has("opt") || self.has(level.name());
         let has_window = |level: &Level| self.has("window") || self.has(level.window());
         // The name of a backend alone doesn't ask for anything here.
@@ -326,25 +333,31 @@ impl Pair {
 #[cfg(feature = "check")]
 pub fn same(parts: &mut Parts, pairs: &[Pair]) -> Vec<Option<Finding>> {
     // Both forms have the same `extend`s, so they can't be checked together.
-    let [old, new] = [|pair: &Pair| pair.old.clone(), |pair: &Pair| pair.new.clone()]
-        .map(|form| parts.look(&pairs.iter().map(form).collect::<Vec<_>>()));
-    let found = pairs.iter().zip(old.into_iter().zip(new)).map(|(pair, (old, new))| {
-        let known = |form: &str, found: Option<Finding>| {
-            found.map(|f| {
-                Finding::new(
-                    format!("changed, {}: {}", pair.way, f.kind),
-                    format!("the {form} form\n{}", f.detail),
-                )
-            })
-        };
-        // The first isn't about the change.
-        known("old", old.found.into_iter().next())
-            .or_else(|| known("new", new.found.into_iter().next()))
-            .or_else(|| {
-                let (old, new) = (old.right?, new.right?);
-                known("new", super::compare(&old, "interp", &new).err())
-            })
-    });
+    let [old, new] = [
+        |pair: &Pair| pair.old.clone(),
+        |pair: &Pair| pair.new.clone(),
+    ]
+    .map(|form| parts.look(&pairs.iter().map(form).collect::<Vec<_>>()));
+    let found = pairs
+        .iter()
+        .zip(old.into_iter().zip(new))
+        .map(|(pair, (old, new))| {
+            let known = |form: &str, found: Option<Finding>| {
+                found.map(|f| {
+                    Finding::new(
+                        format!("changed, {}: {}", pair.way, f.kind),
+                        format!("the {form} form\n{}", f.detail),
+                    )
+                })
+            };
+            // The first isn't about the change.
+            known("old", old.found.into_iter().next())
+                .or_else(|| known("new", new.found.into_iter().next()))
+                .or_else(|| {
+                    let (old, new) = (old.right?, new.right?);
+                    known("new", super::compare(&old, "interp", &new).err())
+                })
+        });
     let found: Vec<Option<Finding>> = found.collect();
     if pairs.len() == 1 {
         return found;

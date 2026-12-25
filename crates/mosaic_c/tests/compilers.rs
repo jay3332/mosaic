@@ -24,10 +24,11 @@ const COMPILERS: &[(&str, &[&str], &str, bool)] = &[
         "x86_64-linux-gnu",
         true,
     ),
-    // Some warnings of GCC come from its optimizer.
+    // Some warnings of GCC come from its optimizer. It writes to the standard output, because it deletes the file for its output when there is a
+    // mistake, and `/dev/null` with it if it may.
     (
         "gcc",
-        &["-O2", "-S", "-o", "/dev/null"],
+        &["-O2", "-S", "-o", "-"],
         "x86_64-linux-gnu",
         false,
     ),
@@ -47,7 +48,7 @@ const COMPILERS: &[(&str, &[&str], &str, bool)] = &[
     ),
     (
         "x86_64-w64-mingw32-gcc",
-        &["-O1", "-S", "-o", "/dev/null"],
+        &["-O1", "-S", "-o", "-"],
         "x86_64-windows-gnu",
         false,
     ),

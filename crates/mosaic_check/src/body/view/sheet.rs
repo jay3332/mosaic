@@ -229,7 +229,11 @@ impl VisitorMut for Mover<'_> {
 pub(super) fn part(value: &Expr, index: usize, ty: mosaic_ir::TyId) -> Expr {
     let inner = |e: &Expr| Box::new(part(e, index, ty));
     let kind = match &value.kind {
-        ExprKind::Struct(parts) => return parts[index].clone(),
+        // There are fewer after a mistake in the struct of the library.
+        ExprKind::Struct(parts) => match parts.get(index) {
+            Some(part) => return part.clone(),
+            None => ExprKind::Error,
+        },
         ExprKind::Block(stmts, Some(last)) => ExprKind::Block(stmts.clone(), Some(inner(last))),
         ExprKind::If(cond, then, Some(or_else))
             if then.ty == value.ty && or_else.ty == value.ty =>

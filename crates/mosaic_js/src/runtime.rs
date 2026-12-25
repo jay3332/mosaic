@@ -178,7 +178,11 @@ impl Runtime {
             asked.0[var.0 as usize] = true;
         }
         for (name, part) in NEEDS {
-            if self.vars.get(name).is_some_and(|var| asked.0[var.0 as usize]) {
+            if self
+                .vars
+                .get(name)
+                .is_some_and(|var| asked.0[var.0 as usize])
+            {
                 self.parts.add(*part);
             }
         }
@@ -194,7 +198,11 @@ impl Runtime {
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
             });
             for item in items {
-                debug_assert!(names.insert(item.name), "`{}` is twice in the runtime", item.name);
+                debug_assert!(
+                    names.insert(item.name),
+                    "`{}` is twice in the runtime",
+                    item.name
+                );
                 let var = *top
                     .entry(item.name)
                     .or_insert_with(|| script.vars.add(item.name));

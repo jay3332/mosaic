@@ -69,9 +69,12 @@ impl Job {
     /// The job of running a program that somebody wrote: its only test, or its function `main`, or
     /// its component `App`.
     pub fn of_file(source: String) -> Self {
+        let has_main = source
+            .lines()
+            .any(|line| line.starts_with("func main(") || line.starts_with("async func main("));
         Self {
             app: "App".to_string(),
-            main: Some("main".to_string()),
+            main: has_main.then(|| "main".to_string()),
             script: script::script(&source).unwrap_or_default(),
             source,
         }

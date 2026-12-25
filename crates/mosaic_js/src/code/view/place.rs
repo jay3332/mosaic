@@ -3,8 +3,8 @@
 use mosaic_abi::PropId;
 use mosaic_base::Span;
 use mosaic_ir::{
-    BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty,
-    View, ViewArm,
+    BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty, View,
+    ViewArm,
 };
 
 use super::component::{Bound, Maker, Shape};
@@ -191,7 +191,11 @@ impl<'p> Gen<'p> {
             let value = one_or_list(values);
             let set = |w: Var, x| Stmt::expr(js::Expr::assign(w.into(), x));
             let found = vec![set(w, js::Expr::int(0)), set(v, value)];
-            stmts.push(Stmt::new(Js::If(test, found, vec![set(w, js::Expr::int(1))])));
+            stmts.push(Stmt::new(Js::If(
+                test,
+                found,
+                vec![set(w, js::Expr::int(1))],
+            )));
             if let Some(known) = waits {
                 let nothing = vec![set(w, js::Expr::int(nothing))];
                 stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
@@ -311,7 +315,10 @@ impl<'p> Gen<'p> {
         }
         if has_guard {
             stmts.push(set(w, js::Expr::int(-1)));
-            stmts.push(Stmt::new(Js::Label(out, Box::new(Stmt::new(Js::Block(rest))))));
+            stmts.push(Stmt::new(Js::Label(
+                out,
+                Box::new(Stmt::new(Js::Block(rest))),
+            )));
         } else {
             stmts.extend(rest);
         }
@@ -503,9 +510,9 @@ impl<'p> Gen<'p> {
         };
         // Each part of a pair is compared by itself, because the pair is a new one each time.
         if let Pattern::Tuple(parts) = pattern
-            && parts.iter().all(|part| {
-                matches!(part, Pattern::Any | Pattern::Bind(PatternVar::Cell(_)))
-            })
+            && parts
+                .iter()
+                .all(|part| matches!(part, Pattern::Any | Pattern::Bind(PatternVar::Cell(_))))
         {
             let mut shape = Vec::with_capacity(parts.len());
             for part in parts {
@@ -653,7 +660,11 @@ impl<'p> Gen<'p> {
     pub(in crate::code) fn waits_for_size(&self, code: &Code) -> Option<js::Expr> {
         let comp = self.body.cells.comp()?;
         let known = self.body.cells.size()?.known;
-        let is_known = self.views.frames.last().is_some_and(|frame| frame.knows_size);
+        let is_known = self
+            .views
+            .frames
+            .last()
+            .is_some_and(|frame| frame.knows_size);
         if is_known {
             return None;
         }
@@ -663,13 +674,17 @@ impl<'p> Gen<'p> {
     /// The same for a view that isn't a place, or whose place can't tell what stands in for it.
     pub(super) fn view_waits(&mut self, view: &View) -> Option<js::Expr> {
         match view {
-            View::Comp(usage) => usage.props.iter().find_map(|(_, code)| self.waits_for_size(code)),
+            View::Comp(usage) => usage
+                .props
+                .iter()
+                .find_map(|(_, code)| self.waits_for_size(code)),
             View::ProvideContext { value, .. } | View::Slot { value, .. } => {
                 self.waits_for_size(value)
             }
-            View::ProvideService { value, .. } => {
-                value.props.iter().find_map(|(_, code)| self.waits_for_size(code))
-            }
+            View::ProvideService { value, .. } => value
+                .props
+                .iter()
+                .find_map(|(_, code)| self.waits_for_size(code)),
             View::For { iter, key, .. } if self.frame().at_root => self
                 .waits_for_size(iter)
                 .or_else(|| key.as_ref().and_then(|key| self.waits_for_size(key))),

@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, validate};
-use mosaic_ir::Program;
 
 use super::Finding;
 use super::levels::{Level, Levels};
@@ -184,7 +184,9 @@ impl Checker {
             // answer. Nor does it know whether something reads a variable after its last change, or
             // whether a condition has a constant value, and it drops results.
             let is_known = |d: &Diagnostic| match d.code {
-                "layout.overflow" | "statement.lost_change" | "statement.lost_error"
+                "layout.overflow"
+                | "statement.lost_change"
+                | "statement.lost_error"
                 | "watch.never_starts"
                 | "watch.stops_itself" => true,
                 "name.unused" => is_unused(d),

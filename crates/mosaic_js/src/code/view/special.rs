@@ -99,13 +99,7 @@ impl<'p> Gen<'p> {
     }
 
     #[allow(clippy::too_many_lines, reason = "a table")]
-    fn field(
-        &mut self,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-        elements: &mut [Element],
-    ) {
+    fn field(&mut self, style: &Style, layer: &Layer<'p>, host: &Host, elements: &mut [Element]) {
         use PropId as P;
         self.uses(Of::FIELD);
         self.views.listeners.insert(Listener::Input);
@@ -113,7 +107,13 @@ impl<'p> Gen<'p> {
             self.views.listeners.insert(Listener::Key);
         }
         let input = elements.last_mut().expect("a field has an element");
-        for prop in [P::Placeholder, P::Secure, P::Input, P::ReadOnly, P::MaxLength] {
+        for prop in [
+            P::Placeholder,
+            P::Secure,
+            P::Input,
+            P::ReadOnly,
+            P::MaxLength,
+        ] {
             let Some(found) = self.found(style, layer, prop) else {
                 continue;
             };
@@ -166,8 +166,11 @@ impl<'p> Gen<'p> {
                     self.set_when_new(stmts, value, bits, None, |value| match prop {
                         P::Placeholder => js::Expr::assign(n.member("placeholder"), value),
                         P::Secure => {
-                            let kind =
-                                js::Expr::cond(value, js::Expr::str("password"), js::Expr::str("text"));
+                            let kind = js::Expr::cond(
+                                value,
+                                js::Expr::str("password"),
+                                js::Expr::str("text"),
+                            );
                             js::Expr::assign(n.member("type"), kind)
                         }
                         P::Input => js::Expr::call(set_kind, vec![n, value], Span::default()),
@@ -241,13 +244,7 @@ impl<'p> Gen<'p> {
         }
     }
 
-    fn open_layer(
-        &mut self,
-        node: &'p Node,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-    ) {
+    fn open_layer(&mut self, node: &'p Node, style: &Style, layer: &Layer<'p>, host: &Host) {
         self.uses(Of::LAYER);
         self.views.listeners.insert(Listener::Layers);
         self.views.listeners.insert(Listener::Key);
@@ -422,7 +419,11 @@ impl<'p> Gen<'p> {
         let _ = self.new_owner();
         let p = self.frame().owner;
         self.frame().theme_bits |= bits;
-        let provide = self.call("provideTheme", vec![p.into(), theme.clone()], Span::default());
+        let provide = self.call(
+            "provideTheme",
+            vec![p.into(), theme.clone()],
+            Span::default(),
+        );
         if bits == 0 {
             stmts.push(Stmt::expr(provide));
             stmts.extend(set);
@@ -434,7 +435,11 @@ impl<'p> Gen<'p> {
         let first = Stmt::expr(js::Expr::assign(change.into(), provide));
         let again = js::Expr::call(change.into(), vec![theme], Span::default());
         let test = self.is_new();
-        stmts.push(Stmt::new(Js::If(test, vec![first], vec![Stmt::expr(again)])));
+        stmts.push(Stmt::new(Js::If(
+            test,
+            vec![first],
+            vec![Stmt::expr(again)],
+        )));
         stmts.extend(set);
         self.loud_piece(bits, stmts);
     }
@@ -452,13 +457,7 @@ impl<'p> Gen<'p> {
     // Motion
 
     /// `enter`, `exit`, `animate` and `shared`.
-    pub(super) fn motions(
-        &mut self,
-        css: &ViewCss,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-    ) {
+    pub(super) fn motions(&mut self, css: &ViewCss, style: &Style, layer: &Layer<'p>, host: &Host) {
         let mut moves = false;
         for (played, name) in [
             (&css.enter, "_enter"),
@@ -510,7 +509,10 @@ impl<'p> Gen<'p> {
                         // The runtime does it once more when the view leaves, because no piece runs any more then.
                         let goes = Self::member(n, "_goes");
                         let work = js::Func::arrow(Vec::new(), stmts);
-                        self.once(vec![Stmt::expr(js::Expr::assign(goes.clone(), work.into()))]);
+                        self.once(vec![Stmt::expr(js::Expr::assign(
+                            goes.clone(),
+                            work.into(),
+                        ))]);
                         let call = js::Expr::call(goes, Vec::new(), Span::default());
                         stmts = vec![Stmt::expr(call)];
                     }
@@ -564,7 +566,11 @@ impl<'p> Gen<'p> {
 
     /// The motion of the theme for transitions that don't say their own.
     fn usual_motion(&mut self, name: &str) -> js::Expr {
-        let token = if name == "_exit" { "motion.exit" } else { "motion.enter" };
+        let token = if name == "_exit" {
+            "motion.exit"
+        } else {
+            "motion.enter"
+        };
         let program = self.program;
         let value = crate::css::named_token(program, token)
             .and_then(|token| program.themes.raw.first()?.values.get(token));
@@ -639,7 +645,9 @@ impl<'p> Gen<'p> {
             outer.is_some_and(|(_, style)| has(style, PropId::Id))
         };
         let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
-        if !roots.any(|(node, calls)| has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)) {
+        if !roots.any(|(node, calls)| {
+            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
+        }) {
             return None;
         }
         let args = vec![node, self.owner()];
@@ -654,4 +662,3 @@ fn constant_theme(e: &Expr) -> Option<u32> {
         _ => None,
     }
 }
-

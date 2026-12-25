@@ -411,7 +411,11 @@ impl<'p> Eval<'p> {
                     ..f.clone()
                 };
                 // The instance with an `async computed` waits for its call.
-                let by = if told.is_some() { f.this } else { Some(service) };
+                let by = if told.is_some() {
+                    f.this
+                } else {
+                    Some(service)
+                };
                 self.start_in(&frame, func, args, is_awaited, by, told)
             }
             other => panic!("{other:?} isn't a call of an async function"),

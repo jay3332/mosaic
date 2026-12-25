@@ -661,9 +661,9 @@ impl<'a, 'p> Web<'a, 'p> {
                 };
                 let props = [PropId::AlignSelf, PropId::MinWidth];
                 children.len() > 1
-                    || children
-                        .iter()
-                        .any(|child| child.count != Count::One || self.can(child.view, &props, &is_placed))
+                    || children.iter().any(|child| {
+                        child.count != Count::One || self.can(child.view, &props, &is_placed)
+                    })
                     || by_height()
                     || by_width()
             }

@@ -320,6 +320,9 @@ impl Host for Views<'_, '_> {
         if self.cx.services.is_themed(func) {
             return Some(Box::new(themed::Themed(self)));
         }
+        if self.cx.services.is_placed(func) {
+            return Some(Box::new(themed::Placed(self)));
+        }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
         let frame = plan.frame_with(block);
@@ -332,6 +335,14 @@ impl Host for Views<'_, '_> {
                 ty: "const mos_around".into(),
                 name: "around".into(),
                 frame: String::new(),
+                is_block: false,
+            });
+        }
+        if self.cx.services.is_placed(func) {
+            return Some(Instance {
+                ty: "mos_inst".into(),
+                name: "user".into(),
+                frame: "frame".into(),
                 is_block: false,
             });
         }

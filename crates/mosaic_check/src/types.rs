@@ -146,14 +146,21 @@ impl<'a> Checker<'a> {
             TypeDef::Component | TypeDef::Plain(TypeTable::VIEW_REF)
         ) && !self.allows_views
         {
-            self.report(
-                Diagnostic::error(
-                    "spec.outside",
+            let mut diagnostic = Diagnostic::error(
+                "spec.outside",
+                span,
+                format!("only parameters of functions for specs can be a `{}`", name.name),
+            )
+            .note("it stands for something finished on the screen, which a `spec` makes statements about");
+            if let TypeDef::Component = def {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    "use `View`, which is what a component shows",
                     span,
-                    format!("only parameters of functions for specs can be a `{}`", name.name),
-                )
-                .note("it stands for something finished on the screen, which a `spec` makes statements about"),
-            );
+                    "View",
+                );
+            }
+            self.report(diagnostic);
             return TypeTable::ERROR;
         }
         let duty = match def {

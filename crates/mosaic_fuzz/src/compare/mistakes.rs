@@ -65,12 +65,13 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             "statement.unused",
             "statement.unreachable",
             "syntax.parens",
+            "watch.never_starts",
+            "watch.stops_itself",
         ];
         said.is_warning && usual.contains(&said.code)
     };
-    let is_meant = |said: &Said| {
-        said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1)
-    };
+    let is_meant =
+        |said: &Said| said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1);
     let without_usual = |all: &[Said], is_meant: &dyn Fn(&Said) -> bool| -> Vec<Said> {
         let rest = all.iter().filter(|s| !is_usual(s) || is_meant(s));
         rest.cloned().collect()

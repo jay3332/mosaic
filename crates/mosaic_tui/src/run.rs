@@ -67,6 +67,10 @@ pub fn run(options: Options, mut app: impl App) -> io::Result<()> {
 /// Panics are told after the terminal is as it was, so that they can be read.
 fn restore_after_panics() {
     use std::sync::Once;
+    // Then nothing calls hooks, a panic is a crash like others, and the one that std brings would be 100 kB for nothing.
+    if cfg!(panic = "immediate-abort") {
+        return;
+    }
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let before = std::panic::take_hook();

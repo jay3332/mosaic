@@ -67,10 +67,12 @@ fn compared(parts: &mut Parts, pairs: &[Pair]) -> Vec<Option<Finding>> {
         catch_unwind(AssertUnwindSafe(|| same(parts, pairs))).map_err(|p| panicked(&*p))
     };
     look(pairs).unwrap_or_else(|_| {
-        let alone = pairs.iter().map(|pair| match look(std::slice::from_ref(pair)) {
-            Ok(mut found) => found.remove(0),
-            Err(finding) => Some(finding),
-        });
+        let alone = pairs
+            .iter()
+            .map(|pair| match look(std::slice::from_ref(pair)) {
+                Ok(mut found) => found.remove(0),
+                Err(finding) => Some(finding),
+            });
         alone.collect()
     })
 }

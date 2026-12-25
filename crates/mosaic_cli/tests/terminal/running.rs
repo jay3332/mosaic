@@ -5,7 +5,7 @@ use std::process::Stdio;
 use super::common::{Folder, MOSAIC};
 use super::play::{KINDS, Play, examples};
 
-const SIZE: (u16, u16) = (60, 16);
+const SIZE: (u16, u16) = (60, 24);
 /// `SIGTERM`
 const TERM: i32 = 15;
 
@@ -52,7 +52,8 @@ fn keys_and_mouse() {
     play.wait_for("2");
     play.click("Less", 0);
     play.wait_for("1");
-    play.press("Shift+Tab Space");
+    // It has the focus now.
+    play.press("Space");
     play.wait_for("0");
     assert_eq!(play.screen().title, "Counter");
     assert_eq!(play.quit(), "");
@@ -231,7 +232,8 @@ component App {
     let mut play = Play::new(&program, KINDS[0], SIZE);
     play.wait_for("Notes");
     play.press("\"milk\"");
-    play.paste(" and\nbread");
+    // Line breaks are left out where there is one line, as in browsers.
+    play.paste(" and \nbread");
     play.wait_for("milk and bread");
     play.click("Copy", 0);
     play.rest(200);

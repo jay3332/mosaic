@@ -14,8 +14,8 @@ use super::walk::{Visit, declared, read};
 
 /// Property names that elements have, so that ours can't be the same: `x`, `y`, `r`, `d` and `z` of SVG shapes.
 const ELEMENT_NAMES: [&str; 26] = [
-    "x", "y", "z", "r", "d", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "rx", "ry", "fx", "fy",
-    "fr", "k1", "k2", "k3", "k4", "id", "as", "at", "ch",
+    "x", "y", "z", "r", "d", "x1", "x2", "y1", "y2", "cx", "cy", "dx", "dy", "rx", "ry", "fx",
+    "fy", "fr", "k1", "k2", "k3", "k4", "id", "as", "at", "ch",
 ];
 
 /// Words that can't be names of variables, sorted.

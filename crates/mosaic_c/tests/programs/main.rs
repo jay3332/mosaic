@@ -2,9 +2,10 @@
 //! with it.
 //!
 //! The library with the windows is built from the source, which takes some minutes the first time. `MOSAIC_LIBRARY` names a finished one, with the
-//! features `headless,bundled-fonts,shaping,images`. `PROGRAMS=todo,chat` runs only these, and `SEED` and `STEPS` make other runs. What was made for
+//! features `headless,bundled-fonts,shaping,images`, and `MOSAIC_TEST_LIBRARY` one with `test,shaping,images`. `PROGRAMS=todo,chat` runs only these, and `SEED` and `STEPS` make other runs. What was made for
 //! those that fail is in `target/tmp/programs`, with the pictures of both when they differ, and with `KEEP=1` that of all.
 
+mod blocks;
 mod monkey;
 mod native;
 mod person;
@@ -146,10 +147,15 @@ fn try_one(case: &Case, native: &Native, seed: u64, steps: usize) -> Result<(), 
 
 /// Tries all programs, some at the same time.
 fn try_all(cases: &[Case]) {
+    let (seed, steps) = (setting("SEED", 1) as u64, setting("STEPS", 40));
+    each(cases, &|case, native| try_one(case, native, seed, steps));
+}
+
+/// Does something with every program, some at the same time.
+fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sync)) {
     let only = std::env::var("PROGRAMS").ok();
     let only: Option<Vec<&str>> = only.as_deref().map(|names| names.split(',').collect());
     let native = Native::new(&root());
-    let (seed, steps) = (setting("SEED", 1) as u64, setting("STEPS", 40));
     let next = AtomicUsize::new(0);
     let wrong = Mutex::new(Vec::new());
     std::thread::scope(|scope| {
@@ -162,7 +168,7 @@ fn try_all(cases: &[Case]) {
                         continue;
                     }
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        try_one(case, &native, seed, steps)
+                        act(case, &native)
                     }));
                     let result = result.unwrap_or_else(|_| Err("the test itself broke".into()));
                     if let Err(why) = result {

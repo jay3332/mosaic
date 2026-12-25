@@ -222,7 +222,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether the code belongs to a service.
-    fn is_service(&self) -> bool {
+    pub(super) fn is_service(&self) -> bool {
         self.comp()
             .is_some_and(|c| matches!(self.c.comps[c].sort, Sort::Service(_)))
     }

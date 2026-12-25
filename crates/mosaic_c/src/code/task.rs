@@ -3,7 +3,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Ty, TyId};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, StmtKind, Ty, TyId};
 
 use super::args::Want;
 use super::call::want;
@@ -41,6 +41,8 @@ pub struct Task {
     bits: u32,
     /// How many `await`s are being translated that have calls going on.
     open: u32,
+    /// The code of the `defer`s that run only when the instance is removed: those directly in the body of a `mount`.
+    lasting: Vec<*const Expr>,
 }
 
 impl Task {
@@ -53,6 +55,24 @@ impl Task {
     }
 }
 
+/// The `defer`s directly in the body of a `mount`, which run only when the instance is removed.
+pub(crate) fn lasting(program: &Program, func: FuncId) -> Vec<*const Expr> {
+    let of = &program.funcs[func];
+    let is_mount = |comp: CompId| program.comps[comp].mounts.contains(&func);
+    let (true, FuncBody::Expr(body)) = (of.owner.is_some_and(|(comp, _)| is_mount(comp)), &of.body)
+    else {
+        return Vec::new();
+    };
+    let ExprKind::Block(stmts, _) = &body.kind else {
+        return Vec::new();
+    };
+    let defers = stmts.iter().filter_map(|stmt| match &stmt.kind {
+        StmtKind::Defer(body) => Some(std::ptr::from_ref(body)),
+        _ => None,
+    });
+    defers.collect()
+}
+
 /// Translates an async function.
 pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr) -> Made {
     let cx = fun.cx;
@@ -61,6 +81,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
     let has_result = !cx.is_unit(shape.ret);
     fun.task = Some(Task {
         frame: frame.clone(),
+        lasting: shape.func.map_or(Vec::new(), |func| lasting(cx.program, func)),
         ..Task::default()
     });
     loop {
@@ -340,9 +361,54 @@ impl<'p> Fun<'_, 'p> {
         } else if val.fx.is_active() {
             self.stmt(&format!("(void)({})", val.text), val.fx);
         }
+        if !self.is_dead && self.rests() {
+            return;
+        }
         self.end_until(0);
         self.line("return true;");
         self.is_dead = true;
+    }
+
+    /// The end of a `mount` whose own `defer`s wait until its instance is removed. False if there are none.
+    fn rests(&mut self) -> bool {
+        let lasting = self.task.as_ref().map_or(&[][..], |task| &task.lasting);
+        let stays = |end: &super::End| match end {
+            super::End::Defer(body) => lasting.iter().any(|of| std::ptr::eq(*of, *body)),
+            _ => false,
+        };
+        let Some(last) = self.scopes.iter().rposition(|scope| scope.ends.iter().any(stays)) else {
+            return false;
+        };
+        self.end_until(last + 1);
+        if self.is_dead {
+            return true;
+        }
+        self.waits += 1;
+        let inner = self.scopes.split_off(last + 1);
+        let number = self.note_ends(&[]);
+        self.scopes.extend(inner);
+        self.line(&format!("return mos_rest(task, {number});"));
+        self.is_dead = true;
+        true
+    }
+
+    /// Notes what has to end when the task is cancelled here, and gives the number of this state.
+    fn note_ends(&mut self, calls: &[Option<Call>]) -> usize {
+        let slots = self.slots.clone();
+        let (indent, is_dead) = (std::mem::replace(&mut self.indent, 3), self.is_dead);
+        let ((), ends) = self.aside(|f| {
+            for call in calls.iter().rev().flatten() {
+                f.drop_result_of(call.ty, &call.place, call.bit);
+            }
+            f.end_until(0);
+        });
+        self.is_dead = is_dead;
+        self.indent = indent;
+        self.slots = slots;
+        self.task.as_mut().map_or(0, |task| {
+            task.ends.push((ends.text, ends.declares));
+            task.ends.len()
+        })
     }
 
     /// `await a()`, or `await (a(), b())`
@@ -532,24 +598,7 @@ impl<'p> Fun<'_, 'p> {
         self.line("if (task->waiting) return false;");
         self.line("MOS_FALLTHROUGH;");
         self.waits += 1;
-        let slots = self.slots.clone();
-        let (indent, is_dead) = (std::mem::replace(&mut self.indent, 3), self.is_dead);
-        let ((), ends) = self.aside(|f| {
-            for call in calls.iter().rev().flatten() {
-                f.drop_result_of(call.ty, &call.place, call.bit);
-            }
-            f.end_until(0);
-        });
-        self.is_dead = is_dead;
-        self.indent = indent;
-        self.slots = slots;
-        let number = match &mut self.task {
-            Some(task) => {
-                task.ends.push((ends.text, ends.declares));
-                task.ends.len()
-            }
-            None => 0,
-        };
+        let number = self.note_ends(calls);
         self.indent -= 1;
         self.raw(&format!("case {number}:;"));
         self.indent += 1;

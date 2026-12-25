@@ -162,10 +162,15 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
         let (known_name, name) = (program.name(known), program.name(sure));
         let text = if divides {
             let one = if is_wrong { "" } else { " + 1" };
-            format!("{} = 1 / ({known_name} - ({literal}){one})", print::ty(program, &ty))
+            format!(
+                "{} = 1 / ({known_name} - ({literal}){one})",
+                print::ty(program, &ty)
+            )
         } else {
             let compare = if is_wrong { "==" } else { "!=" };
-            format!("int = if {known_name} {compare} ({literal}) {{ panic(\"it stops\") }} else {{ 1 }}")
+            format!(
+                "int = if {known_name} {compare} ({literal}) {{ panic(\"it stops\") }} else {{ 1 }}"
+            )
         };
         let text = marked(&format!("const {name}: {text}"));
         program.items.push(Item::Const(known, Some(ty), e.clone()));
@@ -493,7 +498,10 @@ impl Change for Breaker<'_> {
             Break::Handler => {
                 // What `bind` needs is handled by it.
                 let is_bound = |event: Id| {
-                    let bound = call.props.iter().filter(|p| matches!(p.value, PropValue::Bind(_)));
+                    let bound = call
+                        .props
+                        .iter()
+                        .filter(|p| matches!(p.value, PropValue::Bind(_)));
                     bound.into_iter().any(|p| {
                         let name = part.props[p.prop].name.map_or("", |id| old.name(id));
                         let own = format!("{name}_change");

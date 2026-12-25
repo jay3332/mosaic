@@ -35,7 +35,10 @@ const CRATES: &[&str] = &[
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front]) -> String {
+fn features(system: System, fronts: &[Front], tests: bool) -> String {
+    if tests {
+        return "test,shaping,images".to_owned();
+    }
     if system == System::Wasm {
         return "runtime,bundled-fonts".to_owned();
     }
@@ -111,6 +114,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
+        tests: bool,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
         let root = match self {
@@ -123,9 +127,13 @@ impl Library<'_> {
             Optimize::Size => "size",
             Optimize::Memory => "memory",
         };
-        let features = features(target.system, fronts);
+        let features = features(target.system, fronts, tests);
         let mut parts = vec![target.rust_name().to_owned(), level.to_owned(), features.clone()];
         stamps(root, &mut parts);
+        if tests {
+            // It has the hands of a person from there.
+            stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
+        }
         let library = driver::kept(cache, &parts, "library.a")?;
         if library.exists() {
             return Ok(library);
@@ -155,13 +163,16 @@ impl Library<'_> {
 
 /// Everything that changes when the source of the library does.
 fn stamps(root: &Path, out: &mut Vec<String>) {
-    let mut work: Vec<PathBuf> = Vec::new();
     for name in CRATES {
         let folder = root.join(format!("crates/mosaic_{name}"));
         out.push(driver::stamp(&folder.join("Cargo.toml")));
-        work.push(folder.join("src"));
+        stamps_in(folder.join("src"), out);
     }
     out.push(driver::stamp(&root.join("Cargo.lock")));
+}
+
+fn stamps_in(folder: PathBuf, out: &mut Vec<String>) {
+    let mut work = vec![folder];
     while let Some(folder) = work.pop() {
         let Ok(files) = std::fs::read_dir(&folder) else {
             continue;

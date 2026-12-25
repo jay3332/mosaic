@@ -154,7 +154,9 @@ impl<'p> Gen<'p> {
                     _ => None,
                 })
                 .collect();
-            let given = params.iter().map(|var| self.var(self.script.vars.name(*var).as_str()));
+            let given = params
+                .iter()
+                .map(|var| self.var(self.script.vars.name(*var).as_str()));
             let given: Vec<Var> = given.collect();
             let args = given.iter().map(|var| (*var).into()).collect();
             let steps = js::Expr::call(f.into(), args, Span::default());
@@ -284,7 +286,11 @@ impl<'p> Gen<'p> {
             let any = js::Expr::binary(js::tree::Binary::Or, run(first), run(own));
             return js::Func::giving(vec![e, n], any).into();
         }
-        js::Func::arrow(vec![e, n], vec![Stmt::expr(run(first)), Stmt::expr(run(own))]).into()
+        js::Func::arrow(
+            vec![e, n],
+            vec![Stmt::expr(run(first)), Stmt::expr(run(own))],
+        )
+        .into()
     }
 
     /// Events that aren't about the element as such.

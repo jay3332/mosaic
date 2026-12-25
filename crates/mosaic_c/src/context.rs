@@ -244,7 +244,7 @@ impl<'p> Cx<'p> {
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
-                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let effects = beside(scope, || (effects::analyze(program), Services::of(program, options.tests)));
                 let mut names = Names::default();
                 let layouts = Layouts::new(program, &mut names);
                 let funcs = func_names(program, &mut names);
