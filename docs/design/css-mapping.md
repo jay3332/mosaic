@@ -385,7 +385,7 @@ Three custom properties say what a page that runs from the right has the other w
 [dir=rtl] [dir=ltr] { --dir: 1; --start: left; --end: right }
 ```
 
-What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it reads `direction`, or if it has texts in a language that is written that way.
+What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
 
 The margins of an `<input>` with a `text_direction` are the only ones that need more thought: `margin-inline-start` is on the side where *its* lines begin, and the padding that it covers is on the sides of the *page*. If `pad_start` and `pad_end` are `S` and `E`, and `D` is 1 for a text from the left and -1 for one from the right:
 

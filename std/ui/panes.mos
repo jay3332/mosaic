@@ -117,9 +117,9 @@ component PaneLine {
       done()
     },
     on key(k) {
-      if k.is(.left) || k.is(.up) {
+      if k.is(direction.previous_key) || k.is(.up) {
         step(-16px)
-      } else if k.is(.right) || k.is(.down) {
+      } else if k.is(direction.next_key) || k.is(.down) {
         step(16px)
       } else if k.is(.home) {
         step(least - value)
@@ -223,11 +223,11 @@ export component Tree {
           if is_folder { opened.toggle(item.id) }
         },
         on key(k) {
-          if k.is(.right) && is_folder {
+          if k.is(direction.next_key) && is_folder {
             if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
-          } else if k.is(.left) && is_open && is_folder {
+          } else if k.is(direction.previous_key) && is_open && is_folder {
             opened.toggle(item.id)
-          } else if k.is(.left) && row.parent != "" {
+          } else if k.is(direction.previous_key) && row.parent != "" {
             focus.to(row.parent)
           } else {
             return false
@@ -594,4 +594,36 @@ component ChooseFiles {
       if !items.is_empty { chosen(items) }
     },
   ) { "Choose files" }
+}
+
+test "a tree opens toward its end" {
+  let items = [TreeItem("home", "Home", children: [TreeItem("photos", "Photos"), TreeItem("files", "Files")])]
+  for (direction, onward, back) in [
+    (TextDirection.left_to_right, NamedKey.right, NamedKey.left),
+    (.right_to_left, .left, .right),
+  ] {
+    let view = render Tree(label: "Folders", items: items) with { direction }
+    let home = view.find(.tree_item, "Home")
+    home.focus()
+    view.press(back)
+    expect !view.has(.tree_item, "Photos")
+    view.press(onward)
+    view.press(onward)
+    expect view.find(.tree_item, "Photos").focused
+    view.press(back)
+    view.press(back)
+    expect home.focused && !view.has(.tree_item, "Photos")
+  }
+}
+
+test "the keys move the line between two parts the way that they point" {
+  let view =
+    render SplitPane(first: Text("One"), second: Text("Two"), size: 200px) with { direction: .right_to_left }
+  let line = view.find(.separator)
+  let before = line.value
+  line.focus()
+  view.press(.left)
+  expect line.value != before
+  view.press(.right)
+  expect line.value == before
 }

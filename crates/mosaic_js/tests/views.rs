@@ -318,6 +318,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
     ("examples/apps/stack", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/from_the_right",
+        [900, 700],
+        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.

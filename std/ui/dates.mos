@@ -201,9 +201,9 @@ component MonthView {
         // Where it began with them, there is nothing to go back to.
         if !k.is(.escape) || needs_year { return false }
         flip()
-      } else if k.is(.left) {
+      } else if k.is(direction.previous_key) {
         move(-1)
-      } else if k.is(.right) {
+      } else if k.is(direction.next_key) {
         move(1)
       } else if k.is(.up) {
         move(-7)
@@ -292,9 +292,9 @@ component MonthView {
             gap: space.xs,
             line_gap: line_gap,
             on key(k) {
-              if k.is(.left) {
+              if k.is(direction.previous_key) {
                 go_year(year_at - 1)
-              } else if k.is(.right) {
+              } else if k.is(direction.next_key) {
                 go_year(year_at + 1)
               } else if k.is(.up) {
                 go_year(year_at - across)
@@ -347,9 +347,9 @@ component MonthView {
           gap: space.xs,
           line_gap: line_gap,
           on key(k) {
-            if k.is(.left) {
+            if k.is(direction.previous_key) {
               go_month(-1)
-            } else if k.is(.right) {
+            } else if k.is(direction.next_key) {
               go_month(1)
             } else if k.is(.up) {
               go_month(-months_across)
@@ -885,6 +885,17 @@ test "a calendar of one month has nothing to open" {
   let view =
     render Calendar(value: none, earliest: Date(2027, 5, 3), latest: Date(2027, 5, 28)) with { clock }
   expect view.text.contains("May 2027") && !view.has(.button, "May 2027")
+}
+
+test "from right to left, the days go on to the left" {
+  let clock = TestClock(at: Date(2026, 1, 1).start())
+  let view = render Calendar(value: Date(2026, 1, 30)) with { clock, direction: .right_to_left }
+  view.find(.button, "Friday, January 30, 2026").focus()
+  view.press(.left)
+  expect view.find(.button, "Saturday, January 31, 2026").focused
+  view.press(.right)
+  view.press(.right)
+  expect view.find(.button, "Thursday, January 29, 2026").focused
 }
 
 test "days that can't be chosen are skipped" {

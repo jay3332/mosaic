@@ -137,6 +137,12 @@ export enum Direction {
 export enum TextDirection {
   case left_to_right
   case right_to_left
+
+  /// The arrow key that points to what comes next where the window runs this way, for days, pages and steps: `k.is(direction.next_key)`.
+  /// `focus_group` knows it by itself.
+  computed next_key: NamedKey = if self is .right_to_left { .left } else { .right }
+  /// The one that points to what came before.
+  computed previous_key: NamedKey = if self is .right_to_left { .right } else { .left }
 }
 
 /// How alike an app looks on its targets: the setting `fidelity`.
