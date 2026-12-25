@@ -186,7 +186,7 @@ Button("alpha", ‹on click => {}¦onClick: () => {}›)
 === syntax.handler view
 Button("alpha", ‹on click => print("a")¦on click: print("a")›)
 === syntax.mode view
-Row(pad: ‹raw if dark { 1px } else { 2px }¦if dark { raw 1px } else { 2px }›) { "alpha" }
+Row(pad: ‹raw 1px + 2px¦1px + raw 2px›) { "alpha" }
 === syntax.missing_comma stmt
 let alpha = max(1‹,¦› 2)
 === syntax.missing_comma
