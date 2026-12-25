@@ -87,7 +87,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.encoding", "A source file is text in UTF-8."),
     (
         "syntax.escape",
-        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`.",
+        "Escapes are `\\n \\r \\t \\\\ \\\" \\' \\0 \\$ \\u{…}`. In `#\"…\"#` nothing is special.",
     ),
     (
         "syntax.event",
@@ -283,7 +283,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.visibility",
-        "Everything is private to its file unless it has `export`.",
+        "Items are private to their file unless they have `export`, and members are as visible as their type unless they have `private`.",
     ),
     (
         "syntax.watch",

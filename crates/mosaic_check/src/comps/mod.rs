@@ -10,7 +10,7 @@ mod gesture;
 mod members;
 mod platform;
 pub(crate) mod rules;
-mod services;
+pub(crate) mod services;
 mod signature;
 pub(crate) mod specs;
 
@@ -95,6 +95,18 @@ impl ViewSig {
 pub(crate) struct InstanceName {
     pub def: DefinitionId,
     pub kind: InstanceKind,
+    /// The module that keeps it to itself.
+    pub private_in: Option<ModuleId>,
+}
+
+impl InstanceName {
+    pub fn new(def: DefinitionId, kind: InstanceKind) -> Self {
+        Self {
+            def,
+            kind,
+            private_in: None,
+        }
+    }
 }
 
 /// The kinds of [`InstanceName`].
@@ -293,6 +305,7 @@ impl<'a> Checker<'a> {
             name: name.name,
             path: Symbol::new(&path),
             kind,
+            pixel: None,
             exported: false,
             generics: env.generics.to_vec(),
             cells: IndexVec::new(),
@@ -305,6 +318,7 @@ impl<'a> Checker<'a> {
             blocks: IndexVec::new(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: name.span,
         });
         let same = self.comps.push(CompInfo {
@@ -356,6 +370,11 @@ impl<'a> Checker<'a> {
             "self.height" => (CellKind::SelfHeight, TypeTable::PX),
             "dark" | "reduced_motion" => {
                 (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
+            }
+            "direction" => {
+                let ty = self.enum_called("TextDirection");
+                let kind = CellKind::Environment(Symbol::new(name));
+                (kind, ty.unwrap_or(TypeTable::ERROR))
             }
             _ => (CellKind::Environment(Symbol::new(name)), TypeTable::PX),
         };

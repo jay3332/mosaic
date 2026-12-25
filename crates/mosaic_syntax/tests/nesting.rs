@@ -367,6 +367,7 @@ const LONG: &[&[&str]] = &[
     &["func f() {", " { }", " {\n", "}\n{\n"],
     &["", "  ", "func f() {\n", "func a\n"],
     &["func f() { ", "for (a b c : "],
+    &["const a = [", "r\"\\\" "],
 ];
 
 /// Forms with a beginning that is written once.

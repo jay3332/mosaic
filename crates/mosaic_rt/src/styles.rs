@@ -46,6 +46,8 @@ pub(crate) struct Known {
     pub themes: Vec<(u8, mosaic_scene::ThemeId)>,
     /// The theme of the window.
     pub theme: u8,
+    /// The root of the window has the style for everything in it.
+    has_outermost: bool,
     /// How many uses the scene has values for.
     uses: usize,
 }
@@ -260,9 +262,32 @@ impl Sheet {
         }
     }
 
+    /// What the root of a window says for everything in it.
+    fn outermost(&mut self) -> StyleDef {
+        let values = [
+            (PropId::Color, self.app.color_token),
+            (PropId::Font, self.app.font_token),
+            (PropId::FocusRing, self.app.focus_token),
+        ];
+        let base = (values.into_iter())
+            .filter_map(|(prop, token)| {
+                let wanted = Use::Token(token.checked_sub(1)?, prop.kind());
+                Some((prop, StyleValue::Token(self.number(wanted))))
+            })
+            .collect();
+        StyleDef {
+            base,
+            rules: Vec::new(),
+        }
+    }
+
     /// Changes the theme of a window.
     pub fn use_theme(&mut self, theme: u8, known: &mut Known, scene: &mut Scene) {
         known.theme = theme;
+        if !std::mem::replace(&mut known.has_outermost, true) {
+            let style = scene.define_style(self.outermost());
+            scene.add_layer(scene.root(), style);
+        }
         known.uses = self.uses.len();
         scene.set_theme(self.values(theme), self.is_dark(theme));
         let (surface, settle) = (self.app.surface_token, self.app.settle_token);

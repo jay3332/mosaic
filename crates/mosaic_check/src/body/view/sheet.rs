@@ -3,9 +3,7 @@
 use mosaic_abi::PropId;
 use mosaic_base::IndexVec;
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{
-    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable,
-};
+use mosaic_ir::{Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable};
 
 /// Values for the properties of one node: some that always hold, and rules, of which later ones win.
 ///
@@ -142,6 +140,7 @@ pub(in crate::body) fn alone(locals: &IndexVec<LocalId, Local>, expr: Expr) -> C
         locals: own,
         expr,
         deps: Default::default(),
+        needs_size: false,
     }
 }
 
@@ -194,15 +193,4 @@ pub(super) fn part(value: &Expr, index: usize, ty: mosaic_ir::TyId) -> Expr {
         _ => ExprKind::Field(Box::new(value.clone()), index as u32),
     };
     Expr::new(kind, ty, value.span)
-}
-
-/// Whether an expression is `false`, `0px` or the like, as far as it is written out.
-pub(in crate::body) fn is_zero(e: &Expr) -> bool {
-    match &e.kind {
-        ExprKind::Const(Const::Float(x)) => *x == 0.0,
-        ExprKind::Const(Const::Int(x)) => *x == 0,
-        ExprKind::Const(Const::Bool(b)) => !b,
-        ExprKind::Convert(_, inner) => is_zero(inner),
-        _ => false,
-    }
 }

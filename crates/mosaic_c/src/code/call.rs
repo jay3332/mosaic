@@ -1,6 +1,6 @@
 //! Calls of functions.
 
-use mosaic_ir::{Expr, FuncBody, FuncId, Place, PlaceRoot, TyId};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, TyId};
 
 use super::Fun;
 use super::args::Want;
@@ -38,6 +38,54 @@ impl<'p> Fun<'_, 'p> {
         let vals = self.operands(&wants);
         let fx = self.fx_of(callee);
         self.finish_call(callee, params, vals, args, fx, e.ty)
+    }
+
+    /// Calls a function of an instance of a component, given the pointer to it. For an async one, which only starts, `out` is where the result goes,
+    /// or empty.
+    pub(crate) fn call_on(
+        &mut self,
+        func: FuncId,
+        instance: Option<String>,
+        args: &'p [Expr],
+        out: Option<&str>,
+    ) -> Option<(String, Fx)> {
+        let callee = target(self.cx.program, func);
+        let params = self.cx.params(callee);
+        let wants: Vec<_> = (args.iter().zip(params))
+            .map(|(a, p)| (a, want(*p)))
+            .collect();
+        let vals = self.operands(&wants);
+        if self.is_dead {
+            return None;
+        }
+        let fx = self.fx_of(callee);
+        let (texts, args_fx) = self.arguments(params, vals, args, fx);
+        self.need(Item::Func(callee));
+        let out = out.filter(|out| !out.is_empty()).map(str::to_owned);
+        let all: Vec<String> = instance.into_iter().chain(texts).chain(out).collect();
+        let text = format!("{}({})", self.cx.funcs[callee], all.join(", "));
+        Some((text, args_fx.and(fx)))
+    }
+
+    /// The same for a function that borrows all of its arguments, given its name.
+    pub(crate) fn call_text(
+        &mut self,
+        callee: &str,
+        instance: Option<String>,
+        args: &'p [Expr],
+        out: Option<&str>,
+        fx: Fx,
+    ) -> Option<(String, Fx)> {
+        let wants: Vec<_> = args.iter().map(|a| (a, Want::Pass)).collect();
+        let vals = self.operands(&wants);
+        if self.is_dead {
+            return None;
+        }
+        let params = vec![Param::Lent; args.len()];
+        let (texts, args_fx) = self.arguments(&params, vals, args, fx);
+        let out = out.filter(|out| !out.is_empty()).map(str::to_owned);
+        let all: Vec<String> = instance.into_iter().chain(texts).chain(out).collect();
+        Some((format!("{callee}({})", all.join(", ")), args_fx.and(fx)))
     }
 
     fn finish_call(
@@ -209,6 +257,10 @@ impl<'p> Fun<'_, 'p> {
 
     /// `f(a)` where `f` is a value.
     pub(crate) fn call_value(&mut self, callee: &'p Expr, args: &'p [Expr], e: &'p Expr) -> Val {
+        if matches!(callee.kind, ExprKind::ViewBlock(_)) {
+            // A block of views with its values, which needs no function value.
+            return self.host_expr(e);
+        }
         let (text, fx) = match self.value_call(callee, args, None) {
             Some(call) => call,
             None => return Val::constant("0", Own::Plain),

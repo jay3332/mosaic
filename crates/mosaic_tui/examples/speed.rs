@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use mosaic_abi::{NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value,
+    ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value,
 };
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Screen};
 
@@ -24,8 +24,10 @@ impl Host for Nobody {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

@@ -128,7 +128,7 @@ fn program(variable: &str, usual: &str) -> PathBuf {
 fn exists(program: &Path) -> bool {
     if program.is_absolute() {
         return program.exists() || {
-            eprintln!("skipped: there is no {}", program.display());
+            skipped(format_args!("there is no {}", program.display()));
             false
         };
     }
@@ -252,7 +252,9 @@ impl Desk {
         // Older ones have no fractional scales there, and newer ones don't paint there.
         if version.0 >= 6 && !nested && !Path::new("/dev/dri").exists() {
             let (major, minor) = version;
-            eprintln!("skipped: KWin {major}.{minor} takes no pictures without a graphics device");
+            skipped(format_args!(
+                "KWin {major}.{minor} takes no pictures without a graphics device"
+            ));
             return None;
         }
         let mut command = part_of("KDE", copy, &folder);
@@ -821,7 +823,7 @@ fn says(scale: f64) -> String {
 #[track_caller]
 pub fn survives_without_its_display(desk: &mut Desk) {
     if desk.folder.join(SWAY).exists() {
-        eprintln!("skipped: KWin can't turn off a display that is a window");
+        skipped("KWin can't turn off a display that is a window");
         return;
     }
     let scales: Vec<f64> = desk.displays.iter().map(|d| d.scale).collect();

@@ -7,6 +7,8 @@ use crate::ast::{Expr, ExprKind, Path, Pattern, PatternKind, StrPart, UnaryOp};
 use crate::lexer::{color_value, number_value};
 use crate::token::TokenKind as T;
 
+const LABELED: &str = "the parts of a case are matched in order, without their names";
+
 impl Parser<'_> {
     /// A pattern with alternatives.
     pub(super) fn pattern(&mut self) -> Pattern {
@@ -102,15 +104,29 @@ impl Parser<'_> {
             return None;
         }
         let open = self.pos;
-        Some(self.list("a pattern", |p| {
+        let known = self.diagnostics.len();
+        let mut labels = false;
+        let args = self.list("a pattern", |p| {
             if p.nothing_inside(open) {
                 return None;
             }
             if p.nth(1) == T::Colon && p.tok.kind.is_word() {
                 p.labeled_pattern();
+                labels = true;
             }
             p.starts_pattern().then(|| p.pattern())
-        }))
+        });
+        if labels && args.len() > 1 {
+            // The names may stand in another order than the parts.
+            let labeled = self.diagnostics[known..].iter_mut();
+            for fix in labeled
+                .filter(|d| d.message == LABELED)
+                .flat_map(|d| &mut d.fixes)
+            {
+                fix.status = FixStatus::Likely;
+            }
+        }
+        Some(args)
     }
 
     /// `name:` before a payload pattern.
@@ -122,12 +138,11 @@ impl Parser<'_> {
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(label.start, end, "");
         self.report(
-            Diagnostic::error(
-                "syntax.pattern",
-                label.to(self.prev.span),
-                "the parts of a case are matched in order, without their names",
-            )
-            .fix_edits(FixStatus::Certain, "remove the name", vec![edit]),
+            Diagnostic::error("syntax.pattern", label.to(self.prev.span), LABELED).fix_edits(
+                FixStatus::Certain,
+                "remove the name",
+                vec![edit],
+            ),
         );
     }
 
@@ -155,21 +170,9 @@ impl Parser<'_> {
 
     fn name_pattern(&mut self) -> Pattern {
         let start = self.tok.span.start;
-        if self.at(T::Ident) {
-            match self.word() {
-                "None" | "nil" | "null" | "undefined" if self.nth(1) != T::Dot => {
-                    self.foreign_none();
-                    return Pattern {
-                        span: self.span_from(start),
-                        kind: PatternKind::Literal(Box::new(Expr {
-                            span: self.span_from(start),
-                            kind: ExprKind::None,
-                        })),
-                    };
-                }
-                "Some" if self.nth(1) == T::LParen => return self.some_pattern(),
-                _ => {}
-            }
+        // `null` and the like can be cases of an enum, which the checker knows.
+        if self.at(T::Ident) && self.word() == "Some" && self.nth(1) == T::LParen {
+            return self.some_pattern();
         }
         let mut parts = vec![self.ident()];
         while self.at(T::Dot) || self.at_double_colon() && self.double_colon() {
@@ -249,26 +252,65 @@ impl Parser<'_> {
         }
     }
 
-    /// `[a, b]`, from JavaScript.
+    /// `[a, b]`: a tuple in JavaScript, and a list in many languages.
     #[cold]
     fn list_pattern(&mut self) -> Pattern {
         let start = self.tok.span;
-        let parts = self.list("a pattern", |p| p.starts_pattern().then(|| p.pattern()));
+        // A `let` or `for` takes a pair apart. What is tested is a list.
+        let before = self.pos.checked_sub(2).map(|i| self.tokens[i].kind);
+        let is_tested = match self.prev.kind {
+            T::Case | T::Pipe | T::Is => true,
+            T::Let => matches!(before, Some(T::If | T::While | T::Comma)),
+            _ => false,
+        };
+        let known = self.diagnostics.len();
+        let mut rest = None;
+        let mut count = 0;
+        let parts = self.list("a pattern", |p| {
+            // The lexer has said something about `...` and left it out.
+            let is_rest = p.eat(T::DotDot)
+                || p.text[..p.tok.span.start as usize]
+                    .trim_end()
+                    .ends_with("...");
+            if is_rest {
+                rest.get_or_insert(count);
+                if !p.starts_pattern() {
+                    return Some(p.missing_pattern());
+                }
+            }
+            count += 1;
+            p.starts_pattern().then(|| p.pattern())
+        });
         let end = self.prev.span;
+        let span = start.to(end);
         let mut diagnostic = Diagnostic::error(
             "syntax.pattern",
-            start.to(end),
-            "a list can't be taken apart by a pattern; tuples are written with parentheses",
+            span,
+            "a list can't be taken apart by a pattern",
         );
-        if parts.len() > 1 && end.len() == 1 {
-            diagnostic = diagnostic.fix_edits(
-                FixStatus::Likely,
-                "use parentheses",
-                vec![
-                    self.edit(start.start, start.end, "("),
-                    self.edit(end.start, end.end, ")"),
-                ],
-            );
+        if is_tested || rest.is_some() {
+            let shown = self.items_by_get(&parts, rest);
+            // What is written in it has no other form that would help.
+            let mut i = 0;
+            self.diagnostics.retain(|d| {
+                i += 1;
+                let is_inside = d.span.start >= span.start && d.span.end <= span.end;
+                !(is_inside && (i > known || d.code == "syntax.spread"))
+            });
+            diagnostic = diagnostic.note(shown);
+        } else {
+            diagnostic = diagnostic
+                .note("A tuple is written with parentheses. An item of a list is `items.get(0)`, which is `none` if there is no such place.");
+            if parts.len() > 1 && end.len() == 1 {
+                diagnostic = diagnostic.fix_edits(
+                    FixStatus::Likely,
+                    "use parentheses",
+                    vec![
+                        self.edit(start.start, start.end, "("),
+                        self.edit(end.start, end.end, ")"),
+                    ],
+                );
+            }
         }
         self.report(diagnostic);
         Pattern {
@@ -279,6 +321,40 @@ impl Parser<'_> {
                 PatternKind::Error
             },
         }
+    }
+
+    /// How a program asks for what a pattern of a list says. `rest` is the number of parts before `..`.
+    fn items_by_get(&self, parts: &[Pattern], rest: Option<usize>) -> String {
+        let mut conditions = Vec::new();
+        match (parts.len(), rest) {
+            (0, _) => return "An empty list is `items.is_empty`.".into(),
+            (count, None) => conditions.push(format!("items.count == {count}")),
+            _ => {}
+        }
+        let mut is_whole = true;
+        for (i, part) in parts.iter().enumerate().take(rest.unwrap_or(parts.len())) {
+            match &part.kind {
+                PatternKind::Any => {}
+                PatternKind::Name(name) => {
+                    conditions.push(format!("let {name} = items.get({i})"));
+                }
+                PatternKind::Literal(_) if part.span.len() < 20 => {
+                    conditions.push(format!("items.get({i}) == {}", self.slice(part.span)));
+                }
+                _ => is_whole = false,
+            }
+        }
+        if !is_whole || conditions.is_empty() || conditions.len() > 4 {
+            conditions = vec!["let first = items.get(0)".into()];
+        }
+        let mut note = format!(
+            "`get` gives an item, or `none` if there is no such place: `if {} {{ … }}`.",
+            conditions.join(", ")
+        );
+        if let Some(rest) = rest {
+            note.push_str(&format!(" The others are `items.drop({rest})`."));
+        }
+        note
     }
 
     /// `5`, `-5`, `"a"`, `1..5` or `'a'..'z'`

@@ -214,8 +214,9 @@ impl Portal {
         }
         self.asking_gnome = Some(false);
         let (answer, wake) = (self.gnome.clone(), self.wake.clone());
+        let has_bus = self.bus.is_some();
         std::thread::spawn(move || {
-            let found = settings::gnome();
+            let found = settings::gnome(has_bus);
             if let Ok(mut answer) = answer.lock() {
                 *answer = Some(found);
             }

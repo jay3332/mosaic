@@ -10,6 +10,9 @@ import toaster.{Toaster}
 
 export const frame = 16ms
 
+/// Whether two places are the same. Those of views are rounded far behind the point.
+export func near(a: px, b: px) -> bool = (a - b).abs() < 0.01px
+
 export component Page {
   property position: Position = .bottom_end
   property sides: List<Side>? = none
@@ -315,5 +318,5 @@ test "action button stays right aligned" {
   clock.advance(frame)
   let button = view.find_all(.button).filter(b => b.text == "Action")[1].bounds
   // 16px of space and a line of 1px are between the button and the edge.
-  expect button.x + button.width == toast.x + toast.width - 17px
+  expect near(button.x + button.width, toast.x + toast.width - 17px)
 }

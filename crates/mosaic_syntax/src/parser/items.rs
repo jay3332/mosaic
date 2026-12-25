@@ -109,6 +109,7 @@ impl Parser<'_> {
                 !next.newline_before && matches!(next.kind, T::Func | T::Type | T::Component)
             }
             T::Ident => name_follows && self.foreign_item_word(),
+            T::Private => next.kind.is_word() && !next.newline_before,
             _ => false,
         }
     }
@@ -121,7 +122,7 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let word = self.tok;
         let mut exported = self.eat(T::Export);
-        if self.at(T::Ident) {
+        if matches!(self.tok.kind, T::Ident | T::Private) {
             exported |= self.visibility(!exported);
         }
         let modifiers = self.modifiers(Modifiers::default());
@@ -153,15 +154,7 @@ impl Parser<'_> {
             }
             T::Use if self.same_line_name(1) => self.rust_use(),
             T::Let | T::Var if self.nth(1).is_word() => {
-                let word = self.tok;
-                self.read_as(T::Const);
-                if word.kind == T::Var
-                    && let Some(diagnostic) = self.diagnostics.last_mut()
-                {
-                    diagnostic
-                        .notes
-                        .push("What changes is the `state` of a component or service.".to_owned());
-                }
+                self.read_as_const();
             }
             _ => {}
         }
@@ -204,11 +197,14 @@ impl Parser<'_> {
             word,
             format!("`{what}` can't be exported"),
         );
+        let mut status = FixStatus::Certain;
         if what == "import" {
             diagnostic =
                 diagnostic.note("Other modules import the names from where they are declared.");
+            // Some may import them from here.
+            status = FixStatus::Likely;
         }
-        self.report(diagnostic.fix_edits(FixStatus::Certain, "remove `export`", vec![edit]));
+        self.report(diagnostic.fix_edits(status, "remove `export`", vec![edit]));
     }
 
     fn finish_item(
@@ -528,6 +524,22 @@ impl Parser<'_> {
         })
     }
 
+    /// `let x = 1` or `var x = 1` where only a `const` can be, at `let` or `var`.
+    #[cold]
+    pub(super) fn read_as_const(&mut self) {
+        let word = self.tok.kind;
+        self.read_as(T::Const);
+        if word == T::Var
+            && let Some(diagnostic) = self.diagnostics.last_mut()
+        {
+            let note = "What changes is the `state` of a component or service.";
+            diagnostic.notes.push(note.to_owned());
+            for fix in &mut diagnostic.fixes {
+                fix.status = FixStatus::Likely;
+            }
+        }
+    }
+
     /// `const name: T = e`
     pub(super) fn constant(&mut self) -> Const {
         let word = self.tok.kind.describe();
@@ -558,6 +570,8 @@ impl Parser<'_> {
     pub(super) fn initial(&mut self, name: Ident, ty: Option<Type>, word: &str) -> Const {
         let value = if self.eat(T::Eq) {
             self.beside(|p| p.expr_after("`=`"))
+        } else if !name.name.is_empty() && self.arrow_for_equals(word) {
+            self.beside(|p| p.expr_after("`=`"))
         } else if self.at(T::LBrace) && !name.name.is_empty() {
             self.block_after(name, word)
         } else {
@@ -575,6 +589,24 @@ impl Parser<'_> {
             self.missing_expr()
         };
         Const { name, ty, value }
+    }
+
+    /// Takes the `=>` in `computed double: int => x * 2`, where a `=` belongs.
+    pub(super) fn arrow_for_equals(&mut self, word: &str) -> bool {
+        if !(self.at(T::FatArrow) && self.same_line()) {
+            return false;
+        }
+        let arrow = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.missing_value",
+                arrow,
+                format!("the value of {word} stands after `=`"),
+            )
+            .fix(FixStatus::Certain, "write `=`", arrow, "="),
+        );
+        self.bump();
+        true
     }
 
     /// `type A<T> = B where e`

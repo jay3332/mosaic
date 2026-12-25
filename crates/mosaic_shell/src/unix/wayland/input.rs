@@ -11,8 +11,8 @@ use crate::event::{
 };
 use crate::geometry::Point;
 use crate::key::{
-    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical,
-    shortcut_character,
+    Modifiers, NamedKey, base_character, dead_character, from_evdev, named_from_keysym,
+    named_from_physical,
 };
 use crate::options::{Cursor, Edge, WindowId};
 use crate::platform::settings::{TitleAction, TitleButton};
@@ -793,6 +793,11 @@ impl Wayland {
             }
             _ => {}
         }
+        let mut base = String::new();
+        if matches!(named, NamedKey::Character | NamedKey::Dead) {
+            let plain = layout.character(layout.plain_symbol(code));
+            base = base_character(&plain.map(String::from).unwrap_or_default(), physical);
+        }
         let shortcut = now.shortcut();
         let types = pressed && !(now.control || now.alt || now.meta);
         let field = self
@@ -838,6 +843,7 @@ impl Wayland {
         if composed.is_some() {
             named = NamedKey::Process;
             character.clear();
+            base.clear();
         } else if types {
             match named {
                 NamedKey::Space => text.push(' '),
@@ -845,14 +851,12 @@ impl Wayland {
                 _ => {}
             }
         }
-        if shortcut && named == NamedKey::Character {
-            character = shortcut_character(&character, physical);
-        }
         self.set_modifiers(now);
         let key = Key {
             pressed,
             named,
             character,
+            base,
             text,
             physical,
             repeat,

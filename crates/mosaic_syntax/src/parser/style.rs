@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{ArgMode, Style, StyleKind, Template, Theme, ThemeEntry, ThemeToken};
 use crate::token::TokenKind as T;
@@ -13,6 +13,7 @@ impl Parser<'_> {
     pub(super) fn template(&mut self) -> Template {
         self.bump();
         let name = self.type_name("`template`", "template");
+        self.no_type_params("a `template`");
         let params = self.optional_params();
         let target = if self.at(T::For) {
             self.bump();
@@ -294,7 +295,7 @@ impl Parser<'_> {
             out.push(ThemeEntry::Use(template, target));
             return;
         }
-        self.member_words();
+        self.member_words(Hiding::Needless);
         let modifiers = self.modifiers(modifiers);
         self.foreign_func_word();
         if self.at(T::Func) {

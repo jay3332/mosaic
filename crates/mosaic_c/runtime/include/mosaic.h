@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 4 // changes whenever something here changes
+#define MOS_INTERFACE 5 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -125,9 +125,10 @@ typedef struct mos_drag {
   uint8_t phase;
   mos_point start, position, offset, delta, velocity;
   mos_size size;
+  bool claimed;
 } mos_drag;
 typedef struct mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
-typedef struct mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; } mos_key;
+typedef struct mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
 enum {
   MOS_KEY_CHARACTER, MOS_KEY_ENTER, MOS_KEY_TAB, MOS_KEY_SPACE, MOS_KEY_ESCAPE, MOS_KEY_BACKSPACE, MOS_KEY_DELETE, MOS_KEY_UP, MOS_KEY_DOWN,
   MOS_KEY_LEFT, MOS_KEY_RIGHT, MOS_KEY_HOME, MOS_KEY_END, MOS_KEY_PAGE_UP, MOS_KEY_PAGE_DOWN, MOS_KEY_INSERT, MOS_KEY_MENU, MOS_KEY_F1,
@@ -235,9 +236,11 @@ typedef struct mos_handler {
 } mos_handler;
 typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
+// The same for a gesture, whose handlers hear every event before those that mos_node_on adds. Several gestures hear it in the order in which they came.
+void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count, void *gesture);
 
 // The node is the root of a component that uses its width, its height or both: after a layout that changed one that it uses, mos_resized
-// is called.
+// is called. Several can ask for the same node, and are told in the order in which they did.
 void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
 
 // `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
@@ -253,6 +256,8 @@ void mos_node_theme(mos_node node, uint32_t theme);
 void mos_node_lazy(mos_node node, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx);
 // `taken` of the items were taken out at `at`, and `put` others put in their place.
 void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put);
+// The views in it are now those of the items `from` up to, but not including, `to`. After mos_node_splice, once they are there.
+void mos_node_exist(mos_node node, uint32_t from, uint32_t to);
 
 // `draw`. Called while painting, and only looks at the program.
 typedef struct mos_canvas mos_canvas;
@@ -305,6 +310,7 @@ double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
+void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
 void mos_window_set_title(mos_str title);
@@ -359,21 +365,22 @@ typedef struct mos_http_error {
 typedef struct mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
 
-typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed
+typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
 typedef struct mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
 typedef struct mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
 typedef struct mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
 void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
 void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
-void mos_files_write(mos_op *op, mos_str path, mos_str text);
-void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data);
+void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);        // mos_file_done
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite); // mos_file_done
 void mos_files_remove(mos_op *op, mos_str path);
 void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
+void mos_files_changed(mos_op *op, mos_str path);     // nothing: by somebody else, since the program last read or wrote it
 void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
-void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
 typedef struct mos_work {
@@ -391,6 +398,7 @@ void mos_work_post(mos_work *work); // from every thread: only calls `done` here
 mos_str mos_unicode_upper(mos_str s);
 mos_str mos_unicode_lower(mos_str s);
 mos_strs mos_unicode_graphemes(mos_str s);
+int32_t mos_unicode_cells(mos_str s);
 bool mos_unicode_is_letter(mos_char c);
 
 // Colors as people see them --------------------------------------------------------------------------------------------
@@ -427,7 +435,8 @@ typedef struct mos_app {
   const mos_theme *themes;
   const mos_window *windows;    // the first one opens at the start
   uint16_t constant_count, theme_count, token_count, window_count;
-  uint8_t light_theme, dark_theme, terminal_theme;
+  uint8_t light_theme, dark_theme;
+  uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
@@ -435,6 +444,11 @@ typedef struct mos_app {
   uint16_t enter_motion, exit_motion;
   // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
   uint16_t surface_token, settle_token;
+  // The same for `color.text`, `font.body` and `color.focus`: the color, font and focus ring of everything in a window that says nothing else.
+  uint16_t color_token, font_token, focus_token;
+  // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
+  void (*push)(mos_str path); // `router.push`: a link leads to a place in the program. The path is lent
+  void (*travelled)(void);    // `time_zone.travelled`: this place has other clocks now, as in another time zone
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
@@ -467,7 +481,7 @@ bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount
 void mos_finished(mos_op *op, void *result);           // moves the result out of `result`; a whole turn
 double mos_wake_at(void);                              // when the next timer is due, by mos_time, or infinity
 void mos_wake(double now); // a turn for each timer that is due by then, but not for those that these turns start
-void mos_end(void);        // the end of the program: a turn for each window that is left, and for each service
+void mos_end(void);        // the end of the program: a turn for each window that is left, and one for all services, from the last to the first
 
 extern const mos_app *mos_program;
 extern uint32_t mos_turn; // counts from 1

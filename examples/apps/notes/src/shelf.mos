@@ -1,9 +1,5 @@
 //! All notes, as files in a folder. Whatever is typed is saved a moment later.
 
-/// The name of a tag, without what stands behind it: `#help.` at the end of a sentence is `help`.
-func tag_of(letters: List<char>) -> string =
-  string.from_chars(letters.take_while(c => c.is_letter() || c.is_digit() || c == '-' || c == '_')).lower()
-
 export struct Note {
   id: string
   text: string
@@ -17,11 +13,7 @@ export struct Note {
   computed excerpt: string = text.lines().filter(l => !l.trim().is_empty).get(1) ?? ""
 
   /// `#travel` anywhere in the text.
-  computed tags: List<string> = text
-    .words()
-    .filter(w => w.count > 1 && w.starts_with("#") && w.chars()[1].is_letter())
-    .map(w => tag_of(w.chars().drop(1)))
-    .unique()
+  computed tags: List<string> = text.words().compact_map(tag_of).unique()
 
   /// Marks such as `#`, `-` and `[x]` aren't words.
   computed word_count: int =
@@ -31,7 +23,7 @@ export struct Note {
 /// `travel` for `#Travel` and for `#travel.`, and `none` for a word that is no tag.
 func tag_of(word: string) -> string? {
   if !word.starts_with("#") { return none }
-  let name = word.chars().drop(1).take_while(c => c.is_letter() || c.is_digit() || c == '-')
+  let name = word.chars().drop(1).take_while(c => c.is_letter() || c.is_digit() || c == '-' || c == '_')
   return if name.first?.is_letter() ?? false { string.from_chars(name).lower() } else { none }
 }
 
@@ -91,6 +83,7 @@ export service shelf {
           case denied => "There is no permission to write in the folder"
           case not_found => "The folder is gone"
           case failed(message) => message
+          case already_exists => e.message
         })
         return
       }

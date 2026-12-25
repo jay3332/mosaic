@@ -445,7 +445,17 @@ impl Parser<'_> {
             let word = if func.is_async { "async " } else { "" };
             let text = format!("let {} = {word}({}) => ", func.name.name, params.join(", "));
             let edit = self.edit(start.start, body_start, text);
-            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "make it a value", vec![edit]);
+            // A value isn't known inside of itself.
+            let tokens = self.tokens[..self.pos].iter().rev();
+            let mut inside = tokens.take_while(|t| t.span.start >= body_start);
+            let calls_itself =
+                inside.any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
+            let status = if calls_itself {
+                FixStatus::Likely
+            } else {
+                FixStatus::Certain
+            };
+            diagnostic = diagnostic.fix_edits(status, "make it a value", vec![edit]);
         }
         self.report(diagnostic);
         let body = match body {
@@ -619,6 +629,12 @@ impl Parser<'_> {
         };
         let both = sign.to(next.span);
         let text = format!("= {} {}", self.slice(left.span), op.text());
+        // What is called for the target would be called twice.
+        let status = if self.slice(left.span).contains('(') {
+            FixStatus::Likely
+        } else {
+            FixStatus::Certain
+        };
         self.bump();
         self.bump();
         // Not `left ?? value`: with a copy of the target in it, the tree would double with each level of nesting.
@@ -646,7 +662,7 @@ impl Parser<'_> {
                 both,
                 format!("there is no `{}`; name the target twice", self.slice(both)),
             )
-            .fix_edits(FixStatus::Certain, title, edits),
+            .fix_edits(status, title, edits),
         );
         Stmt {
             span: self.span_from(start),

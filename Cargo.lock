@@ -381,6 +381,17 @@ name = "mosaic_base"
 version = "0.1.0"
 
 [[package]]
+name = "mosaic_bind"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_ir",
+ "mosaic_js",
+ "mosaic_syntax",
+]
+
+[[package]]
 name = "mosaic_bundle"
 version = "0.1.0"
 dependencies = [
@@ -421,9 +432,12 @@ dependencies = [
 name = "mosaic_cli"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "mosaic_base",
  "mosaic_lsp",
  "mosaic_mcp",
+ "mosaic_paint",
+ "mosaic_text",
  "mosaic_tools",
 ]
 
@@ -449,9 +463,11 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_c",
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_js",
  "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",
@@ -467,6 +483,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_paint",
+ "mosaic_scene",
  "mosaic_shader",
  "objc2",
  "objc2-foundation",
@@ -491,6 +508,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
  "mosaic_syntax",
  "mosaic_text",
 ]
@@ -581,6 +599,40 @@ name = "mosaic_paint"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",
+]
+
+[[package]]
+name = "mosaic_play"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_js",
+ "mosaic_paint",
+ "mosaic_scene",
+ "mosaic_syntax",
+ "mosaic_text",
+ "mosaic_tools",
+]
+
+[[package]]
+name = "mosaic_preview"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_paint",
+ "mosaic_scene",
+ "mosaic_shell",
+ "mosaic_text",
+ "mosaic_tools",
+ "windows-sys",
 ]
 
 [[package]]
@@ -709,6 +761,8 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
+ "mosaic_text",
+ "mosaic_tui",
  "terminal_size",
  "unicode-width",
 ]

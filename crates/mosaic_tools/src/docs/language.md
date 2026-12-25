@@ -246,6 +246,20 @@ struct Counter {
 }
 ```
 
+## private
+
+`private` keeps a member of a type or service to its file. If a private field has no default, only that file can make the struct. With one, it is `Codable` only if the file says `extend Token: Codable { }`.
+
+```mosaic
+struct Token {
+  id: int
+  private secret: string
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  private func check() -> bool = secret != ""
+  func is_fine() -> bool = check()
+}
+```
+
 ## component
 
 A piece of interface with one view in it, which may be an `if` or a `match`. `property` is what comes in, `event` what goes out, `state` what it remembers. It takes all arguments that views take: `mosaic docs View`.
@@ -706,9 +720,17 @@ A number with a fraction: `2.5`, `1e-3`. `x.round()` gives an `int`, and `x.fixe
 func price(net: float, tax: float = 0.21) -> string = "€${(net * (1.0 + tax)).fixed(2)}"
 ```
 
+## float2, float3, float4
+
+Two, three or four numbers in one value, with the parts `x`, `y`, `z` and `w`. `+`, `-` and `*` work part by part, and `*` and `/` with a `float`. `v.dot(w)`, `v.length`, `v.normalized` and `v.mix(w, 0.5)` are members. `Point` has the same operators, but no product of two points.
+
+```mosaic
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+
 ## string
 
-Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. Positions count characters.
+Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. In `#"\d+ "quoted" $5"#` nothing is special, and `#"""` … `"""#` does the same over several lines. Positions count characters.
 
 ```mosaic
 func short(name: string) -> string = if name.count > 20 { "${name.slice(0, 19)}…" } else { name }

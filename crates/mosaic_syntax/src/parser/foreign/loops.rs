@@ -185,8 +185,19 @@ impl Parser<'_> {
                 )
             }
         };
+        let from = self.pos;
+        let known = self.diagnostics.len();
         self.report(diagnostic);
         let body = self.beside(Self::block);
+        if let PatternKind::Name(name) = pattern.kind
+            && self.is_changed(name.as_str(), from)
+            && let Some(first) = self.diagnostics.get_mut(known)
+        {
+            // The loop there takes other steps than it says, and the one here can't.
+            for fix in &mut first.fixes {
+                fix.status = FixStatus::Likely;
+            }
+        }
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::For {
@@ -196,6 +207,18 @@ impl Parser<'_> {
                 body,
             },
         }
+    }
+
+    /// Whether something between the token `from` and the current one assigns to a name.
+    fn is_changed(&self, name: &str, from: usize) -> bool {
+        self.tokens[from..=self.pos].windows(3).any(|w| {
+            let is_assigned = matches!(
+                w[1].kind,
+                T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq | T::PercentEq
+            ) || matches!(w[1].kind, T::Plus | T::Minus)
+                && w[2].kind == w[1].kind;
+            is_assigned && self.slice(w[0].span) == name
+        })
     }
 
     /// `for a, b in`, at `,`.

@@ -66,6 +66,7 @@ impl Lower<'_> {
             locals: std::mem::take(&mut self.locals),
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 

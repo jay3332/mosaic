@@ -1,5 +1,6 @@
 //! A running program.
 
+mod again;
 mod cells;
 mod changes;
 mod convert;
@@ -13,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod pixels;
 mod remove;
 mod routes;
 mod services;
@@ -25,6 +27,7 @@ mod turns;
 mod update;
 mod windows;
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt;
 use std::rc::{Rc, Weak};
@@ -47,6 +50,7 @@ use crate::platform::Platform;
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::value::Theme;
+use crate::views::NodeView;
 use crate::{Trap, Value};
 
 pub(crate) use self::changes::Changes;
@@ -77,6 +81,8 @@ pub struct Runtime {
 
     // What runs
     pub(crate) stack: Stack,
+    /// For texts that are being joined.
+    pub(crate) joined: String,
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
@@ -92,6 +98,10 @@ pub struct Runtime {
     globals: Vec<Global>,
     images: Images,
     speech: locale::Speech,
+    shaders: pixels::Shaders,
+    shader_runner: Option<&'static (dyn Any + Send + Sync)>,
+    /// What tokens are for the drawing whose pixels are being computed.
+    given_tokens: Rc<[(TokenId, Value)]>,
 
     // The tree
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
@@ -105,6 +115,8 @@ pub struct Runtime {
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
+    /// Scopes and nodes that are about to go, for each removal that has begun behind those of the one around it.
+    going: (Vec<Rc<Scope>>, Vec<Rc<NodeView>>),
     routes: Vec<Option<Rc<routes::Route>>>,
 
     // Themes
@@ -117,6 +129,8 @@ pub struct Runtime {
     exit_token: Option<TokenId>,
     settle_token: Option<TokenId>,
     outermost: theme::Outermost,
+    /// The app has other themes for terminals.
+    is_terminal: bool,
 
     // Turns
     is_in_turn: bool,
@@ -148,6 +162,8 @@ pub struct Runtime {
     /// An empty scene that takes its place.
     spare: Option<Scene>,
     frame_rounds: u32,
+    /// How many frames there were, in all windows.
+    frame_count: u64,
     /// The turn in which instances hear of new sizes has begun.
     is_sizing: bool,
     just_sized: Vec<Rc<Scope>>,
@@ -190,6 +206,8 @@ pub struct Options {
     pub stack_limit: usize,
     /// What the person prefers.
     pub look: Look,
+    /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
+    pub shaders: Option<&'static (dyn Any + Send + Sync)>,
 }
 
 impl Default for Options {
@@ -205,6 +223,7 @@ impl Default for Options {
                 reduced_motion: false,
                 rtl: false,
             },
+            shaders: None,
         }
     }
 }
@@ -268,11 +287,11 @@ impl Runtime {
             code: Compiled::default(),
             plans: Plans::default(),
             mounts: HashMap::new(),
-            platform,
             fonts: options.fonts,
             stack: Stack::default(),
             ticks: TICKS,
             steps: 0,
+            joined: String::new(),
             step_limit: options.step_limit,
             cancel: options.cancel,
             most_calls: options.most_calls,
@@ -283,6 +302,9 @@ impl Runtime {
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
             speech: locale::Speech::default(),
+            shaders: pixels::Shaders::default(),
+            shader_runner: options.shaders,
+            given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
             root: Level::outermost(None, Vec::new()),
@@ -298,6 +320,7 @@ impl Runtime {
             look,
             removed: Vec::new(),
             removed_before: 0,
+            going: Default::default(),
             routes: Vec::new(),
             theme_now: InForce::default(),
             themes: Vec::new(),
@@ -308,6 +331,7 @@ impl Runtime {
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
             outermost: theme::Outermost::new(token),
+            is_terminal: platform.name() == "terminal",
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             pass: 0,
@@ -325,6 +349,7 @@ impl Runtime {
             lent: None,
             spare: None,
             frame_rounds: 0,
+            frame_count: 0,
             is_sizing: false,
             just_sized: Vec::new(),
             usual: drive::Usual::default(),
@@ -338,6 +363,7 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            platform,
             program,
         }
     }
@@ -376,7 +402,8 @@ impl Runtime {
     }
 
     /// What is probably wrong with the program.
-    pub fn warnings(&self) -> &[Warning] {
+    pub fn warnings(&mut self) -> &[Warning] {
+        self.take_pixel_stops();
         &self.warnings
     }
 

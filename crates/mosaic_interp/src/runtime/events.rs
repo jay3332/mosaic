@@ -57,6 +57,7 @@ fn drag(d: &Drag) -> Value {
         point(d.delta),
         point(d.velocity),
         size(d.size),
+        Value::Bool(d.claimed),
     ])
 }
 
@@ -67,6 +68,7 @@ fn key(k: &Key) -> Value {
         modifiers(k.modifiers),
         Value::Bool(k.repeated),
         Value::Bool(k.command),
+        Value::Str(k.base.clone()),
     ])
 }
 
@@ -327,6 +329,7 @@ impl Runtime {
 
     /// The events that a rendered component has sent.
     pub(crate) fn events(&mut self, window: u32) -> Result<Value, Trap> {
+        self.follow_test()?;
         let heard = self.windows[window as usize].heard.as_ref();
         Ok(Value::List(
             heard

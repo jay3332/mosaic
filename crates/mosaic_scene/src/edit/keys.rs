@@ -41,10 +41,10 @@ pub(crate) fn command(key: &Key, system: System, multiline: bool) -> Option<Comm
     if key.named == NamedKey::Character {
         // On other systems, Control and Alt together type characters on many keyboards.
         if key.command && !m.alt && !(apple && m.control) {
-            return shortcut(&key.text, m.shift, apple);
+            return shortcut(letter(key), m.shift, apple);
         }
         if apple && m.control && !m.alt && !key.command {
-            return apple_control(&key.text, m.shift);
+            return apple_control(letter(key), m.shift);
         }
         return None;
     }
@@ -72,6 +72,15 @@ pub(crate) fn command(key: &Key, system: System, multiline: bool) -> Option<Comm
     // An old way to cut.
     let cuts = !apple && key.named == NamedKey::Delete && m.shift && !m.control;
     Some(if cuts { Command::Cut } else { command })
+}
+
+/// The letter of a key, whatever else is held.
+fn letter(key: &Key) -> &str {
+    if key.base.is_empty() {
+        &key.text
+    } else {
+        &key.base
+    }
 }
 
 /// The shortcut key with a letter.

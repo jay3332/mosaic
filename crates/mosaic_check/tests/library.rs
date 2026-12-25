@@ -14,6 +14,8 @@ fn nothing_is_said_about_the_library() {
     let project = Project::new();
     let checked = check_all(&project);
     assert!(checked.diagnostics.is_empty());
+    let of_less = mosaic_check::diagnose(&project).diagnostics;
+    assert!(of_less.is_empty(), "{of_less:?}");
     let count = checked.program.funcs.len();
     assert!(count > 350, "only {count} functions");
     let missing: Vec<&str> = checked
@@ -26,6 +28,16 @@ fn nothing_is_said_about_the_library() {
     assert!(missing.is_empty(), "{missing:?}");
     let problems = sound(checked.program);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Of the library, only the code that a program uses is checked for what `mosaic check` says. What waits there isn't unused.
+#[test]
+fn nothing_is_said_about_the_library_that_a_program_does_not_use() {
+    let code = "component Main { Text(\"Hello\") }\n";
+    let project = Project::single("main.mos", code);
+    let said = mosaic_check::diagnose(&project).diagnostics;
+    let messages: Vec<_> = said.iter().map(|d| &d.message).collect();
+    assert_eq!(messages, [] as [&String; 0]);
 }
 
 /// Puts types in the place of type parameters.

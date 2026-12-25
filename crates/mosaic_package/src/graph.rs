@@ -1,7 +1,7 @@
 //! From the package that is built to all packages of the program.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::{env, fs, io};
 
@@ -36,7 +36,10 @@ const MOST_MISTAKES: usize = 10;
 const MOST_DEPENDENCIES: usize = 50_000;
 const TOO_MANY: &str = "the program has too many dependencies";
 /// How many repositories can fail before no other one is asked. A server that says nothing takes two minutes.
-const MOST_FAILED: usize = 40;
+pub(crate) const MOST_FAILED: usize = 40;
+/// How many tags that aren't where the lock says are reported for a dependency of the user and all that it leads to. Its
+/// owner can move a thousand of them, and nobody would find the one that matters.
+const MOST_MOVED: usize = 5;
 
 /// Finds the packages of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -126,6 +129,7 @@ impl Resolver {
             old_versions: None,
             dependencies: 0,
             failed: Cell::new(0),
+            moved: Vec::new(),
         };
         finding.all(folder);
         finding
@@ -214,6 +218,8 @@ pub(crate) struct Finding<'a> {
     dependencies: usize,
     /// How many repositories had a version that can't be used.
     failed: Cell<usize>,
+    /// The warnings about tags that aren't where the lock says, with the repository of each.
+    moved: Vec<(String, Diagnostic)>,
 }
 
 impl Finding<'_> {
@@ -229,6 +235,7 @@ impl Finding<'_> {
         self.local(folder);
         self.read_lock();
         let choice = self.choose_versions();
+        self.report_moved();
         // Whatever is wrong can hide a dependency. If its entry were lost, the next build would take the commit that the tag
         // names by then, so the lock stays as it is until all is well.
         let is_complete = !self.out.diagnostics.iter().any(Diagnostic::is_error);
@@ -567,8 +574,8 @@ impl Finding<'_> {
             }
         };
         if let (Some(locked), Some(moved)) = (locked, &files.moved) {
-            let warning = describe_move(moved, asked, wanted.1, &locked.commit);
-            self.out.diagnostics.push(warning);
+            let warning = describe_move(moved, asked, locked);
+            self.moved.push((wanted.0.clone(), warning));
         }
         let name = format!("{} {}", asked.name, wanted.1);
         let is_far = !asked.url.starts_with("file://");
@@ -627,6 +634,48 @@ impl Finding<'_> {
             }
         }
         wants
+    }
+
+    /// The repositories that only packages of others need, with a tag that isn't where the lock says.
+    pub fn moved(&self) -> Vec<String> {
+        let mut found = BTreeMap::new();
+        for ((repository, _), asked) in &self.versions {
+            let is_moved = asked.files.as_ref().is_some_and(|it| it.moved.is_some());
+            if is_moved && asked.by.is_some() {
+                found.entry(repository).or_insert(&asked.url);
+            }
+        }
+        found.into_values().cloned().collect()
+    }
+
+    /// Reports the tags that aren't where the lock says, or some of them and how many others there are.
+    fn report_moved(&mut self) {
+        let mut counts: HashMap<(Span, String), usize> = HashMap::new();
+        let mut by_dependency: BTreeMap<Span, Vec<(usize, Diagnostic)>> = BTreeMap::new();
+        for (repository, warning) in std::mem::take(&mut self.moved) {
+            let span = warning.span;
+            let before = counts.entry((span, repository)).or_default();
+            let all = by_dependency.entry(span).or_default();
+            all.push((*before, warning));
+            *before += 1;
+        }
+        for (span, mut all) in by_dependency {
+            // One of each repository comes before the second of any.
+            all.sort_by_key(|(before, _)| *before);
+            let more = all.len().saturating_sub(MOST_MOVED);
+            let some = all.into_iter().take(MOST_MOVED);
+            self.out
+                .diagnostics
+                .extend(some.map(|(_, warning)| warning));
+            if more > 0 {
+                let versions = if more == 1 { "version" } else { "versions" };
+                let message = format!(
+                    "`mosaic.lock` has other commits than the tags for {more} more {versions} that this dependency leads to"
+                );
+                let warning = Diagnostic::warning(MOVED, span, message);
+                self.out.diagnostics.push(warning);
+            }
+        }
     }
 
     fn remote_error(&mut self, code: &'static str, span: Span, name: &str, message: &str) {
@@ -922,43 +971,62 @@ fn describe(
             place.display()
         )),
     };
-    if let Some(by) = &asked.by {
-        result = result.note(format!("{} asks for it.", show(by)));
-    }
+    result.notes.extend(who_asks(asked, locked));
     result
+}
+
+/// Which package of somebody else asks for a version. That one has chosen the name in the message, too, and `mosaic.lock`
+/// has no names. So for an entry there, this also says where it comes from.
+fn who_asks(asked: &Asked, locked: Option<&LockedVersion>) -> Option<String> {
+    let by = show(asked.by.as_ref()?);
+    Some(match locked {
+        Some(LockedVersion { git, .. }) => {
+            let address = brief(&without_password(git));
+            format!("{by} asks for it, from `{address}`.")
+        }
+        None => format!("{by} asks for it."),
+    })
 }
 
 /// What to do when the tag of a version isn't at the commit in the lock. The build goes on with that commit, so this is no
 /// error, but either somebody has changed a version that others use, or a line in the lock that nobody reads.
-fn describe_move(moved: &Moved, asked: &Asked, version: Version, locked: &str) -> Diagnostic {
-    let name = &brief(&asked.name);
-    let start =
-        |commit: &str| format!("`mosaic.lock` has the commit {commit} for `{name}` {version}, but");
-    let message = match moved {
-        Moved::To(commit) => {
-            // Whoever makes commits can make two that begin with the same digits.
-            let mut digits = locked.chars().zip(commit.chars());
+fn describe_move(moved: &Moved, asked: &Asked, locked: &LockedVersion) -> Diagnostic {
+    let LockedVersion {
+        commit, version, ..
+    } = locked;
+    // Whoever makes commits can make two that begin with the same digits.
+    let len = match moved {
+        Moved::To(other) => {
+            let mut digits = commit.chars().zip(other.chars());
             let same = digits.position(|(a, b)| !a.eq_ignore_ascii_case(&b));
-            let len = same.map_or(usize::MAX, |same| (same + 1).max(12));
-            let short = |commit: &str| commit.get(..len).unwrap_or(commit).to_owned();
-            format!(
-                "{} its tag names {}: find out why, and remove the entry only if you want that one",
-                start(&short(locked)),
-                short(commit)
-            )
+            same.map_or(usize::MAX, |same| (same + 1).max(12))
         }
-        Moved::Gone => {
-            let commit = locked.get(..12).unwrap_or(locked);
-            format!(
-                "{} the repository has no tag for this version: find out why, and use another version if this one was withdrawn",
-                start(commit)
-            )
-        }
+        Moved::Gone => 12,
     };
-    let mut warning = Diagnostic::warning(MOVED, asked.span, message);
-    if let Some(by) = &asked.by {
-        warning = warning.note(format!("{} asks for it.", show(by)));
-    }
+    let short = |commit: &str| commit.get(..len).unwrap_or(commit).to_owned();
+    let (but, why, what) = match moved {
+        Moved::To(other) => (
+            format!("the tag of this version names {}", short(other)),
+            "Either the author has changed this version since",
+            "Remove its entry there only if you want the other one.",
+        ),
+        Moved::Gone => (
+            "the repository has no tag for this version".to_owned(),
+            "Either the author has withdrawn this version",
+            "If the version was withdrawn, use another one.",
+        ),
+    };
+    let message = format!(
+        "`mosaic.lock` has the commit {} for `{}` {version}, but {but}",
+        short(commit),
+        brief(&asked.name)
+    );
+    let mut warning = Diagnostic::warning(MOVED, asked.span, message)
+        .note(format!(
+            "{why}, or somebody has changed `mosaic.lock`. Find out which."
+        ))
+        .note(format!("The commit in `mosaic.lock` is used. {what}"));
+    warning.notes.extend(who_asks(asked, Some(locked)));
     warning
 }
 

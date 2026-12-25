@@ -240,6 +240,23 @@ fn a_dialog_has_one_answer() {
     assert_eq!(second, None);
 }
 
+/// So long can it take to start a portal.
+#[test]
+#[ignore = "takes 25 seconds"]
+fn a_dialog_comes_from_elsewhere_when_the_portal_hangs() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal_as("hangs", &["silent"]) else {
+        return;
+    };
+    let path = dialog_programs(&x.folder).into_string().unwrap();
+    let mut probe = x.probe(&[("PROBE_TOLD", "1"), ("PATH", &path)]);
+    probe.tell("choose Something");
+    portal.wait_for(&["OpenFile"]);
+    let early = probe.wait(&["notice Dialog"], Duration::from_secs(20));
+    assert_eq!(early, None);
+    probe.wait_for(&["notice Dialog", "/one file"]);
+}
+
 #[test]
 fn our_own_title_bar_follows_the_theme() {
     let _alone = alone();
@@ -282,6 +299,28 @@ printf '/one file\\n/two\\n'
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
     path
+}
+
+/// GNOME's library starts a bus when there is none, which stays in the background.
+#[test]
+fn no_message_bus_is_started() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let _alone = alone();
+    let Some(x) = x11::Desktop::start("no-bus", false) else {
+        return;
+    };
+    let program = x.folder.join("gsettings");
+    std::fs::write(
+        &program,
+        "#!/bin/sh\necho $DBUS_SESSION_BUS_ADDRESS > \"$HOME/bus\"",
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", x.folder.0.display());
+    let _probe = x.probe(&[("PATH", &path), ("XDG_CURRENT_DESKTOP", "GNOME")]);
+    let told = || std::fs::read_to_string(x.folder.join("bus")).unwrap_or_default();
+    until("it asks for settings", || !told().is_empty());
+    assert_eq!(told(), "disabled:\n");
 }
 
 #[test]
@@ -504,7 +543,7 @@ fn an_input_method_composes_text_on_x11() {
         return;
     };
     if !std::path::Path::new(engines).exists() {
-        eprintln!("skipped: ibus-m17n is not installed");
+        skipped("ibus-m17n is not installed");
         return;
     }
     let _bus = x.start_bus();
@@ -554,7 +593,7 @@ fn an_input_method_finds_the_caret_on_x11() {
         return;
     };
     if !std::path::Path::new("/usr/share/fcitx5/inputmethod/pinyin.conf").exists() {
-        eprintln!("skipped: fcitx5-pinyin is not installed");
+        skipped("fcitx5-pinyin is not installed");
         return;
     }
     let _bus = x.start_bus();

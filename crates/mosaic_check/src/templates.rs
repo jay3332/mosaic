@@ -109,7 +109,7 @@ impl<'a> Checker<'a> {
             let cell = self.new_cell(shape, cell, CellInfo::done(module));
             let def = view.as_ref().expect("it has parameters").prop_defs[i];
             let kind = InstanceKind::Cell(cell, Change::Property);
-            members.insert(param.name, InstanceName { def, kind });
+            members.insert(param.name, InstanceName::new(def, kind));
             props.push(cell);
         }
         let scope = TypeScope::module(module);
@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
             into.push(Prop { cell, default });
             let kind = InstanceKind::Cell(cell, Change::Property);
             // A parameter hides a property with its name.
-            members.insert(name, InstanceName { def: of, kind });
+            members.insert(name, InstanceName::new(of, kind));
             params.push(cell);
             sigs.push(sig);
         }
@@ -408,7 +408,10 @@ impl<'a> Checker<'a> {
             );
         } else if !near.is_empty() && near.len() <= 8 {
             let names: Vec<String> = near.iter().map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(format!("there are {}", names.join(", ")));
+            diagnostic = diagnostic.note(match &names[..] {
+                [one] => format!("there is only {one}"),
+                _ => format!("there are {}", names.join(", ")),
+            });
         }
         self.report(diagnostic);
     }

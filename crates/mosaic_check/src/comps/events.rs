@@ -83,7 +83,7 @@ impl Checker<'_> {
             names,
         });
         for (i, (name, def)) in defs.into_iter().enumerate() {
-            self.member(block, name, TypeMemberKind::Case(i as u32), def);
+            self.member(block, name, TypeMemberKind::Case(i as u32), def, false);
         }
         Some(made)
     }

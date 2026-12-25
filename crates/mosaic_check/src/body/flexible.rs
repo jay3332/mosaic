@@ -43,6 +43,17 @@ pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
     }
 }
 
+/// `1.5`, `-1.5`, `(1.5)`: a `float32` where everything else is one
+pub(super) fn is_float_literal(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Number(n) => {
+            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
+        }
+        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
+        _ => false,
+    }
+}
+
 /// `.a`, `.a.b`, `.a(x).b`
 fn is_chain_flexible(e: &ast::Expr) -> bool {
     use ast::ExprKind as K;

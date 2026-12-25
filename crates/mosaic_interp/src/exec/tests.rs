@@ -2,6 +2,7 @@
 
 #[path = "../../../mosaic_ir/tests/common/mod.rs"]
 mod common;
+mod items;
 
 use std::rc::Rc;
 
@@ -194,4 +195,21 @@ fn same_as_the_reference() {
         }
     }
     assert_eq!(failed, 0, "of {count} programs");
+}
+
+/// Integers are joined without a text of their own.
+#[test]
+fn integers_in_texts() {
+    let numbers = [0, 7, -7, 10, -10, 99, 100, -100, i64::MAX, i64::MIN];
+    let mut work = String::new();
+    for number in numbers {
+        let mut parts = [Value::str("a"), Value::Int(number), Value::Int(-1)];
+        let text = super::parts::concat(&mut parts, &mut work).expect("it is short");
+        assert_eq!(text.as_str().as_str(), format!("a{number}-1"));
+    }
+    let long = "x".repeat(10_000);
+    let mut parts = [Value::str(&long), Value::Int(1)];
+    let text = super::parts::concat(&mut parts, &mut work).expect("it is short");
+    assert_eq!(text.as_str().as_str(), format!("{long}1"));
+    assert_eq!(work.capacity(), 0, "nothing holds on to much memory");
 }

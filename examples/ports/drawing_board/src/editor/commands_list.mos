@@ -1,0 +1,321 @@
+//! All commands with their names and their keys. The menus, the help and the keyboard read the same list.
+
+import editor.style.{Tool, tool_for}
+
+export enum Command {
+  case tool(Tool)
+  case keep_tool
+  case undo
+  case redo
+  case cut
+  case copy
+  case copy_words
+  case paste
+  case paste_plain
+  case copy_style
+  case paste_style
+  case duplicate
+  case delete
+  case select_all
+  case clear
+  case group
+  case ungroup
+  case lock
+  case unlock_all
+  case to_back
+  case backward
+  case forward
+  case to_front
+  case align_top
+  case align_bottom
+  case align_left
+  case align_right
+  case center_level
+  case center_upright
+  case spread_level
+  case spread_upright
+  case flip_level
+  case flip_upright
+  case edit
+  case edit_line
+  case escape
+  case bind_text
+  case unbind_text
+  case wrap_text
+  case toggle_wrap
+  case toggle_fit
+  case larger
+  case smaller
+  case zoom_in
+  case zoom_out
+  case zoom_reset
+  case fit_all
+  case show_selection
+  case fit_selection
+  case page_up
+  case page_down
+  case page_left
+  case page_right
+  case grid
+  case theme
+  case open
+  case save
+  case help
+  case stroke_colors
+  case background_colors
+  case fonts
+
+  computed label: string = match self {
+    case tool(tool) => tool.label
+    case keep_tool => "Keep selected tool active after drawing"
+    case undo => "Undo"
+    case redo => "Redo"
+    case cut => "Cut"
+    case copy => "Copy"
+    case copy_words => "Copy to clipboard as text"
+    case paste => "Paste"
+    case paste_plain => "Paste as plaintext"
+    case copy_style => "Copy styles"
+    case paste_style => "Paste styles"
+    case duplicate => "Duplicate"
+    case delete => "Delete"
+    case select_all => "Select all"
+    case clear => "Reset the canvas"
+    case group => "Group selection"
+    case ungroup => "Ungroup selection"
+    case lock => "Lock"
+    case unlock_all => "Unlock all"
+    case to_back => "Send to back"
+    case backward => "Send backward"
+    case forward => "Bring forward"
+    case to_front => "Bring to front"
+    case align_top => "Align top"
+    case align_bottom => "Align bottom"
+    case align_left => "Align left"
+    case align_right => "Align right"
+    case center_level => "Center horizontally"
+    case center_upright => "Center vertically"
+    case spread_level => "Distribute horizontally"
+    case spread_upright => "Distribute vertically"
+    case flip_level => "Flip horizontal"
+    case flip_upright => "Flip vertical"
+    case edit => "Edit text or add label"
+    case edit_line => "Edit line or arrow"
+    case escape => "Finish or deselect"
+    case bind_text => "Bind text to the container"
+    case unbind_text => "Unbind text"
+    case wrap_text => "Wrap text in a container"
+    case toggle_wrap => "Wrap or unwrap selection"
+    case toggle_fit => "Toggle text auto-resizing"
+    case larger => "Increase font size"
+    case smaller => "Decrease font size"
+    case zoom_in => "Zoom in"
+    case zoom_out => "Zoom out"
+    case zoom_reset => "Reset zoom"
+    case fit_all => "Zoom to fit all elements"
+    case show_selection => "Zoom to fit in viewport"
+    case fit_selection => "Zoom to selection"
+    case page_up => "Move page up"
+    case page_down => "Move page down"
+    case page_left => "Move page left"
+    case page_right => "Move page right"
+    case grid => "Toggle grid"
+    case theme => "Toggle light/dark theme"
+    case open => "Open"
+    case save => "Save to..."
+    case help => "Help"
+    case stroke_colors => "Show stroke color picker"
+    case background_colors => "Show background color picker"
+    case fonts => "Show font picker"
+  }
+}
+
+/// A key with what is held. `key` is the character in lower case, or the name of the key.
+export struct Stroke {
+  key: string
+  control: bool = false
+  shift: bool = false
+  alt: bool = false
+
+  /// How it is written, as in "Ctrl+Shift+G".
+  func text(is_apple: bool) -> string {
+    let name = match key {
+      case "Up" => "↑"
+      case "Down" => "↓"
+      case "Left" => "←"
+      case "Right" => "→"
+      case "Escape" => "Esc"
+      case "PageUp" => "PgUp"
+      case "PageDown" => "PgDn"
+      case "=" => "+"
+      case _ => if key.count == 1 { key.upper() } else { key }
+    }
+    var parts: List<string> = []
+    if control {
+      parts.push(if is_apple { "⌘" } else { "Ctrl" })
+    }
+    if alt {
+      parts.push(if is_apple { "⌥" } else { "Alt" })
+    }
+    if shift {
+      parts.push(if is_apple { "⇧" } else { "Shift" })
+    }
+    return parts.concat([name]).join(if is_apple { "" } else { "+" })
+  }
+
+  /// The same key, however the character changes with Shift. This follows the keyboard of the United States, and for
+  /// digits also a few others.
+  computed plain: Stroke = run(() => {
+    let typed = if alt { typed_with_alt[key] ?? key } else { key }
+    let below = shifted[typed] else {
+      return self.with(key: if typed.count == 1 { typed.lower() } else { typed })
+    }
+    return self.with(key: below, shift: true)
+  })
+}
+
+/// With Alt, a Mac types signs of its own. These are the ones on the keys that the program has with Alt.
+const typed_with_alt: Map<string, string> =
+  ["˙": "h", "√": "v", "∑": "w", "Î": "d", "∂": "d", "ç": "c", "“": "[", "‘": "]"]
+
+const shifted: Map<string, string> = [
+  "{": "[",
+  "}": "]",
+  "<": ",",
+  ">": ".",
+  "\"": "'",
+  "+": "=",
+  "_": "-",
+  ")": "0",
+  "!": "1",
+  "@": "2",
+  "#": "3",
+  "§": "3",
+]
+
+/// Several keys can mean the same command. The help shows the first ones.
+export func shortcuts(is_apple: bool) -> List<(Command, Stroke)> = [
+  (.keep_tool, Stroke("q")),
+  (.undo, Stroke("z", control: true)),
+  (.redo, Stroke("z", control: true, shift: true)),
+  (.redo, Stroke("y", control: true)),
+  (.cut, Stroke("x", control: true)),
+  (.copy, Stroke("c", control: true)),
+  (.paste, Stroke("v", control: true)),
+  (.paste_plain, Stroke("v", control: true, shift: true)),
+  (.copy_style, Stroke("c", control: true, alt: true)),
+  (.paste_style, Stroke("v", control: true, alt: true)),
+  (.duplicate, Stroke("d", control: true)),
+  (.delete, Stroke("Delete")),
+  (.delete, Stroke("Backspace")),
+  (.select_all, Stroke("a", control: true)),
+  (.clear, Stroke("Delete", control: true)),
+  (.clear, Stroke("Backspace", control: true)),
+  (.group, Stroke("g", control: true)),
+  (.ungroup, Stroke("g", control: true, shift: true)),
+  (.lock, Stroke("l", control: true, shift: true)),
+  (
+    .to_back,
+    if is_apple { Stroke("[", control: true, alt: true) } else { Stroke("[", control: true, shift: true) },
+  ),
+  (.backward, Stroke("[", control: true)),
+  (.forward, Stroke("]", control: true)),
+  (
+    .to_front,
+    if is_apple { Stroke("]", control: true, alt: true) } else { Stroke("]", control: true, shift: true) },
+  ),
+  (.align_top, Stroke("Up", control: true, shift: true)),
+  (.align_bottom, Stroke("Down", control: true, shift: true)),
+  (.align_left, Stroke("Left", control: true, shift: true)),
+  (.align_right, Stroke("Right", control: true, shift: true)),
+  (.spread_level, Stroke("h", alt: true)),
+  (.spread_upright, Stroke("v", alt: true)),
+  (.flip_level, Stroke("h", shift: true)),
+  (.flip_upright, Stroke("v", shift: true)),
+  (.edit, Stroke("Enter")),
+  (.edit_line, Stroke("Enter", control: true)),
+  (.escape, Stroke("Escape")),
+  (.toggle_wrap, Stroke("w")),
+  (.toggle_fit, Stroke("w", alt: true)),
+  (.larger, Stroke(".", control: true, shift: true)),
+  (.smaller, Stroke(",", control: true, shift: true)),
+  (.zoom_in, Stroke("=", control: true)),
+  (.zoom_in, Stroke("=", control: true, shift: true)),
+  (.zoom_in, Stroke("=", shift: true)),
+  (.zoom_out, Stroke("-", control: true)),
+  (.zoom_out, Stroke("-", control: true, shift: true)),
+  (.zoom_out, Stroke("-", shift: true)),
+  (.zoom_reset, Stroke("0", control: true)),
+  (.zoom_reset, Stroke("0", control: true, shift: true)),
+  (.zoom_reset, Stroke("0", shift: true)),
+  (.fit_all, Stroke("1", shift: true)),
+  (.show_selection, Stroke("2", shift: true)),
+  (.fit_selection, Stroke("3", shift: true)),
+  (.page_up, Stroke("PageUp")),
+  (.page_down, Stroke("PageDown")),
+  (.page_left, Stroke("PageUp", shift: true)),
+  (.page_right, Stroke("PageDown", shift: true)),
+  (.grid, Stroke("'", control: true)),
+  (.theme, Stroke("d", shift: true, alt: true)),
+  (.open, Stroke("o", control: true)),
+  (.save, Stroke("s", control: true)),
+  (.save, Stroke("s", control: true, shift: true)),
+  (.help, Stroke("?")),
+  (.help, Stroke("?", shift: true)),
+  (.stroke_colors, Stroke("s")),
+  (.background_colors, Stroke("g")),
+  (.fonts, Stroke("f", shift: true)),
+]
+
+export func command_for(stroke: Stroke, is_apple: bool) -> Command? {
+  let wanted = stroke.plain
+  if !wanted.control && !wanted.shift && !wanted.alt {
+    if let known = tool_for(wanted.key) { return .tool(known) }
+  }
+  return shortcuts(is_apple).find(s => s.1.plain == wanted || s.1 == wanted)?.0
+}
+
+/// How the keys of a command are written, for menus.
+export func keys_of(command: Command, is_apple: bool) -> string = if let .tool(tool) = command {
+  tool.letters[0]
+} else {
+  shortcuts(is_apple).find(s => s.0 == command)?.1.text(is_apple) ?? ""
+}
+
+func on_pc(stroke: Stroke) -> Command? = command_for(stroke, is_apple: false)
+
+test "keys find their commands, however Shift changes the character" {
+  expect on_pc(Stroke("r")) == .tool(.rectangle) && on_pc(Stroke("7")) == .tool(.freehand)
+  expect on_pc(Stroke("R", shift: true)) == none
+  expect on_pc(Stroke("!", shift: true)) == .fit_all && on_pc(Stroke("1", shift: true)) == .fit_all
+  expect on_pc(Stroke("}", control: true, shift: true)) == .to_front
+  expect on_pc(Stroke("g", control: true)) == .group
+    && on_pc(Stroke("G", control: true, shift: true)) == .ungroup
+  expect on_pc(Stroke("+", control: true)) == .zoom_in && on_pc(Stroke("=", control: true)) == .zoom_in
+  expect on_pc(Stroke("H", shift: true)) == .flip_level && on_pc(Stroke("h")) == .tool(.hand)
+  expect on_pc(Stroke("?", shift: true)) == .help
+  expect on_pc(Stroke("[", control: true, alt: true)) == none
+  expect command_for(Stroke("[", control: true, alt: true), is_apple: true) == .to_back
+}
+
+test "keys with Alt are found on a Mac, where they type other signs" {
+  let on_mac = (stroke: Stroke) => command_for(stroke, is_apple: true)
+  expect on_mac(Stroke("˙", alt: true)) == .spread_level && on_mac(Stroke("√", alt: true)) == .spread_upright
+  expect on_mac(Stroke("ç", control: true, alt: true)) == .copy_style
+  expect on_mac(Stroke("√", control: true, alt: true)) == .paste_style
+  expect on_mac(Stroke("‘", control: true, alt: true)) == .to_front
+  expect on_mac(Stroke("Î", shift: true, alt: true)) == .theme
+}
+
+test "no two commands have the same keys" {
+  for is_apple in [true, false] {
+    let all = shortcuts(is_apple)
+    for (command, stroke) in all { expect all.all(s => s.1 != stroke || s.0 == command) }
+  }
+}
+
+test "keys are written as people know them" {
+  expect keys_of(.to_front, is_apple: false) == "Ctrl+Shift+]"
+  expect keys_of(.ungroup, is_apple: true) == "⌘⇧G"
+  expect keys_of(.align_top, is_apple: false) == "Ctrl+Shift+↑" && keys_of(.bind_text, is_apple: false) == ""
+}

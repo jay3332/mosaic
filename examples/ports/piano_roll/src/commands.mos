@@ -1,0 +1,217 @@
+//! What menus, buttons and keys do with what is chosen: with notes, or with the values of a lane when that has the
+//! keyboard.
+
+import clip.{Clip, copied_notes, copied_values}
+import controllers.{PaneMode}
+import desk.{desk}
+import editor.{Picked, editor}
+import lanes.{Lane}
+import note_editing.{VelocityChange, neighbor, ticks_between}
+import playback.{playback}
+import track.{Note, Track}
+
+export service commands {
+  consume editor
+  consume desk
+  consume playback
+  consume clipboard
+
+  /// The lane that is meant, or none for notes.
+  computed lane: Lane? = match (desk.page, desk.pane, desk.mode) {
+    case (.tempo, _, _) => .tempo
+    case (.roll, .lane, .lane(lane)) => lane
+    case _ => none
+  }
+
+  computed has_choice: bool =
+    if let lane = lane { !picked_values(lane).ids.is_empty } else { !editor.picked.is_empty }
+
+  // Values of a lane
+
+  func lane_track(lane: Lane) -> int =
+    if lane == .tempo { editor.song.conductor?.id ?? 0 } else { editor.track_id }
+  func picked_values(lane: Lane) -> Picked = editor.picked_in(.lane(lane))
+  func pick_values(lane: Lane, ids: Set<int>) { editor.pick_in(.lane(lane), Picked(ids: ids)) }
+
+  func edit_lane(lane: Lane, change: (Track) -> Track) { editor.edit(lane_track(lane), change) }
+
+  /// Writes a value, or gives it to all that are chosen.
+  func set_value(lane: Lane, value: float) {
+    let ids = picked_values(lane).ids
+    editor.begin()
+    edit_lane(lane, track => {
+      var changed = track
+      changed.set_values_or_add(lane, ids, value, playback.position)
+      return changed
+    })
+  }
+
+  // Both
+
+  func select_all() {
+    if let lane = lane {
+      let track = editor.song.track(lane_track(lane)) ?? editor.track
+      pick_values(lane, Set.from(track.items(lane).map(i => i.id)))
+    } else {
+      editor.pick(Set.from(editor.track.notes.map(n => n.id)))
+    }
+  }
+
+  func clear() {
+    if let lane = lane {
+      editor.pick_in(.lane(lane), Picked())
+    } else {
+      editor.clear_notes()
+    }
+  }
+
+  func copy() {
+    let clip = if let lane = lane {
+      let track = editor.song.track(lane_track(lane)) ?? editor.track
+      copied_values(lane, track.items_with(lane, picked_values(lane).ids))
+    } else {
+      copied_notes(editor.track.notes_with(editor.picked), editor.region?.from)
+    }
+    if let clip = clip { clipboard.write_text(clip.text) }
+  }
+
+  func delete() {
+    if let lane = lane {
+      let ids = picked_values(lane).ids
+      if ids.is_empty { return }
+      editor.begin()
+      edit_lane(lane, track => without(track, ids))
+      editor.pick_in(.lane(lane), Picked())
+    } else if !editor.picked.is_empty || editor.region != none {
+      editor.begin()
+      let ids = editor.picked
+      editor.edit_track(track => without(track, ids))
+      editor.clear_notes()
+    }
+  }
+
+  func cut() {
+    copy()
+    delete()
+  }
+
+  /// Puts what was copied at the position of the player. Values only go into a lane of the same kind.
+  async func paste() {
+    let clip = Clip.read(await clipboard.read_text() ?? "") else { return }
+    let position = playback.position
+    match (lane, clip) {
+      case (none, .notes(notes)) {
+        editor.begin()
+        editor.edit_track(track => {
+          var changed = track
+          changed.add_notes(notes.map(n => n.with(tick: max(n.tick + position, 0))))
+          return changed
+        })
+      }
+      case (lane, .values(from, items)) if lane == from {
+        editor.begin()
+        edit_lane(from, track => {
+          var changed = track
+          changed.paste_items(from, items, by: position)
+          return changed
+        })
+      }
+      case _ {}
+    }
+  }
+
+  /// Puts copies behind what is chosen, which are chosen then.
+  func duplicate() {
+    if let lane = lane {
+      let ids = picked_values(lane).ids
+      if ids.is_empty { return }
+      editor.begin()
+      var changed = editor.song.track(lane_track(lane)) ?? editor.track
+      let copies = changed.duplicate_items(lane, ids)
+      edit_lane(lane, _ => changed)
+      pick_values(lane, copies)
+    } else if !editor.picked.is_empty || editor.region != none {
+      let notes = editor.track.notes_with(editor.picked)
+      let length = editor.region?.length ?? 0
+      copy_notes(if length == 0 { ticks_between(notes) } else { length })
+    }
+  }
+
+  /// Copies the chosen notes and chooses the copies. The rectangle goes with them.
+  func copy_notes(by: int) {
+    editor.begin()
+    var changed = editor.track
+    let copies = changed.copy_notes(editor.picked, by)
+    editor.edit_track(_ => changed)
+    editor.pick(copies)
+    editor.set_region(editor.region?.moved(by, 0))
+  }
+
+  // Notes
+
+  func transpose(by: int) {
+    if editor.picked.is_empty && editor.region == none { return }
+    editor.begin()
+    let ids = editor.picked
+    editor.set_region(editor.region?.moved(0, by))
+    editor.edit_track(track => {
+      var changed = track
+      changed.transpose(ids, by)
+      return changed
+    })
+  }
+
+  /// Moves the starts of the chosen notes to the lines, also when notes don't snap to them otherwise.
+  func quantize() {
+    if editor.picked.is_empty { return }
+    editor.begin()
+    let ids = editor.picked
+    editor.edit_track(track => {
+      var changed = track
+      changed.quantize(ids, desk.snap)
+      return changed
+    })
+  }
+
+  func change_velocity(change: VelocityChange, value: float) {
+    editor.begin()
+    let ids = editor.picked
+    editor.edit_track(track => {
+      var changed = track
+      changed.change_velocity(ids, change, value)
+      return changed
+    })
+  }
+
+  /// Chooses the next note, or the one before, and plays it.
+  func select_neighbor(by: int) {
+    let all = editor.track.notes
+    let note = neighbor(editor.track.notes_with(editor.picked), all, by) else { return }
+    editor.pick([note.id])
+    playback.start_preview(note.number, time: length_of(note))
+    desk.show_tick(float(note.tick))
+  }
+
+  func length_of(note: Note) -> Duration =
+    1min * float(note.duration) / float(editor.song.timebase) / editor.song.bpm_at(note.tick)
+
+  // Tracks
+
+  func remove_track(id: int) {
+    if editor.remove_track(id) {
+      playback.forget_track(id)
+      desk.forget_track(id)
+    }
+  }
+
+  func set_modes(modes: List<PaneMode>) {
+    editor.set_modes(modes)
+    if !modes.contains(desk.mode) { desk.show_mode(modes.first ?? .velocity) }
+  }
+}
+
+func without(track: Track, ids: Set<int>) -> Track {
+  var changed = track
+  changed.remove(ids)
+  return changed
+}

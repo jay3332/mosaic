@@ -1,6 +1,6 @@
 //! Checks components and views.
 
-use mosaic_abi::{EventId, NodeKind, ValueKind};
+use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
 use mosaic_base::Idx;
 
 use super::{
@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Dim,
-    Handler, HandlerEvent, Implements, Node, Rule, StyleCond, Ty, TyId, TypeTable, View,
+    Handler, HandlerEvent, Implements, Node, Pixel, Rule, StyleCond, Ty, TyId, TypeTable, View,
     types_util::{Env, matches, underlying},
 };
 
@@ -330,6 +330,35 @@ impl<'a> Validator<'a> {
                 });
             }
         }
+        if let Some(pixel) = &c.pixel {
+            self.pixel(id, c, *pixel);
+        }
+    }
+
+    fn pixel(&mut self, id: CompId, c: &Component, pixel: Pixel) {
+        let params = self.runs_in(pixel.func, id, "function");
+        let program = self.program;
+        self.ensure(matches!(c.kind, CompKind::Draw(_)), || {
+            "only a drawing has `pixel`".into()
+        });
+        let is_pair = |ty: &TyId| match program.types.get(*ty) {
+            Ty::Struct(id, _) => {
+                let fields = &program.structs[*id].fields;
+                fields.len() == 2 && fields.iter().all(|f| f.ty == TypeTable::PX)
+            }
+            _ => false,
+        };
+        let is_layer = |ty: &TyId| matches!(program.types.get(*ty), Ty::Opaque(_));
+        let fits = match &params[..] {
+            [at, size] => !pixel.behind && is_pair(at) && is_pair(size),
+            [at, size, behind] => pixel.behind && is_pair(at) && is_pair(size) && is_layer(behind),
+            _ => false,
+        };
+        let func = &program.funcs[pixel.func];
+        self.ensure(
+            fits && func.ret == TypeTable::COLOR && !func.is_async,
+            || "`pixel` isn't a function from a position and a size to a color".into(),
+        );
     }
 
     fn implements(&mut self, id: CompId, c: &Component, implements: &Implements) {
@@ -731,6 +760,21 @@ impl<'a> Validator<'a> {
         for gesture in &usage.outer_gestures {
             self.codes_of_use(gesture, out);
         }
+    }
+
+    /// Whether a property can have a value of this type.
+    pub(super) fn fits_prop(&self, prop: PropId, ty: TyId) -> bool {
+        if prop != PropId::Theme {
+            return self.encodes(prop.kind(), ty);
+        }
+        // The number of a theme, which the type `Theme` stands for.
+        let types = &self.program.types;
+        let ty = match types.get(ty) {
+            Ty::Optional(inner) => *inner,
+            _ => ty,
+        };
+        matches!(types.get(underlying(self.program, ty)), Ty::Opaque(id)
+            if self.program.opaques[*id].name == "Theme")
     }
 
     /// Whether a value of this type can be sent to the scene as `kind`. An optional leaves the property unset when it is `none`.

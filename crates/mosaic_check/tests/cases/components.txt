@@ -155,7 +155,7 @@ component Page {
 }
 >> type.mismatch 4:40 `"full"`: this is a `string`, and a `Ratio` is expected
 >> type.mismatch 8:14 `5`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 8:14 `5` -> `"5"`
+>>   fix (likely): write it as a text: 8:14 `5` -> `"5"`
 >> type.mismatch 9:28 `"2"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("2")` reads a number, and gives `none` for other texts
 >> type.mismatch 10:30 `1.0`: this is a `float`, and a `Ratio` is expected
@@ -342,7 +342,7 @@ component H { two() }
 >> component.root 7:11 `G`: `G` shows nothing
 >>   note: a component has one view among its members, such as a `Column { … }`
 >> warning name.unused 7:19 `x`: nothing uses the name `x`
->>   fix (certain): use `_` where a value isn't needed: 7:19 `x` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 7:19 `x` -> `_`
 >> component.root 9:15 `two()`: this function shows several views or none, and a component has one root view
 >>   note: put the views of the function into a `Column`, or this call
 
@@ -382,6 +382,7 @@ component B { semantics(colour: 1, .image, role: "button")  Icon(.star) }
 >>   note: there are `role`, `label`, `hint`, `checked` and others
 >> component.semantics 6:36 `.image`: `semantics` only takes arguments with a name, such as `role: .slider`
 >> type.mismatch 6:50 `"button"`: this is a `string`, and a `Role` is expected
+>>   fix (certain): use `.button`: 6:50 `"button"` -> `.button`
 
 ## generic components
 component Choice<T: Equatable> {
@@ -409,7 +410,7 @@ component Page {
 }
 >> type.mismatch 21:22 `1`: this is an `int`, and a `string` is expected
 >>   21:25 `2`: here too
->>   fix (certain): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
+>>   fix (likely): write it as a text: 21:22 `1` -> `"1"`, 21:25 `2` -> `"2"`
 
 ## generic components that nothing decides
 component Empty<T> { property items: List<T> = []; Text("${items.count}") }
@@ -657,6 +658,16 @@ draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, siz
 draw Turned { func paint(size: Size, canvas: Canvas) {} }
 draw Short { func pixel(at: Point) -> Color = #ffffff }
 layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+>> layout.function 1:6 `Nothing`: `Nothing` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   note: if `other` is meant, it needs this name and these parameters
+>> layout.function 2:8 `Nowhere`: `Nowhere` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
+>>   fix (likely): add it: 2:26 `` -> ` func arrange(children: Children, limits: Limits) -> Size { … } `
+>> warning name.unused 3:61 `pixel`: nothing in `Both` uses the function `pixel`
+>>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
+>>   fix (likely): remove it: 3:56 `func pixel(at: Point, size: Size) -> Color = #ffffff` -> ``
+>> layout.function 4:20 `paint`: `Turned` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 
 ## a drawing with properties
 draw Bars {
@@ -725,3 +736,39 @@ export component A {
 }
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
+
+## a view without the value that it shows and changes
+
+component Page {
+  state on = false
+  state name = ""
+  state part = 0.5
+  Column {
+    Switch()
+    Switch(checked: bind on)
+    Switch(value: on)
+    TextField(bind name, on change(text) => name = text.trim())
+    TextField()
+    Slider(checked: bind part)
+    Switch(bind on)
+    "$name $part"
+  }
+}
+
+## a component that is written as in React
+
+component Page {
+  state count = 0
+  useEffect(() => count += 1, [])
+  Text("$count")
+}
+component Other {
+  state count = 0
+  func render() -> View {
+    return Text("$count")
+  }
+}
+component Third {
+  func part() -> View = Text("a")
+  func other() -> View = part()
+}

@@ -79,19 +79,25 @@ const SLOTS: &[(u8, PropId)] = &[
     (9, PropId::BorderEnd),
     (10, PropId::BorderBottom),
     (11, PropId::BorderStart),
-    (12, PropId::BorderColor),
+    (12, PropId::BorderTopColor),
     (13, PropId::OffsetX),
     (14, PropId::OffsetY),
     (15, PropId::Gap),
     (16, PropId::RadiusTopStart),
     (17, PropId::Underline),
     (18, PropId::Fill),
-    (19, PropId::BorderStyle),
+    (19, PropId::BorderTopStyle),
     (20, PropId::Z),
     (21, PropId::Clip),
     (22, PropId::BackdropBlur),
     (23, PropId::TextAlign),
     (24, PropId::Strikethrough),
+    (25, PropId::BorderEndColor),
+    (26, PropId::BorderBottomColor),
+    (27, PropId::BorderStartColor),
+    (28, PropId::BorderEndStyle),
+    (29, PropId::BorderBottomStyle),
+    (30, PropId::BorderStartStyle),
 ];
 
 fn value(random: &mut Random, prop: PropId) -> Value {
@@ -102,9 +108,12 @@ fn value(random: &mut Random, prop: PropId) -> Value {
             *random.pick(&[0.0, 45.0, 90.0, 180.0]),
             &[*random.pick(COLORS), *random.pick(COLORS)],
         ),
-        PropId::Background | PropId::Color | PropId::BorderColor => {
-            Value::Color(*random.pick(COLORS))
-        }
+        PropId::Background
+        | PropId::Color
+        | PropId::BorderTopColor
+        | PropId::BorderEndColor
+        | PropId::BorderBottomColor
+        | PropId::BorderStartColor => Value::Color(*random.pick(COLORS)),
         PropId::Width | PropId::Height => Value::Extent(match random.below(6) {
             0..=2 => Extent::Auto,
             3 => Extent::Fill(1.0),
@@ -127,7 +136,10 @@ fn value(random: &mut Random, prop: PropId) -> Value {
         PropId::Opacity => Value::F32(if random.one_in(6) { random.part() } else { 1.0 }),
         PropId::RadiusTopStart => Value::F32(*random.pick(&[0.0, 8.0, 999.0])),
         PropId::Fill => Value::F32(*random.pick(&[0.0, 0.0, 1.0, 0.3])),
-        PropId::BorderStyle => Value::Enum(random.below(LineStyle::ALL.len()) as u8),
+        PropId::BorderTopStyle
+        | PropId::BorderEndStyle
+        | PropId::BorderBottomStyle
+        | PropId::BorderStartStyle => Value::Enum(random.below(LineStyle::ALL.len()) as u8),
         PropId::Z => Value::I32(random.below(3) as i32),
         PropId::BackdropBlur => Value::F32(if random.one_in(12) { 4.0 } else { 0.0 }),
         PropId::TextAlign => Value::Enum(random.below(TextAlign::ALL.len()) as u8),

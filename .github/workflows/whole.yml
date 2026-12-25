@@ -1,0 +1,84 @@
+name: Whole
+
+# Tests what isn't part of CI yet, because some of it is known to fail. It never decides whether `main` moves, but says soon
+# after each push what is new.
+on:
+  push:
+    branches: ["claude/**", local/join]
+    paths-ignore: [docs/work/**, docs/design/**]
+  workflow_dispatch:
+
+concurrency:
+  group: whole-${{ github.ref }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  RUST_MIN_STACK: 16777216
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Checker, crates: -p mosaic_check }
+          - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check }
+          - { name: Web, crates: -p mosaic_js }
+          - { name: Native, crates: -p mosaic_c }
+          - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check }
+          - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
+          - { name: Tools, crates: -p mosaic_tools }
+          - { name: Command, crates: -p mosaic_cli }
+          - { name: Random programs, crates: -p mosaic_fuzz }
+          - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
+          - { name: Previews, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld tmux
+      # The bundler for tests of the generated code.
+      - if: matrix.name == 'Web'
+        run: npm ci
+        working-directory: bench/web
+      - shell: bash
+        run: |
+          cargo test ${{ matrix.crates }} --no-fail-fast 2>&1 | tee said.txt
+          code=${PIPESTATUS[0]}
+          {
+            grep -E '^test result' said.txt | awk '{ good += $4; bad += $6 } END { print good + 0 " passed, " bad + 0 " failed" }'
+            echo '```'
+            grep -E '^error|^test .* (FAILED|has been running)|^test .* \.\.\. .*FAILED$|SIGABRT|SIGSEGV' said.txt | sort -u || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit $code
+
+  programs:
+    name: Programs, guide and skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p mosaic_cli
+      - name: Check every program
+        run: |
+          code=0
+          for program in examples/*.mos $(find examples site bench -name mosaic.toml -not -path '*/node_modules/*' -exec dirname {} \;); do
+            timeout 300 target/debug/mosaic check "$program" > said.txt 2>&1 || { code=1; echo "== $program"; tail -5 said.txt; }
+          done
+          exit $code
+      - name: See whether the library and the examples are formatted
+        if: always()
+        run: target/debug/mosaic fmt --check std examples site/src

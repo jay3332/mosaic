@@ -8,7 +8,7 @@ use crate::canvas::Canvas;
 use crate::node::{Content, Flags, Node, dirty};
 use crate::scene::Window;
 use crate::tree::View;
-use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
+use crate::{EventData, Frame, Host, NodeId, Scene, Size, access, edit, input, motion};
 
 /// How often layout may lead to changes that need layout again: items of lazy containers, sizes of layers, conditions
 /// about widths. What isn't settled by then waits for the next frame.
@@ -327,7 +327,7 @@ impl Scene {
         let node = &mut self.nodes[ix];
         let before = node.own().reported;
         let new = resized_for_component(node, before, size)
-            || node.listens(EventId::Resize) && before != Some(size);
+            || node.listens(EventId::Resize) && node.own().sent != Some(size);
         if new && node.has(Flags::ATTACHED) && !node.has(Flags::RESIZED) {
             node.set(Flags::RESIZED);
             self.resized.push(ix);
@@ -350,45 +350,65 @@ impl Scene {
         }
     }
 
-    /// Tells the program about sizes that changed, except those of nodes that it heard about in this frame already. The
-    /// first size of a node doesn't count for that. True if it was told something.
+    /// Tells the program about sizes that changed. Whoever has heard of another size in this frame already hears of the next
+    /// one in the next frame; the first size of a node doesn't count for that. True if somebody was told something.
     fn tell_sizes(&mut self, told: &mut Vec<u32>, host: &mut dyn Host, now: f64) -> bool {
         let mut list = std::mem::take(&mut self.resized);
-        // They stay in the list for the next frame.
         let nodes = &self.nodes;
         list.retain(|&ix| nodes[ix].has(Flags::RESIZED));
-        self.resized
-            .extend(list.iter().filter(|&&ix| nodes[ix].has(Flags::TOLD)));
-        list.retain(|&ix| !nodes[ix].has(Flags::TOLD));
         self.sort_by_tree(&mut list);
-        let mut news = Vec::new();
-        list.retain(|&ix| {
-            let id = self.nodes.id(ix);
+        let ids: Vec<(NodeId, Size)> = list
+            .iter()
+            .map(|&ix| (self.nodes.id(ix), self.nodes[ix].rect().size().into()))
+            .collect();
+        let mut any = false;
+        let mut events = Vec::new();
+        for (id, size) in ids {
+            let Some(ix) = self.nodes.find(id) else {
+                continue;
+            };
             let node = &mut self.nodes[ix];
             node.clear(Flags::RESIZED);
-            let size: Size = node.rect().size().into();
-            let before = node.own().reported;
-            let for_component = resized_for_component(node, before, size);
-            let is_new = for_component || node.listens(EventId::Resize) && before != Some(size);
-            if is_new {
-                node.own().reported = Some(size);
-                if before.is_some() {
-                    node.set(Flags::TOLD);
-                }
-                news.push((id, size, for_component));
+            let again = node.has(Flags::TOLD);
+            let (mut is_told, mut later) = (false, false);
+            let (reported, sent) = (node.own().reported, node.own().sent);
+            let listens = node.listens(EventId::Resize) && sent != Some(size);
+            let watched = resized_for_component(node, reported, size);
+            if watched {
+                let heard = host.resized(self, id, size, again);
+                any |= heard.told;
+                later = heard.later;
+                is_told = heard.told && reported.is_some();
             }
-            is_new
-        });
-        if list.is_empty() {
+            // The program may have removed it.
+            let Some(ix) = self.nodes.find(id) else {
+                continue;
+            };
+            let node = &mut self.nodes[ix];
+            if watched && !later {
+                node.own().reported = Some(size);
+            }
+            if listens && again && sent.is_some() {
+                later = true;
+            } else if listens {
+                node.own().sent = Some(size);
+                is_told |= sent.is_some();
+                events.push((id, size));
+            }
+            if is_told && !again {
+                node.set(Flags::TOLD);
+                told.push(ix);
+            }
+            if later && !node.has(Flags::RESIZED) {
+                // It stays in the list, also for the next frame.
+                node.set(Flags::RESIZED);
+                self.resized.push(ix);
+            }
+        }
+        if !any && events.is_empty() {
             return false;
         }
-        told.extend_from_slice(&list);
-        for &(node, size, for_component) in &news {
-            if for_component && self.nodes.find(node).is_some() {
-                host.resized(self, node, size);
-            }
-        }
-        for (node, size, _) in news {
+        for (node, size) in events {
             if let Some(ix) = self.nodes.find(node) {
                 self.raise(ix, EventId::Resize, EventData::Size(size));
             }
@@ -407,7 +427,7 @@ impl Scene {
         let count = list.len();
         list.clear();
         while let Some(ix) = work.pop() {
-            if self.nodes[ix].has(Flags::RESIZED) && !self.nodes[ix].has(Flags::TOLD) {
+            if self.nodes[ix].has(Flags::RESIZED) {
                 list.push(ix);
                 if list.len() == count {
                     break;
@@ -473,6 +493,7 @@ impl Scene {
             let same = matches!(&node.content, Content::Canvas(old) if **old == drawing);
             if !same {
                 node.content = Content::Canvas(Box::new(drawing));
+                self.find_backdrop(ix);
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }

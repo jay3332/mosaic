@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::{Folder, Running};
+use super::{Folder, Running, skipped};
 
 /// A Python that has the bindings, which only belong to one of the installed versions.
 pub fn python(script: &Path) -> Option<String> {
@@ -30,10 +30,10 @@ pub fn python_for(script: &Path, words: &[&str]) -> Option<String> {
     };
     let found = names.iter().copied().find(has);
     if found.is_none() {
-        eprintln!(
-            "skipped: no Python that can run {} is installed",
+        skipped(format_args!(
+            "no Python that can run {} is installed",
             script.display()
-        );
+        ));
     }
     found.map(str::to_owned)
 }

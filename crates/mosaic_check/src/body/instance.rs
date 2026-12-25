@@ -21,7 +21,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 2] = ["dark", "reduced_motion"];
+pub(super) const FACTS: [&str; 3] = ["dark", "reduced_motion", "direction"];
 
 /// What is known of a `Load`.
 struct Loaded {
@@ -242,6 +242,7 @@ impl<'a> Body<'_, 'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 
@@ -437,7 +438,13 @@ impl<'a> Body<'_, 'a> {
                         (start + colon) as u32,
                         (start + equals) as u32,
                     );
-                    diagnostic.fix(FixStatus::Certain, "leave out the type", written, " ")
+                    // The type of what is loaded is there to be read. Another one says that something else is wrong.
+                    let status = if want == value_ty {
+                        FixStatus::Certain
+                    } else {
+                        FixStatus::Likely
+                    };
+                    diagnostic.fix(status, "leave out the type", written, " ")
                 }
                 None => diagnostic,
             });

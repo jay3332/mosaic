@@ -5,6 +5,7 @@
 
 mod hidden;
 mod numbers;
+mod raw;
 mod strings;
 mod text;
 
@@ -15,7 +16,8 @@ use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub(crate) use numbers::unit;
 pub use numbers::{color_value, number_value};
-pub(crate) use text::{dedent, unescape};
+pub(crate) use raw::Marks;
+pub(crate) use text::{dedent, line_breaks, unescape};
 
 /// What [`lex`] gives.
 #[derive(Clone, Debug, Default)]
@@ -70,6 +72,7 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         },
         strings: Vec::new(),
         unclosed_at: None,
+        no_raw_end_before: 0,
         lone_returns: None,
     };
     lexer.run()
@@ -87,6 +90,8 @@ struct Lexer<'a> {
     strings: Vec<strings::OpenString>,
     /// Where the last string without a closing quote ends.
     unclosed_at: Option<usize>,
+    /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
+    no_raw_end_before: usize,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
@@ -433,6 +438,9 @@ impl Lexer<'_> {
     }
 
     fn hash(&mut self) {
+        if self.raw_string() {
+            return;
+        }
         let start = self.pos;
         self.pos += 1;
         self.skip_word();
@@ -469,6 +477,9 @@ impl Lexer<'_> {
             return self.rust_attribute(start);
         }
         let first_on_line = self.newline;
+        if self.unopened_raw(start) {
+            return;
+        }
         if first_on_line || matches!(self.at(0), b' ' | b'\t' | b'#') {
             let span = self.span(start, start + 1);
             self.pos = memchr_newline(self.bytes, start);

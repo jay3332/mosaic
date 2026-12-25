@@ -71,8 +71,8 @@ pub enum Content {
     Nothing,
     /// A paragraph.
     Text(Rc<TextBox>),
-    /// A field for text, as high as its lines.
-    Field(Rc<TextBox>),
+    /// A field for text, as high as its lines. If the condition holds, it scrolls lines that don't fit, and can be as low as one of them.
+    Field(Rc<TextBox>, Formula),
     /// A picture. The size is 0 by 0 where `loaded` doesn't hold.
     Image {
         /// The size of the picture is known.
@@ -170,6 +170,8 @@ pub struct Geometry {
     wants: HashMap<NodeId, Rc<Wants>>,
     fills: HashMap<(NodeId, bool), Formula>,
     shrinks: HashMap<NodeId, Formula>,
+    scrolls_inside: HashMap<NodeId, Formula>,
+    others: HashMap<(NodeId, bool), Formula>,
     given: HashMap<NodeId, Formula>,
     shares: HashMap<(NodeId, bool, bool), Rc<Shares>>,
     items: HashMap<(NodeId, bool), Rc<Item>>,
@@ -209,6 +211,8 @@ impl Geometry {
             wants: HashMap::new(),
             fills: HashMap::new(),
             shrinks: HashMap::new(),
+            scrolls_inside: HashMap::new(),
+            others: HashMap::new(),
             given: HashMap::new(),
             shares: HashMap::new(),
             items: HashMap::new(),

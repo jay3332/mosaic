@@ -127,7 +127,8 @@ export enum Tone {
   case danger
 }
 
-/// A short status, such as "New" or "Overdue".
+/// A short status, such as "New" or "Overdue". What is behind it shines through, so on a picture it takes
+/// `background: color.surface_raised`.
 export component Badge {
   property text: string
   property tone: Tone = .neutral
@@ -259,6 +260,8 @@ export component CardButton {
   property gap: px = space.md
   /// Makes it a link to a route of the app such as `/settings`, or to a web address. Then nobody has to handle `click`.
   property href: string = ""
+  /// For one that can be chosen, or whose details are open: outlined while it is `true`. Leave it out for all others.
+  property active: bool? = none
   property children: View
   event click()
   Column(
@@ -272,6 +275,7 @@ export component CardButton {
     animate: motion.quick,
     role: if href == "" { .button } else { .link },
     href: href,
+    checked: if let on = active { on } else { .unset },
     when hovered && !disabled {
       set background = color.surface_raised.covered(color.hover)
       set border = Border(color.line_strong.faded(50%))
@@ -280,6 +284,11 @@ export component CardButton {
       set background = color.surface_raised.covered(color.press)
       set border = Border(color.line_strong.faded(50%))
       set shadow = .off
+    },
+    // 2px in all, so that nothing in it moves.
+    when active == true {
+      set border = Border(color.accent)
+      set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
     },
     when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
     on click => click(),
@@ -332,7 +341,7 @@ export component Progress {
 /// Stands in for content that is on its way: lines of text by default, as far apart as those of `font.body`.
 ///
 /// Other shapes are one line with a size: `Skeleton(size: 36px, radius: radius.full)` for an `Avatar`, `Skeleton(height: 140px)` for
-/// a picture. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
+/// a picture, and `Skeleton(height: .auto, aspect: 1.5)` for one that is as high as its width says. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
 export component Skeleton {
   /// How many lines.
   property rows: int = 1
@@ -447,9 +456,11 @@ export component ErrorNote {
   event retry?()
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
+  /// While it is being tried again. The button keeps its place and the focus, and shows that something goes on.
+  property busy: bool = false
   Callout(text: message, tone: .danger) {
     if can_retry {
-      Button(use Small, icon: .rotate_cw, on click => retry()) { "Try again" }
+      Button(use Small, icon: .rotate_cw, busy: busy, on click => retry()) { "Try again" }
     }
   }
 }

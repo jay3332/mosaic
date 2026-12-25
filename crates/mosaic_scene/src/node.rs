@@ -82,7 +82,7 @@ impl Flags {
     pub const STICKY: Self = Self(1 << 12);
     /// `disabled` is set on the node itself.
     pub const OWN_DISABLED: Self = Self(1 << 13);
-    /// Blurs what is behind it, and is in `Scene::backdrops`.
+    /// Looks at what is behind it, for a blur or an effect, and is in `Scene::backdrops`.
     pub const BACKDROP: Self = Self(1 << 14);
     /// `animate` is set, so changes of its values go through `motion`.
     pub const ANIMATED: Self = Self(1 << 15);
@@ -166,8 +166,10 @@ pub(crate) struct Own {
     pub base: Option<Rc<LayoutStyle>>,
     /// How far it is moved to stay at an edge of its scroll.
     pub stuck: Point,
-    /// Size the program last heard of, if it has.
+    /// Size that everybody who watches it knows, if they do.
     pub reported: Option<Size>,
+    /// Size that was sent with the last `resize`.
+    pub sent: Option<Size>,
     /// Whether the program uses the width and the height of a component whose root this is.
     pub used: (bool, bool),
     /// Width that conditions inside it go by.
@@ -178,6 +180,11 @@ pub(crate) struct Own {
     pub motion: Option<Box<Moving>>,
     /// A theme that is used here and inside.
     pub theme: Option<u8>,
+    /// `inert` is set on the node itself.
+    pub inert: bool,
+    /// For an item of a lazy container that is far from the others that exist: where it stands, from where the first of
+    /// those does.
+    pub apart: Option<f32>,
 }
 
 /// How a transition changes the look of a node and what is inside it, on top of its style. `motion` sets it.
@@ -408,6 +415,11 @@ impl Node {
         self.own.as_ref().map_or(Point::default(), |own| own.stuck)
     }
 
+    /// Whether `inert` is set on the node itself.
+    pub fn is_inert(&self) -> bool {
+        self.own.as_ref().is_some_and(|own| own.inert)
+    }
+
     pub fn extra(&self) -> Option<&Extra> {
         self.own.as_ref()?.extra.as_deref()
     }
@@ -437,6 +449,11 @@ impl Node {
     /// Part of the room it needs that it takes up. Not 1 while it comes or goes, more only if a spring swings.
     pub fn room(&self) -> f32 {
         self.extra().map_or(1.0, |extra| extra.room)
+    }
+
+    /// See [`Own::apart`].
+    pub fn apart(&self) -> Option<f32> {
+        self.own.as_ref().and_then(|own| own.apart)
     }
 
     /// Whether it takes up less room than it needs.
@@ -502,6 +519,11 @@ impl Node {
             Content::Layer(layer) => Some(layer),
             _ => None,
         }
+    }
+
+    /// Whether it shows a drawing that sees what is behind it.
+    pub fn is_effect(&self) -> bool {
+        matches!(&self.content, Content::Canvas(drawing) if drawing.sees_behind())
     }
 
     pub fn lazy(&self) -> Option<&LazyNode> {

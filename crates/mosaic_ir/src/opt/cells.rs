@@ -4,7 +4,6 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 
 use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
-use super::waits;
 use crate::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
     ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
@@ -394,25 +393,27 @@ fn needed_props(program: &Program, facts: &Facts) -> IndexVec<CompId, BitSet> {
     }
     impl Needed<'_> {
         fn check(&mut self, comp: CompId, cell: CellId, e: &Expr) {
-            // A call waits for the size that it gives to a property, whether that is used or not.
-            if !self.facts.droppable(self.program, self.inside, e)
-                || waits::has_mark(self.facts, self.inside, e)
-            {
+            if !self.facts.droppable(self.program, self.inside, e) {
                 self.needed[comp].insert(cell.index());
+            }
+        }
+        /// A call waits for the size that it gives to a property, whether that is used or not.
+        fn given(&mut self, comp: CompId, props: &[(CellId, Code)]) {
+            for (cell, code) in props {
+                self.check(comp, *cell, &code.expr);
+                if code.needs_size {
+                    self.needed[comp].insert(cell.index());
+                }
             }
         }
     }
     impl Visitor for Needed<'_> {
         fn comp_use(&mut self, usage: &CompUse) {
-            for (cell, code) in &usage.props {
-                self.check(usage.comp, *cell, &code.expr);
-            }
+            self.given(usage.comp, &usage.props);
             read::walk_comp_use(self, usage);
         }
         fn provided(&mut self, provided: &Provided) {
-            for (cell, code) in &provided.props {
-                self.check(provided.comp, *cell, &code.expr);
-            }
+            self.given(provided.comp, &provided.props);
             read::walk_provided(self, provided);
         }
         fn expr(&mut self, e: &Expr) {

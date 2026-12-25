@@ -1,0 +1,206 @@
+//! What is under the pointer, and what is in a box that was drawn around things.
+
+import elements.board.{Board}
+import elements.element.{Element}
+import elements.outline.{Outline, outline_of}
+import vec.{Bounds, Segment, Vec}
+
+/// How a box selects.
+export enum Boxing {
+  /// Only what is completely inside.
+  case contain
+  /// Also what it touches.
+  case touch
+}
+
+/// How far from a line a click still counts, on the board.
+export func reach_of_click(element: Element, zoom: float) -> float =
+  max(element.look.width / 2.0 + 0.1, 0.85 * (7.99999 / zoom))
+
+export extend Board {
+  /// A place as it would lie if the element weren't turned.
+  func straight(element: Element, place: Vec) -> Vec = place.turned(center(element), -element.angle)
+
+  /// Whether a place is inside, with or without a filling.
+  func is_inside(element: Element, place: Vec) -> bool {
+    if element.kind == .unknown || (element.kind.has_points && !element.is_loop()) { return false }
+    let at = straight(element, place)
+    if !frame(element).contains(at) { return false }
+    if element.kind == .freehand {
+      return Outline.way(element.points.map(p => p.plus(element.at)), true).holds(at)
+    }
+    return outline_of(placed(element)).holds(at)
+  }
+
+  /// How far the edge of an element is.
+  func distance(element: Element, place: Vec) -> float {
+    let at = straight(element, place)
+    let edge = outline_of(placed(element))
+    return if element.kind == .freehand && edge.winds_around(at) { 0.0 } else { edge.distance(at) }
+  }
+
+  /// Where a line meets an element, or the line around it that is `grown` further out.
+  func crossings(element: Element, line: Segment, grown: float = 0.0) -> List<Vec> {
+    let middle = center(element)
+    let straight = Segment(line.from.turned(middle, -element.angle), line.to.turned(middle, -element.angle))
+    return outline_of(placed(element), grown: grown)
+      .crossings(straight)
+      .map(p => p.turned(middle, element.angle))
+  }
+
+  func hits_box(element: Element, place: Vec, reach: float = 0.0) -> bool =
+    frame(element).grown(reach).contains(straight(element, place))
+
+  /// Whether a click means this element. Shapes without a filling are only hit on their line.
+  func hits(element: Element, place: Vec, reach: float, fills: bool = false) -> bool {
+    if element.kind == .unknown { return false }
+    // A freehand line is thicker than the way of the hand.
+    let width = element.look.width
+    let thickness = if element.pressing.is_constant { width * 1.4 } else { width * 4.25 + 3.0 }
+    let wide = if element.kind == .freehand { reach + thickness } else { reach }
+    if !hits_box(element, place, reach: wide) { return false }
+    if (fills || takes_clicks_inside(element)) && is_inside(element, place) { return true }
+    return distance(element, place) <= reach
+  }
+
+  /// Whether a click inside of it means it.
+  func takes_clicks_inside(element: Element) -> bool {
+    if element.kind == .arrow { return false }
+    let is_solid = element.has_fill || element.kind == .text || label_of(element) != none
+    return is_solid && (!element.kind.has_points || element.is_loop())
+  }
+
+  func hits_label(element: Element, place: Vec, reach: float = 0.0) -> bool {
+    let label = label_of(element) else { return false }
+    return hits(label, place, reach)
+  }
+
+  /// The elements at a place, from the highest to the lowest. What is selected is also hit inside of its box.
+  func at(place: Vec, zoom: float, boxes: Set<string> = [], locked: bool = false) -> List<Element> =
+    all.reversed().filter(e => {
+      if e.is_label || (e.is_locked && !locked) { return false }
+      let reach = reach_of_click(e, zoom)
+      if boxes.contains(e.id) && hits_box(e, place, reach: reach) { return true }
+      return hits(e, place, reach) || hits_label(e, place, reach: reach)
+    })
+
+  /// Whether the eraser takes an element on its way from one place to another. Lines are thin, so near is enough.
+  func is_crossed(element: Element, way: Segment, zoom: float) -> bool {
+    if let label = label_of(element) {
+      if is_crossed(label, way, zoom) { return true }
+    }
+    let width = element.look.width
+    let is_ink = element.kind == .freehand
+    let near = if is_ink { 15.0 } else { width / 2.0 }
+    let box = bounds(element).grown(near)
+    if !Bounds.around([way.from, way.to]).grown(near).overlaps(box) { return false }
+    if takes_clicks_inside(element) && (is_inside(element, way.to) || is_inside(element, way.from)) {
+      return true
+    }
+    if !element.kind.has_points || element.is_polygon { return !crossings(element, way).is_empty }
+    let edge = outline_of(placed(element))
+    let line = Segment(straight(element, way.from), straight(element, way.to))
+    let reach = if is_ink { max(2.25, 5.0 / zoom) } else { max(width, 2.0 * width / zoom) }
+    return is_ink && edge.winds_around(line.from) || edge.sides.any(s => s.gap(line) <= reach)
+  }
+
+  /// What a box selects, together with the groups.
+  func in_area(area: Bounds, how: Boxing, scope: string? = none) -> Set<string> {
+    let is_open = (e: Element) => !e.is_locked && !e.is_label && e.kind != .unknown
+    let open = all.filter(e => is_open(e) && (scope == none || e.groups.contains(scope ?? "")))
+    var found: Set<string> = Set.from(open.filter(e => is_in_area(e, area, how)).map(e => e.id))
+    // A group is taken as a whole, or not at all.
+    let group_of = (e: Element) => outer_group(e, scope)
+    let groups = open.compact_map(group_of).unique()
+    for group in groups {
+      let members = open.filter(e => group_of(e) == group)
+      let count = members.count_where(e => found.contains(e.id))
+      if count == 0 || count == members.count { continue }
+      for e in members {
+        if how == .touch { found.insert(e.id) } else { found.remove(e.id) }
+      }
+    }
+    return with_labels(found)
+  }
+
+  func is_in_area(element: Element, area: Bounds, how: Boxing) -> bool {
+    let box = bounds(element).grown(element.look.width / 2.0)
+    if area.contains_all(box) { return true }
+    if how == .contain || !area.overlaps(box) { return false }
+    let turned = (p: Vec) => p.turned(center(element), element.angle)
+    if let label = label_of(element) {
+      if element.kind == .arrow && placed(label).box.overlaps(area) { return true }
+    }
+    let edge = outline_of(placed(element))
+    if let .ellipse(middle, radii) = edge {
+      if area.contains(turned(middle.plus(Vec(radii.x, 0.0)))) { return true }
+    }
+    if edge.sides.any(s => area.contains(turned(s.from)) || area.contains(turned(s.to))) { return true }
+    return area.sides.any(s => !crossings(element, s).is_empty)
+  }
+}
+
+/// The largest group of an element, or the largest below the group that is open.
+export func outer_group(element: Element, open: string?) -> string? {
+  let at = element.groups.index_of(open ?? "") else { return element.groups.last }
+  return element.groups.get(at - 1)
+}
+
+const card = Element(id: "card", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 60.0)
+const center = Vec(50.0, 30.0)
+
+test "a shape without a filling is only hit on its line" {
+  let board = Board.of([card])
+  expect board.at(center, zoom: 1.0).is_empty
+  expect board.at(Vec(3.0, 30.0), zoom: 1.0).count == 1
+  expect board.at(Vec(-6.0, 30.0), zoom: 1.0).count == 1
+  expect board.at(Vec(-6.0, 30.0), zoom: 2.0).is_empty
+  expect board.at(center, zoom: 1.0, boxes: Set.from(["card"])).count == 1
+}
+
+test "a filled shape is hit inside, and the highest is first" {
+  let filled = card.with(look: card.look.with(background: "#ffc9c9"))
+  let board = Board.of([filled, filled.with(id: "above", x: 40.0)])
+  expect board.at(center, zoom: 1.0).map(e => e.id) == ["above", "card"]
+}
+
+test "a turned shape is hit where it lies" {
+  let board = Board.of([card.with(angle: float.pi / 2.0)])
+  expect board.at(Vec(20.0, 30.0), zoom: 1.0).count == 1
+  expect board.at(Vec(0.0, 30.0), zoom: 1.0).is_empty
+}
+
+test "the eraser takes what its way crosses" {
+  let board = Board.of([card])
+  expect board.is_crossed(card, Segment(Vec(50.0, 30.0), Vec(50.0, 90.0)), zoom: 1.0)
+  expect !board.is_crossed(card, Segment(Vec(50.0, 30.0), Vec(60.0, 40.0)), zoom: 1.0)
+}
+
+test "the eraser only has to come near a line" {
+  let line = Element(
+    id: "l",
+    kind: .line,
+    x: 0.0,
+    y: 0.0,
+    width: 100.0,
+    height: 100.0,
+    points: [.zero, Vec(100.0, 100.0)],
+  )
+  let board = Board.of([line])
+  let from = Vec(70.0, 30.0)
+  // 3 and 5 away from the line.
+  expect board.is_crossed(line, Segment(from, Vec(52.1, 47.9)), zoom: 1.0)
+  expect !board.is_crossed(line, Segment(from, Vec(53.6, 46.4)), zoom: 1.0)
+  expect board.is_crossed(line, Segment(from, Vec(53.6, 46.4)), zoom: 0.5)
+}
+
+test "a box contains or touches" {
+  let grouped = card.with(groups: ["g"])
+  let board = Board.of([grouped, grouped.with(id: "far", x: 300.0), card.with(id: "alone", x: 500.0)])
+  let around = Bounds(-10.0, -10.0, 120.0, 80.0)
+  expect board.in_area(around, how: .contain).is_empty
+  expect board.in_area(around, how: .touch) == Set.from(["card", "far"])
+  expect board.in_area(Bounds(-10.0, -10.0, 420.0, 80.0), how: .contain) == Set.from(["card", "far"])
+  expect board.in_area(Bounds(480.0, -10.0, 520.0, 20.0), how: .touch) == Set.from(["alone"])
+  expect board.in_area(Bounds(520.0, 10.0, 560.0, 20.0), how: .touch).is_empty
+}

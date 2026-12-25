@@ -267,12 +267,7 @@ impl Parser<'_> {
                 return Some(self.match_expr());
             }
             "try" if word_follows && next.kind.is_word() => {
-                self.drop_word(
-                    "syntax.try",
-                    "there is no `try`; a function that can fail returns a `Result`".to_owned(),
-                    Some("Postfix `?` passes an error on: `let text = read(path)?`."),
-                );
-                return Some(self.unary_again());
+                return Some(self.prefix_try());
             }
             "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
                 return self.at_function_literal().then(|| self.function_literal());
@@ -299,10 +294,37 @@ impl Parser<'_> {
         }
     }
 
-    fn unary_again(&mut self) -> Expr {
-        match self.deeper(|p| p.binary(9)) {
+    /// `try f()`, from Swift, which passes an error on as `f()?` does.
+    #[cold]
+    fn prefix_try(&mut self) -> Expr {
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        let value = match self.deeper(|p| p.binary(9)) {
             Some(expr) => expr,
             None => self.missing_expr(),
+        };
+        let span = self.span_from(from);
+        let mut edits = vec![self.edit(word.start, from, "")];
+        let has_mark = matches!(value.kind, ExprKind::Try(_));
+        if !has_mark {
+            edits.push(self.edit(span.end, span.end, "?"));
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.try",
+                word,
+                "there is no `try`; a function that can fail returns a `Result`",
+            )
+            .note("Postfix `?` passes an error on: `let text = read(path)?`.")
+            .fix_edits(FixStatus::Certain, "write `?` after it", edits),
+        );
+        if has_mark || !self.wrap() {
+            return value;
+        }
+        Expr {
+            span,
+            kind: ExprKind::Try(Box::new(value)),
         }
     }
 
@@ -382,19 +404,33 @@ impl Parser<'_> {
     #[cold]
     pub(in super::super) fn string_prefix(&mut self, prefix: Ident) {
         let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
+        let is_raw = matches!(prefix.name.as_str(), "r" | "R");
+        let is_python = matches!(prefix.name.as_str(), "f" | "F");
         let mut status = Some(FixStatus::Certain);
-        if matches!(prefix.name.as_str(), "f" | "F") {
-            status = self.python_braces(&mut edits);
+        match prefix.name.as_str() {
+            "f" | "F" => status = self.python_braces(&mut edits),
+            "r" | "R" => {
+                if !self.raw_marks(&mut edits) {
+                    status = Some(FixStatus::Likely);
+                }
+            }
+            "s" | "u" | "U" | "L" => {}
+            // Bytes, or something else that isn't a text.
+            _ => status = Some(FixStatus::Likely),
         }
-        let note = if prefix.name == "f" || prefix.name == "s" {
+        let note = if is_raw {
+            "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
+        } else if prefix.name == "f" || prefix.name == "s" {
             "Every string interpolates `$name` and `${expression}`."
         } else {
             "Every string is written the same way; `\\` starts an escape."
         };
-        let title = if edits.len() > 1 {
-            "write a Mosaic string".to_owned()
-        } else {
+        let title = if edits.len() == 1 {
             format!("remove `{}`", prefix.name)
+        } else if is_raw {
+            "write `#\"…\"#`".to_owned()
+        } else {
+            "write a Mosaic string".to_owned()
         };
         let mut diagnostic = Diagnostic::error(
             "syntax.quotes",
@@ -402,7 +438,7 @@ impl Parser<'_> {
             format!("strings have no prefix such as `{}`", prefix.name),
         )
         .note(note);
-        if status != Some(FixStatus::Certain) {
+        if is_python && status != Some(FixStatus::Certain) {
             diagnostic = diagnostic.note(
                 "A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.",
             );
@@ -413,16 +449,46 @@ impl Parser<'_> {
         self.report(diagnostic);
     }
 
-    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
-    /// stands for here.
-    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
-        let start = self.tok.span.start;
+    /// Where the string at the current token starts and ends.
+    fn string_here(&mut self) -> (u32, u32) {
         let last = if self.at(T::Str) {
             self.pos
         } else {
             self.pair(self.pos).unwrap_or(self.pos)
         };
-        let end = self.tokens[last].span.end;
+        (self.tok.span.start, self.tokens[last].span.end)
+    }
+
+    /// Puts `#` around the string at the current token, a raw one, if something in it would be special. False if nobody
+    /// knows where it ends.
+    fn raw_marks(&mut self, edits: &mut Vec<Edit>) -> bool {
+        let (start, end) = self.string_here();
+        let text = &self.text[start as usize..end as usize];
+        // From Rust, with its own marks.
+        if text.starts_with('#') {
+            return true;
+        }
+        if self.tok.broken {
+            return false;
+        }
+        if text.contains(['\\', '$']) {
+            let quotes = text.len() - text.trim_end_matches('"').len();
+            let inside = &text[..text.len() - quotes];
+            let mut marks = "#".to_owned();
+            while inside.contains(&format!("\"{marks}")) {
+                marks.push('#');
+            }
+            edits[0].text = marks.clone();
+            edits.push(self.edit(end, end, &marks));
+            self.drop_diagnostics(start, end);
+        }
+        true
+    }
+
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
+    /// stands for here.
+    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
+        let (start, end) = self.string_here();
         let text = &self.text[start as usize..end as usize];
         let mut bytes = text.bytes().zip(start..).peekable();
         let mut status = Some(FixStatus::Certain);
@@ -888,17 +954,18 @@ impl Parser<'_> {
             self.bump();
         }
         let edit = self.edit(span.start, end, "");
-        let diagnostic = if sign == T::Plus {
-            Diagnostic::error("syntax.operator", span, "a sign `+` is not needed")
+        let (diagnostic, status) = if sign == T::Plus {
+            let message = "a sign `+` is not needed";
+            let diagnostic = Diagnostic::error("syntax.operator", span, message);
+            (diagnostic, FixStatus::Certain)
         } else {
-            Diagnostic::error(
-                "syntax.reference",
-                span,
-                "there are no references or pointers",
-            )
-            .note("Every value is passed by value; copies are cheap.")
+            let message = "there are no references or pointers";
+            let diagnostic = Diagnostic::error("syntax.reference", span, message);
+            // Whoever gets a reference may be meant to change what is behind it.
+            let note = "Every value is passed by value; copies are cheap.";
+            (diagnostic.note(note), FixStatus::Likely)
         };
-        self.report(diagnostic.fix_edits(FixStatus::Certain, "remove it", vec![edit]));
+        self.report(diagnostic.fix_edits(status, "remove it", vec![edit]));
         match self.deeper(Self::primary) {
             Some(expr) => expr,
             None => self.missing_expr(),

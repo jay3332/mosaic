@@ -1,0 +1,6 @@
+{
+  "name": "shapes",
+  "version": "1.4.2",
+  "type": "module",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" }, "./empty": "./empty.js" }
+}

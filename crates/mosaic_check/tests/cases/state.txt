@@ -788,3 +788,54 @@ component A {
 >> syntax.block_value 14:26 `{`: `computed` takes a value, `twice = …`, and this is a block
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
 >>   fix (likely): put the block into `run`: 14:26 `` -> `= run(() => `, 14:72 `` -> `)`
+
+## changing a copy
+struct Point { x: int; tags: List<int> = [] }
+service store {
+  state points: List<Point> = []
+  state one = Point(1)
+  func f(given: Point) {
+    let item = points[0]
+    item.x = 3
+    let tags = one.tags
+    tags.push(1)
+    let count = points.count
+    count += 1
+    let new = Point(3)
+    new.x = 2
+    let mine = given
+    mine.x = 1
+    var first = given
+    let second = first
+    second.x = 1
+  }
+}
+>> assign.target 7:5 `item.x`: `item` is a `let`, so it can't be assigned to
+>>   note: it is a copy, so `points[0]` stays as it is if it changes
+>>   fix (likely): make `item` a `var`: 6:5 `let` -> `var`
+>> assign.mutating 9:5 `tags`: `tags` is a `let`, so it can't be changed by `push`
+>>   note: it is a copy, so `one.tags` stays as it is if it changes
+>>   fix (likely): make `tags` a `var`: 8:5 `let` -> `var`
+>> assign.target 11:5 `count`: `count` is a `let`, so it can't be assigned to
+>>   fix (certain): make `count` a `var`: 10:5 `let` -> `var`
+>> assign.target 13:5 `new.x`: `new` is a `let`, so it can't be assigned to
+>>   fix (certain): make `new` a `var`: 12:5 `let` -> `var`
+>> assign.target 15:5 `mine.x`: `mine` is a `let`, so it can't be assigned to
+>>   fix (certain): make `mine` a `var`: 14:5 `let` -> `var`
+>> assign.target 18:5 `second.x`: `second` is a `let`, so it can't be assigned to
+>>   note: it is a copy, so `first` stays as it is if it changes
+>>   fix (likely): make `second` a `var`: 17:5 `let` -> `var`
+
+## the last item of a copy
+
+func last(names: List<string>, more: List<string>?) -> string? {
+  var names = names
+  var more = more
+  let a = names.pop()
+  let b = more?.pop()
+  return a ?? b
+}
+func lost(more: List<string>?) {
+  var more = more
+  more?.pop()
+}

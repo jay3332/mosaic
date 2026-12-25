@@ -1,0 +1,228 @@
+//! What lives on from frame to frame: how the smoke moves, the pressure in it, and its color.
+
+import field.{Amount, Field, Raster, middles}
+import light.{Light}
+import settings.{Settings}
+import shaders
+import shaders.{Velocity}
+
+/// Color and a push at one point, from 0 to 1 and with 0 at the bottom.
+export struct Splat {
+  x: float
+  y: float
+  dx: float
+  dy: float
+  color: Light
+}
+
+export struct Fluid {
+  velocity: Field<Velocity>
+  pressure: Field<float>
+  dye: Field<Light>
+  /// Width of the window divided by its height.
+  aspect: float
+
+  /// Still air in a window of this shape.
+  static func still(settings: Settings, aspect: float) -> Fluid {
+    let grid = Raster.fitting(settings.sim_resolution, aspect)
+    return Fluid(
+      velocity: grid.filled(.zero()),
+      pressure: grid.filled(0.0),
+      dye: Raster.fitting(settings.dye_resolution, aspect).filled(.zero()),
+      aspect: aspect,
+    )
+  }
+
+  /// The same smoke in a window of this shape, and on grids as fine as the settings say. When something is new, the pressure begins again.
+  func fitted(settings: Settings, aspect: float) -> Fluid {
+    let grid = Raster.fitting(settings.sim_resolution, aspect)
+    let fine = Raster.fitting(settings.dye_resolution, aspect)
+    if self.aspect == aspect && velocity.grid == grid && dye.grid == fine { return self }
+    return Fluid(velocity.fitted(grid), pressure: grid.filled(0.0), dye: dye.fitted(fine), aspect: aspect)
+  }
+
+  /// A wide window has larger splats, as large as in a square one of the same width.
+  mutating func splat(splat: Splat, radius: float) {
+    let size = radius / 100.0 * max(aspect, 1.0)
+    velocity = splatted(velocity, splat, size, Velocity(splat.dx, splat.dy))
+    dye = splatted(dye, splat, size, splat.color)
+  }
+
+  func splatted<T: Summable + Amount>(field: Field<T>, splat: Splat, size: float, amount: T) -> Field<T> {
+    // The formula is a product of a part for each direction, which are the same for a whole column or row.
+    let across = middles(field.grid.width).map(x => shaders.splat((x - splat.x) * aspect, 0.0, size))
+    var cells: List<T> = []
+    for y in middles(field.grid.height) {
+      let up = shaders.splat(0.0, y - splat.y, size)
+      for part in across {
+        cells.push(field.cells[cells.count].adding(amount.multiplied(part * up)))
+      }
+    }
+    return Field(field.grid, cells: cells)
+  }
+
+  /// `dt` seconds later.
+  mutating func step(dt: float, settings: Settings) {
+    let turning = velocity.around((left, right, top, bottom, _) => shaders.curl(left, right, top, bottom))
+    velocity = turning.around(
+      (left, right, top, bottom, at) => shaders.vorticity(
+        velocity.cells[at],
+        left,
+        right,
+        top,
+        bottom,
+        push: settings.curl * turning.cells[at] * dt,
+      ),
+    )
+    let squeezed = velocity.divergence()
+    var next = pressure.map(old => old * settings.pressure)
+    for _ in 0..<settings.pressure_iterations {
+      next = next.around(
+        (left, right, top, bottom, at) => shaders.pressure(left, right, top, bottom, squeezed.cells[at]),
+      )
+    }
+    pressure = next
+    velocity = pressure.around(
+      (left, right, top, bottom, at) =>
+        shaders.gradient_subtract(velocity.cells[at], left, right, top, bottom),
+    )
+    velocity = advected(velocity, dt, settings.velocity_dissipation)
+    dye = advected(dye, dt, settings.density_dissipation)
+  }
+
+  /// Everything moves with the smoke. Each cell gets what is there now from where it was, `dt` seconds ago.
+  func advected<T: Amount>(field: Field<T>, dt: float, dissipation: float) -> Field<T> {
+    let across = dt / float(velocity.grid.width)
+    let up = dt / float(velocity.grid.height)
+    let kept = 1.0 / shaders.decay(dissipation, dt)
+    return field.grid.from((x, y) => {
+      let speed = velocity.at(x, y)
+      return field.at(x - speed.x * across, y - speed.y * up).multiplied(kept)
+    })
+  }
+}
+
+export extend Field<Velocity> {
+  /// Smoke can't leave the window: beyond a wall it moves toward the wall as fast as in front of it.
+  func divergence() -> Field<float> {
+    let width = grid.width
+    let last_row = cells.count - width
+    return around((left, right, top, bottom, at) => {
+      let here = cells[at]
+      return shaders.divergence(
+        if at % width == 0 { -here.x } else { left.x },
+        if at % width == width - 1 { -here.x } else { right.x },
+        if at >= last_row { -here.y } else { top.y },
+        if at < width { -here.y } else { bottom.y },
+      )
+    })
+  }
+}
+
+const small: Settings = Settings(sim_resolution: 9, dye_resolution: 21)
+
+/// One color in the middle of a square window, pushed to the right or not at all.
+func one_splat(dx: float) -> Fluid {
+  var fluid = Fluid.still(small, 1.0)
+  fluid.splat(Splat(0.5, y: 0.5, dx: dx, dy: 0.0, color: Light(1.0, 0.0, 0.0)), 1.0)
+  return fluid
+}
+
+func near(a: float, b: float) -> bool = (a - b).abs() < 0.000000001
+
+func rows(fluid: Fluid) -> List<List<Light>> = fluid.dye.cells.chunked(21)
+
+test "a splat spreads evenly from its middle" {
+  let rows = rows(one_splat(0.0))
+  expect rows[10][10] == Light(1.0, 0.0, 0.0)
+  // Three cells of 21 to the right, with a radius of 1 percent: e to the power of -(1/7)² / 0.01.
+  expect near(rows[10][13].red, 0.12992260830505947)
+  for y in 0..<21 {
+    for x in 0..<21 {
+      expect near(rows[y][x].red, rows[20 - y][x].red)
+      expect near(rows[y][x].red, rows[y][20 - x].red)
+      expect near(rows[y][x].red, rows[x][y].red)
+    }
+  }
+}
+
+test "in a wide window a splat is round, and larger" {
+  var wide = Fluid.still(Settings(dye_resolution: 20), 2.0)
+  wide.splat(Splat(0.5125, y: 0.525, dx: 0.0, dy: 0.0, color: Light(1.0, 0.0, 0.0)), 1.0)
+  let cells = wide.dye.cells
+  // Two cells of the 40 to the side are as far as two of the 20 up: 0.1, with the radius of 1 percent times two.
+  expect near(cells[10 * 40 + 22].red, 0.6065306597126334)
+  expect near(cells[12 * 40 + 20].red, 0.6065306597126334)
+}
+
+test "still smoke stays where it is, and only fades" {
+  let kept = small.with(density_dissipation: 0.0)
+  var fluid = one_splat(0.0)
+  let before = fluid
+  for _ in 0..<5 { fluid.step(0.016, kept) }
+  expect fluid.velocity == before.velocity
+  for (now, then) in fluid.dye.cells.zip(before.dye.cells) { expect near(now.red, then.red) }
+  fluid.step(0.25, small)
+  expect near(rows(fluid)[10][10].red, 0.8)
+}
+
+test "smoke that moves never gets brighter, but its amount isn't kept" {
+  let kept = small.with(density_dissipation: 0.0)
+  let amount = (fluid: Fluid) => fluid.dye.cells.map(it => it.red).sum()
+  var fluid = one_splat(300.0)
+  expect near(amount(fluid), 13.854423602312822)
+  for _ in 0..<5 { fluid.step(0.016, kept) }
+  for it in fluid.dye.cells { expect it.red <= 1.0 }
+  // Each cell looks where its smoke comes from. Nobody asks whether two cells look at the same place, in the original neither.
+  expect near(amount(fluid), 10.352107593817497)
+}
+
+test "a push to the right carries it along, with an eddy above and one below" {
+  var fluid = one_splat(300.0)
+  for _ in 0..<5 { fluid.step(0.016, small) }
+  let rows = rows(fluid)
+  let left = rows.flat_map(row => row.take(10)).map(it => it.red).sum()
+  let right = rows.flat_map(row => row.drop(11)).map(it => it.red).sum()
+  expect right > left * 2.0
+  for (row, mirrored) in rows.zip(rows.reversed()) {
+    for (a, b) in row.zip(mirrored) { expect near(a.red, b.red) }
+  }
+  let turning = fluid.velocity.around((left, right, top, bottom, _) => shaders.curl(left, right, top, bottom))
+  expect turning.cells[6 * 9 + 5] > 1.0
+  expect turning.cells[2 * 9 + 5] < -1.0
+}
+
+test "the pressure makes room where the smoke is squeezed" {
+  let squeezed = (iterations: int) => {
+    let settings = Settings(sim_resolution: 24, dye_resolution: 8, curl: 0.0, pressure_iterations: iterations)
+    var fluid = Fluid.still(settings, 1.0)
+    fluid.splat(Splat(0.5, y: 0.5, dx: 300.0, dy: 0.0, color: .zero()), 3.0)
+    fluid.step(0.0, settings)
+    return fluid.velocity.divergence().cells.map(it => it.abs()).sum()
+  }
+  expect (squeezed(0) - 4357.0954617).abs() < 0.000001
+  expect (squeezed(20) - 3122.2200064).abs() < 0.000001
+  // Many steps make it worse, in the original too. It takes away the whole difference between two neighbors, where the formula for
+  // smoke that can't be squeezed has half of it.
+  expect (squeezed(200) - 4637.6651979).abs() < 0.000001
+}
+
+test "smoke that moves toward a wall is squeezed there" {
+  let grid = Raster(3, 1)
+  expect grid.filled(Velocity(2.0, 0.0)).divergence().cells == [2.0, 0.0, -2.0]
+  expect Raster(1, 3).filled(Velocity(0.0, 2.0)).divergence().cells == [2.0, 0.0, -2.0]
+}
+
+test "another shape of the window or another grid keeps the smoke, and only that" {
+  var fluid = one_splat(300.0)
+  fluid.step(0.016, small)
+  expect fluid.fitted(small, 1.0) == fluid
+  let wide = fluid.fitted(small, 2.0)
+  expect wide.aspect == 2.0
+  expect wide.dye.grid == Raster(42, 21) && wide.velocity.grid == Raster(18, 9)
+  expect wide.pressure == Raster(18, 9).filled(0.0)
+  let fine = fluid.fitted(small.with(dye_resolution: 63), 1.0)
+  // Each cell became nine. The one in their middle has the same middle, and so the same color.
+  expect near(fine.dye.cells[31 * 63 + 31].red, fluid.dye.cells[10 * 21 + 10].red)
+  expect fine.velocity == fluid.velocity
+}

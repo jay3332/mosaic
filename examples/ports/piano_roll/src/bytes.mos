@@ -1,0 +1,189 @@
+//! The numbers in a MIDI file. All of them have the high byte first.
+
+/// Why a file is not a MIDI file that can be opened.
+export enum MidiError {
+  case no_header
+  case smpte
+  case wrong_chunk(name: string)
+  case wrong_length(event: string, expected: int, got: int)
+  case unknown_system(status: int)
+  /// The first message doesn't say of what kind it is.
+  case no_status
+  case unknown_format(int)
+  /// The file is shorter than it says.
+  case cut_off
+
+  computed message: string = match self {
+    case no_header => "Bad .mid file - header not found"
+    case smpte => "Expressing time division in SMTPE frames is not supported yet"
+    case wrong_chunk(name) => "Unexpected chunk - expected MTrk, got $name"
+    case wrong_length(event, expected, got) => "Expected length for $event event is $expected, got $got"
+    case unknown_system(status) => "Unsupported system event: 0x${hex(status)}"
+    case no_status => "Bad .mid file - a message without a status"
+    case unknown_format(format) => "Unsupported midi format $format"
+    case cut_off => "Bad .mid file - it ends too early"
+  }
+}
+
+func hex(value: int) -> string {
+  let digits = "0123456789abcdef"
+  return "${digits.slice(value / 16, value / 16 + 1)}${digits.slice(value % 16, value % 16 + 1)}"
+}
+
+/// Reads one number after another.
+export struct Reader {
+  data: Bytes
+  at: int = 0
+
+  computed is_at_end: bool = at >= data.count
+
+  mutating func byte() -> Result<int, MidiError> {
+    let value = data.get(at) else { return .error(.cut_off) }
+    at += 1
+    return .ok(int(value))
+  }
+
+  mutating func signed_byte() -> Result<int, MidiError> {
+    let value = byte()?
+    return .ok(if value > 127 { value - 256 } else { value })
+  }
+
+  mutating func bytes(count: int) -> Result<Bytes, MidiError> {
+    if count > data.count - at { return .error(.cut_off) }
+    let part = data.slice(at, at + count)
+    at += count
+    return .ok(part)
+  }
+
+  /// A number of 16 bits.
+  mutating func word() -> Result<int, MidiError> {
+    let high = byte()?
+    return .ok(high * 256 + byte()?)
+  }
+
+  mutating func three_bytes() -> Result<int, MidiError> {
+    let high = byte()?
+    return .ok(high * 65536 + word()?)
+  }
+
+  /// A number of 32 bits. The largest halves don't fit an `int`; no part of a file is that long.
+  mutating func long() -> Result<int, MidiError> {
+    let high = word()?
+    let low = word()?
+    if high > 32767 { return .error(.cut_off) }
+    return .ok(high * 65536 + low)
+  }
+
+  /// One character for each byte.
+  mutating func text(count: int) -> Result<string, MidiError> = .ok(from_latin(bytes(count)?))
+
+  /// A number of variable length: seven bits in each byte, and the highest bit is on in all but the last.
+  mutating func variable() -> Result<int, MidiError> {
+    var value = 0
+    for _ in 0..<4 {
+      let next = byte()?
+      value = value * 128 + (next & 127)
+      if next < 128 { return .ok(value) }
+    }
+    return .error(.cut_off)
+  }
+}
+
+/// One character for each byte, as in the encoding Latin-1.
+export func from_latin(data: Bytes) -> string =
+  string.from_chars(data.map(b => char.from_code(int(b)) ?? '?'))
+
+/// The lower byte of each character. That loses what Latin-1 has no place for.
+export func to_latin(text: string) -> Bytes = text.chars().map(c => low_byte(c.code))
+
+export func low_byte(value: int) -> uint8 = uint8.clamped(value & 255)
+
+export func word_bytes(value: int) -> Bytes = [low_byte(value >> 8), low_byte(value)]
+
+export func three_bytes(value: int) -> Bytes = [low_byte(value >> 16)].concat(word_bytes(value))
+
+export func long_bytes(value: int) -> Bytes = word_bytes(value >> 16).concat(word_bytes(value))
+
+/// A number of variable length, up to 0x0FFFFFFF.
+export func variable_bytes(value: int) -> Bytes {
+  var result: Bytes = [low_byte(value & 127)]
+  var rest = value >> 7
+  while rest > 0 {
+    result.insert(low_byte((rest & 127) | 128), at: 0)
+    rest = rest >> 7
+  }
+  return result
+}
+
+/// The table of the standard for MIDI files, and of the tests of the original.
+const lengths: List<(int, Bytes)> = [
+  (0, [0]),
+  (0x40, [0x40]),
+  (0x7f, [0x7f]),
+  (0x80, [0x81, 0x00]),
+  (0x2000, [0xc0, 0x00]),
+  (0x3fff, [0xff, 0x7f]),
+  (0x4000, [0x81, 0x80, 0x00]),
+  (0x100000, [0xc0, 0x80, 0x00]),
+  (0x1fffff, [0xff, 0xff, 0x7f]),
+  (0x200000, [0x81, 0x80, 0x80, 0x00]),
+  (0x08000000, [0xc0, 0x80, 0x80, 0x00]),
+  (0x0fffffff, [0xff, 0xff, 0xff, 0x7f]),
+]
+
+test "should convert integer to VLQ" {
+  for (value, bytes) in lengths { expect variable_bytes(value) == bytes }
+}
+
+test "should convert VLQ to integer" {
+  for (value, bytes) in lengths {
+    var reader = Reader(bytes)
+    expect reader.variable() == .ok(value)
+    expect reader.is_at_end
+  }
+}
+
+test "a number of variable length that never ends is an error" {
+  var reader = Reader([0xff, 0xff, 0xff, 0xff, 0x7f])
+  expect reader.variable() == .error(.cut_off)
+}
+
+/// The start of a file: "MThd", 6, format 1, 17 tracks, 480 ticks for a quarter.
+const start: Bytes = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 17, 1, 0xe0]
+
+test "readStr" {
+  var reader = Reader(start)
+  expect reader.text(4) == .ok("MThd")
+}
+
+test "read" {
+  var reader = Reader(start)
+  expect reader.bytes(4) == .ok(to_latin("MThd"))
+}
+
+test "readInt8, readInt16, readInt32" {
+  var reader = Reader(start, at: 4)
+  expect reader.long() == .ok(6)
+  expect reader.word() == .ok(1)
+  expect reader.word() == .ok(17)
+  expect reader.word() == .ok(480)
+  expect reader.byte() == .error(.cut_off)
+  var signed = Reader([0xff, 0x80, 0x7f])
+  expect signed.signed_byte() == .ok(-1)
+  expect signed.signed_byte() == .ok(-128)
+  expect signed.signed_byte() == .ok(127)
+}
+
+test "reads past the end give an error and don't move" {
+  var reader = Reader([1, 2])
+  expect reader.bytes(3) == .error(.cut_off)
+  expect reader.at == 0
+  expect reader.three_bytes() == .error(.cut_off)
+}
+
+test "text is one byte for each character" {
+  expect to_latin("Grüße") == [0x47, 0x72, 0xfc, 0xdf, 0x65]
+  expect from_latin([0x47, 0x72, 0xfc, 0xdf, 0x65]) == "Grüße"
+  expect three_bytes(500000) == [0x07, 0xa1, 0x20]
+  expect long_bytes(0x01020304) == [1, 2, 3, 4]
+}

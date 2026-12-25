@@ -56,6 +56,13 @@ impl Lexer<'_> {
         {
             return self.close_early();
         }
+        if self.bytes[start] == b'"'
+            && self.is_after_raw_prefix()
+            && let Some(end) = self.end_after_prefix(start)
+        {
+            self.pos = end;
+            return self.push(T::Str, start, self.pos);
+        }
         let (quote, len) = if self.bytes[start] == b'`' {
             if self.newline && self.bytes[start..].starts_with(b"```") {
                 return self.markdown_fence();
@@ -362,7 +369,7 @@ impl Lexer<'_> {
     }
 
     /// Where a string without a closing quote most likely ends: before closing brackets that match nothing in it.
-    fn guess_end(&self, from: usize, line_end: usize) -> usize {
+    pub(super) fn guess_end(&self, from: usize, line_end: usize) -> usize {
         let text = self.text[from..line_end].trim_end();
         let mut end = text.len();
         // How many more closing than opening brackets there are.
@@ -413,6 +420,11 @@ impl Lexer<'_> {
         if let Some(first) = self.strings.last().and_then(|s| s.first_double) {
             self.break_from(first);
         }
+    }
+
+    /// Whether a string that must stay on its line is open.
+    pub(super) fn is_in_line(&self) -> bool {
+        self.strings.iter().any(|s| s.quote == Quote::Double)
     }
 
     /// At the end of the file in an interpolation.

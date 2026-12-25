@@ -17,8 +17,8 @@ Four logic games from Simon Tatham's Portable Puzzle Collection, and the frame t
 | Pattern: `pattern.c` → `pattern/` | 1,723 | 592 | 202 |
 | Tents: `tents.c`, `matching.c` → `tents/` | 1,926 | 896 | 250 |
 | Untangle: `untangle.c` → `untangle/` | 1,446 | 526 | 243 |
-| Pages, dialogs, theme and the four small pictures: `src/*.mos` | | 736 | 65 |
-| **Together** | **10,988** | **4,806** | **1,555** |
+| Pages, dialogs, theme and the four small pictures: `src/*.mos` | | 736 | 74 |
+| **Together** | **10,988** | **4,806** | **1,564** |
 
 Counted the same way on both sides: no blank lines and no comments. In characters without indentation, it is 265,554 to 142,648. The numbers don't compare the languages alone. In the C files, about 490 lines are for an editor, for solvers as programs of their own and for finding mistakes. More is for printing, and `misc.c` also serves the other games. None of that is here. On the other side, the original has its windows, menus and dialogs in a frontend for each system, and those aren't counted.
 
@@ -82,14 +82,12 @@ Counted the same way on both sides: no blank lines and no comments. In character
 **What to know when using it**
 
 - A screen reader hears the name of the game, its size, the status and whether it is solved. It doesn't hear the squares. The original has nothing for this either, but a grid of single squares would be better.
-- The menus are as wide as the window. The library makes them so at the moment, not this program.
-- In the dialog for game IDs, the text field doesn't have the focus at the start, although the program asks for it.
 
 ## How it was tested
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-125 tests ran, and all of them passed. They run without a window:
+There are 131 tests, and all of them pass. 125 need no window:
 
 - The frame has 20 of its own with a game that only counts to three, and 25 more for random numbers, files, keys, fingers and other parts.
 - Net makes the networks that the comments of `net.c` name for three seeds, one of them with 1,200 tiles.
@@ -97,11 +95,11 @@ Counted the same way on both sides: no blank lines and no comments. In character
 - Hard puzzles in Tents can't be solved with the easy rules.
 - The four saved games of the original are opened and written again, and come out the same to the last byte.
 
-6 tests **have not run**: those in `table_tests.mos`, which render pages. Mosaic can't run such tests yet. A tool has checked their types.
+The other 6, in `table_tests.mos`, use the page of a game with keys and clicks: a game that was left goes on, a move and undo, what is kept, solving, an ID with a fault, and the rules in a small window.
 
 The original wasn't run. In its place, all four generators were written a second time in Python, by reading the C code, and compared with this port. That isn't in this folder. Both make the same puzzles for 27 seeds in Tents, 30 in Pattern, 108 in Untangle with 4 to 40 points, and 86 in Net with 15 sizes, some of them with barriers or with more than one solution. This found a mistake: points that are equally far were tried in another order, and 44 of the 108 seeds in Untangle gave another puzzle. The new way to solve a line in Pattern was compared with `do_recurse`, written in Python as well, for 120,000 random lines, and for 3,000 of them with trying all possibilities.
 
-The program was painted and used with a small tool around Mosaic's own engine, until `mosaic run` and `mosaic render` are there. All five pages were seen in windows of 1280 and 390 pixels, light and dark, in low windows such as 844x390, and with sizes up to 30x30 and 25 points. These were tried with the mouse and with the keys: turning and locking, painting and dragging, solving, undo and redo, also over a new game, the menus, the dialogs with right and wrong input, opening files, also a wrong one and one of another game, and a window that changes its size. The steps of the six tests were done by hand this way and gave what the tests expect. Fingers were tried only in tests of the logic.
+The program was painted and used with a small tool around Mosaic's own engine, until `mosaic run` and `mosaic render` are there. All five pages were seen in windows of 1280 and 390 pixels, light and dark, in low windows such as 844x390, and with sizes up to 30x30 and 25 points. These were tried with the mouse and with the keys: turning and locking, painting and dragging, solving, undo and redo, also over a new game, the menus, the dialogs with right and wrong input, opening files, also a wrong one and one of another game, and a window that changes its size. Fingers were tried only in tests of the logic.
 
 **Speed.** In the interpreter, on average over 20 seeds: 0.03 s for a Pattern of 15x15 and 1.1 s for one of 30x30, 0.3 s for a Tents of 15x15, 0.08 s for the largest Net of the menu and 0.05 s for the largest Untangle.
 

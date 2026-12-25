@@ -1,0 +1,219 @@
+//! Tests of what presses, pulls, and the wheel do.
+
+import editor.editor.{Editor, Held, Touch}
+import elements.board.{Board}
+import elements.element.{Element}
+import vec.{Vec}
+
+func editor_with(boxes: List<Element>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(boxes))
+  return editor
+}
+
+func click(editor: Editor, x: float, y: float, held: Held = Held()) -> Editor {
+  var next = editor
+  next.press(Touch(Vec(x, y), held: held))
+  next.release(Touch(Vec(x, y), held: held))
+  return next
+}
+
+func pull(editor: Editor, from: Vec, to: Vec, held: Held = Held()) -> Editor {
+  var next = editor
+  next.press(Touch(from, held: held))
+  next.move(Touch(to, held: held))
+  next.release(Touch(to, held: held))
+  return next
+}
+
+const a = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+const b = a.with(id: "b", x: 200.0)
+const c = a.with(id: "c", x: 400.0)
+
+test "click to select a shape, and Shift-click to select several" {
+  var editor = click(editor_with([a, b, c]), 0.0, 50.0)
+  expect editor.chosen == ["a"]
+  editor = click(editor, 200.0, 50.0)
+  expect editor.chosen == ["b"]
+  editor = click(editor, 0.0, 50.0, held: Held(shift: true))
+  expect editor.chosen == ["a", "b"]
+  editor = click(editor, 200.0, 50.0, held: Held(shift: true))
+  expect editor.chosen == ["a"]
+}
+
+test "click on an element and drag it" {
+  var editor = pull(editor_with([a, b]), from: Vec(0.0, 50.0), to: Vec(30.0, 60.0))
+  expect editor.board.get("a")?.at == Vec(30.0, 10.0) && editor.chosen == ["a"]
+  expect editor.history.past.count == 1
+  editor.undo()
+  expect editor.board.get("a")?.at == Vec.zero && editor.chosen == []
+}
+
+test "can drag element that covers another element, while another elem is selected" {
+  var editor = editor_with([a.with(look: a.look.with(background: "#ffc9c9")), b])
+  editor.select_one("b")
+  editor = pull(editor, from: Vec(50.0, 50.0), to: Vec(60.0, 50.0))
+  expect editor.board.get("a")?.x == 10.0 && editor.chosen == ["a"]
+}
+
+test "drags selected elements from point inside common bounding box that doesn't hit any element" {
+  var editor = editor_with([a, b])
+  editor.select_one("a")
+  editor.add("b")
+  editor = pull(editor, from: Vec(150.0, 50.0), to: Vec(160.0, 70.0))
+  expect editor.board.get("a")?.at == Vec(10.0, 20.0) && editor.board.get("b")?.at == Vec(210.0, 20.0)
+}
+
+test "deselects group of selected elements on pointer up when pointer hits common bounding box" {
+  var editor = editor_with([a, b])
+  editor.select_one("a")
+  editor.add("b")
+  editor = click(editor, 150.0, 50.0)
+  expect editor.chosen == []
+}
+
+test "deselects selected element, on pointer up, when click hits element bounding box but doesn't hit the element" {
+  var editor = editor_with([a.with(kind: .ellipse)])
+  editor.select_one("a")
+  editor.press(Touch(Vec(3.0, 97.0)))
+  expect editor.chosen == ["a"]
+  editor.release(Touch(Vec(3.0, 97.0)))
+  expect editor.chosen == []
+}
+
+test "Drags selected element when hitting only bounding box and keeps element selected" {
+  var editor = editor_with([a.with(kind: .ellipse)])
+  editor.select_one("a")
+  editor = pull(editor, from: Vec(3.0, 97.0), to: Vec(23.0, 97.0))
+  expect editor.board.get("a")?.x == 20.0 && editor.chosen == ["a"]
+}
+
+test "alt-drag duplicates an element" {
+  var editor = pull(editor_with([a]), from: Vec(0.0, 50.0), to: Vec(20.0, 70.0), held: Held(alt: true))
+  expect editor.board.all.count == 2
+  expect editor.board.get("a")?.at == Vec.zero
+  let copy = editor.board.all.find(e => e.id != "a")
+  expect copy?.at == Vec(20.0, 20.0) && editor.chosen == [copy?.id ?? ""]
+  expect editor.history.past.count == 1
+}
+
+test "Shift moves along one direction" {
+  let editor = pull(editor_with([a]), from: Vec(0.0, 50.0), to: Vec(30.0, 60.0), held: Held(shift: true))
+  expect editor.board.get("a")?.at == Vec(30.0, 0.0)
+}
+
+test "the common box finds the grid" {
+  var editor = editor_with([a.with(x: 3.0, y: 4.0)])
+  editor.has_grid = true
+  editor = pull(editor, from: Vec(3.0, 50.0), to: Vec(20.0, 82.0))
+  expect editor.board.get("a")?.at == Vec(20.0, 40.0)
+}
+
+test "a box selects what it contains" {
+  var editor = pull(editor_with([a, b, c]), from: Vec(-20.0, -20.0), to: Vec(320.0, 120.0))
+  expect editor.chosen == ["a", "b"]
+  editor = pull(editor, from: Vec(380.0, -20.0), to: Vec(520.0, 120.0), held: Held(shift: true))
+  expect editor.chosen == ["a", "b", "c"]
+  editor = pull(editor, from: Vec(-20.0, -20.0), to: Vec(20.0, 120.0))
+  expect editor.chosen == []
+}
+
+test "single click inside a group selects the group, and a double click opens it" {
+  var editor = editor_with([a.with(groups: ["g"]), b.with(groups: ["g"]), c])
+  editor = click(editor, 0.0, 50.0)
+  expect editor.chosen == ["a", "b"] && editor.selection.groups.to_list() == ["g"]
+  editor.double_click(Touch(Vec(0.0, 50.0)))
+  expect editor.chosen == ["a"] && editor.selection.open == "g"
+  editor = click(editor, 200.0, 50.0)
+  expect editor.chosen == ["b"] && editor.selection.open == "g"
+  editor = click(editor, 400.0, 50.0)
+  expect editor.chosen == ["c"] && editor.selection.open == none
+}
+
+test "Cmd/Ctrl-click exclusively select element under pointer" {
+  let editor =
+    editor_with([a.with(groups: ["in", "out"]), b.with(groups: ["in", "out"]), c.with(groups: ["out"])])
+  let deep = click(editor, 0.0, 50.0, held: Held(control: true))
+  expect deep.chosen == ["a"] && deep.selection.open == "in"
+}
+
+test "Alt-click goes through what lies on top of each other" {
+  let solid = a.look.with(background: "#ffc9c9")
+  var editor = editor_with([a.with(look: solid), a.with(id: "b", look: solid), a.with(id: "c", look: solid)])
+  editor = click(editor, 50.0, 50.0)
+  expect editor.chosen == ["c"]
+  for next in ["b", "a", "c"] {
+    editor = click(editor, 50.0, 50.0, held: Held(alt: true))
+    expect editor.chosen == [next]
+  }
+}
+
+test "locked elements can't be selected or moved, and hide what is below" {
+  let solid = a.look.with(background: "#ffc9c9")
+  var editor = editor_with([a.with(look: solid), a.with(id: "b", look: solid, is_locked: true)])
+  editor = pull(editor, from: Vec(50.0, 50.0), to: Vec(80.0, 50.0))
+  expect editor.board.get("a")?.x == 0.0 && editor.board.get("b")?.x == 0.0
+  expect !editor.selection.ids.contains("b")
+}
+
+test "resizes with a handle, and turns with the one above" {
+  var editor = editor_with([a])
+  editor.select_one("a")
+  editor = pull(editor, from: Vec(106.0, 106.0), to: Vec(156.0, 126.0))
+  let wide = editor.board.get("a")
+  expect wide?.width == 150.0 && wide?.height == 120.0
+  editor = pull(editor, from: Vec(75.0, -22.0), to: Vec(200.0, 60.0))
+  expect ((editor.board.get("a")?.angle ?? 0.0) - float.pi / 2.0).abs() < 0.0001
+  expect editor.history.past.count == 2
+}
+
+test "panning with the hand, the wheel button, and the second button" {
+  var editor = editor_with([a])
+  editor.take(.hand)
+  editor = pull(editor, from: .zero, to: Vec(30.0, 40.0))
+  expect editor.camera.scroll == Vec(30.0, 40.0)
+  editor.take(.selection)
+  editor.press(Touch(.zero, button: .second))
+  editor.move(Touch(Vec(3.0, 0.0), button: .second))
+  expect !editor.grab.has_moved
+  editor.move(Touch(Vec(10.0, 0.0), button: .second))
+  expect editor.grab.has_moved && editor.camera.scroll == Vec(40.0, 40.0)
+}
+
+test "once a pen was seen, fingers move the board" {
+  var editor = editor_with([])
+  editor.take(.freehand)
+  editor.press(Touch(.zero, hold: .pen, pressure: 0.3))
+  editor.release(Touch(Vec(20.0, 0.0), hold: .pen, pressure: 0.3))
+  expect editor.board.all.count == 1 && !editor.board.all[0].pressing.is_constant
+  editor.press(Touch(.zero, hold: .touch))
+  editor.move(Touch(Vec(50.0, 0.0), hold: .touch))
+  editor.release(Touch(Vec(50.0, 0.0), hold: .touch))
+  expect editor.board.all.count == 1 && editor.camera.scroll == Vec(50.0, 0.0)
+}
+
+test "a second finger takes back the start of a freehand line" {
+  var editor = editor_with([])
+  editor.take(.freehand)
+  editor.press(Touch(.zero, hold: .touch))
+  editor.move(Touch(Vec(5.0, 0.0), hold: .touch))
+  editor.give_up()
+  expect editor.board.all.is_empty && editor.act == .nothing && editor.history.past.is_empty
+}
+
+test "a wheel moves the board, and zooms with Control, when it is held, or with a mouse" {
+  let turned = (editor: Editor, held: Held) => {
+    var next = editor
+    next.wheel(Vec(0.0, 10.0), at: .zero, held: held)
+    return next.camera
+  }
+  let editor = editor_with([a])
+  expect turned(editor, Held()).scroll == Vec(0.0, -10.0)
+  expect turned(editor, Held(shift: true)).scroll == Vec(-10.0, 0.0)
+  expect turned(editor, Held(shift: true, control: true)).scroll == Vec(0.0, -10.0)
+  expect turned(editor, Held(control: true)).zoom == 0.9
+  expect turned(editor.with(zooms_by_wheel: true), Held()).zoom == 0.9
+  var held = editor
+  held.press(Touch(Vec(5.0, 5.0), button: .middle))
+  expect turned(held, Held()).zoom == 0.9
+}

@@ -1,0 +1,243 @@
+//! A lane with values over time: a controller, the pitch bend, or the tempo. Each value counts until the next one.
+
+import commands.{commands}
+import controllers.{PaneMode}
+import curves.{Curve}
+import desk.{LineTool, desk}
+import editor.{Picked, editor}
+import lane_menu.{LaneMenu}
+import lane_paint.{CurvePreview, LaneLine, LineInk}
+import lane_space.{LaneDot, LaneSpace, dot_at, dot_before}
+import lanes.{Lane, LaneItem, LanePoint, moved_items, seen_items}
+import playback.{playback}
+import roll_paint.{BeatGrid}
+import snap.{Snap}
+import stage.{Playhead}
+import track.{Track}
+import track_colors.{track_tint}
+
+enum Held {
+  case nothing
+  case drawing(last: LanePoint)
+  /// A line or a curve that comes when the pointer is released.
+  case lining(from: Point, to: Point)
+  case marking(from: int)
+  case moving(items: List<LaneItem>, grabbed: LaneItem, start: LanePoint, has_begun: bool)
+  case scrolling(from: Point)
+}
+
+export component LaneGraph {
+  property lane: Lane
+  property snap: Snap
+  consume commands
+  consume desk
+  consume editor
+  consume playback
+
+  state held: Held = .nothing
+  state room = Size(800px, 200px)
+  state menu: Point? = none
+  /// Wheel events don't say where the pointer is.
+  state over: Point = Point(0px, 0px)
+
+  computed track: Track = editor.song.track(commands.lane_track(lane)) ?? Track()
+  computed place: LaneSpace = LaneSpace(time: desk.time, highest: lane.highest, height: room.height / 1px)
+  computed items: List<LaneItem> =
+    seen_items(track.items(lane), desk.time.from.floor() - 1, desk.time.to.ceil() + 1)
+  computed dots: List<LaneDot> = place.dots(items)
+  computed picked: Picked = editor.picked_in(.lane(lane))
+  /// The page for the tempo has no buttons for lines, so the choice in the other lanes doesn't count there.
+  computed line_tool: LineTool = if lane == .tempo { .free } else { desk.line_tool }
+  computed curve: Curve = if line_tool == .line { .linear } else { desk.curve }
+
+  func begin(p: Pointer) {
+    over = p.position
+    if lane != .tempo { desk.use_pane(.lane) }
+    let at = place.point_at(p.position)
+    match (p.button, desk.tool, line_tool) {
+      case (.middle, _, _) => held = .scrolling(from: p.position)
+      case (.secondary, _, _) {}
+      case (_, .selection, _) => choose(p, at)
+      case (_, .pencil, .free) => draw_from(at)
+      case _ => held = .lining(from: p.position, to: p.position)
+    }
+  }
+
+  /// The first value is right where the pointer is, and the others are at the parts of the measure.
+  func draw_from(at: LanePoint) {
+    editor.begin()
+    editor.pick_in(.lane(lane), Picked())
+    let tick = if lane == .tempo { snap.round(at.tick) } else { at.tick.round() }
+    commands.edit_lane(lane, track => {
+      var changed = track
+      let _ = changed.put_item(lane, tick, at.value)
+      return changed
+    })
+    if let .channel(_, message) = lane.message(at.value) { playback.send(track.channel ?? 0, message) }
+    held = .drawing(last: at)
+  }
+
+  func choose(p: Pointer, at: LanePoint) {
+    if let dot = dot_at(dots, p.position, is_touch: p.kind == .touch),
+        let item = items.find(i => i.id == dot.id) {
+      if !picked.ids.contains(dot.id) { commands.pick_values(lane, [dot.id]) }
+      held = .moving(items: track.items_with(lane, picked.ids), grabbed: item, start: at, has_begun: false)
+      return
+    }
+    let tick = marked(at.tick)
+    if !playback.is_playing && lane != .tempo { playback.seek(tick) }
+    editor.pick_in(.lane(lane), Picked(from: tick, to: tick))
+    held = .marking(from: tick)
+  }
+
+  /// On the page for the tempo, the marked part can begin and end between two lines.
+  func marked(tick: float) -> int = if lane == .tempo { tick.round() } else { snap.round(tick) }
+
+  func move(p: Pointer) {
+    let at = place.point_at(p.position)
+    match held {
+      case nothing {}
+      case drawing(last) {
+        draw_line(last, at, .linear)
+        held = .drawing(last: at)
+      }
+      case lining(from, _) => held = .lining(from: from, to: p.position)
+      case marking(from) {
+        let to = marked(at.tick)
+        editor.pick_in(.lane(lane), Picked(from: min(from, to), to: max(from, to)))
+      }
+      case moving(items, grabbed, start, has_begun) {
+        let wanted = float(grabbed.tick) + at.tick - start.tick
+        let tick = if p.modifiers.shift { wanted.round() } else { snap.round(wanted) }
+        let changed = moved_items(items, tick - grabbed.tick, at.value - start.value, lane.highest)
+        if !has_begun && changed == items { return }
+        if !has_begun {
+          editor.begin()
+          held = .moving(items: items, grabbed: grabbed, start: start, has_begun: true)
+        }
+        set_items(changed)
+      }
+      case scrolling(from) {
+        desk.set_follows(false)
+        desk.scroll_by((from.x - p.position.x) / 1px, 0.0)
+        held = .scrolling(from: p.position)
+      }
+    }
+  }
+
+  func draw_line(from: LanePoint, to: LanePoint, shape: Curve) {
+    commands.edit_lane(lane, track => {
+      var changed = track
+      changed.draw_line(lane, from, to, snap, curve: t => shape.at(t))
+      return changed
+    })
+  }
+
+  func set_items(items: List<LaneItem>) {
+    commands.edit_lane(lane, track => {
+      var changed = track
+      changed.set_items(lane, items)
+      return changed
+    })
+  }
+
+  func end() {
+    match held {
+      case lining(from, to) {
+        editor.begin()
+        editor.pick_in(.lane(lane), Picked())
+        draw_line(place.point_at(from), place.point_at(to), curve)
+      }
+      case marking(_) {
+        let from = picked.from ?? 0
+        let inside = track.items(lane).filter(i => i.tick >= from && i.tick < picked.to)
+        commands.pick_values(lane, Set.from(inside.map(i => i.id)))
+      }
+      case moving(_, _, _, has_begun) if has_begun {
+        let ids = picked.ids
+        commands.edit_lane(lane, track => {
+          var changed = track
+          changed.remove_covered(lane, ids)
+          return changed
+        })
+      }
+      case _ {}
+    }
+    held = .nothing
+  }
+
+  func wheel(w: Wheel) {
+    if lane == .tempo && !w.modifiers.shift && w.delta.y != 0px {
+      if let dot = dot_before(dots, over.x), let item = items.find(i => i.id == dot.id) {
+        let bpm = max(item.value.floor() + (if w.delta.y > 0px { -1 } else { 1 }), 1)
+        editor.begin()
+        set_items([item.with(value: float(bpm))])
+        return
+      }
+    }
+    desk.wheel_time(w, over)
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    clip: true,
+    background: color.lane,
+    cursor: if desk.tool == .pencil { .crosshair } else { .auto },
+    on pointer_down(p) => begin(p),
+    on pointer_move(p) {
+      over = p.position
+      move(p)
+    },
+    on pointer_up => end(),
+    on pointer_cancel => end(),
+    on wheel(w) => wheel(w),
+    on context_menu(p) => if lane != .tempo { menu = p.position },
+    on resize(size) => room = size,
+    role: .group,
+    label: "Values of ${PaneMode.lane(lane).name}",
+    focusable: true,
+    focus_ring: .clear,
+    on focus => if lane != .tempo { desk.use_pane(.lane) },
+    when focus_visible { set border = color.focus },
+  ) {
+    BeatGrid(
+      beats: desk.beats,
+      line: color.grid,
+      line_strong: color.grid_strong,
+      levels: if lane == .tempo {
+        tempo_levels.map(v => place.y(float(v)))
+      } else {
+        [place.y(float(lane.zero))]
+      },
+      width: .fill,
+      height: .fill,
+    )
+    LaneLine(
+      dots: dots,
+      chosen: picked.ids,
+      base: place.y(float(lane.zero)),
+      ink: LineInk(line: track_tint(track, color.accent), chosen: color.surface_raised),
+      width: .fill,
+      height: .fill,
+    )
+    if let from = picked.from {
+      let left = place.x(float(from))
+      Box(
+        width: max(place.x(float(picked.to)) - left, 1px),
+        height: .fill,
+        offset_x: left,
+        background: color.accent.faded(10%),
+        border: color.accent,
+      )
+    }
+    if let .lining(from, to) = held {
+      CurvePreview(from: from, to: to, curve: curve, ink: color.accent, width: .fill, height: .fill)
+    }
+    Playhead()
+    if let at = menu { LaneMenu(at: at, lane: lane, on close => menu = none) }
+  }
+}
+
+/// Lines and labels at the side of the tempo.
+export const tempo_levels: List<int> = (1..10).map(n => n * 30)

@@ -112,6 +112,7 @@ enum Ink<'a> {
         pixels: &'a [u32],
         bounds: IRect,
         replace: bool,
+        opacity: u8,
     },
 }
 
@@ -195,8 +196,14 @@ impl Canvas<'_> {
                 pixels,
                 bounds,
                 replace: true,
-            } => Some(Shader::replacement(pixels, bounds)),
-            Ink::Pixels { pixels, bounds, .. } => Some(Shader::pixels(pixels, bounds, false, 255)),
+                opacity,
+            } => Some(Shader::replacement(pixels, bounds, opacity)),
+            Ink::Pixels {
+                pixels,
+                bounds,
+                opacity,
+                ..
+            } => Some(Shader::pixels(pixels, bounds, false, opacity)),
         };
         let Some(shader) = shader else { return };
         let (mut surface, touched) = target(&mut self.base, &mut self.touched, &mut self.layers);
@@ -220,7 +227,8 @@ impl Canvas<'_> {
     /// What [`Painter::computed`] does.
     pub(crate) fn paint_computed(&mut self, computed: &Computed) {
         let visible = self.visible(&computed.rect);
-        if visible.is_empty() {
+        let opacity = computed.visible();
+        if visible.is_empty() || opacity == 0 {
             return;
         }
         let m = self.state.m;
@@ -245,6 +253,7 @@ impl Canvas<'_> {
             pixels: &pixels,
             bounds: visible,
             replace: computed.is_effect,
+            opacity,
         };
         self.fill_shape(&computed.rect.into(), &ink);
         self.r.computed = pixels;
@@ -403,7 +412,7 @@ impl Canvas<'_> {
                 (shader, layer.blend)
             }
             // What is behind a shape is replaced by its blurred version, even where it isn't opaque.
-            None => (Shader::replacement(&blur.pixels, area), Blend::Normal),
+            None => (Shader::replacement(&blur.pixels, area, 255), Blend::Normal),
         };
         let (mut surface, touched) = target(&mut self.base, &mut self.touched, &mut self.layers);
         let mut compose = Compose {

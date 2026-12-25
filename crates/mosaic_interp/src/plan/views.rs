@@ -229,25 +229,23 @@ impl<'p> Codes<'p, '_> {
         }
     }
 
-    fn part_of(&mut self, expr: &'p Expr, locals: &IndexVec<LocalId, Local>) -> Part {
-        self.part_with(expr, locals, false)
-    }
-
+    /// Code of a view. `theme` says that it runs again for another theme too, and `waits` that it needs the size of the instance.
     fn part_with(
         &mut self,
         expr: &'p Expr,
         locals: &IndexVec<LocalId, Local>,
         theme: bool,
+        waits: bool,
     ) -> Part {
         match self {
             Self::Block { planner, block, .. } => {
                 let (planner, block) = (*planner, *block);
                 match planner.quick_of(expr, locals, block) {
-                    Quick::Value(value) => Part::constant(value),
+                    Quick::Value(value) if !waits => Part::constant(value),
                     code => {
                         let mut found = planner.reads_of(expr);
                         found.theme |= theme;
-                        let waits = found.size;
+                        found.waits = waits;
                         Part {
                             code,
                             at: self.reaction(found),
@@ -291,7 +289,7 @@ impl<'p> Codes<'p, '_> {
     }
 
     fn part(&mut self, code: &'p mosaic_ir::Code) -> Part {
-        self.part_of(&code.expr, &code.locals)
+        self.part_with(&code.expr, &code.locals, false, code.needs_size)
     }
 
     /// What says whether the width of the instance has changed.
@@ -329,6 +327,7 @@ impl<'p> Codes<'p, '_> {
                         expr,
                         &code.locals,
                         slot.kind == ValueKind::Transition,
+                        false,
                     )),
                     SlotSource::SelfWidth(widths) => SlotValue::Width(widths, self.width()),
                 },
@@ -353,9 +352,8 @@ impl<'p> Codes<'p, '_> {
                 source,
             });
         }
-        let theme = theme_prop()
-            .and_then(|prop| attrs.iter().find(|a| a.prop == prop))
-            .map(|a| self.part(&a.value));
+        let theme = attrs.iter().find(|a| a.prop == PropId::Theme);
+        let theme = theme.map(|a| self.part(&a.value));
         Ok(LayerPlan {
             style: layer.style,
             slots,
@@ -450,11 +448,6 @@ fn exits(style: &Style) -> Vec<u8> {
         _ => None,
     });
     exits.collect()
-}
-
-/// The property `theme`, as soon as there is one.
-fn theme_prop() -> Option<PropId> {
-    PropId::from_name("theme")
 }
 
 fn too_many(error: TooManySlots) -> Trap {
@@ -609,11 +602,12 @@ impl<'p> Builder<'p> {
 
     /// Code that belongs to a view in one block, but uses names that another one inside binds.
     fn inside(&mut self, code: &'p mosaic_ir::Code, block: BlockId, home: BlockId) -> Part {
+        let waits = code.needs_size;
         match self.planner.quick(code, home) {
-            Quick::Value(value) => Part::constant(value),
+            Quick::Value(value) if !waits => Part::constant(value),
             quick => {
-                let found = self.planner.reads(code);
-                let waits = found.size;
+                let mut found = self.planner.reads(code);
+                found.waits = waits;
                 Part {
                     code: quick,
                     at: self.codes(block).reaction(found),

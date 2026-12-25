@@ -19,6 +19,13 @@ func g(x: int?) -> bool = x == nil
 >> syntax.none 2:32 `nil`: `nil` is written `none`
 >>   fix (certain): write `none`: 2:32 `nil` -> `none`
 
+## the direction of the text is a fact
+component A {
+  computed is_mirrored = direction == .right_to_left
+  Text(match direction { case left_to_right => "left"; case right_to_left => if is_mirrored { "right" } else { "" } })
+}
+func f() -> bool = direction == .right_to_left
+
 ## duplicates
 func f() { }
 func f() { }
@@ -28,6 +35,15 @@ enum A { case a }
 >>   1:6 `f`: the first one is here
 >> name.duplicate 4:6 `A`: this module already has something with the name `A`
 >>   3:8 `A`: the first one is here
+
+## what follows from two types with one name isn't said
+struct Meadow { a: int }
+enum Meadow {
+  case b
+  func same() -> Meadow = self
+}
+>> name.duplicate 2:6 `Meadow`: this module already has something with the name `Meadow`
+>>   1:8 `Meadow`: the first one is here
 
 ## duplicates in a block
 func f() -> int {
@@ -86,9 +102,9 @@ func f(xs: List<int>) -> int {
   return c
 }
 >> warning name.unused 2:7 `a`: nothing uses the name `a`
->>   fix (certain): use `_` where a value isn't needed: 2:7 `a` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 2:7 `a` -> `_`
 >> warning name.unused 3:7 `b`: nothing uses the name `b`
->>   fix (certain): use `_` where a value isn't needed: 3:7 `b` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 3:7 `b` -> `_`
 >> warning name.unused 4:7 `x`: nothing uses the name `x`
 >>   fix (certain): use `_` where a value isn't needed: 4:7 `x` -> `_`
 >> warning name.unused 7:11 `d`: nothing uses the name `d`
@@ -253,6 +269,47 @@ const d = T
 >> name.not_a_value 5:11 `int`: `int` is a type, not a value
 >> name.not_a_value 7:11 `T`: `T` is a trait, not a value
 
+## names of components from elsewhere
+component Card {
+  consume title
+  state on = false
+  Column {
+    VStack { Text("a") }
+    Title("b")
+    a("c", href: "/d")
+    Text(title)
+    Text("$label")
+    Box(paddingTop: 2px, bg: color.surface, backgroundColor: color.line, on press => on = true, on tap => on = false)
+    if on { Label("d") }
+  }
+}
+func f() -> string { println(a); return title }
+>> name.unknown 2:11 `title`: there is no service or context `title` here
+>> name.unknown 5:5 `VStack`: there is no name `VStack` here
+>>   fix (certain): use `Column`: 5:5 `VStack` -> `Column`
+>> name.unknown 6:5 `Title`: there is no name `Title` here
+>>   fix (likely): use `Heading`: 6:5 `Title` -> `Heading`
+>> name.unknown 7:5 `a`: there is no name `a` here
+>>   fix (likely): use `Link`: 7:5 `a` -> `Link`
+>> name.unknown 9:12 `label`: there is no name `label` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> component.unknown_argument 10:9 `paddingTop`: `Box` has no property `paddingTop`
+>>   fix (certain): use `pad_top`: 10:9 `paddingTop` -> `pad_top`
+>> component.unknown_argument 10:26 `bg`: `Box` has no property `bg`
+>>   fix (likely): use `background`: 10:26 `bg` -> `background`
+>> component.unknown_argument 10:45 `backgroundColor`: `Box` has no property `backgroundColor`
+>>   fix (likely): use `background`: 10:45 `backgroundColor` -> `background`
+>> event.unknown 10:77 `press`: neither `Box` nor views in general have an event `press`
+>>   fix (likely): use `click`: 10:77 `press` -> `click`
+>> event.unknown 10:100 `tap`: neither `Box` nor views in general have an event `tap`
+>>   fix (likely): use `click`: 10:100 `tap` -> `click`
+>> call.not_callable 11:13 `Label`: `Label` can't be called
+>>   note: a value of it is one of its cases: `Label.text` and `Label.decorative`
+>> name.unknown 14:22 `println`: there is no name `println` here
+>>   fix (certain): use `print`: 14:22 `println` -> `print`
+>> name.unknown 14:30 `a`: there is no name `a` here
+>> name.unknown 14:41 `title`: there is no name `title` here
+
 ## a case with payload without it
 enum Shape { case circle(int)  case dot }
 const a: Shape = Shape.circle
@@ -349,3 +406,58 @@ func a() -> int = go(1, extend: true) + go(2, extend: false)
 extend int { func half() -> int = self / 2 }
 >> syntax.reserved 1:18 `extend`: `extend` is a keyword and can't be a name
 >>   fix (likely): write `extend_`: 1:24 `` -> `_`, 1:50 `` -> `_`, 2:31 `` -> `_`, 2:53 `` -> `_`
+
+## a member hides a function with the same name
+struct Song {
+  name: string
+  func max(a: int) -> int = max(a, 5)
+  computed cells: int = cells("a")
+}
+func cells(a: string) -> int = a.count
+func title(a: string) -> string = a
+component Card {
+  property title: string
+  Text(title("a"))
+}
+>> call.arguments 3:36 `5`: `max` takes 1 argument, and is given 2
+>>   note: its parameters: `a: int`
+>>   note: here, `max` is the function of `Song`, which hides the function that every module knows, so it needs another name
+>> call.not_callable 4:25 `cells`: `cells` is an `int`, not a function
+>>   note: here, `cells` is the computed value of `Song`, which hides the function in this module, so one of the two needs another name
+>> call.not_callable 10:8 `title`: `title` is a `string`, not a function
+>>   note: here, `title` is the property of `Card`, which hides the function in this module, so one of the two needs another name
+
+## a function of a type with the name of a built-in type
+struct Layout {
+  func all() -> List<int> = image(2)
+  func other() -> List<int> = float(2)
+  func image(rows: int) -> List<int> = [rows]
+  func float(rows: int) -> List<int> = [rows]
+  func fine() -> List<int> = self.float(int(float(2).round()))
+}
+>> call.not_callable 2:29 `image`: `image` can't be called
+>>   note: `image` always means the built-in type, and the function of `Layout` is `self.image`
+>>   fix (likely): call `self.image`: 2:29 `` -> `self.`
+>> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
+>>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
+>>   fix (likely): call `self.float`: 3:31 `` -> `self.`
+
+## a name after its block
+
+func f(open: bool, items: List<int>) -> int {
+  if open {
+    let size = 3
+    print("$size")
+  }
+  for item in items {
+    print("$item")
+  }
+  return size + item
+}
+
+## what the parser didn't understand, once
+
+func f(x: int) -> int {
+  if x > 3 { return 1 }
+  throw "too small"
+}

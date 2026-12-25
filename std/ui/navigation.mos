@@ -7,10 +7,16 @@ export component Tabs<T: Equatable> {
   property options: List<T>
   /// The words for an option.
   property name: (T) -> string
+  /// A number after the words, such as how many things are behind it: `count: t => people_in(t).count`. No number stands where it
+  /// gives `none`.
+  property count: ((T) -> int?)? = none
   property value: T
   /// What the chosen one shows.
   property children: View
   event change(value: T)
+
+  func counted(option: T) -> string =
+    if let number = count { number(option).map(n => "$n") ?? "" } else { "" }
 
   Column(gap: space.lg) {
     Box(align: .bottom_start) {
@@ -23,6 +29,7 @@ export component Tabs<T: Equatable> {
             Column(
               role: .tab,
               label: name(option),
+              hint: counted(option),
               selected: chosen,
               min_height: control.line,
               pad_x: space.sm,
@@ -40,7 +47,12 @@ export component Tabs<T: Equatable> {
             ) {
               // It has the same room above it as below, and none where lines are cells.
               Box(height: 0px)
-              Text(name(option), overflow: .clip)
+              Row(gap: raw 6px) {
+                Text(name(option), overflow: .clip)
+                if counted(option) != "" {
+                  Text(counted(option), font: font.caption.numeric, color: color.text_muted)
+                }
+              }
               if chosen {
                 Box(height: 2px, background: color.accent, shared: "tab-line")
               } else {
@@ -135,6 +147,8 @@ export enum BarEdge { case top  case bottom }
 /// letters of it are left, the actions go onto a line of their own. It is as wide as there is room.
 export component Bar {
   property title: string = ""
+  /// How many lines the title may have. What is longer ends with "…".
+  property max_lines: int = 1
   /// Small, below the title, and beside it where the bar is too low for both.
   property text: string = ""
   /// Shows an arrow before the title that leads back, as in a `Page`.
@@ -209,6 +223,7 @@ export component Bar {
         level: level,
         font: if height < control.bar { font.label } else { font.subheading },
         overflow: .ellipsis,
+        max_lines: max_lines,
       )
     }
     if text != "" {
@@ -390,7 +405,7 @@ component SidePanel {
 /// themselves. Content with its own `Bar`s and `Scroll` goes into a `Column(height: 100%)`. The details stand at the end of the window, 360px
 /// wide, and keep what is written into them when the window gets narrower.
 export component DetailLayout {
-  /// Of the details. Beside it is a cross that closes them.
+  /// Of the details, up to two lines. Beside it is a cross that closes them.
   property title: string
   /// Whether the details are shown.
   property open: bool
@@ -496,7 +511,7 @@ component DetailPanel {
       text_align: .start,
     ) {
       provide in_pane = true {
-        Bar(title: title, level: 2) {
+        Bar(title: title, level: 2, max_lines: 2) {
           // Its picture ends where the content ends.
           IconButton(icon: .x, label: "Close", offset_x: raw 9px, on click => close())
         }
@@ -668,14 +683,73 @@ layout SideActions(high: px, gap: px) {
   }
 }
 
-/// A line that opens to show more.
+/// A line that opens to show more. Several belong into a `RowGroup`, where each is a row by itself.
+///
+/// ```mosaic
+/// RowGroup {
+///   for i in past key i.id {
+///     Disclosure(i.title, text: i.day, end: Badge(i.state)) { i.report }
+///   }
+/// }
+/// ```
 export component Disclosure {
   property title: string
+  /// Below the title, also while it is closed.
+  property text: string = ""
+  /// At the end of the line: a `Badge`, a number, a date.
+  property end: View? = none
   property children: View
   /// Open at first.
   property start_open: bool = false
+  consume in_row_group
   state open = start_open
-  Column {
+
+  if in_row_group {
+    Column(border_top: if look.ruled { Border(color.line) } else { .off }) {
+      provide in_row_group = false {
+        ListRow(
+          title: title,
+          text: text,
+          lead: arrow(),
+          // What a question or a report is about is never cut.
+          max_lines: 0,
+          role: .button,
+          label: title,
+          hint: text,
+          expanded: open,
+          cursor: .pointer,
+          when hovered && !disabled { set background = color.hover },
+          when pressed && !disabled { set background = color.press },
+          when disabled { set cursor = .not_allowed },
+          on click => open = !open,
+        ) {
+          if let view = end { view }
+        }
+        // Below the words, where a `ListRow` has them.
+        if open {
+          // Rows and tables in it reach out, as in a `Card`, so that their words begin below the title.
+          provide card_pad = space.lg {
+            content(Insets(start: space.lg + control.icon + space.md, end: space.lg, bottom: space.lg))
+          }
+        }
+      }
+    }
+  } else {
+    alone()
+  }
+
+  func arrow() -> View = Icon(
+    .chevron_right,
+    size: control.icon,
+    color: color.text_muted,
+    rotate: if open { 90deg } else { 0deg },
+    animate: motion.settle,
+  )
+
+  func content(room: Insets) -> View =
+    Column(gap: space.md, pad: room, font: font.small, enter: .expand, exit: .expand) { children }
+
+  func alone() -> View = Column {
     DisclosureLine(by: space.sm) {
       Row(
         role: .button,
@@ -696,27 +770,18 @@ export component Disclosure {
         on click => open = !open,
       ) {
         // In the middle of the first line.
-        Box(pad_top: space.xxs) {
-          Icon(
-            .chevron_right,
-            size: control.icon,
-            color: color.text_muted,
-            rotate: if open { 90deg } else { 0deg },
-            animate: motion.settle,
-          )
+        Box(pad_top: space.xxs) { arrow() }
+        Column(fill: true, min_width: 0px, gap: space.xxs) {
+          Text(title, font: font.label)
+          if text != "" { Text(text, font: font.small, color: color.text_muted) }
         }
-        Text(title, font: font.label)
+        if let view = end {
+          Row(font: font.small.numeric, color: color.text_muted) { view }
+        }
       }
     }
     if open {
-      Column(
-        gap: space.md,
-        pad_start: control.icon + space.sm,
-        pad_bottom: space.lg,
-        font: font.small,
-        enter: .expand,
-        exit: .expand,
-      ) { children }
+      content(Insets(start: control.icon + space.sm, bottom: space.lg))
     }
   }
 }

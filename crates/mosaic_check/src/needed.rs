@@ -272,7 +272,7 @@ fn default(param: &Param) -> Option<Span> {
 fn type_members(members: &[TypeMember], out: &mut Vec<Span>) {
     for member in members {
         match member {
-            TypeMember::Const(_, of) => constant(of, out),
+            TypeMember::Const { decl: of, .. } => constant(of, out),
             TypeMember::Computed { value, .. } => out.extend(value.iter().map(|v| v.span)),
             TypeMember::Func(of) => func(of, out),
         }

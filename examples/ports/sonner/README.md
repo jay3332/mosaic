@@ -39,7 +39,7 @@ component Page {
 | The original's test pages | 555 | 11,255 |
 | `main.mos`, `demo.mos`, `samples.mos` | 289 | 8,381 |
 | The original's tests | 431 | 20,713 |
-| Tests here, with the small components and functions that they need | 840 | 29,031 |
+| Tests here, with the small components and functions that they need | 874 | 30,227 |
 
 Counted the same way on both sides: no blank lines and no comments, and characters without indentation. Some of the difference comes from what was left out, see below.
 
@@ -162,13 +162,13 @@ Here two boxes stand in each other: one moves, the other one fades. That gives t
 
 ## How it was tested
 
-`mosaic check` finds no problems, and `mosaic fmt --check` nothing to format. The check doesn't look at tests, themes, `app` and templates yet.
+`mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-There is no command that runs tests yet either. So those that only call functions were run in the interpreter, as functions. 52 tests ran, and all of them passed. They cover `toast.mos`, `store.mos`, `countdown.mos`, `swipe.mos`, `stack.mos`, the parts of `look.mos` that calculate, and the comparison of the hotkey.
+There are 97 tests, and 96 of them pass. 52 only call functions. They cover `toast.mos`, `store.mos`, `countdown.mos`, `swipe.mos`, `stack.mos`, the parts of `look.mos` that calculate, and the comparison of the hotkey. The other 45, in `basic.mos`, `updates.mos` and `more.mos`, render a `Toaster` with a clock that they move themselves. They press the buttons of the page, swipe, move the pointer over the stack, wait, and open the stack with a hotkey.
 
-43 tests **have not run**: those in `basic.mos`, `updates.mos` and `more.mos` that render a `Toaster`, because Mosaic can't run such tests yet. The types in them were checked, except in the lines that use a `TestClock`.
+The one that **doesn't pass** is "ReactNode description is rendered". It is right, and so is the program. But Mosaic's engine confuses a function such as `() => Text("…")` in a component with the view that it makes, and stops when it is called.
 
-The page was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: the stack, closed and open under the pointer, all kinds in both sets of colors, buttons in a toast, a promise from loading to success, a high toast, and three places at once. All of them are right. Two things don't work there yet, both in the engine: "A view as description" stops the program, and a toaster with another look than the page has the one of the page. The swipe, the focus and the hotkey haven't been tried.
+The page was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: the stack, closed and open under the pointer, all kinds in both sets of colors, buttons in a toast, a promise from loading to success, a high toast, and three places at once. All of them are right. Two things don't work there yet, both in the engine: "A view as description" stops the program, and a toaster with another look than the page has the one of the page. The swipe and the focus were only tried in the tests.
 
 Most of the tests that render have the names of the original's tests. These of the original have no counterpart:
 

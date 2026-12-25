@@ -352,8 +352,44 @@ export service shown { state secret: Secret?; func f() }
 >>   note: other values go into a text with an interpolation: `"…${count}"`
 >>   fix (likely): use an interpolation: 7:30 `count + "a"` -> `"${count}a"`
 >> type.mismatch 7:60 `3`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 7:60 `3` -> `"3"`
+>>   fix (likely): write it as a text: 7:60 `3` -> `"3"`
 >> assign.target 8:16 `count`: this is a computed value, so nothing can be assigned to it
 >> export.private_type 10:38 `Secret`: this is exported, but the type `Secret` in it isn't, so others couldn't name it
 >>   1:8 `Secret`: `Secret` is declared here
 >>   fix (likely): export `Secret` too: 1:1 `` -> `export `
+
+## an implementation doesn't have to use what its service consumes
+service rates { func now() -> float = 1.5 }
+service prices {
+  consume rates
+  func in_euros(price: float) -> float = price * rates.now()
+}
+service FakePrices for prices { func in_euros(price: float) -> float = price }
+component Page { consume prices; Text("${prices.in_euros(2.0)}") }
+test "a price" { expect (render Page() with { prices: FakePrices() }).text == "2" }
+
+## tasks that are started without saying what the function needs
+
+async func save(text: string) needs {} { print(text) }
+async func store(text: string) {
+  save(text)
+}
+func start(text: string) {
+  save(text)
+}
+
+## an implementation doesn't use what its service consumes
+
+service zone { state name = "UTC" }
+export service times {
+  consume zone
+  func now() -> int
+  func place() -> string = zone.name
+}
+export service Fixed for times {
+  func now() -> int = 3
+  func place() -> string = "UTC"
+}
+export service Real for times {
+  func now() -> int = 4
+}

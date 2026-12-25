@@ -207,7 +207,7 @@ impl<'p> Turns<'p> {
             for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
                     CellKind::State(code) => {
-                        if t.needs_size(&code.expr) {
+                        if code.needs_size {
                             let what =
                                 "a `state` whose first value needs the size of the component";
                             t.outside_if(Formula::TRUE, what);
@@ -419,7 +419,7 @@ impl<'p> Turns<'p> {
         let mut at = Some(node);
         while let Some(node) = at {
             let settings = m.scene.nodes[node.0 as usize].settings.clone();
-            for flag in [PropId::Hidden, PropId::HoverOnly] {
+            for flag in [PropId::Hidden, PropId::Inert, PropId::HoverOnly] {
                 usable = usable & !m.flag(&settings, flag);
             }
             at = m.g.node(node).parent;
@@ -438,9 +438,9 @@ impl<'p> Turns<'p> {
         }
         let m = &mut self.case.machine;
         let seen = &m.scene.nodes[node.0 as usize];
-        let disabled = seen.disabled.clone();
+        let is_off = seen.is_off();
         let settings = seen.settings.clone();
-        let mut can = there & !disabled;
+        let mut can = there & !is_off;
         if event == Change && m.g.node(node).kind == NodeKind::TextInput {
             // Enter still submits what stands there.
             can = can & !m.flag(&settings, PropId::ReadOnly);

@@ -85,6 +85,10 @@ impl<'a> Checker<'a> {
             let ViewTarget::Canvas(comp, _) = sig.target else {
                 continue;
             };
+            // Its code is only checked if the program uses it, and has no mistakes.
+            if self.is_known_right(self.comps[comp].module) {
+                continue;
+            }
             let funcs = self.program.comps[comp].funcs.clone();
             for (name, func) in &funcs {
                 self.no_effects_in_head(comp, *name, *func);
@@ -93,7 +97,10 @@ impl<'a> Checker<'a> {
             match funcs.iter().find(|(own, _)| *own == name) {
                 Some((_, func)) => {
                     self.has_shape(*func, ast, wanted);
-                    self.unused_helpers(comp, ast, wanted);
+                    // Code of the library that waits until something uses it hasn't said yet what it uses itself.
+                    if !self.is_known_right(self.comps[comp].module) {
+                        self.unused_helpers(comp, ast, wanted);
+                    }
                 }
                 None => self.no_function(comp, item, ast, wanted),
             }
@@ -238,14 +245,17 @@ impl<'a> Checker<'a> {
             _ => wanted,
         };
         let diagnostic = if let Some((name, func)) = meant
-            && (self.fits(func, wanted) || ast.funcs.len() == 1)
+            && self.fits(func, wanted)
         {
-            let status = match self.fits(func, wanted) {
-                true => FixStatus::Certain,
-                false => FixStatus::Likely,
-            };
             let span = self.program.funcs[func].span;
-            diagnostic.fix(status, format!("call `{name}` so"), span, wanted.name)
+            let title = format!("call `{name}` so");
+            diagnostic.fix(FixStatus::Certain, title, span, wanted.name)
+        } else if let Some((name, _)) = meant
+            && ast.funcs.len() == 1
+        {
+            diagnostic.note(format!(
+                "if `{name}` is meant, it needs this name and these parameters"
+            ))
         } else {
             let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
             let text = &self.project.sources.file(end.file).text[..end.start as usize];
@@ -260,6 +270,9 @@ impl<'a> Checker<'a> {
 
     /// Functions that neither the layout or drawing itself nor its other functions use.
     fn unused_helpers(&mut self, comp: CompId, ast: &'a ast::Primitive, wanted: &Wanted) {
+        if self.is_known_right(self.comps[comp].module) {
+            return;
+        }
         for func in &ast.funcs {
             let name = func.name;
             if name.name == wanted.name || self.comps[comp].used.contains(&name.name) {

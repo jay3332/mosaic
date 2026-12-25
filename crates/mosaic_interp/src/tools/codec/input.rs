@@ -57,6 +57,7 @@ pub(super) fn input(input: &Input) -> Json {
             super::modifiers(key.modifiers),
             key.repeated.into(),
             key.command.into(),
+            (&*key.base).into(),
         ]),
         Input::Text(text) => texts("text", text),
         Input::Compose { text, selection } => list([
@@ -128,7 +129,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
             precise: precise.as_bool()?,
             modifiers: read_modifiers(held)?,
         },
-        ("key", [time, named, typed, held, repeated, command]) => Input::Key {
+        ("key", [time, named, typed, held, repeated, command, base]) => Input::Key {
             time: read_num(time)?,
             key: Key {
                 named: read_place(&KEYS, named)?,
@@ -136,6 +137,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
                 modifiers: read_modifiers(held)?,
                 repeated: repeated.as_bool()?,
                 command: command.as_bool()?,
+                base: text(base)?,
             },
         },
         ("text", [typed]) => Input::Text(text(typed)?),

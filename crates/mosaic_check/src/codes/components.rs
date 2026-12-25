@@ -293,7 +293,7 @@ component Title {
     error(
         "computed.cycle",
         "The value needs itself",
-        "A computed value can't depend on itself, directly or through others. The message shows the way around.",
+        "A computed value can't depend on itself, directly or through others, in a component or in a type. A type may ask another value of the same type: `next.depth` in `depth` is fine. The message shows the way around.",
         r#"
 component Rectangle {
   computed width_now = height_now * 2
@@ -418,7 +418,7 @@ component Save {
     error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
-        "`self.width` and `self.height` can be read only if the root view gets its size from outside: with `.fill`, a length, or by being stretched. Otherwise the content would decide the size that decides the content. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
+        "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
         r#"
 component Name {
   Row(width: .hug) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }

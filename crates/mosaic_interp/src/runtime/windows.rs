@@ -316,7 +316,8 @@ impl Runtime {
         });
     }
 
-    /// Ends the program: windows from the last to the first, then services from the last made to the first, each in a turn.
+    /// Ends the program: windows from the last to the first, each in a turn, then all services from the last to the first in
+    /// one.
     pub fn end(&mut self) {
         let open: Vec<u32> = self.windows().collect();
         open.into_iter()
@@ -327,15 +328,17 @@ impl Runtime {
         {
             self.turn("the end of a test", |rt| rt.cancel(&task));
         }
-        while self.stopped.is_none()
-            && let Some(service) = self.services.last().cloned()
-        {
-            self.turn("the end of a service", |rt| {
+        if self.services.is_empty() {
+            return;
+        }
+        self.turn("the end of the services", |rt| {
+            // One that is made by a `defer` here is the last then.
+            while let Some(service) = rt.services.last().cloned() {
                 rt.remove_scope(&service)?;
                 rt.services.retain(|other| !Rc::ptr_eq(other, &service));
-                Ok(())
-            });
-        }
+            }
+            Ok(())
+        });
     }
 
     // Time and answers
@@ -398,7 +401,7 @@ impl Runtime {
         }
     }
 
-    /// The scene of a window of a test.
+    /// The scene of a window of a test. It shows what the test has changed before, such as the state of a service.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
         if self.is_in_turn && self.lent.is_none() {
             return Err(Trap::new(
@@ -406,6 +409,7 @@ impl Runtime {
                 "only the code of a test can look at what it has rendered",
             ));
         }
+        self.follow_test()?;
         Ok(self.scene_of(window))
     }
 

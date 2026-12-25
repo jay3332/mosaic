@@ -52,8 +52,8 @@ var alpha = [1: [2]]
 for alpha in ‹0..<3¦3› { print("$alpha") }
 === type.not_iterable
 func alpha(a: List<int>?) { for b in ‹a ?? []¦a› { print("$b") } }
-=== statement.no_loop stmt
-if true { ‹print("alpha")¦break› }
+=== statement.no_loop
+func alpha() { if true { ‹print("alpha")¦break› } }
 === statement.no_loop
 func alpha() { ‹return¦continue› }
 === statement.key stmt
@@ -128,6 +128,23 @@ import bravo
 const seventeen = «bravo.eighteen»
 --- bravo.mos
 ‹export ¦›const eighteen = 1
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four(bravo: Bravo) -> int = bravo.«eighteen»
+--- bravo.mos
+export struct Bravo {
+  ‹¦private ›eighteen: int = 3
+}
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four() -> Bravo = «Bravo»(nineteen: 3)
+--- bravo.mos
+export struct Bravo {
+  nineteen: int
+  ‹¦private ›eighteen: int‹ = 3¦›
+}
 === import.unused warning package
 --- main.mos
 import bravo.{«eighteen»}

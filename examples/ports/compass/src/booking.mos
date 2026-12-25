@@ -49,14 +49,14 @@ export component NewBooking {
 
 export component BookingScreen {
   property id: int
-  consume router, share, texts, trips
+  consume router, share, texts, toasts, trips
   async computed booking = trips.booking(id)
   state sharing = false
 
   async func send(trip: Booking) {
     if sharing { return }
     sharing = true
-    await share.send(share_text(trip, texts), title: trip.name)
+    if await share.send(share_text(trip, texts), title: trip.name) is .copied { toasts.show(texts.copied) }
     sharing = false
   }
 

@@ -188,6 +188,21 @@ impl Parser<'_> {
         })
     }
 
+    /// Reports `<S>` behind the name of something that has none, `what`, and goes on after it.
+    pub(super) fn no_type_params(&mut self, what: &str) {
+        if !(self.at(T::Lt) && self.same_line()) {
+            return;
+        }
+        let start = self.tok.span;
+        self.generics();
+        let span = start.to(self.prev.span);
+        self.report(Diagnostic::error(
+            "syntax.unexpected",
+            span,
+            format!("{what} has no type parameters"),
+        ));
+    }
+
     /// Like [`Self::list`] for `<…>`, which are not brackets elsewhere.
     fn angle_list<R>(
         &mut self,
@@ -482,6 +497,12 @@ impl Parser<'_> {
         let span = self.span_from(start);
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(start, end, "");
+        // What is behind another one than `&T` can change, or be missing.
+        let status = if self.slice(span) == "&" {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        };
         self.report(
             Diagnostic::error(
                 "syntax.reference",
@@ -489,7 +510,7 @@ impl Parser<'_> {
                 "there are no references or pointers",
             )
             .note("Every value is passed by value; copies are cheap.")
-            .fix_edits(FixStatus::Certain, "remove it", vec![edit]),
+            .fix_edits(status, "remove it", vec![edit]),
         );
         self.ty()
     }

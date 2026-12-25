@@ -1,0 +1,10 @@
+// Chapter 8, "Binding": the parameter of the event is any `string`, which doesn't fit the state.
+
+type Word = string where self.count >= 1
+
+component App {
+  state word: Word = "a"
+  TextField("word", value: bind word)
+}
+
+// error bind.type in line 7

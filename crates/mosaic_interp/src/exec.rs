@@ -14,11 +14,12 @@ use std::rc::Rc;
 use mosaic_ir::BinaryOp;
 
 use self::arithmetic::{bytes_op, int_op, overflow};
+pub(crate) use self::parts::to_text;
 use crate::code::{Chunk, Op, Pc, Register, Repr, bits};
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::runtime::Runtime;
-use crate::stack::Frame;
+use crate::stack::{Frame, window};
 use crate::value::{equal, identical};
 use crate::{Code, Fields, List, Trap, Value};
 
@@ -57,19 +58,29 @@ impl Runtime {
             let chunk: Rc<Chunk> = frame.chunk.clone();
             let scope: Option<Rc<Scope>> = frame.scope.clone();
             let (nb, vb) = (frame.n as usize, frame.v as usize);
-            let (ne, ve) = (
-                nb + chunk.size.numbers as usize,
-                vb + chunk.size.values as usize,
-            );
-            let mut pc = frame.pc as usize;
+            let ve = vb + chunk.size.values as usize;
+            let start = frame.pc as usize;
             let ops = &chunk.ops[..];
+            // The instructions that come next. Going through them is quicker than counting them.
+            let mut next = ops[start..].iter();
+            // The number of the instruction after the one that runs.
+            macro_rules! pc {
+                () => {
+                    ops.len() - next.len()
+                };
+            }
+            macro_rules! go {
+                ($to:expr) => {
+                    next = ops[$to as usize..].iter()
+                };
+            }
             'window: loop {
-                let n = &mut self.stack.numbers[nb..ne];
+                let n = window(&mut self.stack.numbers, nb);
                 let v = &mut self.stack.values[vb..ve];
                 // Leaves with a stop that happened in the last instruction.
                 macro_rules! stop {
                     ($trap:expr) => {
-                        return Err($trap.at(chunk.spans[pc - 1]))
+                        return Err($trap.at(chunk.spans[pc!() - 1]))
                     };
                 }
                 macro_rules! check {
@@ -121,7 +132,7 @@ impl Runtime {
                 macro_rules! jump_if {
                     ($cond:expr, $to:expr) => {
                         if $cond {
-                            pc = $to as usize;
+                            go!($to);
                         }
                     };
                 }
@@ -132,10 +143,10 @@ impl Runtime {
                             self.ticks -= 1;
                             if self.ticks == 0 {
                                 check!(self.tick());
-                                pc = $to as usize;
+                                go!($to);
                                 continue 'window;
                             }
-                            pc = $to as usize;
+                            go!($to);
                         }
                     };
                 }
@@ -158,18 +169,25 @@ impl Runtime {
                     };
                 }
                 loop {
-                    let op = ops[pc];
-                    pc += 1;
-                    match op {
+                    // Read where it is: with a copy of it, the loop takes a third longer.
+                    let op = next.next().expect("code ends by leaving");
+                    match *op {
                         // Constants and moving.
                         Op::Int { d, k } => set!(d, i64::from(k)),
                         Op::Num { d, k } => n[d as usize] = chunk.numbers[k as usize],
-                        Op::Val { d, k } => v[d as usize] = chunk.values[k as usize].clone(),
+                        Op::Nums { d, n: count, k } => {
+                            let numbers = &chunk.numbers[k as usize..][..count as usize];
+                            n[d as usize..][..count as usize].copy_from_slice(numbers);
+                        }
+                        Op::Val { d, k } => v[d as usize].put(chunk.values[k as usize].clone()),
                         Op::CopyN { d, s } => n[d as usize] = n[s as usize],
-                        Op::Copy { d, s } => v[d as usize] = v[s as usize].clone(),
-                        Op::Move { d, s } => v[d as usize] = v[s as usize].take(),
+                        Op::Copy { d, s } => v[d as usize].put(v[s as usize].clone()),
+                        Op::Move { d, s } => {
+                            let value = v[s as usize].take();
+                            v[d as usize].put(value);
+                        }
                         Op::Drop { s } => v[s as usize] = Value::Void,
-                        Op::Box { d, s, class } => v[d as usize] = class.value(n[s as usize]),
+                        Op::Box { d, s, class } => v[d as usize].put(class.value(n[s as usize])),
                         Op::Unbox { d, s } => n[d as usize] = bits(&v[s as usize]),
 
                         // `int`
@@ -248,6 +266,15 @@ impl Runtime {
                         Op::RemF { d, a, b } => {
                             set_float!(d, arithmetic::float(BinaryOp::Rem, float!(a), float!(b)))
                         }
+                        Op::AddMulF { d, a, b, c } => {
+                            set_float!(d, float!(a) + float!(b) * float!(c))
+                        }
+                        Op::SubMulF { d, a, b, c } => {
+                            set_float!(d, float!(a) - float!(b) * float!(c))
+                        }
+                        Op::MulSubF { d, a, b, c } => {
+                            set_float!(d, float!(b) * float!(c) - float!(a))
+                        }
                         Op::NegF { d, s } => set_float!(d, -float!(s)),
                         Op::Narrow { d, s } => set_float!(d, f64::from(float!(s) as f32)),
                         Op::FromInt { d, s, narrow } => {
@@ -291,7 +318,7 @@ impl Runtime {
                         }
 
                         // Jumps
-                        Op::Jump { to } => pc = to as usize,
+                        Op::Jump { to } => go!(to),
                         Op::Again { to } => again_if!(true, to),
                         Op::If { s, to } => jump_if!(n[s as usize] != 0, to),
                         Op::IfNot { s, to } => jump_if!(n[s as usize] == 0, to),
@@ -320,9 +347,9 @@ impl Runtime {
                             jump_if!(v[s as usize].as_case() != case, to)
                         }
                         Op::LoopLt { i, end, to } => {
-                            let next = int!(i).wrapping_add(1);
-                            set!(i, next);
-                            again_if!(next < int!(end), to);
+                            let after = int!(i).wrapping_add(1);
+                            set!(i, after);
+                            again_if!(after < int!(end), to);
                         }
                         Op::LoopLe { i, end, to } => {
                             let now = int!(i);
@@ -332,9 +359,9 @@ impl Runtime {
                             }
                         }
                         Op::LoopLtU { i, end, to } => {
-                            let next = n[i as usize].wrapping_add(1);
-                            n[i as usize] = next;
-                            again_if!(next < n[end as usize], to);
+                            let after = n[i as usize].wrapping_add(1);
+                            n[i as usize] = after;
+                            again_if!(after < n[end as usize], to);
                         }
                         Op::LoopLeU { i, end, to } => {
                             let now = n[i as usize];
@@ -347,7 +374,7 @@ impl Runtime {
                         // Parts
                         Op::Struct { d, at, n: count } => {
                             let parts = Fields::take(&mut v[at as usize..][..count as usize]);
-                            v[d as usize] = Value::Struct(parts);
+                            v[d as usize].put(Value::Struct(parts));
                         }
                         Op::Enum {
                             d,
@@ -356,14 +383,14 @@ impl Runtime {
                             case,
                         } => {
                             let parts = Fields::take(&mut v[at as usize..][..count as usize]);
-                            v[d as usize] = Value::Enum(case, parts);
+                            v[d as usize].put(Value::Enum(case, parts));
                         }
                         Op::List { d, at, n: count } => {
                             let items: Vec<Value> = v[at as usize..][..count as usize]
                                 .iter_mut()
                                 .map(Value::take)
                                 .collect();
-                            v[d as usize] = Value::List(List::from(items));
+                            v[d as usize].put(Value::List(List::from(items)));
                         }
                         Op::Extend { list, at, n: count } => {
                             check!(parts::extend(v, list, at, count));
@@ -384,39 +411,41 @@ impl Runtime {
                             v[map as usize] = to;
                         }
                         Op::Concat { d, at, n: count } => {
-                            let text =
-                                check!(parts::concat(&mut v[at as usize..][..count as usize]));
-                            v[d as usize] = text;
+                            let some = &mut v[at as usize..][..count as usize];
+                            let text = check!(parts::concat(some, &mut self.joined));
+                            v[d as usize].put(text);
                         }
                         Op::Field { d, s, i } => {
-                            v[d as usize] = v[s as usize].as_struct()[i as usize].clone()
+                            let value = v[s as usize].part(i as usize).clone();
+                            v[d as usize].put(value);
                         }
                         Op::FieldN { d, s, i } => {
-                            n[d as usize] = bits(&v[s as usize].as_struct()[i as usize])
+                            n[d as usize] = bits(v[s as usize].part(i as usize))
                         }
                         Op::Payload { d, s, i } => {
-                            v[d as usize] = v[s as usize].as_payload()[i as usize].clone()
+                            let value = v[s as usize].as_payload()[i as usize].clone();
+                            v[d as usize].put(value);
                         }
                         Op::PayloadN { d, s, i } => {
                             n[d as usize] = bits(&v[s as usize].as_payload()[i as usize])
                         }
                         Op::Some { d, s } => {
                             let inner = v[s as usize].take();
-                            v[d as usize] = Value::some(inner);
+                            v[d as usize].put(Value::some(inner));
                         }
                         Op::Unwrap { d, s } => {
                             let inner = match &v[s as usize] {
                                 Value::Some(inner) => (**inner).clone(),
                                 other => other.clone(),
                             };
-                            v[d as usize] = inner;
+                            v[d as usize].put(inner);
                         }
                         Op::ToText { d, s, how } => {
-                            v[d as usize] = parts::to_text(how, n[s as usize])
+                            v[d as usize].put(parts::to_text(how, n[s as usize]));
                         }
                         Op::TextView { d, s } => {
                             let text = v[s as usize].as_str().clone();
-                            v[d as usize] = Value::View(Rc::new(crate::value::View::Text(text)));
+                            v[d as usize].put(Value::View(Rc::new(crate::value::View::Text(text))));
                         }
 
                         // Collections
@@ -426,21 +455,46 @@ impl Runtime {
                             let index = int!(i);
                             let list = v[list as usize].as_list();
                             match usize::try_from(index).ok().and_then(|i| list.get(i)) {
-                                Some(item) => v[d as usize] = item,
+                                Some(item) => v[d as usize].put(item),
                                 None => stop!(Trap::index(index, list.len())),
                             }
                         }
                         Op::ItemN { d, list, i } => {
                             let index = int!(i);
                             let list = v[list as usize].as_list();
-                            match list.as_values().and_then(|items| items.get(index as usize)) {
-                                Some(item) => n[d as usize] = bits(item),
-                                None => match usize::try_from(index).ok().and_then(|i| list.get(i))
-                                {
-                                    Some(item) => n[d as usize] = bits(&item),
-                                    None => stop!(Trap::index(index, list.len())),
-                                },
+                            n[d as usize] = match list.item(index as usize) {
+                                Some(item) => bits(item),
+                                None => check!(parts::byte(list, index)),
+                            };
+                        }
+                        Op::ItemField { d, list, i, field } => {
+                            let item = check!(parts::item(v[list as usize].as_list(), int!(i)));
+                            let value = item.part(field as usize).clone();
+                            v[d as usize].put(value);
+                        }
+                        Op::ItemFieldN { d, list, i, field } => {
+                            let item = check!(parts::item(v[list as usize].as_list(), int!(i)));
+                            n[d as usize] = bits(item.part(field as usize));
+                        }
+                        Op::ItemFieldsN {
+                            d,
+                            e,
+                            list,
+                            i,
+                            fields: [first, second],
+                        } => {
+                            let item = check!(parts::item(v[list as usize].as_list(), int!(i)));
+                            let parts = item.places();
+                            n[d as usize] = bits(&parts[first as usize]);
+                            n[e as usize] = bits(&parts[second as usize]);
+                        }
+                        Op::PushN { list, s, class } => {
+                            let item = class.value(n[s as usize]);
+                            let list = v[list as usize].list_mut();
+                            if list.len() >= parts::CHECKED_ITEMS {
+                                check!(crate::value::room_for(list.len() + 1, size_of::<Value>()));
                             }
+                            list.push(item);
                         }
                         Op::Push { list, s } => {
                             let item = v[s as usize].take();
@@ -452,16 +506,16 @@ impl Runtime {
                         }
                         Op::MapGet { d, map, key } => {
                             let found = v[map as usize].as_map().get(&v[key as usize]).cloned();
-                            v[d as usize] = Value::option(found);
+                            v[d as usize].put(Value::option(found));
                         }
                         Op::NextItem { d, list, i, to } => {
                             let index = n[i as usize] as usize;
                             match v[list as usize].as_list().get(index) {
                                 Some(item) => {
-                                    v[d as usize] = item;
+                                    v[d as usize].put(item);
                                     n[i as usize] = index as u64 + 1;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextItemN { d, list, i, to } => {
@@ -476,7 +530,7 @@ impl Runtime {
                                     n[d as usize] = item;
                                     n[i as usize] = index as u64 + 1;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextEntry { d, map, i, to } => {
@@ -484,21 +538,21 @@ impl Runtime {
                             match found.map(|(next, key, value)| (next, key.clone(), value.clone()))
                             {
                                 Some((next, key, value)) => {
-                                    v[d as usize] = key;
+                                    v[d as usize].put(key);
                                     v[d as usize + 1] = value;
                                     n[i as usize] = next as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextInSet { d, set, i, to } => {
                             let found = v[set as usize].as_set().item_from(n[i as usize] as usize);
                             match found.map(|(next, item)| (next, item.clone())) {
                                 Some((next, item)) => {
-                                    v[d as usize] = item;
+                                    v[d as usize].put(item);
                                     n[i as usize] = next as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
                         Op::NextChar { d, text, i, to } => {
@@ -508,46 +562,102 @@ impl Runtime {
                                     n[d as usize] = u64::from(u32::from(c));
                                     n[i as usize] = (at + c.len_utf8()) as u64;
                                 }
-                                None => pc = to as usize,
+                                None => go!(to),
                             }
                         }
 
                         // Places
                         Op::SetField { target, i, s } => {
                             let value = v[s as usize].take();
-                            let old = parts::field_mut(&mut v[target as usize], i);
-                            *old = value;
+                            v[target as usize].part_mut(i as usize).put(value);
+                        }
+                        Op::SetFieldN {
+                            target,
+                            i,
+                            s,
+                            class,
+                        } => {
+                            let place = v[target as usize].part_mut(i as usize);
+                            class.write(n[s as usize], place);
                         }
                         Op::SetItem { list, i, s } => {
                             let value = v[s as usize].take();
                             check!(parts::set_item(v[list as usize].list_mut(), int!(i), value));
                         }
                         Op::SetItemN { list, i, s, class } => {
-                            let value = class.value(n[s as usize]);
-                            check!(parts::set_item(v[list as usize].list_mut(), int!(i), value));
+                            let list = v[list as usize].list_mut();
+                            check!(parts::set_number(list, int!(i), class, n[s as usize]));
+                        }
+                        Op::SetItemField { list, i, field, s } => {
+                            let value = v[s as usize].take();
+                            let list = v[list as usize].list_mut();
+                            let item = check!(parts::item_mut(list, int!(i)));
+                            item.part_mut(field as usize).put(value);
+                        }
+                        Op::SetItemFieldN {
+                            list,
+                            i,
+                            field,
+                            s,
+                            class,
+                        } => {
+                            let list = v[list as usize].list_mut();
+                            let item = check!(parts::item_mut(list, int!(i)));
+                            class.write(n[s as usize], item.part_mut(field as usize));
+                        }
+                        Op::SetItemFieldsN {
+                            list,
+                            i,
+                            fields: [first, second],
+                            s,
+                            t,
+                            class,
+                        } => {
+                            let list = v[list as usize].list_mut();
+                            let parts = check!(parts::item_mut(list, int!(i))).places_mut();
+                            class.write(n[s as usize], &mut parts[first as usize]);
+                            class.write(n[t as usize], &mut parts[second as usize]);
                         }
                         Op::GetPath { d, s, path } => {
-                            let steps = &chunk.paths[path as usize];
-                            let found = check!(parts::get(&v[s as usize], steps, n, v));
-                            v[d as usize] = found;
+                            let path = &chunk.paths[path as usize];
+                            let found =
+                                check!(parts::get(&v[s as usize], path, n, v, Value::clone));
+                            v[d as usize].put(found);
+                        }
+                        Op::GetPathN { d, s, path } => {
+                            let path = &chunk.paths[path as usize];
+                            n[d as usize] = check!(parts::get(&v[s as usize], path, n, v, bits));
                         }
                         Op::SetPath { target, s, path } => {
-                            let steps = &chunk.paths[path as usize];
-                            check!(parts::set(v, n, target, s, steps));
+                            let path = &chunk.paths[path as usize];
+                            let value = v[s as usize].take();
+                            check!(parts::set(v, n, target, value, path));
+                        }
+                        Op::SetPathN {
+                            target,
+                            s,
+                            class,
+                            path,
+                        } => {
+                            let path = &chunk.paths[path as usize];
+                            let number = (class, n[s as usize]);
+                            check!(parts::set_bits(v, n, target, number, path));
                         }
                         Op::TakePath { d, target, path } => {
-                            let steps = &chunk.paths[path as usize];
-                            check!(parts::take(v, n, target, d, steps));
+                            let path = &chunk.paths[path as usize];
+                            check!(parts::take(v, n, target, d, path));
                         }
 
                         // Cells
                         Op::Cell { d, hops, i } => {
-                            v[d as usize] = slot!(hops, i).value.borrow().clone()
+                            v[d as usize].put(slot!(hops, i).value.borrow().clone());
                         }
                         Op::CellN { d, hops, i } => {
                             n[d as usize] = bits(&slot!(hops, i).value.borrow())
                         }
-                        Op::TakeCell { d, hops, i } => v[d as usize] = slot!(hops, i).value.take(),
+                        Op::TakeCell { d, hops, i } => {
+                            v[d as usize].put(slot!(hops, i).value.take())
+                        }
                         Op::SetCell { hops, i, s } => {
                             let value = v[s as usize].take();
                             let block = scope
@@ -555,7 +665,7 @@ impl Runtime {
                                 .expect("code with cells has an instance")
                                 .out(hops);
                             if self.now.log().is_on() {
-                                self.now.log().writer(&chunk, pc as Pc - 1);
+                                self.now.log().writer(&chunk, pc!() as Pc - 1);
                             }
                             self.now.write(block, i, value);
                         }
@@ -566,7 +676,7 @@ impl Runtime {
                                 .expect("code with cells has an instance")
                                 .out(hops);
                             if self.now.log().is_on() {
-                                self.now.log().writer(&chunk, pc as Pc - 1);
+                                self.now.log().writer(&chunk, pc!() as Pc - 1);
                             }
                             self.now.write(block, i, value);
                         }
@@ -598,7 +708,7 @@ impl Runtime {
                             if frames.len() >= self.most_calls {
                                 stop!(too_deep());
                             }
-                            frames.last_mut().expect("a frame runs").pc = pc as Pc;
+                            frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             let (n, v) = ((nb + an as usize) as u32, (vb + av as usize) as u32);
                             self.stack.reserve(n, v, &callee);
                             self.stack.frames.push(Frame {
@@ -615,10 +725,10 @@ impl Runtime {
                         Op::Ret | Op::RetN { .. } | Op::RetV { .. } => {
                             let frame = self.stack.frames.last().expect("a frame runs");
                             if frame.task.is_some() {
-                                slowly!(self.end_task(op));
+                                slowly!(self.end_task(*op));
                             }
                             let is_last = frame.is_last;
-                            match op {
+                            match *op {
                                 Op::RetN { s } => n[chunk.result_at as usize] = n[s as usize],
                                 Op::RetV { s } => {
                                     let value = v[s as usize].take();
@@ -645,7 +755,7 @@ impl Runtime {
                             continue 'frame;
                         }
                         Op::Library { k, v: at, n: count } => {
-                            self.stack.frames.last_mut().expect("a frame runs").pc = pc as Pc;
+                            self.stack.frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             check!(self.call_library(
                                 &chunk,
                                 scope.as_ref(),
@@ -656,9 +766,35 @@ impl Runtime {
                             ));
                             continue 'window;
                         }
-                        other => {
-                            self.stack.frames.last_mut().expect("a frame runs").pc = pc as Pc;
-                            slowly!(self.slow(other, &chunk, scope.as_ref(), (nb, vb)));
+                        // Each has its name here: then no instruction is left over, and none has to be looked for.
+                        Op::ReadCell { .. }
+                        | Op::Reload { .. }
+                        | Op::Global { .. }
+                        | Op::Token { .. }
+                        | Op::ReadService { .. }
+                        | Op::CallAsync { .. }
+                        | Op::CallValue { .. }
+                        | Op::CallService { .. }
+                        | Op::CallIn { .. }
+                        | Op::CellIn { .. }
+                        | Op::LibraryLater { .. }
+                        | Op::Foreign { .. }
+                        | Op::MapAsync { .. }
+                        | Op::Emit { .. }
+                        | Op::Closure { .. }
+                        | Op::Block { .. }
+                        | Op::MakeView { .. }
+                        | Op::MakeService { .. }
+                        | Op::Render { .. }
+                        | Op::Json { .. }
+                        | Op::Keep { .. }
+                        | Op::Cleaned
+                        | Op::Await { .. }
+                        | Op::Panic { .. }
+                        | Op::Expect { .. }
+                        | Op::Broken { .. } => {
+                            self.stack.frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
+                            slowly!(self.slow(*op, &chunk, scope.as_ref(), (nb, vb)));
                         }
                     }
                 }

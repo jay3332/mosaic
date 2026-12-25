@@ -74,7 +74,7 @@ app Greeter {
     error(
         "app.setting",
         "The app has no such setting",
-        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }
 
@@ -210,6 +210,21 @@ explore Hello {
   across self.width in [320px, 768px]
 }
 "#,
+    ),
+    warning(
+        "link.nowhere",
+        "The link leads nowhere",
+        "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
+        r##"
+component Foot {
+  Link("About us", href: "about")
+}
+"##,
+        r##"
+component Foot {
+  Link("About us", href: "/about")
+}
+"##,
     ),
     error(
         "route.none",

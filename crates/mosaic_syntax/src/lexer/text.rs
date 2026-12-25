@@ -48,6 +48,11 @@ pub(crate) fn unescape(raw: &str, out: &mut String) {
     out.push_str(rest);
 }
 
+/// `raw` with `\n` for every line break, whatever the file uses.
+pub(crate) fn line_breaks(raw: &str) -> String {
+    raw.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// Removes the first line break and the indentation shared by every line from the text of a `"""` string, whose
 /// interpolations lie between the pieces. The line with the closing quotes takes part, blank lines don't.
 pub(crate) fn dedent(pieces: &[&str]) -> Vec<String> {

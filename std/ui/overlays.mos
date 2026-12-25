@@ -548,6 +548,8 @@ export component Sheet {
 /// A short message about something that just happened.
 export struct Toast {
   id: int
+  /// One with the same key takes its place.
+  key: string = ""
   text: string
   tone: Tone = .neutral
   /// A button that undoes it or leads further.
@@ -568,9 +570,19 @@ export service toasts {
 
   /// Shows a message for a few seconds: longer when it has an action, says that something is wrong, or has many words, and as long as
   /// the pointer or the keyboard is there.
-  func show(text: string, tone: Tone = .neutral, action: string = "", run: () -> void = () => {}) {
-    let toast = Toast(id: next_id, text: text, tone: tone, action: action, run: run)
+  ///
+  /// It takes the place of one with the same words, or with the same `key`, so that what somebody does ten times doesn't leave ten messages:
+  /// `toasts.show("$n in the cart", key: "cart")`.
+  func show(
+    text: string,
+    tone: Tone = .neutral,
+    action: string = "",
+    key: string = "",
+    run: () -> void = () => {},
+  ) {
+    let toast = Toast(id: next_id, key: key, text: text, tone: tone, action: action, run: run)
     next_id += 1
+    shown.remove_where(t => if key != "" || t.key != "" { t.key == key } else { t.text == text })
     shown.push(toast)
     expire(toast.id, after: max(if toast.stays { 8s } else { 4s }, 60ms * text.count))
   }
@@ -593,8 +605,10 @@ export service toasts {
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {
+    // In front of dialogs, where it can be used too.
     Layer(
       anchor: .window_bottom,
+      z: 1,
       gap: space.lg,
       width: .hug,
       max_width: min(440px, window.width - 2 * space.lg),
@@ -662,4 +676,32 @@ component ToastCard {
       IconButton(use Small, icon: .x, label: "Close", on click => toasts.close(toast.id))
     }
   }
+}
+
+component CartButton {
+  state count = 0
+  consume toasts
+  Column {
+    Button(
+      on click {
+        count += 1
+        toasts.show("$count in the cart", key: "cart")
+      },
+    ) { "Add" }
+    Toasts()
+  }
+}
+
+test "a message with the same key takes the place of the one before" {
+  let clock = TestClock()
+  let view = render CartButton() with { clock }
+  view.find(.button, "Add").click()
+  clock.advance(3s)
+  view.find(.button, "Add").click()
+  expect view.text.contains("2 in the cart") && !view.text.contains("1 in the cart")
+  // The first one doesn't take it away.
+  clock.advance(2s)
+  expect view.text.contains("2 in the cart")
+  clock.advance(3s)
+  expect !view.text.contains("in the cart")
 }

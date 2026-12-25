@@ -164,6 +164,9 @@ impl<'a> Checker<'a> {
         if !self.is_visible(extend.seen, env.module) {
             return Err(Unfit::Hidden);
         }
+        if member.is_private && extend.module != env.module {
+            return Err(Unfit::Private);
+        }
         let mut args = vec![None; extend.generics.len()];
         let Some(ty) = ty else {
             return Ok(args);
@@ -425,6 +428,13 @@ impl<'a> Checker<'a> {
                 self.report(how);
                 return;
             }
+            Some(WhyUnfit::Private(id)) => {
+                let member = self.members[id];
+                let module = self.extends[member.of].module;
+                let diagnostic = self.private_member(name, &shown, member.span, module);
+                self.report(diagnostic);
+                return;
+            }
             Some(WhyUnfit::Other(reason)) => {
                 self.report(diagnostic.note(reason));
                 return;
@@ -433,15 +443,16 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(foreign) = foreign(name.name.as_str(), Use::Member)
+        let used = if values { Use::Member } else { Use::Constant };
+        if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
-            if foreign.same {
+            if let Some(status) = foreign.fix {
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,
@@ -456,6 +467,18 @@ impl<'a> Checker<'a> {
                 name.span,
                 better,
             );
+        } else if !values
+            && foreign(name.name.as_str(), used).is_some_and(|f| f.write == "greatest")
+            && matches!(self.kind(ty), Ty::Float | Ty::Float32)
+        {
+            diagnostic = diagnostic.note("`float.infinity` is greater than every other number");
+        } else if !values
+            && let Ty::Int(int) = self.kind(ty)
+            && foreign(name.name.as_str(), used)
+                .is_some_and(|f| matches!(f.write, "greatest" | "least"))
+        {
+            let (least, greatest) = int.range();
+            diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {
@@ -567,6 +590,7 @@ impl<'a> Checker<'a> {
                                 "the module `{path}` adds it, only for itself; `export extend` shares it"
                             )));
                         }
+                        Err(Unfit::Private) => return Some(WhyUnfit::Private(id)),
                         Ok(_) => {}
                     }
                 }
@@ -627,13 +651,18 @@ impl<'a> Checker<'a> {
 enum WhyUnfit {
     /// This type argument lacks a trait.
     Lacks(TyId, TraitId),
+    /// It is private in another module.
+    Private(MemberId),
     /// Something that a note says.
     Other(String),
 }
 
 /// Why a member isn't for a type.
 enum Unfit {
+    /// Its block is for another module or package.
     Hidden,
+    /// The member itself is for another module.
+    Private,
     /// It is for other type arguments: `extend List<string>`.
     OtherArguments,
     /// This type argument lacks a trait.

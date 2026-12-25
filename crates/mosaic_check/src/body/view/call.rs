@@ -9,9 +9,10 @@ use mosaic_ir::{
     CellId, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Node,
     Ty, TyId, TypeTable, View,
 };
-use mosaic_syntax::ast::{self, ArgMode};
+use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
 use super::super::infer::{Arg, Callee, Defaults, Given};
+use super::super::private::without;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
@@ -32,6 +33,8 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         out: &mut Vec<View>,
     ) {
+        let declared = self.c.index.definitions[self.c.others[id].def].span;
+        self.c.broken.used(declared, given.head());
         let Some(sig) = self.c.view_sig(id) else {
             self.enter(Ret::Nothing, false);
             self.quietly(given);
@@ -55,15 +58,21 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
+        let mut binds_other = false;
         for value in &call.universal {
+            let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
                 self.bound(&call, value, false);
+                binds_other = true;
+                // It is for another property, whose type isn't this one.
+                ty = TypeTable::ERROR;
             }
-            let ty = call.every.sig.params[value.prop].ty;
             let raw = value.mode != ArgMode::Plain;
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
+        // It was reported together with what it should be.
+        call.is_wrong |= binds_other && call.unbound().is_some();
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -464,6 +473,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr: Expr::new(kind, ty, span),
             deps: Default::default(),
+            needs_size: false,
         })
     }
 
@@ -574,17 +584,37 @@ impl<'a> Body<'_, 'a> {
             format!("`{}` also needs {shown}", call.sig.sig.name),
         )
         .label(first.span, "declared here");
+        let unbound = call.unbound();
+        if let Some(unbound) = unbound {
+            let (name, event) = (unbound.name, call.sig.events[unbound.event].sig.name);
+            diagnostic = diagnostic.note(format!(
+                "`{name}: bind …` passes a `state`, and stores what `{event}` brings in it"
+            ));
+        }
+        // `href` is an argument of every view, and `to` the one that a `Link` has for it.
+        let href = call.given.args.iter().find_map(|arg| match &arg.kind {
+            ArgKind::Value { name, .. } => name.filter(|name| name.name == "href"),
+            _ => None,
+        });
+        if let [one] = &missing[..]
+            && one.name == "to"
+            && let Some(href) = href
+        {
+            let title = format!("write `to`, which is where a `{}` leads", call.sig.sig.name);
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, href.span, "to");
+        }
         // A state or a name with the same name and type is most likely what is meant.
         if let [one] = &missing[..]
             && self.has_value_called(one.name, one.ty)
         {
             let (at, before, after) = call.place_for_argument();
             let name = one.name;
+            let bind = if unbound.is_some() { "bind " } else { "" };
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("pass `{name}`"),
                 at,
-                format!("{before}{name}: {name}{after}"),
+                format!("{before}{name}: {bind}{name}{after}"),
             );
         }
         self.report(diagnostic);
@@ -662,13 +692,15 @@ impl<'a> Body<'_, 'a> {
     /// Reports events that somebody has to handle.
     pub(super) fn unhandled(&mut self, call: &Use<'a>, handlers: &[Handler]) {
         let is_node = matches!(call.sig.target, ViewTarget::Node(_));
+        let unbound = call.unbound().map(|unbound| unbound.event);
         for (i, event) in call.sig.events.iter().enumerate() {
             let name = event.sig.name;
             let is_handled = handlers.iter().any(|h| match h.event {
                 HandlerEvent::Comp(at) => !is_node && at as usize == i,
                 HandlerEvent::Scene(id) => is_node && name == id.name(),
             }) || call.handlers.iter().any(|h| h.event == EventOf::Own(i));
-            if event.optional || is_handled || call.is_wrong {
+            // Whoever has forgotten to `bind` a property misses both, and hears of the property.
+            if event.optional || is_handled || call.is_wrong || unbound == Some(i) {
                 continue;
             }
             // A `bind` that was reported would have handled it.
@@ -750,8 +782,12 @@ impl<'a> Body<'_, 'a> {
         if let Some(comp) = sig.comp() {
             self.c.uses_comp(comp);
         }
+        let Some(hidden) = self.hidden_properties(sig, given) else {
+            return Vec::new();
+        };
+        let known = Rc::new(without(&sig.sig, &hidden));
         let callee = Callee {
-            sig: sig.sig.clone(),
+            sig: known.clone(),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -759,9 +795,11 @@ impl<'a> Body<'_, 'a> {
         };
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
-        self.match_arguments(&sig.sig, &mut args, given, &mut failed);
+        self.match_arguments(&known, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
-        let values = sig.cells.iter().copied().zip(found.values);
+        let cells = sig.cells.iter().copied().enumerate();
+        let cells = cells.filter(|(i, _)| !hidden.contains(i)).map(|(_, c)| c);
+        let values = cells.zip(found.values);
         values
             .filter_map(|(cell, value)| Some((cell, value?)))
             .collect()

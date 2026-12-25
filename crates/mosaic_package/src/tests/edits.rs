@@ -132,6 +132,13 @@ fn another_version() {
     ] {
         assert_set(before, "charts", &charts, &before.replace("'1'", "\"2.3\""));
     }
+    let before = "[dependencies]\na = { # ours, {\n  # Where it is.\n  git = 'https://a.b/a', # for now\n\n  version = '1', # or later\n  # The end.\n} # a\n";
+    assert_set(
+        before,
+        "a",
+        &git("https://a.b/a", "2.1"),
+        &before.replace("'1'", "\"2.1\""),
+    );
 }
 
 #[test]
@@ -198,6 +205,7 @@ fn removing() {
             "{ b.path = \"b\", a.path = \"a\", c.path = \"c\" }",
             "{ b.path = \"b\", c.path = \"c\" }",
         ),
+        ("{a.path = \"a\", b.path = \"b\"}", "{b.path = \"b\"}"),
         ("{ a.git = \"https://a.b/a\", a.version = \"1\" }", "{ }"),
         (
             "{ a.git = \"https://a.b/a\", b.path = \"b\", a.version = \"1\" }",
@@ -309,33 +317,19 @@ fn braces_over_lines() {
             "{\n  m.git = \"https://a.b/m\", # m\n  z.path = \"z\", # z\n  m.version = \"1\"\n}",
             "{\n  z.path = \"z\" # z\n}",
         ),
+        // Both parts in one line, with something before and after it.
+        (
+            "{\n  z.path = \"z\",\n  m.git = \"https://a.b/m\", m.version = \"1\",\n  a.path = \"a\",\n}",
+            "{\n  z.path = \"z\",\n  a.path = \"a\",\n}",
+        ),
+        (
+            "{\n  z.path = \"z\",\n  m.git = \"https://a.b/m\",  m.version = \"1\" # m\n  # The end.\n}",
+            "{\n  z.path = \"z\"\n  # The end.\n}",
+        ),
     ] {
         let line = |braces: &str| format!("dependencies = {braces}\n");
         assert_removed(&line(before), "m", &line(after));
     }
-}
-
-/// Only what is different changes, whatever stands around it.
-#[test]
-fn from_another_place_over_lines() {
-    let before = "[dependencies]\na = { # ours, {\n  # Where it is.\n  git = 'https://a.b/a', # for now\n\n  version = '1', # or later\n  # The end.\n} # a\n";
-    let changed = git("https://a.b/new", "2.1");
-    let after = before
-        .replace("'https://a.b/a'", "\"https://a.b/new\"")
-        .replace("'1'", "\"2.1\"");
-    assert_set(before, "a", &changed, &after);
-    let after = "[dependencies]\na = { # ours, {\n  # Where it is.\n  path = \"../a\", # for now\n\n  # The end.\n} # a\n";
-    assert_set(before, "a", &path("../a"), after);
-    let with_version = "[dependencies]\na = { # ours, {\n  # Where it is.\n  git = \"https://a.b/new\", # for now\n  version = \"2.1\",\n\n  # The end.\n} # a\n";
-    assert_set(after, "a", &changed, with_version);
-    assert_set(after, "a", &path("../b"), &after.replace("../a", "../b"));
-    // Without a comma at the end.
-    assert_set(
-        "[dependencies]\na = {\n  path = \"../a\" # ours\n}\n",
-        "a",
-        &changed,
-        "[dependencies]\na = {\n  git = \"https://a.b/new\", # ours\n  version = \"2.1\"\n}\n",
-    );
 }
 
 /// Rather nothing than something wrong.

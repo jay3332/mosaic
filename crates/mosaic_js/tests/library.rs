@@ -34,6 +34,24 @@ fn compile(project: &Project) -> Result<Program, String> {
     mono_with(checked.program, &options).map_err(|e| format!("{e:?}"))
 }
 
+/// Tests made into functions, as a program without tests leaves them out.
+fn functions_of_tests(source: &str) -> String {
+    let mut changed = String::new();
+    let mut count = 0;
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            changed += &format!("func test_{count}() {{");
+            count += 1;
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else {
+            changed += line;
+        }
+        changed.push('\n');
+    }
+    changed
+}
+
 /// Functions that make something as big as an argument says.
 const MAKES_BIG: &[&str] = &[
     "repeated",
@@ -44,6 +62,13 @@ const MAKES_BIG: &[&str] = &[
     "range",
     "table",
 ];
+
+/// Whether both say that a text is no JSON, which every browser does in its own words.
+fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
+    let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
+    let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
+    call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
 
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
 fn themed(program: &Program) -> BitSet {
@@ -215,7 +240,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b
+                            a == b || is_no_json(shown, a, b)
                         }
                     };
                 if !is_same {
@@ -279,6 +304,17 @@ fn text() {
 }
 
 #[test]
+fn private_members() {
+    let mut project = Project::new();
+    let package = project.add_package("example", "");
+    let declared = include_str!(library!("private.mos"));
+    project.add_file(package, "private_members.mos", declared);
+    let user = include_str!(library!("private_user.mos"));
+    project.add_file(package, "private_user.mos", user);
+    check("private_members", &project);
+}
+
+#[test]
 fn numbers() {
     let source = include_str!(library!("numbers.mos"));
     check("numbers", &Project::single("numbers.mos", source));
@@ -310,6 +346,12 @@ fn angles() {
 }
 
 #[test]
+fn vectors() {
+    let source = include_str!(library!("vectors.mos"));
+    check("vectors", &Project::single("vectors.mos", source));
+}
+
+#[test]
 fn optional() {
     let source = include_str!(library!("optional.mos"));
     check("optional", &Project::single("optional.mos", source));
@@ -329,7 +371,7 @@ fn json() {
 
 #[test]
 fn drawing() {
-    let source = include_str!(library!("drawing.mos"));
+    let source = functions_of_tests(include_str!(library!("drawing.mos")));
     check("drawing", &Project::single("drawing.mos", source));
 }
 

@@ -56,12 +56,7 @@ pub(crate) fn set(text: &str, name: &str, source: &Source, version: &str) -> Opt
             replaced(text, range(written), &quote(path))
         }
         (Some(entry), ..) if form(text, entry) == Form::Inline => {
-            let place = range(entry.value.span);
-            if text[place.clone()].contains('\n') {
-                file.with_other_keys(name, source, version)?
-            } else {
-                replaced(text, place, &value)
-            }
+            replaced(text, range(entry.value.span), &value)
         }
         (Some(_), ..) => {
             let without = file.without(name)?;
@@ -247,12 +242,12 @@ impl File<'_> {
     /// other comments stay.
     fn without_item(&self, table: &Entry, key: &str) -> String {
         let text = self.text;
-        let mut gone = Vec::new();
+        let (mut gone, mut commas) = (Vec::<Range<usize>>::new(), Vec::new());
         // The comma that stands before the next one, if anything does.
-        let (mut before, mut has_others) = (None, false);
+        let mut before = None;
         for item in self.items(table) {
             if item.key != key {
-                (before, has_others) = (item.comma, true);
+                before = item.comma;
                 continue;
             }
             let mut place = item.place;
@@ -263,27 +258,30 @@ impl File<'_> {
                     place.start = comma;
                     before = item.comma;
                 }
-                (Some(comma), _) | (None, Some(comma)) => gone.push(comma..comma + 1),
+                (Some(comma), _) | (None, Some(comma)) => commas.push(comma..comma + 1),
                 (None, None) => {}
             }
+            // Parts side by side, as in `a.git = …, a.version = …`, go as one.
+            match gone.last_mut() {
+                Some(last) if is_blank(&text[last.end..place.start]) => last.end = place.end,
+                _ => gone.push(place),
+            }
+        }
+        for place in &mut gone {
             let line = line_start(text, place.start)..line_end(text, place.end);
             let after = &text[place.end..line.end];
             let is_first = is_blank(&text[line.start..place.start]);
+            let in_front = text[..place.start].trim_end_matches([' ', '\t']);
             if is_first && (after.trim().is_empty() || after.trim_start().starts_with('#')) {
-                place = line;
-            } else if is_first || !has_others {
+                *place = line;
+            } else if is_first || in_front.ends_with('{') {
                 place.end += after.len() - after.trim_start_matches([' ', '\t']).len();
             } else {
-                place.start = text[..place.start].trim_end_matches([' ', '\t']).len();
+                place.start = in_front.len();
             }
-            gone.push(place);
         }
-        with_all(
-            text,
-            gone.into_iter()
-                .map(|place| (place, String::new()))
-                .collect(),
-        )
+        let gone = gone.into_iter().chain(commas);
+        with_all(text, gone.map(|place| (place, String::new())).collect())
     }
 
     /// Adds an entry with a key that isn't there: in a line of its own, where it belongs from a to z, if the others have
@@ -344,26 +342,6 @@ impl File<'_> {
             // Something else is in this line, and this is right before a comma and before the last brace.
             Some(Item { place, .. }) => replaced(text, place.end..place.end, &format!(", {new}")),
         }
-    }
-
-    /// A dependency in an inline table of several lines gets a path in the place of an address, or the other way around.
-    fn with_other_keys(&self, name: &str, source: &Source, version: &str) -> Option<String> {
-        let entry = self.dependency(name)?;
-        let (old, key, value) = match source {
-            Source::Path { path, .. } => ("git", "path", path),
-            Source::Git { url, .. } => ("path", "git", url),
-        };
-        let items = self.items(entry);
-        let place = items.iter().find(|item| item.key == old)?.place.clone();
-        let text = replaced(self.text, place, &format!("{key} = {}", quote(value)));
-        let file = File::read(&text);
-        let entry = file.dependency(name)?;
-        Some(match source {
-            Source::Path { .. } => file.without_item(entry, "version"),
-            Source::Git { .. } => {
-                file.with_item(entry, "version", &quote(version), self.line_break())
-            }
-        })
     }
 }
 

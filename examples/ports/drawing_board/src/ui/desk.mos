@@ -1,0 +1,371 @@
+//! The state of the window: the editor, what the pointer does, and what is kept for the next time.
+
+import editor.camera.{Camera, Insets, centered}
+import editor.commands_list.{Command, Stroke, command_for}
+import editor.editor.{Editor, Held, Hover, Touch}
+import editor.pointer.{Pointing}
+import editor.style.{Style}
+import editor.styles.{Setting}
+import elements.copies.{Dice}
+import elements.handles.{Hold}
+import elements.hits.{Boxing}
+import elements.text.{Family}
+import files.reading.{Opened, open_text}
+import files.writing.{Paper, file_text}
+import sloppy.random.{Random}
+import vec.{Vec}
+
+export enum Shade {
+  case light
+  case dark
+  case system
+
+  computed label: string = match self {
+    case light => "Light mode"
+    case dark => "Dark mode"
+    case system => "System mode"
+  }
+}
+
+/// What the panel can open by a key.
+export enum Drawer {
+  case stroke
+  case background
+  case fonts
+}
+
+/// What is kept beside the drawing.
+struct Kept {
+  shade: Shade = .system
+  scroll: Vec = .zero
+  zoom: float = 1.0
+  style: Style = Style()
+  keeps_tool: bool = false
+  binds: bool = true
+  snaps_to_middles: bool = true
+  zooms_by_wheel: bool = false
+  boxes_by_touch: bool = false
+  shows_hints: bool = true
+  has_seen_pen: bool = false
+  is_pen_only: bool = false
+}
+
+/// Space counts as held until this long after its last repeat, as nothing tells when a key is let go.
+const space_lasts = 700ms
+
+/// What the keys can still do while a text is written.
+const while_writing: List<Command> = [.zoom_in, .zoom_out, .zoom_reset, .larger, .smaller, .toggle_fit]
+
+export service desk {
+  consume clock, random, storage
+
+  state editor: Editor = Editor()
+  state shade: Shade = .system
+  /// What points: a finger needs other handles than a mouse.
+  state hold: Hold = .mouse
+  state pointing: Pointing = .arrow
+  /// Where the pointer was last. A wheel and the clipboard work there.
+  state last: Vec = Vec(640.0, 400.0)
+  /// Where the menu is open.
+  state menu: Vec? = none
+  state menu_has_elements: bool = false
+  /// Something that only the window can do, and how often that was asked.
+  state asked: (Command, int)? = none
+  state drawer: Drawer? = none
+  /// Counts the presses, so that a long one can be told from a new one.
+  state presses: int = 0
+  /// Counts what was set in the panel, so that a text that is being written can get the keys back.
+  state settings: int = 0
+  state space: Instant? = none
+  state is_ready: bool = false
+  state shows_hints: bool = true
+  /// A field beside the board has the keys.
+  state is_typing: bool = false
+
+  computed board = editor.board
+  computed camera = editor.camera
+  computed selected = editor.selected
+  /// There is a drawing, but nothing of it can be seen.
+  computed is_lost: bool =
+    board.all.any(e => e.kind != .unknown)
+    && !board.all.any(e => e.kind != .unknown && board.bounds(e).overlaps(camera.seen))
+  computed tool = editor.tool
+
+  /// Takes up what was there the last time.
+  func wake(is_touch: bool) {
+    if is_touch { hold = .touch }
+    editor.dice = Dice(Random(random.int(1, 2147483646)))
+    let text = storage.get("board") ?? ""
+    if let opened = open_text(text, letters: editor.board.letters, dice: editor.dice) {
+      editor.open(opened.board, background: opened.background)
+      take_paper(opened)
+    }
+    let kept = json.decode<Kept>(storage.get("desk") ?? "{}").or(Kept())
+    shade = kept.shade
+    editor.camera = editor.camera.with(scroll: kept.scroll, zoom: kept.zoom)
+    editor.style = kept.style
+    editor.keeps_tool = kept.keeps_tool
+    editor.binds = kept.binds
+    editor.snaps_to_middles = kept.snaps_to_middles
+    editor.zooms_by_wheel = kept.zooms_by_wheel
+    editor.boxing = if kept.boxes_by_touch { .touch } else { .contain }
+    shows_hints = kept.shows_hints
+    editor.has_seen_pen = kept.has_seen_pen
+    editor.is_pen_only = kept.is_pen_only
+    is_ready = true
+  }
+
+  func keep() {
+    if !is_ready { return }
+    storage.set("board", text())
+    storage.set(
+      "desk",
+      json.encode(Kept(
+        shade: shade,
+        scroll: editor.camera.scroll,
+        zoom: editor.camera.zoom,
+        style: editor.style,
+        keeps_tool: editor.keeps_tool,
+        binds: editor.binds,
+        snaps_to_middles: editor.snaps_to_middles,
+        zooms_by_wheel: editor.zooms_by_wheel,
+        boxes_by_touch: editor.boxing == .touch,
+        shows_hints: shows_hints,
+        has_seen_pen: editor.has_seen_pen,
+        is_pen_only: editor.is_pen_only,
+      )),
+    )
+  }
+
+  /// The drawing as a file.
+  func text() -> string = file_text(
+    editor.board,
+    Paper(
+      background: editor.background,
+      grid: editor.grid.round(),
+      has_grid: editor.has_grid,
+      lock_groups: editor.lock_groups,
+      pictures: editor.pictures,
+    ),
+  )
+
+  /// Takes what a file says beside its elements.
+  func take_paper(opened: Opened) {
+    editor.has_grid = opened.has_grid
+    editor.grid = float(opened.grid ?? 20)
+    editor.lock_groups = opened.lock_groups
+    editor.keep_pictures(opened.pictures)
+  }
+
+  /// Opens the text of a file, in the middle of the window. It says how many elements can't be shown, or nothing if
+  /// it isn't a drawing.
+  func open(text: string) -> int? {
+    let opened = open_text(text, letters: editor.board.letters, dice: editor.dice) else { return none }
+    editor.replace(opened.board, background: opened.background ?? "#ffffff")
+    take_paper(opened)
+    editor.camera = centered(editor.camera, editor.board.bounds_of(editor.board.all))
+    return opened.hidden
+  }
+
+  // The pointer
+
+  func touch_of(p: Pointer) -> Touch = Touch(
+    Vec(p.position.x / 1px, p.position.y / 1px),
+    held: held_of(p.modifiers),
+    hold: match p.kind {
+      case mouse => .mouse
+      case touch => .touch
+      case pen => .pen
+    },
+    button: match p.button {
+      case primary => if is_space_held() { .middle } else { .main }
+      case middle => .middle
+      case secondary => .second
+    },
+    pressure: p.pressure,
+    time: clock.now().ms,
+  )
+
+  func held_of(m: Modifiers) -> Held = Held(shift: m.shift, alt: m.alt, control: m.control || m.meta)
+
+  func is_space_held() -> bool {
+    let since = self.space else { return false }
+    return clock.now().since(since) < space_lasts
+  }
+
+  func press(p: Pointer) {
+    let touch = touch_of(p)
+    presses += 1
+    menu = none
+    open_drawer(none)
+    hold = touch.hold
+    last = touch.place
+    editor.press(touch)
+    pointing = editor.pointing_at(touch)
+  }
+
+  func move(p: Pointer) {
+    let touch = touch_of(p)
+    last = touch.place
+    if hold != touch.hold { hold = touch.hold }
+    if editor.act == .nothing && editor.laying == none {
+      // Most of the time nothing changes while the pointer only passes by.
+      var next = editor
+      next.hover_at(touch)
+      if next.hover != editor.hover { editor = next }
+    } else {
+      editor.move(touch)
+    }
+    let next =
+      if is_space_held() && editor.act == .nothing { Pointing.hand } else { editor.pointing_at(touch) }
+    if next != pointing { pointing = next }
+  }
+
+  func release(p: Pointer) {
+    let touch = touch_of(p)
+    let was_still = !editor.grab.has_moved && editor.grab.touch.place.distance(touch.place) <= 5.0
+    let asks_for_menu = editor.act == .panning && editor.grab.touch.button == .second && was_still
+    editor.release(touch)
+    if asks_for_menu {
+      open_menu(touch.place)
+    } else if p.clicks == 2 && was_still && touch.button == .main {
+      editor.double_click(touch)
+    }
+    pointing = editor.pointing_at(touch)
+  }
+
+  /// A long press with a finger, if it is still the same one and hasn't moved.
+  func hold_on(press: int) {
+    if press != presses || editor.grab.has_moved || editor.laying != none { return }
+    if editor.act != .pressing && editor.act != .nothing && !(editor.act is .boxing) { return }
+    editor.give_up()
+    open_menu(last)
+  }
+
+  func open_menu(at: Vec) {
+    menu_has_elements = editor.take_for_menu(at)
+    menu = at
+  }
+
+  func close_menu() { menu = none }
+
+  func leave() {
+    if editor.act == .nothing && editor.laying == none { editor.hover = Hover() }
+  }
+
+  /// A second finger takes back what the first one began. From then on, both move the board.
+  func give_up() {
+    presses += 1
+    editor.give_up()
+  }
+
+  func pinch(from: Camera, share: float, middle: Vec, moved: Vec) {
+    // While somebody draws with a pen, a hand on the glass must not change the size.
+    let share = if editor.is_pen_only && editor.tool == .freehand { 1.0 } else { share }
+    editor.camera = from.pinched(share: share, middle: middle, moved: moved)
+  }
+
+  func wheel(w: Wheel) {
+    editor.wheel(Vec(w.delta.x / 1px, w.delta.y / 1px), at: last, held: held_of(w.modifiers))
+  }
+
+  func resize(size: Size) {
+    editor.camera = editor.camera.with(size: Vec(size.width / 1px, size.height / 1px))
+  }
+
+  /// What lies over the edges of the board, so that a drawing that is made to fit isn't below it.
+  func cover(edges: Insets) { editor.covered = edges }
+
+  /// Shows the middle of the drawing.
+  func find_back() {
+    editor.camera = centered(editor.camera, editor.board.bounds_of(editor.board.all))
+  }
+
+  // Commands
+
+  func perform(command: Command) {
+    menu = none
+    if !editor.perform(command) { ask(command) }
+  }
+
+  func ask(command: Command) {
+    match command {
+      case stroke_colors => drawer = .stroke
+      case background_colors => drawer = .background
+      case fonts => drawer = .fonts
+      case _ => asked = (command, (asked?.1 ?? 0) + 1)
+    }
+  }
+
+  func open_drawer(next: Drawer?) { drawer = next }
+
+  func set_typing(value: bool) { is_typing = value }
+
+  func set(setting: Setting) {
+    editor.set(setting)
+    settings += 1
+  }
+
+  func toggle_polygon() { editor.toggle_polygon() }
+
+  func press_key(k: Key, is_apple: bool) -> bool {
+    let is_control = k.modifiers.control || k.modifiers.meta
+    if is_typing { return false }
+    if editor.writing != none && (k.is(.escape) || (k.named == .enter && is_control)) {
+      editor.finish_writing(by_key: true)
+      return true
+    }
+    // Tab would leave the field, and what is typed next would go to a button.
+    if editor.writing != none && k.named == .tab { return true }
+    if k.is(.space) && editor.writing == none {
+      self.space = clock.now()
+      if editor.act == .nothing { pointing = .hand }
+      return true
+    }
+    let name = match k.named {
+      case character => k.text
+      case enter => "Enter"
+      case escape => "Escape"
+      case backspace => "Backspace"
+      case delete => "Delete"
+      case up => "Up"
+      case down => "Down"
+      case left => "Left"
+      case right => "Right"
+      case page_up => "PageUp"
+      case page_down => "PageDown"
+      case _ => return false
+    }
+    let stroke = Stroke(name, control: is_control, shift: k.modifiers.shift, alt: k.modifiers.alt)
+    if editor.writing != none {
+      // Everything else belongs to the field.
+      let command = command_for(stroke, is_apple) else { return false }
+      return while_writing.contains(command) && editor.perform(command)
+    }
+    if let command = editor.key(stroke, is_apple) {
+      ask(command)
+      return true
+    }
+    return command_for(stroke, is_apple) != none || ["Up", "Down", "Left", "Right"].contains(name)
+  }
+
+  // Texts
+
+  func write(typed: string) { editor.write(typed) }
+  func finish_writing() { editor.finish_writing() }
+  func paste(text: string, plain: bool) { editor.paste(text, at: last, plain: plain) }
+  func learn(widths: Map<Family, Map<string, float>>) { editor.learn(widths) }
+
+  // Preferences
+
+  func set_shade(next: Shade) { shade = next }
+  func set_binds(value: bool) { editor.binds = value }
+  func set_snaps(value: bool) { editor.snaps_to_middles = value }
+  func set_wheel(zooms: bool) { editor.zooms_by_wheel = zooms }
+  func set_boxing(value: Boxing) { editor.boxing = value }
+  func set_hints(value: bool) { shows_hints = value }
+  func set_pen_only(value: bool) { editor.is_pen_only = value }
+  func toggle_lock() { editor.keeps_tool = !editor.keeps_tool }
+  func unlock() { editor.unlock_clicked() }
+  func clear() { editor.clear_canvas() }
+}
