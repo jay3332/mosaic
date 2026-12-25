@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use common::{command, example, has};
+use common::{command, example, has, left_out};
 
 /// Ends a program when the test is over, whatever happens.
 struct Running(Child);
@@ -223,10 +223,7 @@ fn a_screen_reader() {
         "/usr/bin/python3.13",
     ];
     let Some(python) = versions.into_iter().find(runs_it) else {
-        eprintln!(
-            "PyGObject with Atspi, dbus-daemon or at-spi2-core isn't installed: this test does nothing"
-        );
-        return;
+        return left_out("PyGObject with Atspi, dbus-daemon or at-spi2-core isn't installed");
     };
     let Some((_server, display)) = display() else {
         return;

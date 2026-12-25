@@ -41,10 +41,10 @@ pub struct Shown {
     columns: usize,
     /// Something else is on top than when the window was told about its pointer and text field.
     has_turned: bool,
+    /// The same for the assistive programs.
+    has_another_on_top: bool,
     /// Where tools come in.
     live: Option<Live>,
-    /// The same for the assistive programs.
-    is_another: bool,
 }
 
 impl Shown {
@@ -67,8 +67,8 @@ impl Shown {
             is_in_cells,
             columns: 0,
             has_turned: false,
+            has_another_on_top: true,
             live,
-            is_another: true,
         }
     }
 
@@ -96,7 +96,7 @@ impl Shown {
                 self.tell_tools();
                 self.is_new = true;
                 self.has_turned = true;
-                self.is_another = true;
+                self.has_another_on_top = true;
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
@@ -163,7 +163,7 @@ impl Shown {
         self.over = Some(over);
         self.is_new = true;
         self.has_turned = true;
-        self.is_another = true;
+        self.has_another_on_top = true;
     }
 
     /// How long lines of code are that fit into the window.
@@ -184,7 +184,7 @@ impl Shown {
         if self.over.take().is_some() {
             self.is_new = true;
             self.has_turned = true;
-            self.is_another = true;
+            self.has_another_on_top = true;
             if let Some(program) = &mut self.program {
                 program.input(Input::WindowFocus(true));
             }
@@ -383,8 +383,8 @@ impl Shown {
     }
 
     /// Whether something else is on top than at the last call.
-    pub fn is_another(&mut self) -> bool {
-        std::mem::take(&mut self.is_another)
+    pub fn has_another_on_top(&mut self) -> bool {
+        std::mem::take(&mut self.has_another_on_top)
     }
 
     /// Whether the program has stopped.
