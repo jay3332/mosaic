@@ -26,6 +26,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
 | `mosaic explore <what>` | Variants side by side, ranked |
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
+| `mosaic states <component>` | Which states a component can be in, and what leads from one to another |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
 | `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens. A folder outside the current one is named once, at the top |
@@ -250,6 +251,38 @@ click button "More"
 ```
 
 Code that ran again and gave the same as before is marked, because it is work for nothing.
+
+## What it can be: `states`
+
+`mosaic states examples/checkout.mos` lists all states of a component. The prover finds them [without running it](proving.md#states), so there are no others:
+
+```
+$ mosaic states examples/checkout.mos
+Checkout  examples/checkout.mos:24:18
+4 states, starts in 1
+
+1  step is .review
+   click button "Pay"  → 2, calls payments.charge
+   click button "Pay"  → 3 or → 4, calls payments.charge, which answers at once
+
+2  step is .paying, waits for payments.charge
+   payments.charge answers .error  → 4  examples/checkout.mos:32:11
+   payments.charge answers .ok  → 3  examples/checkout.mos:32:11
+
+3  step is .paid
+   click button "Done"  stays, sends done
+
+4  step is .failed
+   click button "Try again"  → 2, calls payments.charge
+   click button "Try again"  → 3 or stays, calls payments.charge, which answers at once
+
+nothing leads out of 3
+there are no others
+```
+
+States that are alike in what the program asks for are one: a counter that asks for `count == 0` has two. `perhaps` is behind a way that isn't there in each of them, or of which the prover doesn't know that. If it can't follow something, the last lines name that, with its place, and there may be more states. If it knows none at all, that is exit code 1.
+
+`--as mermaid` and `--as dot` write a drawing. `--json` has `states` (`number`, `cells`, `conditions`, `waits`, `before_mount`), `starts`, `steps` (`from`, `to`, `event`, `cause`, `answers`, `calls`, `at_once`, `sends`, `certain`, `source`), `dead_ends` and `open`. There also stand the steps that change nothing, which the text leaves out.
 
 ## Exploring: `explore`
 

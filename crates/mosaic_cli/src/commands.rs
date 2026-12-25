@@ -273,8 +273,8 @@ pub const COMMANDS: &[Command] = &[
         name: "states",
         about: "Lists the states that a component can be in, and what leads from one to another",
         details: "They are found without running the program, so these are all that there are, or the answer says where there may be \
-                  more. States that are alike in what the program and its `spec` ask for are one. It also says out of which nothing \
-                  leads, such as one where people wait for an answer that never comes.",
+                  more. States that are alike in what the program asks for are one. `perhaps` is a way that isn't there in each of \
+                  them, or of which that isn't known. It also says out of which states nothing leads.",
         arguments: &[Argument {
             name: "component",
             about: "A component, `file.mos:Component`, or a file with only one",

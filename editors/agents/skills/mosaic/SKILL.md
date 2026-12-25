@@ -18,7 +18,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
    `mosaic why src/main.mos:12 width` says why a view looks as it does, before you guess: what decides a property, what is hidden by that, and how the layout came to a size. `mosaic why App '#save' background --after 'hover #save'` does it for a view with an `id`.
-5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. Say what you didn't try, such as a real browser.
+5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. `mosaic states src/main.mos:Checkout` lists all states that a component can be in, and out of which nothing leads. Say what you didn't try, such as a real browser.
 6. **Look at what else has changed**: `mosaic diff` runs your version and the last commit next to each other, and says what looks or works differently. First comes what you didn't touch: those are the accidents. `mosaic diff main --component Card` is about one component since another commit.
 7. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 

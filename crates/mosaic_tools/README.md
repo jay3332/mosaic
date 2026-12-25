@@ -78,6 +78,8 @@ every view of all examples. `why/sizes.rs` names a rule of the layout only if th
 is declared, `diff/walk.rs` brings both to the same states, and `diff/look.rs` compares what they show there. `diff/align.rs` finds out which view
 is which, because nothing in a program says that. Everything is bounded by numbers and not by time, so the answer is the same on every machine.
 
+**States** come from `mosaic_prove`, which finds them in the code. `states.rs` puts ways with the same cause together, and says what isn't known.
+
 **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
 
 ## Tests

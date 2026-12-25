@@ -19,6 +19,8 @@ pub fn states(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         Err(refusal) => return seeing::refused(refusal, &workspace, output),
     };
     match form.as_deref() {
+        // An empty drawing would tell nobody why it is empty.
+        _ if states.graph.states.is_empty() => return output.answer(&states),
         None => return output.answer(&states),
         Some("dot") => output.write(&states.graph.to_dot())?,
         Some(_) => output.write(&states.graph.to_mermaid())?,

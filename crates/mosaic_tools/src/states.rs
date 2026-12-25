@@ -6,7 +6,7 @@
 use std::fmt::Write;
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, obj};
+use mosaic_base::{Diagnostic, Span, obj};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_prove::answer::{Reason, Why};
 use mosaic_prove::prove::Prover;
@@ -119,14 +119,22 @@ impl<'a> States<'a> {
             Why::TooManyAtOnce(count) => format!("{count} items of a list matter at once"),
             Why::NotReplayed(what) => what.clone(),
         };
-        format!("{what}, {}", self.workspace.sources().locate(reason.span))
+        match reason.span == Span::default() {
+            true => what,
+            false => format!("{what}, {}", self.workspace.sources().locate(reason.span)),
+        }
     }
 }
 
 /// `step is .paying, waits for payments.charge`
 fn title(state: &State) -> String {
-    let mut parts = state.cells.clone();
-    parts.extend(state.conditions.iter().cloned());
+    let mut parts: Vec<String> = Vec::new();
+    for part in state.cells.iter().chain(&state.conditions) {
+        // Two views can ask the same.
+        if !parts.contains(part) {
+            parts.push(part.clone());
+        }
+    }
     for wait in &state.waits {
         let many = if wait.many { "several " } else { "" };
         parts.push(format!("waits for {many}{}", wait.what));
@@ -151,7 +159,8 @@ fn cause(step: &Step) -> String {
 /// What a step does besides going to another state.
 fn doings(step: &Step) -> String {
     let mut out = String::new();
-    for call in &step.calls {
+    // That a click gives the focus to what is clicked is nothing new.
+    for call in step.calls.iter().filter(|call| *call != "focus.to") {
         let at_once = if step.at_once.contains(call) {
             ", which answers at once"
         } else {
@@ -162,10 +171,68 @@ fn doings(step: &Step) -> String {
     for event in &step.emits {
         let _ = write!(out, ", sends {event}");
     }
-    if !step.certain {
-        out.push_str(", in some cases");
-    }
     out
+}
+
+/// Steps from one state for the same reason and with the same doings.
+struct Way {
+    cause: String,
+    doings: String,
+    /// The states that it leads to.
+    to: Vec<usize>,
+    /// It is possible from each of the states that are one here, and the prover knows that.
+    is_certain: bool,
+    place: Span,
+}
+
+impl States<'_> {
+    /// What leads out of a state, in short. What changes nothing is left out.
+    fn ways(&self, state: usize) -> Vec<Way> {
+        let mut ways: Vec<Way> = Vec::new();
+        for step in self.steps().filter(|step| step.from == state) {
+            let (cause, doings) = (cause(step), doings(step));
+            let same = ways
+                .iter_mut()
+                .find(|way| (&way.cause, &way.doings) == (&cause, &doings));
+            match same {
+                Some(way) => {
+                    way.to.push(step.to);
+                    way.is_certain &= step.certain;
+                }
+                None => ways.push(Way {
+                    cause,
+                    doings,
+                    to: vec![step.to],
+                    is_certain: step.certain,
+                    place: step.span,
+                }),
+            }
+        }
+        ways.retain(|way| !way.doings.is_empty() || way.to.iter().any(|to| *to != state));
+        ways
+    }
+}
+
+impl Way {
+    /// `click button "Pay"  → 2, calls payments.charge`
+    fn text(&self, state: usize) -> String {
+        let mut others: Vec<usize> = self.to.iter().copied().filter(|to| *to != state).collect();
+        others.sort_unstable();
+        others.dedup();
+        let stays = self.to.contains(&state);
+        let numbers: Vec<String> = others.iter().map(|to| format!("→ {}", to + 1)).collect();
+        let mut to = numbers.join(" or ");
+        if stays {
+            to.push_str(if to.is_empty() { "stays" } else { " or stays" });
+        }
+        // Several ends say that by themselves.
+        let perhaps = if !self.is_certain && self.to.len() == 1 {
+            ", perhaps"
+        } else {
+            ""
+        };
+        format!("{}  {to}{}{perhaps}", self.cause, self.doings)
+    }
 }
 
 impl Answer for States<'_> {
@@ -180,12 +247,15 @@ impl Answer for States<'_> {
             style.bold(&printable(&graph.name)),
             style.dim(&self.place)
         );
-        let _ = writeln!(
-            out,
-            "{}, starts in {}",
-            count(graph.states.len(), "state"),
-            numbers(&graph.starts)
-        );
+        let _ = match graph.states.len() {
+            0 => writeln!(out, "its states aren't known"),
+            all => writeln!(
+                out,
+                "{}, starts in {}",
+                count(all, "state"),
+                numbers(&graph.starts)
+            ),
+        };
         for (at, state) in graph.states.iter().enumerate() {
             let _ = writeln!(
                 out,
@@ -193,14 +263,14 @@ impl Answer for States<'_> {
                 style.bold(&(at + 1).to_string()),
                 printable(&title(state))
             );
-            for step in self.steps().filter(|step| step.from == at) {
-                let to = match step.to == at {
-                    true => "stays".to_owned(),
-                    false => format!("→ {}", step.to + 1),
+            for way in self.ways(at) {
+                let place = sources.locate(way.place);
+                // The code that runs first is often in a button of the library, which helps nobody.
+                let place = match place.starts_with("std/") && !self.place.starts_with("std/") {
+                    true => String::new(),
+                    false => format!("  {}", style.dim(&place)),
                 };
-                let text = format!("{}  {to}{}", cause(step), doings(step));
-                let place = sources.locate(step.span);
-                let _ = writeln!(out, "   {}  {}", printable(&text), style.dim(&place));
+                let _ = writeln!(out, "   {}{place}", printable(&way.text(at)));
             }
         }
         out.push('\n');
@@ -209,12 +279,19 @@ impl Answer for States<'_> {
             let _ = writeln!(out, "nothing leads out of {}", numbers(&ends));
         }
         let mut reasons: Vec<String> = graph.open.iter().map(|reason| self.why(reason)).collect();
+        reasons.sort();
         reasons.dedup();
         match reasons.is_empty() {
             true => out.push_str("there are no others\n"),
             false => {
+                let is_known = !graph.states.is_empty();
                 for reason in reasons {
-                    let _ = writeln!(out, "there may be others: {}", printable(&reason));
+                    let what = if is_known {
+                        "there may be others: "
+                    } else {
+                        ""
+                    };
+                    let _ = writeln!(out, "{what}{}", printable(&reason));
                 }
             }
         }
@@ -248,13 +325,13 @@ impl Answer for States<'_> {
                 "calls" => texts(&step.calls),
                 "at_once" => texts(&step.at_once),
                 "sends" => texts(&step.emits),
-                "always" => step.certain,
+                "certain" => step.certain,
                 "source" => sources.locate(step.span),
             }
         });
         let open = graph.open.iter().map(|reason| self.why(reason).into());
         obj! {
-            "ok" => true,
+            "ok" => !graph.states.is_empty(),
             "component" => graph.name.as_str(),
             "source" => self.place.as_str(),
             "states" => Json::Arr(states.collect()),
@@ -266,6 +343,9 @@ impl Answer for States<'_> {
     }
 
     fn exit(&self) -> Exit {
-        Exit::Fine
+        match self.graph.states.is_empty() {
+            true => Exit::Problem,
+            false => Exit::Fine,
+        }
     }
 }
