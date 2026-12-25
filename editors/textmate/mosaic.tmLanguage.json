@@ -647,7 +647,7 @@
           "include": "#returns"
         },
         {
-          "begin": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)(?=[^{]*\\{)",
+          "begin": "(?<![\\w.$])(struct)[ \\t]+([\\p{L}_]\\w*)(?=[^{]*\\{)",
           "beginCaptures": {
             "1": {
               "name": "storage.type.struct.mosaic"

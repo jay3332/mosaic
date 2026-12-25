@@ -275,7 +275,7 @@ const repository = {
 
       // Structs and enums, whose fields and cases look like something else in other places.
       {
-        begin: re`${START}(struct)[ \t]+(${UPPER})(?=[^{]*\{)`,
+        begin: re`${START}(struct)[ \t]+(${NAME})(?=[^{]*\{)`,
         beginCaptures: captures('storage.type.struct', 'entity.name.type.struct'),
         end: re`(?<=\})|${TOP}`,
         patterns: [

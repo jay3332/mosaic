@@ -45,7 +45,7 @@ const LOWER: [&str; 34] = [
     "component",
 ];
 const UPPER: [&str; 5] = ["A", "Row", "Text", "É", "T2"];
-const NUMBERS: [&str; 14] = [
+const NUMBERS: [&str; 16] = [
     "0",
     "1",
     "42",
@@ -60,6 +60,8 @@ const NUMBERS: [&str; 14] = [
     "1.5x",
     "18446744073709551615",
     "4kb",
+    "0b",
+    "2gb",
 ];
 const STRINGS: [&str; 11] = [
     "\"\"",

@@ -19,6 +19,8 @@ pub(super) fn appearance() -> Appearance {
         reduced_motion: parameter::<i32>(SPI_GETCLIENTAREAANIMATION) == Some(0),
         high_contrast: has_high_contrast(),
         language: language().unwrap_or_else(|| "en".into()),
+        // TODO: `accent`, from `AccentColor` in `Software\Microsoft\Windows\DWM`, and `text_scale`, from `TextScaleFactor` in
+        // `Software\Microsoft\Accessibility`.
         ..Appearance::default()
     }
 }
