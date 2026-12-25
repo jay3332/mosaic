@@ -66,6 +66,14 @@ impl ViewKind {
     /// Every kind.
     pub const ALL: [Self; 2] = [Self::Flat, Self::Thing];
 
+    /// The name of the type of such views. The library also has what all of them take under it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "View",
+            Self::Thing => "ScenePart",
+        }
+    }
+
     /// The type that views of this kind have.
     pub const fn ty(self) -> TyId {
         match self {

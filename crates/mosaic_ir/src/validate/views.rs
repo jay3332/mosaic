@@ -12,7 +12,7 @@ use crate::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Dim,
     Handler, HandlerEvent, Implements, Node, Pixel, Rule, StyleCond, Ty, TyId, TypeTable, View,
     ViewKind,
-    types_util::{Env, matches, underlying},
+    types_util::{Env, matches, of_numbers, underlying},
 };
 
 /// Blocks shown by something so far.
@@ -871,12 +871,7 @@ impl<'a> Validator<'a> {
             ValueKind::Shadow => is_struct("Shadow"),
             ValueKind::Transition => is_struct("Transition"),
             ValueKind::Icon => is_struct("IconData"),
-            ValueKind::Numbers => {
-                matches!(
-                    self.program.types.get(ty),
-                    Ty::Struct(..) | Ty::Enum(..) | Ty::List(_)
-                )
-            }
+            ValueKind::Numbers => of_numbers(self.program, ty),
         }
     }
 }

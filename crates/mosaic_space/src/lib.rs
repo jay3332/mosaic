@@ -206,11 +206,10 @@ impl One {
 
 /// The point of the box around a shape that `origin` names, with the start at the left. It is in the middle in each
 /// direction that the name leaves out.
-fn origin(mut n: Numbers, mesh: &Mesh) -> Vec3 {
+fn origin(align: Option<Align>, mesh: &Mesh) -> Vec3 {
     use Align::{Bottom, BottomEnd, BottomStart, End, Start, Top, TopEnd, TopStart};
     let bounds = mesh.bounds();
     let (small, middle, large) = (bounds.min, bounds.center(), bounds.max);
-    let align = n.flag().then(|| Align::from_u8(n.next() as u8)).flatten();
     let x = match align {
         Some(Start | TopStart | BottomStart) => small.x,
         Some(End | TopEnd | BottomEnd) => large.x,
@@ -301,18 +300,17 @@ impl mosaic_abi::Space for Space {
             scale: Vec3::ONE * value(PropId::Scale).map_or(1.0, |mut n| n.next()),
         };
         one.shown = value(PropId::Shape).map(|shape| {
-            let mesh = |n| Arc::new(made::shape(n));
-            let material = |n| Arc::new(made::material(n));
+            let mesh = |n: Numbers| Arc::new(made::shape(n));
+            let material = |n: Numbers| Arc::new(made::material(n));
             let of = value(PropId::Material).map_or(&[][..], |n| n.0);
             (
                 self.shapes.get(shape.0, mesh),
                 self.materials.get(of, material),
             )
         });
-        one.origin = match &one.shown {
-            Some((mesh, _)) => origin(value(PropId::Origin).unwrap_or(Numbers(&[])), mesh),
-            None => Vec3::ZERO,
-        };
+        let align = value(PropId::Origin).and_then(|mut n| Align::from_u8(n.next() as u8));
+        let origin = one.shown.as_ref().map(|(mesh, _)| origin(align, mesh));
+        one.origin = origin.unwrap_or(Vec3::ZERO);
         one.changed = true;
         if let Some(world) = self.world(number) {
             world.changed = true;
@@ -357,7 +355,7 @@ mod tests {
     const WHITE: [f32; 14] = [
         1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0,
     ];
-    const BOTTOM: [f32; 2] = [1.0, Align::Bottom as u8 as f32];
+    const BOTTOM: [f32; 1] = [Align::Bottom as u8 as f32];
 
     /// A scene that is seen a little from above and from the right.
     fn scene(space: &mut Space) -> u32 {

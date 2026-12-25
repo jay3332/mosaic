@@ -92,7 +92,8 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        EventData::None => f(ptr::null()),
+        // A program with a scene in space isn't built with this yet.
+        EventData::None | EventData::Seen(_) => f(ptr::null()),
         EventData::Pointer(p) => f(at(&abi::Pointer {
             position: point(p.position),
             window_position: point(p.window_position),

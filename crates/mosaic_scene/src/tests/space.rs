@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use mosaic_abi::{Around, EventId, NodeKind, PropId, Role, Shot, Space};
 
-use super::{Call, Spec, World, column, string, view};
-use crate::{EventData, Input, NodeId, Seen, Size, Value};
+use super::{Call, Spec, World, column, row, string, view};
+use crate::{EventData, NodeId, Seen, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 const BLUE: u32 = 0x0000_ffff;
@@ -279,13 +279,17 @@ fn things_are_nowhere_in_the_window() {
     world.check();
     let thing = world.child(scene, 0);
     assert_eq!(world.scene.rect(thing), None);
+    let tree = "SceneView image \"Rain\" 100x60  on hover\n  Mesh in space\n    Mesh in space\n";
+    assert_eq!(world.scene.dump(scene), tree);
     assert_eq!(world.at(scene), [0.0, 0.0, 100.0, 60.0]);
     world.point_at(10.0, 10.0);
     world.check();
     let calls = world.host.take();
     assert!(calls.contains(&Call::Event(scene, EventId::Hover, EventData::Hover(true))));
-    world.input(Input::Leave { time: world.now });
-    world.check();
+    // For somebody who can't see it, it is a picture with a name.
+    let tree = world.scene.access_tree();
+    let roles: Vec<_> = tree.items.iter().map(|item| (item.role, &*item.label)).collect();
+    assert!(roles.contains(&(Role::Image, "Rain")), "{roles:?}");
 }
 
 #[test]
@@ -297,9 +301,9 @@ fn without_somebody_who_keeps_things_a_scene_is_empty() {
     world.scene.remove(scene);
     world.check();
     let spec = view(NodeKind::SceneView).p(PropId::Label, string("Empty"));
-    let natural = world.add(spec);
+    let around = world.add(row().with([spec]));
     world.check();
-    assert_eq!(world.at(natural)[2..], [320.0, 240.0]);
+    assert_eq!(world.at(world.child(around, 0))[2..], [320.0, 240.0]);
 }
 
 #[test]

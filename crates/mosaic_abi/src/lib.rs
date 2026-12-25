@@ -120,9 +120,9 @@ pub enum ValueKind {
     Image,
     /// The standard library's `IconData` struct.
     Icon,
-    /// Any value that is made of numbers, as a list of `f32`: the parts of a struct one after the other, the number of a
-    /// case before its parts, 1 before a value that is there and only 0 for `none`, the length before the items of a
-    /// list. A color is red, green, blue and opacity from 0 to 1, and an angle is in degrees.
+    /// Any value in which there are only numbers, as a list of `f32`: the parts of a struct one after the other, the
+    /// number of a case before its parts, and the length of a list before its items. A color is red, green, blue and
+    /// opacity from 0 to 1, an angle is in degrees, and `false` is 0.
     Numbers,
 }
 

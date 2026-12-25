@@ -657,7 +657,7 @@ fn paints_once(node: &Node) -> bool {
     let border = look.has_border([b.top, b.end, b.bottom, b.start]);
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
-        Content::Image(_) | Content::Icon(_) => 1,
+        Content::Image(_) | Content::Icon(_) | Content::Space(_) => 1,
         Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
@@ -667,7 +667,9 @@ fn paints_once(node: &Node) -> bool {
         Content::Text(_) if node.children.as_slice().is_empty() => 1,
         _ => 2,
     };
-    let children = !node.children.as_slice().is_empty() && node.kind != NodeKind::Text;
+    // Those of texts are parts of the text, and those of scenes in space are in the picture.
+    let children = !node.children.as_slice().is_empty()
+        && !matches!(node.kind, NodeKind::Text | NodeKind::SceneView);
     let background = match &look.background {
         crate::Fill::Color(c) => u32::from(c & 0xff != 0),
         crate::Fill::Paint(paint) => match &**paint {

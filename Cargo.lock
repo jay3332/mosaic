@@ -511,6 +511,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_space",
  "mosaic_syntax",
  "mosaic_text",
 ]
@@ -730,6 +731,14 @@ dependencies = [
 [[package]]
 name = "mosaic_solver"
 version = "0.1.0"
+
+[[package]]
+name = "mosaic_space"
+version = "0.1.0"
+dependencies = [
+ "mosaic_3d",
+ "mosaic_abi",
+]
 
 [[package]]
 name = "mosaic_syntax"

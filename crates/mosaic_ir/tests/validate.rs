@@ -469,6 +469,18 @@ fn things_in_space() {
     wrong("the type isn't that of the view block", &|p, _, chart| {
         p.comps[chart].blocks[BlockId(1)].views = vec![View::Node(Box::new(column(vec![])))];
     });
+    // Its shape can be anything in which there are only numbers.
+    let shaped = |value: Expr| {
+        let (mut p, _, chart) = space();
+        let View::Node(mesh) = &mut p.comps[chart].blocks[BlockId(1)].views[0] else {
+            panic!()
+        };
+        mesh.attrs.push(Attr::constant(PropId::Shape, value));
+        validate(&p, Stage::Checked)
+    };
+    assert_eq!(shaped(float(1.0)), [""; 0]);
+    let words = shaped(string("round"));
+    assert!(words[0].contains("`shape`"), "{words:?}");
 }
 
 #[test]
