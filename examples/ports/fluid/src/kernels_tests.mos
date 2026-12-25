@@ -1,0 +1,40 @@
+//! A kernel gives for a whole list what its function gives for each item.
+
+import kernels
+import light.{Light}
+import shaders
+import shaders.{Velocity}
+
+const a: List<float> = [0.0, 0.25, -3.0]
+const b: List<float> = [1.0, -0.5, 2.0]
+const winds: List<Velocity> = [Velocity(0.0, 0.0), Velocity(2.0, -1.0), Velocity(-0.5, 4.0)]
+const others: List<Velocity> = [Velocity(1.0, 1.0), Velocity(0.0, 3.0), Velocity(-2.0, 0.5)]
+const lights: List<Light> = [Light(0.0, 0.0, 0.0), Light(0.4, 0.9, 0.1), Light(3.0, 0.2, 1.5)]
+
+test "the movement" {
+  expect kernels.curl.over(winds, others, winds, others)
+    == winds.indices.map(i => shaders.curl(winds[i], others[i], winds[i], others[i]))
+  expect kernels.divergence.over(a, b, b, a) == a.indices.map(i => shaders.divergence(a[i], b[i], b[i], a[i]))
+  expect kernels.vorticity.over(winds, a, b, b, a, here: 0.5, curl: 30.0, dt: 0.1)
+    == a.indices.map(i => shaders.vorticity(winds[i], a[i], b[i], b[i], a[i], push: 1.5))
+}
+
+test "the pressure" {
+  expect kernels.clear.over(a, 0.5) == [0.0, 0.125, -1.5]
+  expect kernels.pressure.over(a, b, a, b, 0.25)
+    == a.indices.map(i => shaders.pressure(a[i], b[i], a[i], b[i], 0.25))
+  expect kernels.gradient_subtract.over(winds, a, b, b, a)
+    == a.indices.map(i => shaders.gradient_subtract(winds[i], a[i], b[i], b[i], a[i]))
+}
+
+test "the light" {
+  let dark = Light(0.0, 0.0, 0.0)
+  expect kernels.splat.over(lights, Light(1.0, 0.5, 0.0), 0.0, 0.0, 0.25)
+    == lights.map(light => light.adding(Light(1.0, 0.5, 0.0)))
+  expect kernels.bloom_prefilter.over(lights, 0.6, 0.42)
+    == lights.map(light => shaders.bloom_prefilter(light, 0.6, 0.42))
+  expect kernels.sunrays_mask.over(lights) == lights.map(light => shaders.sunrays_mask(light))
+  expect kernels.shading.over(lights, dark, dark, dark, dark, 0.1)
+    == lights.map(light => light.multiplied(shaders.shading(dark, dark, dark, dark, 0.1)))
+  expect kernels.display.over(lights, 1.0, dark)[0] == dark
+}

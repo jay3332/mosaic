@@ -23,7 +23,7 @@ HARD = set(
     "let var func return if else match case for in while break continue import export struct enum trait extend "
     "const true false none async await defer is spawn".split()
 )
-UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb"}
+UNITS = {"px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb"}
 SYMBOLS = [
     "..<",
     "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&&", "||",
@@ -175,7 +175,9 @@ class Lexer:
         stop = end
         while stop < len(self.text) and xid_continue(self.text[stop]):
             stop += 1
-        decimal = digits[:2] not in ("0x", "0b") and not (digits == "0" and self.text[end:end + 1] in ("x", "b"))
+        # `0b` with nothing after it is zero bytes.
+        cut = digits == "0" and (self.text[end:end + 1] == "x" or self.text[end:end + 1] == "b" and stop > end + 1)
+        decimal = digits[:2] not in ("0x", "0b") and not cut
         if stop == end and self.text[end:end + 1] == "%":
             stop += 1
         suffix = self.text[end:stop]
@@ -653,6 +655,8 @@ WRONG = [
     ("syntax.number", "const a = 0x"),
     ("syntax.number", "const a = 0xffpx"),
     ("syntax.number", "const a = 0b12"),
+    ("syntax.number", "const a = 0b2"),
+    ("syntax.number", "const a = 0b_"),
     ("syntax.number", "const a = 18446744073709551616"),
     ("syntax.number", "const a = 1e999"),
     ("syntax.color", "const a = #fff"),
@@ -806,6 +810,7 @@ RIGHT = [
     "const a = -b is .c | .d && !e",
     "const a = b * if c { 1 } else { 2 } + 3",
     "const a = 0xff_00 + 0b10_1 + 1_000px + 2e-3 + 1.2x + 50%",
+    "const a = 0b + 1b - 2gb",
     "const component = state + key + on + raw + expect",
     "const a = raw - 1 + raw(2) + raw.b",
     "component A { B(raw -1px, c: raw (d + e), on: 1, use: 2, when: 3, use, on, when) }",

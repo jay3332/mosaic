@@ -50,7 +50,7 @@ static private mutating as at out close`. Names start with an upper-case letter 
 |---|---|---|
 | Integer | `42` `1_000` `0xff` `0b1010` | `int`, or the expected numeric type |
 | Float | `1.5` `2e-3` | `float` |
-| Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
+| Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `1b` `4kb` `1mb` `2gb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (four) |
 | String | `"Hi $name, ${a + b}"` | `string` |
 | Multi-line string | `"""` … `"""` | `string`; common indentation (that of the closing quotes counts, blank lines don't) and the first newline are removed |
 | Text in which nothing is special | `#"\d+ "quoted" $5"#`, `#"""` … `"""#` | `string`; no escapes, and no values can stand in it. With `"#` inside: one more `#` on both sides |
@@ -61,7 +61,7 @@ static private mutating as at out close`. Names start with an upper-case letter 
 
 A unit suffix must touch its number. `50%` is the ratio 0.5 and `1.2x` is 1.2; `10 % 3` with spaces is remainder.
 A `%` directly after a number literal is always a ratio.
-`kb` is 1,000 bytes and `mb` 1,000,000. A member of a negative number needs parentheses: `-5.abs()` is an error, `(-5).abs()` and `-(5.abs())` are not.
+`b` is one byte, `kb` 1,000, `mb` 1,000,000 and `gb` 1,000,000,000; `0b` alone is zero bytes, and in front of a digit it begins a binary number. A member of a negative number needs parentheses: `-5.abs()` is an error, `(-5).abs()` and `-(5.abs())` are not.
 
 String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only before a letter, `_` or `{`;
 `$name` takes one identifier that is not a keyword, and anything longer needs `${…}`, which stays on the line in a `"…"` string.
@@ -91,7 +91,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
@@ -217,8 +217,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `i` can have any whole number type, such as `uint32`, and so can the positions of `slice`, `insert` and `remove`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing. `map[key]?.n += 1` changes a part of an entry that is there.
-- `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic: functions for `int`, as in `wrapping_mul(h, 31)`, and members of all other
-  whole numbers, as in `h.wrapping_mul(31)` for an `int64`.
+- `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic, as members of all whole numbers: `h.wrapping_mul(31)`.
 
 ## 5 Statements and functions
 
@@ -566,7 +565,9 @@ platform MapView {
 
 A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly these types (`layout.function`). Other functions in them are helpers.
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
+It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells, and `picture.value(x, y)` for a picture of numbers from `image.values`. Only `pixel` and what it calls can read them.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
+`canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -666,6 +667,8 @@ component CartButton {
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
+- `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
+- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. A task belongs to the component instance or service whose function it runs, and is cancelled when that is removed: a cancelled task stops at its current `await`, and its `defer`s run. So `store.add(x)` in a handler goes on when the screen is closed, because `add` is a function of the service, and `await store.add(x)` doesn't, because it is a part of the handler. A function of a module runs for its caller.

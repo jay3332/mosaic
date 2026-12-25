@@ -126,10 +126,10 @@ impl Assigned {
                 }
             }
             ExprKind::Paren(a)
+            | ExprKind::Raw(a)
             | ExprKind::Unary(_, a)
             | ExprKind::Is(a, _)
             | ExprKind::Try(a)
-            | ExprKind::Raw(a)
             | ExprKind::Member { object: a, .. } => self.expr(a, m),
             ExprKind::Await(a) => {
                 self.waits = true;

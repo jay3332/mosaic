@@ -36,6 +36,9 @@ fn what_can_come_next() {
     assert_eq!(complete(&folder, &["check", ""]), ["\u{1}files"]);
     assert_eq!(complete(&folder, &["check", "--", "-"]), ["\u{1}files"]);
     assert!(complete(&folder, &["docs", "Butt"]).contains(&"Button".to_owned()));
+    let all = complete(&folder, &["languages", "--add", "d"]);
+    assert_eq!(all, ["da", "de", "dsb"]);
+    assert!(complete(&folder, &["languages", ""]).is_empty());
     assert!(complete(&folder, &["nothing", ""]).is_empty());
     assert!(complete(&folder, &[]).is_empty());
 }

@@ -186,6 +186,11 @@ impl<'p> Explored<'p> {
         &mut self.turns.case.machine
     }
 
+    /// Whether anything of it depends on the language.
+    pub fn speaks(&self) -> bool {
+        self.turns.case.machine.speaks()
+    }
+
     /// The condition that a state before a turn has these options.
     pub(super) fn is_in(&self, options: &[u8]) -> Formula {
         let each = self.aspects.iter().zip(options);

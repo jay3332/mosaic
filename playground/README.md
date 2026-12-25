@@ -13,7 +13,7 @@ node playground/page.mjs --out site          # puts what a server needs into the
 
 | Place | What it is |
 |---|---|
-| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--web` takes in the generator for the web, `--show` makes the module in which programs run, `--parts` says where the bytes are |
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--show` makes the module in which programs run and which has the generator for the web, `--web` adds only the generator, `--parts` says where the bytes are |
 | `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
 | `serve.mjs` | A small server for trying it |
 | `index.html`, `style.css`, `page/` | [The page](#the-page) |
@@ -160,7 +160,7 @@ The module is stopped by WebAssembly itself when something goes wrong in it, and
 
 ### `compile`
 
-The generator for the web isn't finished, and until it is, every program without errors gets the last of these answers. Their form stays:
+The generator is in `show.wasm`: ask the `Stage`. It can't make views yet. Until it can, only programs that are a function get a page, and all others the last of these answers, as every program does from `mosaic.wasm`. Their form stays:
 
 ```js
 { ok: true, html, css, js, page, packages: [], sizes: { html, css, js } }        // it is there
@@ -202,6 +202,7 @@ const answer = await stage.show(files, { dark: true });
 - **It can reach nothing.** The program is data for the interpreter and not code of the page: no network, no files, no storage, no cookies, no DOM, whatever it tries. So it needs no frame, and a program out of an address can do no more than paint and print. A copy to the clipboard only happens within a second after a key or a click in it.
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
+- **`compile(files, { dev, run })`** makes HTML, CSS and JavaScript of a program: see [below](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`.
 - `close()` takes everything away.
 
 What it can't do: assistive technology sees only one field with a name in it, and not the program. The pictures of addresses aren't loaded. And a browser without `OffscreenCanvas` (Safari before 16.4) can't show anything: then `new Stage` throws.

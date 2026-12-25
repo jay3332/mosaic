@@ -3,17 +3,17 @@
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Case, ContextId, EnumId, Field, FuncBody, FuncId, GenericParam, GlobalId, Local, ServiceId,
     StructId, TraitId, Ty, TyId, TypeTable,
 };
-use mosaic_syntax::ast::{self, Ident, ItemKind, TypeMember};
+use mosaic_syntax::ast::{self, Ident, ItemKind, TypeKind, TypeMember};
 
 use crate::checker::{Checker, GlobalInfo, GlobalState, ServiceMember};
 use crate::decl::{
-    AliasId, Extend, ExtendId, FuncInfo, Head, Member, MemberKind, ModuleId, OpaqueDeclId, Owner,
-    ParamSig, Sig, Source, TypeParams, Visibility,
+    AliasId, Def, Extend, ExtendId, FuncInfo, Head, Member, MemberKind, ModuleId, OpaqueDeclId,
+    Owner, ParamSig, Sig, Source, TypeParams, Visibility,
 };
 use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
@@ -117,10 +117,25 @@ impl<'a> Checker<'a> {
         }
         for id in ids!(self.opaque_decls, OpaqueDeclId) {
             let decl = &self.opaque_decls[id];
-            let Some(ItemKind::IntrinsicType(_, generics)) = decl.item.map(|i| &i.kind) else {
+            let Some(item) = decl.item else {
+                continue;
+            };
+            let ItemKind::IntrinsicType(_, generics) = &item.kind else {
                 continue;
             };
             let module = decl.module;
+            if !self.modules[module].is_std {
+                let start = item.span.start;
+                let word = Span::new(item.span.file, start, start + "intrinsic".len() as u32);
+                self.report(
+                    Diagnostic::error(
+                        "syntax.reserved",
+                        word,
+                        "an `intrinsic` type is part of the compiler, so only the standard library has them",
+                    )
+                    .note("`struct`, `enum` and `type` declare types"),
+                );
+            }
             let (params, names) = self.generics(generics, &TypeScope::module(module));
             self.opaque_decls[id].generics = params;
             let scope = self.declared_scope(module, &names);
@@ -273,6 +288,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.structs[id].generics.clone(),
                 ty,
                 implements: None,
@@ -305,6 +321,7 @@ impl<'a> Checker<'a> {
             let block = self.extends.push(Extend {
                 module: place.module,
                 seen: Visibility::Everywhere,
+                seen_alone: Visibility::Everywhere,
                 generics: self.program.enums[id].generics.clone(),
                 ty,
                 implements: None,
@@ -346,7 +363,10 @@ impl<'a> Checker<'a> {
         let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
         let scope = self.declared_scope(module, &names);
         self.bounds(&ast.generics, &mut generics, &scope);
-        let mut ty = self.written(&ast.ty, &scope);
+        let mut ty = match self.lacks_parameters(ast, &scope) {
+            true => TypeTable::ERROR,
+            false => self.written(&ast.ty, &scope),
+        };
         if ty != TypeTable::ERROR && self.head(ty).is_none_or(|h| h == Head::View) {
             let shown = self.show(ty);
             let mut diagnostic = Diagnostic::error(
@@ -367,21 +387,23 @@ impl<'a> Checker<'a> {
         };
         let implements = ast.implements.as_ref().map(|t| self.trait_ref(t, &scope));
         self.settle(from, &mut generics);
-        let seen = if ast.implements.is_some() {
+        let package = self.modules[module].package;
+        let is_std = package == crate::project::STD_PACKAGE;
+        let is_trait = ast.implements.is_some();
+        let seen_alone = if is_std && (is_trait || exported) {
+            // Extensions in the library are part of the library's types.
             Visibility::Everywhere
         } else if !exported {
             Visibility::Module(module)
         } else {
-            let package = self.modules[module].package;
             match self.package_of(ty) {
                 Some(own) if own == package => Visibility::Everywhere,
                 _ => Visibility::Package(package),
             }
         };
-        // Extensions in the library are part of the library's types.
-        let seen = match seen {
-            Visibility::Package(p) if p == crate::project::STD_PACKAGE => Visibility::Everywhere,
-            other => other,
+        let seen = match is_trait {
+            true if !is_std => Visibility::Users(package),
+            _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
             return;
@@ -390,6 +412,7 @@ impl<'a> Checker<'a> {
         let block = self.extends.push(Extend {
             module,
             seen,
+            seen_alone,
             generics,
             ty,
             implements: implements.flatten(),
@@ -400,6 +423,61 @@ impl<'a> Checker<'a> {
         });
         let parent = self.type_definition(ty);
         self.block_members(block, &ast.members, parent, exported || is_impl);
+    }
+
+    /// Reports `extend Stack` for a `Stack<T>`: the parameters are written at the extension too.
+    fn lacks_parameters(&mut self, ast: &ast::Extend, scope: &TypeScope) -> bool {
+        let TypeKind::Named(path, args) = &ast.ty.kind else {
+            return false;
+        };
+        if !args.is_empty() || !ast.generics.is_empty() || path.parts.len() != 1 {
+            return false;
+        }
+        let name = path.parts[0];
+        let Some(Def::Type(def)) = self.lookup(scope.module, name.name).map(|e| e.def) else {
+            return false;
+        };
+        let params: Vec<String> = self
+            .type_params(def)
+            .iter()
+            .map(|p| p.name.to_string())
+            .collect();
+        if params.is_empty() {
+            return false;
+        }
+        // The editor learns which type is meant.
+        self.type_name(path, scope);
+        let params = format!("<{}>", params.join(", "));
+        let file = name.span.file;
+        let before = self
+            .text(Span::new(file, 0, name.span.start))
+            .trim_end()
+            .len() as u32;
+        self.report(
+            Diagnostic::error(
+                "type.arguments",
+                ast.ty.span,
+                format!(
+                    "`{}` is generic, and an `extend` names its type parameters",
+                    name.name
+                ),
+            )
+            .fix_edits(
+                FixStatus::Certain,
+                format!("write `extend{params} {}{params}`", name.name),
+                vec![
+                    Edit {
+                        span: Span::new(file, before, before),
+                        text: params.clone(),
+                    },
+                    Edit {
+                        span: name.span.at_end(),
+                        text: params,
+                    },
+                ],
+            ),
+        );
+        true
     }
 
     /// The package that declares a type, if one does.

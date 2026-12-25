@@ -2,7 +2,7 @@
 
 How a program in Mosaic becomes a web site: many pages, each of them a file that can be read without a script. This is number 11 of the list in [additions 19](additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for).
 
-**Where it stands.** Designed, nothing of it is built. The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
+**Where it stands.** Everything here is designed, and nothing is built. The programs below went through today's `mosaic check`, after a small script had put stand-ins in the place of what doesn't exist yet. So the other views, services and functions are right today, and what is new was never run. The CSS that needs a careful browser was tried as small pages in Chromium 159: the switch for light and dark, the bars that stay, a part that asks for its own width, views that wait for the script, and the list of visited pages. Firefox and Safari are still to be tried. Nothing was measured. Numbers with "today" are those of the site that a program in JavaScript makes now (`site/build.mjs`).
 
 **What it is, in ten lines**
 

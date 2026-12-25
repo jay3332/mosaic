@@ -50,6 +50,7 @@ mod formula;
 mod index;
 mod literal;
 mod model;
+mod near;
 mod proof;
 mod rational;
 mod simplex;

@@ -260,7 +260,7 @@ impl Small {
                     ("bool", _) => T::BOOL,
                     ("int", _) => T::INT,
                     ("float", _) => T::FLOAT,
-                    ("string", _) => T::STR,
+                    ("string" | "Words", _) => T::STR,
                     ("char", _) => T::CHAR,
                     ("void", _) => T::VOID,
                     ("Color", _) => T::COLOR,

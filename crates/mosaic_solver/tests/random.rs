@@ -175,6 +175,7 @@ fn any_step_limit_is_safe() {
 #[test]
 fn earlier_questions_leave_no_trace() {
     let mut random = Random::new(2);
+    let mut near_ones = 0;
     for style in STYLES {
         for _ in 0..40 {
             let problem = style.problem(&mut random);
@@ -200,7 +201,12 @@ fn earlier_questions_leave_no_trace() {
                 // Something else in between.
                 let goal = style.prop(&mut random, &problem, 1);
                 let goal = names.prop(&mut solver, &goal);
-                let _ = solver.prove(&goal);
+                let near = solver.prove_near(&goal, 100_000);
+                let answer = solver.prove(&goal);
+                if near.is_some() {
+                    near_ones += 1;
+                    assert!(!matches!(answer, Outcome::Sat(_)));
+                }
             }
             match &answers[..] {
                 [Outcome::Sat(first), Outcome::Sat(second)] => {
@@ -218,4 +224,5 @@ fn earlier_questions_leave_no_trace() {
             }
         }
     }
+    assert!(near_ones > 20, "{near_ones}");
 }

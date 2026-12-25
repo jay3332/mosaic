@@ -460,8 +460,8 @@ A `?` that is followed by another suffix stays inside, so `await a()?[0]` waits 
 
 ```grammar
 Postfix     = Operand Suffix*
-Operand     = WithChildren | If | Match | Render | Literal | String | Collection
-            | Grouped | Implied | name
+Operand     = WithChildren | If | Match | Render | Literal | String | RawText
+            | Collection | Grouped | Implied | name
 Suffix      = ("." | "?.") <same-line> (word | index)
             | CallTypes? <same-line> Args
             | <same-line> "[" Expr "]"
@@ -479,6 +479,7 @@ Entry       = Expr ":" Expr
 Literal     = number | char | color | "true" | "false" | "none"
 String      = string
             | string-start (string-text | string-name | "${" Expr "}")* string-end
+RawText     = "raw" <value-follows> String
 Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
@@ -558,11 +559,12 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+`raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 
 #error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 As a statement, a #nt("Raw") is the value of a branch, as in `pad: if a { raw 1px } else { space.sm }`. #sec("style-literals") says what it means there.
 
-#error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `pad: 1px + raw 2px`, or `raw` is in front of a statement that isn't the value of an argument or of `set`, nor that of a branch of one. It goes directly after the name of the argument or the `=` of `set`, or, if that value is an `if` or `match`, in front of the value of a branch.]
+#error-rule("syntax.mode")[`raw`, but not directly before a string, or `bind` stands inside a value, as in `pad: 1px + raw 2px`, or `raw` is in front of a statement that isn't the value of an argument or of `set`, nor that of a branch of one. It goes directly after the name of the argument or the `=` of `set`, or, if that value is an `if` or `match`, in front of the value of a branch.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 
 == Patterns <grammar-patterns>

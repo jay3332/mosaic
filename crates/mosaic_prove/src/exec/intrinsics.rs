@@ -16,6 +16,9 @@ use crate::value::{List, Value};
 
 type Changed = (Value, Option<Value>);
 
+/// A list of so many equal items at most is made for each number of them. So a number with zeros in front of it is exact.
+const MOST_FILLED: i64 = 8;
+
 impl Machine<'_> {
     /// Calls an intrinsic. Also gives the last value of the first argument, if that changes.
     pub(super) fn intrinsic(&mut self, name: &str, func: &Func, args: Vec<Value>) -> Changed {
@@ -29,7 +32,7 @@ impl Machine<'_> {
         if let Some(value) = self.on_numbers(&name, func, &args) {
             return (value, None);
         }
-        if let Some(value) = self.on_locale(&name, &args) {
+        if let Some(value) = self.on_locale(&name, &args, func.ret) {
             return (value, None);
         }
         let info = intrinsics::info(&name);
@@ -427,6 +430,11 @@ impl Machine<'_> {
                     }
                     _ => {
                         let count = self.g.cx.positive(count);
+                        let most = self.g.cx.range(&count).hi;
+                        let most = most.and_then(|most| most.floor().to_i64());
+                        if let Some(most) = most.filter(|most| (0..=MOST_FILLED).contains(most)) {
+                            return Some((self.few_alike(&args[1], &count, most), None));
+                        }
                         (self.some_items(&Value::Void, func.ret, count), None)
                     }
                 }
@@ -480,6 +488,15 @@ impl Machine<'_> {
                 (Value::Str(text), None)
             }
             _ => return None,
+        })
+    }
+
+    /// The same item `count` times, which is `most` times at most.
+    fn few_alike(&mut self, item: &Value, count: &Term, most: i64) -> Value {
+        let list = |count: i64| Value::list(vec![item.clone(); count as usize]);
+        (0..most).rev().fold(list(most), |more, fewer| {
+            let here = self.g.cx.eq(count, &fewer.into());
+            self.join(&here, list(fewer), more)
         })
     }
 

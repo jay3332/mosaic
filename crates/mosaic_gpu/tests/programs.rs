@@ -89,7 +89,7 @@ fn it_is_known_where_functions_stop() {
         return;
     };
     let (functions, pixels) = functions();
-    let [places, stops, mirror, _] = &functions[..] else {
+    let [places, stops, mirror, ..] = &functions[..] else {
         panic!("others");
     };
     let paint = |p: &mut dyn Painter| {

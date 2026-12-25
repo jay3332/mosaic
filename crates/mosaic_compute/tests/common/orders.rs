@@ -8,7 +8,7 @@ use super::{Order, Outcome, STOP, lists};
 
 /// What the runtime needs of a kernel.
 pub fn shader_of(kernel: &mosaic_shader::Kernel) -> Shader {
-    let lists = kernel.params.iter().filter(|p| p.each);
+    let lists = kernel.params.iter().filter(|p| p.is_list());
     Shader {
         metal: kernel.metal.clone().into(),
         compute: kernel.compute.clone().into(),

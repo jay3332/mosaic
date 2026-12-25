@@ -194,11 +194,13 @@ impl<'a> Pieces<'a> {
             | Item::Computed(..)
             | Item::Setter(..)
             | Item::Shown(..)
+            | Item::Lazy(..)
             | Item::StandIn(_)
             | Item::App
             | Item::Routes
             | Item::Tokens
             | Item::Made(..)
+            | Item::Level(..)
             | Item::Service(_)
             | Item::Calls(_)
             | Item::Table(_)

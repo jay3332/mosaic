@@ -100,6 +100,8 @@ pub(crate) struct Inst {
     /// They are known.
     pub is_sized: Cell<bool>,
     pub size_changed: Cell<u64>,
+    /// The number of the frame in which it heard of another size than its first last. See [`crate::Runtime`]'s `frame_count`.
+    pub resized_in: Cell<u64>,
     /// When the code that draws or places ran last.
     pub looked: Cell<u64>,
     /// Blocks with the flag [`Flags::VIEWS`].
@@ -128,6 +130,7 @@ impl Inst {
             size: Cell::default(),
             is_sized: Cell::default(),
             size_changed: Cell::default(),
+            resized_in: Cell::default(),
             looked: Cell::default(),
             dirty: RefCell::default(),
             users: Users::default(),
@@ -339,6 +342,12 @@ impl Scope {
             at = at.outer.as_ref().expect("there is a block further out");
         }
         &at.cells[index as usize]
+    }
+
+    /// Whether the value of a cell can have functions or views in it.
+    pub(crate) fn is_opaque(&self, index: u16) -> bool {
+        let cell = self.plan.cells[self.block][index as usize];
+        self.plan.opaque.contains(cell.index())
     }
 
     /// The block instance around it that belongs to a block of the source, which it is itself in or directly.

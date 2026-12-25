@@ -275,7 +275,7 @@ const repository = {
 
       // Structs and enums, whose fields and cases look like something else in other places.
       {
-        begin: re`${START}(struct)[ \t]+(${UPPER})(?=[^{]*\{)`,
+        begin: re`${START}(struct)[ \t]+(${NAME})(?=[^{]*\{)`,
         beginCaptures: captures('storage.type.struct', 'entity.name.type.struct'),
         end: re`(?<=\})|${TOP}`,
         patterns: [
@@ -323,7 +323,8 @@ const repository = {
           ]),
         ],
       },
-      declaration('struct', UPPER, 'entity.name.type.struct'),
+      // The library has some with a small letter: `float3`.
+      declaration('struct', NAME, 'entity.name.type.struct'),
       declaration('enum', UPPER, 'entity.name.type.enum'),
 
       // Themes: groups and values.

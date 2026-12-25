@@ -13,7 +13,7 @@ use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
-use crate::decl::{OtherId, ParamSig};
+use crate::decl::{Def, OtherId, ParamSig};
 use crate::hash::Map;
 use crate::suggest::{SHOWN, Use as Place, foreign};
 use crate::text::{list_of_names, similar};
@@ -145,6 +145,9 @@ impl<'a> Body<'_, 'a> {
                             let quiet = std::mem::replace(&mut self.quiet, true);
                             self.code(|b| b.quietly_expr(value));
                             self.quiet = quiet;
+                            continue;
+                        }
+                        if self.meant_as_use(&call, name, value, arg.span) {
                             continue;
                         }
                         let is_event = call.sig.event(name.name).is_some()
@@ -320,6 +323,50 @@ impl<'a> Body<'_, 'a> {
         }
         self.report(diagnostic);
         None
+    }
+
+    /// Reports `template: Loud`, which is written `use Loud`.
+    fn meant_as_use(
+        &mut self,
+        call: &Use<'a>,
+        name: Ident,
+        value: &ast::Expr,
+        whole: Span,
+    ) -> bool {
+        const WORDS: [&str; 7] = [
+            "use",
+            "template",
+            "style",
+            "variant",
+            "look",
+            "class",
+            "class_name",
+        ];
+        let of = match &value.kind {
+            ast::ExprKind::Call(call) => &call.callee,
+            _ => value,
+        };
+        let ast::ExprKind::Name(of) = of.kind else {
+            return false;
+        };
+        let entry = self.c.modules[self.env.module].names.get(&of).copied();
+        let is_template = entry.is_some_and(|entry| match entry.def {
+            Def::Other(id) => matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)),
+            _ => false,
+        });
+        if !is_template || !WORDS.contains(&name.name.as_str()) {
+            return false;
+        }
+        // It is known, so that nothing says that it is never used.
+        self.c.lookup(self.env.module, of);
+        let new = format!("use {}", self.c.text(value.span));
+        let diagnostic = Diagnostic::error(
+            "component.unknown_argument",
+            name.span,
+            format!("`{}` has no property `{}`", call.sig.sig.name, name.name),
+        );
+        self.report(diagnostic.fix(FixStatus::Certain, format!("write `{new}`"), whole, new));
+        true
     }
 
     fn given_twice(&mut self, name: Symbol, at: Span, first: Span) {
@@ -601,8 +648,14 @@ impl<'a> Body<'_, 'a> {
             is_known && !is_given(sig, args, name)
         };
         let close = similar(text, free.clone());
+        // `enter` is a key in a field, and the pointer elsewhere.
+        let named = foreign(text, Place::Event);
+        let here = named.filter(|found| found.fix.is_none() || has(found.write));
+        let found = here
+            .or_else(|| foreign(&format!("mouse_{text}"), Place::Event))
+            .or(named);
         if close.is_none()
-            && let Some(found) = foreign(text, Place::Event)
+            && let Some(found) = found
         {
             if let Some(status) = found.fix
                 && has(found.write)

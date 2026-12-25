@@ -102,7 +102,8 @@ impl Sound {
     }
 
     /// Plays a short sound, also while others are heard. At most 32 sound at once: then the oldest ends. If this one can't be
-    /// heard within 200 ms, it is left out, because a late click is worse than none.
+    /// heard within 200 ms, it is left out, because a late click is worse than none. Up to 500 ms that the device takes to
+    /// open don't count.
     pub fn play(&self, source: &Source, how: How) {
         let message = Message::Play {
             source: source.clone(),

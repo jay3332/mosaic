@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{EventId, PropId};
 use mosaic_ir::{BlockId, CellId, Sides};
-use mosaic_scene::{NodeId, Str};
+use mosaic_scene::{NodeId, Size, Str};
 
 use super::theme::InForce;
 use super::{Props, Runtime};
@@ -499,7 +499,21 @@ impl Runtime {
         }
         for instance in view.sized.borrow().iter() {
             let Sides { width, height } = instance.plan.uses_size;
-            self.scene_of(window).watch_size(id, width, height);
+            let inst = instance.inst();
+            if inst.is_sized.get() {
+                // Its root was another node before.
+                let (w, h) = inst.size.get();
+                let told = inst.resized_in.get() == self.frame_count;
+                self.scene_of(window).watch_size_after(
+                    id,
+                    width,
+                    height,
+                    Size::new(w as f32, h as f32),
+                    told,
+                );
+            } else {
+                self.scene_of(window).watch_size(id, width, height);
+            }
         }
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);

@@ -79,10 +79,6 @@ func conducts(event: TrackEvent) -> bool = event.time_signature != none || event
 
 func at(tick: int, message: Message) -> TrackEvent = TrackEvent(tick: tick, message: message)
 
-/// Without the numbers of the events: a file doesn't have them.
-func renumbered(song: Song) -> Song =
-  song.with(tracks: song.tracks.map(t => paired(messages(t), t.channel).with(id: t.id)))
-
 test "write and read" {
   var song = empty_song()
   var track = song.tracks[1]

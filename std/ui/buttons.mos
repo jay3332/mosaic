@@ -5,7 +5,9 @@
 ///
 /// `Button(use Primary, href: "/pricing") { "See the prices" }`
 export component Button {
+  /// What it says, usually one or two words that begin with a verb.
   property children: View
+  /// Before the words.
   property icon: IconData? = none
   /// After the words, such as an arrow for what leads on.
   property icon_end: IconData? = none
@@ -23,14 +25,18 @@ export component Button {
   ///
   /// `Button(active: cat_safe, on click => cat_safe = !cat_safe) { "Safe for cats" }`
   property active: bool? = none
-  /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses.
+  /// Shows a spinner in place of the icon or the words, as wide as before, and ignores presses. For those who listen it keeps its name, with
+  /// "Loading" as its `hint`.
   property busy: bool = false
+  /// It was pressed.
   event click()
 
   Row(
     role: if href == "" { .button } else { .link },
     href: if busy { "" } else { href },
     checked: if let on = active { on } else { .unset },
+    // Beside the name, which stays the same.
+    hint: if busy { "Loading" } else { "" },
     // Not where one line fills it, as in a terminal: there the edges above and below would take a line each.
     height: if height <= font.label.line { height } else { .hug },
     min_height: height,
@@ -80,11 +86,11 @@ export component Button {
           children
           if let mark = icon_end { Icon(mark, size: icon_size) }
         }
-        Spinner(size: icon_size)
+        Spinner(size: icon_size, hidden: true)
       }
     } else {
       if busy {
-        Spinner(size: icon_size)
+        Spinner(size: icon_size, hidden: true)
       } else if let mark = icon {
         Icon(mark, size: icon_size)
       }
@@ -143,6 +149,7 @@ export template Quiet for Button {
   }
 }
 
+/// For tools, rows and cards.
 export template Small for Button {
   set height = control.small
   set room = space.md
@@ -151,6 +158,7 @@ export template Small for Button {
   set icon_size = 14px
 }
 
+/// For the one action of a page, and for fingers.
 export template Large for Button {
   set height = control.large
   set room = space.xl
@@ -160,11 +168,15 @@ export template Large for Button {
 
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
 export component IconButton {
+  /// The only thing that is seen of it.
   property icon: IconData
-  property label: string
+  /// What it does, for the tooltip and for screen readers.
+  property label: Words
   /// For what can be switched on and off: highlighted while it is on. Leave it out for all other buttons.
   property active: bool? = none
+  /// `use Small` and `use Large` set it.
   property icon_size: px = 18px
+  /// It was pressed.
   event click()
 
   Box(
@@ -192,6 +204,7 @@ export component IconButton {
   }
 }
 
+/// For tools and rows.
 export template Small for IconButton {
   set width = control.small + control.square - control.height
   set height = control.small
@@ -199,6 +212,7 @@ export template Small for IconButton {
   set icon_size = control.icon
 }
 
+/// For fingers.
 export template Large for IconButton {
   set width = control.large + control.square - control.height
   set height = control.large
@@ -206,6 +220,7 @@ export template Large for IconButton {
 }
 
 // A `MenuButton` looks like a `Button`.
+/// For the main action of a screen, as with a `Button`.
 export template Primary for MenuButton {
   set background = color.accent
   set color = color.on_accent
@@ -214,6 +229,7 @@ export template Primary for MenuButton {
   when pressed && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
 }
 
+/// Without a surface until the pointer is over it, for tools and rows.
 export template Quiet for MenuButton {
   set background = .clear
   set border = .off
@@ -222,6 +238,7 @@ export template Quiet for MenuButton {
   when pressed && !disabled { set background = color.press }
 }
 
+/// For tools, rows and cards.
 export template Small for MenuButton {
   set height = control.small
   set room = space.md
@@ -230,9 +247,27 @@ export template Small for MenuButton {
   set icon_size = 14px
 }
 
+/// For fingers.
 export template Large for MenuButton {
   set height = control.large
   set room = space.xl
   set font = font.label.with(size: 16px, line: 24px)
   set icon_size = 18px
+}
+
+component Saving {
+  property busy: bool
+  event saved()
+  Column {
+    Button(busy: busy, on click => saved()) { "Save" }
+    Button(busy: busy, icon: .plus, on click => saved()) { "Add" }
+  }
+}
+
+test "a button that is busy keeps its name and isn't pressed" {
+  let view = render Saving(busy: true)
+  expect view.spoken == ["Save, button, Loading", "Add, button, Loading"]
+  view.find(.button, "Save").click()
+  view.find(.button, "Add").click()
+  expect view.events.is_empty
 }

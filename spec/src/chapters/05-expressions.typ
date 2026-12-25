@@ -197,11 +197,11 @@ A function whose result is `never` doesn't return. What follows it in the same b
 === Arithmetic <expressions-arithmetic>
 
 `+`, `-`, `*`, `/` and `%` work on two values of the same number type, and on dimensions as #sec("types-dimensions") says.
-`-e` works on numbers and dimensions.
+`-e` works on dimensions and on the number types that have negative numbers, so not on a `uint8`.
 
 #rules(
   infer(inline: true, name: "T-Arith", $N "is a number type"$, $Gamma tack a => N$, $Gamma tack b => N$, $Gamma tack a plus.o b => N$),
-  infer(inline: true, name: "T-Neg", $N "is a number type or dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
+  infer(inline: true, name: "T-Neg", $N "is a number type with negative numbers, or a dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
 )
 
 Here $plus.o$ is any of the five operators, and a refinement type counts as its base.
@@ -304,7 +304,7 @@ In words: the two sides must have a common type, and its values must be comparab
   [enums], [the cases are the same, and all parts of the payload are equal],
   [`List`], [the counts are the same, and the items at each position are equal],
   [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
-  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels in rows of the same width],
+  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels or identical numbers in rows of the same width],
 )
 
 `e == none` and `e != none` work for every optional, also if the values below can't be compared.
@@ -630,7 +630,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   [structs and enums with `Describable`], [what `describe()` gives],
 )
 
-*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
 
 #table(
   columns: (auto, 1fr, auto),

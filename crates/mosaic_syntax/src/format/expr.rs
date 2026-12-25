@@ -56,11 +56,16 @@ impl<'a> Walker<'a> {
                 return Some(Hug { at, block: false });
             }
             ExprKind::Paren(inner) => self.paren(inner),
+            ExprKind::Raw(text) => {
+                self.any();
+                self.space();
+                return self.expr(text);
+            }
             ExprKind::Unary(_, operand) => {
                 self.any();
                 self.expr(operand);
             }
-            ExprKind::Await(operand) | ExprKind::Spawn(operand) | ExprKind::Raw(operand) => {
+            ExprKind::Await(operand) | ExprKind::Spawn(operand) => {
                 self.any();
                 self.space();
                 self.expr(operand);
@@ -639,6 +644,8 @@ impl<'a> Walker<'a> {
     /// `(640px, 384px)` after `at`. It has no place for a line to break, so that the arguments before it and the
     /// services after it break first.
     fn size(&mut self, size: &'a Expr) {
+        // Those before the `(` are not in it.
+        self.after_comment(T::LParen);
         let has_comment = self.has_comment_before(size.span.end);
         let parts = match &size.kind {
             ExprKind::Tuple(parts) if !has_comment && self.next() == T::LParen => parts,
@@ -714,7 +721,7 @@ fn is_row_of_data(args: &[Arg]) -> bool {
     };
     let ends_in_text = |arg: &Arg| {
         let is_text = matches!(&arg.kind, ArgKind::Value { value, .. }
-            if matches!(value.kind, ExprKind::Str(_)));
+            if matches!(value.kind, ExprKind::Str(_) | ExprKind::Raw(_)));
         is_text && literal(arg).is_some_and(|len| len > 24)
     };
     args.len() < 3
@@ -723,7 +730,7 @@ fn is_row_of_data(args: &[Arg]) -> bool {
 }
 
 fn is_literal(expr: &Expr) -> bool {
-    matches!(expr.kind, ExprKind::Str(_)) || is_short_literal(expr)
+    matches!(expr.kind, ExprKind::Str(_) | ExprKind::Raw(_)) || is_short_literal(expr)
 }
 
 /// Whether the items of a list share lines: a few literals that are longer don't give each of the others its own line.
@@ -735,7 +742,7 @@ fn are_mostly_short(items: &[Expr]) -> bool {
 /// True for values of which many go on one line.
 fn is_short_literal(expr: &Expr) -> bool {
     match &expr.kind {
-        ExprKind::Str(_) => expr.span.len() <= 14,
+        ExprKind::Str(_) | ExprKind::Raw(_) => expr.span.len() <= 14,
         ExprKind::Number(_)
         | ExprKind::Char(_)
         | ExprKind::Color(_)

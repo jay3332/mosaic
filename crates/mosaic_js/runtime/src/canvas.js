@@ -34,9 +34,9 @@ export const colorOf = c => '#' + (c + 0x100000000).toString(16).slice(1);
 export const fillWith = (c, p, r, rule) => {
   if (p._tag === 4) return p._0.slice().reverse().forEach(p => fillWith(c, p, r, rule));
   c.fillStyle = brush(c, p, r);
-  if (p._tag !== 5) return c.fill();
+  if (p._tag !== 5) return c.fill(rule);
   c.save();
-  c.clip();
+  c.clip(rule);
   coverWith(c, p._0, r);
   c.restore();
 };
@@ -184,7 +184,13 @@ export const strokeArc = (c, at, radius, start, sweep, stroke) => {
   c.arc(at.$x, at.$y, Math.max(radius, 0), start * Math.PI / 180, (start + Math.max(Math.min(sweep, 360), -360)) * Math.PI / 180, sweep < 0);
   c.stroke();
 };
-export const fillPath = (c, path, paint) => fillWith(c, paint, tracePath(c, path));
+/** For the std's `FillRule`. */
+export const ruleOf = rule => rule ? 'evenodd' : 'nonzero';
+export const fillPath = (c, path, paint, rule = 0) => fillWith(c, paint, tracePath(c, path), ruleOf(rule));
+export const clipPath = (c, path, rule) => {
+  tracePath(c, path);
+  c.clip(ruleOf(rule));
+};
 export const strokePath = (c, path, stroke) => {
   pen(c, stroke);
   tracePath(c, path);

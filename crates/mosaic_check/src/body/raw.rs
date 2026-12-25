@@ -55,7 +55,7 @@ fn each_raw(e: &ast::Expr, found: &mut dyn FnMut(Span)) {
         }
         ExprKind::Match(m) => m.arms.iter().for_each(|arm| last(&arm.body)),
         ExprKind::Block(block) => last(block),
-        ExprKind::Raw(_) => found(e.span),
+        ExprKind::Raw(value) if !matches!(value.kind, ExprKind::Str(_)) => found(e.span),
         _ => {}
     }
 }

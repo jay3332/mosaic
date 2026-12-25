@@ -5,12 +5,12 @@ use std::collections::BTreeSet;
 use mosaic_abi::EventId;
 use mosaic_ir::{CompKind, Expr, FuncId, Handler, HandlerEvent, LocalId, Ty};
 
+use super::Views;
 use super::frame::Writer;
 use super::nodes::{Given, event_name};
 use super::reads;
 use super::site::Site;
 use super::text::Text;
-use super::{Views, flag_of};
 use crate::code::Fun;
 use crate::code::args::Want;
 use crate::code::value::{Fx, Own, Stops, Val};
@@ -262,18 +262,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 fun.stmt("mos_claim(&self->inst)", DRAWS);
                 return Some(Val::constant("0", Own::Plain));
             }
-            "focus.to" if site.is_some() => {
-                let id = fun.wanted(args.first()?, Want::Lent);
-                let fx = id.fx.and(Fx {
-                    stops: Stops::Any,
-                    ..DRAWS
-                });
-                return Some(fun.called(
-                    format!("mos_focus_in(&self->inst, {})", id.text),
-                    e.ty,
-                    fx,
-                ));
-            }
+            "focus.to" if site.is_some() => return focus_in("&self->inst", fun, args, e),
             "router.view" => {
                 let path = fun.wanted(args.first()?, Want::Lent);
                 fun.need(Item::Routes);
@@ -283,6 +272,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 ));
             }
             _ => {}
+        }
+        if name.starts_with("testview.") || name.starts_with("found.") {
+            return self.on_test(fun, name, args, e);
         }
         if let Some(name) = name.strip_prefix("canvas.") {
             let at = CANVAS.binary_search_by_key(&name, |entry| entry.0).ok()?;
@@ -369,4 +361,19 @@ impl<'c, 'p> Views<'c, 'p> {
 /// A `px?` as the library takes it.
 fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
+}
+
+/// `focus.to`, called for an instance.
+pub(super) fn focus_in<'p>(
+    of: &str,
+    fun: &mut Fun<'_, 'p>,
+    args: &'p [Expr],
+    e: &'p Expr,
+) -> Option<Val> {
+    let id = fun.wanted(args.first()?, Want::Lent);
+    let fx = id.fx.and(Fx {
+        stops: Stops::Any,
+        ..DRAWS
+    });
+    Some(fun.called(format!("mos_focus_in({of}, {})", id.text), e.ty, fx))
 }

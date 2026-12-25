@@ -93,6 +93,7 @@ fn pages() {
     ];
     let show = |kind: Kind| {
         let mut play = Play::new(&gallery(), kind, SIZE);
+        play.wait_for("Layers");
         for (key, name, words) in pages {
             play.press(&format!("Ctrl+{key}"));
             play.wait_for(words);
@@ -147,7 +148,7 @@ fn text_fields() {
     play.wait_for("Zoë");
     assert!(play.screen().find("Your name").is_none());
     // Several lines become one here, and stay lines in a note.
-    play.paste(" van\nDijk");
+    play.paste(" van \nDijk");
     play.wait_for("Zoë van Dijk");
     play.press("Home Delete \"C\" End Backspace");
     play.wait_for("Coë van Dij,");
@@ -172,27 +173,27 @@ fn text_fields() {
 fn choices() {
     let mut play = open(DARK, SIZE, "O", "Remember me");
     tab_to(&mut play, "Send news");
-    assert!(from(&play, "[ ]").ends_with("Send news") || from(&play, "[ ]").contains("Send news"));
+    assert!(from(&play, "[]").ends_with("Send news") || from(&play, "[]").contains("Send news"));
     play.press("Space");
-    play.wait_for("▐✓▌ Send news");
+    play.wait_for("✓  Send news");
     play.click("Send news", 2);
-    play.wait_for("[ ] Send news");
+    play.wait_for("[] Send news");
     // Arrows move within a group, and Enter or Space choose.
-    tab_to(&mut play, "◉ Medium");
+    tab_to(&mut play, "● Medium");
     play.press("Down Space");
-    play.wait_for("◉ Large");
+    play.wait_for("● Large");
     play.sees("○ Medium");
     play.press("Up Up Space");
-    play.wait_for("◉ Small");
+    play.wait_for("● Small");
     // A slider by keys and with the mouse.
     let volume = |play: &Play| {
         let (_, y) = at(play.screen(), "Volume");
         play.screen().line(y)
     };
     assert!(volume(&play).contains("30"), "{}", volume(&play));
-    let (_, y) = at(play.screen(), "Volume");
-    let start = (0..120)
-        .find(|x| play.screen().cell(*x, y + 1).text == "●")
+    let (left, y) = at(play.screen(), "Volume");
+    let start = (left..120)
+        .find(|x| play.screen().cell(*x, y + 1).text == "▌")
         .expect("a thumb");
     play.drag((start, y + 1), (start + 20, y + 1));
     play.rest(200);
@@ -250,7 +251,7 @@ fn lists_and_panes() {
     play.click_at((age, y));
     play.rest(300);
     assert_eq!(order(&play)[..4], ["Dmitri", "Chiyo", "Ana", "Ben"]);
-    play.click("Riga  ", 1);
+    play.click("58  ", 1);
     play.wait_for("Chosen: Dmitri Volkov");
 
     play.press("Ctrl+P");
@@ -294,16 +295,21 @@ fn dates() {
 #[test]
 fn layers() {
     let mut play = open(DARK, SIZE, "Y", "Said: nothing");
-    // A menu by keys: the first command has the focus, and arrows go on from there.
+    // A menu by keys: it has the focus itself until an arrow key goes to its first command.
     tab_to(&mut play, "More");
     play.press("Enter");
     play.wait_for("Rename");
     let menu = from(&play, "╭");
     assert!(menu.chars().count() < 40, "as wide as the window: {menu}");
-    assert_ne!(behind(&play, "Rename"), behind(&play, "By name"));
+    assert_eq!(behind(&play, "Rename"), behind(&play, "By name"));
     play.press("Down");
     play.rest(200);
-    assert_ne!(behind(&play, "By name"), behind(&play, "Rename"));
+    let marked = behind(&play, "Rename");
+    assert_ne!(marked, behind(&play, "By name"));
+    play.press("Down");
+    play.rest(200);
+    assert_eq!(behind(&play, "By name"), marked);
+    assert_ne!(behind(&play, "Rename"), marked);
     play.press("Enter");
     play.wait_for("Said: by name");
     play.press("Enter");
@@ -319,7 +325,7 @@ fn layers() {
     play.sees("Said: by name");
     play.press("Enter");
     play.wait_for("Delete this trip?");
-    play.click("Delete  ", 0);
+    play.click("Delete this trip?", 0);
     play.rest(200);
     play.sees("Delete this trip?");
     let (x, y) = at(play.screen(), "Cancel");
@@ -369,11 +375,11 @@ fn sizes() {
     let before = play.screen().clone();
     play.resize((40, 12));
     play.sees("The largest heading");
-    play.wheel((20, 6), 40);
+    play.wheel((20, 6), 80);
     play.rest(300);
-    play.sees("Upload");
+    play.sees("It is one");
     play.press("Ctrl+F");
-    play.wait_for("Name");
+    play.wait_for("Password");
     // What gets the focus comes into sight.
     for _ in 0..12 {
         play.press("Tab");

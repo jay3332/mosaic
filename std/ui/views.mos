@@ -144,10 +144,10 @@ export intrinsic component View {
   /// what has nothing to say.
   property label: Label = .text("")
   /// More for screen readers to say after the name, such as what happens next. It isn't on the screen.
-  property hint: string = ""
+  property hint: Words = ""
   /// The value of something like a slider in words, such as `"3 of 10"`. Screen readers say it instead of
   /// `value_now`.
-  property value_text: string = ""
+  property value_text: Words = ""
   /// The value of something like a slider for screen readers, between `value_min` and `value_max`.
   property value_now: float = 0.0
   /// The least that `value_now` can be.
@@ -335,7 +335,7 @@ export intrinsic component Scroll {
 /// Text. Strings in a children block become this.
 export intrinsic component Text {
   /// What it says. Give either this or children.
-  property text: string = ""
+  property text: Words = ""
   /// Strings and `Span`s, instead of `text`.
   property children: View
   /// What happens if there isn't enough room: `.wrap`, the default, goes on in the next line, `.ellipsis` ends with
@@ -355,7 +355,7 @@ export intrinsic component Text {
 /// Part of a `Text` with its own color, font or link.
 export intrinsic component Span {
   /// What this part says.
-  property text: string
+  property text: Words
   /// Draws a line under this part.
   property underline: bool = false
   /// Draws a line through this part.
@@ -368,7 +368,7 @@ export intrinsic component TextInput {
   /// `value: bind name` is short for.
   property value: string
   /// Shown while the field is empty. It is gone as soon as somebody types, so the field needs a `label` too.
-  property placeholder: string = ""
+  property placeholder: Words = ""
   /// Allows line breaks. Enter then makes one, and only Enter with Command or Control submits.
   property multiline: bool = false
   /// Shows dots instead of characters, and doesn't let anybody copy them.

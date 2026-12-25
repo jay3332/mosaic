@@ -2,11 +2,13 @@
 
 component Links {
   consume router
+  // As if somebody had written it into a field.
+  state address = "javascript:alert(1)"
   Column {
     Box(id: "next", href: "/next", height: 20px) { "next" }
     Box(id: "home", href: " / ", height: 20px) { "home" }
-    Box(id: "away", href: "javascript:alert(1)", height: 20px) { "away" }
-    NavItem("Books", to: "/books")
+    Box(id: "away", href: address, height: 20px) { "away" }
+    NavItem("Books", href: "/books")
     Text("at ${router.path} after ${router.history.count}")
   }
 }
@@ -88,6 +90,14 @@ test "a message in front of a dialog" {
   view.find(.button, "Undo").click()
   expect !view.has(.status) && view.has(.dialog)
 }
+
+service echo {
+  state word: string = ""
+  func say(new: string) { word = new }
+  watch word { print("heard $word") }
+}
+
+test "what a test changes last is followed, too" { echo.say("the last word") }
 
 component Hours {
   consume clock
@@ -235,4 +245,45 @@ test "a function value runs for its own instance" {
   expect !view.has(.button, "save")
   clock.advance(100ms)
   expect view.text.contains("saved: the note")
+}
+
+component Framed {
+  property shown: () -> View
+  Column { shown() }
+}
+
+component Frames {
+  state name = "Ada"
+  Column {
+    Framed(shown: () => Text("hello"))
+    Framed(shown: () => Text(name))
+  }
+}
+
+test "a function that gives a view and takes nothing" {
+  expect (render Frames()).text.contains("hello") && (render Frames()).text.contains("Ada")
+}
+
+component Titled {
+  property heading: (() -> View)? = none
+  property line: (string) -> View
+  Column {
+    if let heading = heading { heading() } else { Text("no heading") }
+    line("a line")
+  }
+}
+
+component TwoTitles {
+  state count = 0
+  Column {
+    Titled(heading: () => Text("$count times"), line: text => Text("$text in $count"))
+    Titled(line: _ => {})
+    Button(on click => count += 1) { "more" }
+  }
+}
+
+test "views that wait to be called" {
+  let view = render TwoTitles()
+  view.find(.button, "more").click()
+  expect view.text == "1 times\na line in 1\nno heading\nmore"
 }
