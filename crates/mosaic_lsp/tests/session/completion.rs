@@ -330,6 +330,49 @@ fn views_know_their_arguments() {
     );
 }
 
+/// What somebody has declared comes before what is there everywhere, and what fits before all that.
+#[test]
+fn what_is_meant_comes_first() {
+    first_is(&[
+        // A component hardly ever has itself inside.
+        (
+            "component Note {\n  Row { No‸ }\n}\ncomponent Notes { }",
+            "Notes",
+        ),
+        (
+            "component A {\n  property items: List<string>\n  property x: int\n  for item in ‸\n}",
+            "items",
+        ),
+        (
+            "func f(name: string, scores: Map<string, int>) { for x in ‸ }",
+            "scores",
+        ),
+        // What a field is for is to have its value changed.
+        (
+            "component A {\n  state name = \"\"\n  TextField(value: ‸)\n}",
+            "bind",
+        ),
+        ("app A {\n  theme = ‸\n}", "Base"),
+        // A type can't begin a view.
+        ("component A {\n  inpu‸\n}", "TextInput"),
+    ]);
+    let mut editor = Editor::new();
+    let list =
+        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
+    let place = |name: &str| list.labels().iter().position(|label| *label == name);
+    assert!(place("count") < place("dark") && place("count") < place("self"));
+    assert!(place("dark").is_some());
+    // There is no change that could be taken back.
+    let list = editor.complete("component A {\n  Text(value: ‸)\n}");
+    assert!(!list.has("bind"), "{:?}", list.labels());
+    // Only a name can stand after a `$`.
+    let list = editor.complete("component A {\n  property x: int\n  Text(\"$‸\")\n}");
+    assert_eq!(list.first(), "x");
+    for word in ["if", "none", "true", "Text", "Button", "space", "List"] {
+        assert!(!list.has(word), "`{word}` after a `$`");
+    }
+}
+
 #[test]
 fn what_is_usual_comes_early() {
     let mut editor = Editor::new();
@@ -662,6 +705,10 @@ fn lines_go_on_with_the_right_word() {
             ("assert exists a ‸", "in"),
             ("assert forall a, b in self.children w‸", "where"),
             ("assert forall t in self.texts { t.overflow i‸ }", "is"),
+            (
+                "assert forall t in self.transitions where t.from is .a {\n      t.from i‸\n    }",
+                "is",
+            ),
             ("budget ‸", "self.update_time"),
             ("budget self.m‸", "memory"),
             ("budget s‸.memory <= 1mb", "self"),

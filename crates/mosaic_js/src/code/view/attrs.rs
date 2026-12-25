@@ -429,7 +429,7 @@ impl<'p> Gen<'p> {
         } else {
             value
         };
-        let mut e = read::expression(&text, &mut self.script.vars)
+        let mut e = read::own_expression(&text, &mut self.script.vars)
             .unwrap_or_else(|(_, what)| panic!("{text}: {what}"));
         let placeholder = self.var(NAME);
         let mut top: HashMap<Symbol, Var> = uses
