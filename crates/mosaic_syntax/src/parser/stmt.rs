@@ -270,7 +270,11 @@ impl Parser<'_> {
             T::Str | T::StrStart => true,
             T::Else | T::Is | T::In | T::Case => false,
             T::Provide | T::Go => self.nth(1).is_name() && !self.nth_token(1).newline_before,
-            T::Expect => self.nth(1) == T::LParen || self.at_prefix(),
+            // `expect()` calls something with this name.
+            T::Expect => {
+                self.nth(1) == T::LParen && (self.nth(2) != T::RParen || self.nth(3) == T::FatArrow)
+                    || self.at_prefix()
+            }
             kind if kind.is_keyword() => true,
             kind if kind.is_name() => self.word().starts_with(char::is_uppercase),
             T::Lt => self.at_jsx(),
