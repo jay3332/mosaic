@@ -61,7 +61,7 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | --- | --- |
 | Sleep and the end, on Linux | The tests play logind, the session managers and the portal: sleep waits until the program has saved, and only the real services are believed. By hand: the real logind 255 (its list shows our inhibitor, suspending waits for it, switching off says `Ending`) and the real gnome-session 46 (logging out says `Ending`, the program saves, and its answer is accepted) |
 | Sleep and the end, on Windows and macOS | Messages of the system that the tests send, and on Windows also the real Restart Manager of installers. On macOS the notices of the system and the event of a logout, both sent by the program itself |
-| Notifications on Linux | GNOME 46 and 50.1, dunst 1.9 and 1.12, mako 1.8 and 1.10, and a portal that the tests play. In GNOME the click brings the window to the front, and buttons work. By hand: the notifications of Plasma 5.27, with click, button and withdrawing |
+| Notifications on Linux | GNOME 46 and 50.1, dunst 1.9 and 1.12, mako 1.8 and 1.10, and a portal that the tests play. In GNOME the click brings the window to the front, and buttons work. By hand: the notifications of Plasma 5.27, with click, button and withdrawing; and the real portal 1.18 with the part of GTK 1.15, with click, replacing and withdrawing, for a program that says that it is in a Flatpak |
 | Notifications on iOS 26 | The question comes at the first one. Click, button, replacing and withdrawing |
 | A program that uses none of it | It connects to nothing and starts nothing (`nothing_happens_when_nobody_asks`). `hello` has 906,496 bytes instead of 902,176, and 934,608 when all of it was linked: the code stays out if nobody calls it |
 | Notifications on Android 7 | Click, button, replacing, swiping away and withdrawing, in the real list of the system |
@@ -71,7 +71,7 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 | `cargo clippy` as above | Clean for all four sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86 |
 | `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with a load of 25 | All but one: `text_is_copied_in_kde`. `wl-copy` asks `xdg-mime` for the type of a text, which had come to this machine with another package. The test gives the type itself now, and passes |
 
-Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; the notifications of the real portals and a real Flatpak; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS.
+Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS.
 
 ## Questions
 
