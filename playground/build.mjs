@@ -36,8 +36,8 @@ const cargo = () => {
   const text = execFileSync('cargo', [
     'build', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'mosaic_play', '--message-format', 'json-render-diagnostics',
     ...(features.length ? ['--features', features.join()] : []),
-    // What runs with every key is worth more bytes than the rest: `README.md` has the numbers.
-    ...(options.dev ? [] : ['mosaic_base', 'mosaic_check'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
+    // What runs with every key is worth more bytes than the rest. And the parser needs a third less of the browser's stack this way.
+    ...(options.dev ? [] : ['mosaic_base', 'mosaic_check', 'mosaic_syntax'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
   ], {
     cwd: root,
     maxBuffer: 1 << 30,

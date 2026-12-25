@@ -1,24 +1,42 @@
 # Playground
 Status: working
-Updated: 2026-12-24 22:44 UTC
+Updated: 2026-12-25 01:17 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check` and `mosaic_tools`, see *For others*
 
 ## Done
 
-The compiler for the page, how the page asks it, and the page. Programs can't run yet, because there is no generator.
+The compiler for the page, how the page asks it, the page, and **a second module in which programs run**: every view and every component, painted into a canvas by the interpreter and the engine. The page doesn't use the second one yet.
 
 ### The compiler
 
 - `crates/mosaic_play`: checker, fixes, formatter, outline and explanations as a WebAssembly module with JSON in and out, without `wasm-bindgen`, without imports, and without `unsafe` blocks. It uses `mosaic_tools` with a package that is only in memory. Its documentation has all requests.
-- `playground/build.mjs` builds the module and says its size. No packages are needed. `wasm-opt` was tried: it takes 8 to 12 % off the size on the disk, but nothing off the size with brotli, so it isn't used.
+- `playground/build.mjs` builds the module and says its size. No packages are needed. `wasm-opt` was tried with `-O2`, `-Os` and `-Oz`: it takes 8 to 10 % off the size on the disk, but nothing off the size with brotli, and needs 1 to 3 minutes. So it isn't used.
 - `playground/compiler/`: a class with promises, the thread behind it, and the module by itself. Questions that are out of date get no answer, and those that still wait are never begun. After a stop, or after 10 seconds, it goes on with a new module or thread.
 - [`playground/README.md`](../../../playground/README.md) says all that a page has to know.
 
-**Size:** 4648 kB, with gzip 1535 kB, **with brotli 1116 kB** of the 1.5 MB. With brotli, each part by itself: `mosaic_check` 378 kB, `mosaic_syntax` 190, the library `std/` 151, `core` 97, `mosaic_ir` 75, `mosaic_solver` 57, `alloc` 30, `mosaic_tools` 27, `mosaic_play` 13. The rest is texts and tables.
+**Size:** 3603 kB, with gzip 1161 kB, **with brotli 871 kB** of the 1.5 MB. It was 1140 kB. What it took is in [its own section](#where-the-bytes-went).
 
-**Speed:** checking 200 lines takes 19 to 25 ms once the browser has optimized the module, of the 50 ms. The first check, with loading, took 263 ms, and **the second one 74 ms, which is above the budget**. One in twenty was too, with other programs running. See *How it was tested*.
+**Speed:** checking 200 lines takes 10 to 12 ms of processor time in Node and in Chromium, after 85 to 100 ms for the first and 15 to 23 ms for the second check. **With a processor that is four times slower**, as in a phone, it is 45 ms at best and **80 to 85 ms in the middle, which is above the 50 ms**, and 500 ms for the first. See [*Where the time goes*](#where-the-time-goes).
 
-**Not there:** `compile` answers "not yet" with a reason, in the form that stays. With the feature `web` it goes through `mono`, `opt` and `mosaic_js`. That can't be built on the branch, because `mosaic_js` neither compiles at the commit that this one starts from nor exports `generate`. It was tried in a copy of the shared branch with five more lines in its `lib.rs`: it builds, the tests of `mosaic_play` pass, and each of three examples gives "an app with views" as missing.
+**Memory:** 15.9 MB after 200 checks, and the same after 1000 different ones.
+
+**The generator:** with `--web`, `compile` makes a page out of a function without parameters, and `run` says which. For a program with views it says "not yet" with a reason, because the checker lowers neither `app` nor themes nor tests. The module then has 4847 kB, **with brotli 1175 kB**, so there are 325 kB for all that is missing. No second module is needed for it.
+
+### Programs that run
+
+`node playground/build.mjs --show` makes `show.wasm`: the same crate with the feature `show`, which adds the interpreter, layout, text, painting and two fonts. [`playground/README.md`](../../../playground/README.md#programs-that-run) says how a page uses it: `new Stage(element)` and `show(files)`.
+
+- **It works.** Twelve of the thirteen files in `examples/` have a component. Eleven are painted and look right in Chromium: `album` says that there is no internet, and `files` that the folder can't be read, as they should here. `checkout` stays empty and says that nothing provides its service `payments`, because only `app` could. Tried by tests: clicks, keys, Tab, typed text with emoji, cutting, timers, another size, another program with the state of the one before, mistakes while it runs, and loops that never end. Scrolling was only tried in Node, and **touch, dragging and writing systems that need several keys for a letter weren't tried**.
+- **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
+- **Size:** 7453 kB, with gzip 2679 kB, **with brotli 2045 kB**, of which 335 kB are fonts. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4.
+- **Speed**, processor time in Chromium: the first program 240 ms, a changed one 59 to 64 ms, a step of scrolling 0.4 ms. Four times slower: 1.3 s, 420 ms and 5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
+- **Memory:** 35.8 MB after 200 changes, and the same after 1000.
+
+**My recommendation:** use it now for the preview, and keep the generator for *Output*, where somebody wants to see HTML, CSS and JavaScript. When the generator can do views, both stay useful: pages are small, real and have an accessibility tree, and the interpreter is the only one of the two that survives every loop.
+
+**What it can't do:** assistive technology sees one field and not the program. Pictures with an address aren't loaded. Phones may not open their keyboard for it, which nobody has tried. The values of the theme are computed when it is built, with the code of a test of `mosaic_interp`, until the checker compiles themes. And `app` isn't used: the last exported component is shown, or the one that is asked for.
+
+**What would make it smaller**, not done: no shaping, which is about 90 kB (it is always on in `mosaic_interp`, so that needs a feature there), fewer formats of pictures, and a form of the program that can be sent, so that this module needs no checker: about 650 kB.
 
 ### The page
 
@@ -34,18 +52,60 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 
 **Is a text field good enough for 2,000 lines?** Yes. What wasn't: the undo of the browser, which took 5.2 s to replace 2,000 lines, and a copy with all lines, which cost 19 ms for each key. So undo is our own, and the copy only has the lines that can be seen. With 10,000 lines Enter becomes slow (about 0.1 s). Long lines don't wrap.
 
+## Where the bytes went
+
+Each line has everything of the lines before it, except where it says *instead*. In kB; the times are processor time in Node for 200 lines in ms, the best of several runs with a load of 16 to 20 on 4 cores, so differences below 1 ms say nothing.
+
+| Step | Raw | gzip | brotli | First | Second | Later |
+|---|---|---|---|---|---|---|
+| As it was, `opt-level` 2 | 4754 | 1571 | 1140 | 90 | 13.6 | 7.0 |
+| `wasm-opt -Oz` instead, not used | 4262 | 1528 | 1140 | | | |
+| Icons of the library without their drawings, which only programs that run need | 4432 | 1478 | 1069 | | | |
+| … and without the words to search for them | 4277 | 1447 | 1046 | | | |
+| The library without comments | 4235 | 1431 | 1033 | 88 | 13.4 | 6.7 |
+| `opt-level` s instead | 3582 | 1165 | 861 | 80 | 15.4 | 8.6 |
+| `opt-level` z instead | 3001 | 983 | 741 | 93 | 21.9 | 13.3 |
+| `opt-level` 2 that puts less code into other code (`inline-threshold=10`) instead | 3659 | 1259 | 931 | 80 | 14.9 | 7.7 |
+| z, and `mosaic_check` and `mosaic_base` with s | 3241 | 1069 | 810 | 88 | 18.6 | 9.6 |
+| z, and the same two with 2 instead | 3535 | 1210 | 907 | 88 | 14.0 | 7.8 |
+| The same with what the shared branch has added since | 3376 | 1104 | 836 | 85 | 14.8 | 9.4 |
+| **`mosaic_syntax` with s too**, used | 3603 | 1161 | 871 | 82 | 15.8 | 9.6 |
+
+The last step is for the stack and not for the time. With z, the deepest programs needed 600 kB of the browser's stack, and with s 350 as before. Chromium has 840 on a thread, and the others aren't known.
+
+## Where the time goes
+
+- **The first check** is about half reading the library and half checking with code that the browser hasn't optimized yet. Compiling and starting the module isn't in it.
+- **Every check** looked at the whole library before. Now `mosaic_check::diagnose` only looks at what the program uses of it: 20.7 ms became 6.3 natively, and 20.4 became 7.3 in Node, both the best of many. All 13 examples took 19 to 22 ms and take 4 to 7. It says the same as `check` in all tests of the checker, in the examples and in thousands of random programs.
+- **What is left**: 28 % is for the signatures of all icons, which are made anew in each check, and 8 % for the hashes of names. Both are in `mosaic_check` and `mosaic_base`, see *For others*.
+- **Slow programs:** nested code that isn't closed takes `fix` up to 4 s, and one random program took 6.2 s to check. The page stops waiting after 10 s.
+- **A program that is shown** needs the full check, 59 % of its 60 ms. `diagnose` leaves out defaults of fields and services of the library, so what it gives can't run: 46 of 170 programs were different from those of `check`. A third way that gives everything that is needed for one component would save about half.
+
 ## How it was tested
 
 On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks were compiling all the time, with a load between 4 and 15 on 4 cores, so times are upper limits and vary by a factor of two.
 
 | What | Result |
 |---|---|
-| `cargo test -p mosaic_play` | 4 + 1 + 12 tests and 2 examples pass |
+| `cargo test -p mosaic_play`, and with `--features show` | 4 + 1 + 13 tests and 2 examples pass, and 5 more with `show` |
 | `ROUNDS=6000 SEED=1000`, the test `every_place_is_there` | Passes, 564 s. Examples with random mistakes: every place fits its line and column, every fix can be made, and `changes` make the new text |
-| `node --test playground/test/*.test.mjs` with Playwright | 17 tests pass, 4 of them in Chromium |
-| `cargo clippy … -D warnings` for `mosaic_play` (also for WebAssembly), `mosaic_tools`, `mosaic_check` | Nothing |
-| `cargo test -p mosaic_check -p mosaic_tools --no-fail-fast` | **Two fail**, and both also at `cac2c79`, before the changes here: `golden` (the fix `let B use clock`) and `every_template_is_right` (no name `Router` in the template `site`) |
-| `node playground/speed.mjs`, 200 lines, 61 checks, load 5.4 | Node: first 192 ms, second 78, best 20.4, median 24.5, 95 % 41. Chromium with its thread: 263, 74, 18.6, 20.6, **95 % 74** |
+| `NODE_PATH=… node --test playground/test/*.test.mjs`, load 24 | 97 tests: 96 pass, and one is skipped because there is no `prismjs`. 8 of them are for programs that run, in Chromium |
+| `cargo run --release -p mosaic_play --example answers \| node playground/test/answers.mjs` | See [below](#the-same-answers-as-natively) |
+| `cargo clippy … -D warnings` for `mosaic_play` (all features but `web` with `show`), `mosaic_tools`, `mosaic_check` | Nothing |
+| `cargo test -p mosaic_check --no-fail-fast` | **One fails**: `one_file_is_like_all_files` in `look`. It does so on the shared branch too, at `2f2b684` |
+| `cargo test -p mosaic_tools --no-fail-fast` | **One fails**: `every_template_is_right` (no name `Router` in the template `site`). It did before the changes here too |
+
+### The same answers as natively
+
+The module gives the same answers as the crate on this machine: **22,352 programs with 111,310 problems and 45,220 fixes, and not one other answer.** They are all files in `examples/` and `std/`, all cases in the tests of the checker, each also with CRLF, with tabs, and with characters that have other lengths in UTF-8 and UTF-16, and 20,000 programs with random mistakes. For each one, every fix is made by the script at the places it was given and compared with the text that the crate makes. The slowest check took 0.2 s. Nothing stopped, nothing hung.
+
+Random programs found three mistakes in the checker. Two are corrected here, each with a test:
+
+- `event e(x: A.Event)` in the component `A` made the checker run out of stack (`ecc9085`).
+- `[1, 2].map(2)` was accepted without a word, and the program couldn't be made (`8146680`).
+- `diagnose` and `check` say different things if a program gives a type of the library a member that hides one of its own, as in `extend Date { func Date() … }`: then `check` reports errors inside `std`. That isn't corrected, and the test only compares what is said about the program.
+
+**A mistake of mine** was on the branch from `ad80979` to `f3c1f8e`: a new build script had lost the line that gives the module 4 MB of stack. Deep programs then stopped it, and **Chromium lost the whole page** when that happened outside of a thread. The tests in Chromium found it, and now one in Node does too.
 
 **The page**, in the small Chromium of Playwright, with a load between 15 and 24 on 4 cores:
 
@@ -67,7 +127,7 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 **Deep programs.** 29 ways of nesting, each as deep as the parser accepts (84 to 300 levels), with `check`, `format`, `outline` and `fix`:
 
-- Everything gets an answer in Node, in a thread of Chromium, and in Node with `--stack-size=350`, also with `--liftoff-only`, which needs the most stack. Node has 984 by default, and a thread of Chromium has 85 % of that. With 200 some of them stop with "the program is nested too deeply", and a new instance answers right after that.
+- Everything gets an answer in Node, in a thread of Chromium, and in Node with `--stack-size=350`. Node has 984 by default, and a thread of Chromium has 85 % of that. With 300 some of them stop with "the program is nested too deeply", and a new instance answers right after that. A test tries all of them with 490.
 - The stack in the module itself is 4 MB, and these programs use up to 1 MB of it.
 - 5300 mixed ways, put together at random from the pieces in the tests of `mosaic_syntax`, with `--stack-size=480`: nothing stops. 50 of the 20,000 questions in the longer run took more than 1 s, up to 4 s for 2800 characters, and the twelve slowest were all `fix` on nested code that isn't closed.
 
@@ -75,10 +135,11 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 ## Questions
 
-1. How much room is there for the generator? With `mosaic_js` as it is on the shared branch, the module has **1475 kB with brotli of the 1.5 MB**, and the generator isn't finished. With `opt-level = "s"` for everything it is 1254 kB, and checking took about half as long again (31 instead of 21 ms at best). My guess is to change to that when it gets too large, or to load the generator as a second module when somebody runs the program.
-
+1. *Settled.* How much room is there for the generator? 325 kB of the 1.5 MB with brotli, since the module got smaller.
 2. Should somebody else's program run by itself? My guess is no, and it waits for a press on *Run*. The reasons are in the README.
 3. Where will the page be? It works from any folder. If it gets an address of its own, programs could have another one, and then Firefox would give them a process of their own too.
+4. May the page load 2 MB more when somebody runs a program? The board's 1.5 MB are for the compiler, and this is a second file that only comes when it is wanted. My guess is yes, with a line that says how much is loaded.
+5. Who puts `Stage` into the page? Everything behind it is there and tested, and the README says how. In the page it takes the place of the frame in `preview.js`. As the page is my colleague's, I didn't touch it.
 
 ## For others
 
@@ -92,4 +153,9 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 - **`mosaic_js`**: the feature `web` of `mosaic_play` expects `generate`, `Options`, `Entry` and `Missing` at its root. `Missing` for an app has an empty place, which the page gets as no place.
 - **`mosaic_lsp`**: `formatting.rs` has a comparison of lines of its own, and `mosaic_play/src/changes.rs` another one. One of them could go to `mosaic_tools`.
 - **`mosaic_tools`**: what makes `fix` slow, see above, was measured but not looked into. A page never waits for it longer than 10 s.
-- If files get the ending `.mosaic`, `check_path` in `mosaic_play/src/play.rs` has to know it.
+- **`mosaic_lsp`**: hover, definitions and completion are ready there, and the page could have them for about **125 kB with brotli**, measured with a copy that has neither threads nor a clock. What is missing is a way to ask without a thread: something like `Answers::new()` and `ask(message) -> Vec<Json>` next to `serve`, which `mosaic_play` would pass on as one more request. In a browser, `thread::spawn` fails, and `Instant::now`, `env::temp_dir` and so `Loader::default()` stop the module. I didn't build a second one of these next to it.
+- **`mosaic_interp`**: a feature for shaping, and one for the four fonts of `Options::default()`, so that who wants neither doesn't get them.
+- **`mosaic_check`**, for programs that are shown, in the page and by `seeing`: something between `check` and `diagnose` that gives all that one component needs. It would save about half of the time after a change, see *Where the time goes*. And the signatures of icons could be made once for each `Project`, and names in `mosaic_base` could be hashed with the fast hasher that `mosaic_check` has: together up to a third of each check.
+- **`mosaic_check`**: `src/body/here.rs`, `src/collect.rs` and `tests/look.rs` aren't formatted, so `cargo fmt --check` fails.
+- **`seeing`** builds a stage in `mosaic_tools` for components with their properties, sizes and themes. When it is there, `crates/mosaic_play/src/show.rs` should use it in place of its own choice of component, size and theme.
+- **`mosaic_check`**, from me: `cb7f3ea` to `21b89d1` (`diagnose`, and `build.rs` that can leave comments and icons out of the library with `MOSAIC_STD_TEXT`), `ecc9085` and `8146680` (the two mistakes above). Without the variable, nothing about the library is different.

@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_base::json::Json;
+use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, Edit, FileId, SourceMap, Span, obj};
 use mosaic_syntax::token::TokenKind;
 use mosaic_tools::files::{line_break, with_breaks};
@@ -423,7 +424,7 @@ fn check_path(path: &str) -> Result<()> {
             "Paths look like `main.mos` or `cards/track_row.mos`: names that start with a lower-case letter.",
         ))
     };
-    let Some(inside) = path.strip_suffix(".mos") else {
+    let Some(inside) = without_ending(path) else {
         return wrong(format!("`{path}` doesn't end in `.mos`"));
     };
     for part in inside.split('/') {

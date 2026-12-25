@@ -4,7 +4,6 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Stopped, open } from '../compiler/module.js';
-import { deepest } from './deep.mjs';
 
 const module = new WebAssembly.Module(readFileSync(new URL('../mosaic.wasm', import.meta.url)));
 const example = name => readFileSync(new URL(`../../examples/${name}.mos`, import.meta.url), 'utf8');
@@ -67,9 +66,16 @@ test('it can be asked for a long time', () => {
 });
 
 // The module has a stack of its own next to that of the browser. When it is too small, this stops, and Chromium even loses the whole page.
-test('the deepest programs fit on the stack of the module', () => {
-  const compiler = open(module);
-  for (const [name, text] of deepest(compiler)) assert.equal(typeof compiler.ask({ do: 'check', files: files(text) }).ok, 'boolean', name);
+// The browser's own is about 1 MB in Chromium, and nobody knows it for all others, so half of that has to be enough.
+test('the deepest programs fit on half of the usual stack', () => {
+  const script = `
+    import { readFileSync } from 'node:fs';
+    import { open } from ${JSON.stringify(new URL('../compiler/module.js', import.meta.url).href)};
+    import { deepest } from ${JSON.stringify(new URL('deep.mjs', import.meta.url).href)};
+    const compiler = open(new WebAssembly.Module(readFileSync(new URL(${JSON.stringify(new URL('../mosaic.wasm', import.meta.url).href)}))));
+    for (const [, text] of deepest(compiler)) for (const what of ['check', 'format', 'outline', 'fix']) compiler.ask({ do: what, files: [{ path: 'main.mos', text }] });
+    console.log('all of them');`;
+  assert.equal(execFileSync(process.execPath, ['--stack-size=490', '--input-type=module', '-e', script], { encoding: 'utf8' }), 'all of them\n');
 });
 
 test('too deep for the stack is a clean stop', () => {

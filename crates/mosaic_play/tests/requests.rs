@@ -356,6 +356,8 @@ fn several_files_that_come_and_go() {
         "import.unknown_module"
     );
     assert!(is_ok(&about(&mut play, "check", &[row, main], Json::Null)));
+    let long = ("cards/row.mosaic", row.1);
+    assert!(is_ok(&about(&mut play, "check", &[long, main], Json::Null)));
     // A name that a file of the library has, too.
     let math = ("core/math.mos", "export const pi = 3\n");
     assert!(is_ok(&about(
