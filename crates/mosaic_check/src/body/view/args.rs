@@ -522,10 +522,6 @@ impl<'a> Body<'_, 'a> {
             )));
             return;
         }
-        if let Some(diagnostic) = self.said_by_listening(&diagnostic, sig, name, args) {
-            self.report(diagnostic);
-            return;
-        }
         let free = |params: &'_ [ParamSig]| -> Vec<&'static str> {
             let names = params.iter().map(|p| p.name);
             let names = names.filter(|n| !is_given(sig, args, *n));

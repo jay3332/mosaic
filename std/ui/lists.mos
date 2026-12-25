@@ -208,6 +208,8 @@ export component RowList<T> {
   property row: (T) -> View
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
+  /// Rows can be pressed as soon as `select` is handled. `false` turns that off for a while.
+  property selectable: bool? = none
   /// The key of the chosen row, which stands out.
   property selected: string = ""
   /// Lets people choose several rows, with a box at the start of each. It holds their keys: `state picked: Set<string> = []`, and
@@ -221,12 +223,12 @@ export component RowList<T> {
   /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `chosen` and `on select` needs it. Without it,
   /// the rows are numbered.
   property name: ((T) -> Words)? = none
-  /// A row was pressed. Rows can only be pressed if this is handled. A button in a row still does only what it does.
+  /// A row was pressed. A button in a row still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
   consume focus
   state choosing = Choosing()
-  computed opens = select != none
+  computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
 
   /// Whether some of the items are chosen. Keys of others don't count.
@@ -323,12 +325,14 @@ export component TileList<T> {
   property gap: px = space.md
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
+  /// Tiles can be pressed as soon as `select` is handled. `false` turns that off for a while.
+  property selectable: bool? = none
   /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
   /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
   property chosen: Set<string>? = none
   /// What a tile is called, for assistive technology: "The lake at noon". A tile without a name in it needs that.
   property name: ((T) -> Words)? = none
-  /// A tile was pressed. Tiles can only be pressed if this is handled. A button in a tile still does only what it does.
+  /// A tile was pressed. A button in a tile still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
   consume focus, system
@@ -338,7 +342,7 @@ export component TileList<T> {
   /// The tile that Shift and an arrow key have just left, until something else happens.
   state left: int? = none
   state by_one = false
-  computed opens = select != none
+  computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
   computed narrowest = max(least, if chosen == none { 1px } else { 44px })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
@@ -1071,6 +1075,8 @@ export component Table<T> {
   property row: ((T) -> View)? = none
   /// Shown when there are no rows, usually an `EmptyState`.
   property empty: View? = none
+  /// Rows can be pressed as soon as `select` is handled. `false` turns that off for a while.
+  property selectable: bool? = none
   /// The key of the chosen row, which stands out.
   property selected: string = ""
   /// Lets people choose several rows, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. Above the boxes is one
@@ -1080,7 +1086,7 @@ export component Table<T> {
   property sorted_by: string = ""
   /// Whether `sorted_by` begins with the greatest.
   property descending: bool = false
-  /// A row was pressed. Rows can only be pressed if this is handled. A button in a row still does only what it does.
+  /// A row was pressed. A button in a row still does only what it does.
   event select?(row: T)
   /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
   /// server. `order` is what `sorted_with` takes, and goes in the right direction.
@@ -1090,7 +1096,7 @@ export component Table<T> {
   /// The last one counts most. Those before it decide where that one makes no difference.
   state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
   state choosing = Choosing()
-  computed opens = select != none
+  computed opens = selectable ?? (select != none)
 
   watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
@@ -1164,6 +1170,7 @@ export component Table<T> {
           key: key,
           row: row,
           empty: empty,
+          selectable: opens,
           selected: selected,
           chosen: chosen,
           name: item => name(item),
@@ -1760,6 +1767,7 @@ struct Bill { id: string, client: string }
 
 component Bills {
   property narrow: bool = false
+  property selectable: bool? = none
   event open?(id: string)
   state picked: Set<string> = []
   computed bills = [Bill("a", "Ana"), Bill("b", "Ben"), Bill("c", "Cleo"), Bill("d", "Dario")]
@@ -1773,6 +1781,7 @@ component Bills {
         row: b => ListRow(title: b.client) {
           Button(on click => open("edit ${b.id}")) { "Edit ${b.client}" }
         },
+        selectable: selectable,
         chosen: bind picked,
         on select(b) => open(b.id),
       )
@@ -1782,6 +1791,7 @@ component Bills {
         rows: bills,
         key: b => b.id,
         columns: [TableColumn("Client", text: b => b.client, order: (a, b) => a.client.compare(b.client))],
+        selectable: selectable,
         chosen: bind picked,
         on select(b) => open(b.id),
       )
@@ -1806,6 +1816,12 @@ test "where nothing opens, a press on a row chooses it" {
   expect view.text.contains("chosen: Ana Cleo")
   expect view.find(.option, "Ana Edit Ana").checked
   expect !view.has(.checkbox, "Choose Ana")
+}
+
+test "somebody listens, and still no row can be pressed" {
+  let view = render Bills(narrow: true, selectable: false, on open(_) {}) at (400px, 600px)
+  view.find(.option, "Cleo Edit Cleo").click()
+  expect view.events.is_empty && view.text.contains("chosen: Cleo")
 }
 
 test "the keys of a list in which several can be chosen" {
