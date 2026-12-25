@@ -432,17 +432,22 @@ impl Parser<'_> {
         let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
         let is_raw = matches!(prefix.name.as_str(), "r" | "R");
         let is_python = matches!(prefix.name.as_str(), "f" | "F");
-        let mut status = Some(FixStatus::Certain);
-        match prefix.name.as_str() {
-            "f" | "F" => status = self.python_braces(&mut edits),
-            "r" | "R" => {
-                if !self.raw_marks(&mut edits) {
-                    status = Some(FixStatus::Likely);
-                }
+        let mut status = match prefix.name.as_str() {
+            "f" | "F" => self.python_braces(&mut edits),
+            "r" | "R" if !self.raw_marks(&mut edits) => Some(FixStatus::Likely),
+            "r" | "R" | "s" => Some(FixStatus::Certain),
+            "u" | "U" | "L" => {
+                self.plain_dollars(&mut edits);
+                Some(FixStatus::Certain)
             }
-            "s" | "u" | "U" | "L" => {}
             // Bytes, or something else that isn't a text.
-            _ => status = Some(FixStatus::Likely),
+            _ => Some(FixStatus::Likely),
+        };
+        let has_format = is_python && status != Some(FixStatus::Certain);
+        // `"""` takes away the indentation that the lines have in common.
+        let (start, end) = self.string_here();
+        if status.is_some() && self.text[start as usize..end as usize].contains('\n') {
+            status = Some(FixStatus::Likely);
         }
         let note = if is_raw {
             "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
@@ -464,7 +469,7 @@ impl Parser<'_> {
             format!("strings have no prefix such as `{}`", prefix.name),
         )
         .note(note);
-        if is_python && status != Some(FixStatus::Certain) {
+        if has_format {
             diagnostic = diagnostic.note(
                 "A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.",
             );
@@ -498,26 +503,60 @@ impl Parser<'_> {
             return false;
         }
         if text.contains(['\\', '$']) {
-            let quotes = text.len() - text.trim_end_matches('"').len();
-            let inside = &text[..text.len() - quotes];
+            let (quote, len) = quotes(text);
+            let inside = &text[len as usize..text.len() - len as usize];
             let mut marks = "#".to_owned();
             while inside.contains(&format!("\"{marks}")) {
                 marks.push('#');
             }
-            edits[0].text = marks.clone();
-            edits.push(self.edit(end, end, &marks));
+            edits.push(self.edit(start, start + len, quote));
+            edits.push(self.edit(end - len, end, format!("{quote}{marks}")));
+            edits[0].text = marks;
             self.drop_lexed(start, end, None);
         }
         true
     }
 
-    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
-    /// stands for here.
-    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
+    /// Puts a `\` in front of each `$` in the string at the current token that would begin a value, which it doesn't in
+    /// the language of the string.
+    fn plain_dollars(&mut self, edits: &mut Vec<Edit>) {
         let (start, end) = self.string_here();
         let text = &self.text[start as usize..end as usize];
-        let mut bytes = text.bytes().zip(start..).peekable();
+        // One in single quotes gets them together with its new quotes.
+        if text.starts_with('\'') {
+            return;
+        }
+        let mut chars = text.char_indices().peekable();
+        while let Some((at, c)) = chars.next() {
+            if c == '\\' {
+                chars.next();
+            } else if c == '$'
+                && chars
+                    .peek()
+                    .is_some_and(|(_, c)| *c == '{' || starts_word(*c))
+            {
+                let at = start + at as u32;
+                edits.push(self.edit(at, at, "\\"));
+            }
+        }
+    }
+
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
+    /// stands for here.
+    fn python_braces(&mut self, edits: &mut Vec<Edit>) -> Option<FixStatus> {
+        let (start, end) = self.string_here();
+        let text = &self.text[start as usize..end as usize];
+        let (quote, len) = quotes(text);
+        let is_single = text.starts_with('\'') && !self.tok.broken;
         let mut status = Some(FixStatus::Certain);
+        if is_single {
+            edits.push(self.edit(start, start + len, quote));
+            let inside = &text[len as usize..text.len() - len as usize];
+            if len == 3 && (inside.contains(quote) || inside.ends_with('"')) {
+                status = None;
+            }
+        }
+        let mut bytes = text.bytes().zip(start..).peekable();
         let mut depth = 0u32;
         // Brackets in the value, and where it begins.
         let (mut inner, mut value) = (0u32, start);
@@ -527,6 +566,22 @@ impl Parser<'_> {
             match b {
                 // `{{` is a plain brace.
                 _ if doubled.is_some() => edits.push(self.edit(at, at + 1, "")),
+                b'\\' if depth == 0 => {
+                    let next = bytes.next_if(|(next, _)| b"\\$'\"".contains(next));
+                    if is_single && next.is_some_and(|(next, _)| next == b'\'') {
+                        edits.push(self.edit(at, at + 1, ""));
+                    }
+                }
+                b'"' if depth == 0 && is_single && len == 1 => {
+                    edits.push(self.edit(at, at, "\\"));
+                }
+                // Only braces are special there. `$${x}` is a `$` in front of a value.
+                b'$' if depth == 0 => {
+                    let rest = &self.text[at as usize + 1..end as usize];
+                    if rest.starts_with("{{") || rest.starts_with(starts_word) {
+                        edits.push(self.edit(at, at, "\\"));
+                    }
+                }
                 b'{' => {
                     if depth == 0 {
                         edits.push(self.edit(at, at, "$"));
@@ -561,6 +616,10 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
+        }
+        if is_single && status.is_some() {
+            edits.push(self.edit(end - len, end, quote));
+            self.drop_lexed(start, end, Some("syntax.quotes"));
         }
         // They are in the order of the source. Without a name they say nothing.
         let found = &mut self.braces_in_strings;
@@ -1110,4 +1169,18 @@ fn closure_mistake(brace: Span) -> Diagnostic {
         brace,
         "a function is passed between parentheses: `xs.map(x => …)`",
     )
+}
+
+/// The quotes that a string gets here, and how long each of its own are.
+fn quotes(text: &str) -> (&'static str, u32) {
+    if text.len() >= 6 && (text.starts_with("'''") || text.starts_with("\"\"\"")) {
+        ("\"\"\"", 3)
+    } else {
+        ("\"", 1)
+    }
+}
+
+/// Whether a `$` in front of `c` begins a value in a string.
+fn starts_word(c: char) -> bool {
+    c == '_' || unicode_ident::is_xid_start(c)
 }

@@ -1673,3 +1673,51 @@ const b = "one"
 1:11 error syntax.quotes at ```: strings are written with `"`, not a backtick
     note: Every string interpolates `$name` and `${expression}`.
     fix (Likely): use double quotes
+
+=== strings with a prefix, in which something else is special
+const a = f"$x {y} ${z} $5 $${w} ${{v}}"
+const b = f'Hello {name}, "you", it\'s {d["k"]}'
+const c = f'''a {b}'''
+const d = r'\d+ "$x"'
+const e = r'plain'
+const g = u"$x ${y} \$z"
+const h = f"""
+    {a}
+  """
+---
+1:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): write a Mosaic string
+2:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): write a Mosaic string
+3:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Certain): write a Mosaic string
+4:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+5:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): remove `r`
+5:12 error syntax.quotes at `'plain'`: strings are written with `"`; `'a'` is a single character
+    fix (Certain): use double quotes
+6:11 error syntax.quotes at `u`: strings have no prefix such as `u`
+    note: Every string is written the same way; `\` starts an escape.
+    fix (Certain): write a Mosaic string
+7:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Likely): write a Mosaic string
+---
+const a = "\$x ${y} $${z} $5 $$${w} \${v}"
+const b = "Hello ${name}, \"you\", it's ${d["k"]}"
+const c = """a ${b}"""
+const d = #"\d+ "$x""#
+const e = "plain"
+const g = "\$x \${y} \$z"
+const h = f"""
+    {a}
+  """
+7:11 error syntax.quotes at `f`: strings have no prefix such as `f`
+    note: Every string interpolates `$name` and `${expression}`.
+    fix (Likely): write a Mosaic string
