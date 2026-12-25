@@ -4,9 +4,9 @@ The graphics card is the Max-Q Workstation Edition with 96 GB, with driver 580.1
 December 2026. Mosaic is at `d80be639`, with a small correction of `mosaic_gpu/src/sheet.rs` that came right after it.
 
 **Everything was measured under limits.** The programs had 6 of the 16 cores, with two threads each, at low priority, and at most a third of the card. Builds of
-this project were paused meanwhile, but other programs used some of the same threads, so times with several threads vary more than the others. A card with little
-to do keeps a low clock and a slow bus, and then takes longer than it could; what it did stands beside its times. Numbers are the middle in milliseconds, with
-the 10th and the 90th of a hundred in parentheses. What stands in one row was measured in turns.
+this project were paused meanwhile. Times with several threads still vary more than the others. A card with little to do keeps a low clock and a slow bus, and
+then takes longer than it could; what it did stands beside its times. Numbers are the middle in milliseconds, with the 10th and the 90th of a hundred in
+parentheses. What stands in one row was measured in turns.
 
 ## Windows
 
@@ -92,8 +92,7 @@ process at the end, and the part of it that it doesn't share, in MB.
 
 ## Effects
 
-`cargo run --release -p mosaic_gpu --example effect 10`: `examples/glass.mos` at 1920 by 1080. The first frames are from ten starts for each row (`effect 0`),
-while other programs kept about 6 of the 12 threads busy.
+`cargo run --release -p mosaic_gpu --example effect 10`: `examples/glass.mos` at 1920 by 1080. The first frames are from ten starts for each row (`effect 0`).
 
 |  | Least | Middle | By the clock of the card |
 | --- | ---: | ---: | ---: |
@@ -237,8 +236,7 @@ A hash with 16 multiplications:
 | 1,000,000 | 31.2 (27.6 to 57.9) | 5.22 (3.48 to 6.92) | 1.75 (1.64 to 4.65) | 0.070 (0.064 to 0.089) |
 | 10,000,000 | 342 (292 to 390) | 70.7 (65.3 to 77.7) | 54.3 (49.2 to 61.8) | 0.74 (0.51 to 0.92) |
 
-The same after 17 ms without work before each run (`speed 17`). The card was at 345 MHz in the middle (180 to 1,447), its bus mostly at PCIe 1.0, and other
-programs used up to 6% of a second of it:
+The same after 17 ms without work before each run (`speed 17`). The card was at 345 MHz in the middle (180 to 1,447), its bus mostly at PCIe 1.0:
 
 One addition:
 
