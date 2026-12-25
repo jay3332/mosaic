@@ -104,7 +104,7 @@ async function update(): Promise<void> {
     const answer = await show(stage, now, wanted);
     if (!answer || number !== asked) return;
     if ('components' in answer) {
-      say('errors');
+      forgetErrors();
       accept(answer, { ...now, options: key });
       return;
     }
@@ -136,7 +136,7 @@ function accept(answer: Shown, of: NonNullable<typeof good>): void {
   shown = answer;
   hasApp = answer.has_app ?? (answer.component === null);
   if (isToStay || (stays !== undefined && stays !== answer.component)) stays = answer.component;
-  isToStay = false;
+  isToStay = wasStuck = false;
   frame.classList.add('is-there');
   empty.replaceChildren();
   say('stopped');
@@ -237,10 +237,15 @@ function sayErrors(count: number, diagnostics: readonly Problem[]): void {
   else sayThem();
 }
 
-/** Why there is nothing to show. What was there goes on. */
-function sayNothing(why: string): void {
+/** There are none any more, also none that were still waiting. */
+function forgetErrors(): void {
   clearTimeout(patience);
   say('errors');
+}
+
+/** Why there is nothing to show. What was there goes on. */
+function sayNothing(why: string): void {
+  forgetErrors();
   if (good) say('nothing', '', withCode(why));
   else explain(why);
 }

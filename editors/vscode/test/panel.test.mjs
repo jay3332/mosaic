@@ -91,6 +91,17 @@ test('with mistakes, the last picture goes on and a line says so', options, asyn
   await until(() => !document.querySelector('#over .line'));
 });
 
+test('a mistake that is corrected at once is never spoken of', options, async () => {
+  page = await editor.open();
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await shows('main.Counter');
+  await say(page, { 'main.mos': COUNTER.replace('300px', '300p') }, { component: 'main.Counter', gone: [] });
+  await page.waitForTimeout(150);
+  await say(page, { 'main.mos': COUNTER.replace('300px', '301px') }, { component: 'main.Counter', gone: [] });
+  await page.waitForTimeout(800);
+  assert.equal(await line().count(), 0);
+});
+
 test('a program that never was right says why there is no picture', options, async () => {
   page = await editor.open();
   await say(page, { 'main.mos': 'component A { cuont }' });
