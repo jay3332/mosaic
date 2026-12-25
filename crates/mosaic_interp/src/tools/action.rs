@@ -313,6 +313,9 @@ impl fmt::Display for Action {
             Self::Shortcut(key) => write!(f, "shortcut {}", quoted(key)),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
+            Self::Wait(ms) if *ms >= 1000.0 && ms % 1000.0 == 0.0 => {
+                write!(f, "wait {}s", ms / 1000.0)
+            }
             Self::Wait(ms) => write!(f, "wait {ms}ms"),
             Self::Resize(size) => write!(f, "resize {}x{}", size.width, size.height),
             Self::Back => f.write_str("back"),
@@ -672,7 +675,7 @@ mod tests {
 
     #[test]
     fn actions_are_text() {
-        same(r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1000ms"#);
+        same(r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s"#);
         same(
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );

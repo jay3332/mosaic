@@ -61,6 +61,8 @@ pub struct Preview {
     is_told: bool,
     /// How many warnings were told.
     warned: usize,
+    /// It was told that only the first window is shown.
+    has_more: bool,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
     /// When the scene wants its next frame.
@@ -114,6 +116,7 @@ impl Preview {
             stop: None,
             is_told: false,
             warned: 0,
+            has_more: false,
             is_clear: false,
             next: None,
             cursor: Cursor::Auto,
@@ -177,11 +180,13 @@ impl Preview {
     pub fn window(&mut self) -> WindowOptions {
         let app = self.session.program().app.as_ref();
         let title = app.map(|app| app.title.clone());
-        let mut options = WindowOptions::default();
+        let mut options = WindowOptions {
+            title: title.unwrap_or_default(),
+            ..WindowOptions::default()
+        };
         let Ok(info) = self.session.runtime().window_info(0) else {
             return options;
         };
-        options.title = title.unwrap_or_else(|| info.name.to_string());
         let mut least = mosaic_shell::Size::new(1.0, 1.0);
         for (name, value) in &info.args {
             match (name.as_str(), value) {
@@ -309,6 +314,12 @@ impl Preview {
             tell::note(&format!("{at}: {}", warning.message));
         }
         self.warned = warnings.len();
+        if !self.has_more && self.session.windows().len() > 1 {
+            self.has_more = true;
+            tell::note(
+                "This program has more than one window. `mosaic run` shows only the first yet.",
+            );
+        }
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {

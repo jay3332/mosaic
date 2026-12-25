@@ -13,7 +13,7 @@ use crate::arguments::Call;
 use crate::output::Output;
 
 /// Where pictures go.
-enum Out {
+pub(super) enum Out {
     /// All in one, in this file.
     File(PathBuf),
     /// Each in a file of its own, in this folder.
@@ -23,7 +23,7 @@ enum Out {
 }
 
 impl Out {
-    fn read(text: &str) -> Result<Self, Failure> {
+    pub(super) fn read(text: &str) -> Result<Self, Failure> {
         let path = PathBuf::from(text);
         let ending = path.extension().map(|ending| ending.to_ascii_lowercase());
         if text == "-" {
@@ -120,7 +120,7 @@ fn print(bytes: &[u8]) -> Result<(), Failure> {
 }
 
 /// Where pictures go that nobody has named: a folder of the package that Git leaves alone.
-fn usual_folder(workspace: &Workspace) -> PathBuf {
+pub(super) fn usual_folder(workspace: &Workspace) -> PathBuf {
     let package = workspace.package();
     match package.manifest {
         Some(_) => package.folder.join(".mosaic"),
@@ -132,7 +132,7 @@ fn usual_folder(workspace: &Workspace) -> PathBuf {
 const LONG: usize = 120;
 
 /// `Mail-message-1`: a name for a file on every system.
-fn file_name<'a>(parts: impl Iterator<Item = &'a str>) -> String {
+pub(super) fn file_name<'a>(parts: impl Iterator<Item = &'a str>) -> String {
     let mut name = String::new();
     for part in parts.flat_map(|part| part.split(|c: char| !c.is_alphanumeric() && c != '.')) {
         if !name.is_empty() && !part.is_empty() {
@@ -148,7 +148,7 @@ fn file_name<'a>(parts: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Writes a picture at once: whoever looks at it sees the old one or the new one.
-fn write(path: &Path, picture: &[u8]) -> Result<(), Failure> {
+pub(super) fn write(path: &Path, picture: &[u8]) -> Result<(), Failure> {
     let failed = |error: io::Error| {
         let reason = files::describe(&error);
         Failure::tool(format!("{} can't be written: {reason}", files::shown(path)))

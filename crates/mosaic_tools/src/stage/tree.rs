@@ -440,6 +440,18 @@ fn is_plain_text(view: &Line) -> bool {
         && (view.place == Place::Inline || &*view.name == NodeKind::Text.name())
 }
 
+/// Whether a view is only a container of the language that puts others in their places.
+fn is_only_place(view: &Line) -> bool {
+    use NodeKind::{Box, Column, Custom, Flow, Grid, Row, Scroll};
+    let kinds = [Row, Column, Box, Grid, Flow, Scroll, Custom];
+    let words = [&view.label, &view.text, &view.value, &view.hint];
+    view.role == Role::None
+        && kinds.iter().any(|kind| *view.name == *kind.name())
+        && view.id.is_empty()
+        && view.events.is_empty()
+        && words.into_iter().all(String::is_empty)
+}
+
 /// Whether a line has the words of a text already.
 fn says(line: &Line, text: &str) -> bool {
     let all = [&line.label, &line.value, &line.hint, &line.placeholder];
@@ -575,16 +587,38 @@ fn number(value: f32) -> Json {
 }
 
 impl Tree {
-    /// One view with all that is inside, by itself.
+    /// One view with what is inside, by itself. Containers of the language that only put other views in their places are left out, and
+    /// so is what nobody sees.
     pub(super) fn part(lines: &[TreeLine]) -> Self {
-        let least = lines.first().map_or(0, |line| line.view.depth);
-        let lines = lines.iter().cloned().map(|mut line| {
-            line.view.depth -= least;
-            line
-        });
-        Self {
-            lines: fold(lines.collect()),
+        let mut part: Vec<TreeLine> = Vec::new();
+        // How deep the views around the next one are, before and now.
+        let mut around: Vec<(usize, usize)> = Vec::new();
+        let mut hidden = None;
+        for (at, line) in lines.iter().enumerate() {
+            let depth = line.view.depth;
+            if hidden.is_some_and(|hidden| depth > hidden) {
+                continue;
+            }
+            hidden = line.view.states.contains(&"hidden").then_some(depth);
+            if hidden.is_some() {
+                continue;
+            }
+            while around.last().is_some_and(|(before, _)| *before >= depth) {
+                around.pop();
+            }
+            let now = around.last().map_or(0, |(_, now)| now + 1);
+            let has_more = lines
+                .get(at + 1)
+                .is_some_and(|next| next.view.depth > depth);
+            if has_more && is_only_place(&line.view) {
+                continue;
+            }
+            around.push((depth, now));
+            let mut line = line.clone();
+            line.view.depth = now;
+            part.push(line);
         }
+        Self { lines: fold(part) }
     }
 
     /// For programs: a list of views, each with those `inside` it.

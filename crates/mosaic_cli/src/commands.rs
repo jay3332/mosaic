@@ -37,7 +37,7 @@ const RENDER: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     value: Some(Value::Path),
 }]);
 
-const TRY: [Opt; 3 + seeing::AROUND] = seeing::options([
+const TRY: [Opt; 5 + seeing::AROUND] = seeing::options([
     Opt {
         name: "from",
         letter: Some('f'),
@@ -55,6 +55,18 @@ const TRY: [Opt; 3 + seeing::AROUND] = seeing::options([
         letter: None,
         about: "Also shows everything that is on the screen at the end, as `mosaic tree` does",
         value: None,
+    },
+    Opt {
+        name: "render",
+        letter: None,
+        about: "Makes a picture at the `end`, or one of the start and what is there after `each` action",
+        value: Some(Value::Choice(&["end", "each"])),
+    },
+    Opt {
+        name: "out",
+        letter: Some('o'),
+        about: "Where pictures go: a PNG file, or a folder for one file for each. Usually into the folder `.mosaic` of the package",
+        value: Some(Value::Path),
     },
 ]);
 
@@ -195,7 +207,7 @@ pub const COMMANDS: &[Command] = &[
         about: "Uses a program as a person would, and shows what each action changes",
         details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `hover`, `focus`, \
                   `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
-                  `wait 1s`, `resize 390x844` and `set count 3` for a property.\n\n\
+                  `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
                   `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.",
         arguments: &[

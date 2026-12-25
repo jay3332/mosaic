@@ -189,7 +189,8 @@ impl Runtime {
         self.turn("going back", |rt| {
             let index = rt.place_of(&router, history) as u16;
             let before = places.iter().take(places.len() - 1);
-            rt.now.write(&router, index, Value::List(before.collect::<List>()));
+            rt.now
+                .write(&router, index, Value::List(before.collect::<List>()));
             Ok(())
         });
         self.stopped.clone().map_or(Ok(()), Err)

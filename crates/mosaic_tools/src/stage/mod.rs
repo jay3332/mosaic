@@ -86,7 +86,7 @@ use mosaic_scene::{Problem, ProblemKind, Size};
 
 pub use notes::{Notes, Stop};
 pub use offstage::Offstage;
-pub use render::{File, Picture, Rendered, SIDE, Shot, Shots};
+pub use render::{File, Film, Picture, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
 pub(crate) use script::Script;
 pub use seen::{Seen, Sight};

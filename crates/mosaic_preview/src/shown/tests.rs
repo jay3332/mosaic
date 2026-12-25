@@ -380,3 +380,22 @@ fn all_files_of_a_program_are_watched() {
     screen.read();
     assert!(screen.has("mistake"));
 }
+
+#[test]
+fn a_picture_that_was_missing_corrects_the_program() {
+    let main = "export component App {\n  Column {\n    Text(\"Covers\")\n    Image(asset(\"covers/one.png\"), label: \"One\")\n  }\n}\n";
+    let folder = Folder::new("covers", main);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    assert!(screen.has("There is a mistake"));
+    fs::create_dir_all(folder.0.join("covers")).unwrap();
+    folder.file("covers/one.png", "not really a picture");
+    screen.read();
+    assert!(!screen.is_covered());
+    assert!(screen.has("Covers"));
+    // What is in it doesn't matter to the checker, but everybody wants to see it.
+    folder.file("covers/one.png", "a picture that was painted again");
+    screen.read();
+    fs::remove_file(folder.0.join("covers/one.png")).unwrap();
+    screen.read();
+    assert!(screen.has("There is a mistake"));
+}

@@ -54,7 +54,7 @@ impl File {
     }
 
     /// `out.png  780x128, 2 pixels for each px`
-    fn text(&self, style: Style) -> String {
+    pub(in crate::stage) fn text(&self, style: Style) -> String {
         let path = self.path.as_ref().map(|path| shown(path));
         let mut out = match path {
             Some(path) => format!("{}  ", style.bold(&printable(&path))),

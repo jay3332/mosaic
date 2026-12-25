@@ -25,7 +25,7 @@ pub struct Changes {
 /// What happened to one view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ViewChange {
-    /// It wasn't there before, with all that is inside.
+    /// It wasn't there before, with what is inside. If it is a container that says nothing, only that is here: one view or several.
     New(Tree),
     /// It isn't there any more.
     Gone {
@@ -86,7 +86,8 @@ impl Changes {
             let mut at = first;
             while at < from {
                 let end = end(&before.lines, at);
-                if told.insert(at) {
+                let is_hidden = before.lines[at].view.states.contains(&"hidden");
+                if told.insert(at) && !is_hidden {
                     let view = &before.lines[at].view;
                     let inside = before.lines[at + 1..end].iter();
                     let inside = inside.filter(|line| !new.contains_key(&line.view.node));
@@ -113,7 +114,9 @@ impl Changes {
                     let states = &mut line.view.states;
                     states.retain(|state| !matches!(*state, "hovered" | "pressed"));
                 }
-                changes.views.push(ViewChange::New(part));
+                if !part.lines.is_empty() {
+                    changes.views.push(ViewChange::New(part));
+                }
                 at = end;
                 continue;
             };
