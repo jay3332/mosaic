@@ -433,7 +433,7 @@ fn the_end_of_a_test_can_be_seen() {
     // What the test said about its window stays, and the rest is up to whoever looks.
     two.resize(Size::new(90.0, 40.0));
     assert_eq!(two.scene().window_size(), Size::new(90.0, 40.0));
-    let mut early = after("fails before three");
+    let early = after("fails before three");
     assert_eq!(early.stopped().unwrap().code(), Code::TestExpect);
     assert!(
         early.tree().to_string().contains("Text \"2\""),
@@ -441,7 +441,7 @@ fn the_end_of_a_test_can_be_seen() {
         early.tree()
     );
     // Only what runs when it goes away divides by zero, so it is still to be seen.
-    let mut late = after("fails when it goes");
+    let late = after("fails when it goes");
     assert_eq!(late.stopped().unwrap().code(), Code::IntDivideByZero);
     assert!(
         late.tree().to_string().contains("Text \"3\""),
