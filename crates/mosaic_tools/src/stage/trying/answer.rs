@@ -6,6 +6,7 @@ use mosaic_interp::value::{Difference, Differs};
 
 use super::{Changes, Happened, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
+use crate::files::shown;
 use crate::style::{Style, printable};
 
 /// Lines about views after one action, at most. A new page can have hundreds.
@@ -299,6 +300,9 @@ impl Answer for Tried {
         if self.start_problems.is_empty() && self.steps.iter().all(is_calm) {
             out.push_str("problems: none\n");
         }
+        for file in &self.files {
+            out.push_str(&file.text(style));
+        }
         for (name, value) in &self.notes.made_up {
             out.push_str(&format!(
                 "{}: {name} = {}\n",
@@ -408,6 +412,18 @@ impl Answer for Tried {
             ),
             ("tree".into(), self.tree.json(sources)),
         ];
+        let pictures = self.files.iter().map(|file| {
+            let path = file.path.as_ref().map(|path| shown(path));
+            obj! {
+                "path" => path,
+                "width" => file.width,
+                "height" => file.height,
+                "scale" => f64::from(file.scale),
+                "smaller" => file.is_smaller,
+                "steps" => Json::Arr(file.shots.iter().map(|(at, _)| (*at as u32).into()).collect()),
+            }
+        });
+        fields.push(("pictures".into(), Json::Arr(pictures.collect())));
         fields.extend(self.notes.json());
         Json::Obj(fields)
     }

@@ -1,6 +1,7 @@
 //! Pictures of what is on a stage: each by itself, or all on one sheet with labels.
 
 mod answer;
+mod film;
 mod pen;
 mod sheet;
 #[cfg(test)]
@@ -16,6 +17,7 @@ use super::{Notes, Play, Refusal, Stage, Subject, Surroundings};
 use crate::workspace::Workspace;
 
 pub use answer::{File, Rendered};
+pub use film::Film;
 
 /// The most pixels of a picture on its longer side, unless somebody asks for more. Models that look at pictures make larger ones
 /// smaller, and people have to scroll.
@@ -234,7 +236,9 @@ impl Shots {
         }
         let empty_below: Vec<Option<f32>> = match fit {
             Fit::Exact(_) => vec![None; self.all.len()],
-            _ => (0..self.all.len()).map(|shot| self.empty_below(shot)).collect(),
+            _ => (0..self.all.len())
+                .map(|shot| self.empty_below(shot))
+                .collect(),
         };
         let pen = self.pen.get_or_insert_with(Pen::new);
         let name = match self.all.first() {
@@ -248,7 +252,7 @@ impl Shots {
         let title = title.map(|(text, is_strong)| Words { text, is_strong });
         let cells = self.all.iter().zip(&empty_below).map(|(shot, empty)| {
             let mut label = shot.label.clone();
-            label.extend(empty.map(|from| format!("empty below {from}")));
+            label.extend(empty.map(|from| format!("empty below {from}px")));
             let height = empty.map_or(shot.size.height, |from| from + EDGE);
             let size = Size::new(shot.size.width, height);
             Cell { size, label }
@@ -287,16 +291,7 @@ impl Shots {
 
     fn single_that(&mut self, shot: usize, fit: Fit) -> Picture {
         let Size { width, height } = self.all[shot].size;
-        let scale = choose(fit, |scale, room| {
-            let fits = |scale: f32| {
-                let (width, height) = ((width * scale).round(), (height * scale).round());
-                width <= room.width && height <= room.height && width * height <= room.pixels
-            };
-            match fits(scale) {
-                true => (true, scale),
-                false => (false, (room.width / width).min(room.height / height)),
-            }
-        });
+        let scale = choose(fit, |scale, room| scale_of_one(self.all[shot].size, scale, room));
         let pixels = self.paint(shot, scale, height);
         Picture {
             is_smaller: !matches!(fit, Fit::Exact(_)) && scale < 1.0,
@@ -326,7 +321,7 @@ impl Shots {
         let height = self.all[shot].size.height;
         let from = super::bottom(self.session(shot))?.max(0.0).ceil();
         let end = from + EDGE;
-        if height - end < height * EMPTY {
+        if !is_mostly_empty(from, height) {
             return None;
         }
         // Views can paint outside of their place.
@@ -353,6 +348,21 @@ fn choose<T>(fit: Fit, mut plan: impl FnMut(f32, Room) -> (bool, T)) -> T {
         (true, plan) => plan,
         (false, _) => plan(1.0, room(SIDE, f32::INFINITY)).1,
     }
+}
+
+/// How many pixels for each px a single picture gets, and whether these are as many as asked for.
+fn scale_of_one(Size { width, height }: Size, scale: f32, room: Room) -> (bool, f32) {
+    let (wide, high) = ((width * scale).round(), (height * scale).round());
+    let fits = wide <= room.width && high <= room.height && wide * high <= room.pixels;
+    match fits {
+        true => (true, scale),
+        false => (false, (room.width / width).min(room.height / height)),
+    }
+}
+
+/// Whether so much is empty below the last view of a window that nobody has to see it.
+fn is_mostly_empty(from: f32, height: f32) -> bool {
+    height - from - EDGE >= height * EMPTY
 }
 
 /// Something about a shot.

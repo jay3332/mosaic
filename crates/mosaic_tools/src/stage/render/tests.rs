@@ -148,6 +148,53 @@ fn phones_stand_next_to_each_other_and_rows_below() {
 }
 
 #[test]
+fn what_is_empty_is_left_out() {
+    let sizes = [("size", "300x800,300x50"), ("dark", "both")];
+    let mut shots = shots("Save", &sizes);
+    let sheet = shots.sheet(None);
+    let [empty, full, ..] = sheet.empty_below[..] else {
+        panic!();
+    };
+    let from = empty.expect("a button isn't 800 px high");
+    assert!((20.0..60.0).contains(&from), "{from}");
+    assert_eq!(full, None);
+    // It is still as it was down to there.
+    let place = sheet.places[0];
+    assert_eq!(place.height() as f32, (from + EDGE) * sheet.scale);
+    let single = shots.single(0, Some(sheet.scale));
+    assert_eq!(single.pixels.height() as f32, 800.0 * sheet.scale);
+    let top = IRect::new(0, 0, place.width() as i32, place.height() as i32);
+    assert_eq!(cut(&sheet.pixels, place), cut(&single.pixels, top));
+    // Whoever says how large it is gets all of it.
+    let sheet = shots.sheet(Some(1.0));
+    assert_eq!(
+        (sheet.empty_below[0], sheet.places[0].height()),
+        (None, 800)
+    );
+}
+
+#[test]
+fn a_terminal_has_little_room() {
+    let mut shots = shots("Save", &[("size", "300x100,900x100"), ("dark", "both")]);
+    let sheet = shots.sheet_within(1.0, (500, 700));
+    assert!(sheet.is_smaller && sheet.pixels.width() <= 500 && sheet.pixels.height() <= 700);
+    let sheet = shots.sheet_within(1.0, (2000, 2000));
+    assert_eq!(sheet.scale, 1.0);
+}
+
+#[test]
+fn motion_ends_before_the_picture() {
+    let colors = |after: &str| {
+        let mut shots = shots("Save", &[("size", "300x100"), ("after", after)]);
+        shots.single(0, None).pixels.pixels().to_vec()
+    };
+    let hovered = colors("hover button");
+    assert_ne!(hovered, colors(""));
+    assert_eq!(hovered, colors("hover button; wait 5s"));
+    assert_ne!(colors("focus button"), hovered);
+}
+
+#[test]
 fn what_stopped_has_a_picture_too() {
     let mut shots = shots("Broken", &[]);
     assert!(shots.all[0].notes.stop.is_some());

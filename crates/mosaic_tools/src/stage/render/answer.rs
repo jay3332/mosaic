@@ -54,7 +54,7 @@ impl File {
     }
 
     /// `out.png  780x128, 2 pixels for each px`
-    fn text(&self, style: Style) -> String {
+    pub(in crate::stage) fn text(&self, style: Style) -> String {
         let path = self.path.as_ref().map(|path| shown(path));
         let mut out = match path {
             Some(path) => format!("{}  ", style.bold(&printable(&path))),
@@ -95,7 +95,10 @@ impl Rendered {
                 Found::add(&mut found, &text, text.clone(), 0, at);
             }
         }
-        let mut out: String = found.iter().map(|one| one.text(&self.shots, style)).collect();
+        let mut out: String = found
+            .iter()
+            .map(|one| one.text(&self.shots, style))
+            .collect();
         let has_stopped = !found.is_empty();
         let mut found = Vec::new();
         for (at, shot) in self.shots.iter().enumerate() {
@@ -135,7 +138,9 @@ struct Found {
 
 impl Found {
     fn add(all: &mut Vec<Self>, name: &str, text: String, before: usize, shot: usize) {
-        let known = all.iter_mut().find(|one| one.name.0 == name && one.name.1 == before);
+        let known = all
+            .iter_mut()
+            .find(|one| one.name.0 == name && one.name.1 == before);
         match known {
             Some(one) if one.text == text => one.same.push(shot),
             Some(one) => one.similar.push(shot),
@@ -181,7 +186,9 @@ impl Answer for Rendered {
         let mut out: String = self.files.iter().map(|file| file.text(style)).collect();
         if self.files.len() == 1 && self.shots.len() > 1 {
             let empty = match self.files[0].empty_below.iter().any(Option::is_some) {
-                true => ". What is empty below the last view is left out, unless there is a `--scale`",
+                true => {
+                    ". What is empty below the last view is left out, unless there is a `--scale`"
+                }
                 false => "",
             };
             let pictures = count(self.shots.len(), "picture");
