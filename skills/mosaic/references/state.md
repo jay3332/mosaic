@@ -134,8 +134,7 @@ app Shop {
 }
 
 component Home {
-  consume router
-  Button(on click => router.push("/product/42")) { "Open" }
+  Button(href: "/product/42") { "Open" }
 }
 
 component ProductScreen {
@@ -144,7 +143,7 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns.
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`.
 
 ## The system
 

@@ -28,7 +28,7 @@ app Library {
 
 component BookList {
   Page(title: "Books") {
-    for book in books { Link(book.title, to: "/books/${book.id}") }
+    for book in books { Link(book.title, href: "/books/${book.id}") }
   }
 }
 
@@ -37,14 +37,14 @@ component BookPage {
   computed book = books.find(b => b.id == id)
 
   if let found = book {
-    Page(title: found.title, subtitle: found.author) { Link("All books", to: "/") }
+    Page(title: found.title, subtitle: found.author) { Link("All books", href: "/") }
   } else {
     NotFound()
   }
 }
 
 component NotFound {
-  Page(title: "Nothing here") { Link("All books", to: "/") }
+  Page(title: "Nothing here") { Link("All books", href: "/") }
 }
 ```
 
