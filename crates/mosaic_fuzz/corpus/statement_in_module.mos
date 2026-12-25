@@ -1,0 +1,5 @@
+// Chapter 3: `let` where only declarations can stand is written `const`.
+
+let alpha = 1
+
+// error syntax.keyword in line 3

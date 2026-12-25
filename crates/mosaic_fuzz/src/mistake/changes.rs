@@ -149,6 +149,8 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
     let found = (0..4).flat_map(|_| closed_values(&case.program, rng));
     let found: Vec<_> = found
         .filter(|(_, e, value)| is_plain(&e.ty) && has_literal(value))
+        // JSON is written and read when the program runs.
+        .filter(|(_, e, _)| !print::expression(&case.program, e).contains("json."))
         .take(1)
         .collect();
     let (_, e, value) = found.into_iter().next()?;

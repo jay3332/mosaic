@@ -36,7 +36,7 @@ pub(super) const CORNERS: &str = "func corners(r: Rect) -> string =
 
 impl Gen {
     fn one_of(&mut self, all: &[&'static str]) -> &'static str {
-        self.rng.pick(all)
+        self.rng.pick::<&str>(all)
     }
 
     /// A whole number of steps of 4, as a length.

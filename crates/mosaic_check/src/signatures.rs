@@ -609,7 +609,7 @@ impl<'a> Checker<'a> {
                     let mut generics = generics.clone();
                     self.settle(from, &mut generics);
                     if *is_intrinsic && !self.modules[module].is_std {
-                        self.modifier_place(name.span, "intrinsic", "the standard library");
+                        self.is_reserved(name.span);
                     }
                     let source = match value {
                         Some(value) => Source::Value(value),

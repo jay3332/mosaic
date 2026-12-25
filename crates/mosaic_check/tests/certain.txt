@@ -10,6 +10,7 @@ budget.form: turn it around
 call.arguments: ask a list of them
 call.not_callable: remove the parentheses
 component.unknown_argument: handle the event
+component.unknown_argument: name it `…`
 component.unknown_argument: use `…`
 component.unknown_argument: write `…`
 context.not_consumed: add `…` to `…`
@@ -49,11 +50,13 @@ syntax.expected: add `…`
 syntax.expected: write `…`
 syntax.handler: remove `…`
 syntax.handler: write `…`
+syntax.keyword: write `…`
 syntax.misplaced: move it there
 syntax.modifier: remove `…`
 syntax.none: write `…`
 syntax.operator: write `…`
 syntax.parameter: write `…`
+syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
 syntax.unexpected: write `…`
@@ -71,19 +74,23 @@ type.mismatch: replace `…` first
 type.mismatch: use `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
+type.not_optional: replace `…` first
 type.not_optional: use `…`
 type.not_optional: use `…` alone
 type.not_optional: write `…`
 type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
 type.operator: take the part with `…`
+type.operator: use `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
+type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`
 type.unknown_member: use `…`
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text
+view.type: render it first, in parentheses
 view.type: show it if it is there
 view.type: show it only sometimes with `…`

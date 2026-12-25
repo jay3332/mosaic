@@ -219,6 +219,11 @@ impl<'a> Body<'_, 'a> {
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        if let [Some(ty)] = known[..]
+            && !fixed.contains(&true)
+        {
+            self.type_arg_with_none(ty, given, marks);
+        }
         if let Some(want) = without_none {
             self.result_without_none(&sig, want, given, marks_of_lambdas);
         }

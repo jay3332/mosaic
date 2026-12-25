@@ -210,17 +210,33 @@ impl<'a> Body<'_, 'a> {
     // Let
 
     /// The value of a `let`, which can be a task that was spawned.
-    fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
+    fn bound_value(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &'a ast::Expr,
+        ty: Option<TyId>,
+    ) -> Expr {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let found = self.expr(value, ty);
         self.task_ok = outer;
-        let must_wait = self.frame().must_wait && !self.frame().in_defer;
+        let must_wait = matches!(self.c.kind(found.ty), Ty::Task(_))
+            && self.frame().must_wait
+            && !self.frame().in_defer
+            && !self.is_hidden_call(value);
         let found = match (self.c.kind(found.ty), &found.kind) {
             (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
             (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
-            (Ty::Task(_), _) if must_wait => {
-                // The name of a task has no type that can be written.
-                self.forgotten(found.span, ty.is_none())
+            (Ty::Task(result), _) if must_wait => {
+                let result = *result;
+                let is_task = match &pattern.kind {
+                    // The name of a task has no type that can be written.
+                    _ if ty.is_some() => Some(false),
+                    // What is awaited later is the task, and what is used otherwise is its result.
+                    PatternKind::Name(name) => self.is_awaited_later(*name, found.span),
+                    PatternKind::Any => None,
+                    _ => Some(false),
+                };
+                self.forgotten(found.span, Some(result), is_task)
             }
             _ => self.as_value(found, value),
         };
@@ -231,13 +247,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
-    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+    fn unnamed_value(&mut self, pattern: &ast::Pattern, value: &'a ast::Expr) -> Expr {
         let mut inner = value;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
         }
         if !matches!(inner.kind, ast::ExprKind::Call(_)) {
-            return self.bound_value(value, None);
+            return self.bound_value(pattern, value, None);
         }
         let outer = std::mem::replace(&mut self.task_ok, true);
         let found = self.expr(inner, None);
@@ -257,8 +273,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> (Stmt, bool) {
         let value = match pattern.kind {
-            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
-            _ => self.bound_value(value, ty),
+            PatternKind::Any if ty.is_none() => self.unnamed_value(pattern, value),
+            _ => self.bound_value(pattern, value, ty),
         };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };

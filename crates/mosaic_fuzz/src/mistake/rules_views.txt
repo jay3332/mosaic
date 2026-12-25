@@ -37,6 +37,10 @@ component Bravo { Alpha«‹¦(content: "x")› { "bravo" }» }
 === event.unhandled
 component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { «Alpha(‹on pick => {}¦›)» }
+=== event.unheard warning
+component Alpha { event pick(); mount { ‹¦defer ›«pick()» }; "alpha" }
+=== event.unheard warning
+component Alpha { event pick(); Text("alpha", on ‹appear¦disappear› => «pick()») }
 === event.unknown
 component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
@@ -110,7 +114,7 @@ component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") 
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme
 const seventeen = ‹1px¦space.md›
-=== token.no_theme open
+=== token.no_theme
 func alpha() -> px = space.md
 const eighteen = ‹1px¦alpha()›
 === theme.cycle
@@ -132,7 +136,7 @@ template Alpha for Row { set gap = space.md }
 component Bravo { ‹Row¦Box›(use «Alpha») { "a" } }
 === template.property
 template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
-=== template.property open
+=== type.mismatch
 template Alpha for Row { set width = ‹10px¦"a"› }
 === template.property
 template Alpha for Row { set ‹pad = space.md¦theme = Base› }

@@ -138,7 +138,9 @@ fn converts(project: &Project, fix: &Fix) -> bool {
             let has_number = is_after_number || number.contains(|c: char| c.is_ascii_digit());
             has_number && !is_same && units.contains(&unit)
         });
-        calls.any(|call| new.contains(call) && !before.contains(call))
+        // What stands in place of `int.from(ms)` converts as that does.
+        let has_from = before.contains(".from(");
+        calls.any(|call| new.contains(call) && !before.contains(call) && !has_from)
             || words.any(|word| !before.contains(word))
     })
 }
