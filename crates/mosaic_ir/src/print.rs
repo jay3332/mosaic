@@ -392,6 +392,9 @@ impl<'a> Printer<'a> {
                 if f.outs.contains(&true) {
                     put!(p, " outs {:?}", f.outs);
                 }
+                if !f.memory.is_empty() {
+                    put!(p, " memory {:?}", f.memory);
+                }
             });
             self.out.push('\n');
         }

@@ -7,7 +7,10 @@ use common::{End, Ran, Way, difference, run_with, ways};
 use mosaic_base::SourceMap;
 use mosaic_c::File;
 use mosaic_ir::builder::*;
-use mosaic_ir::{Expr, ExprKind, FuncId, Opaque, Optimize, Program, Ty, TyId, TypeTable as T};
+use mosaic_ir::{
+    Count, Expr, ExprKind, FuncId, IntTy, Memory, Opaque, Optimize, Program, Ty, TyId,
+    TypeTable as T,
+};
 
 const HEADER: &str = r#"
 #include <stdint.h>
@@ -27,6 +30,8 @@ Note slow_note(Note note);
 Held slow_held(Held held);
 int slow_two(Store **a, Store **b);
 void slow_nothing(int32_t n);
+uint8_t *slow_bytes(int32_t n, int32_t *size);
+void free_bytes(uint8_t *bytes);
 "#;
 
 /// A `Store` isn't made for several threads: when two use it at once, numbers get lost, and a sanitizer sees it.
@@ -70,6 +75,14 @@ Note slow_note(Note note) { note.text = slow_text(note.text); note.n++; return n
 Held slow_held(Held held) { return (Held){open_store(slow_take(held.store)), held.n + 1}; }
 int slow_two(Store **a, Store **b) { nap(); *a = open_store(1); *b = NULL; return 2; }
 void slow_nothing(int32_t n) { nap(); if (n != 7) abort(); }
+uint8_t *slow_bytes(int32_t n, int32_t *size) {
+  uint8_t *bytes = malloc(2);
+  nap();
+  memset(bytes, n, 2);
+  *size = n < 0 ? n : 2;
+  return bytes;
+}
+void free_bytes(uint8_t *bytes) { bytes[0] = 'x'; free(bytes); }
 "#;
 
 /// Makes async functions of a program, and calls of them.
@@ -304,6 +317,10 @@ fn functions_in_c_run_on_other_threads() {
     let slow_held = l.slow("slow_held", &[held], held);
     let slow_two = l.slow("slow_two", &[], outs);
     let slow_nothing = l.slow("slow_nothing", &[T::INT], T::VOID);
+    let byte = l.b.ty(Ty::Int(IntTy::U8));
+    let bytes = l.b.list(byte);
+    let with_size = l.b.tuple(&[bytes, T::INT]);
+    let slow_bytes = l.slow("slow_bytes", &[T::INT], with_size);
     l.b.program.opaques[opaque].close = Some(close);
 
     let sums = l.all(&[slow_add; 2]);
@@ -362,6 +379,15 @@ fn functions_in_c_run_on_other_threads() {
         let done = discard(wait(slow_nothing, vec![int(7)]));
         block(vec![done], int(1))
     });
+    l.case(with_size, value("([3,3,],2,)"), |_| {
+        wait(slow_bytes, vec![int(3)])
+    });
+    let shown = mosaic_ir::print::ty(&l.b.program, bytes).to_string();
+    let message =
+        format!("the foreign function `slow_bytes` gave a negative count, which isn't a `{shown}`");
+    l.case(with_size, stop("extern.result", &message), |_| {
+        wait(slow_bytes, vec![int(-3)])
+    });
     handles(&mut l, store, open, Some(close), take, slow_take);
     // Everything is closed by now, also what was cancelled.
     l.case(T::INT, value("0"), |f| f.call(stores, vec![]));
@@ -380,6 +406,7 @@ fn functions_in_c_run_on_other_threads() {
         "slow_held",
         "slow_two",
         "slow_nothing",
+        "slow_bytes",
     ];
     attach(
         &mut l.b.program,
@@ -390,6 +417,14 @@ fn functions_in_c_run_on_other_threads() {
     let foreign = &mut l.b.program.externs.raw[0].funcs;
     let two = foreign.iter_mut().find(|f| f.func == slow_two.func);
     two.expect("it is there").outs = vec![true, true];
+    let counted = foreign.iter_mut().find(|f| f.func == slow_bytes.func);
+    let counted = counted.expect("it is there");
+    counted.outs = vec![false, true];
+    let given = Memory {
+        count: Some(Count::Param(1)),
+        free: Some("free_bytes".into()),
+    };
+    counted.memory = vec![given, Memory::default()];
     let program = l.b.finish();
 
     let (folder, _) = folder("later", "store.h", HEADER);

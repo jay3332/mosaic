@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, ExternItem, Ident, Item};
 
 use super::border::At;
-use super::{Declared, ExternInfo, Lang, word_at};
+use super::{Declared, ExternInfo, Head, Lang, word_at};
 use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, OpaqueDecl, OpaqueDeclId, Owner, Place, Sig, TypeDef};
 use crate::index::{DefinitionKind, Meaning};
@@ -35,6 +35,7 @@ impl<'a> Checker<'a> {
             types: Vec::new(),
             structs: Vec::new(),
             funcs: Vec::new(),
+            heads: Vec::new(),
         };
         for inner in &ast.items {
             let mut define = |name: Ident, kind, docs: &Option<String>| {
@@ -118,6 +119,7 @@ impl<'a> Checker<'a> {
                 self.program.externs[id].funcs.push(linked);
                 self.program.funcs[func].body = FuncBody::Extern(id, index);
             }
+            self.foreign_memory(id);
             for of in self.externs[id].structs.clone() {
                 self.foreign_struct(id, of);
             }
@@ -163,11 +165,19 @@ impl<'a> Checker<'a> {
         };
         let mut params = Vec::new();
         let (mut outs, mut out_types) = (Vec::new(), Vec::new());
+        let mut head = Head {
+            ast,
+            index: self.program.externs[library].funcs.len() as u32,
+            params: Vec::new(),
+            gives: Vec::new(),
+        };
         for (i, param) in ast.params.iter().enumerate() {
             let sig = self.param(&ast.params[..i], &ast.generics, param, &scope);
             outs.push(param.is_out);
+            head.params.push(sig.ty);
             let at = param.ty.as_ref().map_or(param.name.span, |ty| ty.span);
             if param.is_out {
+                head.gives.push((sig.ty, at, param.given.as_deref()));
                 self.out_param(library, param, sig.ty, at);
                 out_types.push(sig.ty);
                 continue;
@@ -186,13 +196,21 @@ impl<'a> Checker<'a> {
         let ret = match &ast.ret {
             Some(ty) => {
                 let ret = self.written(ty, &scope);
-                if !is_generic {
+                let lang = self.externs[library].lang;
+                let is_copied = lang.is_some_and(|lang| self.kept(lang, ret).is_some());
+                if !is_generic && !is_copied {
                     self.border(library, ret, At::Result, ty.span);
+                }
+                if ret != TypeTable::VOID {
+                    head.gives.insert(0, (ret, ty.span, ast.given.as_deref()));
                 }
                 ret
             }
             None => TypeTable::VOID,
         };
+        if !is_generic {
+            self.externs[library].heads.push(head);
+        }
         let own = (ret != TypeTable::VOID).then_some(ret);
         let parts: Vec<TyId> = own.into_iter().chain(out_types).collect();
         let ret = match parts[..] {
@@ -223,6 +241,7 @@ impl<'a> Checker<'a> {
             func: id,
             foreign: foreign.map(|text| text.value.clone()),
             outs,
+            memory: Vec::new(),
             is_const: false,
         }
     }
@@ -264,6 +283,7 @@ impl<'a> Checker<'a> {
             func: id,
             foreign,
             outs: Vec::new(),
+            memory: Vec::new(),
             is_const: true,
         }
     }
@@ -355,6 +375,7 @@ impl<'a> Checker<'a> {
             Ty::Struct(id, _) => info.structs.contains(id),
             _ => false,
         };
+        let fits = fits || self.kept(lang, ty).is_some();
         if !fits {
             let shown = self.show(ty);
             self.report(
@@ -364,7 +385,7 @@ impl<'a> Checker<'a> {
                     format!("a function of C can't write a `{shown}` to a place that it is given"),
                 )
                 .note(
-                    "`out` is for a number, a `bool`, a `char`, a handle or a struct of this block",
+                    "`out` is for a number, a `bool`, a `char`, a `string`, a list of numbers, a handle or a struct of this block",
                 ),
             );
         }

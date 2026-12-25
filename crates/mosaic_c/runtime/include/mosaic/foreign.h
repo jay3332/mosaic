@@ -4,6 +4,7 @@
 
 #include "../mosaic.h"
 #include "fn.h"
+#include "list.h"
 #include "task.h"
 
 // A handle of a library, in a counted block. The library is asked to close it when its last owner is gone, or when the program ends.
@@ -38,6 +39,8 @@ void mos_foreign_end(void); // at the end of the program: closes all that are op
 const char *mos_foreign_text(mos_str s, mos_at at); // for C, with a zero at its end: stops when there is one in it
 bool mos_foreign_char(uint32_t c); // whether it is a character
 mos_str mos_foreign_string(const char *text); // with U+FFFD for what isn't UTF-8
+mos_str mos_foreign_counted(const char *text, int64_t bytes); // the same without a zero at its end. The count isn't negative, here and below
+mos_list *mos_foreign_list(const void *items, int64_t count, uint32_t item_size); // a copy
 
 // "the foreign function `open` gave null, which isn't a `Database`"
 MOS_NORETURN MOS_COLD void mos_stop_result(const char *function, const char *value, const char *type, mos_at at);
@@ -129,7 +132,8 @@ void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at); // sto
 mos_task *mos_foreign_call_start(mos_foreign_call *call, const mos_task_kind *kind);
 void mos_foreign_call_free(mos_foreign_call *call);
 const char *mos_foreign_copy(const char *text); // on every thread: a copy, or null for null
-void mos_foreign_uncopy(const char *copy);
+const void *mos_foreign_copy_counted(const void *items, int64_t count, uint32_t item_size); // null for a negative count, too
+void mos_foreign_uncopy(const void *copy);
 
 // Function values ------------------------------------------------------------------------------------------------------
 // What foreign code gets in the place of one. It can keep it, and call and end it on every thread.

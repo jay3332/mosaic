@@ -69,6 +69,36 @@ extern c "sqlite3.h" link "sqlite3" {
 "#,
     ),
     error(
+        "extern.count",
+        "Nobody knows how many there are",
+        "C gives `Bytes`, a list of numbers or a text without a zero at its end as an address, which doesn't say how many items are there. `count:` behind the type says it: with parameters, `out` values, whole numbers and functions of the block, read right after the call.",
+        r#"
+extern c "pack.h" {
+  func pack(data: Bytes, out size: int) -> Bytes
+}
+"#,
+        r#"
+extern c "pack.h" {
+  func pack(data: Bytes, out size: int) -> Bytes count: size
+}
+"#,
+    ),
+    error(
+        "extern.free",
+        "This doesn't free memory",
+        "`free:` is for memory that C gives away. It names the function in C that gets the address when the program has copied what is there.",
+        r#"
+extern c "names.h" {
+  func name(id: int) -> string free: "free(name)"
+}
+"#,
+        r#"
+extern c "names.h" {
+  func name(id: int) -> string free: "free"
+}
+"#,
+    ),
+    error(
         "extern.language",
         "The language isn't known",
         "Foreign code can be written in `c`, `js`, `rust`, `swift`, `kotlin` and `wasm`. Libraries in other languages mostly have an interface for C.",
@@ -139,7 +169,7 @@ extern js "marked" version "18" {
     error(
         "extern.out",
         "`out` doesn't work here",
-        "An `out` parameter is a place that a C function writes its result to. Other languages return what they have to say, and texts and lists can't be written to such a place.",
+        "An `out` parameter is a place that a C function writes its result to. Other languages return what they have to say.",
         r#"
 extern js "names" version "1" {
   func first(out name: string) -> int

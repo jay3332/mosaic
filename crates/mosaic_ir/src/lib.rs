@@ -333,9 +333,38 @@ pub struct ExternFunc {
     pub foreign: Option<String>,
     /// For each foreign argument, whether it is an `out` parameter. `out` values are part of the result.
     pub outs: Vec<bool>,
+    /// What is known about memory that C gives: for the result, if there is one, and then for each `out` parameter. Empty when nothing is
+    /// known about any of them.
+    pub memory: Vec<Memory>,
     /// Whether it reads a constant of the library, which is there without a call. It has no parameters then. Where a library takes an
     /// expression, `foreign` is one that gives a function, as for others.
     pub is_const: bool,
+}
+
+/// What a program has to know about memory that a function in C gives, to copy it.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Memory {
+    /// How many items there are, or bytes of a text. A text without a count ends with a zero.
+    pub count: Option<Count>,
+    /// The name of the function in C that frees the memory.
+    pub free: Option<String>,
+}
+
+/// How many items C gives. It is worked out in C, right after the call and on its thread, so it isn't an [`Expr`].
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Count {
+    /// The value of a parameter, also of an `out` one, by its place among all of them.
+    Param(u32),
+    /// How many items a list has that C gets, by the place of the parameter.
+    Items(u32),
+    /// `4`
+    Number(i64),
+    /// A constant of the library, by its name in C.
+    Const(String),
+    /// `+`, `-`, `*` or `/`
+    Binary(BinaryOp, Box<Count>, Box<Count>),
+    /// Another function of the library, by its name in C. Its arguments are the first four of these.
+    Call(String, Vec<Count>),
 }
 
 /// A kernel.
