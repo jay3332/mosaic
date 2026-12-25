@@ -215,9 +215,7 @@ impl Action {
                 };
                 let value = match &rest[1..] {
                     [Word::Quoted(text)] => Json::Str(text.clone()),
-                    [Word::Plain(text)] => {
-                        Json::parse(text).unwrap_or_else(|_| Json::Str(text.clone()))
-                    }
+                    [Word::Plain(text)] => plain(text),
                     words => {
                         let text: Vec<_> = words.iter().map(Word::to_string).collect();
                         Json::parse(&text.join(" ")).map_err(|why| {
@@ -279,6 +277,16 @@ impl Action {
             Self::Back => session.go_back(),
             Self::Set(name, value) => session.give(name, value),
         }
+    }
+}
+
+/// A value without quotes: `none` and `.mine` as they are written in a program, or JSON, or else a text.
+fn plain(text: &str) -> Json {
+    let case = text.strip_prefix('.');
+    match case.filter(|case| case.starts_with(|c: char| c.is_alphabetic())) {
+        Some(case) => Json::Str(case.to_owned()),
+        None if text == "none" => Json::Null,
+        None => Json::parse(text).unwrap_or_else(|_| Json::Str(text.to_owned())),
     }
 }
 
