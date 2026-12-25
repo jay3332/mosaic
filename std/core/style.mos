@@ -306,7 +306,8 @@ export enum ColumnSpan {
   case all
 }
 
-/// A vector icon: paths on a square canvas.
+/// A vector icon: paths on a square canvas. The library has over 2,000, such as `.star`, and `import std.icons.all.{icons}` is a list of all
+/// of them, for a program that lets people choose one.
 export struct IconData {
   /// Name for tools.
   name: string
@@ -765,7 +766,7 @@ extend Theme {
 export intrinsic type image
 
 /// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` is a string without
-/// computed parts, and starts at the folder of `mosaic.toml`.
+/// computed parts, and starts at the folder of `mosaic.toml`. `asset.text` is the text of a file, and `asset.names` are the files in a folder.
 export intrinsic func asset(path: string) -> image
 
 export extend image {

@@ -1,6 +1,6 @@
 //! Constants of modules: written where they are used, made when the program starts if that does nothing, or computed at their first use.
 
-use mosaic_base::Span;
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::{Const, Conversion, Expr, ExprKind, FuncBody, GlobalId};
 
 use super::expr::Dest;
@@ -17,6 +17,8 @@ pub(super) enum Place {
 
 /// Texts of at most this many bytes are written where they are used.
 const SHORT: usize = 16;
+/// Texts of this many bytes stand at the top once, however often they are used. They come out of files.
+const LONG: usize = 1000;
 
 impl<'p> Gen<'p> {
     /// Generates something that doesn't belong to the current function.
@@ -43,7 +45,8 @@ impl<'p> Gen<'p> {
         let global = &program.globals[id];
         let expr = &global.value.expr;
         let is_inline = match &expr.kind {
-            ExprKind::Const(Const::Str(text)) => text.as_str().len() <= SHORT,
+            // A long one is a variable already.
+            ExprKind::Const(Const::Str(text)) => !(SHORT + 1..LONG).contains(&text.as_str().len()),
             ExprKind::Const(_) | ExprKind::None => true,
             _ => false,
         };
@@ -80,6 +83,20 @@ impl<'p> Gen<'p> {
         };
         self.globals.insert(id, Place::Is(found.clone()));
         found
+    }
+
+    /// A text that is written in the program.
+    pub(super) fn text(&mut self, text: Symbol) -> js::Expr {
+        if text.as_str().len() < LONG {
+            return js::Expr::Str(text);
+        }
+        if let Some(var) = self.texts.get(&text) {
+            return (*var).into();
+        }
+        let var = self.var("text");
+        self.constant_item(var, js::Expr::Str(text));
+        self.texts.insert(text, var);
+        var.into()
     }
 
     /// Whether making a value does nothing else, can't stop, and needs nothing that is made later.

@@ -313,6 +313,30 @@ fn text() {
     check("text", &Project::single("text.mos", source));
 }
 
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+";
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    project.add_asset(package, "texts/odd.txt", ODD);
+    project.add_asset(package, "texts/empty.txt", "");
+    project.add_asset(package, "texts/more/last.txt", "");
+    // The longest that there can be.
+    project.add_asset(package, "long.txt", "12 é 👋\n".repeat(90_909));
+    check("files", &project);
+}
+
 #[test]
 fn private_members() {
     let mut project = Project::new();

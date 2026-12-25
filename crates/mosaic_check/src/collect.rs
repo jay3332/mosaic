@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::lang::{IMPORTED, is_known_everywhere};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -458,7 +459,7 @@ impl<'a> Checker<'a> {
     fn fill_prelude(&mut self) {
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
-            if !module.is_std {
+            if !module.is_std || !is_known_everywhere(&module.path) {
                 continue;
             }
             let own = name_of_module(&module.path);
@@ -587,6 +588,11 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
         }
+        if first.as_str() == "std" {
+            let found = find(STD_PACKAGE, &path[1..])?;
+            let path = self.modules[found].path.as_str();
+            return IMPORTED.contains(&path).then_some(found);
+        }
         None
     }
 
@@ -652,6 +658,14 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
+        let first = import.path[0].name;
+        if first.as_str() == "std" && !tree.tops.contains(&(package, first)) {
+            self.report(diagnostic.note(format!(
+                "of the standard library only `std.{}` is imported; everything else is known without an import",
+                IMPORTED.join("`, `std.")
+            )));
+            return;
+        }
         let paths = self
             .modules
             .iter()
@@ -697,7 +711,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         count: usize,
     ) -> Def {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         if let Some(entry) = self.modules[target].names.get(&name.name).copied()
             && entry.import.is_none()
         {
@@ -751,7 +765,7 @@ impl<'a> Checker<'a> {
 
     /// Reports the use of an item that its module keeps to itself.
     pub fn not_exported(&mut self, name: Ident, target: ModuleId, entry: Entry) {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         let mut diagnostic = Diagnostic::error(
             "import.not_exported",
             name.span,

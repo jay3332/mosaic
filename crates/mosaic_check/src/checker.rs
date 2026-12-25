@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -45,6 +45,9 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
     /// The texts that people read. Empty for a program that has neither translations nor a `language`, and for one with mistakes.
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
@@ -186,6 +189,7 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
+    pub seen: Vec<Seen>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -314,6 +318,7 @@ impl<'a> Checker<'a> {
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -404,6 +409,7 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
+            seen: self.seen,
             texts: self.texts,
             translations: self.translations,
         };

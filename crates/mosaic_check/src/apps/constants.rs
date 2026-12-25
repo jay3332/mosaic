@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
 use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
 
-use crate::assets::Written;
+use crate::assets::{Wanted, Written};
 use crate::checker::Checker;
 use crate::consts::STEPS;
 use crate::effects::Effect;
@@ -105,8 +105,10 @@ impl Checker<'_> {
                     package,
                     path: &text,
                     literal: span,
+                    wanted: Wanted::Icon,
                 };
-                if let Some(mut wrong) = place.icon_problem() {
+                self.seen.extend(place.see());
+                if let Some(mut wrong) = place.problem() {
                     wrong.code = "app.setting";
                     self.report(wrong);
                     return;
