@@ -1,6 +1,6 @@
 # Typing, its first steps
-Status: working
-Updated: 2026-12-25 09:10 UTC
+Status: ready
+Updated: 2026-12-25 12:20 UTC
 Paths: this report, `std/core/editing.mos`, `std/core/commands.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; for step 2a what shows keys in `std/ui`, `mosaic_check/src/body/shortcuts.rs`, and every `keys: "…"` in `examples`, `site` and the galleries of `mosaic_cli` and `mosaic_tools`
 
 On [the third machine](machine-3.md). It builds steps 1, 3 and 2a of [`typing.md`](../../design/typing.md#16-in-which-order-it-is-built).
@@ -43,6 +43,21 @@ Linux with x86-64, 4 cores.
 - New tests: `no_key_is_lost_after_autofocus`, `keys_right_after_a_layer_came_or_went` and `other_keys_wait_for_the_frame` in `mosaic_scene`, the table of `told`, composing a word again with undo, and a word that was taken in again in `field.rs`.
 - **Not tested**: a real keyboard of a phone or a Mac. What they do is only tried with calls to `field.rs` in its unit tests, which run everywhere. `cargo check -p mosaic_shell` passes for macOS, iOS, Android and Windows (MSVC), but that code wasn't run.
 
+From 11:28 to 12:22 on a common state of the shared branch of 11:25 (`6cefacd06`), `hunt`, `editing`, `stops`, `messages-5` and `stacks`, on Linux with x86-64 and 4 cores, while others of these tests ran:
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p mosaic_check` | All pass except `every_name_is_there_once`, `certain_fixes_are_what_was_meant` and seven cases of `golden` |
+| `cargo test -p mosaic_interp --features check` | All pass, with all examples |
+| `cargo test -p mosaic_scene -p mosaic_shell -p mosaic_play -p mosaic_tui` | All pass |
+| `cargo test -p mosaic_rt --features test-host` | All pass |
+| `cargo test -p mosaic_cli` | All pass except `the_table_is_complete`, `thousands_of_fixes`, `commands_that_are_not_there_say_what_is` and `gallery::choices`. `every_example_runs` passes |
+| `cargo test -p mosaic_tools --lib` | All pass except `an_example_is_of_the_thing_itself`, `one_check_is_enough_for_many` and `what_nobody_gives_is_made_up` |
+| `cargo test -p mosaic_lsp` | All pass except `a_refused_name_says_where_it_is_taken` |
+| `cargo clippy … --all-targets --no-deps -- -D warnings` | For `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli`: only the closure in `mosaic_tools/src/bind.rs:121`, which another branch has corrected |
+
+The same tests fail on the shared branch alone, in its own `Whole` of 11:25. `local/join` has corrected the first two of `mosaic_check` and `gallery::choices`.
+
 ## Questions
 
 1. **May two programs keep a history of their own?** `piano_roll` calls `begin()` before it knows whether anything changes, and only a real change makes a step and forgets what can be redone. It also numbers the states, to know which one was saved. In `drawing_board` a step is a list of changes, which are applied to what is there now, so what came in between stays, and undo goes on until something looks different. `History.step` forgets what can be redone at once. For `piano_roll` it would be enough if `History` waited for the first real change, but then `T` has to be `Equatable`, or each program compares by itself. I left `History` as it was designed, because the other four are shorter with it.
@@ -51,6 +66,7 @@ Linux with x86-64, 4 cores.
 
 - **`mosaic_js`**, from step 4 of the design on: its function for what was written answers the table `crates/mosaic_scene/src/edit/told.txt`. Please read that file in its test, and don't copy it.
 - **`mosaic_js`: whether the keyboard is Apple's.** In a browser, `system.platform()` is `web`, so `Shortcut.label` writes `Ctrl+S` on a Mac too. The keys themselves are right there, because `event.js` has `isApple()`. A proposal, which I haven't tried: a function `has_command_key` of the service `system`, whose value is `platform() is "macos" | "ios"` everywhere except in browsers, where it is `isApple()`. Then `label` asks it in place of the platform, which is one line in `commands.mos`. `is_apple` in `sqlime` and `drawing_board` could ask it too.
+- **Two tests of `mosaic_rt`**: `a_disk_that_is_full` failed whenever the output of the tests went into a file, because the limit for files held for this one too. And `services.c` had the number 26 twice since two branches came together, so it didn't compile.
 - **`language-3`**: one correction in `crates/mosaic_ir/src/mono/target.rs`, which is its file. A program without an implementation of `system` of its own keeps only what its target needs. A service `for system` that only a test makes, such as the one in the tests of the library here, counted as one of the program's own, and then everything stayed. Now only those count that the running program makes. `a_system_that_only_tests_make` in `crates/mosaic_check/tests/targets.rs` looks at it.
 
 ## To go on
