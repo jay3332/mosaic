@@ -38,6 +38,7 @@ func to_single(a: float) -> float32 = a.to_float32()
 func from_int(a: int) -> (float, int64, float) = (float(a), int64(a), int64(a).to_float())
 func lengths(a: px, b: px, k: float) -> (px, px, px, float, bool) = (a + b, a - b, a * k, a / b, a < b)
 func times(a: Duration, n: int) -> (Duration, Duration, float) = (a * float(n), a + 1s, a / 1ms)
+func angles(a: float, b: float) -> (deg, deg, deg, deg, deg, float) = (a.atan2(b), a.asin(), b.acos(), a.atan(), deg.radians(b), a.atan2(b).radians())
 func shares(a: Ratio, b: float) -> (Ratio, float) = (a + 5%, b * (a / 1%))
 func sizes(a: ByteSize, b: ByteSize) -> (ByteSize, bool) = (a + b, a < b)
 
@@ -79,6 +80,32 @@ func swapped(xs: List<string>, i: int, j: int) -> List<string> {
   ys[i] = ys[j]
   ys[j] = t
   return ys
+}
+func positions(xs: List<int>, a: int64, b: uint32, c: uint64, d: int8, text: string) -> (List<int>, List<int>, string, int?, int?) {
+  var ys = xs
+  if d >= 0 { ys[d] += 1 }
+  return (ys, ys.slice(a, b), text.slice(d, c), xs.get(a), xs.get(c))
+}
+func position_wide(xs: List<int>, a: int64) -> int = xs[a]
+func position_unsigned(xs: List<int>, a: uint32) -> int = xs[a & 3]
+func behind(tree: Tree?, more: List<Row?>, i: int, n: int) -> (Tree?, List<Row?>, int?) {
+  var t = tree
+  var rs = more
+  t?.value = n
+  t?.left?.value -= 1
+  t?.left?.right = t?.right
+  rs[i]?.n += n
+  rs[i]?.tags.push("y")
+  rs[0]?.tags[0] += rs[0]?.name ?? ""
+  let left = rs[i]?.tags.pop()
+  return (t, rs, left?.count)
+}
+func behind_key(rows: Map<string, Row>, key: string, n: int) -> (Map<string, Row>, string?) {
+  var rs = rows
+  rs[key]?.n = n
+  rs["a"]?.tags.push(key)
+  let last = rs["a"]?.tags.pop()?.repeated(2)
+  return (rs, last)
 }
 func inserted(xs: List<string>, x: string, i: int) -> List<string> { var ys = xs; ys.insert(x, at: i); return ys }
 func removed(xs: List<string>, i: int) -> (string, List<string>) { var ys = xs; let x = ys.remove(at: i); return (x, ys) }

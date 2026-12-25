@@ -275,6 +275,24 @@ fn collections() {
 }
 
 #[test]
+fn positions() {
+    let source = functions_of_tests(include_str!(library!("positions.mos")));
+    check("positions", &Project::single("positions.mos", source));
+}
+
+#[test]
+fn angles() {
+    let source = functions_of_tests(include_str!(library!("angles.mos")));
+    check("angles", &Project::single("angles.mos", source));
+}
+
+#[test]
+fn optional() {
+    let source = functions_of_tests(include_str!(library!("optional.mos")));
+    check("optional", &Project::single("optional.mos", source));
+}
+
+#[test]
 fn json() {
     let source = functions_of_tests(include_str!(library!("json.mos")));
     check("json", &Project::single("json.mos", source));

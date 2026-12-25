@@ -291,6 +291,7 @@ impl<'a> Body<'_, 'a> {
                         _ => format!("{object} / {unit}"),
                     },
                 );
+                diagnostic = super::mismatch::with_radians(diagnostic, self.c.underlying(value.ty));
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 diagnostic = Diagnostic::error(

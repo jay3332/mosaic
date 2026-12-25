@@ -342,10 +342,17 @@ impl<'a> Checker<'a> {
                         name.name
                     ))
                 } else if mutates {
-                    diagnostic.note(format!(
-                        "`{}` changes a value in its place, so the value has to be taken out first: `if let`",
-                        name.name
-                    ))
+                    diagnostic
+                        .note(format!(
+                            "`?.{}` changes the value if there is one, and does nothing otherwise",
+                            name.name
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("use `?.{}`", name.name),
+                            self.dot_before(name),
+                            "?.",
+                        )
                 } else {
                     diagnostic
                         .note(format!(

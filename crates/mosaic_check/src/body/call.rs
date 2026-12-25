@@ -423,13 +423,22 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let this_ty = this.ty;
-        let place = self.place(this, object, super::place::Use::Mutate(name));
+        let how = super::place::Use::Mutate(name);
+        let whole = match object {
+            Object::Written(e) => e.span,
+            Object::SelfValue => this.span,
+        };
+        let place = self.place(this, object, how);
+        let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
         self.called(func, given);
-        let Some(place) = place else {
+        let Some((behind, place)) = place else {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
+        if let Some(behind) = behind {
+            return self.call_behind(place, &behind, func, called, given.span);
+        }
         self.changed(&place, given.name);
         let expr = Expr::new(
             ExprKind::CallMut(func, called.type_args, Box::new(place), called.values),

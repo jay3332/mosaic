@@ -163,6 +163,21 @@ fn collections() {
     );
 }
 
+#[test]
+fn positions() {
+    check_functions("positions.mos", include_str!("library/positions.mos"), "");
+}
+
+#[test]
+fn angles() {
+    check_functions("angles.mos", include_str!("library/angles.mos"), "");
+}
+
+#[test]
+fn optional() {
+    check_functions("optional.mos", include_str!("library/optional.mos"), "");
+}
+
 const JSON: &str = r#"{"name":"a \"b\"\n","shapes":["dot",{"circle":{"radius":1.5}},{"pair":{"0":2,"1":"é"}}],"tags":{"x":1},"size":2}
 shapes.0.circle.radius: expected a number but found a text"#;
 
@@ -192,6 +207,12 @@ fn answers() {
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]
+fn optional_views() {
+    let source = include_str!("library/optional_views.mos");
+    check("optional_views.mos", source, "text\nline\ntext\nline");
+}
+
+#[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
 }
@@ -209,9 +230,9 @@ const ONE: [One; 13] = [
     ("sin", "x.sin()", math::sin),
     ("cos", "x.cos()", math::cos),
     ("tan", "x.tan()", math::tan),
-    ("asin", "x.asin()", math::asin),
-    ("acos", "x.acos()", math::acos),
-    ("atan", "x.atan()", math::atan),
+    ("asin", "x.asin() / 1deg", math::asin),
+    ("acos", "x.acos() / 1deg", math::acos),
+    ("atan", "x.atan() / 1deg", math::atan),
     ("exp", "x.exp()", math::exp),
     ("ln", "x.ln()", math::ln),
     ("log2", "x.log2()", math::log2),
@@ -222,7 +243,7 @@ const ONE: [One; 13] = [
 ];
 
 const TWO: [Two; 3] = [
-    ("atan2", "x.atan2(y)", math::atan2),
+    ("atan2", "x.atan2(y) / 1deg", math::atan2),
     ("pow", "x.pow(y)", math::pow),
     ("hypot", "x.hypot(y)", math::hypot),
 ];

@@ -11,6 +11,7 @@ mod arguments;
 mod asset;
 mod assigned;
 mod async_;
+mod behind;
 mod call;
 mod collections;
 mod control;
@@ -36,6 +37,7 @@ mod ops;
 mod optional;
 mod pattern;
 mod place;
+mod position;
 mod proof;
 mod range;
 mod simple;
@@ -304,8 +306,8 @@ pub(crate) struct Body<'c, 'a> {
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
-    /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
-    chain: Vec<(*const ast::Expr, Expr)>,
+    /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
+    chain: Vec<behind::Link>,
     /// How many lambdas around the code are checked a second time.
     reruns: u32,
     flow: proof::Flow,
