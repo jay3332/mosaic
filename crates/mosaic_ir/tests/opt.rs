@@ -601,7 +601,10 @@ fn a_theme_that_is_also_the_dark_one_has_no_other_form() {
         assert_eq!(after.themes.len(), count);
         assert_eq!(app.dark_theme, app.theme);
         let value = &after.themes[app.theme].values[accent];
-        assert!(matches!(value.kind, ExprKind::Const(Const::Color(0x0000_00ff))));
+        assert!(matches!(
+            value.kind,
+            ExprKind::Const(Const::Color(0x0000_00ff))
+        ));
     }
 }
 
