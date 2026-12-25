@@ -35,7 +35,7 @@ Paths: as on the board: new crate `crates/mosaic_bind`
 
 In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.04. Other tasks were building at the same time, with a load of 15 to 35 on 4 cores.
 
-- `cargo test -p mosaic_bind`: 67 passed. `cargo clippy -p mosaic_bind --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_bind --check`: nothing.
+- `cargo test -p mosaic_bind`: 80 passed. Without `MOSAIC_BIND_PROJECT`, the tests with real packages say that they did nothing. `cargo clippy -p mosaic_bind --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_bind --check`: nothing.
 - Each output goes to `mosaic_check` and fails on warnings too, goes through the formatter without a change, and is made twice for the headers in `tests/c`.
 
 **C**
@@ -53,7 +53,7 @@ In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.
 - 4579 headers of this system went through the example, all below `/usr/include` in up to two folders except for C++ and a few others. None made it panic or take a minute. 3033 gave a file. The other 1546 gave a message with the reason: a missing header or folder, or "Only <gtk/gtk.h> can be included directly."
 - gcc and clang then got the files of 2244 of the 3033, taken at random except for 430. They accept 1876 and refuse 368. In 360 of these the first mistake is in the header itself, which doesn't compile alone. The tool names the missing type for most of them. 8 are the fault of the declarations: `hb_color_get_blue` in five headers of HarfBuzz, `thai/wtt.h`, `selinux/restorecon.h` and `sqlite3ext.h`. The last one is solved. For the others see 14 and 17 below. This ran with the code as it was between 23:40 and 23:55, before the last changes. The 95 headers above ran with the last code.
 - Programs run with the real libraries, with the sanitizers for addresses and undefined behavior: SQLite (writes and reads rows, frees messages, closes in any order), zlib, curl (reads a file), Lua, SDL (without a display). They are C on top of the glue that `tests/common/cc.rs` writes, not Mosaic.
-- `tests/c/run/people.mos` is a small program in Mosaic on top of the declarations of SQLite: it opens a database, adds people and reads them. The checker accepts it. Because it doesn't know the types in an `extern` block, the test also puts ordinary functions with the same types in its place. Changes that are wrong in the program are found then.
+- `tests/c/run/people.mos` is a small program in Mosaic on top of the declarations of SQLite: it opens a database, adds people and reads them. The checker accepts it.
 - Headers with random mistakes in them: 2000 for each header of `tests/c`, no panic (`MOSAIC_BIND_ROUNDS=2000`).
 - How long it takes, `--release`, the time of the processor for the tool alone, best of 7: zlib.h and curl.h 0.01 s, sqlite3.h 0.06 s, SDL.h 0.10 s, openssl/ssl.h 0.33 s, gtk.h 0.63 s. The preprocessor needs 0.03 to 0.23 s more.
 
@@ -91,6 +91,7 @@ Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has ca
 1. Do functions from npm keep their names (`addDays`), or do they become `add_days`? The specification says nothing. Meanwhile they keep them, because people look them up.
 2. Is it right that nothing from JavaScript gets a `close:`? Then a program that wants it writes it by hand. Meanwhile: yes.
 3. **Can a function be the result of a foreign function in JavaScript?** The table of chapter 18 has a row for functions, and `mosaic_js` takes them. The sentence above it only names parameters, and the checker refuses results (`extern.type`, with a case in `extern.txt`). Meanwhile each kind of function that is given is a handle: `type FloatToString = "Function"`, with `float_to_string_call(it, value)`. With yes, `src/js/held.rs` goes away, and `interpolateRgb("red", "blue")(0.5)` works. d3 alone has more than a hundred such functions.
+4. **May a callback with a result read objects of JavaScript?** See 20 below. Meanwhile: only with `--pure`.
 
 ## For others
 
@@ -117,9 +118,10 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 17. **A struct that is first named between the parentheses of a function**, as in `selinux/restorecon.h`, is another struct for each function in C. The compiler refuses a pointer to it from outside. Nothing but a header of one's own that names the struct first helps.
 18. **A function of Mosaic is a new one for JavaScript each time**, so nothing can take a listener away: `map.off("click", listener)`. Those functions are left out. A handle for a function that was given would solve it.
 19. **A callback with a result can't be kept** (`extern.callback`), so `new Fuse(list, { getFn })` and `memoize(load)` can't be said. A file in JavaScript of one's own has to do it.
+20. **A callback with a result has to be pure** (`effect.hidden`), and nothing that reads an object of JavaScript is. So `sumBy(values, it => …)` of lodash can't look into its values, unless somebody promises it: `--pure js_json`. The tool doesn't do that by itself, because JavaScript can change every object. How should such callbacks be possible? This is question 4 above.
 
 ## To go on
 
 - **Finished**: both halves, with their tests, and the command `mosaic bind` in `mosaic_cli`.
 - **Next**: what the README has under "Not built yet". Then `foreign`, for which the list above says what chapter 18 lacks.
-- **Waits for an answer**: the three questions above. What is built does what stands behind "Meanwhile".
+- **Waits for an answer**: questions 1 to 4 above. What is built does what stands behind "Meanwhile".
