@@ -31,6 +31,8 @@ export component Button {
     role: if href == "" { .button } else { .link },
     href: if busy { "" } else { href },
     checked: if let on = active { on } else { .unset },
+    // Beside the name, which stays the same.
+    hint: if busy { "Loading" } else { "" },
     // Not where one line fills it, as in a terminal: there the edges above and below would take a line each.
     height: if height <= font.label.line { height } else { .hug },
     min_height: height,
@@ -80,11 +82,11 @@ export component Button {
           children
           if let mark = icon_end { Icon(mark, size: icon_size) }
         }
-        Spinner(size: icon_size)
+        Spinner(size: icon_size, hidden: true)
       }
     } else {
       if busy {
-        Spinner(size: icon_size)
+        Spinner(size: icon_size, hidden: true)
       } else if let mark = icon {
         Icon(mark, size: icon_size)
       }
@@ -232,4 +234,21 @@ export template Large for MenuButton {
   set room = space.xl
   set font = font.label.with(size: 16px, line: 24px)
   set icon_size = 18px
+}
+
+component Saving {
+  property busy: bool
+  event saved()
+  Column {
+    Button(busy: busy, on click => saved()) { "Save" }
+    Button(busy: busy, icon: .plus, on click => saved()) { "Add" }
+  }
+}
+
+test "a button that is busy keeps its name and isn't pressed" {
+  let view = render Saving(busy: true)
+  expect view.spoken == ["Save, button, Loading", "Add, button, Loading"]
+  view.find(.button, "Save").click()
+  view.find(.button, "Add").click()
+  expect view.events.is_empty
 }
