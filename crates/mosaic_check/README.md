@@ -19,7 +19,7 @@ Each step needs only what the ones before it have found, and none goes back. `Ch
 | Step | What it knows afterwards | Where |
 |---|---|---|
 | Names | what each module declares, imports and exports | `collect`, `names`, `declarations` |
-| Types | the type of each field, parameter, property and result | `types`, `signatures`, `traits` |
+| Types | the type of each field, parameter, property and result, and which components show things in space instead of flat views | `types`, `signatures`, `traits`, `comps/kinds` |
 | Templates and tokens | what a template can set, which groups of tokens there are | `templates`, `tokens`, `themes/uses` |
 | Code | the type and the meaning of every expression, as IR | `body` |
 | Views | which value of a property counts, and what each view updates for | `body/view`, `comps` |
