@@ -339,6 +339,12 @@ fn angles() {
 }
 
 #[test]
+fn vectors() {
+    let source = include_str!(library!("vectors.mos"));
+    check("vectors", &Project::single("vectors.mos", source));
+}
+
+#[test]
 fn optional() {
     let source = include_str!(library!("optional.mos"));
     check("optional", &Project::single("optional.mos", source));

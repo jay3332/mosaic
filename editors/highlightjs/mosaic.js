@@ -10,7 +10,7 @@ export default function mosaic(hljs) {
   const re = String.raw;
   const WORD = re`[\p{L}\p{N}_]`;
   const NAME = re`[\p{L}_]${WORD}*`;
-  const PRIMITIVE = '(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:32|64)?)';
+  const PRIMITIVE = '(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:2|3|4|32|64)?)';
   const UPPER = re`\p{Lu}${WORD}*`;
   const LOWER = re`(?!\p{Lu})${NAME}`;
   /** Not in the middle of a word or after a dot. */

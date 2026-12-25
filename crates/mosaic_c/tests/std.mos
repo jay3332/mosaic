@@ -495,3 +495,16 @@ func first_mistake(xs: List<List<int>>, maps: List<Map<int, int>>, n: int, m: in
   }
   return out.concat([tables.map(t => t.count)])
 }
+
+/// Arithmetic with several numbers at once.
+func vector_steps(a: float3, b: float3, n: float) -> List<float3> {
+  var at = a + b * n
+  at -= b / 3
+  at *= a
+  at.x = 2 * at.y
+  return [at, -a, a.mix(b), a.normalized, float3(a.dot(b), b.length, 0)]
+}
+func vector_points(a: Point, b: Point, n: int) -> (Point, float2, float4) {
+  let v = float2(a.x / 1px, b.y / 1px)
+  return ((a + b) * 0.5 - a * n, v * v - v / n, float4(v.x, v.y, 1, 0).mix(float4.zero, 25%))
+}

@@ -146,7 +146,9 @@ impl<'a> Body<'_, 'a> {
             text = &text[1..text.len() - 1];
         }
         let float = match from {
-            Ty::Int(IntTy::I64 | IntTy::U64) => format!("{object}.to_float()"),
+            Ty::Int(IntTy::I64) => format!("{object}.to_float()"),
+            // It has no such function.
+            Ty::Int(IntTy::U64) => return None,
             Ty::Int(_) => format!("float({text})"),
             Ty::Float => object,
             _ => return None,

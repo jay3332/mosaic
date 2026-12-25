@@ -53,6 +53,7 @@ mod text;
 mod type_args;
 mod type_call;
 mod unused;
+mod vectors;
 mod view;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};

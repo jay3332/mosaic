@@ -123,7 +123,7 @@
     'enum-case': pattern('(?<=[^\\p{L}\\p{N}_)\\]?.}])\\.' + LOWER, { alias: 'symbol' }),
     'class-name': [
       pattern('(?<![\\p{L}\\p{N}_$])' + UPPER),
-      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:32|64)?)' + END +
+      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:2|3|4|32|64)?)' + END +
         '(?![ \\t]*[:.(])', { alias: 'builtin' })
     ],
     function: pattern('(?<![\\p{L}\\p{N}_$])' + LOWER + '(?=' + ARGUMENTS + '\\()'),
