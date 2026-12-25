@@ -937,6 +937,28 @@ mod tests {
     }
 
     #[test]
+    fn flat_matrices_give_the_place_that_made_them() {
+        for i in 0..200 {
+            let f = i as f32;
+            for hidden in 0..8 {
+                let axis = |bit: u32, v: f32| if hidden & bit == 0 { v } else { 0.0 };
+                let place = Place {
+                    at: vec3(1.0, 2.0, 3.0),
+                    turn: Turn::x(f * 37.0) * Turn::y(f * 61.0) * Turn::z(f * 13.0),
+                    scale: vec3(axis(1, 2.0), axis(2, 0.5), axis(4, 3.0)),
+                };
+                let m = place.matrix();
+                let back = Place::from_matrix(&m);
+                let own = back.matrix();
+                let same = close(own.x, m.x) && close(own.y, m.y) && close(own.z, m.z);
+                assert!(same, "{i} {hidden}: {m:?} {own:?}");
+                let length = back.turn.dot(back.turn);
+                assert!((length - 1.0).abs() < 1e-4, "{i} {hidden}: {length}");
+            }
+        }
+    }
+
+    #[test]
     fn matrices() {
         let place = Place {
             at: vec3(3.0, -2.0, 5.0),
