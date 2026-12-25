@@ -1383,10 +1383,8 @@ struct A { get b(x: int) { 1 } }
     fix (Certain): write `match`
 2:23 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Certain): write `=>`
-3:10 error syntax.same_line at `f`: expected an operator or a new line, but found `f`
-    fix (Likely): separate the statements
-3:15 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `f`
-    note: A statement starts with `if`, `for`, `while` or `match` to have a body.
+3:3 error syntax.keyword at `unless`: `unless` is written `if !`
+    fix (Certain): write `if !`
 4:3 error syntax.misplaced at `int`: `int` is declared at the top level of a file, not inside something else
 4:3 error syntax.keyword at `int`: the type of the result comes last: `func f() -> int`
     fix (Certain): write a function of Mosaic
@@ -1396,7 +1394,7 @@ struct A { get b(x: int) { 1 } }
 ---
 func f() {
   match f(x) { case 1 => g() }
-  unless f(x) { g() }
+  if !f(x) { g() }
   func g(x: int) -> int { return x }
 }
 struct A { get b(x: int) { 1 } }
@@ -2601,4 +2599,24 @@ func g(p: bool) -> int {
     step()
   }
   return 3
+}
+
+=== unless, from Ruby
+func f(a: bool, b: bool, n: int) {
+  unless a { g() }
+  unless a && b { g() } else { h() }
+  unless (n == 1) { g() }
+}
+---
+2:3 error syntax.keyword at `unless`: `unless` is written `if !`
+    fix (Certain): write `if !`
+3:3 error syntax.keyword at `unless`: `unless` is written `if !`
+    fix (Certain): write `if !`
+4:3 error syntax.keyword at `unless`: `unless` is written `if !`
+    fix (Certain): write `if !`
+---
+func f(a: bool, b: bool, n: int) {
+  if !a { g() }
+  if !(a && b) { g() } else { h() }
+  if !(n == 1) { g() }
 }

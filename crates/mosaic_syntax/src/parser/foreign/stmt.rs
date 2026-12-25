@@ -5,6 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::expr::{COMPARISON, RANGE, starts_operand};
 use super::super::recover::is_closer;
+use super::loops::POSTFIX;
 use crate::ast::{
     BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
     PatternKind, Stmt, StmtKind, Type, TypeKind, UnaryOp,
@@ -112,6 +113,9 @@ impl Parser<'_> {
                 self.read_as(T::For);
                 Some(self.stmt())
             }
+            "unless" if (word_follows || starts_operand(next.kind)) && !self.is_own(word) => {
+                Some(self.add_kind(Self::unless))
+            }
             "fn" | "def" | "function" | "fun" if word_follows && next.kind.is_name() => {
                 self.read_as(T::Func);
                 Some(self.add_some(Self::local_function))
@@ -126,6 +130,44 @@ impl Parser<'_> {
             _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
         }
+    }
+
+    /// `unless a { … }`, from Ruby.
+    #[cold]
+    fn unless(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let start = self.tok.span.start;
+        let cond = self.head(|p| p.beside(|p| p.expr_after("`unless`")));
+        let is_alone = matches!(cond.kind, ExprKind::Paren(_))
+            || !self.operand(&cond, POSTFIX).starts_with('(');
+        let mut edits = vec![self.edit(word.start, start, if is_alone { "if !" } else { "if !(" })];
+        if !is_alone {
+            edits.push(self.edit(cond.span.end, cond.span.end, ")"));
+        }
+        self.report(
+            Diagnostic::error("syntax.keyword", word, "`unless` is written `if !`").fix_edits(
+                FixStatus::Certain,
+                "write `if !`",
+                edits,
+            ),
+        );
+        let then = self.beside(Self::block);
+        let or_else = self.eat(T::Else).then(|| self.beside(Self::block));
+        let cond = Expr {
+            span: cond.span,
+            kind: ExprKind::Unary(UnaryOp::Not, Box::new(cond)),
+        };
+        StmtKind::Expr(Expr {
+            span: self.span_from(word.start),
+            kind: ExprKind::If(Box::new(If {
+                cond: Condition {
+                    parts: vec![ConditionPart::Expr(cond)],
+                },
+                then,
+                or_else,
+            })),
+        })
     }
 
     /// At `try` and `catch`.
