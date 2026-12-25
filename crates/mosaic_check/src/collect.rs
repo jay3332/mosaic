@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::library::{Reach, reach};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -446,6 +447,9 @@ impl<'a> Checker<'a> {
             if !module.is_std {
                 continue;
             }
+            if reach(&module.path) != Reach::Everywhere {
+                continue;
+            }
             let is_json = module.path == "core.json";
             if is_json {
                 let entry = Entry {
@@ -571,7 +575,11 @@ impl<'a> Checker<'a> {
                 _ => None,
             };
         }
-        None
+        // A part of the library with common names, such as `markdown`.
+        let wanted = Reach::Import(first.as_str());
+        let mut modules = self.modules.iter_enumerated();
+        let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
+        found.filter(|_| path.len() == 1).map(|(id, _)| id)
     }
 
     fn unknown_module(

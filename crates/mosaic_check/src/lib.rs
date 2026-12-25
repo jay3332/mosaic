@@ -27,6 +27,7 @@ mod kept;
 mod kernels;
 mod lang;
 mod languages;
+mod library;
 mod look;
 mod lost;
 mod members;
@@ -57,6 +58,7 @@ pub use apps::start;
 pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
+pub use library::{Reach, reach};
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
     look_on_this_thread,
