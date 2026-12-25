@@ -372,6 +372,10 @@ impl Probe {
         match word {
             "copy" => cx.write_clipboard(&text),
             "title" => cx.set_title(id, &text),
+            // Many of them at once.
+            "titles" => {
+                (0..rest.parse().unwrap()).for_each(|i: u32| cx.set_title(id, &format!("{i}")))
+            }
             "write" => {
                 self.text = text;
                 self.field(cx, id);

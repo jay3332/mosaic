@@ -191,7 +191,8 @@ impl Connection {
         }
     }
 
-    /// Whether the server has gone away.
+    /// Whether the server has gone away. After that Xlib still collects requests, but has only room for 16 kB of them and writes on behind that. So
+    /// what a program may do often in a row must look here first.
     pub(super) fn is_broken(&self) -> bool {
         self.broken.get()
     }
@@ -223,6 +224,9 @@ impl Connection {
     }
 
     pub(super) fn set_property(&self, window: Window, name: Atom, kind: Atom, value: &[c_long]) {
+        if self.is_broken() {
+            return;
+        }
         // SAFETY: format 32 means an array of C longs.
         unsafe {
             (self.x.XChangeProperty)(
@@ -239,6 +243,9 @@ impl Connection {
     }
 
     pub(super) fn set_bytes(&self, window: Window, name: Atom, kind: Atom, value: &[u8]) {
+        if self.is_broken() {
+            return;
+        }
         // SAFETY: format 8 means an array of bytes.
         unsafe {
             (self.x.XChangeProperty)(

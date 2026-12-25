@@ -313,6 +313,22 @@ fn the_desktop_ends_before_the_program() {
     }
 }
 
+/// The library goes on with collecting requests then, behind the end of its memory.
+#[test]
+fn the_desktop_ends_while_the_program_talks_to_it() {
+    let _alone = alone();
+    let Some(desktop) = Desktop::start("x-talks", false) else {
+        return;
+    };
+    let mut probe = desktop.probe(&[("PROBE_TOLD", "1")]);
+    probe.tell("titles 200000");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(probe.wait(&["done titles"], Duration::ZERO), None);
+    drop(desktop);
+    let error = probe.finish_without_a_desktop();
+    assert!(error.contains("server"), "{error}");
+}
+
 #[test]
 fn two_windows_and_animation() {
     let _alone = alone();
