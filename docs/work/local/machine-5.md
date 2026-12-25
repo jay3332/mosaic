@@ -1,26 +1,27 @@
 # A fifth machine
 Status: working
-Updated: 2026-12-25 18:39 UTC
+Updated: 2026-12-25 19:05 UTC
 Paths: docs/work/local/machine-5.md
+
 
 ## Handed over
 
-This machine is off. Everything that it had is on GitHub: each branch below was compared with `git ls-remote origin` at the time above. What stands under *What runs here* is from the morning of 25 December and kept as it was.
+This machine is about to be switched off, and the last branches are being finished. Each branch below was compared with `git ls-remote origin` at the time above. What stands under *What runs here* is from the morning of 25 December and kept as it was.
 
 | Branch | Last commit | State | Goes to |
 | --- | --- | --- | --- |
-| `seeing-2` | `7543259b5` | **working**. Being finished | The seventh, first of all |
-| `editor-preview` | `e29366465` | **working**. Being finished | The seventh |
-| `editor-preview-2` | `e881288ac` | **working**. Being finished | The seventh |
-| `playground-2` | `c773a1d56` | **working**. Being finished | The seventh |
-| `live-2` | `5237264fe` | **handed over**. Not begun here: as the eighth machine left it, with the order for joining it | The seventh |
-| `look-syntax-2` | `da2cdaa44` | **working**. Being finished | The Mac |
-| `desktops-2` | `00ac88caa` | **working**. Being finished | The Mac |
+| `seeing-2` | `59487466f` | **working**. Several windows in `mosaic run`, `--test` in `render` and `tree`, icons only when used. The shared branch of 18:49 is in it | The seventh, first of all |
+| `editor-preview` | `de96ea6eb` | **ready**. A program beside its source in Visual Studio Code. After its report was written, run 51832226569 on GitHub passed with the last merges in it: 370 tests of `mosaic_play`, `mosaic_lsp` and `mosaic_tools` | The seventh |
+| `editor-preview-2` | `cb23bef18` | **handed over**. Hover, definitions, completion and signatures in the playground. The Rust tests pass; the last look by somebody else and 34 tests of the page are missing | The seventh, after `editor-preview` |
+| `playground-2` | `15bda187b` | **ready**. What the playground found: `self.width` in passed views, texts without letters, many conditions, a limit in proofs. After its report was written, `cargo test -p mosaic_c --test programs` ran on it: 9 pass, 4 are ignored | The seventh |
+| `live-2` | `5237264fe` | **handed over**. Not begun here: as the eighth machine left it | The seventh, after `seeing-2` |
+| `look-syntax-2` | `88e943453` | **working**. The corrections and the board's answers. Missing: the line breaks of a file in fixes and completion | The Mac |
+| `desktops-2` | `81c34bb6a` | **handed over**. Written for all systems. iPhone and iPad have not been green yet: if run 51831738636 on GitHub is, it is ready | The Mac |
 | `fonts` | `7238b8a83` | **ready**. The foundation, finished in itself | The Mac |
-| `fonts-2` | `5b041872d` | **handed over**. What was begun for pages and native programs | The Mac |
+| `fonts-2` | `2dc78fe5f` | **working**. Which letters a program can show, and the fonts of native programs. It compiles, 20 tests pass, and nothing calls `letters.rs` yet | The Mac |
 | `race-editor-2` | `8343c559f` | **handed over**. Not begun here. Its report says what is in it, in `race-editor-2-unfinished`, `race-editor` and `race-watch`, and what collides | The cloud |
-| `foreign` | `e6bcaa1e1` | **handed over**. Not begun here. All of step 4 of `cores.md` from another machine, not tested | Not said on the board; most of it is in the cloud's crates |
-| `look-ir` | – | Never begun: the second look at `mono` and `opt` of `mosaic_ir` | Nobody yet |
+| `foreign` | `e6bcaa1e1` | **handed over**. Not begun here. All of step 4 of `cores.md` from another machine, not tested | The cloud |
+| `look-ir` | – | Never begun: the second look at `mono` and `opt` of `mosaic_ir`. `look-syntax-2.md` has two findings for it, values that double | The Mac |
 
 **Joined, with nothing left on them**: `playground`, `seeing`, `look-syntax`, `look-package`, `bind`, `bind-2`, `desktops`, `small-machine`. These branches can be deleted.
 
