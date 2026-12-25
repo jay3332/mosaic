@@ -10,7 +10,7 @@ static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(
 static mos_frame *(*opens)(mos_node parent);
 static mos_frame *open_app(mos_node parent) { return opens(parent); }
 static mos_frame *open_window(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
   mos_frame *main = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
@@ -490,7 +490,7 @@ static mos_frame *Provider_open(mos_node parent) {
   return &self->inst.frame;
 }
 static void after_removing(void) {
-  static mos_surroundings around = {500, 600, false, false, false, 0, true};
+  static mos_surroundings around = {500, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
   begin("what still works after a component is gone", Provider_open);
   open_window();
   Provider *app = (Provider *)open_window();

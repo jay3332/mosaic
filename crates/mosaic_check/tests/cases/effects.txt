@@ -552,3 +552,144 @@ func start() { let a = load() }
 >>   fix (likely): wait for its result, an `int`: 8:16 `` -> `await `
 >> async.task_value 12:24 `load()`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+
+## a pause that nothing waits for
+func pause() needs { clock } { clock.sleep(1s) }
+component Main {
+  consume clock
+  state n = 0
+  mount { clock.sleep(1s); n = 1 }
+  Column {
+    Button(on click => clock.frame()) { "a" }
+    Button(on click { clock.until(clock.now()); n = 2 }) { "b" }
+    Button(on click { let _ = clock.sleep(1s); n = 2 }) { "e" }
+    Button(on click { n += 1; defer clock.sleep(1s) }) { "c" }
+    Button(on click { let wait = () => clock.sleep(time: 1s); wait() }) { "d" }
+    Button(on click => change(m => clock.sleep(1s))) { "$n" }
+  }
+  func change(by: (int) -> void) { by(1) }
+}
+>> warning async.no_pause 1:32 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   fix (likely): wait for it: 1:32 `` -> `await `, 1:1 `` -> `async `
+>> warning async.no_pause 5:11 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   fix (likely): wait for it: 5:11 `` -> `await `
+>> warning async.no_pause 7:24 `clock.frame()`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   fix (likely): wait for it: 7:24 `` -> `await `
+>> warning async.no_pause 8:23 `clock.until(clock.now())`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   fix (likely): wait for it: 8:23 `` -> `await `
+>> warning async.no_pause 10:37 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   note: only an `async` function or lambda can wait here
+>> async.task_value 11:40 `clock.sleep(time: 1s)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, a `void`, is there after `await`, which `async` functions and handlers can do
+>> warning name.unused 12:31 `m`: nothing uses the parameter `m`
+>>   fix (certain): use `_` where a value isn't needed: 12:31 `m` -> `_`
+>> warning async.no_pause 12:36 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   note: only an `async` function or lambda can wait here
+
+## a loop that starts tasks and never waits
+component Main {
+  consume clock
+  state n = 0
+  mount { while true { n += 1; clock.sleep(1s) } }
+  watch n { while true { tick() } }
+  Column {
+    Button(on click { while true { while true { tick() } } }) { "a" }
+    Button(on click => all()) { "b" }
+    Button(on click => busy()) { "$n" }
+  }
+  async func all() {
+    await tick()
+    while true { let _ = spawn tick() }
+  }
+  async func more() {
+    await tick()
+    while true { let task = spawn tick() }
+  }
+  func busy() { while true { tick() } }
+  async func tick() { await clock.sleep(1s) }
+}
+>> warning async.no_pause 4:32 `clock.sleep(1s)`: this only lets time pass, and nothing waits for it, so the code goes on at once
+>>   fix (likely): wait for it: 4:32 `` -> `await `
+>> warning async.no_pause 5:26 `tick()`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
+>>   fix (likely): wait for it: 5:26 `` -> `await `
+>> warning async.no_pause 7:49 `tick()`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
+>>   fix (likely): wait for it: 7:49 `` -> `await `
+>> warning async.no_pause 13:26 `spawn`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
+>>   fix (likely): wait for it: 13:18 `let _ = spawn` -> `await`
+>> warning name.unused 15:14 `more`: nothing in `Main` uses the function `more`
+>>   fix (likely): remove it: 15:3 `async func more() {…` -> ``
+>> warning name.unused 17:22 `task`: nothing uses the name `task`
+>>   fix (likely): use `_` where a value isn't needed: 17:22 `task` -> `_`
+>> warning async.no_pause 17:29 `spawn`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
+>> warning async.no_pause 19:30 `tick()`: this loop never waits, so it starts tasks until the memory is full, and none of them can go on
+>>   fix (likely): wait for it: 19:30 `` -> `await `, 19:3 `` -> `async `
+
+## loops that end, wait or start nothing
+component Main {
+  consume clock
+  state n = 0
+  property next: () -> int? = () => none
+  mount { while true { tick(); if n > 3 { break } } }
+  watch n { while true { if n > 3 { return }; tick() } }
+  Column {
+    Button(on click { while n < 3 { tick() } }) { "a" }
+    Button(on click { while true { n += 1 } }) { "b" }
+    Button(on click => all()) { "c" }
+    Button(on click => count()) { "$n" }
+  }
+  async func all() { while true { let t = spawn tick(); await clock.sleep(1s); await t } }
+  func count() -> int? { while true { n += next()?; tick() } }
+  async func tick() { await clock.sleep(1s) }
+}
+
+## spawn before something else than a call
+component Main {
+  consume clock
+  Column {
+    Button(on click { spawn (async () => { await tick(1); print("x") }); await tick(1) }) { "a" }
+    Button(on click { spawn async () => { await tick(1); print("x") }; await tick(1) }) { "b" }
+    Button(on click { spawn (() => { print("x") }); await tick(1) }) { "c" }
+    Button(on click { spawn (3); await tick(1) }) { "d" }
+    Button(on click { let n = 1; spawn (tick(n), tick(2)); await tick(1) }) { "e" }
+    Button(on click { spawn (async (n) => { await tick(n) }); await tick(1) }) { "f" }
+  }
+  async func tick(n: int) { await clock.sleep(n * 1s) }
+}
+>> async.operand 4:30 `async () => { await tick(1); print("x") }`: `spawn` starts a task by calling an `async` function, and this isn't such a call
+>>   fix (certain): call the lambda, which starts it: 4:72 `` -> `()`
+>> syntax.expected 5:29 `async`: expected a value; put parentheses around the `async` function, but found `async`
+>> syntax.expected 5:38 `=>`: expected the end of the expression, but found `=>`
+>> async.operand 6:30 `() => { print("x") }`: `spawn` starts a task by calling an `async` function, and this isn't such a call
+>>   fix (likely): call the lambda, which starts it: 6:30 `` -> `async `, 6:51 `` -> `()`
+>> async.operand 7:30 `3`: `spawn` starts a task by calling an `async` function, and this isn't such a call
+>>   fix (certain): remove `spawn`: 7:23 `spawn ` -> ``
+>> async.operand 8:40 `(tick(n), tick(2))`: `spawn` starts one task, and these are several values
+>>   note: each call has its own, as in `let a = spawn f()`, and `await (a, b)` waits for all of them
+>> type.unknown 9:37 `n`: nothing here says which type `n` has
+>>   note: write it: `(n: int) => …`
+
+## spawn before a block
+component Main {
+  consume clock
+  Button(on click { spawn { await clock.sleep(1s); print("x") }; await clock.sleep(1s) }) { "a" }
+}
+>> syntax.block_value 3:27 `{`: `spawn` starts a call, and this is a block
+>>   fix (likely): start it as an `async` lambda: 3:27 `` -> `(async () => `, 3:64 `` -> `)()`
+
+## a task has no function to cancel it
+struct Work {
+  name: string
+  func cancel() -> string = name
+}
+component Main {
+  consume clock
+  Column {
+    Button(on click { let t = spawn clock.sleep(1s); await clock.sleep(10ms); t.cancel() }) { "a" }
+    Button(on click { let t = spawn work(); await clock.sleep(10ms); print(t.cancel()) }) { "b" }
+  }
+  async func work() -> Work { await clock.sleep(1s); return Work(name: "x") }
+}
+>> async.task_value 8:79 `t`: a task can only be named, awaited or left alone, not used as a value
+>>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it
+>> async.task_value 9:76 `t`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, a `Work`: 9:76 `` -> `(await `, 9:77 `` -> `)`

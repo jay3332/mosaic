@@ -64,6 +64,22 @@ test('dismiss: what a layer is attached to is outside when it is in the window o
     await input('click', ...middle(host)), await frames(), same([taken(), m.layers.length], [at._modal ? ['dismiss'] : ['dismiss', 'host clicked'], 0], `anchor ${at._anchor}`);
   }
 });
+test('dismiss: a press is outside only if it begins and ends outside', async () => {
+  listen();
+  const { open, el } = withLayer('<p style="height:40px">inside</p>', { _anchor: 6 }), press = async (from, to) => {
+    open(true);
+    const at = { in: middle(el()), out: [700, 100], also: [600, 200] };
+    await input('move', ...at[from]), await input('down'), await input('move', ...at[to]), await input('up'), await frames();
+    return taken();
+  };
+  same([await press('in', 'out'), await press('out', 'in'), await press('out', 'also')], [[], [], ['dismiss']]);
+});
+test('dismiss: a press does not close a layer that it opens', async () => {
+  listen();
+  const { stage, open } = withLayer('<p style="height:40px">inside</p>', { _anchor: 0 }), host = stage.querySelector('#host');
+  host._down = () => open(true), await input('click', ...middle(host)), await frames(), same([taken(), m.layers.length], [['host clicked'], 1]);
+  await input('click', 700, 100), await frames(), same([taken(), m.layers.length], [['dismiss'], 0]);
+});
 test('events inside a layer do not reach what it is attached to', async () => {
   listen();
   const { open, el } = withLayer('<p id=p style="height:40px">inside</p>');

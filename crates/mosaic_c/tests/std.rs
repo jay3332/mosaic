@@ -89,6 +89,22 @@ const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("part", &["0", "0.5", "1", "-0.123", "12.3456"]),
     (
+        "address",
+        &[
+            "https://Ada:x@Files.dev:8080/a/../my notes?page=2&tag=a+b#top",
+            "http://0x7f.1/%41?q=%zz&=&a",
+            "http://[1:0:0:4::8]:80",
+            "http://[::ffff:1.2.3.4]/\\a",
+            "file:///C:/notes.txt",
+            "mailto:ada@files.dev?subject=Hi there",
+            "notes://%C3%A4/..",
+            "http://ä.dev/ä?ä#ä",
+            "https://a b/",
+            "https://a:99999",
+            "/notes",
+        ],
+    ),
+    (
         "currency",
         &["EUR", "USD", "JPY", "KWD", "CHF", "INR", "XXX"],
     ),
@@ -137,6 +153,10 @@ fn is_about_languages(program: &Program, f: &Func) -> bool {
 enum Which {
     All,
     Of(FileId),
+    /// Those that [`functions_of_tests`] made. A program can't call the others with any text, such as one that opens the file with this name.
+    TestsOf(FileId),
+    /// Those of a file that only measures texts of one letter.
+    Measured(FileId),
     AboutLanguages,
     /// What depends on the language in a program with translations, which says its languages itself.
     Translated,
@@ -172,8 +192,12 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
         },
     );
     let summaries = effects::analyze(&program);
-    // The stand-in for the library in C only knows a few colours.
-    let in_components = in_components(&program, &["oklch"]);
+    // The stand-in for the library in C only knows a few colours, and one letter.
+    let unlike: &[&str] = match which {
+        Which::Measured(_) => &["oklch"],
+        _ => &["oklch", "text_size"],
+    };
+    let in_components = in_components(&program, unlike);
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -192,7 +216,11 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
             is_plain(*id, f)
                 && match which {
                     Which::All => true,
-                    Which::Of(file) => f.span.file == file,
+                    Which::Of(file) | Which::Measured(file) => f.span.file == file,
+                    Which::TestsOf(file) => {
+                        let number = f.name.as_str().strip_prefix("test_").unwrap_or("-");
+                        f.span.file == file && number.bytes().all(|c| c.is_ascii_digit())
+                    }
                     Which::AboutLanguages | Which::Translated => is_about_languages(&program, f),
                 }
                 && !is_left_out(f.name.as_str())
@@ -316,10 +344,7 @@ fn functions_of_the_library() {
     );
 }
 
-/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
-#[test]
-fn drawing() {
-    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+fn functions_of_tests(source: &str) -> String {
     let mut functions = String::new();
     for line in source.lines() {
         if line.starts_with("test \"") {
@@ -330,12 +355,140 @@ fn drawing() {
             functions += &format!("{line}\n");
         }
     }
+    functions
+}
+
+/// Files whose path is computed.
+#[test]
+fn computed_paths() {
+    let source = include_str!("../../mosaic_interp/tests/library/files/main.mos");
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let file = project.add_file(app, "main.mos", functions);
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
+    for path in include_str!("../../mosaic_interp/tests/library/files/files.txt").lines() {
+        project.add_asset(app, path, path);
+    }
+    let count = compare(&project, Which::TestsOf(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert_eq!(count, source.matches("\ntest \"").count());
+}
+
+/// The tests of pictures, fonts and paths, made into functions. That they stop nowhere is the test in `mosaic_interp`.
+#[test]
+fn drawing() {
+    let source = include_str!("../../mosaic_interp/tests/library/drawing.mos");
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(count >= source.matches("\ntest \"").count(), "{count}");
+}
+
+/// `Font.measure` gets its arguments right, and gives back what the library says.
+#[test]
+fn sizes_of_texts() {
+    const SIZES: &str = r#"
+func sizes() -> List<TextSize> {
+  var all: List<TextSize> = []
+  let widths: List<px?> = [none, 5px, 8px, 20.5px, 100px, 1000px]
+  for count in 0..30 {
+    for width in widths {
+      for most in [0, 1, 3] { all.push(Font(size: 16px, line: 16px).measure("a".repeated(count), width: width, max_lines: most)) }
+    }
+  }
+  return all
+}
+func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeated(count.clamp(0, 9)), width: 16px).height
+"#;
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", SIZES);
+    let only_one_letter = Which::Measured(file);
+    let count = compare(&project, only_one_letter, 12).unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 2, "{count}");
+}
+
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  var bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+";
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", source);
+    project.add_asset(app, "texts/odd.txt", ODD);
+    project.add_asset(app, "texts/empty.txt", "");
+    project.add_asset(app, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(app, "files/every.dat", every);
+    project.add_asset(app, "files/few.dat", [0, 255, 7]);
+    // The longest that there can be.
+    project.add_asset(app, "long.txt", "12 é 👋\n".repeat(90_909));
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 6, "{count}");
+}
+
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    macro_rules! file {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../mosaic_interp/tests/library/contents/",
+                $name
+            ))
+        };
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", file!("main.mos"));
+    project.add_asset(app, "articles.json", file!("articles.json"));
+    project.add_asset(app, "settings.toml", file!("settings.toml"));
+    project.add_asset(app, "shelf.toml", file!("shelf.toml"));
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 14, "{count}");
+}
+
+/// Folders of texts.
+#[test]
+fn texts_in_folders() {
+    let source = include_str!("../../mosaic_interp/tests/library/texts/main.mos");
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
+    let files = include_str!("../../mosaic_interp/tests/library/texts/files.txt");
+    for file in files.split("// file: ").skip(1) {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(app, path, text);
+    }
+    let count = compare(&project, Which::TestsOf(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert_eq!(count, source.matches("\ntest \"").count());
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

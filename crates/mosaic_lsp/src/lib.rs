@@ -2,13 +2,14 @@
 //!
 //! [`run`] speaks the Language Server Protocol over the standard input and output, which is what editors start `mosaic lsp` for. Everything
 //! that it knows about a program comes from `mosaic_check`, and everything about packages and formatting from `mosaic_tools`, so an editor
-//! says the same as `mosaic check` does.
+//! says the same as `mosaic check` does. [`Answers`] gives the same answers to a page, which has neither threads nor a disk.
 //!
 //! How it works is described in the README of this crate.
 #![forbid(unsafe_code)]
 
 mod actions;
 mod analysis;
+mod answers;
 mod capabilities;
 mod closed;
 mod colors;
@@ -48,6 +49,7 @@ mod walk;
 
 use std::io;
 
+pub use answers::Answers;
 pub use server::serve;
 
 /// Serves the editor that has started this program until it is done. Gives whether it has ended the server in the usual way.

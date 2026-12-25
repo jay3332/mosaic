@@ -478,8 +478,8 @@ export component Steps {
   /// The step being done, from 0. The ones before it are finished.
   property current: int
   property numbered: bool = false
-  /// Lets people go back: finished steps with numbers can be pressed, and send `select`.
-  property selectable: bool = false
+  /// Finished steps with numbers can be pressed as soon as `select` is handled, so that people can go back. `false` turns that off for a while.
+  property selectable: bool? = none
   event select?(step: int)
 
   if numbered { numbers() } else { bars() }
@@ -522,7 +522,7 @@ export component Steps {
     title: title,
     is_done: i < current,
     is_now: i == current,
-    pressable: selectable && i < current,
+    pressable: (selectable ?? (select != none)) && i < current,
     breaks: breaks,
     on press => select(i),
   )
@@ -773,8 +773,8 @@ component TimeTile {
     hidden: true,
     align: .center,
     fill: true,
-    // The letters of a terminal are wider than those of `font.caption` in a window.
-    min_width: if look.ruled { 56px } else { 72px },
+    // The letters of a terminal are wider than those of `font.caption` in a window. Thousands of days are in one line too.
+    min_width: if number >= 1000 { 88px } else if look.ruled { 56px } else { 72px },
     max_width: 96px,
     pad_x: space.xs,
     pad_y: space.md,
@@ -801,6 +801,8 @@ export component Rating {
   /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
+  /// Up to ten stars stay in one line, also beside a long text. A phone has room for so many.
+  computed in_line = control.target * min(high, 10)
 
   func give(stars: int) {
     change(stars)
@@ -809,7 +811,11 @@ export component Rating {
 
   if read_only || average != none {
     let stars = average ?? float(value)
-    Row(role: .image, label: "$label: ${if average == none { "$value" } else { stars.fixed(1) }} of $high") {
+    Flow(
+      role: .image,
+      label: "$label: ${if average == none { "$value" } else { stars.fixed(1) }} of $high",
+      min_width: in_line,
+    ) {
       // As large as those that can be pressed, so that both stand in line below each other.
       for n in 1..high {
         Box(size: control.target, align: .center, color: color.line_strong) {
@@ -818,10 +824,11 @@ export component Rating {
       }
     }
   } else {
-    Row(
+    Flow(
       role: .radio_group,
       label: "$label: $value of $high",
       focus_group: .horizontal,
+      min_width: in_line,
       when disabled { set opacity = 50% },
       on key(k) {
         if k.is(.up) && value < high {
@@ -858,16 +865,34 @@ export component Rating {
   }
 }
 
+component RatingInRow {
+  Row(gap: space.md) {
+    Text("Handmade ceramic pour-over coffee dripper with a wooden stand", overflow: .ellipsis)
+    Rating(average: 4.3, id: "stars")
+    Text("4.3 (1,204 people)")
+  }
+}
+
+test "stars beside a long text stay in one line" {
+  let view = render RatingInRow()
+  view.resize(width: 320px, height: 200px)
+  expect view.by_id("stars").bounds.height == control.target
+}
+
 /// A star that is filled from its start. Empty, it has the color around it.
 component RatingStar {
   property part: float
+  /// A cell of a terminal shows a whole star or none.
+  computed shown = if control.height < 20px { float(part.round()) } else { part.clamp(0.0, 1.0) }
   Box(size: 20px, align: .top_start) {
-    if part < 1.0 { Icon(.star, size: 20px) }
-    if part > 0.0 {
-      Box(width: 20px * part, height: 20px, clip: true, align: .top_start, color: color.warning) {
+    if shown < 1.0 { Icon(.star, size: 20px) }
+    if shown > 0.01 {
+      // The stars in it are as large as an empty one, but take no more room than what is seen of them.
+      let (seen, larger) = (20px * shown, 1.0 / shown)
+      Box(width: seen, height: 20px, clip: true, align: .top_start, color: color.warning) {
         // Both together are as large as an empty one.
-        Icon(IconData.star.with(stroke: 0.0), size: 20px)
-        Icon(.star, size: 20px)
+        Icon(IconData.star.with(stroke: 0.0), size: seen, scale: larger, transform_origin: .top_start)
+        Icon(.star, size: seen, scale: larger, transform_origin: .top_start)
       }
     }
   }
@@ -1119,7 +1144,7 @@ export component PhotoViewer {
                 id: "photo-$i",
                 photo: photo,
                 chosen: i == at,
-                edge: if low { 36px } else { 56px },
+                small: low,
                 on click => go(i),
                 on leave => by_one = true,
                 on arrive => arrive(i),
@@ -1278,7 +1303,8 @@ component TurnButton {
 component PhotoTab {
   property photo: Photo
   property chosen: bool
-  property edge: px
+  property small: bool
+  computed edge = if small { 36px } else { 56px }
   event click()
   /// An arrow key is about to take the keyboard to the one beside it.
   event leave()
@@ -1351,7 +1377,7 @@ export component DropZone {
     on drop(items) => files(items),
   ) {
     // The button below fades by itself.
-    Column(align: .center, gap: space.xs, when disabled { set opacity = 50% }) {
+    Column(align: .center, align_self: .stretch, gap: space.xs, when disabled { set opacity = 50% }) {
       Box(pad_bottom: space.xs) { Icon(.upload, size: 20px, color: color.text_muted) }
       Text(title, font: font.label, text_align: .center)
       if text != "" {
@@ -1366,6 +1392,16 @@ export component DropZone {
       }
     }
   }
+}
+
+component DropZoneInRow {
+  Row { DropZone(title: "Drop files here", on files {}, id: "zone") }
+}
+
+test "a drop zone is as wide as its words where it may be" {
+  let view = render DropZoneInRow()
+  view.resize(width: 800px, height: 400px)
+  expect view.by_id("zone").bounds.width < 400px
 }
 
 component ChooseFiles {
@@ -1388,25 +1424,25 @@ test "steps with numbers say how far along somebody is" {
 }
 
 test "a finished step leads back" {
-  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: true)
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, on select(_) {})
   expect !view.has(.button, "Back to Bike")
   view.find(.button, "Back to Dates").click()
   expect view.events == [.select(0)]
 }
 
 component Booking {
-  property leads_back: bool
+  event back?(step: int)
   Column {
-    Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: leads_back)
+    Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, on select(i) => back(i))
     Button(on click {}) { "Continue" }
   }
 }
 
 test "the keyboard goes only to steps that can be pressed" {
-  let view = render Booking(leads_back: false) at (600px, 400px)
+  let view = render Booking() at (600px, 400px)
   view.press(.tab)
   expect view.find(.button, "Continue").focused
-  let other = render Booking(leads_back: true) at (600px, 400px)
+  let other = render Booking(on back(_) {}) at (600px, 400px)
   other.press(.tab)
   expect other.find(.button, "Back to Dates").focused
   other.press(.tab)

@@ -37,7 +37,7 @@ pub struct InstanceState {
     pub path: String,
     /// Its component.
     pub component: Symbol,
-    /// Its cells in the order of the source, except for computed ones that nobody has read.
+    /// Its cells in the order of the source, except for computed ones that nobody has read or whose code would stop the program.
     pub cells: Vec<CellState>,
 }
 
@@ -169,6 +169,9 @@ impl Runtime {
         }
         let cell = &self.program.comps[scope.plan.comp].cells[id];
         let slot = scope.cells.get(place.index as usize)?;
+        if slot.has_no_value() {
+            return None;
+        }
         let kind = match &cell.kind {
             CellKind::Prop => CellRole::Property,
             CellKind::State(_) => CellRole::State,
@@ -200,7 +203,9 @@ impl Runtime {
         let loads = scope.inst().loads.borrow();
         let inputs = loads.get(at)?.inputs.as_ref()?;
         let cells = &self.program.comps[scope.plan.comp].cells;
-        let of = |(cell, value): (&CellId, &Value)| Data::of(&self.program, cells[*cell].ty, value);
+        let of = |(cell, value): (&CellId, &Option<Value>)| {
+            Data::of(&self.program, cells[*cell].ty, value.as_ref()?)
+        };
         scope.plan.loads[at]
             .inputs
             .iter()
@@ -344,8 +349,9 @@ impl Runtime {
         };
         let mut inputs = Vec::with_capacity(load.inputs.len());
         for (at, cell) in load.inputs.iter().enumerate() {
-            let value = self.read_cell(scope, *cell)?;
-            if Data::of(&program, cells[*cell].ty, &value).as_ref() != old_inputs.get(at) {
+            let value = self.input_of_load(scope, *cell)?;
+            let data = (value.as_ref()).and_then(|v| Data::of(&program, cells[*cell].ty, v));
+            if data.is_none() || data.as_ref() != old_inputs.get(at) {
                 return Ok(false);
             }
             inputs.push(value);

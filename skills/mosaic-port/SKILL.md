@@ -73,7 +73,12 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `margin: 0 auto; max-width` | `mx-auto max-w-2xl` | `width: .fill, max_width: 672px, align_self: .center` |
 | `padding: 16px 24px` | `px-6 py-4` | `pad_x: space.xl, pad_y: space.lg` |
 | `margin-top` between children | `space-y-4`, `mt-4` | `gap` of the container; an extra container where one gap differs |
-| `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
+| `grid-template-columns: repeat(auto-fill, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
+| `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fill(min: 240px))` |
+| `grid-template-rows: auto 1fr auto` | `grid-rows-[auto_1fr_auto]` | `Grid(columns: 1, rows: [.hug, 1fr, .hug])` |
+| `grid-column: 1 / -1` | `col-span-full` | `column_span: .all` |
+| `align-items: center` in a grid | `items-center` | `align: .center` |
+| `place-items: center` | `place-items-center` | `Box(align: .center)` in the cell |
 | `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: 100%`, and `fill: true` on the `Scroll` in it |
 | `position: absolute; top; right` | `absolute top-2 right-2` | child of a `Box` with `align_self: .top_end`, `offset_x: -8px, offset_y: 8px` |
 | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |

@@ -61,6 +61,7 @@ impl Checker<'_> {
         let mut places = Vec::new();
         let mut levels = Vec::new();
         let mut found = Vec::new();
+        let mut in_app = Vec::new();
         if let Some(app) = &self.program.app {
             let entries = app.provides.iter().map(|(of, by)| (*of, Some(by.comp)));
             levels.push(Level {
@@ -100,7 +101,8 @@ impl Checker<'_> {
                     at: func,
                 };
                 code.func(func);
-                found.append(&mut code.missing);
+                let missing = code.missing.drain(..);
+                in_app.extend(missing.map(|(service, span)| (service, span, app.span)));
             }
         }
         for test in &self.program.tests {
@@ -138,6 +140,11 @@ impl Checker<'_> {
                 }
             }
         }
+        for (service, span, app) in in_app {
+            if seen.insert((app, service)) {
+                self.report(self.nobody_provides(service, span, None, true));
+            }
+        }
         for (missing, span, is_app) in problems {
             self.report(self.nobody_provides(missing.service, span, Some(missing.user), is_app));
         }
@@ -166,6 +173,12 @@ impl Checker<'_> {
         if let Some(consumed) = consumed.filter(|c| !self.project.is_std(c.name.span.file)) {
             diagnostic = diagnostic.label(consumed.name.span, "it is needed here");
         }
+        let own = user.and_then(|comp| self.program.comps[comp].implements.as_ref());
+        if own.is_some_and(|own| own.service == service) {
+            return diagnostic.note(format!(
+                "an implementation of `{name}` that uses `{name}` gets the one that is provided around it, and there is none; its own members are known without `{name}.`"
+            ));
+        }
         let place = self.services[service].place.ast.name.span;
         let known = self.implementers_of(service);
         if let Some(sig) = &self.services[service].made {
@@ -187,13 +200,6 @@ impl Checker<'_> {
         }
         let bodies = "it has functions without a body, so it needs an implementation";
         diagnostic = diagnostic.label(place, bodies);
-        let is_own = user.is_some_and(|comp| self.comps[comp].sort == Sort::Service(service));
-        if is_own {
-            let place = if is_app { "app" } else { "test" };
-            return diagnostic.note(format!(
-                "an implementation of `{name}` that uses `{name}` gets the one around it, and there is none around the {place}"
-            ));
-        }
         // One that uses the service itself wouldn't be enough.
         let known: Vec<_> = (known.into_iter())
             .filter(|comp| !comp.consumes.contains(&service))

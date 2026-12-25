@@ -44,7 +44,7 @@ static void clear(void) { App_create(self, 0); }
 static void append(void) { App_add_click(self); }
 
 int main(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
+  static const mos_surroundings around = {.window_width = 800, .window_height = 600, .can_hover = true};
   mos_start(&app);
   self = (App *)mos_window_open(0, 1, &around);
   mos_settle();

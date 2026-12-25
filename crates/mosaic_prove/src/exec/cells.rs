@@ -1,6 +1,6 @@
 //! The cells of components and what they are when nothing has set them: contexts, sizes, the window and the theme.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
@@ -8,7 +8,7 @@ use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CellId, CellKind, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cells, Leaf, Machine, Origin};
+use super::{Cells, Leaf, Machine, Origin, Rounded};
 use crate::math::Range;
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
@@ -138,6 +138,10 @@ impl Machine<'_> {
             },
             Origin::Unknown => self.g.cx.real(&name, Range::from(0)),
         };
+        // The one that is looked at gets a size of the window. Those inside can get a seventh of it.
+        if !instance.path.is_empty() && size.as_constant().is_none() {
+            self.computed.insert(size.clone(), Rounded::InLayout);
+        }
         slot.set(size.clone()).expect("not known yet");
         self.size_later(instance, sideways, size.clone());
         size
@@ -178,7 +182,22 @@ impl Machine<'_> {
         if self.environment.themes.is_empty() {
             let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
             let mut all: Vec<PileId> = match &self.program.app {
-                Some(_) => vec![window(false), window(true)],
+                Some(app) => {
+                    let is_terminal = app.targets.iter().any(|target| target == "terminal");
+                    let has_terminal = is_terminal && self.has_cells;
+                    let has_window = !has_terminal || app.targets.len() > 1;
+                    let kinds = [(has_window, false), (has_terminal, true)];
+                    let kinds = kinds.into_iter().filter(|(is_there, _)| *is_there);
+                    let windows = kinds.flat_map(|(_, is_terminal)| {
+                        [false, true].map(|is_dark| Window::new(is_terminal, is_dark))
+                    });
+                    let windows = windows.map(|window| self.stacks.window(window));
+                    let around = self.worked_out.themes_around(self.program, self.shown);
+                    let around = around
+                        .into_iter()
+                        .map(|id| self.stacks.on(window(false), id, None));
+                    windows.chain(around).collect()
+                }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
                     let all = self.program.themes.iter_enumerated();
@@ -189,7 +208,8 @@ impl Machine<'_> {
                     all.map(|(id, _)| pile(id)).collect()
                 }
             };
-            all.dedup();
+            let mut seen = HashSet::new();
+            all.retain(|pile| seen.insert(*pile));
             let mut left = Formula::TRUE;
             let mut themes = Vec::new();
             for pile in all.iter().skip(1) {

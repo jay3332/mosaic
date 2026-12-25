@@ -16,8 +16,8 @@ use crate::view::{Lens, View};
 
 /// The most lights that one picture has.
 pub(crate) const LAMPS: usize = 32;
-/// The most things that all shadows of a picture are cast by, counted once for each shadow that they are on. With more, the
-/// lights that come last cast none.
+/// The most things that all shadows of a picture are cast by, counted once for each shadow that they are on. A light for which
+/// too few are left casts none, and later ones that need less still do.
 const CASTERS: usize = 1 << 22;
 /// The largest part of a tile that a soft shadow is blurred with.
 const WIDEST: f32 = 0.15;
@@ -386,8 +386,18 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
         strengths.push(vec3(x, y, z).largest() * falls);
     }
     if out.len() > LAMPS {
-        let strongest = order(strengths.iter().map(|s| -s));
-        out = strongest[..LAMPS].iter().map(|&i| out[i]).collect();
+        // Of those that are equally bright, the ones that are nearest to the viewer.
+        let nearest = order(out.iter().map(|(lamp, _)| {
+            let [x, y, z, _] = lamp.at;
+            if lamp.kind[0] == SUN {
+                0.0
+            } else {
+                vec3(x, y, z).length()
+            }
+        }));
+        let strongest = order(nearest.iter().map(|&i| -strengths[i]));
+        let chosen = strongest[..LAMPS].iter();
+        out = chosen.map(|&i| out[nearest[i]]).collect();
     }
     out
 }

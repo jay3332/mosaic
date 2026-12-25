@@ -263,7 +263,7 @@ impl<'a> Checker<'a> {
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             let info = &self.funcs[id];
             if matches!(info.owner, Owner::Made | Owner::Condition(_))
-                || !self.is_looked_at(info.module)
+                || !self.is_code_looked_at(info.module, info.source.place())
                 || self.func_waits(id)
             {
                 continue;
@@ -292,7 +292,8 @@ impl<'a> Checker<'a> {
         // Those of types also count where nothing in the code uses them: for values out of JSON, and for made up ones.
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
-            if !self.is_looked_at(place.module) || self.is_of_library(place.module) {
+            let name = Some(place.ast.name.span);
+            if !self.is_code_looked_at(place.module, name) || self.is_of_library(place.module) {
                 continue;
             }
             let generics = self.program.structs[id].generics.clone();
@@ -310,7 +311,8 @@ impl<'a> Checker<'a> {
             let Some(ast) = place.ast else {
                 continue;
             };
-            if !self.is_looked_at(place.module) || self.is_of_library(place.module) {
+            let name = Some(ast.name.span);
+            if !self.is_code_looked_at(place.module, name) || self.is_of_library(place.module) {
                 continue;
             }
             let generics = self.program.enums[id].generics.clone();

@@ -79,6 +79,20 @@ impl Checker<'_> {
             });
             self.circles_from(&entries.collect::<Vec<_>>(), Some(level), &mut seen);
         }
+        for (name, span) in std::mem::take(&mut self.service_value_cycles) {
+            // Services that need each other to be made are the larger mistake.
+            if self.diagnostics.iter().any(|d| d.code == "service.cycle") {
+                break;
+            }
+            self.report(
+                Diagnostic::error(
+                    "computed.cycle",
+                    span,
+                    format!("`{name}` needs its own value"),
+                )
+                .note("what it is computed from uses it again"),
+            );
+        }
     }
 
     fn circles_from(&mut self, starts: &[Node], level: Option<&Level>, seen: &mut Set<Span>) {
@@ -109,7 +123,7 @@ impl Checker<'_> {
             }
             diagnostic = if names.len() == 1 {
                 diagnostic.note(format!(
-                    "the code of `{first}` uses its own members by their names, without `{first}.`"
+                    "inside of `{first}`, its members are known without `{first}.`"
                 ))
             } else {
                 let steps = names[1..].iter().chain([&first]);

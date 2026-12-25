@@ -9,16 +9,16 @@ use mosaic_base::{BitSet, Idx};
 use super::eval::{Eval, Tokens};
 use super::evaluate::MOST_WORK;
 use super::shape::binds_cells;
-use super::value::{Value, from_expr, is_constant, to_expr};
+use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
-    Attr, Code, Component, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
+    Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
     Program, Spec, Token, TokenId, TyId, mono, print,
     visit::{Visitor, VisitorMut, read, write},
 };
 
-/// Largest constant that is written down as data.
-pub(super) const LARGEST: usize = 50_000;
+/// Largest constant that is written down as data, if it isn't smaller than what it is made of.
+const LARGEST: usize = 50_000;
 
 /// Values that are the same wherever they are used.
 pub(super) struct Constants {
@@ -108,7 +108,7 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Evaluates a constant or a token.
+    /// Evaluates a constant, or a token if others are given.
     fn constant(
         &self,
         program: &Program,
@@ -124,7 +124,10 @@ impl Work<'_> {
             program,
             globals,
             MOST_WORK,
-            |eval| eval.tokens = tokens,
+            |eval| {
+                eval.tokens = tokens;
+                eval.has_pictures = tokens.is_none();
+            },
             |eval| eval.run(e, &mut vec![None; locals]),
         );
         result.ok()
@@ -141,6 +144,7 @@ impl Work<'_> {
         let fuel = self.steps.min(self.left.get());
         let mut eval = Eval::new(program, globals, fuel);
         eval.tokens = tokens;
+        eval.has_pictures = tokens.is_none();
         let value = eval.run(e, &mut vec![None; locals]).ok();
         self.left
             .set(self.left.get().saturating_sub(fuel - eval.fuel));
@@ -159,7 +163,8 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
             work.constant(program, &values, None, code.locals.len(), &code.expr)
         };
         let Some(value) = value else { continue };
-        if !is_constant(&code.expr) && value.size(LARGEST).is_some() {
+        let is_written = is_constant(&code.expr);
+        if !is_written && is_small(&value, &code.expr) {
             let written = to_expr(program, &value, program.globals[id].ty, code.expr.span);
             if let Some(e) = written {
                 program.globals[id].value = Code::constant(e);
@@ -170,7 +175,34 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
             values[id.index()] = Some(value);
         }
     }
+    // Only constants can have pictures in them: a token that is made of one couldn't be a variable of a page.
+    for value in &mut values {
+        let has_picture = |value: &Value| value.has(&mut |part| matches!(part, Value::File(..)));
+        *value = value.take().filter(|value| !has_picture(value));
+    }
     values
+}
+
+/// Whether a value can be written down as data in place of the code that it is made of.
+pub(super) fn is_small(value: &Value, code: &Expr) -> bool {
+    value.size(LARGEST).is_some() || value.size(size_of(code)).is_some()
+}
+
+/// How large an expression is, as [`Value::size`] counts it.
+fn size_of(e: &Expr) -> usize {
+    struct Size(usize);
+    impl Visitor for Size {
+        fn expr(&mut self, e: &Expr) {
+            self.0 += match &e.kind {
+                ExprKind::Const(Const::Str(text)) => size_of_text(text.as_str()),
+                _ => 1,
+            };
+            read::walk_expr(self, e);
+        }
+    }
+    let mut size = Size(0);
+    size.expr(e);
+    size.0
 }
 
 /// A constant or a function.

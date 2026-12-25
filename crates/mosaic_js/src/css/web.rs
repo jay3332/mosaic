@@ -28,44 +28,25 @@ type C = Classes;
 pub(crate) struct Child {
     pub view: ViewId,
     pub count: Count,
-    /// Where it is there only in some cases: the number of each choice, and all cases of it that have this view.
-    pub choices: Vec<(u32, Vec<u32>)>,
+    /// See `Css::put_where`.
+    pub ways: Vec<Vec<Choice>>,
 }
 
 /// The number of something that goes one of several ways, and of the way.
 pub type Choice = (u32, u32);
 
 impl Child {
-    pub fn new(view: ViewId, count: Count, choices: &[Choice]) -> Self {
-        Self {
-            view,
-            count,
-            choices: choices.iter().map(|c| (c.0, vec![c.1])).collect(),
-        }
-    }
-
     /// Whether this one and the other one are never there together.
-    fn is_apart(&self, other: &Self) -> bool {
-        self.choices.iter().any(|(choice, ours)| {
-            let mut theirs = other.choices.iter().filter(|c| c.0 == *choice);
-            theirs.any(|(_, theirs)| !ours.iter().any(|case| theirs.contains(case)))
-        })
-    }
-
-    /// The same view is there in other cases too.
-    pub fn or(&mut self, other: &Self) {
-        self.count = if self.is_apart(other) && self.count != Count::Many {
-            other.count.maybe()
-        } else {
-            Count::Many
-        };
-        self.choices.retain_mut(|(choice, cases)| {
-            let more = other.choices.iter().find(|c| c.0 == *choice);
-            let more = more.map(|(_, more)| more.iter().filter(|case| !cases.contains(case)));
-            let more: Option<Vec<u32>> = more.map(|more| more.copied().collect());
-            cases.extend(more.iter().flatten());
-            more.is_some()
-        });
+    pub fn is_apart(&self, other: &Self) -> bool {
+        let is_other = |a: &Choice, b: &Choice| a.0 == b.0 && a.1 != b.1;
+        let are_other =
+            |a: &Vec<Choice>, b: &Vec<Choice>| a.iter().any(|a| b.iter().any(|b| is_other(a, b)));
+        !self.ways.is_empty()
+            && !other.ways.is_empty()
+            && self
+                .ways
+                .iter()
+                .all(|a| other.ways.iter().all(|b| are_other(a, b)))
     }
 }
 
@@ -144,6 +125,7 @@ const SIZE: &[PropId] = &[
     PropId::Fill,
     PropId::Aspect,
     PropId::Columns,
+    PropId::Rows,
     PropId::Axis,
     PropId::Clip,
     PropId::Multiline,
@@ -207,7 +189,12 @@ const CELL: &[PropId] = &[
     PropId::Width,
     PropId::Height,
     PropId::Fill,
+    PropId::MinHeight,
     PropId::MaxHeight,
+    PropId::PadTop,
+    PropId::PadBottom,
+    PropId::BorderTop,
+    PropId::BorderBottom,
 ];
 
 /// All views with what is known about them. Lists by view are by [`View::node`] where calls make no difference.
@@ -682,13 +669,13 @@ impl<'a, 'p> Web<'a, 'p> {
                     let is_over = self.group_can(node, SIZE, &has_aspect)
                         || self.has_helper(node)
                         || self.around(node).contains(&Some(NodeKind::Grid))
-                            && self.group_can(node, CELL, &asks_cell);
+                            && self.asks_cell(node);
                     if is_over { Form::Over } else { Form::One }
                 }
                 NodeKind::Image => {
                     let in_grid = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Grid);
                     let is_over = self.around(node).iter().all(in_grid)
-                        && self.group_can(node, CELL, &asks_cell)
+                        && self.asks_cell(node)
                         && !self.group_can(node, CELL, &has_own_size);
                     if is_over { Form::Over } else { Form::One }
                 }
@@ -703,7 +690,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     }
                 }
                 NodeKind::Text => self.form_of_text(node),
-                NodeKind::Grid if self.has_limited_columns(node) => Form::Limited,
+                NodeKind::Grid if self.has_own_columns(node) => Form::Limited,
                 NodeKind::Row | NodeKind::Column | NodeKind::Flow | NodeKind::Grid
                     if self.needs_cut(node) =>
                 {
@@ -718,6 +705,26 @@ impl<'a, 'p> Web<'a, 'p> {
             self.forms.insert(node, form);
         }
         self.find_boxes();
+    }
+
+    /// Whether the height of a picture or canvas comes from a cell, but isn't just that of the cell.
+    fn asks_cell(&self, node: ViewId) -> bool {
+        let has_rows = self.in_grid(node, PropId::Rows, &|state| state.rows().is_some());
+        self.group_can(node, CELL, &|state| asks_cell(state, has_rows))
+    }
+
+    /// Whether something can be true for a grid around a view, which depends on one of its properties.
+    fn in_grid(
+        &self,
+        node: ViewId,
+        prop: PropId,
+        is_true: &dyn Fn(&State<'_, 'p>) -> bool,
+    ) -> bool {
+        let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
+        around.flatten().any(|parent| {
+            self.kind(*parent) == NodeKind::Grid
+                && self.group_can(self.node(*parent), &[prop], is_true)
+        })
     }
 
     /// Finds the views in scrolls for both axes whose height follows from their width. Safari finds the height before it makes such a view as wide as its
@@ -792,9 +799,12 @@ impl<'a, 'p> Web<'a, 'p> {
         self.group_can(node, &[PropId::Clip], &|state| state.flag(PropId::Clip))
     }
 
-    /// Whether a grid finds the number of its columns from limits that a browser would look at too early.
-    fn has_limited_columns(&self, node: ViewId) -> bool {
-        let props = [
+    /// Whether the columns of a grid need an element in that of the view. A browser would look at limits of the width too early to find as many as
+    /// fit. And a number of columns that the program knows would hide that of the grid around it, from which some are covered.
+    fn has_own_columns(&self, node: ViewId) -> bool {
+        let number = |state: &State<'_, 'p>| state.columns().map(|(_, number)| number);
+        let is_unknown = |state: &State<'_, 'p>| number(state) == Some(Columns::Unknown);
+        let limits = [
             PropId::Columns,
             PropId::Aspect,
             PropId::MinWidth,
@@ -802,10 +812,11 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::MinHeight,
             PropId::MaxHeight,
         ];
-        self.group_can(node, &props, &|state| {
-            let columns = state.columns().map(|(_, columns)| columns);
-            columns == Some(Columns::Fit) && has_width_limits(state)
-        })
+        self.group_can(node, &limits, &|state| {
+            number(state) == Some(Columns::Fit) && has_width_limits(state)
+        }) || self.group_can(node, &[PropId::Columns, PropId::ColumnSpan], &|state| {
+            is_unknown(state) && state.is_wide()
+        }) && self.in_grid(node, PropId::Columns, &is_unknown)
     }
 
     /// Whether a container cuts what is in it, and something around it would see how narrow that can be. An element around the container hides that, but it

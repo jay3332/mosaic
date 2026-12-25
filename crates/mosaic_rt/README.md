@@ -117,6 +117,7 @@ Without a display the clock stands still between commands, it is always the same
 |---|---|---|---|---|---|
 | `http` | libcurl | WinHTTP | NSURLSession | HttpURLConnection | `fetch` |
 | `notifications` | D-Bus | a toast, or a balloon from a terminal | UserNotifications | NotificationManager | `Notification` |
+| `notifications.ask` | always `true` | always `true` | the system asks | the system asks | the browser asks, only right after a press |
 | `share` | clipboard | clipboard | share sheet (iOS), clipboard | share sheet | `navigator.share`, clipboard |
 | `storage` | one file | one file | one file | one file | `localStorage` |
 
@@ -125,7 +126,7 @@ The libraries of the system know its proxies, certificates and protocols, and co
 Fonts of the system are mapped, not read (`fonts.rs`): a text with Chinese, Korean and an emoji takes 38 MB on a Mac instead of 352. Those that users
 have installed are read, because a mapped file that somebody shortens would end the program.
 
-Storage is a file to which changes are only added, with a checksum for each. A crash in the middle of a write loses only that write. Files of the app live in one folder, and no path leads out of it.
+Storage is a file to which changes are only added, with a checksum for each. A crash in the middle of a write loses only that write. A change for which there is no room is dropped, and `storage.problem` is `.full`. If the file can't be written at all it is `.refused`: changes wait in memory, and go into the file as soon as that works. Files of the app live in one folder, and no path leads out of it.
 
 What takes time runs on another thread: files, HTTP, decoding of pictures. The result comes to the program in a turn of its own.
 

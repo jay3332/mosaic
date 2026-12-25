@@ -380,6 +380,17 @@ test "locks" { expect [Lock(code: 1)] == [] }
     );
 }
 
+#[test]
+fn a_thousand_values_that_need_each_other() {
+    let mut source = "component App {\n  state v0 = 1\n  Text(\"$v1000\")\n".to_owned();
+    for i in 1..=1000 {
+        source += &format!("  computed v{i} = v{} + 1\n", i - 1);
+    }
+    source += "}\ntest \"the last one\" {\n  let view = render App()\n  expect view.text() == \"1001\"\n}\n";
+    let report = run(&source, &TestOptions::default());
+    assert_eq!(report.failed(), 0, "{}", report.to_text());
+}
+
 const ENDS: &str = r#"
 context dark: bool = false
 component Counter {

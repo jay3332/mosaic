@@ -17,6 +17,11 @@ pub fn may_go_with_parent(e: &Expr) -> bool {
     may
 }
 
+/// Whether the style sheet plays an `enter` that is always the same, because it repeats or runs together with what is around the view.
+pub(crate) fn is_animation(e: &Expr) -> bool {
+    Transition::new(e, None).is_some_and(|transition| transition.is_animation())
+}
+
 /// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Motion {

@@ -1,0 +1,42 @@
+/// What a condition names counts, also what it didn't read the last time. `show && ready` ended at `show`, but it names `ready`, so it runs in
+/// the pass after the click, when the old text has set `show` on its way out. A computed value counts as one cell: `both` is still false when
+/// that pass begins, so what depends on it comes in the next round.
+component App {
+  state open = true
+  state show = false
+  state ready = false
+  computed both = show && ready
+  Column {
+    Button(
+      on click {
+        open = false
+        ready = true
+      },
+    ) { "close" }
+    if open { Text("old", on disappear => show = true) }
+    if both { Panel(name: "third") }
+    if show && ready { Panel(name: "first") }
+    if !open { Panel(name: "second") }
+  }
+}
+
+component Panel {
+  property name: string
+  async computed content = load()
+  Text("$name ${content.value ?? 0}")
+  async func load() -> int {
+    print("load $name")
+    return 0
+  }
+}
+
+test "a condition runs because of what it names" {
+  let view = render App()
+  view.find(.button, "close").click()
+}
+
+/* log
+load first
+load second
+load third
+*/

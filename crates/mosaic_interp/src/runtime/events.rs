@@ -346,7 +346,7 @@ impl Runtime {
         self.wanted_focus = Some((id, self.caller().cloned()));
     }
 
-    /// The window that `window.close` and `window.set_title` are about: that of the component that called, or the first one without any.
+    /// The window that `window.close` is about: that of the component that called, or the first one without any.
     pub(crate) fn window_of_caller(&self) -> u32 {
         self.caller().map_or(0, |caller| caller.inst().window)
     }

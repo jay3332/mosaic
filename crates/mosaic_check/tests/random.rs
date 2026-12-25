@@ -172,8 +172,7 @@ fn examine(text: &str, whole: bool) -> Option<String> {
         let files: Vec<_> = project.files().filter(|f| !project.is_std(*f)).collect();
         let only = Look {
             files: Some(&files),
-            at: None,
-            stop: None,
+            ..Look::default()
         };
         let found = look(&project, &only)?.checked.diagnostics;
         let problem = in_place(&project, text, &found);

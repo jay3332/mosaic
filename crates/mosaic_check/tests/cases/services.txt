@@ -1116,3 +1116,116 @@ component Page {
     Button("next", on click => print("${shelf.next()}"))
   }
 }
+
+## a value of a service that asks itself
+service a {
+  computed size = size + 1
+  func one() -> int
+}
+service A1 for a { func one() -> int = 1 }
+>> computed.cycle 2:19 `size`: `size` needs its own value
+
+## two values of services that ask each other
+service a {
+  consume b
+  computed size = b.size
+  func one() -> int
+}
+service b {
+  consume a
+  computed size = a.size
+  func one() -> int
+}
+service A1 for a { func one() -> int = 1 }
+service B1 for b { func one() -> int = 1 }
+>> computed.cycle 8:21 `size`: `size` needs its own value
+>>   note: what it is computed from uses it again
+
+## a value of a service that a function of its implementation asks for
+service a {
+  computed size = one()
+  func one() -> int
+}
+service A1 for a { consume a
+  func one() -> int = a.size }
+
+## a service that consumes itself
+service a {
+  consume a
+  computed size = a.size
+  func one() -> int
+}
+>> computed.cycle 3:21 `size`: `size` needs its own value
+>>   note: what it is computed from uses it again
+
+## a service that uses itself and has code for everything
+service a {
+  consume a
+  computed size = a.size
+}
+>> service.cycle 2:11 `a`: `a` can't be made, because it needs itself
+>>   note: inside of `a`, its members are known without `a.`
+
+## values that need each other
+service a {
+  consume b
+  computed size = b.size
+}
+service b {
+  consume a
+  computed size = a.size
+}
+component Page { consume a
+  Text("${a.size}") }
+app Demo { window Main { Page() } }
+>> service.cycle 2:11 `b`: `a` can't be made, because it needs itself
+>>   note: `a` uses `b`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+
+## an implementation in an app that uses the service it implements
+service a { func one() -> int }
+service A1 for a { consume a
+  func one() -> int = a.one() + 1 }
+component Page { consume a
+  Button("a", on click => print("${a.one()}")) }
+app Demo { provide a = A1()
+  window Main { Page() } }
+>> service.missing 6:5 `Demo`: `A1` needs the service `a`, and nothing provides it
+>>   2:28 `a`: it is needed here
+>>   note: an implementation of `a` that uses `a` gets the one that is provided around it, and there is none; its own members are known without `a.`
+
+## an implementation around the one that the service has itself
+service a { func one() -> int = 1 }
+service A1 for a { consume a
+  func one() -> int = a.one() + 1 }
+component Page { consume a
+  Text("${a.one()}") }
+app Demo { provide a = A1()
+  window Main { Page() } }
+
+## a test that gives an implementation that uses its own service
+service a { func one() -> int }
+service A1 for a { consume a
+  func one() -> int = a.one() + 1 }
+component Page { consume a
+  Text("${a.one()}") }
+test "a" {
+  let v = render Page() with { a: A1() }
+  expect v.text == "2"
+}
+>> service.missing 7:35 `A1()`: `A1` needs the service `a`, and nothing provides it
+>>   2:28 `a`: it is needed here
+>>   note: an implementation of `a` that uses `a` gets the one that is provided around it, and there is none; its own members are known without `a.`
+
+## values of services in functions of each other
+service a {
+  consume b
+  computed size = b.size
+}
+service b {
+  computed size = 1
+  func one() -> int needs { a } = a.size
+}
+>> service.cycle 2:11 `b`: `a` can't be made, because it needs itself
+>>   note: `a` uses `b`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without

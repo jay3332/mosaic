@@ -121,8 +121,9 @@ An `href` that is followed is either a path, which begins with `/` and not with 
 So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
 If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
 
-`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `kind` is `.mouse`, `button` is `.primary` and `clicks` is 1.
+`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `button` is `.primary` and `clicks` is 1. `kind` is `.keyboard` for a key and `.assistive` for assistive technology. A `context_menu` that a key asks for is `.keyboard`, too.
 Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
+Some assistive technology presses views as a mouse or a finger does. Then nobody can tell the difference, and it is such a press.
 
 With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
 A finger that stops a `Scroll` that still moves is no click. It gives no focus and closes no layer either.

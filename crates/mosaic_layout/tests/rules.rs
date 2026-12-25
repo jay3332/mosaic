@@ -565,7 +565,7 @@ fn grid_columns() {
     );
     // Three of 60 fit into 200 with gaps of 10, but not four.
     assert_eq!(
-        run(Tracks::Fit(60.0), 200.0),
+        run(common::fit(60.0), 200.0),
         [
             [0.0, 0.0, 60.0, 16.0],
             [70.0, 0.0, 60.0, 16.0],
@@ -573,7 +573,7 @@ fn grid_columns() {
         ]
     );
     // Always at least one, however narrow.
-    assert_eq!(run(Tracks::Fit(60.0), 30.0)[1], [0.0, 20.0, 30.0, 16.0]);
+    assert_eq!(run(common::fit(60.0), 30.0)[1], [0.0, 20.0, 30.0, 16.0]);
     assert_eq!(
         run(
             list(&[px(20.0), HUG, Extent::Fill(1.0), Extent::Fill(3.0)]),
@@ -766,6 +766,7 @@ fn right_to_left_mirrors_everything_inside() {
             nodes: 200,
             programs: true,
             layers: false,
+            grids: false,
         },
     );
     for seed in 0..300 {
@@ -776,6 +777,7 @@ fn right_to_left_mirrors_everything_inside() {
                 nodes: 60,
                 programs: true,
                 layers: false,
+                grids: false,
             },
         );
         let window = Size::new(400.0, 300.0);
@@ -1063,6 +1065,224 @@ fn a_column_without_weight_still_gives_way() {
     assert_eq!(width(&[Extent::Fill(0.0), FILL], 1), 100.0);
     // What covers the second column doesn't widen the first.
     assert_eq!(width(&[HUG, Extent::Fill(0.0)], 2), 10.0);
+}
+
+/// A grid with one column that is 100 wide, and these rows.
+fn rows(rows: &[Extent], height: Extent) -> Scene {
+    let mut scene = Scene::hugging(
+        Grid,
+        100.0,
+        LayoutStyle {
+            rows: Some(rows.to_vec().into()),
+            gap: 5.0,
+            ..plain()
+        },
+    );
+    scene.arena.style_mut(0).height = height;
+    scene
+}
+
+#[test]
+fn rows_that_are_written_out() {
+    // A head, what is left, a foot, and one more row that isn't written out.
+    let mut page = rows(&[HUG, FILL, px(20.0)], px(200.0));
+    for height in [30.0, 10.0, 10.0, 15.0] {
+        page.add(Canvas, sized(AUTO, px(height)));
+    }
+    let row = |scene: &Scene| scene.run()[1..].iter().map(|b| b[1]).collect::<Vec<_>>();
+    // 200 - 30 - 20 - 15 - 3 gaps = 120
+    assert_eq!(row(&page), [0.0, 35.0, 160.0, 185.0]);
+    page.arena.style_mut(0).height = HUG;
+    assert_eq!(page.run()[0][3], 30.0 + 10.0 + 20.0 + 15.0 + 15.0);
+    // What a row with a weight can't hold sticks out.
+    page.arena.style_mut(0).height = px(60.0);
+    assert_eq!(row(&page), [0.0, 35.0, 40.0, 65.0]);
+    // Empty rows and their gaps count.
+    let mut empty = rows(&[px(20.0), HUG, FILL, px(1.0)], HUG);
+    assert_eq!(empty.run()[0][3], 36.0);
+    // Without a child the grid is as high too.
+    empty.add(Canvas, sized(AUTO, px(8.0)));
+    assert_eq!(empty.run()[0][3], 36.0);
+}
+
+#[test]
+fn rows_with_a_weight_hug_together() {
+    let mut grid = rows(&[FILL, Extent::Fill(3.0)], HUG);
+    grid.add(Canvas, sized(AUTO, px(20.0)));
+    grid.add(Canvas, sized(AUTO, px(30.0)));
+    // `1fr` is 20, because of the first.
+    assert_eq!(grid.run()[0][3], 20.0 + 60.0 + 5.0);
+    assert_eq!(grid.run()[2][1], 25.0);
+    // Less than one in all doesn't take everything.
+    let mut half = rows(&[Extent::Fill(0.5)], HUG);
+    half.add(Canvas, sized(AUTO, px(40.0)));
+    assert_eq!(half.run()[0][3], 20.0);
+    half.arena.style_mut(0).height = px(100.0);
+    half.arena.style_mut(1).height = FILL;
+    assert_eq!(half.run()[1][3], 50.0);
+}
+
+#[test]
+fn a_child_in_a_row_with_a_weight_never_makes_others_higher() {
+    let mut grid = rows(&[HUG, FILL], HUG);
+    let tall = LayoutStyle {
+        row_span: 2,
+        ..sized(AUTO, px(80.0))
+    };
+    grid.arena.style_mut(0).columns = Tracks::Count(2);
+    grid.add(Canvas, tall);
+    let small = grid.add(Canvas, sized(AUTO, px(10.0)));
+    let last = grid.add(Canvas, sized(AUTO, FILL));
+    let boxes = grid.run();
+    assert_eq!(boxes[small as usize][1..], [0.0, 47.5, 10.0]);
+    assert_eq!(boxes[last as usize][1..], [15.0, 47.5, 65.0]);
+}
+
+#[test]
+fn height_that_is_left_goes_to_rows_that_are_not_written_out() {
+    let tops = |style: LayoutStyle, count: usize| {
+        let mut grid = rows(&[HUG, px(10.0)], px(200.0));
+        grid.arena.style_mut(0).align = style.align;
+        for _ in 0..count {
+            grid.add(Canvas, sized(AUTO, px(30.0)));
+        }
+        grid.run()[1..].iter().map(|b| b[1]).collect::<Vec<_>>()
+    };
+    let align = |align| LayoutStyle {
+        align: Some(align),
+        ..plain()
+    };
+    // 200 - 30 - 10 - 60 - 3 gaps = 85
+    assert_eq!(tops(plain(), 4), [0.0, 35.0, 50.0, 127.5]);
+    assert_eq!(tops(plain(), 2), [0.0, 35.0]);
+    assert_eq!(tops(align(Align::Stretch), 4)[3], 127.5);
+    // 30 high in a row of 10, at the top of it and in the middle.
+    assert_eq!(tops(align(Align::Start), 4), [0.0, 35.0, 50.0, 85.0]);
+    assert_eq!(tops(align(Align::Center), 4), [0.0, 25.0, 50.0, 85.0]);
+}
+
+#[test]
+fn a_scroll_scrolls_in_the_row_that_gives_way() {
+    let mut grid = rows(&[HUG, FILL, HUG], px(100.0));
+    grid.add(Canvas, sized(AUTO, px(20.0)));
+    let scroll = grid.add(Scroll, plain());
+    grid.arena.add(Some(scroll), Canvas, sized(AUTO, px(500.0)));
+    grid.add(Canvas, sized(AUTO, px(10.0)));
+    assert_eq!(along_y(&grid.run())[1], [25.0, 60.0]);
+    // Around it, a column with too little room makes the grid lower, and with it the scroll.
+    let mut column = Scene::new(Column, 100.0, 80.0, plain());
+    column.add(Canvas, sized(AUTO, px(30.0)));
+    let style = LayoutStyle {
+        rows: Some(vec![FILL].into()),
+        ..plain()
+    };
+    let grid = column.add(Grid, style);
+    let scroll = column.arena.add(Some(grid), Scroll, plain());
+    let long = sized(AUTO, px(500.0));
+    column.arena.add(Some(scroll), Canvas, long);
+    assert_eq!(column.run()[scroll as usize][3], 50.0);
+    // Rows that hug don't give way.
+    column.arena.style_mut(grid).rows = Some(vec![HUG].into());
+    assert_eq!(column.run()[scroll as usize][3], 500.0);
+}
+
+fn fitting(most: u16, fills: bool) -> Tracks {
+    Tracks::Fit {
+        least: 60.0,
+        most,
+        fills,
+    }
+}
+
+#[test]
+fn columns_with_a_limit_and_without_empty_ones() {
+    let widths = |columns: Tracks, width: f32, spans: &[u16]| {
+        let style = LayoutStyle {
+            columns,
+            gap: 10.0,
+            ..plain()
+        };
+        let mut grid = Scene::hugging(Grid, width, style);
+        for &column_span in spans {
+            grid.add(
+                Canvas,
+                LayoutStyle {
+                    column_span,
+                    ..plain()
+                },
+            );
+        }
+        grid.run()[1..].iter().map(|b| b[2]).collect::<Vec<_>>()
+    };
+    const ALL: u16 = u16::MAX;
+    let none = Tracks::NO_LIMIT;
+    // Six of 60 fit into 410 with gaps of 10.
+    assert_eq!(widths(fitting(none, false), 410.0, &[1]), [60.0]);
+    assert_eq!(widths(fitting(4, false), 410.0, &[1]), [95.0]);
+    assert_eq!(widths(fitting(9, false), 410.0, &[1]), [60.0]);
+    assert_eq!(widths(fitting(4, false), 130.0, &[1]), [60.0]);
+    // Three children fill the line, if none asks for all of it.
+    let whole = [130.0; 3];
+    assert_eq!(widths(fitting(none, true), 410.0, &[1, 1, 1]), whole);
+    assert_eq!(widths(fitting(none, true), 410.0, &[1; 7])[6], 60.0);
+    assert_eq!(widths(fitting(2, true), 410.0, &[1, 1, 1]), [200.0; 3]);
+    assert_eq!(widths(fitting(none, true), 410.0, &[1, ALL]), [60.0, 410.0]);
+    assert_eq!(widths(fitting(none, true), 410.0, &[2]), [410.0]);
+    // `.all` is every column of a list too.
+    assert_eq!(widths(Tracks::Count(3), 410.0, &[ALL, 1]), [410.0, 130.0]);
+    // Content alone doesn't say how many fit, so it is one.
+    let mut grid = Scene::hugging(Grid, 0.0, plain());
+    grid.arena.style_mut(0).width = HUG;
+    grid.arena.style_mut(0).columns = fitting(3, true);
+    grid.block(70.0, 10.0);
+    grid.block(30.0, 10.0);
+    assert_eq!(grid.run()[0][2], 70.0);
+}
+
+#[test]
+fn align_in_a_grid() {
+    let place = |inside: Option<Align>, own: Option<Align>, width: Extent| {
+        let style = LayoutStyle {
+            align: inside,
+            rows: Some(vec![px(50.0)].into()),
+            ..plain()
+        };
+        let mut grid = Scene::hugging(Grid, 100.0, style);
+        let child = grid.add(
+            Box,
+            LayoutStyle {
+                width,
+                align_self: own,
+                ..plain()
+            },
+        );
+        grid.arena
+            .add(Some(child), Canvas, sized(px(20.0), px(10.0)));
+        grid.run()[1]
+    };
+    let table = [
+        (Align::Start, [0.0, 0.0, 100.0, 10.0]),
+        (Align::Center, [0.0, 20.0, 100.0, 10.0]),
+        (Align::End, [0.0, 40.0, 100.0, 10.0]),
+        (Align::Baseline, [0.0, 0.0, 100.0, 10.0]),
+        (Align::Stretch, [0.0, 0.0, 100.0, 50.0]),
+        (Align::TopStart, [0.0, 0.0, 20.0, 10.0]),
+        (Align::Top, [40.0, 0.0, 20.0, 10.0]),
+        (Align::TopEnd, [80.0, 0.0, 20.0, 10.0]),
+        (Align::BottomStart, [0.0, 40.0, 20.0, 10.0]),
+        (Align::Bottom, [40.0, 40.0, 20.0, 10.0]),
+        (Align::BottomEnd, [80.0, 40.0, 20.0, 10.0]),
+    ];
+    for (align, expected) in table {
+        assert_eq!(place(Some(align), None, AUTO), expected, "{align:?}");
+        assert_eq!(place(None, Some(align), AUTO), expected, "{align:?}");
+        assert_eq!(place(Some(Align::Top), Some(align), AUTO), expected);
+    }
+    // What has a width of its own stands at the start.
+    for width in [px(20.0), HUG, part(0.2)] {
+        let boxed = place(Some(Align::Center), None, width);
+        assert_eq!(boxed, [0.0, 20.0, 20.0, 10.0]);
+    }
 }
 
 #[test]

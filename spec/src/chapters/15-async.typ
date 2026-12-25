@@ -87,17 +87,20 @@ A call $f(...)$ of an async function can stand in four places:
 
 + after `await`, also as a part of a tuple there;
 + after `spawn`, or as the body of a lambda that is short for an async one (#sec("expressions-lambdas"));
-+ in `let _ = f()`, which starts the task and says that nobody waits for it, and that it doesn't matter whether it fails;
-+ alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
++ in `let _ = f()`, in code that doesn't wait. This starts the task and says that nobody waits for it, and that it doesn't matter whether it fails. In code that waits, it is written `let _ = spawn f()`;
++ alone as a statement, or as the body of a lambda whose result is `void`, in code that doesn't wait. The task is started and its result dropped.
+
+Code that waits is that of `async` functions and lambdas, of tests, and of handlers, `watch` and `mount` in which an `await` stands outside of lambdas. Code after `defer` doesn't wait, whatever is around it.
 
 A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.
 
-`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. In a `key` handler that gives a value it can't, because the value is needed at once (#sec("input-keys")).
+`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. In a `key` handler that gives a value it can't, because the value is needed at once (#sec("input-keys")), and neither can it after `defer`.
 
 *Waiting for many.* `items.map_async(change, at_once: n)` is an async function of lists. It gives the list of the results of `change(item)`, in the order of the items. It works like this: $min(max(n, 1), code("items.count"))$ tasks are started one after the other. Each of them takes the next item that none has taken, awaits `change(item)`, and does the same again until there is no item left. The call ends when all of these tasks have ended. They belong to it, so they are cancelled with it.
 
-#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, or where code must be pure.]
+#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, after `defer`, or where code must be pure.]
 #error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
+#error-rule("async.no_pause", severity: "warning")[In code that doesn't wait, a function of `clock` that only waits stands alone. Or a `while true` that no `break`, `return` or `?` leaves starts tasks and has no `await`. The compiler offers `await` as a fix.]
 #error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
 #error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
 
@@ -216,7 +219,7 @@ component Basket {
 A task is #term[cancelled] in three cases: its owner is removed, the `watch` or `async computed` that started it starts again, or a task that awaits its call is cancelled. A program has no other way to do it.
 
 #algorithm("Cancel a task", takes: [a task $k$ that has not ended])[
-  + Set the state of $k$ to _cancelled_, and take it out of the ready queue.
+  + Set the state of $k$ to _cancelled_, and take it out of the ready queue, and out of $op("for")(t)$ for every task $t$ that it waits for.
   + If $k$ waits for calls that belong to it, cancel those that haven't ended, the last one started first.
   + If $k$ waits for an operation, drop the operation.
   + Run the `defer`s of the blocks that $k$ is in, from the innermost block to the outermost, and in each block the last one first.
@@ -278,9 +281,11 @@ Two more things can be written after the name. `x.value`, of the type `T?`, is t
 The #term[inputs] of an `async computed` are the cells that its call can read, as far as this can be seen in the program:
 
 + the cells that are named in the arguments;
-+ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions, lambdas and computed values that these name;
++ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions and lambdas that these name;
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
+
+A computed value is an input itself, and what it is made from isn't one. But if the call can write something that it is made from, the cells that the computed value names count in its place.
 
 As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
 
@@ -290,13 +295,13 @@ A value of an input differs from another as in #sec("execution-cells"), except t
 
 === Runs <async-runs>
 
-An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then. But if the code of an input or of an argument would stop the program now, it is #t[put off] (#sec("execution-turns")).
 
 #algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
   + Forget that it was asked to reload.
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
-  + Remember the values of the inputs.
+  + Remember the values of the inputs. If the code of one would stop the program, remember that in place of a value. It differs from every value, and the program stops only if the call reads this input.
   + Evaluate the arguments, and start the call as a task of the instance, also if the function is one of a service.
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
@@ -467,21 +472,27 @@ These services are part of every target. Their functions without a body are call
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
-  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
-  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
-  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
+  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
+  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
+  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
-  [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
+  [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
-  [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
+  [`window`], [`close`: the window in which the instance is that calls, or the first one if a service calls it by itself. `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
-  [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
+  [`notifications`], [`ask()`: asks for permission, if that is needed. `show(title, text)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 
+- `url` in the answer of `http` is the address that has answered, without a fragment.
+- With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
+- `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
+- Browsers allow `clipboard.write_text` and `notifications.ask` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
+- `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
@@ -506,6 +517,31 @@ These services are part of every target. Their functions without a body are call
 
 The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
 
+== Addresses <async-addresses>
+
+`Url` is a struct of the library with the parts of an address. `Url.parse(s)` gives them as the URL Standard of the WHATWG says for the text $s$ without a base, and `none` where its parser fails. `u.text()` is the way back, so `Url.parse(s)?.text()` is the address in the form that browsers give it.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Part][What it is for `HTTPS://Ada@Files.dev:8080/a/../my notes?page=2#top`],
+  [`scheme`], [`https`],
+  [`user`, `password`], [`Ada`, and an empty text],
+  [`host`], [`files.dev`. An IPv6 address keeps its brackets],
+  [`port`], [`8080`, or `none` if there is none or if it is that of the scheme],
+  [`path`], [`/my%20notes`],
+  [`query`], [a `UrlQuery` with the `text` `page=2`, and with `pairs`, `get(name)` and `all(name)`, which decode it],
+  [`fragment`], [`top`],
+  [`slashes`], [whether `//` stands behind the scheme, unlike in `mailto:ada@files.dev`],
+)
+
+It differs from the standard in these points:
+- A `?` or a `#` with nothing behind it is dropped.
+- A host with characters outside of ASCII is only put into lower case. It isn't converted to its form with `xn--`, and of these characters only those from U+0080 to U+00A0 are refused.
+- `C:` at the start of the path of a `file` address is an ordinary name.
+- A name or a value in a query whose bytes aren't UTF-8 stays as it is written.
+
+`url.encode(s)` writes each byte of the UTF-8 encoding of $s$ as `%` and two digits in upper case, except letters and digits of ASCII and `-`, `.`, `_` and `~`. `url.decode(s)` puts bytes in place of all `%` with two digits, and gives the text with these bytes. It is `none` if a `%` has no two digits behind it, or if the bytes aren't UTF-8. `UrlQuery.from(pairs)` writes names and values like `url.encode`, with `=` and `&` between them. In what `UrlQuery` reads, a `+` is a space.
+
 == Determinism <async-determinism>
 
 Everything that comes from outside enters a program at one of these points: the cause and the time of a turn, the result of an operation, the result of a call to the platform, and the result of a foreign function. A #term[recording] is the sequence of all of them.
@@ -517,4 +553,4 @@ Everything that comes from outside enters a program at one of these points: the 
 + lists, maps and sets have a fixed order;
 + nothing in the language gives the address, the hash or the age of a value.
 
-Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize` or `arrange`, then the size is a part of the recording.
+Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize`, `arrange` or `measure`, then the size is a part of the recording.

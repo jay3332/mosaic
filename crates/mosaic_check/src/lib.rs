@@ -48,6 +48,7 @@ mod names;
 mod needed;
 pub mod package;
 mod painters;
+mod paths;
 pub mod patterns;
 mod primitives;
 mod private;
@@ -71,7 +72,7 @@ mod unused;
 mod used;
 
 pub use apps::{Exports, exports, start};
-pub use assets::{Asset, is_picture};
+pub use assets::{Asset, Seen, is_picture};
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use library::{Reach, reach};

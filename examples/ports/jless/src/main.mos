@@ -22,20 +22,18 @@ struct Opened {
 
 export component Main {
   consume files
-  consume window
 
   state opened: Opened? = none
   state problem = ""
   state name = ""
 
+  page(title: if let opened = opened { "${opened.file} - jless" } else { "jless" })
+
   /// Shows a text, or says why it isn't JSON.
   func show(path: string, text: string) {
     let file = path.replace("\\", with: "/").split("/").last ?? path
     match parse(text) {
-      case ok(json) {
-        window.set_title("$file - jless")
-        opened = Opened(file, json)
-      }
+      case ok(json) { opened = Opened(file, json) }
       case error(e) =>
         problem = "Unable to parse input: ${e.message} in line ${e.line}, column ${e.column} of $file"
     }

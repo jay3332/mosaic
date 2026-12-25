@@ -50,6 +50,11 @@ impl<'a> Body<'_, 'a> {
         if self.c.lang.claim == Some(func) {
             return self.claim_as_value(span, function);
         }
+        if let Some(wanted) = self.takes_asset(func) {
+            let is_expected = function.is_some();
+            self.report(super::asset::not_called(wanted, is_expected, span));
+            return self.error(span);
+        }
         if self.c.lang.in_background == Some(func) {
             return self.in_background_as_value(span);
         }

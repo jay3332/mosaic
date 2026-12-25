@@ -349,10 +349,26 @@ pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
             style.columns = match value {
                 Value::Tracks(tracks) => match &**tracks {
                     crate::Tracks::Count(n) => Tracks::Count((*n).clamp(1, 1000) as u16),
-                    crate::Tracks::Fit(v) => Tracks::Fit(*v),
+                    crate::Tracks::Fit { min, most, fills } => Tracks::Fit {
+                        least: *min,
+                        most: match *most {
+                            0 => Tracks::NO_LIMIT,
+                            most => most.min(Tracks::NO_LIMIT.into()) as u16,
+                        },
+                        fills: *fills,
+                    },
                     crate::Tracks::List(list) => Tracks::List(list.as_slice().into()),
                 },
                 _ => Tracks::default(),
+            }
+        }
+        P::Rows => {
+            style.rows = match value {
+                Value::Tracks(tracks) => match &**tracks {
+                    crate::Tracks::List(list) if !list.is_empty() => Some(list.clone().into()),
+                    _ => None,
+                },
+                _ => None,
             }
         }
         P::Axis => style.axis = case(value, Axis::from_u8, Axis::Vertical),

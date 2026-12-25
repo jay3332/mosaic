@@ -680,6 +680,63 @@ fn constants_wait_for_those_they_need() {
     assert!(text.contains("state @s: int = 43"), "{text}");
 }
 
+/// A picture is written as the call that gives it, and is no reason to compute a constant only when the program runs.
+#[test]
+fn constants_with_pictures() {
+    let mut b = Builder::new();
+    let image = b.program.opaques.push(Opaque {
+        name: "image".into(),
+        foreign: None,
+        close: None,
+    });
+    let image = b.ty(Ty::Opaque(image));
+    let asset = b.intrinsic("asset", &[("path", T::STR)], image);
+    let titled = b.ty(Ty::Tuple(vec![T::STR, image]));
+    let name = make(ExprKind::Concat(vec![string("a"), string(".png")]), T::STR);
+    let title = b.global("title", name);
+    let title = || make(ExprKind::Global(title), T::STR);
+    let picture = b.code(|f| f.call(asset, vec![string("a.png")])).expr;
+    let both = make(ExprKind::Tuple(vec![title(), picture]), titled);
+    let both = b.global("both", both);
+    let pick = make(
+        ExprKind::Field(Box::new(make(ExprKind::Global(both), titled)), 1),
+        image,
+    );
+    let again = make(ExprKind::Tuple(vec![title(), pick]), titled);
+    let again = b.global("again", again);
+    let comp = b.component("A");
+    b.state(comp, "s", make(ExprKind::Global(again), titled));
+    let text = print::program(&run(b.finish(), &OptOptions::default()));
+    assert!(
+        text.contains("again#2: (string, image) = (\"a.png\", asset#0(\"a.png\"))"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_large_constant_is_data_if_it_was_as_large_before() {
+    let mut b = Builder::new();
+    let long = "a page of a book ".repeat(60_000);
+    let half = b.global("half", string(&long));
+    let read = || make(ExprKind::Global(half), T::STR);
+    let joined = |a, b| make(ExprKind::Concat(vec![a, b]), T::STR);
+    let twice = b.global("twice", joined(read(), read()));
+    let whole = b.global("whole", joined(string(&long), string(&long)));
+    let comp = b.component("A");
+    for id in [twice, whole] {
+        b.state(comp, "s", make(ExprKind::Global(id), T::STR));
+    }
+    let after = run(b.finish(), &OptOptions::default());
+    let is_data = |name: &str| {
+        let mut globals = after.globals.iter();
+        let found = globals.find(|global| global.name.as_str() == name);
+        matches!(found.unwrap().value.expr.kind, ExprKind::Const(_))
+    };
+    assert!(is_data("whole"));
+    // The program would be larger with it.
+    assert!(!is_data("twice"));
+}
+
 // Components
 
 #[test]

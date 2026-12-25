@@ -33,8 +33,31 @@ pub struct Manifest {
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
     pub links: Vec<Link>,
+    /// `[assets]`: folders outside of the package whose files the program can have.
+    pub assets: Vec<AssetFolder>,
     /// `[publish]`: what people read about the program before they have it.
     pub publish: Publish,
+}
+
+/// A folder outside of the package that `asset` and the functions beside it find under a name.
+///
+/// ```toml
+/// [assets]
+/// guide = "../docs/guide"
+/// ```
+///
+/// Then `asset.text("guide/start.md")` is the text of `../docs/guide/start.md`. Only the package that is built can have such folders. One that
+/// others use comes without what is around it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct AssetFolder {
+    /// The first part of the paths.
+    pub name: String,
+    /// The name in the file.
+    pub span: Span,
+    /// Relative to the package.
+    pub path: String,
+    /// The path in the file.
+    pub path_span: Span,
 }
 
 /// What packages for systems and stores say about a program. Everything can be left out until something needs it.
@@ -235,6 +258,7 @@ impl Reader<'_> {
             renderer: None,
             dependencies: Vec::new(),
             links: Vec::new(),
+            assets: Vec::new(),
             publish: Publish::default(),
         };
         let (mut name, mut version) = (false, false);
@@ -279,6 +303,13 @@ impl Reader<'_> {
                         manifest.links = read.collect();
                     }
                 }
+                "assets" => {
+                    if let Some(table) = self.table(value, "`{ guide = \"../docs/guide\" }`") {
+                        let read = table.entries.iter();
+                        let read = read.filter_map(|entry| self.asset_folder(entry));
+                        manifest.assets = read.collect();
+                    }
+                }
                 "publish" => {
                     if let Some(table) = self.table(value, "`[publish]`") {
                         manifest.publish = self.publish(table);
@@ -307,6 +338,7 @@ impl Reader<'_> {
                         "renderer",
                         "dependencies",
                         "link",
+                        "assets",
                         "publish",
                     ],
                 ),
@@ -566,6 +598,30 @@ impl Reader<'_> {
         let end = value.end + line.len() as u32;
         let place = Span::new(value.file, end, end);
         Some((place, format!("{line_break}{front}{new}")))
+    }
+
+    fn asset_folder(&mut self, entry: &Entry) -> Option<AssetFolder> {
+        let name = &entry.key;
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', ':']) {
+            let message = format!("`{name}` can't be the name of a folder");
+            let error = Diagnostic::error(CODE, entry.span, message)
+                .note("It is the first part of a path, as `guide` is in `asset.text(\"guide/start.md\")`.");
+            self.errors.push(error);
+            return None;
+        }
+        let path = self.string(&entry.value)?;
+        if path.is_empty() || is_absolute(path) {
+            let message = "the path of a folder is relative to the package";
+            self.errors
+                .push(Diagnostic::error(CODE, entry.value.span, message));
+            return None;
+        }
+        Some(AssetFolder {
+            name: name.clone(),
+            span: entry.span,
+            path: path.to_owned(),
+            path_span: entry.value.span,
+        })
     }
 
     fn link(&mut self, entry: &Entry) -> Option<Link> {

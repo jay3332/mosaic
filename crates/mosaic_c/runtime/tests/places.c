@@ -66,7 +66,7 @@ static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
-  mos_surroundings around = {800, 600, false, false, false, 0, true};
+  mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
   mos_start(&app);
   App *main = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();
@@ -75,7 +75,7 @@ static void themes(void) {
   change(main, MOS_NO_THEME, 1);
   change(main, MOS_NO_THEME, MOS_NO_THEME);
   printf("the window is narrow and dark\n");
-  around = (mos_surroundings){400, 600, true, false, false, 1, true};
+  around = (mos_surroundings){400, 600, true, false, false, 1, true, 0, MOS_NO_CASE};
   mos_surroundings_set(&main->inst.frame, &around), mos_settle();
   change(main, 1, MOS_NO_THEME); // the same theme again
   change(main, 0, MOS_NO_THEME);

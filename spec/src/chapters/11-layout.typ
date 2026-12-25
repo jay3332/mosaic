@@ -64,7 +64,7 @@ An #term[extent] says how large a view wants to be along an axis:
 
 A view fills because something inside it does:
 
-- $v$ fills sideways if it is a `Grid` whose columns are a count, `.fit`, or a list with an `fr`; or if it is a `Row`, `Column`, `Flow`, `Layer` or vertical `Scroll`, and one of its children asks for a weight as $X$.
+- $v$ fills sideways if it is a `Grid` whose columns are a count, `.fit`, `.fill`, or a list with an `fr`; or if it is a `Row`, `Column`, `Flow`, `Layer` or vertical `Scroll`, and one of its children asks for a weight as $X$.
 - $v$ fills upright if it is a `Row`, `Column`, `Layer` or horizontal `Scroll`, and one of its children asks for a weight as $Y$.
 - A `Box` fills along an axis if it has children and all of them ask for a weight there. If only some do, the others say how large the box is, and those that fill are as large as that.
 - A `Layer` that belongs to a view (#sec("layout-layer")) never fills because of its children.
@@ -122,14 +122,14 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 If $v$ is contained upright, $H(v) = "frame"_y (v)$, unless $Y$ is "by width".
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
-*Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, if it is contained upright (#sec("layout-container")), or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
+*Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, if it is contained upright (#sec("layout-container")), or if it is a `Row`, `Column`, `Box`, `Layer`, horizontal `Scroll`, or a `Grid` with an `fr` in its `rows`, with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
 
 A view _can be cut short_, which means that it can be less high than its content, if one of these is true:
 
 - It holds a scroll.
 - Its `clip` is true, and it isn't an `Image` or `Icon`.
 - It is a `TextInput` with `multiline`, which scrolls what doesn't fit.
-- It is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that can be cut short and whose $Y$ is `.auto`, `.hug` or a weight. In a parent whose main axis isn't vertical, the child must also be stretched (#sec("layout-row-heights")), because otherwise it doesn't follow the height of its parent.
+- It is a `Row`, `Column`, `Box`, `Layer`, horizontal `Scroll`, or a `Grid` with an `fr` in its `rows`, with a child that can be cut short and whose $Y$ is `.auto`, `.hug` or a weight. In a parent whose main axis isn't vertical, the child must also be stretched (#sec("layout-row-heights")), because otherwise it doesn't follow the height of its parent.
 
 == Row and Column <layout-row>
 
@@ -178,22 +178,23 @@ A row places each child up and down in one of these ways: at the top, in the mid
 ]
 
 #table(
-  columns: (1.3fr, 1fr, 1fr, 1fr),
-  table.header[`Align`][Sideways][Upright][Upright in a cell],
-  [`.top_start`], [start], [top], [top],
-  [`.top`], [middle], [top], [top],
-  [`.top_end`], [end], [top], [top],
-  [`.start`], [start], [top], [middle],
-  [`.center`], [middle], [middle], [middle],
-  [`.end`], [end], [bottom], [middle],
-  [`.bottom_start`], [start], [bottom], [bottom],
-  [`.bottom`], [middle], [bottom], [bottom],
-  [`.bottom_end`], [end], [bottom], [bottom],
-  [`.stretch`], [stretched], [stretched], [stretched],
-  [`.baseline`], [start], [baseline], [top],
+  columns: (1.3fr, 1fr, 1fr, 1fr, 1fr),
+  table.header[`Align`][Sideways][Upright][Upright in a `Box`][Sideways in a `Grid`],
+  [`.top_start`], [start], [top], [top], [start],
+  [`.top`], [middle], [top], [top], [middle],
+  [`.top_end`], [end], [top], [top], [end],
+  [`.start`], [start], [top], [middle], [stretched],
+  [`.center`], [middle], [middle], [middle], [stretched],
+  [`.end`], [end], [bottom], [middle], [stretched],
+  [`.bottom_start`], [start], [bottom], [bottom], [start],
+  [`.bottom`], [middle], [bottom], [bottom], [middle],
+  [`.bottom_end`], [end], [bottom], [bottom], [end],
+  [`.stretch`], [stretched], [stretched], [stretched], [stretched],
+  [`.baseline`], [start], [baseline], [top], [stretched],
 )
 
-The last column is for the children of a `Box` or a `Grid` (#sec("layout-box")). There `.start` is the middle of the side at the start, so that the first nine names are nine places.
+The last two columns take the place of the ones before them for the children of a `Box` (#sec("layout-box")) and of a `Grid` (#sec("layout-grid")). In a `Box`, `.start` is the middle of the side at the start, so that the first nine names are nine places.
+In a `Grid`, `.start`, `.center`, `.end` and `.baseline` are only about the height, as in a `Row`, and the six names with `top` and `bottom` are places in the cell.
 
 Let $A$ be the largest distance from the top to the baseline (#sec("layout-baselines")) of the children that are placed by it, each with its own height, and $B$ the largest distance from the baseline to the bottom.
 The height of the line is the largest of $A + B$ and the own heights of the other children. $H$ of a row is that and $"inset"_y$.
@@ -299,8 +300,8 @@ Widths are those of "Width alone" in the width of the cell.
 
 #algorithm("Place in a cell", takes: [a child $c$ and a cell with the size $(C_x, C_y)$], gives: [its height and place])[
   + If $Y$ is a percentage $p$, the height is $"limit"_y (c, p C_y)$. If $c$ is stretched up and down (#sec("layout-row-heights")), it is $"limit"_y (c, C_y)$. Otherwise it is the own height.
-  + Take `align_self`, or if that is unset, the parent's `align`. $x$ is 0, $(C_x - w) \/ 2$ or $C_x - w$, by the sideways part.
-  + $y$ is 0, $(C_y - h) \/ 2$ or $C_y - h$, by the upright part in a cell. It is 0 if $c$ is stretched and $Y$ is `.auto`.
+  + Take `align_self`, or if that is unset, the parent's `align`. $x$ is 0 at the start or if $c$ is stretched, $(C_x - w) \/ 2$ in the middle, and $C_x - w$ at the end.
+  + $y$ is 0 at the top or by its baseline, $(C_y - h) \/ 2$ in the middle, and $C_y - h$ at the bottom. It is 0 if $c$ is stretched and $Y$ is `.auto`.
 ]
 
 So a child that fills but is limited by `max_height` is placed by the alignment, in the space that it leaves.
@@ -318,10 +319,13 @@ Box(background: color.surface_raised) {
 *Columns.* `columns` gives a list of tracks. Each is a length, a weight, or hugs.
 
 - A count $k$ is $max(k, 1)$ tracks of `1fr`.
-- `.fit(min: m)` is as many tracks of `1fr` as fit. With the content width $S$ and $m' = min(max(m, 1), max(S, 1))$ there are $max(1, floor((S + "gap") \/ (m' + "gap")))$. To find the content widths of the grid, it is one track.
+- `.fit(min: m)` is as many tracks of `1fr` as fit. With the content width $S$ and $m' = min(max(m, 1), max(S, 1))$ there are $max(1, floor((S + "gap") \/ (m' + "gap")))$, but at most `most` if that is more than 0. To find the content widths of the grid, it is one track.
+- `.fill(min: m)` is the same, but tracks that no child covers when the cells are filled are left out. If the grid has no children, one is left.
 - In a list, `px` and `fr` are lengths and weights. Every other extent hugs. An empty list is one track of `1fr`.
 
-*Cells.* A child covers `column_span` columns, but at least 1 and at most all. In a grid with `.fit`, a span of more than 1 covers all columns. It covers `row_span` rows, at least 1.
+*Rows.* `rows` is such a list for the rows from the top. A row that isn't in it hugs. There are as many rows as the children cover, and at least as many as the list has.
+
+*Cells.* A child covers `column_span` columns, but at least 1 and at most all, and `.all` covers all. In a grid with `.fit` or `.fill`, nobody knows how many columns there are, so a view covers one of them or `.all`. A greater number that is only known when the program runs covers all columns too. It covers `row_span` rows, at least 1.
 
 #algorithm("Fill cells", takes: [the children and the number of columns $k$], gives: [a first column and row for each])[
   + Start at row 0 and column 0.
@@ -332,6 +336,10 @@ Box(background: color.surface_raised) {
 ]
 
 Cells that are left out are never filled later. `z` and `align_self` don't change the order.
+
+#error-rule("layout.column_span")[A number above 1 is written as the `column_span` of a view in a `Grid` whose `columns` are `.fit` or `.fill`, whichever condition holds.]
+
+#note[So with `.fill`, all columns stay as soon as one child covers more than one, and otherwise there are at most as many as there are children.]
 
 *Sizes of tracks that hug.* The same steps are used for columns and for rows. Each child $c$ needs three sizes: a given one, a least one and a natural one.
 
@@ -355,7 +363,7 @@ With the content width $S$, let $f$ be $S$ less the lengths, the hugging columns
 A child has the width of "Width alone" in the space of its columns and the gaps between them.
 
 *Content widths.* Let the columns with weights be 0 wide, and $G$ the sum of all columns and gaps. For each child $c$ that covers such columns, with the weight $W_c$ together, let $u_c$ be $n(c)$ less its tracks and the gaps between them, divided by $max(W_c, 1)$. Let $u$ be the largest $u_c$, or 0.
-Then $N = G + u W$ and $L = G$, each with $"inset"_x$. With `.fit`, $L$ is at least the largest $l(c)$, calculated as in a `Box`.
+Then $N = G + u W$ and $L = G$, each with $"inset"_x$. With `.fit` and `.fill`, $L$ is at least the largest $l(c)$, calculated as in a `Box`.
 
 *Heights.* Children are placed up and down as in a row (#sec("layout-row-heights")). Those placed by their baseline and starting in the same row are moved down so that their baselines are at the largest one, $A$. Let $z(c)$ be this move, $A$ less the child's baseline, and 0 for the others.
 The needs for rows are:
@@ -363,9 +371,26 @@ The needs for rows are:
 - least and natural: $h(c) + z(c)$.
 - given: the same if $Y$ is a length, otherwise $max("min_height", "frame"_y (c)) + z(c)$.
 
-All rows hug, and the gap between rows is `line_gap`, or `gap` if that is unset. $H$ is the sum of the rows and the gaps, and $"inset"_y$.
-If the grid is given more height and its `align` is `.stretch`, the rest is divided equally among the rows.
+Children that cover a row with a weight are left out, as for columns. The gap between rows is `line_gap`, or `gap` if that is unset.
+The height of the content is that of the content widths: with the natural needs in place of $n(c)$, $H = G + u W$, and $"inset"_y$.
+
+When the grid has its height, let $S$ be the height of the content box, and $f$ be $S$ less the lengths, the hugging rows and the gaps, but at least 0. A row with the weight $g$ is $f g \/ max(W, 1)$ high.
+If something is left over then, and the `align` of the grid is `.stretch`, it is divided equally among the rows that aren't in `rows`.
 Each child is then placed in its cell as in a `Box`, and moved down by $z(c)$.
+
+#note[So rows with a weight give way to their content, and what is higher than its row sticks out. A `Scroll` in one can be cut short, so it scrolls. If the height of the grid follows from its content, `rows: [1fr, 1fr]` makes both rows as high as the higher one needs to be.]
+
+#example[A page with a head, a part that takes the rest, and a foot. The scroll is as high as what the other two leave.
+```mosaic
+component Letter {
+  property text: string
+  Grid(columns: 1, rows: [.hug, 1fr, .hug], gap: space.md, height: .fill) {
+    Heading("Letter")
+    Scroll { text }
+    Button(on click => {}) { "Answer" }
+  }
+}
+```]
 
 == Flow <layout-flow>
 
@@ -473,11 +498,13 @@ $N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the p
 + An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.
 + If $Y$ is "by width", the limits of the height become limits of the width, so that the ratio stays. $N$ becomes $max(min(N, "wide"("max_height")), "wide"(max("min_height", "frame"_y)))$, where unset limits are left out. $L$ likewise, unless the picture gives way.
 
-*In a line.* For an `Image` or `Icon`, $m$ in the table of #sec("layout-row-widths") is 0 unless `min_width` is set. For an `Image` without `max_width` whose $X$ is neither a length nor a percentage, except in a `Scroll`, $M$ is the content width of the parent. In a `Box`, and for `.fit`, $l(c)$ is $max("min_width", "frame"_x)$ if $X$ isn't a length.
+*In a line.* For an `Image` or `Icon`, $m$ in the table of #sec("layout-row-widths") is 0 unless `min_width` is set. For an `Image` without `max_width` whose $X$ is neither a length nor a percentage, except in a `Scroll`, $M$ is the content width of the parent. In a `Box`, and for `.fit` and `.fill`, $l(c)$ is $max("min_width", "frame"_x)$ if $X$ isn't a length.
 In a `Scroll` both ways, a picture whose `min_width` is set, and that is neither a weight nor stretched, is $"limit"_x (N)$ wide.
 
 An `Image` whose size isn't known yet is 0 by 0, without a ratio. When it is known, layout runs again.
-`fit` says how the picture is painted into the content box, and changes no box: `.cover` fills the box and cuts what is outside, `.contain` shows all of the picture, both with its own ratio and in the middle; `.fill` stretches it; `.natural` paints it in its own size in the middle, and cuts it at the box.
+`fit` says how the picture is painted into the content box, and changes no box: `.cover` fills the box and cuts what is outside, `.contain` shows all of the picture, both with its own ratio; `.fill` stretches it; `.natural` paints it in its own size, and cuts it at the box.
+The `align` of an `Image` says where: the point that it names in the picture lies on the same point of the content box. With `.top`, the upper edges are one, and what is too much is cut at the bottom. It is `.center` unless it is set, and `.stretch` and `.baseline` are the same as that. Start and end change places from right to left.
+An `Icon` whose data says `mirrors` is painted mirrored in a window from right to left: left and right of the drawing change places. Its box is the same.
 
 == Rounding <layout-rounding>
 
@@ -489,7 +516,7 @@ Because edges are rounded and not sizes, two boxes that meet still meet. A borde
 *Terminal.* One cell is 8px wide and 16px high. Before layout, every length in the layout properties of a view is rounded to whole cells, along its axis: to the nearest one, and up from the middle.
 Widths, heights, limits, tracks and borders that are more than 0 become at least one cell. Padding and gaps can become 0. Percentages and shares can still end between cells. Their edges are rounded when painting, as on any screen.
 
-#choice[An implementation may calculate with binary32 numbers instead of real ones, in any order of additions. Then every edge must be within 1/64px of the exact result, for windows up to 16384px and trees whose exact result doesn't change by more than that when an input does. When it decides whether something fits into a line, of a `Flow` or of text, or how many tracks `.fit` has, it may accept up to 1/64px too much.]
+#choice[An implementation may calculate with binary32 numbers instead of real ones, in any order of additions. Then every edge must be within 1/64px of the exact result, for windows up to 16384px and trees whose exact result doesn't change by more than that when an input does. When it decides whether something fits into a line, of a `Flow` or of text, or how many tracks `.fit` and `.fill` have, it may accept up to 1/64px too much.]
 
 == Container size <layout-container>
 

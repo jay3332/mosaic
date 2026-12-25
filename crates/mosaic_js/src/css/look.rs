@@ -26,6 +26,8 @@ const CURSORS: &[&str] = &[
     "move",
     "ew-resize",
     "ns-resize",
+    "nesw-resize",
+    "nwse-resize",
     "not-allowed",
     "wait",
     "none",
@@ -195,8 +197,10 @@ pub(crate) fn add(
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
     copy(PropId::Font, "font", Format::Font);
+    let points = if setting.can_mirror { SIDED } else { POINTS };
     if is_picture {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
+        copy(PropId::Align, "object-position", Format::Word(points));
     }
     let degrees = match setting.normal.flips {
         true => Format::IconDegrees,
@@ -247,7 +251,6 @@ pub(crate) fn add(
         look.set("position", "relative");
     }
     background(look, kind, state, setting);
-    let points = if setting.can_mirror { SIDED } else { POINTS };
     if let Some(point) = state.text(PropId::TransformOrigin, Format::Word(points)) {
         look.set("transform-origin", point);
     }
@@ -326,10 +329,16 @@ pub(crate) fn add(
     }
 }
 
-/// Adds what an image has that is an element in the view: how it fits, and corners like those of the view inside of its border.
-pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
-    if let Some(fit) = state.text(PropId::Fit, Format::Word(FITS)) {
-        look.set("object-fit", fit);
+/// Adds what an image has that is an element in the view: how it fits and where it is, and corners like those of the view inside of its border.
+pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
+    let points = if setting.can_mirror { SIDED } else { POINTS };
+    for (prop, name, words) in [
+        (PropId::Fit, "object-fit", FITS),
+        (PropId::Align, "object-position", points),
+    ] {
+        if let Some(text) = state.text(prop, Format::Word(words)) {
+            look.set(name, text);
+        }
     }
     let [top, end, bottom, start] = EDGES.map(|edge| state.length(edge));
     let edges = [

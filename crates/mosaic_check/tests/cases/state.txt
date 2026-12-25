@@ -545,7 +545,7 @@ func wide() -> bool = window.width > 3px
 const is_dark = dark
 service s { computed w = window.width; func d() -> bool = dark }
 component A { Text("${window.depth} ${window}") }
-component B { consume window; Text("${window.width > 3px}", on click => window.set_title("a")) }
+component B { consume window; Text("${window.width > 3px}", on click => window.open_url("https://a.example")) }
 component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}") }
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
@@ -557,6 +557,18 @@ component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}
 >>   note: a function gets it as an argument, from the component that calls it
 >> type.unknown_member 4:30 `depth`: `window` has `width` and `height`, and no `depth`
 >> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width` and `window.height`
+
+## the title of a window isn't set
+component A {
+  consume window
+  state unread = 0
+  mount { window.set_title("$unread") }
+  Text("${window.title}")
+}
+>> type.unknown_member 4:18 `set_title`: the service `window` has no member `set_title`
+>>   note: a component says the title of its window with `page(title: …)`, and it follows the state
+>> type.unknown_member 5:18 `title`: the service `window` has no member `title`
+>>   note: a component says the title of its window with `page(title: …)`, and it follows the state
 
 ## async computed values
 component A {

@@ -120,7 +120,7 @@ impl Checker<'_> {
             ("Extent", TypeTable::PX) => "length",
             ("Extent", TypeTable::RATIO) => "part",
             ("Extent", TypeTable::FR) => "weight",
-            ("Tracks", TypeTable::INT) => "count",
+            ("Tracks" | "ColumnSpan", TypeTable::INT) => "count",
             ("Tracks", _) => match *self.kind(from) {
                 Ty::List(item) if self.is_extent(item) => "list",
                 _ => return None,
@@ -144,7 +144,7 @@ impl Checker<'_> {
     }
 
     /// The number of a case by its name.
-    pub(super) fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
+    pub(crate) fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
         let Ty::Enum(id, _) = self.kind(ty) else {
             return None;
         };

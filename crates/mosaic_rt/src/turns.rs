@@ -131,6 +131,8 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             right_to_left: appearance.right_to_left,
             theme,
             can_hover: appearance.can_hover,
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -246,6 +248,36 @@ pub(crate) fn appearance(new: Appearance) {
             rt.show_around(window);
             rt.themes_changed();
             Some(told)
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+}
+
+/// Tells the program if texts have other sizes in a window than before, because it has other fonts. That is a turn.
+fn notice_fonts(window: usize) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        if !this.is_open() || !this.has_other_fonts() {
+            return None;
+        }
+        this.around.fonts = this.around.fonts.wrapping_add(1);
+        Some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// Tells the program whether values can be stored. Each window has a turn.
+pub(crate) fn storage_problem() {
+    for window in 0..with(|rt| rt.windows.len()) {
+        let changed = with(|rt| {
+            let now = rt.storage_problem as u8;
+            let this = &mut rt.windows[window];
+            let before = std::mem::replace(&mut this.around.storage_problem, now);
+            (this.is_open() && before != now).then_some((this.frame, this.around))
         });
         if let Some((frame, around)) = changed {
             tell_around(frame, &around);
@@ -375,6 +407,7 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
 
 /// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
 pub(crate) fn layout(window: usize, now: f64) -> Frame {
+    notice_fonts(window);
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
@@ -415,6 +448,7 @@ pub(crate) fn arrivals() {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, made) => crate::images::came(number, made),
+            Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(window, position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();

@@ -14,7 +14,7 @@ export const layers = [];
  * `_sizes` and `_runs`: what makes layers follow their own size, and views that they are beside, however those move. `_made`: how many there were. `_moves`: they are
  * put into another order, in which the focus moves without a reason.
  */
-export const placing = { _sizes: undefined, _runs: false, _made: 0, _moves: false };
+export const placing = { _sizes: undefined, _runs: false, _made: 0, _moves: false, _window: undefined };
 /** Whether a layer is beside its parent, and not in the window or where the pointer was. */
 export const isBeside = ({ _anchor: anchor }) => anchor > 6 && anchor < 14;
 export const placeAll = () => {
@@ -133,15 +133,23 @@ export const watchBack = el => {
     if (layers.includes(el)) watchBack(el);
   };
 };
+/** The layers of the window that is in front. Only a test has several. */
+export const layersHere = () => {
+  let all = layers;
+  if (placing._window) all = all.filter(el => placing._window.contains(el));    //?WINDOWS
+  return all;
+};
 /** The modal layer in front and those that lie in front of it, or nothing without one. */
 export const frontLayers = () => {
-  const i = layers.findLastIndex(el => el._layer._modal);
-  return i < 0 ? [] : layers.slice(i);
+  const all = layersHere(), i = all.findLastIndex(el => el._layer._modal);
+  return i < 0 ? [] : all.slice(i);
 };
+/** The layer that an element is in, which can be the element, or null. */
+export const layerOf = el => nearest(el, n => n._layer) || null;
 /** Whether an element is behind a modal layer, where nothing can be used. */
 export const isBehind = el => {
   const front = frontLayers();
-  return !!front[0] && !front.includes(nearest(el, n => n._layer));
+  return !!front[0] && !front.includes(layerOf(el));
 };
 /** For `focusin`: something behind a modal layer got the focus from the browser's own controls, or from assistive technology. */
 export const keepInside = e => {
@@ -157,27 +165,30 @@ export const tabAround = back => {
   return true;
 };
 /** The layer in front that takes keys. A tooltip doesn't. */
-export const frontLayer = () => layers.findLast(el => el._layer._dismiss || el._layer._modal);
+export const frontLayer = () => layersHere().findLast(el => el._layer._dismiss || el._layer._modal);
 /** Asks it to close. True when there is one. */
 export const dismissTop = () => {
   const el = frontLayer();
   if (el?._layer._dismiss) turn(el._layer._dismiss);
   return !!el;
 };
-/** Where the pointer went down last. */
-export const pointed = { _target: undefined, _at: { x: 0, y: 0 } };
+/** Where the pointer went down last, and the layers that were there then: the same press doesn't close one that it opens. */
+export const pointed = { _target: undefined, _at: { x: 0, y: 0 }, _layers: [] };
 export const onPointed = e => {
   pointed._target = e.target;
+  pointed._layers = layers.slice();
   pointed._at = { x: e.clientX, y: e.clientY };
 };
-/** For `click` on the document, in the capture phase: closes layers that the press and the click were outside of. What a layer is beside counts as inside, unless that is modal. */
+/** For `click` on the document, in the capture phase: closes layers that a press began and ended outside of. What a layer is beside counts as inside, unless that is modal. */
 export const onClickOutside = e => {
   if (!e.detail) return;
   if (press._over) return;                                      //?PRESS
+  // The browser gives the click to what is around both ends of the press, so that doesn't say where it ended.
+  const end = document.elementFromPoint?.(e.clientX, e.clientY) || e.target;
   let closed = false;
-  for (const el of layers.slice().reverse()) {
+  for (const el of layersHere().filter(el => pointed._layers.includes(el)).reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
-    if (home.contains(e.target) || home.contains(pointed._target) || modal && closed) break;
+    if (home.contains(end) || home.contains(pointed._target) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
     if (modal) break;
   }

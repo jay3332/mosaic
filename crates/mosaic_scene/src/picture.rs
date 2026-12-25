@@ -420,7 +420,7 @@ impl Scene {
             if picture.drawing.is_none() || area.is_empty() || own_width.min(own_height) <= 0.0 {
                 return;
             }
-            let all = fitted(fit, picture.size, &area, scale);
+            let all = fitted(fit, MIDDLE, picture.size, &area, scale);
             let by = (all.width() / own_width).max(all.height() / own_height);
             f(image, by * self.enlarged(ix));
         };
@@ -459,8 +459,12 @@ impl Scene {
     }
 }
 
-/// Where all of a picture goes so that it fits a box.
-pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRect {
+/// The middle of a box, as [`origin_of`](crate::look::origin_of) gives it.
+pub(crate) const MIDDLE: (f32, f32) = (0.5, 0.5);
+
+/// Where all of a picture goes so that it fits a box. `at` says which point of the picture lies on the same point of the box, as parts of
+/// width and height.
+pub(crate) fn fitted(fit: Fit, at: (f32, f32), picture: Size, area: &PxRect, scale: f32) -> PxRect {
     let (width, height) = (area.width(), area.height());
     let (own_width, own_height) = (picture.width, picture.height);
     if own_width <= 0.0 || own_height <= 0.0 {
@@ -473,8 +477,16 @@ pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRe
         Fit::None => scale,
     };
     let (w, h) = (own_width * by, own_height * by);
-    // The free space on both sides is divided into whole pixels, so that nothing gets blurred that doesn't have to.
-    let side = |low: f32, room: f32, size: f32| low + ((room - size) * 0.5 + 0.01).floor();
+    // The free space on both sides is divided into whole pixels, so that nothing gets blurred that doesn't have to. At the end there is
+    // nothing to divide, and a part of a pixel would be left open.
+    let side = |low: f32, room: f32, size: f32, at: f32| {
+        let free = (room - size) * at;
+        low + if at < 1.0 {
+            (free + 0.01).floor()
+        } else {
+            free
+        }
+    };
     let even = |v: f32| {
         if (v - v.round()).abs() < 0.01 {
             v.round()
@@ -483,7 +495,12 @@ pub(crate) fn fitted(fit: Fit, picture: Size, area: &PxRect, scale: f32) -> PxRe
         }
     };
     let (w, h) = (even(w), even(h));
-    PxRect::new(side(area.left, width, w), side(area.top, height, h), w, h)
+    PxRect::new(
+        side(area.left, width, w, at.0),
+        side(area.top, height, h, at.1),
+        w,
+        h,
+    )
 }
 
 #[cfg(test)]
@@ -494,11 +511,32 @@ mod tests {
     #[test]
     fn fitting() {
         let area = PxRect::new(10.0, 10.0, 100.0, 50.0);
-        let fit = |fit| fitted(fit, Size::new(20.0, 20.0), &area, 2.0);
+        let fit = |fit| fitted(fit, MIDDLE, Size::new(20.0, 20.0), &area, 2.0);
         assert_eq!(fit(Fit::Fill), area);
         assert_eq!(fit(Fit::Cover), PxRect::new(10.0, -15.0, 100.0, 100.0));
         assert_eq!(fit(Fit::Contain), PxRect::new(35.0, 10.0, 50.0, 50.0));
         assert_eq!(fit(Fit::None), PxRect::new(40.0, 15.0, 40.0, 40.0));
+    }
+
+    #[test]
+    fn corners_and_edges() {
+        let area = PxRect::new(10.0, 10.0, 100.0, 50.0);
+        let place = |fit, at| fitted(fit, at, Size::new(20.0, 20.0), &area, 2.0);
+        // The top of a picture that is too high, and its bottom.
+        assert_eq!(place(Fit::Cover, (0.5, 0.0)).top, 10.0);
+        assert_eq!(place(Fit::Cover, (0.5, 1.0)).bottom, 60.0);
+        assert_eq!(place(Fit::Contain, (0.0, 0.5)).left, 10.0);
+        assert_eq!(place(Fit::Contain, (1.0, 0.5)).right, 110.0);
+        assert_eq!(
+            place(Fit::None, (1.0, 1.0)),
+            PxRect::new(70.0, 20.0, 40.0, 40.0)
+        );
+        assert_eq!(place(Fit::Fill, (1.0, 1.0)), area);
+        // Nothing stays open at the end if the picture ends within a pixel.
+        let odd = fitted(Fit::Cover, (1.0, 0.5), Size::new(33.0, 20.0), &area, 1.0);
+        assert_eq!((odd.left, odd.right), (10.0, 110.0));
+        let high = fitted(Fit::Cover, (0.5, 1.0), Size::new(33.0, 20.0), &area, 1.0);
+        assert_eq!(high.bottom, 60.0);
     }
 
     #[test]

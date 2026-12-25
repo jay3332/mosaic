@@ -519,10 +519,16 @@ impl<'a> Body<'_, 'a> {
     /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
     fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
         let span = call.span;
+        let only_waits = self.only_waits(&call);
         let started = self.start(call);
-        if started.ty != TypeTable::ERROR
-            && let Some(lost) = self.lost_error(span, result, true)
-        {
+        if started.ty == TypeTable::ERROR {
+            return started;
+        }
+        if only_waits {
+            let message =
+                "this only lets time pass, and nothing waits for it, so the code goes on at once";
+            self.report(self.no_pause(span, message));
+        } else if let Some(lost) = self.lost_error(span, result, true) {
             self.report(lost);
         }
         started

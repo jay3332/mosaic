@@ -13,6 +13,8 @@ const [NONE, LOOKING, WEBGPU, WEBGL] = [0, 1, 2, 3];
 // Items in a row of a texture, and in a group. The shaders say the same.
 const ROW = 2048;
 const GROUP = 64;
+// Stands after the numbers that come from a card with WebGL. If the context is lost, browsers give zeros, and only say later that it is.
+const MARK = 0x6d6f7361;
 
 // Things with numbers, which are used again. 0 is none.
 class Slots {
@@ -189,10 +191,10 @@ class WebGpu {
   read(buffer) {
     const { device } = this;
     const { size } = buffer;
-    const work = { state: WAITING };
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
     const here = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const work = { state: WAITING, end: () => here.destroy() };
     this.bring(device.createCommandEncoder(), buffer.all, 0, size, here);
     const problems = Promise.all([device.popErrorScope(), device.popErrorScope()]);
     this.finish(work, async () => {
@@ -201,7 +203,6 @@ class WebGpu {
       if (problem) throw problem;
       // It stays mapped until the program has taken it.
       work.words = new Uint32Array(here.getMappedRange());
-      work.end = () => here.destroy();
     });
     return work;
   }
@@ -237,6 +238,8 @@ class WebGl {
   step = ROW;
   latency = Infinity;
   why = 'the graphics card was reset';
+  // Whether the numbers of some work never came.
+  isGone = false;
   // How often the times of the clock were wrong.
   stumbles = 0;
 
@@ -244,12 +247,16 @@ class WebGl {
     const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { alpha: false, antialias: false, depth: false });
     if (!gl) throw new Error('there is no WebGL 2');
     const card = new WebGl(gl);
+    // Returns to the browser for a moment. With `setTimeout` that would take 4 ms, or a second in a page that nobody sees.
+    const { port1, port2 } = new MessageChannel();
+    const pause = () => new Promise((resolve) => ((port1.onmessage = resolve), port2.postMessage(0)));
     for (let i = 0; i < 3; i++) {
       const before = performance.now();
       const work = { sync: card.fence() };
-      while (card.look(work) === WAITING) await new Promise((resolve) => setTimeout(resolve));
+      while (card.look(work) === WAITING) await pause();
       card.latency = Math.min(card.latency, performance.now() - before);
     }
+    port1.close();
     return card;
   }
 
@@ -278,7 +285,7 @@ void main() {
   }
 
   get isLost() {
-    return this.gl.isContextLost();
+    return this.isGone || this.gl.isContextLost();
   }
 
   link(text) {
@@ -411,8 +418,10 @@ void main() {
   pack(x, y, width, height, format, size) {
     const { gl } = this;
     const pixels = gl.createBuffer();
+    const length = 4 * size * width * height;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, 4 * size * width * height, gl.STREAM_READ);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, length + 4, gl.STREAM_READ);
+    gl.bufferSubData(gl.PIXEL_PACK_BUFFER, length, new Uint32Array([MARK]));
     gl.readPixels(x, y, width, height, format, gl.UNSIGNED_INT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     return pixels;
@@ -420,12 +429,13 @@ void main() {
 
   unpack(pixels, words) {
     const { gl } = this;
-    const all = new Uint32Array(words);
+    const all = new Uint32Array(words + 1);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, all);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.deleteBuffer(pixels);
-    return all;
+    if (all[words] !== MARK) this.isGone = true;
+    return all.subarray(0, words);
   }
 
   fence() {
@@ -522,11 +532,11 @@ void main() {
     work.sync = null;
     work.end?.(work);
     work.end = null;
-    return DONE;
+    return this.isLost ? LOST : DONE;
   }
 
+  // What is gone already may be named again.
   forget(work) {
-    if (!work.sync) return;
     this.gl.deleteSync(work.sync);
     work.pixels.forEach((pixels) => this.gl.deleteBuffer(pixels));
     if (work.query) this.gl.deleteQuery(work.query);
@@ -540,6 +550,10 @@ void main() {
 export function connect(only) {
   const compute = { imports: {}, memory: null, card: null };
   let state = NONE;
+  // Whether nothing was found, which nobody knows yet.
+  let hasFailed = false;
+  // Whether a `Compute` has the card. Only one can: it gives it back when it goes away, and nobody else could tell its lists from others.
+  let isTaken = false;
   // Goes up when a card is given back, so that one that is found later isn't used.
   let round = 0;
   let why = '';
@@ -577,15 +591,26 @@ export function connect(only) {
     if (mine !== round) return;
     why = problem;
     state = NONE;
+    hasFailed = true;
   };
   Object.assign(compute.imports, {
     mc_now: () => performance.now(),
-    // Looks for a card if nobody does: which kind it is, or 0 if there is none.
+    // Gives a card to a `Compute`: which kind it is, or 0 if there is none for it. Looks for one if nobody does.
     mc_open() {
-      if (state === NONE && !compute.card) {
+      if (isTaken) {
+        why = 'another `Compute` of this page has the graphics card';
+        return NONE;
+      }
+      if (hasFailed) {
+        // Who asks again wants another try.
+        hasFailed = false;
+        return NONE;
+      }
+      if (state === NONE) {
         state = LOOKING;
         look();
       }
+      isTaken = state === WEBGPU || state === WEBGL;
       return state;
     },
     mc_state: () => state,
@@ -594,6 +619,7 @@ export function connect(only) {
       compute.card?.close();
       compute.card = null;
       state = NONE;
+      isTaken = false;
     },
     mc_is_lost: () => Number(!compute.card || compute.card.isLost),
     mc_latency: () => compute.card.latency,
@@ -617,13 +643,19 @@ export function connect(only) {
         return slots.work.add(work);
       }),
     mc_read: (buffer) => attempt(() => slots.work.add(compute.card.read(slots.buffers.get(buffer)))),
-    // Whether work is done. Afterwards the other functions say what became of it.
+    // Whether work is done. Afterwards the other functions say what became of it. What failed keeps its number until it is forgotten.
     mc_answer(ticket) {
       const work = slots.work.get(ticket);
-      const state = compute.card.isLost ? LOST : compute.card.look(work);
-      if (state === WAITING) return state;
-      why = work.why ?? '';
-      last = slots.work.take(ticket);
+      let state = LOST;
+      try {
+        if (!compute.card.isLost) state = compute.card.look(work);
+      } catch (error) {
+        // Such as no memory for the numbers here.
+        state = REFUSED;
+        work.why = String(error.message || error);
+      }
+      if (state === DONE) last = slots.work.take(ticket);
+      else if (state !== WAITING) why = work.why ?? '';
       return state;
     },
     mc_stopped: () => last.stopped ?? -1,

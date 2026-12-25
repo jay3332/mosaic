@@ -357,22 +357,37 @@ impl<'a> Checker<'a> {
             .filter(|(_, g)| !self.modules[g.module].is_std && !self.is_out_of_sight(g.module))
             .map(|(id, _)| id)
             .collect();
-        let proofs = std::mem::take(&mut self.pending_proofs);
         let generic = generic.iter().copied();
         let generic = generic.filter(|id| !self.modules[self.funcs[*id].module].is_std);
         let generic: Vec<FuncId> = generic.collect();
-        if own.is_empty() && proofs.is_empty() && generic.is_empty() {
+        if own.is_empty()
+            && generic.is_empty()
+            && self.pending_proofs.is_empty()
+            && self.opener.is_empty()
+        {
             return;
         }
+        let mut proofs = Vec::new();
         let (mut found, mut slow) = (Vec::new(), Vec::new());
         let mut is_generic = false;
-        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        let (mut evaluator, unknown) = loop {
+            // Files that were read have more of them.
+            proofs.append(&mut self.pending_proofs);
+            let mut evaluator = self.evaluator();
+            let unknown = self.open_files(&mut evaluator);
+            if !self.opener.wants_more() {
+                break (evaluator, unknown);
+            }
+            drop(evaluator);
+            self.read_wanted();
+        };
         let everything = !proofs.is_empty();
         let all = self.globals.iter_enumerated();
         // Those of the library that nothing uses may have no value yet.
         let all = all.filter(|(_, g)| g.state == GlobalState::Done);
         let all = all.map(|(id, _)| id);
-        let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
+        let all: Vec<GlobalId> = all.collect();
+        let roots = if everything { all } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
             let value = &self.program.globals[id];
@@ -400,6 +415,7 @@ impl<'a> Checker<'a> {
                 found.push(self.stops(func.name, value.span, &places, &why));
             }
         }
+        let mut refused = Vec::new();
         for proof in proofs {
             let mut holds = true;
             let mut otherwise = proof.otherwise;
@@ -415,15 +431,26 @@ impl<'a> Checker<'a> {
                 }
             }
             if !holds {
-                found.push(otherwise);
+                refused.push(otherwise);
             }
         }
+        found.extend(crate::body::limited(refused));
         drop(evaluator);
+        self.put_files_in(&unknown);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {
             // All of them again, with those that were too much work.
             found = self.evaluate_generic();
         } else {
+            // A path in it that can't be computed says more, and where.
+            slow.retain(|slow| {
+                let of = slow.place_in_code();
+                let is_told = |d: &Diagnostic| {
+                    let at = d.place_in_code();
+                    d.is_error() && at.file == of.file && of.start <= at.start && at.end <= of.end
+                };
+                !self.diagnostics.iter().any(is_told)
+            });
             found.append(&mut slow);
         }
         self.diagnostics.extend(found);

@@ -10,6 +10,7 @@ mod order;
 mod paths;
 mod purity;
 mod sizes;
+mod spans;
 mod views;
 pub(crate) mod walk;
 
@@ -28,6 +29,7 @@ impl Checker<'_> {
         self.keys();
         self.labels();
         self.sizes();
+        self.spans();
         self.endless_views();
         self.missing_implementations();
         self.same_defaults();

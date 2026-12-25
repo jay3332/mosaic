@@ -4,16 +4,17 @@
 import { stop, stopped } from './stop.js';
 import { inside, untilIdle } from './outside.js';
 import { advance } from './test.js';
-import { child, now, top, turn } from './tree.js';
+import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
-import { frontLayers, placeLayers } from './layer.js';
+import { frontLayers, placeLayers, placing } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
+import { titleIn } from './service.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
 export const hands = { _view: undefined, _over: undefined, _time: 0 };
@@ -29,7 +30,8 @@ export const ROLES = [
 export const WORDS = {
   __proto__: null, img: 'image', textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress',
   combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
-  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside',
+  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer',
+  complementary: 'aside',
 };
 export const TAGS = {
   __proto__: null, button: 'button', a: 'link', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', ul: 'list',
@@ -164,20 +166,24 @@ export const setSize = (width, height) => {
   if (frame) frame.style.width = width + 'px', frame.style.height = height + 'px';
   else globalThis.innerWidth = width, globalThis.innerHeight = height;
 };
-/** `make(up, events)` makes the component in the scope of the test, and puts what it tells its parent into `events`. */
-export const renderTest = (o, make, [width, height] = [1280, 800]) => {
+/**
+ * `prepare(up, events)` puts what the test gives into the scope of `up`, the owner of the window. It gives a function that makes the component there, which puts
+ * what it tells its parent into `events`.
+ */
+export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
-  const view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false }, usual = inside._moves;
+  const up = child(o), usual = inside._moves,
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
   view._el.className = 'C';
+  view._el._shows = view;
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
-    const made = view._root = top._root = make(child(o), view._events);
+    view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
-    freshNodes().add(view._el);                                //?ENTER
-    placeNodes(made, view._el, null);
+    fillWindow(view);
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
@@ -185,11 +191,51 @@ export const renderTest = (o, make, [width, height] = [1280, 800]) => {
   rest();
   return view;
 };
-/** Several can be rendered, each in a window of its own, of which the page shows one. */
+export const fillWindow = view => {
+  const made = view._root = top._root = view._make();
+  freshNodes().add(view._el);                                  //?ENTER
+  placeNodes(made, view._el, null);
+};
+/**
+ * `view.restart()`: closes the program and opens it again. What the test has given stays, and so do the services that something on another screen uses, and those
+ * with these names: the clock and the random numbers. The others end, the last made first.
+ */
+export const restart = (view, names) => {
+  using(view);
+  rest();
+  const { _up: up, _el: el, _root: root, _events: events } = view, home = up._scope._home || top, all = up._up._in;
+  turn(() => {
+    kill(root);
+    up._in.splice(up._in.indexOf(root), 1);
+    el.textContent = '';
+    // The new window is the last one that was opened.
+    all.push(...all.splice(all.indexOf(up), 1));
+  });
+  for (const o of home._in.slice(0, home._services).reverse()) {
+    const name = Object.keys(home._made).find(name => home._made[name]() === o);
+    // The code of the test itself is on no screen.
+    if (!name || names.includes(name) || [...o._users || []].some(user => user._path >= 0 && user !== up._up && user !== top)) continue;
+    turn(() => {
+      delete home._made[name];
+      kill(o);
+      home._in.splice(home._in.indexOf(o), 1);
+      home._services--;
+    });
+  }
+  events.length = 0;
+  turn(fillWindow, view);
+  rest();
+};
+/** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
 export const bringUp = view => {
   if (hands._view === view) return;
-  if (hands._view) hands._view._focus = document.activeElement, hands._view._el.style.cssText = 'display:none';
+  if (hands._view) {
+    const { _el: el, _size: [width, height] } = hands._view;
+    hands._view._focus = document.activeElement;
+    el.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:${height}px;z-index:-1;pointer-events:none;content-visibility:hidden`;
+  }
   hands._view = view;
+  placing._window = view._el;
   view._el.style.cssText = 'position:fixed;inset:0';
   setSize(...view._size);
   top._root = view._root;
@@ -201,10 +247,18 @@ export const using = view => {
   bringUp(view);
   return view._el;
 };
+/** The element with the window that a view is in. */
+export const windowOf = el => {
+  while (el && el.parentNode !== document.body) el = el.parentNode;
+  return el;
+};
+/** Before something is asked about a view, or done with it: brings up its window. */
 export const viewOf = el => {
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
   untilIdle();
   if (!el.isConnected) stop('test.gone', 'this view has been removed');
+  const view = windowOf(el)?._shows;
+  view && bringUp(view);
   return el;
 };
 
@@ -285,7 +339,7 @@ export const itemsIn = root => {
 };
 /** Those inside of a view as they are in its window, without itself. The outermost have the depth 0. */
 export const itemsWithin = el => {
-  const items = itemsIn(nearest(viewOf(el), n => n.parentNode === document.body)).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
+  const items = itemsIn(windowOf(viewOf(el))).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
   items.forEach(i => { i._depth -= least });
   return items;
 };
@@ -330,6 +384,7 @@ export const linesOf = (roots, isBehind) => {
 export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
+export const titleBy = view => titleIn(view._up) ?? '';
 export const spokenBy = view => itemsIn(using(view)).map(i => [
   i._label,
   /^(text|image|group)$/.test(i._role) ? '' : i._role === 'heading' && i._level ? `heading level ${i._level}` : i._role.replace('_', ' '),
@@ -346,7 +401,7 @@ export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => !!isDisabled(viewOf(el));
-export const isFocused = el => document.activeElement === viewOf(el);
+export const isFocused = el => viewOf(el) === document.activeElement;
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
   return atRest(() => rectOf(el));
@@ -378,8 +433,7 @@ export const nameOf = el => {
 export const unreachable = (el, why) => stop('test.gone', `${nameOf(el)} ${why}`);
 /** Scrolls to a view, and gives the middle of what can be seen of it with what is there. */
 export const reach = el => {
-  bringUp([hands._view].find(view => view?._el.contains(viewOf(el))) || hands._view);
-  if (!isShown(el)) unreachable(el, "isn't shown");
+  if (!isShown(viewOf(el))) unreachable(el, "isn't shown");
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();

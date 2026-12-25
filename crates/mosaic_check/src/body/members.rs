@@ -90,6 +90,10 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever looks for a function that sets it.
+const TITLE: &str =
+    "a component says the title of its window with `page(title: …)`, and it follows the state";
+
 impl<'a> Body<'_, 'a> {
     /// A module or a member of the component can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is
     /// meant.
@@ -360,11 +364,14 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, *def);
                 }
                 self.effect(EffectKind::Read(name.name), name.span);
-                let ty = self.c.service_cell_type(id, cell);
+                let ty = self.c.service_cell_type(id, cell, name.span);
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
                     Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
-                    None => ExprKind::ServiceCell(id, cell),
+                    None => {
+                        self.c.uses_service(id);
+                        ExprKind::ServiceCell(id, cell)
+                    }
                 };
                 Target::Value(Expr::new(kind, ty, name.span))
             }
@@ -396,7 +403,11 @@ impl<'a> Body<'_, 'a> {
                     _ => None,
                 };
                 let better = elsewhere.filter(|better| names.contains(better));
-                if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
+                let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
+                if service == "window" && is_title {
+                    diagnostic = diagnostic.note(TITLE);
+                } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
+                {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),

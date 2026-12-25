@@ -74,6 +74,9 @@ impl<'a> Checker<'a> {
         let ast = self.modules[module].ast;
         let mut names: Map<&str, Span> = Map::default();
         for item in &ast.items {
+            if !self.is_code_looked_at(module, Some(item.span)) {
+                continue;
+            }
             match &item.kind {
                 ItemKind::Test(test) => {
                     self.broken.unit(item.span);

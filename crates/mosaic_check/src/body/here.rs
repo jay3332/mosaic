@@ -270,7 +270,7 @@ impl<'a> Body<'_, 'a> {
                     choice(name, ChoiceKind::Func, ty, info.def, Origin::Member)
                 }
                 ServiceMember::Cell(cell) => {
-                    let ty = known(self.c.service_cell_type(id, cell));
+                    let ty = known(self.c.service_cell_type(id, cell, Span::default()));
                     let def = self.c.service_cells.get(&(id, name)).copied();
                     choice(name, ChoiceKind::State, ty, def, Origin::Member)
                 }

@@ -1,11 +1,11 @@
 //! Where things are in their parents.
 
-use mosaic_abi::Justify;
+use mosaic_abi::{Align, Justify};
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
     Cases, Child, Content, Geometry, Metric, NodeId, RestId,
-    wants::{Model, Place},
+    wants::{Model, Place, up_and_down, up_and_down_in_box},
 };
 use crate::math::{Range, is_false, is_true};
 
@@ -66,11 +66,11 @@ impl Geometry {
                 Model::Flow => lead + g.flow_y(id, parent),
                 Model::Box => {
                     let room = g.room_y(Some(parent));
-                    lead + g.y_in_cell(id, &room)
+                    lead + g.y_in_cell(id, &room, up_and_down_in_box)
                 }
                 Model::Grid => {
                     let cell = g.grid_cell(id, parent);
-                    lead + cell.y + g.y_in_cell(id, &cell.height)
+                    lead + cell.y + g.y_in_cell(id, &cell.height, up_and_down)
                 }
             }
         })
@@ -97,16 +97,14 @@ impl Geometry {
         self.pick(&places, |_, place| place.offset(free.clone()))
     }
 
-    fn y_in_cell(&mut self, id: NodeId, cell: &Term) -> Term {
+    /// Distance from the top of a cell. `place` is what an alignment means there.
+    fn y_in_cell(&mut self, id: NodeId, cell: &Term, place: fn(Align) -> Place) -> Term {
         let stretches = self.place_y(id).is(|p| *p == Place::Stretch);
         let auto = self
             .wants(id)
             .y
             .is(|y| matches!(y, super::wants::Tall::Auto));
-        let places = self
-            .align_in(id)
-            .map(|a| super::wants::up_and_down_in_cell(*a))
-            .merged();
+        let places = self.align_in(id).map(|a| place(*a)).merged();
         let at = self.pick(&places, |g, place| match place {
             Place::Start | Place::Stretch | Place::Baseline => Term::zero(),
             place => {

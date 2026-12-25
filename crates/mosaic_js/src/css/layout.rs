@@ -116,6 +116,8 @@ pub(crate) fn of_content(kind: NodeKind, state: &State<'_, '_>, children: Inside
         },
         NodeKind::Grid => Inside {
             fills_x: state.columns_fill(),
+            holds_scroll: children.holds_scroll && state.rows_fill(),
+            cut_short: children.cut_short && state.rows_fill(),
             ..Inside::default()
         },
         NodeKind::Flow => Inside {
@@ -207,12 +209,20 @@ fn y_word(align: Align) -> &'static str {
     }
 }
 
-/// In a cell, `.start` and `.end` are the middle of those sides.
-fn y_word_in_cell(align: Align) -> &'static str {
+/// In a `Box`, `.start` and `.end` are the middle of those sides.
+fn y_word_in_box(align: Align) -> &'static str {
     match align {
         Align::Start | Align::End => "center",
         _ => y_word(align),
     }
+}
+
+/// Whether a place says nothing about the width in a `Grid`, where the view is stretched then.
+const fn is_upright(align: Align) -> bool {
+    matches!(
+        align,
+        Align::Start | Align::Center | Align::End | Align::Baseline
+    )
 }
 
 /// Four edges, in the order in which CSS has them.
@@ -659,6 +669,7 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
             }
         }
         look.add(C::AM.when(matches!(align, Align::Start | Align::End)));
+        look.add(C::AC.when(is_upright(align)));
         // Nobody can scroll to what is before the start of the content.
         let within = |word| match word {
             "center" if state.in_scroll => "safe center",
@@ -669,9 +680,14 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
         look.set("--ay", within(y));
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
-    if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
+    let parent = state.place.parent;
+    if state.is_across_all() {
+        if parent.columns != 1 {
+            look.add(C::SPAN);
+            look.set("--col", "1/-1");
+        }
+    } else if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
         look.add(C::SPAN);
-        let parent = state.place.parent;
         if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {
             // Only the grid knows how many columns it has.
             look.set("grid-column", format!("span min({span},var(--n))"));
@@ -842,19 +858,24 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
                 let down = if baseline {
                     "start"
                 } else {
-                    y_word_in_cell(align)
+                    y_word_in_box(align)
                 };
                 look.set("align-items", down);
                 look.set("justify-items", x_word(align));
             }
         }
         NodeKind::Grid => {
-            look.add(C::CELLS.with(C::GRID).with(C::AL.when(!stretches)));
-            look.add(C::BL.when(baseline));
+            let is_upright = align.is_some_and(is_upright);
+            look.add(C::CELLS.with(C::GRID));
+            look.add(C::AL.when(!stretches && !is_upright));
+            look.add(C::AV.when(is_upright).with(C::BL.when(baseline)));
             gaps(look, true);
             if let Some(align) = align {
-                look.set("align-items", y_word_in_cell(align));
-                look.set("justify-items", x_word(align));
+                look.set("align-items", y_word(align));
+                look.set(
+                    "justify-items",
+                    if is_upright { "stretch" } else { x_word(align) },
+                );
             }
             if align.is_none_or(|align| align == Align::Stretch) {
                 look.set("align-content", "stretch");
@@ -862,6 +883,9 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
             let one = ("minmax(0,1fr)".to_string(), Columns::Count(1));
             let (columns, count) = state.columns().unwrap_or(one);
             look.set("grid-template-columns", columns);
+            if let Some(rows) = state.rows() {
+                look.set("grid-template-rows", rows);
+            }
             match count {
                 Columns::Fit => look.add(C::FIT),
                 Columns::Count(n) => look.add(C::columns(n)),

@@ -484,6 +484,154 @@ fn translations_of_packages_are_checked() {
     assert_eq!(folder.load("app").diagnostics[0].code, "syntax.encoding");
 }
 
+/// Everything that checking says, with the files where it says it.
+fn checked(loaded: &Loaded) -> Vec<(String, String)> {
+    let diagnostics = crate::check(&loaded.project).diagnostics.into_iter();
+    let shown = |file| loaded.project.sources().file(file).path.clone();
+    diagnostics
+        .map(|one| (shown(one.span.file), one.message))
+        .collect()
+}
+
+/// Two pictures never share a name, or one would be shown in place of the other.
+#[test]
+fn a_folder_with_the_name_of_a_package() {
+    let folder = Folder::new("same_name");
+    folder.package("cups", "1.0.0", "");
+    folder.write("cups/a.svg", "<svg/>");
+    let code = "export const cup = asset(\"a.svg\")\n";
+    folder.write("cups/src/cups.mos", code);
+    folder.write("photos/a.svg", "<svg/>");
+    let code = "import cups.{cup}\nexport const all = [cup, asset(\"cups/a.svg\")]\n";
+    let uses = "[dependencies]\ncups = { path = \"../cups\" }";
+    let names = |assets: &str, code: &str| {
+        folder.package("site", "1.0.0", &format!("{assets}\n{uses}"));
+        folder.write("site/src/site.mos", code);
+        let loaded = folder.load("site");
+        assert_eq!(codes(&loaded), []);
+        let found = crate::check(&loaded.project);
+        assert!(found.diagnostics.is_empty(), "{:?}", found.diagnostics);
+        let mut names: Vec<_> = found.assets.into_iter().map(|asset| asset.name).collect();
+        names.sort();
+        names
+    };
+    let named = "[assets]\ncups = \"../photos\"";
+    assert_eq!(names(named, code), ["cups/a.svg", "packages/cups/a.svg"]);
+    // A folder of its own.
+    folder.write("site/cups/a.svg", "<svg/>");
+    assert_eq!(names("", code), ["cups/a.svg", "packages/cups/a.svg"]);
+    fs::remove_dir_all(folder.at("site/cups")).unwrap();
+    let code = code.replace("asset(\"cups/a.svg\")", "cup");
+    assert_eq!(names("", &code), ["cups/a.svg"]);
+}
+
+#[test]
+fn folders_outside_of_the_package() {
+    let folder = Folder::new("assets");
+    folder.package("site", "1.0.0", "[assets]\nguide = \"../docs/guide\"");
+    folder.write("docs/guide/start.md", "Hello");
+    folder.write("docs/guide/pictures/a.svg", "<svg/>");
+    folder.write(
+        "docs/guide/dishes.json",
+        "[{ \"photo\": \"pictures/a.svg\" }]",
+    );
+    let code = "export struct Dish { photo: image }
+export const text = asset.text(\"guide/start.md\")
+export const names = asset.names(\"guide\")
+export const inner = asset.names(\"guide/pictures\")
+export const dishes: List<Dish> = asset.value(\"guide/dishes.json\")
+export const picture = asset(\"guide/pictures/a.svg\")
+";
+    folder.write("site/src/site.mos", code);
+    let loaded = folder.load("site");
+    assert_eq!(codes(&loaded), []);
+    assert_eq!(checked(&loaded), []);
+    let found = crate::check(&loaded.project);
+    // All of them are looked at again when they change.
+    let mut seen: Vec<PathBuf> = found
+        .seen
+        .iter()
+        .map(|one| one.place().to_owned())
+        .collect();
+    seen.sort();
+    let guide = |path: &str| folder.at("docs/guide").join(path);
+    let expected = [
+        folder.at("docs/guide"),
+        guide("dishes.json"),
+        guide("pictures"),
+        guide("pictures/a.svg"),
+        guide("start.md"),
+    ];
+    assert_eq!(seen, expected);
+    let [asset] = &found.assets[..] else {
+        panic!("{:?}", found.assets);
+    };
+    assert_eq!(asset.name, "guide/pictures/a.svg");
+    let place = loaded.project.place_of_asset(asset);
+    assert_eq!(place, Some(guide("pictures/a.svg")));
+
+    // What is wrong in there, and what isn't there.
+    folder.write(
+        "docs/guide/dishes.json",
+        "[{ \"photo\": \"picture/a.svg\" }, { \"photo\": \"../a.svg\" }]",
+    );
+    folder.write("docs/a.svg", "<svg/>");
+    folder.write("site/a.svg", "<svg/>");
+    let code = code.replace("guide/start", "guide/begin");
+    folder.write("site/src/site.mos", &code);
+    let loaded = folder.load("site");
+    let found = checked(&loaded);
+    let messages: Vec<(bool, &str)> = found
+        .iter()
+        .map(|(file, message)| (file.ends_with("docs/guide/dishes.json"), &**message))
+        .collect();
+    let expected = [
+        (false, "the package has no file `guide/begin.md`"),
+        (true, "the package has no file `guide/picture/a.svg`"),
+        (true, "an asset is a file inside of the package"),
+    ];
+    assert_eq!(messages, expected);
+    // The place in the file is known to editors.
+    let file = crate::check(&loaded.project).diagnostics[1].span.file;
+    let place = fs::canonicalize(guide("dishes.json")).unwrap();
+    assert_eq!(loaded.place(file), Some(&*place));
+}
+
+#[test]
+fn mistakes_in_folders_outside_of_the_package() {
+    let folder = Folder::new("assets-wrong");
+    folder.write("docs/guide/start.md", "Hello");
+    folder.write("docs/note.md", "Hello");
+    folder.write("site/Pictures/a.svg", "<svg/>");
+    let lines = "[assets]
+none = \"../docs/gide\"
+note = \"../docs/note.md\"
+pictures = \"../docs\"
+guide = \"../docs/guide\"";
+    folder.package("site", "1.0.0", lines);
+    let loaded = folder.load("site");
+    let expected = [
+        ("package.file", "there is no folder `../docs/gide`"),
+        (
+            "package.file",
+            "`../docs/note.md` is a file, and not a folder",
+        ),
+        (
+            "package.file",
+            "the package has a `pictures` itself, so nobody could say which of the two is meant",
+        ),
+    ];
+    assert_eq!(codes(&loaded), expected);
+
+    // A package that others use has to stand alone.
+    folder.package("site", "1.0.0", "[assets]\nguide = \"../docs/guide\"");
+    assert_eq!(codes(&folder.load("site")), []);
+    folder.package("app", "1.0.0", "dependencies.site = { path = \"../site\" }");
+    let loaded = folder.load("app");
+    let message = "a package that others use can't read files outside of its folder";
+    assert_eq!(codes(&loaded), [("asset.outside", message)]);
+}
+
 #[test]
 fn a_missing_source_folder() {
     let folder = Folder::new("source");

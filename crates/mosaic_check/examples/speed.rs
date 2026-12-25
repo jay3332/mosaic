@@ -175,8 +175,7 @@ fn main() {
     let changed = [ids[count / 2]];
     let only = Look {
         files: Some(&changed),
-        at: None,
-        stop: None,
+        ..Look::default()
     };
     let mut best = Duration::MAX;
     for round in 0..rounds * 10 {

@@ -196,7 +196,7 @@ export component Listing {
   computed room = if is_wide { 22px } else { sizes.tile }
 
   async func copy() {
-    clipboard.write_text(plain(self.code))
+    if !await clipboard.write_text(plain(self.code)) { return }
     is_copied = true
     await clock.sleep(1500ms)
     is_copied = false
