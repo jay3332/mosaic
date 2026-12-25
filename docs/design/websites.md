@@ -1475,6 +1475,6 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 | No links between them, 1,152 to the web | 0.5 | 82 MB |
 | 1,092 links from one file to another | 3.7 | 84 MB |
 
-Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
+The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
 Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.
