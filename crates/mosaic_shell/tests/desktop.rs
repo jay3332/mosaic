@@ -526,7 +526,7 @@ fn an_input_method_composes_text_on_x11() {
         return;
     };
     if !std::path::Path::new(engines).exists() {
-        eprintln!("skipped: ibus-m17n is not installed");
+        skipped("ibus-m17n is not installed");
         return;
     }
     let _bus = x.start_bus();
@@ -576,7 +576,7 @@ fn an_input_method_finds_the_caret_on_x11() {
         return;
     };
     if !std::path::Path::new("/usr/share/fcitx5/inputmethod/pinyin.conf").exists() {
-        eprintln!("skipped: fcitx5-pinyin is not installed");
+        skipped("fcitx5-pinyin is not installed");
         return;
     }
     let _bus = x.start_bus();
