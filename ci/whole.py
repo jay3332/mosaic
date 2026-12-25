@@ -60,36 +60,70 @@ OPTIMIZED = ["mosaic_paint", "mosaic_layout", "mosaic_text", "mosaic_solver", "m
 PATIENCE = 3600
 
 
-def modest(command):
-    """The command so that it fails if it takes more than half of the memory. Else the system would end something, perhaps
-    another part."""
-    command = [str(word) for word in command]
-    if os.name != "posix":
-        return command
-    most = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2048
-    return ["sh", "-c", f'ulimit -d {most} 2> /dev/null; exec "$@"', "sh", *command]
+# The processes that run now. Each leads a group with all that it has started.
+RUNNING = set()
+
+# How much memory a command may take with all that it has started. Beyond it the system would end something, perhaps another part.
+MEMORY = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2 if os.path.exists("/proc/self/stat") else None
+
+
+def memory_of(group):
+    """What the processes of a group have in memory. Not what they have asked for: programs with AddressSanitizer reserve
+    terabytes that they never use, so a limit of the system doesn't do."""
+    pages = 0
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text("utf-8", "replace").rpartition(")")[2].split()
+        except OSError:
+            continue
+        if int(fields[2]) == group:
+            pages += int(fields[21])
+    return pages * os.sysconf("SC_PAGE_SIZE")
+
+
+def finish(process, patience):
+    """Waits for a process. Gives the number that it ends with, or none, and why it didn't come to its end."""
+    end = time.time() + patience
+    while time.time() < end:
+        try:
+            return process.wait(2), ""
+        except subprocess.TimeoutExpired:
+            if MEMORY and memory_of(process.pid) > MEMORY:
+                return None, f"\nstopped, because it took more than {MEMORY >> 30} GB of memory"
+    return None, f"\nstopped, because it took longer than {patience} s"
+
+
+def end_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def run(command, folder=ROOT, more=None, patience=PATIENCE):
-    """Runs a command to its end: the number that it ends with, or none if it took too long, and all that it said."""
+    """Runs a command to its end: the number that it ends with, or none if it was stopped, and all that it said."""
     with tempfile.TemporaryFile() as said:
         process = subprocess.Popen(
-            modest(command), cwd=folder, env={**ENVIRONMENT, **(more or {})}, stdin=subprocess.DEVNULL,
+            [str(word) for word in command], cwd=folder, env={**ENVIRONMENT, **(more or {})}, stdin=subprocess.DEVNULL,
             stdout=said, stderr=subprocess.STDOUT, start_new_session=True,
         )
+        RUNNING.add(process)
         try:
-            code = process.wait(patience)
-        except subprocess.TimeoutExpired:
-            code = None
+            code, why = finish(process, patience)
         finally:
             # Programs that a test has started and forgotten would go on forever.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            end_group(process)
             process.wait()
+            RUNNING.discard(process)
         said.seek(0)
-        return code, said.read().decode("utf-8", "replace")
+        return code, said.read().decode("utf-8", "replace") + why
+
+
+def stop(*_):
+    """Ends all that runs. The results so far are kept."""
+    for process in list(RUNNING):
+        end_group(process)
+    os._exit(1)
 
 
 def end_of(text, lines=30):
@@ -109,6 +143,10 @@ def fails(result):
     return not result.startswith(("ok", "left out", "unsteady"))
 
 
+def file_of(name):
+    return re.sub(r"[^\w.-]", "_", name)
+
+
 class Kept:
     """The results of a part for the last states of the files, in a file of its own."""
 
@@ -116,7 +154,7 @@ class Kept:
 
     def __init__(self, part):
         self.key = part.key
-        self.path = KEPT / (re.sub(r"[^\w.-]", "_", part.name) + ".json")
+        self.path = KEPT / (file_of(part.name) + ".json")
         self.all = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
 
     def get(self):
@@ -265,7 +303,7 @@ def read_tests(code, text):
         if cases.get(name, "ok") == "ok" and summary and int(summary[-1][2]):
             cases[name] = "failed:\n" + "\n".join(words[name][:60]).strip()
     if code is None:
-        cases["(the program)"] = f"took more than {PATIENCE} s:\n{end_of(text)}"
+        cases["(the program)"] = f"didn't end:\n{end_of(text)}"
     elif not summary:
         if code:
             cases["(the program)"] = f"ended with {code}:\n{end_of(text)}"
@@ -363,7 +401,7 @@ def answer(*words):
     """What the command says with `--json`: its value, or what went wrong."""
     code, text = run([MOSAIC, *words], patience=600)
     if code is None:
-        return None, "took more than 600 s"
+        return None, f"didn't end:\n{end_of(text)}"
     try:
         return json.loads(text), None
     except ValueError:
@@ -634,7 +672,7 @@ def others(files):
     yield node("runtime in browsers", files, "bench/web", ["node", ROOT / "crates/mosaic_js/runtime/tests/run.mjs"])
     yield node(
         "benchmark in browsers", files, "bench/web", ["node", "run.mjs", "--only", "size,check", "--out", KEPT / "benchmark"],
-        before=[["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
+        before=[["mkdir", "-p", KEPT / "benchmark"], ["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
     )
     yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", [*test, "client.test.mjs"], server)
     yield script("css", files, ["node", "tests/css/compare.js"])
@@ -678,6 +716,17 @@ def tell(parts, whole):
     return wrong.keys() - before.keys()
 
 
+def show(parts, wanted):
+    """Shows what the cases whose names have a text in them have said last, without running anything."""
+    names = [file_of(part) for part in parts] or [""]
+    for path in sorted(KEPT.glob("*.json")):
+        if path.name.startswith(tuple(names)):
+            result = list(json.loads(path.read_text("utf-8")).values())[-1]
+            for case, text in result["cases"].items():
+                if wanted in case or wanted in path.stem:
+                    print(f"{path.stem} {case}: {text}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("parts", nargs="*", help="only parts whose names begin so")
@@ -686,6 +735,10 @@ def main():
     parser.add_argument("--jobs", type=int, default=3, help="how many parts run beside each other (3)")
     parser.add_argument("--show", metavar="CASE", help="only show all that a case of the chosen parts said")
     arguments = parser.parse_args()
+    if arguments.show is not None:
+        return show(arguments.parts, arguments.show)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
 
     began = time.time()
     files = Files()
@@ -700,12 +753,6 @@ def main():
     parts = [part for part in parts if not arguments.parts or part.name.startswith(tuple(arguments.parts))]
     if not parts:
         sys.exit("There are no such parts")
-    if arguments.show:
-        for part in parts:
-            for case, text in (Kept(part).get() or {"cases": {}})["cases"].items():
-                if arguments.show in case:
-                    print(f"{part.name} {case}: {text}\n")
-        return
     left = [part for part in parts if arguments.again or not Kept(part).get()]
     # Those that took longest come first, so that one of them isn't alone at the end.
     left.sort(key=lambda part: -max([result["seconds"] for result in Kept(part).all.values()], default=1e9))

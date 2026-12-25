@@ -6,7 +6,7 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, TokenId};
+use mosaic_ir::{FuncBody, FuncId, TokenId, TypeTable};
 
 use crate::checker::Checker;
 use crate::comps::Sort;
@@ -435,6 +435,16 @@ impl<'a> Checker<'a> {
         };
         let diagnostic = Diagnostic::error("effect.not_pure", effect.span, message);
         match effect.kind {
+            EffectKind::Call(func)
+                if matches!(self.program.funcs[func].body, FuncBody::Extern(..))
+                    && self.program.funcs[func].ret != TypeTable::VOID
+                    && self.is_own_sync(func) =>
+            {
+                let name = self.func_name(func);
+                diagnostic.note(format!(
+                    "if all that `{name}` does is to compute its result, it is a `pure func`"
+                ))
+            }
             EffectKind::Call(func) | EffectKind::Closure(func)
                 if !self.funcs[func].effects.is_empty() =>
             {
@@ -445,6 +455,12 @@ impl<'a> Checker<'a> {
             }
             _ => diagnostic,
         }
+    }
+
+    /// Whether a function of this package gives its result at once.
+    fn is_own_sync(&self, func: FuncId) -> bool {
+        let ast = self.funcs[func].source.func();
+        ast.is_some_and(|ast| !ast.is_async && !self.project.is_std(ast.name.span.file))
     }
 
     /// All calls of a function, with those in its lambdas.

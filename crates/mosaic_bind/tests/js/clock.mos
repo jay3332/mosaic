@@ -1,0 +1,94 @@
+//! Shapes of the time before modules: one function that is also a namespace, and names for everybody.
+
+export enum Unit {
+  case day
+  case month
+  case year
+}
+
+export extern js "clock" version "0.11" {
+  /// JavaScript's `Date`: a moment, in milliseconds since 1970.
+  type JsDate = "Date"
+
+  /// A moment.
+  type Clock = "Clock"
+
+  struct Settings {
+    locale: string? = none
+    offset: float? = none
+  }
+
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+
+  struct Phase {
+    Night: int
+    Day: int
+  }
+
+  struct Language {
+    name: string? = none
+    months: List<string>? = none
+    /// `0` is Sunday.
+    weekStart: float? = none
+  }
+
+  func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+
+  func clock(date: string? = none, format: string? = none, strict: bool? = none) -> Clock = "module.default"
+
+  /// Whether it is one of ours.
+  func is_clock(it: JsValue) -> bool = "(it) => module.default.isClock(it)"
+
+  func unix(seconds: float) -> Clock = "(seconds) => module.default.unix(seconds)"
+  func extend_(plugin: (JsValue) -> void, option: JsValue? = none) =
+    "(plugin, option) => { module.default.extend(plugin, option) }"
+  func version() -> string = "() => module.default.VERSION"
+
+  /// Sleeps.
+  async func sleep(milliseconds: float) -> Result<void, string> =
+    "(milliseconds) => module.default.sleep(milliseconds)"
+
+  /// The least that is worth it.
+  func sleep_least() -> float = "() => module.default.sleep.least"
+
+  func phase() -> Phase = "() => module.default.Phase"
+  func phase_of(date: Clock) -> int = "(date) => module.default.phaseOf(date)"
+
+  /// Milliseconds, as words.
+  func duration_humanize(milliseconds: float, with_suffix: bool? = none) -> string =
+    "(milliseconds, with_suffix) => module.default.duration.humanize(milliseconds, with_suffix)"
+
+  // `Clock`
+  func new_clock(settings: Settings? = none) -> Clock = "(settings) => new module.default.Clock(settings)"
+  func clock_is_valid(clock: Clock) -> bool = "(clock) => clock.isValid()"
+
+  /// The year, as the calendar has it.
+  func clock_year(clock: Clock) -> int = "(clock) => clock.year()"
+
+  /// Another moment, with this year.
+  func clock_set_year(clock: Clock, value: int) -> Clock = "(clock, value) => clock.year(value)"
+
+  /// `unit` is `day`, `month`, `year`, `days`, `months`, `years`, `d`, `M` or `y`.
+  func clock_add(clock: Clock, amount: float, unit: string? = none) -> Clock =
+    "(clock, amount, unit) => clock.add(amount, unit)"
+
+  func clock_start_of(clock: Clock, unit: Unit) -> Clock = "(clock, unit) => clock.startOf(unit)"
+  func clock_format(clock: Clock, template: string? = none) -> string =
+    "(clock, template) => clock.format(template)"
+  func clock_to_date(clock: Clock) -> JsDate = "(clock) => clock.toDate()"
+  func clock_value_of(clock: Clock) -> float = "(clock) => clock.valueOf()"
+  func clock_is_before(clock: Clock, date: Clock? = none, unit: Unit? = none) -> bool =
+    "(clock, date, unit) => clock.isBefore(date, unit)"
+  func clock_locale(clock: Clock) -> string = "(clock) => clock.locale()"
+  func clock_set_locale(clock: Clock, preset: string, object: Language? = none) -> Clock =
+    "(clock, preset, object) => clock.locale(preset, object)"
+}
+
+// Left out:
+// - is deprecated: `Clock.years`
+// - keeps a function that gives a result, which can only be called during the call it is given to:
+//   `Clock.locale(…)(ordinal)`
+// - takes or gives functions inside of something else: `Language.ordinal`

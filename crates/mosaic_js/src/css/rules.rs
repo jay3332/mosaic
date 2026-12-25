@@ -76,7 +76,7 @@ macro_rules! classes {
 
 classes! {
     M = "m", ROW = "R", COLUMN = "C", CELLS = "B", FLOW = "flow", BOX = "box", GRID = "grid", SPAN = "sp", FIT = "fit", LIMIT = "limit",
-    CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
+    OX = "ox", OY = "oy", TX = "tx", CL = "cl", CUT = "cut", ELL = "ell", CLIP = "clip", AREA = "area", SY = "Sy", SX = "Sx", SB = "Sb", X = "X", Y = "Y", Z = "Z", SCROLL = "scroll",
     AS = "as", AM = "am", AB = "ab", W = "w", FX = "fx", HX = "hx", FL = "fl", H = "h", FY = "fy", HY = "hy", P = "p", ST = "st", S = "s",
     PIC = "pic", RATIO = "ratio", COVER = "cover", ICON = "icon", BY = "by", REL = "rel", OVER = "over", WR = "wr", L = "L", LX = "lx", LY = "ly",
     KT = "kt", KB = "kb", KS = "ks", KE = "ke", AL = "al", STR = "str", BL = "bl",
@@ -245,12 +245,16 @@ impl Compound {
             && (!self.any_columns || classes.columns > 0)
     }
 
-    /// Classes, then elements, as CSS counts them. A `:not` counts as one class.
+    /// Classes, then elements, as CSS counts them. A `:not` counts as one of what is in it.
     fn weight(&self) -> (u32, u32) {
         let elements = (self.has.bits & Classes::ELEMENTS.bits).count_ones();
         let classes = self.has.bits.count_ones() - elements;
-        let not = u32::from(self.not.bits != 0);
-        (classes + not + u32::from(self.any_columns), elements)
+        let not_class = self.not.bits & !Classes::ELEMENTS.bits != 0;
+        let not_element = !not_class && self.not.bits != 0;
+        (
+            classes + u32::from(not_class) + u32::from(self.any_columns),
+            elements + u32::from(not_element),
+        )
     }
 }
 
@@ -275,9 +279,13 @@ type Weighted = (String, String, bool);
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
-    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element.
+    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element,
+    /// or about `:empty`, because classes don't say what is inside of an element.
     decls: Vec<Weighted>,
 }
+
+/// What a selector can end with that says nothing about most of the elements it is for.
+const APART: [&str; 2] = ["::before", ":empty"];
 
 static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     let rules = parse(LAYOUT).into_iter();
@@ -286,10 +294,13 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     rules
         .map(|rule| {
             let texts: Vec<&str> = split_list(&rule.selector).collect();
-            let is_before = texts.iter().any(|text| text.ends_with("::before"));
+            let is_apart = |text: &&str| APART.iter().any(|end| text.ends_with(end));
+            let is_apart = texts.iter().any(is_apart);
             let each = texts.iter().flat_map(|text| alternatives(text));
             let selectors = each.map(|text| {
-                let text = text.trim_end_matches("::before");
+                let text = APART
+                    .iter()
+                    .fold(text.as_str(), |text, end| text.trim_end_matches(end));
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),
@@ -298,7 +309,7 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
                 }
             });
             let mut decls = Vec::new();
-            for (name, value) in rule.decls.iter().filter(|_| !is_before) {
+            for (name, value) in rule.decls.iter().filter(|_| !is_apart) {
                 let (value, important) = match value.strip_suffix("!important") {
                     Some(value) => (value, true),
                     None => (value.as_str(), false),

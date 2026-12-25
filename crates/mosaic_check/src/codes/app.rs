@@ -319,6 +319,29 @@ test "adds larger numbers" { expect 2 + 2 == 4 }
 "#,
     ),
     error(
+        "test.motion",
+        "Motion without a clock that the test can move",
+        "In a test, whatever moves is at its end at once. With `motion: true` it takes its time, and that only passes when the test says so: with `clock.advance`, `settle`, or `drag` with `over`.",
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let view = render Hello() with { motion: true }
+  expect view.text == "Hello"
+}
+"#,
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let clock = TestClock()
+  let view = render Hello() with { clock, motion: true }
+  clock.advance(100ms)
+  expect view.text == "Hello"
+}
+"#,
+    ),
+    error(
         "test.outside_test",
         "This only works in a test",
         "`render` makes a component without a window, and `expect` fails a test. Neither is part of a program. To stop a program that has gone wrong, use `panic(\"…\")`.",

@@ -737,6 +737,7 @@ pub fn sample() -> Sample {
     });
 
     b.program.app = Some(App {
+        titles: Vec::new(),
         name: "Demo".into(),
         id: "com.example.demo".into(),
         title: "Demo".into(),
@@ -750,6 +751,7 @@ pub fn sample() -> Sample {
         fidelity: Fidelity::Balanced,
         optimize: Optimize::Balanced,
         windows: vec![Window {
+            titles: Vec::new(),
             name: "Main".into(),
             comp: page,
             args: vec![("title".into(), string("Demo"))],

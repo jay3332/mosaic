@@ -90,8 +90,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
-`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. GNOME and KDE are the exception: until the workflow installs them,
-their tests have only run by hand, in a container with Ubuntu 24.04, whose versions are GNOME 46.0 and KWin 5.27.11. The newer ones came from NixOS.
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. They have
+GNOME 50.1 and KWin 6.6.4. GNOME 46.0 and KWin 5.27.11 ran in a container with Ubuntu 24.04, and other versions came from NixOS.
 
 | | |
 | --- | --- |
@@ -162,7 +162,7 @@ On Debian or Ubuntu everything is there after
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
     dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n \
-    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland kwin-wayland-backend-virtual breeze \
+    gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland breeze \
     gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace
 ```
 

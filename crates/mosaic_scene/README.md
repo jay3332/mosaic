@@ -208,7 +208,7 @@ A check that is wrong once isn't used again, so each has to be sure. When it can
 A scene whose fonts are `FontDb::cells` is one for a terminal, and everything else follows from that. `mosaic_tui` is what uses it.
 
 - **Layout** gets styles whose lengths are whole cells already (`fitted` in `cells/`), so boxes line up without knowing of cells. `Grid` in `place.rs`
-  rounds to cells where it rounds to device pixels otherwise. `Frame::damage` and `Frame::moves` stay in px.
+  rounds to cells where it rounds to device pixels otherwise. What is in the middle between two cells goes into the first. `Frame::damage` and `Frame::moves` stay in px.
 - **Painting** goes through `Scene::paint_cells` in place of `paint`. It walks the same nodes in the same order and tells a `CellPainter` what they
   mean: a box with a border, letters, an icon with its name, a scroll bar. Which characters show that is up to the painter. What a painter gets for a
   part of the window is the same as for all of it, apart from its clip.
@@ -221,6 +221,7 @@ A program that is only for terminals leaves out the features `shaping`, `fonts` 
 - `paint` takes an area in device pixels, and `Frame` has `moves` too: copy these pixels first, then paint each rectangle of `damage`.
 - `root()` is always there, a column as large as the window. Its style gives the window's `color`, `font`, `text_align` and `focus_ring`. `set_backdrop` is the color behind everything.
 - `define_theme` and `use_theme` are for the argument `theme`, `set_theme` for the window.
+- `watch_size(node, width, height)` is for each instance that asks for its size, and says which directions it uses. Several can watch the same node. `Host::resized` names the watcher by its number at the node, and hears only of the directions that it uses. The event `resize` hears of both.
 - `Host::arrange` gets the limits as a `Size` with `UNLIMITED` for no limit, and passes itself on to `ArrangeCx`.
 - `Host::image_wanted` and `set_image` bring pictures; `take_asks` gives what only the platform can do.
 - `set_system` says whose key bindings and habits text editing has. `Input::Select` is for input methods that move the caret, and `TextInputState` has the text around it for them. `selection` and `select` are for everyone else.

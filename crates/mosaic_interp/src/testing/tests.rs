@@ -1,7 +1,7 @@
 use mosaic_abi::{Anchor, EventId, Extent, InputKind, NodeKind, PropId, Role, Tristate};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Heard, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size,
-    StyleDef, StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size, StyleDef,
+    StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -34,9 +34,7 @@ impl Host for Log {
         cx.place(self, 0, 0.0, 0.0, None, None)
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
     fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
@@ -51,6 +49,11 @@ impl Window for Screen {
     }
     fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
         act(&mut self.scene, &mut self.host, self.now);
+        self.scene.frame(self.now, &mut self.host);
+        Ok(())
+    }
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.now += by;
         self.scene.frame(self.now, &mut self.host);
         Ok(())
     }
@@ -821,7 +824,7 @@ fn drags() {
     let handle = screen.id("handle");
     screen
         .hands()
-        .drag(handle, Point::new(100.0, 50.0))
+        .drag(handle, Point::new(100.0, 50.0), 0.0)
         .unwrap();
     let heard = screen.heard();
     let offsets = heard

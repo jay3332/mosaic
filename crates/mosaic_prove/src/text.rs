@@ -616,15 +616,21 @@ fn given_width(
     parts: Option<&Font>,
 ) -> Widths {
     let mut id = (text.to_owned(), font.to_owned(), visible.to_owned());
+    let first = |same: &dyn Fn(&str) -> bool| {
+        let all = given.keys().filter(|id| id.1 == font && same(&id.0));
+        given.get(all.min()?)
+    };
     let known = given.get(&id).or_else(|| {
         // How lines are left out only matters to a text with line breaks.
         id.2.clear();
-        let same = |other: &&(String, String, String)| other.0 == text && other.1 == font;
-        given.get(&id).or_else(|| {
-            let mut all: Vec<_> = given.keys().filter(same).collect();
-            all.sort();
-            given.get(*all.first()?)
-        })
+        given.get(&id).or_else(|| first(&|other| other == text))
+    });
+    // A number in a text may be another one than expected, since the model doesn't know exactly how it is rounded.
+    let known = known.or_else(|| {
+        let digits = |text: &str| text.replace(|c: char| c.is_ascii_digit(), "0");
+        let shape = digits(text);
+        let has_digits = shape.contains('0');
+        has_digits.then(|| first(&|other| digits(other) == shape))?
     });
     if let Some((natural, least)) = known {
         return Widths {

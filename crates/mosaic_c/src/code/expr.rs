@@ -17,6 +17,7 @@ impl<'p> Fun<'_, 'p> {
         }
         match &e.kind {
             ExprKind::Const(value) => self.constant(e.ty, value),
+            _ if self.starts_task(e) => self.spawn(e, e),
             ExprKind::Local(id) => self.read_local(*id, e),
             ExprKind::Global(id) => self.global(*id),
             ExprKind::Unary(op, a) => self.unary(*op, a, e),
@@ -89,10 +90,10 @@ impl<'p> Fun<'_, 'p> {
             | ExprKind::Reload(_)
             | ExprKind::ViewBlock(_)
             | ExprKind::MakeView(_)
+            | ExprKind::Render(_)
             | ExprKind::MakeService(..) => self.host_expr(e),
             ExprKind::Quantifier(q) => self.quantifier(q),
             ExprKind::CallTrait { .. }
-            | ExprKind::Render(_)
             | ExprKind::SpecAttr(..)
             | ExprKind::SpecCall(..)
             | ExprKind::SpecSelf
@@ -100,7 +101,7 @@ impl<'p> Fun<'_, 'p> {
             | ExprKind::Error => {
                 self.problem(
                     e.span,
-                    "specs, tests and unfinished code don't run in a compiled program",
+                    "specs and unfinished code don't run in a compiled program",
                 );
                 Val::constant("0", Own::Plain)
             }

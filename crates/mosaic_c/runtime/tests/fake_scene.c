@@ -182,7 +182,7 @@ static void put_motion(const mos_motion *m) {
   else put("instant");
 }
 static void put_transition(const mos_transition *t) {
-  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), put_motion(&t->motion);
+  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), t->motion.has ? put_motion(&t->motion.value) : put("usual");
   put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
 }
 static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};
@@ -219,17 +219,21 @@ typedef struct {
   void *cx;
 } listener;
 typedef struct {
-  bool alive;
+  void *cx;
+  bool width, height; // what it uses
+  bool knows;
   bool sized; // was told of a second size in this frame
-  bool uses_width, uses_height; // of what the watchers are
+  mos_size told;
+} watcher;
+typedef struct {
+  bool alive;
   uint8_t kind, layers, listeners, gestures, watching;
   uint32_t parent, first, last, before, after;
   mos_style *styles[LAYERS];
   value *slots[LAYERS];
   listener *listens;
-  mos_size told; // the size that the program knows, or 0
-  bool news;     // of it for the watchers
-  void *watcher[4], *painter, *arranger, *lister;
+  watcher watcher[5]; // the first is for `resize`
+  void *painter, *arranger, *lister;
   void (*items)(void *cx, uint32_t from, uint32_t to);
   uint32_t total, from, to; // items
   void (*paint)(void *cx, mos_canvas *canvas, mos_size size);
@@ -412,9 +416,8 @@ void mos_node_gesture(mos_node n, const mos_handler *handlers, uint32_t count, v
 }
 void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
   node *x = at(n);
-  x->uses_width |= width, x->uses_height |= height;
-  if (x->watching == sizeof x->watcher / sizeof *x->watcher) wrong("too many ask for the size", n);
-  else x->watcher[x->watching++] = cx;
+  if (x->watching + 1 == sizeof x->watcher / sizeof *x->watcher) wrong("too many ask for the size", n);
+  else x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height};
 }
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
@@ -579,7 +582,7 @@ void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, cons
 void mos_canvas_stroke_circle(mos_canvas *c, mos_point center, double radius, const mos_stroke *s) { draws(c, "stroke_circle", (double[]){center.x, center.y, radius}, 3), with_stroke(s); }
 void mos_canvas_line(mos_canvas *c, mos_point a, mos_point b, const mos_stroke *s) { draws(c, "line", (double[]){a.x, a.y, b.x, b.y}, 4), with_stroke(s); }
 void mos_canvas_arc(mos_canvas *c, mos_point center, double radius, double start, double sweep, const mos_stroke *s) { draws(c, "arc", (double[]){center.x, center.y, radius, start, sweep}, 5), with_stroke(s); }
-void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p) { MOS_UNUSED(path), draws(c, "fill_path", NULL, 0), with_paint(p); }
+void mos_canvas_fill_path(mos_canvas *c, mos_path_commands path, const mos_paint *p, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "fill_path even_odd" : "fill_path", NULL, 0), with_paint(p); }
 void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_stroke *s) { MOS_UNUSED(path), draws(c, "stroke_path", NULL, 0), with_stroke(s); }
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
@@ -591,7 +594,8 @@ void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL,
 void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
 void mos_canvas_rotate(mos_canvas *c, double degrees) { draws(c, "rotate", &degrees, 1), printf("\n"); }
 void mos_canvas_scale(mos_canvas *c, double by) { draws(c, "scale", &by, 1), printf("\n"); }
-void mos_canvas_clip(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
+void mos_canvas_clip_path(mos_canvas *c, mos_path_commands path, uint32_t rule) { MOS_UNUSED(path), draws(c, rule ? "clip_path even_odd\n" : "clip_path\n", NULL, 0); }
+void mos_canvas_clip_rect(mos_canvas *c, const mos_rect *r, double radius) { draws(c, "clip", &r->x, 4), draws(c, " radius", &radius, 1), printf("\n"); }
 void mos_child_place(mos_child child, double x, double y, mos_opt_f64 width, mos_opt_f64 height) {
   printf("  place %u at ", child), out_number(x), printf(" "), out_number(y);
   if (width.has) printf(" width "), out_number(width.value);
@@ -751,7 +755,9 @@ void mos_clipboard_write_text(mos_str text) {
 void mos_window_set_title(mos_str title) { printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(void) { printf("  the window closes\n"); }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
-void mos_focus_to(mos_node inside, mos_str id) { printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
+void mos_focus_to(mos_node inside, uint32_t component, mos_str id) {
+  MOS_UNUSED(component);
+  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
@@ -905,7 +911,11 @@ static double length_of(mos_node n, uint32_t prop) {
   return length_of(in, prop) - number_of_prop(in, wide ? MOS_P_PAD_START : MOS_P_PAD_TOP) - number_of_prop(in, wide ? MOS_P_PAD_END : MOS_P_PAD_BOTTOM);
 }
 
-static mos_node *found;
+typedef struct {
+  mos_node node;
+  uint32_t watcher;
+} resized;
+static resized *found;
 static uint32_t found_count, found_room;
 static bool found_later; // some have another size once more, which is for the next frame
 static void find_resized(mos_node n) {
@@ -913,17 +923,17 @@ static void find_resized(mos_node n) {
   bool listens = false;
   for (uint32_t i = 0; i < x->listeners; i++)
     for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == MOS_ON_RESIZE;
-  if (listens || x->watching) {
+  x->watcher[0].width = x->watcher[0].height = listens;
+  for (uint32_t i = listens ? 0 : 1; i <= x->watching; i++) {
+    watcher *w = &x->watcher[i];
     mos_size size = {length_of(n, MOS_P_WIDTH), length_of(n, MOS_P_HEIGHT)};
-    bool width = size.width != x->told.width, height = size.height != x->told.height;
-    x->news = x->watching && (x->told.width == 0 || (x->uses_width && width) || (x->uses_height && height));
-    bool other = x->news || (listens && (width || height));
-    if (other && x->sized) found_later = true;
-    if (other && !x->sized) {
-      x->sized = x->told.width != 0;
-      x->told = size;
+    bool other = !w->knows || (w->width && size.width != w->told.width) || (w->height && size.height != w->told.height);
+    if (other && w->sized) found_later = true;
+    if (other && !w->sized) {
+      w->sized = w->knows, w->knows = true;
+      w->told = size;
       if (found_count == found_room) found = more(found, (found_room = found_room ? found_room * 2 : 16) * sizeof *found);
-      found[found_count++] = n;
+      found[found_count++] = (resized){n, i};
     }
   }
   for (uint32_t c = x->first; c; c = nodes[c].after) find_resized(c);
@@ -941,7 +951,8 @@ static bool call_all(mos_node n, uint32_t event, const void *data) {
 }
 
 static void draw_frame(void) {
-  for (uint32_t i = 1; i < node_count; i++) nodes[i].sized = false;
+  for (uint32_t i = 1; i < node_count; i++)
+    for (uint32_t w = 0; w <= nodes[i].watching; w++) nodes[i].watcher[w].sized = false;
   for (int round = 0;; round++) {
     if (round == 100) mos_stop_text("turn.endless", "each layout or `mount` makes more to lay out", 0);
     for (uint32_t i = 1; i < node_count; i++) {
@@ -955,11 +966,13 @@ static void draw_frame(void) {
     for (uint32_t i = 1; i < node_count; i++)
       if (nodes[i].alive && !nodes[i].parent) find_resized(i);
     if (found_count) {
-      for (uint32_t i = 0; i < found_count; i++)
-        for (uint32_t w = 0; nodes[found[i]].news && w < nodes[found[i]].watching; w++) mos_resized(nodes[found[i]].watcher[w], nodes[found[i]].told);
       for (uint32_t i = 0; i < found_count; i++) {
-        mos_size size = nodes[found[i]].told;
-        call_all(found[i], MOS_ON_RESIZE, &size);
+        watcher *w = &nodes[found[i].node].watcher[found[i].watcher];
+        if (w->cx) mos_resized(w->cx, w->told);
+      }
+      for (uint32_t i = 0; i < found_count; i++) {
+        mos_size size = nodes[found[i].node].watcher[0].told;
+        if (!found[i].watcher) call_all(found[i].node, MOS_ON_RESIZE, &size);
       }
       mos_settle();
     } else if (!mos_mounted()) {

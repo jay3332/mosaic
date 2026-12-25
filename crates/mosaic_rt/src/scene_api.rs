@@ -194,7 +194,8 @@ fn follow_presses(rt: &mut Runtime, node: Number) {
     }
 }
 
-/// After a layout that changed the width or the height of the node, whichever was asked for, `mos_resized` is called with `cx`.
+/// After a layout that gave the node another width, if `width` is set, or another height, if `height` is, `mos_resized` is
+/// called with `cx`.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
     with(|rt| {
@@ -468,9 +469,7 @@ lent_values! {
     /// A shadow.
     mos_set_shadow(abi::Shadow) = |shadow| Value::Shadow(unsafe { convert::shadow(shadow) });
     /// How changes move.
-    mos_set_motion(abi::Motion) = |motion| {
-        convert::motion(motion).map_or(Value::Unset, |motion| Value::Motion(motion.into()))
-    };
+    mos_set_motion(abi::Motion) = |motion| Value::Motion(convert::motion(motion).into());
     /// The columns of a grid.
     mos_set_tracks(abi::Tracks) = |tracks| Value::Tracks(unsafe { convert::tracks(tracks) }.into());
     /// An icon.
@@ -490,7 +489,7 @@ pub unsafe extern "C" fn mos_set_transition(
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
     let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::motion(&value.motion).is_some() {
+    if value.motion.has {
         set(node, slot, Value::Transition(made.into()));
     } else {
         set_themed(node, slot, |prop| {

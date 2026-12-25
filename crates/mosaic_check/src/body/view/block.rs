@@ -426,6 +426,7 @@ impl<'a> Body<'_, 'a> {
 
     fn view_if(&mut self, i: &'a ast::If, span: Span, out: &mut Vec<View>) {
         let then = self.inner_block();
+        let reported = self.c.diagnostics.len();
         self.enter(Ret::Nothing, false);
         let (cond, branch, otherwise, before) = self.apart(|b| {
             b.binding = Some(then);
@@ -433,6 +434,7 @@ impl<'a> Body<'_, 'a> {
         });
         let cond = self.end_code(cond);
         let mut ends = vec![self.view_branch(&branch, then)];
+        self.after_test(i, reported);
         let or_else = match &i.or_else {
             Some(block) => {
                 let id = self.inner_block();
@@ -701,7 +703,10 @@ impl<'a> Body<'_, 'a> {
         };
         let provided = match def {
             Def::Context(_) => None,
-            Def::Service(service) => self.provided(service, value, name),
+            Def::Service(service) => {
+                self.c.implemented.push((name, service));
+                self.provided(service, value, name)
+            }
             Def::Error => {
                 self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                 None
@@ -885,7 +890,7 @@ fn without_parens(e: &ast::Expr) -> &ast::Expr {
 /// Whether an expression looks like a view or a text, and not like a condition.
 fn is_shown(e: &ast::Expr) -> bool {
     match &without_parens(e).kind {
-        ast::ExprKind::Str(_) => true,
+        ast::ExprKind::Str(_) | ast::ExprKind::Raw(_) => true,
         ast::ExprKind::Call(call) => match &call.callee.kind {
             ast::ExprKind::Name(name) => name.as_str().starts_with(char::is_uppercase),
             ast::ExprKind::Member { name, .. } => {

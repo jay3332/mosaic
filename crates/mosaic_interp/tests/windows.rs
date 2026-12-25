@@ -337,7 +337,7 @@ component App {{
   state at = 0
   Column {{
     Box(width: 100px, height: 100px, on click => at += 1)
-    Text("${{[10, 20][at.min({last})]}}")
+    Text("${{[10, 20][if at < {last} {{ at }} else {{ {last} }}]}}")
   }}
 }}
 "#

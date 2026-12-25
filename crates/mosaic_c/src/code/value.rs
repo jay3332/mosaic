@@ -312,9 +312,24 @@ pub fn in_macro(text: &str) -> std::borrow::Cow<'_, str> {
 /// `x.name`, and `x->name` when the place is `*x`.
 pub fn member(place: &str, name: &str) -> String {
     match place.strip_prefix('*') {
+        Some(pointer) if is_cast(pointer) => format!("({pointer})->{name}"),
         Some(pointer) => format!("{pointer}->{name}"),
         None => format!("{place}.{name}"),
     }
+}
+
+/// `(Size *)&t1`: something stands behind the first brackets that isn't a part of what they give.
+fn is_cast(text: &str) -> bool {
+    if !text.starts_with('(') {
+        return false;
+    }
+    let mut depth = 0;
+    let end = text.find(|c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth == 0
+    });
+    let rest = &text[end.map_or(text.len(), |end| end + 1)..];
+    !(rest.is_empty() || rest.starts_with(['-', '.', '[', '(']))
 }
 
 /// A number with one bit for a local.
@@ -325,6 +340,20 @@ pub fn bit(local: mosaic_ir::LocalId) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::{in_macro, reads_memory};
+
+    #[test]
+    fn members_of_what_a_pointer_leads_to() {
+        assert_eq!(super::member("*self->sizes", "width"), "self->sizes->width");
+        assert_eq!(
+            super::member("*(Size *)&t1", "width"),
+            "((Size *)&t1)->width"
+        );
+        assert_eq!(
+            super::member("*((Size *)&t1)", "width"),
+            "((Size *)&t1)->width"
+        );
+        assert_eq!(super::member("t1", "width"), "t1.width");
+    }
 
     #[test]
     fn commas_stay_in_arguments() {

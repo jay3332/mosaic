@@ -5,6 +5,7 @@ mod question;
 mod samples;
 mod search;
 
+use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
@@ -12,7 +13,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
-use crate::exec::{Issue, IssueKind, Limits, Machine};
+use crate::exec::{Issue, IssueKind, Limits, Machine, all_languages};
 use crate::math::{Cx, is_false};
 use crate::scene::Names;
 use crate::scope::Scope;
@@ -42,6 +43,9 @@ const MOST_REASONS: usize = 4;
 
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
+
+/// All parts of a statement together may take as many steps as this many that are too hard.
+const HARD_PARTS: u64 = 8;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]
@@ -73,14 +77,20 @@ pub struct Prover<'p> {
     pub(crate) names: Rc<Names>,
     /// What an answer may take for granted.
     pub(crate) assumed: Assumed,
+    /// The languages that answers are about, by their places in the program.
+    languages: Range<usize>,
 }
+
+/// How many languages are looked at together. With more of them, the solver gives up on questions that are easy in each.
+const MOST_LANGUAGES: usize = 4;
 
 /// Restrictions of the runs that an answer is about.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Assumed {
-    /// What a component gets as `children` fits where the component puts it, stays there, and has a height of its own: a `Scroll` or something
-    /// that fills the height could make the component as high as the window, however low that is.
-    pub passed_fits: bool,
+    /// What a component gets as `children` fits where the component puts it, leaves the views beside it their room, stays there, and has a
+    /// height of its own: a `Scroll` or something that fills the height could make the component as high as the window, however low that is.
+    /// The component itself is as high as it asks to be, unless it scrolls or fills the height.
+    pub used_well: bool,
     /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
     pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
@@ -126,12 +136,39 @@ pub struct Case<'p> {
 /// What was worked out about a component, for some conditions on its inputs, since the next statement may need it too.
 #[derive(Default)]
 pub(crate) struct Shared<'s, 'p> {
-    /// The component, by how many items of a list can be talked about at once.
-    cases: Vec<Option<Case<'p>>>,
     /// All statements that matter.
     statements: Vec<&'s Code>,
-    /// What the component can do, as far as these statements care.
+    /// The component in a few languages at a time, see [`Prover::by_language`].
+    groups: Vec<Group<'p>>,
+}
+
+/// A component in some of the languages.
+#[derive(Default)]
+struct Group<'p> {
+    /// The component, by how many items of a list can be talked about at once.
+    cases: Vec<Option<Case<'p>>>,
+    /// What the component can do, as far as the statements care.
     explored: Option<Explored<'p>>,
+    /// Whether some input meets the conditions, once somebody has asked.
+    met: Option<Met>,
+}
+
+impl Group<'_> {
+    /// Whether anything of the component depends on the language, as far as it was looked at. If not, the answer is the same in all others.
+    fn speaks(&self) -> bool {
+        let mut cases = self.cases.iter().flatten();
+        cases.any(|case| case.machine.speaks())
+            || self.explored.as_ref().is_some_and(Explored::speaks)
+    }
+}
+
+/// Whether some input meets the conditions of a `spec`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Met {
+    Yes,
+    No,
+    /// It takes too long to find out.
+    TooHard,
 }
 
 impl<'s> Shared<'s, '_> {
@@ -162,6 +199,7 @@ impl<'p> Prover<'p> {
             options: Options::default(),
             names: Rc::new(Names::new(program)),
             assumed: Assumed::default(),
+            languages: all_languages(program),
         }
     }
 
@@ -172,7 +210,18 @@ impl<'p> Prover<'p> {
             options: self.options.clone(),
             names: self.names.clone(),
             assumed,
+            languages: self.languages.clone(),
         }
+    }
+
+    /// The same for a few languages at a time, the program's own first.
+    fn by_language(&self) -> Vec<Self> {
+        let all = self.languages.clone().step_by(MOST_LANGUAGES);
+        all.map(|start| Self {
+            languages: start..self.languages.end.min(start + MOST_LANGUAGES),
+            ..self.assuming(self.assumed)
+        })
+        .collect()
     }
 
     /// What the views of the program are called.
@@ -190,12 +239,10 @@ impl<'p> Prover<'p> {
     pub fn spec(&self, comp: CompId, index: usize) -> SpecAnswer {
         let spec = &self.program.comps[comp].specs[index];
         let mut shared = Shared::new(&spec.asserts);
-        shared.cases.resize_with(MOST_AT_ONCE + 1, || None);
-        let first = shared.cases[1].insert(self.case(comp, &spec.givens, 1));
-        match first.machine.g.cx.solver.check() {
-            Outcome::Sat(_) => {}
-            Outcome::Unsat(_) => return SpecAnswer::Contradiction,
-            Outcome::Unknown(_) => {
+        match self.met(comp, &spec.givens, &mut shared) {
+            Met::Yes => {}
+            Met::No => return SpecAnswer::Contradiction,
+            Met::TooHard => {
                 return SpecAnswer::Unknown(vec![Reason {
                     span: spec.span,
                     why: Why::TooHard,
@@ -213,6 +260,38 @@ impl<'p> Prover<'p> {
         SpecAnswer::Answers(answers.collect())
     }
 
+    /// Whether some input meets the conditions, in some language.
+    pub(crate) fn met(&self, comp: CompId, givens: &[Code], shared: &mut Shared<'_, 'p>) -> Met {
+        let mut met = Met::No;
+        let provers = self.by_language();
+        shared.groups.resize_with(provers.len(), Group::default);
+        for (prover, group) in provers.iter().zip(&mut shared.groups) {
+            match prover.met_in(comp, givens, group) {
+                Met::Yes => return Met::Yes,
+                Met::TooHard => met = Met::TooHard,
+                Met::No => {}
+            }
+            if !group.speaks() {
+                break;
+            }
+        }
+        met
+    }
+
+    fn met_in(&self, comp: CompId, givens: &[Code], group: &mut Group<'p>) -> Met {
+        if let Some(met) = group.met {
+            return met;
+        }
+        group.cases.resize_with(MOST_AT_ONCE + 1, || None);
+        let first = group.cases[1].get_or_insert_with(|| self.case(comp, givens, 1));
+        let met = match first.machine.g.cx.solver.check() {
+            Outcome::Sat(_) => Met::Yes,
+            Outcome::Unsat(_) => Met::No,
+            Outcome::Unknown(_) => Met::TooHard,
+        };
+        *group.met.insert(met)
+    }
+
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
     /// tools ask their own ones here.
     pub fn statement(&self, comp: CompId, givens: &[Code], statement: &Code) -> Verdict {
@@ -222,6 +301,26 @@ impl<'p> Prover<'p> {
 
     /// Whether a statement is proved, without looking for an example if it isn't.
     pub(crate) fn proves(&self, comp: CompId, givens: &[Code], statement: &Code) -> bool {
+        for prover in self.by_language() {
+            let mut speaks = true;
+            if !prover.proves_in(comp, givens, statement, &mut speaks) {
+                return false;
+            }
+            if !speaks {
+                break;
+            }
+        }
+        true
+    }
+
+    /// The same in the languages of this prover. `speaks` says afterwards whether they matter.
+    fn proves_in(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        speaks: &mut bool,
+    ) -> bool {
         let mut at_once = 1;
         while !is_about_states(self.program, &statement.expr) {
             let mut case = self.case(comp, givens, at_once);
@@ -234,6 +333,7 @@ impl<'p> Prover<'p> {
                 continue;
             }
             if self.prove(&mut case, &asked).is_ok() {
+                *speaks = case.machine.speaks();
                 return true;
             }
             if case.machine.changing.is_empty() {
@@ -274,6 +374,7 @@ impl<'p> Prover<'p> {
         over_time: Option<bool>,
     ) -> Case<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        machine.spoken = self.languages.clone();
         machine.scene.may_stop = over_time == Some(true);
         machine.names_answers = over_time.is_none();
         machine.limits = limits;
@@ -281,7 +382,7 @@ impl<'p> Prover<'p> {
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();
         machine.scene.singled_out = at_once;
-        machine.scene.passed_is_plain = self.assumed.passed_fits;
+        machine.scene.passed_is_plain = self.assumed.used_well;
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
@@ -292,9 +393,9 @@ impl<'p> Prover<'p> {
             let fact = Assumed::window_is_usual(window, [&g.given_width, &g.given_height]);
             g.cx.fact(fact);
         }
-        if self.assumed.passed_fits {
-            let fits = machine.passed_fits();
-            machine.g.cx.fact(fits);
+        if self.assumed.used_well {
+            let used_well = machine.is_used_well();
+            machine.g.cx.fact(used_well);
         }
         if let Some(more) = &self.options.more {
             let always = more.always(&mut machine, &scope);
@@ -324,11 +425,43 @@ impl<'p> Prover<'p> {
         statement: &Code,
         shared: &mut Shared<'_, 'p>,
     ) -> Verdict {
-        let Shared {
-            cases,
-            statements,
-            explored,
-        } = shared;
+        let provers = self.by_language();
+        let Shared { statements, groups } = shared;
+        groups.resize_with(provers.len(), Group::default);
+        let mut all: Option<Verdict> = None;
+        for (prover, group) in provers.iter().zip(groups) {
+            // A condition can be about the language.
+            if provers.len() > 1 && !givens.is_empty() {
+                let is_met = prover.met_in(comp, givens, group) != Met::No;
+                if !is_met && group.speaks() {
+                    continue;
+                }
+            }
+            let next = prover.decide_in(comp, givens, statement, statements, group);
+            let is_wrong = matches!(next, Verdict::Refuted(_));
+            all = Some(match all {
+                None => next,
+                Some(before) => before.and(next),
+            });
+            if is_wrong || !group.speaks() {
+                break;
+            }
+        }
+        all.unwrap_or_else(|| Verdict::Proved(Stats::default()))
+    }
+
+    /// The same in the languages of this prover.
+    fn decide_in(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        statements: &[&Code],
+        group: &mut Group<'p>,
+    ) -> Verdict {
+        let Group {
+            cases, explored, ..
+        } = group;
         let explore = || self.explore(comp, givens, statements);
         if is_about_states(self.program, &statement.expr) {
             return self.over_time(comp, statement, explored.get_or_insert_with(explore));
@@ -405,9 +538,23 @@ impl<'p> Prover<'p> {
         let mut steps = 0;
         let mut is_too_hard = false;
         let mut is_wrong = false;
-        // Many small questions are easier than a large one.
-        for part in parts_of(&goal) {
-            match cx.prove(&part) {
+        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
+        let mut parts = parts_of(&goal);
+        parts.retain(|part| match cx.prove_near(part) {
+            Some(proof) => {
+                steps += proof.len();
+                false
+            }
+            None => true,
+        });
+        let most = self.options.steps.saturating_mul(HARD_PARTS);
+        let end = cx.solver.steps_taken().saturating_add(most);
+        for part in parts {
+            if cx.solver.steps_taken() >= end {
+                is_too_hard = true;
+                break;
+            }
+            match cx.prove_with_all(&part) {
                 Outcome::Unsat(proof) => steps += proof.len(),
                 Outcome::Unknown(_) => is_too_hard = true,
                 Outcome::Sat(_) => {

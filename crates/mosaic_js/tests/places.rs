@@ -1,0 +1,70 @@
+//! The router of an app and the history of the browser, in a real browser: an address that a person opens, links, and going back.
+
+mod common;
+
+use mosaic_check::Project;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_js::{Entry, Options, generate};
+
+const APP: &str = r#"
+component Main {
+  consume router
+  state clicks = 0
+  Column {
+    Text("place ${router.path}, ${router.history.count} in all")
+    Text("next", role: .link, href: "/books/4")
+    Text("same", role: .link, href: router.path)
+    Text("${clicks} clicks", on click => clicks += 1)
+    Button("back", on click => router.back())
+  }
+}
+
+app Places {
+  title = "Places"
+  window Main(width: 400px, height: 600px) { Main() }
+}
+"#;
+
+#[test]
+fn a_page_and_its_history() {
+    if !common::has_browser() {
+        return;
+    }
+    let project = Project::single("places.mos", APP.to_owned());
+    let mut checked = mosaic_check::check(&project);
+    let shown: String = (checked.diagnostics.iter())
+        .filter(|found| found.is_error())
+        .map(|found| mosaic_base::render::text(project.sources(), found, false))
+        .collect();
+    assert!(checked.is_ok(), "{shown}");
+    mosaic_check::start(&project, &mut checked).expect("an app");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/places.js");
+    for (base_path, is_dev) in [("/", true), ("/shop/", false)] {
+        let passes = OptOptions {
+            level: if is_dev {
+                OptLevel::Dev
+            } else {
+                OptLevel::Release
+            },
+            ..Default::default()
+        };
+        let usual = if is_dev {
+            Options::dev
+        } else {
+            Options::release
+        };
+        let options = Options {
+            base_path: base_path.to_owned(),
+            ..usual(Entry::App)
+        };
+        let output = generate(&opt(program.clone(), &passes), None, &options)
+            .unwrap_or_else(|missing| panic!("{missing:?}"));
+        let folder = common::folder(&format!("places_{is_dev}"));
+        for file in &output.files {
+            std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
+        }
+        common::node(&folder, script, &[base_path]);
+    }
+}

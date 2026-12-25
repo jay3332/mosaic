@@ -103,6 +103,11 @@ impl Drawer<'_> {
         if is_flat(area, lines) {
             return self.draw_flat(area, lines);
         }
+        let is_accent = lines.widths.iter().all(|w| (2.0..BLOCKS).contains(w));
+        if e.bottom - e.top == 2 && is_accent && self.filled != e {
+            // It surrounds something that is chosen, and its lines would go through what is in there.
+            return self.tint_box(area, strongest(lines));
+        }
         let has: [bool; 4] = std::array::from_fn(|n| {
             lines.widths[n] > 0.0 && lines.room[n] && lines.colors[n] & 0xff != 0
         });
@@ -192,6 +197,10 @@ impl Drawer<'_> {
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
         let outside = self.beside(&e);
+        if self.filled != e && lines.widths.iter().all(|w| *w >= 2.0) {
+            // It surrounds something that is chosen, such as a cell of a table, and lies over it.
+            self.tint_box(area, strongest(lines));
+        }
         for (side, x, letter) in [(LEFT_SIDE, e.left, '▏'), (RIGHT_SIDE, e.right - 1, '▕')] {
             let color = lines.colors[side];
             let Some(inside) = self.grid.get(x, e.top).map(|cell| self.behind(cell)) else {
@@ -204,6 +213,7 @@ impl Drawer<'_> {
                 && color & 0xff != 0
                 && lines.room[side]
                 && is_needed
+                && self.is_free(x, e.top, e.top + 1)
                 && !is_near(inside, color)
                 && contains(&area.clip, x, e.top)
             {

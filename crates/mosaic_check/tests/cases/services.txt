@@ -377,6 +377,12 @@ async func store(text: string) {
 func start(text: string) {
   save(text)
 }
+>> async.forgotten 4:3 `save(text)`: `save` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 4:3 `` -> `await `, 3:31 `` -> ` needs { }`
+>>   fix (likely): let it run on its own: 4:3 `` -> `spawn `, 3:31 `` -> ` needs { }`
+>> effect.not_pure 7:3 `save(text)`: this starts a task, which pure code can't do
+>>   note: functions are pure unless they say otherwise, and `start` doesn't
+>>   fix (likely): let `start` have effects: 6:25 `` -> ` needs { }`
 
 ## an implementation doesn't use what its service consumes
 
@@ -393,3 +399,31 @@ export service Fixed for times {
 export service Real for times {
   func now() -> int = 4
 }
+
+## an implementation consumes what its service does too
+service base {
+  func one() -> int = 1
+}
+
+service sum {
+  consume base
+  func total() -> int = base.one()
+}
+
+service Double for sum {
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+service Twice for sum {
+  consume base
+  consume base
+  func total() -> int = base.one() * 2
+}
+
+component App {
+  consume sum
+  "${sum.total()}"
+}
+>> component.duplicate_member 17:11 `base`: `base` is consumed twice
+>>   16:11 `base`: the first time here

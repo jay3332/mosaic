@@ -64,15 +64,31 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
         unreachable!("a window opens with a size")
     };
     scene.set_system(SYSTEM);
-    let window = with(|rt| {
-        let around = Surroundings {
+    let around = with(|rt| {
+        let theme = rt.theme_for(appearance.dark);
+        Surroundings {
             window_width: content.width.into(),
             window_height: content.height.into(),
-            dark: appearance.dark,
+            dark: rt.sheet.is_dark(theme),
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
-            theme: rt.theme_for(appearance.dark),
-        };
+            theme,
+        }
+    });
+    open_with(scene, size, around, |root, around| {
+        // SAFETY: the program has this window, and nothing of it runs.
+        unsafe { mos_window_open(number.into(), root, around) }
+    })
+}
+
+/// Opens a window whose content the program makes with a function: for a root node, and with what is around it. Gives its place in the list.
+pub(crate) fn open_with(
+    scene: Scene,
+    size: Input,
+    around: Surroundings,
+    make: impl FnOnce(u32, *const Surroundings) -> *mut abi::Frame,
+) -> usize {
+    let window = with(|rt| {
         let root = scene.root();
         rt.windows.push(Window::new(scene, around));
         let place = rt.windows.len() - 1;
@@ -82,8 +98,7 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
     });
     at_work(window, |scene| scene.input(size, &mut Program { window }));
     let (root, around) = with(|rt| (rt.windows[window].root, rt.windows[window].around));
-    // SAFETY: the program has this window, and nothing of it runs.
-    let frame = unsafe { mos_window_open(number.into(), root, &raw const around) };
+    let frame = make(root, &raw const around);
     with(|rt| rt.windows[window].frame = frame);
     settle();
     window
@@ -119,12 +134,15 @@ fn tell_around(frame: *mut abi::Frame, around: &Surroundings) {
 /// The user wants something else from all programs. Each window has a turn.
 pub(crate) fn appearance(new: Appearance) {
     for window in 0..with(|rt| rt.windows.len()) {
-        let theme = with(|rt| rt.theme_for(new.dark));
+        let (theme, dark) = with(|rt| {
+            let theme = rt.theme_for(new.dark);
+            (theme, rt.sheet.is_dark(theme))
+        });
         let changed = with(|rt| {
             let this = &mut rt.windows[window];
             let before = this.around;
             this.around = Surroundings {
-                dark: new.dark,
+                dark,
                 reduced_motion: new.reduced_motion,
                 right_to_left: new.right_to_left,
                 theme,
@@ -162,15 +180,20 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
             tell_around(frame, &around);
         }
     }
-    let (used, places) = at_work(window, |scene| {
-        let used = scene.input(input, &mut Program { window });
-        (used, scene.take_places())
+    act(window, |scene, program| scene.input(input, program))
+}
+
+/// Does something with a scene, which can call the program, and then follows the links that this has pressed.
+pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> R) -> R {
+    let (result, places) = at_work(window, |scene| {
+        let result = f(scene, &mut Program { window });
+        (result, scene.take_places())
     });
     for place in places {
         open_place(&place);
     }
     with(|rt| rt.tidy());
-    used
+    result
 }
 
 /// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
@@ -249,6 +272,11 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
         ops::finish(ticket, &Answer::Frame(now - since));
     }
     timers();
+    layout(window, now)
+}
+
+/// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
+pub(crate) fn layout(window: usize, now: f64) -> Frame {
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;

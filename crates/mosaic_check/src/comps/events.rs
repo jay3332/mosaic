@@ -74,6 +74,7 @@ impl Checker<'_> {
         let block = self.extends.push(Extend {
             module,
             seen: Visibility::Everywhere,
+            seen_alone: Visibility::Everywhere,
             generics,
             ty,
             implements: None,

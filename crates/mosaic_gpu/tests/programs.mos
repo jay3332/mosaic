@@ -34,3 +34,14 @@ export func mirror(at: Point, size: Size, behind: Layer) -> Color {
 }
 
 export func larger(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(x: at.x / 3.0, y: at.y / 3.0))
+
+// Numbers move where the colors are read, and are seen themselves at the top. On the left it is smooth.
+draw Pictured(heights: image, colors: image) {
+  func pixel(at: Point, size: Size) -> Color {
+    let x = at.x / size.width * 1.2 - 0.1
+    let y = at.y / size.height * 1.2 - 0.1
+    let is_smooth = at.x < size.width / 2
+    if at.y < 20px { return heights.at(x, y * 3.0, smooth: is_smooth) }
+    return colors.at(x + float(heights.value(x, y, smooth: is_smooth)) * 0.1, y, smooth: is_smooth)
+  }
+}

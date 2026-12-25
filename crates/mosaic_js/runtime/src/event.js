@@ -4,6 +4,7 @@ import { turn } from './tree.js';
 import { after } from './task.js';
 import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
+import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
 import { readFiles } from './service.js';
 
@@ -34,24 +35,32 @@ export const isHere = n => n.isConnected && !n.closest('[inert]');
 /** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. */
 export const press = { _over: false, _of: new Map };
 
+/** Whether an element is a link. One with controls in it can't be an `<a>`. */
+export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
+/** Does for a link that isn't an `<a>` what the browser does for one. */
+export const followLink = (link, isElsewhere) => {
+  const href = link.getAttribute('href');
+  if (link.localName !== 'a' && href) open(href, isElsewhere ? '_blank' : '_self', isElsewhere ? 'noopener' : '');
+};
 export const onClick = e => {
   // A pointer doesn't reach it, but assistive technology may.
   if (isBehind(e.target)) return e.preventDefault();            //?LAYER
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
-    || n.localName === 'a'                                      //?LINK
+    || isLink(n)                                                //?LINK
   );
   // A click by a key or by assistive technology has no `detail`.
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
-  const link = e.target.closest?.('a');                         //?LINK
+  const link = e.target.closest?.('a,[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
-  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return;   //?LINK
+  if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) return followLink(link, true);   //?LINK
   if (n?._click) turn(n._click, e, n);
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
-  else if (link?._go) {                                         //?ROUTER
+  else if (link?._go && insideOf(link)) {                       //?ROUTER
     e.preventDefault();                                         //?ROUTER
-    turn(link._go, link.getAttribute('href').trim());           //?ROUTER
+    turn(link._go, insideOf(link));                             //?ROUTER
   }                                                             //?ROUTER
+  else if (link) followLink(link);                              //?LINK
 };
 export const onDoubleClick = e => {
   if (press._over) return;                                      //?PRESS
@@ -92,9 +101,10 @@ export const offerTo = (p, handler, e, may = r => !p._owner || p._owner === r) =
 export const onPointerDown = e => {
   if (e.button > 2) return;
   const p = {
-    _nodes: reached(e.target),
-    // The node or gesture that has claimed it, how it began, and the last event.
-    _owner: undefined, _from: e, _event: e,                     //?PRESS
+    // `_from`: how it began.
+    _nodes: reached(e.target), _from: e,
+    // The node or gesture that has claimed it, and the last event.
+    _owner: undefined, _event: e,                               //?PRESS
     // `pointer_down` hasn't reached all yet.
     _new: true,                                                 //?CLAIM
     _drag: undefined,                                           //?DRAG
@@ -116,7 +126,14 @@ export const onPointerMove = e => {
   moveDrag(p, e, 1);                                            //?DRAG
   if (p._hold && isFar(p, e, 10)) p._hold();                    //?HOLD
 };
-export const onPointerUp = e => endPress(e, r => r._up, 2);
+export const onPointerUp = e => {
+  const p = press._of.get(e.pointerId), both = p && e.pointerType === 'mouse' && !e.button && p._nodes.filter(n => n.contains(e.target));
+  endPress(e, r => r._up, 2);
+  // With a mouse, browsers don't click where something that was under it has been replaced meanwhile, such as an icon that looks different while it is pressed.
+  if (both && !(p._from.target.isConnected && e.target.isConnected)
+    && !press._over                                             //?PRESS
+  ) both.find(n => n.isConnected)?.click?.();
+};
 export const onPointerCancel = e => endPress(e, r => r._cancel, 3);
 export const endPress = (e, handler, phase) => {
   const p = press._of.get(e.pointerId), over = () => press._of.delete(e.pointerId);

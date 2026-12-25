@@ -16,6 +16,7 @@ typedef struct mos_inst mos_inst;
 typedef struct mos_kind {
   const char *name; // for tools
   uint32_t size;    // of the whole struct
+  uint32_t number;  // of the component, for `focus.to`: see MOS_PROP_ID
   // Runs the code that reads one of the changed cells. Bits are numbered by the component whose code it is.
   void (*update)(mos_frame *f, uint32_t dirty);
   // Removes the contents, last to first, with mos_frame_remove(content, false). The nodes are gone already.
@@ -48,7 +49,7 @@ struct mos_frame {
   uint32_t owners; // the place where it is shown, closures, view values, and the queue
   uint16_t pos;    // its position in `up`
   uint8_t flags;
-  uint8_t unused;
+  bool keeps_self; // an item that was removed while something still owns it: now it owns its `self` too
   const mos_kind *kind;
   mos_frame *up;   // where it is shown; null for the main component of a window and for services
   uint32_t index;  // among the items of its `for`
@@ -106,7 +107,7 @@ bool mos_appeared(mos_frame **wait);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
-  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, id);
+  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i->frame.kind->number, id);
 }
 // `claim()` in a gesture, which is an instance with its node as `parent`.
 MOS_INLINE void mos_claim(const mos_inst *gesture) {
@@ -222,7 +223,7 @@ void mos_slot_show(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, m
 void mos_slot_change(mos_slot *slot, mos_view view, mos_frame *up, uint32_t pos, mos_node parent);
 MOS_INLINE void mos_slot_remove(mos_slot *slot, bool nodes) {
   mos_frame_remove(slot->shown, nodes);
-  slot->shown = NULL;
+  slot->shown = NULL, slot->kind = NULL;
 }
 
 // A block written between the braces of a component, or in a function that gives a View. Its frame starts with a mos_shown, and the frame where it is
@@ -308,18 +309,36 @@ MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 // What is provided for a service or context to views at `pos` of `up`, or null when nothing is.
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // A default implementation, made when first needed. `slot` is the address of the global of the
-// program that points to it, which is null again after mos_end.
+// program that points to it, which is null again after mos_end. It can be null.
 void mos_global_add(mos_inst *service, void *slot);
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
+// A view with a theme of its own has other ones for all that is in it, where only the theme is different.
 typedef struct mos_around {
-  uint32_t owners; // the window, and every frame that reads them
+  uint32_t owners; // the window or the view, and every frame that reads them
   mos_surroundings now;
   mos_source source;
+  uint32_t theme;                                // the one of the view, or MOS_NO_THEME for the one around it
+  struct mos_around *outer, *first, *next, **at; // what a view has them from; those that have them from here, and its own place among them
 } mos_around;
-mos_around *mos_around_of(mos_frame *up); // when a frame in `up` is made; owned. Keeps the last values when the window is closed
+// What a frame that is made at `pos` of `up` has around it, owned. It keeps the last values when the window is closed.
+// A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
+mos_around *mos_around_of(mos_frame *up, uint32_t pos);
+// The same for an instance, only to look at it now. Null gives what is around code that has no window.
+const mos_around *mos_around_at(const mos_frame *f);
+enum { MOS_AROUND_ID = -1 };
+// Opens a window that shows a view, as mos_window_open opens one of the program.
+mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings *around);
+// A view with a theme, or without one if it is MOS_NO_THEME, at `pos` of `up`. `a` is null before the first call, and later ones change the theme.
+void mos_around_enter(mos_around **a, mos_frame *up, uint32_t pos, uint32_t theme);
 void mos_around_free(mos_around *a);
 MOS_INLINE void mos_around_drop(mos_around *a) {
   if (mos_left(a)) mos_around_free(a);
+}
+// The view with a theme is gone. `a` can be null.
+MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
+  if (!*a) return;
+  if (link->to) mos_follow_end(link), link->to = NULL;
+  mos_around_drop(*a), *a = NULL;
 }
 enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME };
 

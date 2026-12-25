@@ -449,7 +449,7 @@ fn any_text_keeps_the_rules() {
                     "{} {natural}",
                     size.width
                 );
-                assert!(!p.is_truncated() || p.blocks.len() > max_lines(&style) as usize);
+                assert!(!p.is_truncated() || p.blocks.len() > style.max_lines as usize);
             }
             if width == least && style.overflow == Overflow::Wrap && !p.is_truncated() {
                 // Words stay whole when there is room for the longest.
@@ -530,7 +530,7 @@ fn shaped_in_parts_or_at_once() {
         let style = ParagraphStyle {
             overflow: random.pick(&[Overflow::Wrap, Overflow::Wrap, Overflow::Ellipsis]),
             align: random.pick(&[Align::Start, Align::Center, Align::Justify]),
-            max_lines: random.pick(&[0, 0, 2]),
+            max_lines: random.pick(&[0, 1, 2]),
             ..ParagraphStyle::default()
         };
         let _report = Report(format!("seed {seed}: {spans:?}\n{style:?}"));

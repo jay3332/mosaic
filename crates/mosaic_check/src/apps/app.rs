@@ -83,6 +83,7 @@ impl<'a> Checker<'a> {
             name,
             id: usual_id(&package.name),
             title: name.to_string(),
+            titles: Vec::new(),
             version: package.version.clone(),
             icon: None,
             targets: Vec::new(),
@@ -127,6 +128,7 @@ impl<'a> Checker<'a> {
                 name,
                 comp,
                 args: Vec::new(),
+                titles: Vec::new(),
             });
         }
     }
@@ -148,6 +150,38 @@ impl<'a> Checker<'a> {
         Some(self.enum_type(id))
     }
 
+    /// For `id = com.example.notes` and `icon = asset("icon.png")`, which are texts.
+    fn meant_setting(&self, name: &str, value: &ast::Expr) -> Option<Diagnostic> {
+        let text = self.text(value.span);
+        let (message, title, new) = match name {
+            "id" => {
+                let mut parts = text.split('.');
+                let is_word = |part: &str| {
+                    !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                };
+                if !text.contains('.') || !parts.all(is_word) {
+                    return None;
+                }
+                (
+                    "the `id` is a text",
+                    "put it in quotes",
+                    format!("\"{text}\""),
+                )
+            }
+            "icon" => {
+                let path = text.strip_prefix("asset(")?.strip_suffix(')')?;
+                (
+                    "the icon is given by its path",
+                    "write the path alone",
+                    path.into(),
+                )
+            }
+            _ => return None,
+        };
+        let diagnostic = Diagnostic::error("type.mismatch", value.span, message);
+        Some(diagnostic.fix(FixStatus::Certain, title, value.span, new))
+    }
+
     fn settings_of_app(&mut self, module: ModuleId, ast: &'a ast::App) {
         let mut once = Once::default();
         for (name, value) in &ast.settings {
@@ -163,7 +197,19 @@ impl<'a> Checker<'a> {
                     name.span,
                     format!("an app has no setting `{text}`"),
                 );
+                let list = match &value.kind {
+                    ast::ExprKind::List(..) if text == "targets" => {
+                        Some(self.text(value.span).trim_matches(['[', ']']))
+                    }
+                    _ => None,
+                };
                 let diagnostic = match known {
+                    _ if let Some(list) = list => diagnostic.fix(
+                        FixStatus::Likely,
+                        "write the targets in braces",
+                        name.span.to(value.span),
+                        format!("targets {{ {} }}", list.trim()),
+                    ),
                     Some((_, better)) => diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),
@@ -184,7 +230,15 @@ impl<'a> Checker<'a> {
                 true => self.setting_type(text),
                 false => Some(TypeTable::ERROR),
             };
+            let reported = self.diagnostics.len();
             let (code, effects, _) = self.constant_code(value, ty, Env::module(module), None);
+            if !is_known {
+                // Nobody knows what belongs there.
+                self.diagnostics.truncate(reported);
+            } else if let Some(meant) = self.meant_setting(text, value) {
+                self.diagnostics.truncate(reported);
+                self.report(meant);
+            }
             // The themes are found with all themes that the program uses.
             let is_theme = text.ends_with("theme");
             if is_theme {
@@ -195,6 +249,9 @@ impl<'a> Checker<'a> {
                     goal: Goal::Nowhere,
                 });
             } else if is_known && !crate::body::has_errors(&code.expr) {
+                if text == "title" {
+                    self.notes.title(&code, None);
+                }
                 self.apps.constants.push(Constant {
                     effects,
                     what: "a setting",

@@ -370,6 +370,7 @@ component App {
       Text("mine ${(space.md / 1px).round()}")
     }
     Label(name: "call", theme: Night)
+    Label(name: "changes", theme: if night { Night } else { Light })
     Button(on click => night = !night) { "switch" }
   }
 }
@@ -385,11 +386,14 @@ test "parts" {
 out 16 false
 in 16 false mine 16
 call 20 true
+changes 16 false
 switch
 in: other space
+changes: other space
 out 16 false
 in 20 true mine 20
 call 20 true
+changes 20 true
 switch
 */
 "#,
@@ -823,8 +827,9 @@ mounted at 10
     );
 }
 
+/// So the watch of the store doesn't hear any more what the session changes there last.
 #[test]
-fn each_service_ends_in_a_turn_of_its_own() {
+fn all_services_end_in_one_turn() {
     check(
         "the end",
         r#"
@@ -861,7 +866,6 @@ test "end" {
 /* log
 0 0
 the view ends
-left: 1
 the store ends
 */
 "#,
@@ -1011,6 +1015,53 @@ c
 c
 a
 b
+*/
+"#,
+    );
+}
+
+#[test]
+fn a_range_can_have_ends_of_every_integer_type() {
+    check(
+        "ranges",
+        r#"
+component App {
+  state from: uint8 = 254
+  state high: uint64 = 18446744073709551614
+  state low: int64 = -9223372036854775807
+  Column {
+    Button(on click => from = 252) { "change" }
+    for i in from..255 key i { Text("$i") }
+    for i in high..18446744073709551615 key i { Text("$i") }
+    for i in low..<-9223372036854775805 key i { Text("$i") }
+    for i in high..<high key i { Text("nothing") }
+  }
+}
+
+test "ranges" {
+  let view = render App()
+  print(view.text)
+  view.find(.button, "change").click()
+  print(view.text)
+}
+
+/* log
+change
+254
+255
+18446744073709551614
+18446744073709551615
+-9223372036854775807
+-9223372036854775806
+change
+252
+253
+254
+255
+18446744073709551614
+18446744073709551615
+-9223372036854775807
+-9223372036854775806
 */
 "#,
     );

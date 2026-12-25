@@ -19,6 +19,15 @@ export const syncField = el => {
     el.setSelectionRange(at, at);
   }
 };
+/** `inputmode` and `autocomplete` for each kind of `input`, in the order of the std's `InputKind`. */
+export const INPUT_KINDS = ['', 'email,email', 'url,url', 'tel,tel', 'numeric', 'decimal', 'search', ',current-password', ',new-password', 'numeric,one-time-code', ',name'];
+/** Sets the kind of a field, where it isn't always the same. */
+export const setInputKind = (el, kind) => {
+  const [mode, fill = ''] = INPUT_KINDS[kind].split(',');
+  el.inputMode = mode;
+  el.autocomplete = fill;
+  el.role = mode === 'search' ? 'searchbox' : null;
+};
 /** For `input` on the document. The handler gets the text, and what it doesn't take is undone. */
 export const onInput = e => {
   const el = e.target;

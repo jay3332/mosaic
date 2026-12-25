@@ -223,7 +223,7 @@ Scroll at 0 0 size 360 640
         Row at 16 230 size 328 44
           Column at 24 234 size 312 36
             Row at 24 234 size 312 36
-              TextInput id="input" label="Edit item" value="Call Ana" at 37 242 size 286 20
+              TextInput id="input" label="Edit item" value="Call Ana" at 37 242 size 286 20 focused
         Row at 16 278 size 328 44
           Row label="Rea" at 24 290 size 240 20
             Box at 24 291 size 18 18

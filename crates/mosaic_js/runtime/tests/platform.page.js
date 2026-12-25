@@ -66,6 +66,28 @@ test('links inside the app do not load a page', async () => {
   m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
+test('a program below the root of its site', async () => {
+  const from = m.currentPlace(), out = [];
+  m.site._path = '/shop';
+  try {
+    history.replaceState(null, '', '/shop'), same(m.currentPlace(), '/');
+    history.replaceState(null, '', '/shop/books/3?a=1#b'), same(m.currentPlace(), '/books/3?a=1#b');
+    const { list, go } = routed('/books/3?a=1#b');
+    go(['/books/3?a=1#b', '/']), same([location.pathname, history.state], ['/shop/', ['/books/3?a=1#b', '/']]);
+    go(['/books/3?a=1#b', '/']), history.back(), await until(() => list().length === 1), same([list(), location.pathname], [['/books/3?a=1#b'], '/shop/books/3']);
+    listen();
+    page('<div><a>in</a></div>', (o, find) => { find('a')._go = place => log.push(place) });
+    const a = document.querySelector('main a, body a'), stop = e => { out.push(e.defaultPrevented), e.preventDefault() };
+    addEventListener('click', stop);
+    m.setLink(a, ' /books/4 '), same(a.getAttribute('href'), '/shop/books/4'), a.click(), same(taken(), ['/books/4']);
+    // A link whose address changes can lead out of the program, too.
+    m.setLink(a, 'https://example.com/'), a.click(), same([taken(), out], [[], [true, false]]);
+    removeEventListener('click', stop);
+  } finally {
+    m.site._path = '';
+    history.replaceState(null, '', from);
+  }
+});
 
 const color = hex => m.parseColor(hex);
 /** A canvas of 100 by 100, and the color at a place in it. */
@@ -91,8 +113,10 @@ test('draw: paths, gradients, layers, clips', async () => {
     m.fillRect(c, box(50, 0, 50, 50), { _tag: 1, _0: 90, _1: stops }, 0);
     m.fillRect(c, box(0, 50, 50, 50), { _tag: 4, _0: [{ _tag: 1, _0: 180, _1: [{ $color: 0, $at: 0 }, { $color: 0, $at: 1 }] }, solid('#00ff00')] }, 0);
     c.save(), m.clipTo(c, box(50, 50, 20, 50), 0), m.fillRect(c, box(50, 50, 50, 50), { _tag: 3, _0: .5, _1: .5, _2: 0, _3: stops }, 0), c.restore();
+    const ring = { $commands: [[72, 72, 26], [80, 80, 10]].flatMap(([x, y, w]) => [{ _tag: 0, _0: p(x, y) }, { _tag: 1, _0: p(x + w, y) }, { _tag: 1, _0: p(x + w, y + w) }, { _tag: 1, _0: p(x, y + w) }, { _tag: 4 }]) };
+    c.save(), m.clipPath(c, ring, 1), m.fillRect(c, box(70, 70, 30, 30), solid('#0000ff'), 0), c.restore(), m.fillPath(c, { $commands: ring.$commands.slice(5).concat({ _tag: 0, _0: p(82, 82) }, { _tag: 1, _0: p(88, 82) }, { _tag: 1, _0: p(88, 88) }, { _tag: 1, _0: p(82, 88) }, { _tag: 4 }) }, solid('#ff00ff'), 1);
   });
-  same([at(10, 10), at(30, 30), at(25, 75), at(90, 90)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000']);
+  same([at(10, 10), at(30, 30), at(25, 75), at(98, 60), at(75, 75), at(81, 81), at(85, 85), at(99, 99)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000', '#0000ffff', '#ff00ffff', '#00000000', '#00000000']);
   const grey = x => parseInt(at(x, 25).slice(1, 3), 16);
   if (!(grey(52) < 20 && grey(98) > 235 && Math.abs(grey(75) - 128) < 8)) throw Error('gradient ' + [grey(52), grey(75), grey(98)]);
 });
@@ -159,8 +183,14 @@ test('layout: how wide it is among others, and how high', () => {
   same([at('width:500px;align-items:start', '', rows), runs], [[200, 20], [[all, all], [200, all]]]);
   same([at('width:250px;align-items:start', '', rows), runs], [[150, 20], [[all, all], [150, all]]]);
   same(at('width:120px;align-items:start', '', rows), [60, 20]);
+  // But one that is cut can be.
+  same(at('width:120px;align-items:start', 'overflow:clip', rows), [20, 20]);
   // What takes all the room that there is: as wide as the widest child.
   same(at('width:500px;align-items:start', '', (children, l) => ({ $width: l.$width, $height: 20 })), [60, 20]);
+  // And all the height: as high as the highest child, which is told that height in a last run.
+  const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
+  const [, line] = at('width:500px;align-items:start', '', high);
+  same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });
@@ -284,7 +314,7 @@ test('the theme of a part, for code', async () => {
   choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
 });
 test('small things of the system', () => {
-  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
+  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
 test('pictures from numbers', async () => {

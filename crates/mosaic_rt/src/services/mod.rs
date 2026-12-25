@@ -168,10 +168,10 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
 /// # Safety
 /// `id` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_focus_to(inside: Number, id: TextRef) {
+pub unsafe extern "C" fn mos_focus_to(inside: Number, component: u32, id: TextRef) {
     // SAFETY: the caller promises it.
     let id = unsafe { keep(id) };
-    with(|rt| rt.focus = Some(Focus::To(inside, id)));
+    with(|rt| rt.focus = Some(Focus::To(inside, component as u16, id)));
 }
 
 /// `focus.clear`

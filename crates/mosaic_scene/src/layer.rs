@@ -35,6 +35,11 @@ impl LayerNode {
             Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
         )
     }
+
+    /// Whether its anchor is the window, and neither a view nor the pointer.
+    pub fn is_in_window(&self) -> bool {
+        !self.is_beside_parent() && self.anchor != Anchor::Pointer
+    }
 }
 
 /// The sizes that a layer's own depend on.
@@ -130,12 +135,6 @@ impl Scene {
     /// that is: then those have to be computed again.
     pub(crate) fn place_layers(&mut self) {
         self.layers_stale = false;
-        let window = self.window;
-        let [top, right, bottom, left] = window.insets;
-        let safe = Size::new(
-            (window.size.width - left - right).max(0.0),
-            (window.size.height - top - bottom).max(0.0),
-        );
         for at in 0..self.layers.len() {
             let ix = self.layers[at];
             let node = &self.nodes[ix];
@@ -152,39 +151,57 @@ impl Scene {
             if !open && !layer.open {
                 continue;
             }
-            let around = self.geometry().window_rect(parent, When::Now);
-            let limits = Limits::of(layer.anchor, safe, around.size().into(), node.layout.gap);
-            let size = node.rect().size();
-            let placed = place_layer(
-                layer.anchor,
-                size,
-                Rect {
-                    x: around.x - left,
-                    y: around.y - top,
-                    ..around
-                },
-                LayoutPoint::new(layer.pointer.x - left, layer.pointer.y - top),
-                LayoutSize::new(safe.width, safe.height),
-                node.layout.gap,
-                self.rtl,
-            );
-            let to = Point::new(placed.at.x + left, placed.at.y + top);
-            if to != layer.at || open != layer.open || placed.flipped != layer.flipped {
+            let Some((to, flipped, limits)) = self.layer_place(ix) else {
+                continue;
+            };
+            if to != layer.at || open != layer.open || flipped != layer.flipped {
                 self.remember(ix);
                 if let Some(layer) = self.nodes[ix].layer_mut() {
                     layer.at = to;
                     layer.open = open;
-                    layer.flipped = placed.flipped;
+                    layer.flipped = flipped;
                 }
                 self.mark_paint(ix, Flags::MOVED);
             }
+            let beside = self.nodes[ix].layout.beside;
             if let Some(layer) = self.nodes[ix].layer_mut()
-                && layer.limits != limits
+                && (layer.limits != limits || layer.is_in_window() == beside)
             {
                 layer.limits = limits;
                 self.adjust_layout(ix);
             }
         }
+    }
+
+    /// Where a layer belongs as everything else is placed now, whether that is on the other side of its anchor, and what
+    /// its size depends on.
+    pub(crate) fn layer_place(&self, ix: u32) -> Option<(Point, bool, Limits)> {
+        let window = self.window;
+        let [top, right, bottom, left] = window.insets;
+        let safe = Size::new(
+            (window.size.width - left - right).max(0.0),
+            (window.size.height - top - bottom).max(0.0),
+        );
+        let parent = self.nodes.parent(ix).unwrap_or(self.root);
+        let node = &self.nodes[ix];
+        let layer = node.layer()?;
+        let around = self.geometry().window_rect(parent, When::Now);
+        let limits = Limits::of(layer.anchor, safe, around.size().into(), node.layout.gap);
+        let placed = place_layer(
+            layer.anchor,
+            node.rect().size(),
+            Rect {
+                x: around.x - left,
+                y: around.y - top,
+                ..around
+            },
+            LayoutPoint::new(layer.pointer.x - left, layer.pointer.y - top),
+            LayoutSize::new(safe.width, safe.height),
+            node.layout.gap,
+            self.rtl,
+        );
+        let to = Point::new(placed.at.x + left, placed.at.y + top);
+        Some((to, placed.flipped, limits))
     }
 
     /// Layers in the order they are painted in: by `z`, and equal ones in the order in which they came into the tree. One

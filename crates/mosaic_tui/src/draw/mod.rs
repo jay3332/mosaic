@@ -1,6 +1,7 @@
 //! Turns what a scene shows into cells.
 
 mod border;
+mod dots;
 mod drawing;
 mod fill;
 mod focus;
@@ -16,8 +17,9 @@ use mosaic_scene::{
     CellsTint, Paint,
 };
 
-use crate::color::{Depth, OWN, alpha, mix};
+use crate::color::{Depth, OWN, alpha, is_dark, mix};
 use crate::grid::{Cell, Grid, Names, attr};
+use crate::screen::is_same_behind;
 
 use group::Group;
 pub(crate) use picture::Pictures;
@@ -48,12 +50,16 @@ pub(crate) struct Drawer<'a> {
     pub look: Look,
     /// What is behind everything: the last color that filled the window.
     pub page: &'a mut u32,
+    /// The same with what lies over all of the window, such as the shade behind a dialog.
+    around: u32,
     /// The cells of what has the focus, and those around it.
     pub focus: &'a mut IRect,
     /// Tells lines of one layer from others: [`WINDOW`], or more. Never 0.
     layer: u8,
     /// Nothing of the layer has been filled, so what is behind it belongs to others.
     is_new: bool,
+    /// The box that was filled last.
+    filled: IRect,
     groups: Vec<Group>,
     letters: String,
 }
@@ -67,6 +73,7 @@ impl<'a> Drawer<'a> {
         page: &'a mut u32,
         focus: &'a mut IRect,
     ) -> Self {
+        let around = *page;
         Self {
             grid,
             clusters,
@@ -74,9 +81,11 @@ impl<'a> Drawer<'a> {
             pictures,
             look,
             page,
+            around,
             focus,
             layer: WINDOW,
             is_new: false,
+            filled: IRect::default(),
             groups: Vec::new(),
             letters: String::new(),
         }
@@ -123,7 +132,7 @@ fn contains(area: &IRect, x: i32, y: i32) -> bool {
 
 impl CellPainter for Drawer<'_> {
     fn layer(&mut self, number: u32) {
-        self.layer = (number % 254) as u8 + 2;
+        self.layer = (number % 126) as u8 + 2;
         self.is_new = true;
     }
 
@@ -157,25 +166,45 @@ impl CellPainter for Drawer<'_> {
         for y in area.top..area.bottom {
             for cell in self.grid.row_mut(y, area.left, area.right) {
                 let behind = if cell.bg == OWN { own } else { cell.bg };
+                let before = *cell;
                 cell.bg = mix(behind, tint.color, a);
                 cell.attrs |= attr::MARK;
+                let look = &self.look;
+                if look.depth == Depth::True || !is_same_behind(&before, cell, look, *self.page) {
+                    continue;
+                }
+                // It would be the same one of the few colors, as in a field that has a color already.
+                match look.depth {
+                    Depth::Indexed => cell.bg = mix(behind, tint.color, a.midpoint(255)),
+                    Depth::Ansi if is_dark(behind) => cell.bg = 0xffff_ffff,
+                    Depth::Ansi => cell.bg = 0x0000_00ff,
+                    // It is inverse, so what is chosen in it isn't.
+                    _ => {
+                        cell.bg = own;
+                        cell.attrs &= !attr::MARK;
+                    }
+                }
             }
         }
     }
 
     fn text(&mut self, line: &CellsText<'_>) {
+        self.is_new = false;
         self.draw_text(line);
     }
 
     fn icon(&mut self, icon: &CellsIcon<'_>) {
+        self.is_new = false;
         self.draw_icon(icon);
     }
 
     fn picture(&mut self, picture: &CellsPicture<'_>) {
+        self.is_new = false;
         self.draw_picture(picture);
     }
 
     fn drawing(&mut self, drawing: &mut CellsDrawing<'_>) {
+        self.is_new = false;
         self.draw_drawing(drawing);
     }
 

@@ -21,25 +21,72 @@ use super::when::{When, together};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
-    /// It is there exactly once whenever the other one is.
-    pub always: bool,
+    pub count: Count,
 }
 
-/// When children fill something or hold a scroll.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Content {
-    pub fills_x: When,
-    pub fills_y: When,
-    pub holds_scroll: When,
+/// How often a view is directly in another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// Exactly once whenever the other one is there.
+    One,
+    /// Once or not at all.
+    Maybe,
+    /// Any number of times.
+    Many,
 }
+
+impl Count {
+    /// The same for something that isn't always shown.
+    #[must_use]
+    pub const fn maybe(self) -> Self {
+        match self {
+            Self::One | Self::Maybe => Self::Maybe,
+            Self::Many => Self::Many,
+        }
+    }
+}
+
+/// A fact about children: how it is read and set, and what a block with it says.
+type Fact = (fn(&mut Inside) -> &mut bool, Change);
+
+const FACTS: [Fact; 7] = [
+    (|inside| &mut inside.fills_x, Change::FillsX),
+    (|inside| &mut inside.fills_y, Change::FillsY),
+    (|inside| &mut inside.holds_scroll, Change::HoldsScroll),
+    (|inside| &mut inside.cut_short, Change::CutShort),
+    (|inside| &mut inside.cut_stretched, Change::CutStretched),
+    (|inside| &mut inside.others_x, Change::OthersX),
+    (|inside| &mut inside.others_y, Change::OthersY),
+];
+
+/// When each of the [`FACTS`] is true of a child.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Content([When; FACTS.len()]);
 
 impl Default for Content {
     fn default() -> Self {
-        Self {
-            fills_x: When::never(),
-            fills_y: When::never(),
-            holds_scroll: When::never(),
+        Self(std::array::from_fn(|_| When::never()))
+    }
+}
+
+impl Content {
+    fn get(&self, change: Change) -> &When {
+        let at = FACTS.iter().position(|(_, says)| *says == change);
+        &self.0[at.unwrap_or(0)]
+    }
+
+    /// Leaves out what makes no difference for a view of this kind.
+    fn shortened(mut self, kind: NodeKind) -> Self {
+        for (fills, others) in [
+            (Change::FillsX, Change::OthersX),
+            (Change::FillsY, Change::OthersY),
+        ] {
+            if kind != NodeKind::Box || self.get(fills).is_never() {
+                let at = FACTS.iter().position(|(_, says)| *says == others);
+                self.0[at.unwrap_or(0)] = When::never();
+            }
         }
+        self
     }
 }
 
@@ -53,6 +100,8 @@ const SIZE: &[PropId] = &[
     PropId::Aspect,
     PropId::Columns,
     PropId::Axis,
+    PropId::Clip,
+    PropId::Multiline,
 ];
 
 /// What the size of a picture in a cell depends on.
@@ -169,13 +218,9 @@ impl<'a, 'p> Web<'a, 'p> {
         let Some(content) = self.content.get(&self.node(view)) else {
             return Vec::new();
         };
-        let all = [
-            (&content.fills_x, Change::FillsX),
-            (&content.fills_y, Change::FillsY),
-            (&content.holds_scroll, Change::HoldsScroll),
-        ];
-        let some = all.into_iter().filter(|(when, _)| !when.is_never());
-        some.map(|(when, change)| Block::change(when.clone(), change))
+        let all = content.0.iter().zip(FACTS);
+        let some = all.filter(|(when, _)| !when.is_never());
+        some.map(|(when, (_, change))| Block::change(when.clone(), change))
             .collect()
     }
 
@@ -196,17 +241,15 @@ impl<'a, 'p> Web<'a, 'p> {
         let mut state = State::new(self.read);
         let mut children = Inside::default();
         for block in blocks {
-            match block.change {
-                Some(Change::FillsX) => children.fills_x = true,
-                Some(Change::FillsY) => children.fills_y = true,
-                Some(Change::HoldsScroll) => children.holds_scroll = true,
-                _ => {}
+            for (get, _) in FACTS.iter().filter(|(_, says)| block.change == Some(*says)) {
+                *get(&mut children) = true;
             }
             for (prop, val) in &block.values {
                 state.set(*prop, val.as_ref());
             }
         }
         state.children_fill_y = children.fills_y;
+        state.children_cut_stretched = children.cut_stretched;
         state.inside = of_content(self.kind(view), &state, children);
         state
     }
@@ -337,14 +380,9 @@ impl<'a, 'p> Web<'a, 'p> {
                     };
                     let marker = child.view.marker();
                     let has_theme = self.has_theme(self.node(child.view));
-                    let pairs = [
-                        (&does.fills_x, &mut content.fills_x),
-                        (&does.fills_y, &mut content.fills_y),
-                        (&does.holds_scroll, &mut content.holds_scroll),
-                    ];
-                    for (when, all) in pairs {
+                    for (when, all) in does.0.iter().zip(&mut content.0) {
                         let Some(seen) =
-                            when.seen_around(marker, child.always, has_theme, &asks_itself)
+                            when.seen_around(marker, child.count, has_theme, &asks_itself)
                         else {
                             let comp = when.facts().find_map(|fact| match fact {
                                 super::when::Fact::Container(comp, _) => Some(CompId(*comp)),
@@ -355,6 +393,7 @@ impl<'a, 'p> Web<'a, 'p> {
                         *all = std::mem::replace(all, When::never()).or(seen);
                     }
                 }
+                let content = content.shortened(kind);
                 if self.content.get(&node) != Some(&content) {
                     self.content.insert(node, content);
                     for view in &self.group[&node] {
@@ -376,16 +415,25 @@ impl<'a, 'p> Web<'a, 'p> {
     /// What a view does for a container with this main axis.
     fn does(&self, view: ViewId, main: Main) -> Content {
         let kind = self.kind(view);
-        let (whens, rows) = self.table(view, SIZE, &|state| as_child(kind, state, main));
-        let decide = |get: fn(Inside) -> bool| {
-            let rows: Vec<Option<bool>> = rows.iter().map(|row| row.map(get)).collect();
-            shortest(&whens, &rows)
+        // Where a view is aligned matters only if it can be cut short.
+        let props = [SIZE, &[PropId::Align, PropId::AlignSelf]].concat();
+        let cuts = |state: &State<'_, 'p>| {
+            let does = as_child(kind, state, Main::Y);
+            does.cut_short || state.children_cut_stretched
         };
-        Content {
-            fills_x: decide(|does| does.fills_x),
-            fills_y: decide(|does| does.fills_y),
-            holds_scroll: decide(|does| does.holds_scroll),
-        }
+        let props = if self.can(view, SIZE, &cuts) {
+            &props
+        } else {
+            SIZE
+        };
+        let (whens, rows) = self.table(view, props, &|state| as_child(kind, state, main));
+        Content(FACTS.map(|(get, _)| {
+            let rows: Vec<Option<bool>> = rows
+                .iter()
+                .map(|row| row.map(|mut does| *get(&mut does)))
+                .collect();
+            shortest(&whens, &rows)
+        }))
     }
 
     /// Finds out which elements every view needs. That never changes while the program runs.
@@ -424,24 +472,11 @@ impl<'a, 'p> Web<'a, 'p> {
                     }
                 }
                 NodeKind::Text => self.form_of_text(node),
-                NodeKind::Grid => {
-                    let props = [
-                        PropId::Columns,
-                        PropId::Aspect,
-                        PropId::MinWidth,
-                        PropId::MaxWidth,
-                        PropId::MinHeight,
-                        PropId::MaxHeight,
-                    ];
-                    let is_limited = |state: &State<'_, 'p>| {
-                        let columns = state.columns().map(|(_, columns)| columns);
-                        columns == Some(Columns::Fit) && has_width_limits(state)
-                    };
-                    if self.group_can(node, &props, &is_limited) {
-                        Form::Limited
-                    } else {
-                        Form::One
-                    }
+                NodeKind::Grid if self.has_limited_columns(node) => Form::Limited,
+                NodeKind::Row | NodeKind::Column | NodeKind::Flow | NodeKind::Grid
+                    if self.needs_cut(node) =>
+                {
+                    Form::Limited
                 }
                 NodeKind::Scroll => self.form_of_scroll(node),
                 _ => Form::One,
@@ -514,13 +549,69 @@ impl<'a, 'p> Web<'a, 'p> {
         kinds
     }
 
+    /// Whether a view can have `clip`.
+    fn can_clip(&self, node: ViewId) -> bool {
+        self.group_can(node, &[PropId::Clip], &|state| state.flag(PropId::Clip))
+    }
+
+    /// Whether a grid finds the number of its columns from limits that a browser would look at too early.
+    fn has_limited_columns(&self, node: ViewId) -> bool {
+        let props = [
+            PropId::Columns,
+            PropId::Aspect,
+            PropId::MinWidth,
+            PropId::MaxWidth,
+            PropId::MinHeight,
+            PropId::MaxHeight,
+        ];
+        self.group_can(node, &props, &|state| {
+            let columns = state.columns().map(|(_, columns)| columns);
+            columns == Some(Columns::Fit) && has_width_limits(state)
+        })
+    }
+
+    /// Whether a container cuts what is in it, and something around it would see how narrow that can be. An element around the container hides that, but it
+    /// also hides the height of the view from what is in it.
+    fn needs_cut(&self, node: ViewId) -> bool {
+        let children = self.children_of(node);
+        if children.is_empty() || !self.can_clip(node) {
+            return false;
+        }
+        let asks_height = match self.kind(node) {
+            NodeKind::Column => self.asks_inside(children, Main::Y),
+            NodeKind::Row | NodeKind::Flow => self.asks_inside(children, Main::X),
+            _ => false,
+        };
+        let is_hidden = || {
+            let parents = self.group[&node].iter().filter_map(|v| self.parents.get(v));
+            let mut parents = parents.flatten().peekable();
+            let in_window = self.group[&node].iter().any(|v| self.window.contains(v));
+            let in_rows = parents.peek().is_some()
+                && !in_window
+                && parents.all(|v| {
+                    matches!(self.kind(*v), NodeKind::Row | NodeKind::Flow)
+                        && self.has_given_width(*v)
+                });
+            in_rows || self.has_given_width(node)
+        };
+        !asks_height && !is_hidden()
+    }
+
+    /// Whether a view in a row or column has a height that follows from that of the row or column.
+    fn asks_inside(&self, children: &[Child], main: Main) -> bool {
+        let mut path = HashSet::new();
+        main == Main::Y && self.shares_height(children)
+            || children
+                .iter()
+                .any(|child| self.asks_height(child.view, main, false, &mut path))
+    }
+
     fn form_of_text(&self, node: ViewId) -> Form {
         let cuts = |state: &State<'_, 'p>| {
-            state
-                .case(PropId::Overflow)
-                .is_some_and(|case| case != Overflow::Wrap as u8)
+            let overflow = state.case(PropId::Overflow);
+            overflow.is_some_and(|case| case != Overflow::Wrap as u8) || state.flag(PropId::Clip)
         };
-        if self.group_can(node, &[PropId::Overflow], &cuts) {
+        if self.group_can(node, &[PropId::Overflow, PropId::Clip], &cuts) {
             return Form::Cut;
         }
         let has_most = |state: &State<'_, 'p>| state.is_positive(PropId::MaxLines);
@@ -570,9 +661,9 @@ impl<'a, 'p> Web<'a, 'p> {
                 };
                 let props = [PropId::AlignSelf, PropId::MinWidth];
                 children.len() > 1
-                    || children
-                        .iter()
-                        .any(|child| !child.always || self.can(child.view, &props, &is_placed))
+                    || children.iter().any(|child| {
+                        child.count != Count::One || self.can(child.view, &props, &is_placed)
+                    })
                     || by_height()
                     || by_width()
             }
@@ -586,6 +677,7 @@ impl<'a, 'p> Web<'a, 'p> {
         };
         let has_most = |state: &State<'_, 'p>| state.limit(PropId::MaxWidth).is_some();
         let is_short = axis == Axis::Vertical
+            && !self.can_clip(node)
             && !children.is_empty()
             && !self.group_can(node, &[PropId::Sticky], &sticks)
             && !self.group_can(node, &[PropId::MinHeight], &has_least)
@@ -606,7 +698,7 @@ impl<'a, 'p> Web<'a, 'p> {
             |state: &State<'_, 'p>| pads.iter().any(|pad| !state.length(*pad).is_zero());
         let is_around = axis == Axis::Vertical
             && !self.group_can(node, &pads, &is_padded)
-            && matches!(children, [child] if child.always && self.can_be_content(child.view));
+            && matches!(children, [child] if child.count == Count::One && self.can_be_content(child.view));
         match (is_short, is_around) {
             (true, true) => Form::Around2,
             (true, false) => Form::Scroll2,
@@ -628,6 +720,7 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::Aspect,
             PropId::AlignSelf,
             PropId::Sticky,
+            PropId::Clip,
         ];
         let kind = self.kind(view);
         self.group[&self.node(view)].len() == 1
@@ -696,7 +789,7 @@ impl<'a, 'p> Web<'a, 'p> {
             if !self.can(child.view, SIZE, &fills) {
                 continue;
             }
-            count += if child.always { 1 } else { 2 };
+            count += if child.count == Count::One { 1 } else { 2 };
             let takes_less = |state: &State<'_, 'p>| {
                 let weight = match state.size(PropId::Height) {
                     _ if state.is_positive(PropId::Fill) => state.number(PropId::Fill),
@@ -735,7 +828,15 @@ impl<'a, 'p> Web<'a, 'p> {
             return false;
         }
         let kind = self.kind(node);
-        let is_px = |state: &State<'_, 'p>| matches!(state.size(PropId::Width), Size::Px(_));
+        // In a row `fill` wins over `width`.
+        let in_rows = self.group[&node].iter().any(|view| {
+            let mut parents = self.parents.get(view).into_iter().flatten();
+            parents.any(|parent| self.main(*parent) == Main::X)
+        });
+        let is_px = |state: &State<'_, 'p>| {
+            matches!(state.size(PropId::Width), Size::Px(_))
+                && !(in_rows && state.is_positive(PropId::Fill))
+        };
         let is_free = |state: &State<'_, 'p>| {
             state.size(PropId::Width) == Size::Hug
                 || state.has(PropId::AlignSelf)

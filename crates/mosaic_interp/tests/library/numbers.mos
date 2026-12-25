@@ -63,11 +63,11 @@ test "angles that people know are exact" {
 }
 
 test "numbers around their ends" {
-  expect wrapping_add(int.greatest, 1) == int.least
-  expect wrapping_sub(int.least, 1) == int.greatest
-  expect wrapping_mul(65536, 65536) == 0
-  expect saturating_add(int.greatest, 1) == int.greatest
-  expect saturating_sub(int.least, 1) == int.least
+  expect int.greatest.wrapping_add(1) == int.least
+  expect int.least.wrapping_sub(1) == int.greatest
+  expect 65536.wrapping_mul(65536) == 0
+  expect int.greatest.saturating_add(1) == int.greatest
+  expect int.least.saturating_sub(1) == int.least
 }
 
 test "all whole numbers have the bits that fit" {

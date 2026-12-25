@@ -2,6 +2,7 @@
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::{Attr, Expr, ExprKind, Node};
 
@@ -10,6 +11,7 @@ use super::component::Bound;
 use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
+use super::plan::UseIx;
 use crate::code::{Gen, Want};
 use crate::css::{Played, ViewCss};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -69,10 +71,17 @@ impl<'p> Gen<'p> {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);
                     self.once(vec![Stmt::expr(stick)]);
-                } else if has(style, PropId::StickToEnd)
-                    && constant(style, PropId::StickToEnd).is_none()
+                } else if constant(style, PropId::StickToEnd).is_none()
+                    && let Some(found) = self.found(style, layer, PropId::StickToEnd)
                 {
-                    self.missing("`stick_to_end` with a value that changes");
+                    let (stmts, value, bits) = found.parts();
+                    let args = vec![self.node_var(&host.scroller), js::Expr::Bool(false)];
+                    let stick = self.var("stick");
+                    let made = self.call("stickToEnd", args, node.span);
+                    self.make(Stmt::constant(stick, made));
+                    self.set_when_new(stmts, value, bits, None, |value| {
+                        js::Expr::call(stick.into(), vec![value], Span::default())
+                    });
                 }
                 if let Some(f) = self.handler_for(&node.handlers, EventId::Scroll) {
                     let n = self.node_var(&host.scroller);
@@ -108,8 +117,11 @@ impl<'p> Gen<'p> {
             let Some(found) = self.found(style, layer, prop) else {
                 continue;
             };
-            if prop == P::Placeholder && !has(style, P::Label) {
-                // Somebody who can't see the text has to know what the field is for.
+            if prop == P::Placeholder
+                && !has(style, P::Label)
+                && self.options.entry != crate::Entry::Tests
+            {
+                // Somebody who can't see the text has to know what the field is for. For tests it has no name.
                 if let Found::Constant(js::Expr::Str(text)) = &found
                     && !text.as_str().is_empty()
                 {
@@ -129,7 +141,10 @@ impl<'p> Gen<'p> {
                 }
                 (P::Input, Found::Constant(js::Expr::Num(kind))) => {
                     let (mode, fill) = INPUT_KINDS.get(kind as usize).copied().unwrap_or_default();
-                    for (name, value) in [("inputmode", mode), ("autocomplete", fill)] {
+                    let role = if mode == "search" { "searchbox" } else { "" };
+                    for (name, value) in
+                        [("inputmode", mode), ("autocomplete", fill), ("role", role)]
+                    {
                         if !value.is_empty() {
                             input.set(name, value);
                         }
@@ -147,6 +162,7 @@ impl<'p> Gen<'p> {
                     if prop == P::MaxLength {
                         self.uses(Of::LIMIT);
                     }
+                    let set_kind = self.of_runtime("setInputKind");
                     self.set_when_new(stmts, value, bits, None, |value| match prop {
                         P::Placeholder => js::Expr::assign(n.member("placeholder"), value),
                         P::Secure => {
@@ -157,11 +173,7 @@ impl<'p> Gen<'p> {
                             );
                             js::Expr::assign(n.member("type"), kind)
                         }
-                        P::Input => {
-                            let modes = INPUT_KINDS.iter().map(|(mode, _)| js::Expr::str(mode));
-                            let modes = js::Expr::Array(modes.collect());
-                            js::Expr::assign(n.member("inputMode"), modes.index(value))
-                        }
+                        P::Input => js::Expr::call(set_kind, vec![n, value], Span::default()),
                         P::ReadOnly => js::Expr::assign(n.member("readOnly"), value),
                         _ => js::Expr::assign(Self::member(n, "_limit"), value),
                     });
@@ -236,10 +248,13 @@ impl<'p> Gen<'p> {
         self.uses(Of::LAYER);
         self.views.listeners.insert(Listener::Layers);
         self.views.listeners.insert(Listener::Key);
+        let n = self.node_var(&host.outer);
         let is_modal = constant(style, PropId::Modal).and_then(boolean);
-        if has(style, PropId::Modal) && is_modal.is_none() {
-            self.missing("`modal` with a value that changes");
-        }
+        // Setting this one is a call.
+        let modal = match is_modal {
+            None if has(style, PropId::Modal) => self.found(style, layer, PropId::Modal),
+            _ => None,
+        };
         let mut props = Vec::new();
         let mut later = Vec::new();
         let numbers = [
@@ -269,15 +284,14 @@ impl<'p> Gen<'p> {
         } else {
             props.push(Prop::Named(Name::new("_dismiss"), js::Expr::Undefined));
         }
-        let open = if is_modal == Some(true) {
-            "openModal"
-        } else {
-            "openLayer"
+        let open = match (&modal, is_modal) {
+            (Some(_), _) => "openEither",
+            (None, Some(true)) => "openModal",
+            _ => "openLayer",
         };
-        let n = self.node_var(&host.outer);
         self.frame().is_owner = true;
         let owner = self.frame().owner;
-        let at = if later.is_empty() {
+        let at = if later.is_empty() && modal.is_none() {
             js::Expr::Object(props)
         } else {
             let at = self.var("at");
@@ -290,6 +304,18 @@ impl<'p> Gen<'p> {
                     stmts.push(Stmt::expr(order));
                 }
                 self.piece(bits, stmts);
+            }
+            if let Some(found) = modal {
+                let (stmts, value, bits) = found.parts();
+                let args = vec![n.clone(), at.into()];
+                let set = self.call("setModal", args, node.span);
+                self.set_when_new(stmts, value, bits, None, |value| match set {
+                    js::Expr::Call(mut call) => {
+                        call.args.push(value);
+                        js::Expr::Call(call)
+                    }
+                    other => other,
+                });
             }
             at.into()
         };
@@ -464,7 +490,7 @@ impl<'p> Gen<'p> {
                 Played::Slot(slot) => {
                     let usual = (name != "_motion").then(|| self.usual_motion(name));
                     let (stmts, value, bits) = self.slot_with(layer, *slot);
-                    let value = self.stable("v", value);
+                    let (more, value) = self.apart(|g| g.stable("v", value));
                     let is_none = js::Expr::binary(Binary::Eq, value.clone(), js::Expr::Undefined);
                     let made = match usual {
                         Some(usual) => {
@@ -477,8 +503,19 @@ impl<'p> Gen<'p> {
                     };
                     let value = js::Expr::cond(is_none, js::Expr::Undefined, made);
                     let mut stmts = stmts;
-                    stmts.append(&mut self.out);
+                    stmts.extend(more);
                     stmts.push(Stmt::expr(js::Expr::assign(to, value)));
+                    if name == "_exit" && bits != 0 {
+                        // The runtime does it once more when the view leaves, because no piece runs any more then.
+                        let goes = Self::member(n, "_goes");
+                        let work = js::Func::arrow(Vec::new(), stmts);
+                        self.once(vec![Stmt::expr(js::Expr::assign(
+                            goes.clone(),
+                            work.into(),
+                        ))]);
+                        let call = js::Expr::call(goes, Vec::new(), Span::default());
+                        stmts = vec![Stmt::expr(call)];
+                    }
                     self.piece(bits, stmts);
                 }
             }
@@ -551,7 +588,7 @@ impl<'p> Gen<'p> {
         }
         let var = self.var(name.trim_start_matches('_'));
         self.views.scripts.insert(text.to_owned(), var);
-        let mut e = read::expression(text, &mut self.script.vars)
+        let mut e = read::own_expression(text, &mut self.script.vars)
             .unwrap_or_else(|(_, what)| panic!("{text}: {what}"));
         scope::resolve(&mut e, &std::collections::HashMap::new(), &self.script.vars);
         self.constant_item(var, e);
@@ -560,12 +597,13 @@ impl<'p> Gen<'p> {
 
     // Links
 
-    /// Whether the program has places of its own.
-    pub(super) fn has_routes(&self) -> bool {
+    /// Whether the program has places of its own: routes, or anything that asks the router.
+    pub(super) fn has_places(&self) -> bool {
         (self.program.app.as_ref()).is_some_and(|app| !app.routes.is_empty())
+            || FromOutside::Push.find(self.program).is_some()
     }
 
-    /// A link that stays in the program goes through its router.
+    /// A link that stays in the program goes through its router, if it has one.
     pub(super) fn goes_inside(&mut self, host: &Host) {
         let program = self.program;
         let mut services = program.services.iter_enumerated();
@@ -590,9 +628,30 @@ impl<'p> Gen<'p> {
         self.once(vec![Stmt::expr(set)]);
     }
 
-    /// Whether something in the program looks for views by their `id`.
+    /// Whether this component looks for views by their `id`.
     pub(super) fn uses_ids(&mut self) -> bool {
-        self.view_facts().asks_focus
+        let comp = self.current_comp();
+        self.view_facts().asks_focus.has(comp)
+    }
+
+    /// `rootOf(n, o)`: the root of a component that this one uses, if it can have an `id` and somebody looks for that.
+    pub(super) fn claim_root(&mut self, id: UseIx, node: js::Expr) -> Option<Stmt> {
+        if !self.uses_ids() {
+            return None;
+        }
+        let plan = self.plan();
+        let has_id = |use_id: &UseIx| {
+            let outer = plan.uses[*use_id].outer.as_ref();
+            outer.is_some_and(|(_, style)| has(style, PropId::Id))
+        };
+        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
+        if !roots.any(|(node, calls)| {
+            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
+        }) {
+            return None;
+        }
+        let args = vec![node, self.owner()];
+        Some(Stmt::expr(self.call("rootOf", args, Span::default())))
     }
 }
 

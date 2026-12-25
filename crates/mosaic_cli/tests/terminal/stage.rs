@@ -11,9 +11,13 @@
 //! size 100 30
 //! file notes.txt some text    for the program to find
 //! run examples/files.mos      from the root of the repository
+//! start target/todo           a compiled program, instead of that
 //! wait Some words
 //! press Down Down Enter "text" Ctrl+S
 //! click Some words
+//! point Some words
+//! drag 10 5 20 5              from a column and line to another
+//! paste some text
 //! wheel 10 5 3
 //! resize 60 20
 //! rest 500
@@ -23,6 +27,7 @@
 
 use std::path::Path;
 
+use super::common::Folder;
 use super::play::{KINDS, Play};
 
 #[test]
@@ -67,10 +72,20 @@ fn perform(script: &str, kind: super::play::Kind) {
                 continue;
             }
             "file" => {
-                files.push(words.split_once(' ').unwrap_or((words, "")));
+                let (name, text) = words.split_once(' ').unwrap_or((words, ""));
+                files.push((name, text.replace("\\n", "\n")));
+                continue;
+            }
+            "start" => {
+                let data = Folder::new(&[]);
+                play = Some(Play::start(words, &[], kind, size, data));
                 continue;
             }
             "run" => {
+                let files: Vec<_> = files
+                    .iter()
+                    .map(|(name, text)| (*name, text.as_str()))
+                    .collect();
                 play = Some(Play::with_files(&root.join(words), kind, size, &files));
                 continue;
             }
@@ -86,6 +101,10 @@ fn perform(script: &str, kind: super::play::Kind) {
             "wheel" => {
                 let numbers = numbers(words);
                 play.wheel((numbers[0] as usize, numbers[1] as usize), numbers[2]);
+            }
+            "drag" => {
+                let n: Vec<usize> = numbers(words).iter().map(|n| *n as usize).collect();
+                play.drag((n[0], n[1]), (n[2], n[3]));
             }
             "resize" => {
                 let numbers = numbers(words);

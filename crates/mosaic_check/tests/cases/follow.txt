@@ -1,0 +1,113 @@
+Type parameters that follow from the trait of another.
+
+## The only implementation says it
+
+trait Puzzle<P> { func size() -> P }
+struct Net { w: int }
+extend Net: Puzzle<int> { func size() -> int = w }
+struct Box<T> { item: T }
+extend<T> Box<T>: Puzzle<List<T>> { func size() -> List<T> = [item] }
+
+func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
+func again<P, S: Puzzle<P>>(of: S) -> P = size_of(of)
+func shown<P, S: Puzzle<P>>(of: S, text: (P) -> string) -> string = text(of.size())
+
+func net() -> int = size_of(Net(w: 1))
+func half() -> float = size_of(Net(w: 1))
+func box() -> List<string> = again(Box("a"))
+func text() -> string = shown(Box(2), items => "${items.count}")
+func all(nets: List<Net>) -> List<int> = nets.map(size_of)
+
+## A struct, a component and a member of an extend
+
+trait Puzzle<P> { func size() -> P }
+struct Net { w: int }
+extend Net: Puzzle<int> { func size() -> int = w }
+
+struct Game<P, S: Puzzle<P>> { puzzle: S }
+extend<P, S: Puzzle<P>> Game<P, S> { computed size: P = puzzle.size() }
+
+func size() -> int = Game(Net(w: 1)).size
+
+component Board<P, S: Puzzle<P>> {
+  property puzzle: S
+  property label: (P) -> string
+  Text(label(puzzle.size()))
+}
+
+component Shown { Board(puzzle: Net(w: 3), label: n => "$n") }
+
+## One after the other
+
+trait Puzzle<P> { func size() -> P }
+trait Player<S> { func puzzle() -> S }
+struct Net { w: int }
+extend Net: Puzzle<int> { func size() -> int = w }
+struct Ana { net: Net }
+extend Ana: Player<Net> { func puzzle() -> Net = net }
+
+func size<P, S: Puzzle<P>, A: Player<S>>(of: A) -> P = of.puzzle().size()
+func ana() -> int = size(Ana(net: Net(w: 1)))
+
+## Other arguments are for the type that follows
+
+trait Puzzle<P> { func size() -> P }
+struct Net { w: float }
+extend Net: Puzzle<float> { func size() -> float = w }
+func same<P: Equatable, S: Puzzle<P>>(to: P, of: S) -> bool = of.size() == to
+func either<P: Equatable, S: Puzzle<P>>(to: P?, other: P, of: S) -> bool = to == other
+
+func whole(n: int) -> bool = same(to: n, of: Net(w: 1.0))
+func literal() -> bool = same(to: 1, of: Net(w: 1.0))
+func both(n: int) -> bool = either(to: n, other: n, of: Net(w: 1.0))
+func wrong() -> bool = same(to: "1", of: Net(w: 1.0))
+>> type.mismatch 11:33 `"1"`: this is a `string`, and a `float` is expected
+>>   note: `float.parse("1")` reads a number, and gives `none` for other texts
+
+## Several implementations don't say it
+
+trait Puzzle<P> { func size(of: P) -> int = 1 }
+struct Net { w: int }
+extend Net: Puzzle<int> { }
+extend Net: Puzzle<string> { }
+
+func play<P, S: Puzzle<P>>(on: S) -> int = 1
+func start<P, S: Puzzle<P>>(on: S, with: P) -> int = on.size(with)
+func played() -> int = play(Net(w: 1))
+func written() -> int = play<int, Net>(Net(w: 1))
+func started() -> int = start(Net(w: 1), with: "a")
+>> type.unknown 9:24 `play`: nothing in this call says what `P` is
+>>   note: `Net` has `Puzzle<int>` and `Puzzle<string>`, so `P` doesn't follow from it
+
+## A type without the trait
+
+trait Puzzle<P> { func size() -> P }
+struct Net { w: int }
+
+func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
+func net() -> int = size_of(Net(w: 1))
+func number() -> int = size_of(1)
+func any<T>(of: T) -> int = size_of(of)
+>> generic.bound 6:21 `size_of`: `size_of` needs a type with the trait `Puzzle<int>` for `S`, and `Net` doesn't have it
+>>   note: `extend Net: Puzzle<int> { … }` gives it
+>> generic.bound 7:24 `size_of`: `size_of` needs a type with the trait `Puzzle<int>` for `S`, and `int` doesn't have it
+>>   note: `extend int: Puzzle<int> { … }` gives it
+>> generic.bound 8:29 `size_of`: `size_of` needs a type with the trait `Puzzle<int>` for `S`, and `T` doesn't have it
+>>   fix (likely): ask for it with the bound `T: Puzzle<int>`: 8:11 `` -> `: Puzzle<int>`
+
+## Nothing follows from a bound without the parameter
+
+func make<A, B: Comparable>(of: B) -> int = 1
+func made() -> int = make(1)
+>> type.unknown 3:22 `make`: nothing in this call says what `A` is
+>>   note: a value with a type for `A` does, or a type for the result: `let x: … = …`
+
+## What is written counts
+
+trait Puzzle<P> { func size() -> P }
+struct Net { w: int }
+extend Net: Puzzle<int> { func size() -> int = w }
+func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
+func net() -> float = size_of<float, Net>(Net(w: 1))
+>> generic.bound 6:23 `size_of`: `size_of` needs a type with the trait `Puzzle<float>` for `S`, and `Net` doesn't have it
+>>   note: `extend Net: Puzzle<float> { … }` gives it

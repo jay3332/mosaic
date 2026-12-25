@@ -13,6 +13,7 @@ use mosaic_ir::uses::Calls;
 use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
+use crate::circles::Circles;
 use crate::code::value::Fx;
 use crate::code::{closure, function};
 use crate::names::{self, Names};
@@ -38,6 +39,10 @@ pub struct Options {
     pub exports: Vec<FuncId>,
     /// Versions of kernels that measuring has shown to be not worth having: functions of [`mosaic_ir::Kernel::impls`].
     pub without: Vec<FuncId>,
+    /// For WebAssembly: a page runs the program, which paints into a canvas there.
+    pub page: bool,
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave is among the roots.
+    pub tests: bool,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -53,6 +58,8 @@ impl Options {
             check_core: false,
             exports: Vec::new(),
             without: Vec::new(),
+            page: false,
+            tests: false,
             show_results: false,
         }
     }
@@ -104,6 +111,8 @@ pub struct Cx<'p> {
     pub analysis: Analysis,
     /// Services that are only functions.
     pub services: Services,
+    /// Values that can refer to themselves.
+    pub(crate) circles: Circles,
     /// Calls of foreign and library functions, for those that are used as values.
     pub wrappers: HashMap<FuncId, Code>,
     /// What calling a value of each function type can do.
@@ -117,11 +126,14 @@ pub struct Cx<'p> {
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
     "answer",
+    "appear",
     "arrange",
+    "as_view",
     "ask",
     "at",
     "call",
     "called",
+    "calls",
     "cells",
     "change",
     "close",
@@ -139,6 +151,7 @@ const MADE: &[&str] = &[
     "drop_all",
     "drop_at",
     "drop_entries",
+    "drop_fn",
     "drop_result",
     "drop_some",
     "each",
@@ -149,12 +162,16 @@ const MADE: &[&str] = &[
     "events",
     "fetch",
     "find",
+    "fn",
     "free",
+    "function",
     "get",
+    "given",
     "global",
     "hash",
     "hash_at",
     "insert",
+    "item",
     "item_type",
     "keep",
     "keep_all",
@@ -172,6 +189,7 @@ const MADE: &[&str] = &[
     "names",
     "new",
     "nodes",
+    "of",
     "on",
     "op_kind",
     "open",
@@ -179,6 +197,7 @@ const MADE: &[&str] = &[
     "own",
     "pack",
     "paint",
+    "places",
     "props",
     "provided",
     "push",
@@ -211,7 +230,9 @@ const MADE: &[&str] = &[
     "value",
     "values",
     "view",
+    "see",
     "visit",
+    "waiting",
     "watch",
     "write",
     "write_key",
@@ -225,7 +246,12 @@ impl<'p> Cx<'p> {
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
-                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let effects = beside(scope, || {
+                    (
+                        effects::analyze(program),
+                        Services::of(program, options.tests),
+                    )
+                });
                 let mut names = Names::default();
                 let layouts = Layouts::new(program, &mut names);
                 let funcs = func_names(program, &mut names);
@@ -247,6 +273,7 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
+        let circles = Circles::of(program, &layouts, &services);
         let values_fx = HashMap::default();
         let mut cx = Self {
             program,
@@ -262,6 +289,7 @@ impl<'p> Cx<'p> {
             effects,
             analysis,
             services,
+            circles,
             wrappers,
             values_fx,
             lane_names: HashSet::default(),

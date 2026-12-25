@@ -85,8 +85,10 @@ impl Job {
         card: bool,
         trash: &Trash,
     ) -> Self {
+        // No card has a buffer of nothing.
+        let is_empty = |arg: &Arg| matches!(arg, Arg::Whole(data) if data.is_empty());
         Self {
-            card,
+            card: card && !args.iter().any(is_empty),
             kernel,
             args,
             items,
@@ -105,7 +107,7 @@ impl Job {
 
     fn lists(&self) -> impl Iterator<Item = &Data> {
         self.args.iter().filter_map(|arg| match arg {
-            Arg::Each(data) => Some(data),
+            Arg::Each(data) | Arg::Whole(data) => Some(data),
             Arg::Same(_) => None,
         })
     }
@@ -168,7 +170,7 @@ impl Job {
                     if let Phase::Done = self.phase {
                         return Ok(self.args.pop().and_then(|arg| match arg {
                             Arg::Each(data) => Some(data),
-                            Arg::Same(_) => None,
+                            Arg::Same(_) | Arg::Whole(_) => None,
                         }));
                     }
                 }
@@ -443,6 +445,10 @@ impl Job {
             match arg {
                 Arg::Each(data) => lists.push(all.send(data.node())?),
                 Arg::Same(words) => numbers.extend_from_slice(words),
+                Arg::Whole(data) => {
+                    lists.push(all.send(data.node())?);
+                    numbers.push(data.len() as u32);
+                }
             }
         }
         numbers.resize(numbers.len().next_multiple_of(4), 0);
@@ -470,6 +476,7 @@ fn with_columns<T>(args: &[Arg], work: impl FnOnce(&[Column]) -> T) -> T {
         .map(|arg| match arg {
             Arg::Each(data) => (data.here().unwrap_or_default(), true),
             Arg::Same(words) => (words.clone(), false),
+            Arg::Whole(data) => (data.here().unwrap_or_default(), false),
         })
         .collect();
     let columns: Vec<_> = here

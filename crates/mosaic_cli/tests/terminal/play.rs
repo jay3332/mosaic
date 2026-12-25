@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
+use super::session::{PROMPT, Session};
 
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,16 +67,32 @@ impl Play {
         size: (u16, u16),
         files: &[(&str, &str)],
     ) -> Self {
-        let data = Folder::new(files);
+        Self::with_data(program, kind, size, Folder::new(files))
+    }
+
+    /// With what it has left there before.
+    pub fn with_data(program: &Path, kind: Kind, size: (u16, u16), data: Folder) -> Self {
         let program = program.to_str().expect("the path is text");
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        Self::start(&mosaic, &["run", program], kind, size, data)
+    }
+
+    /// Any program for a terminal, such as a compiled one.
+    pub fn start(command: &str, args: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
+        let session = Session::start_with(command, args, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_RUN", "terminal");
+            // This is for the test, and a compiled program would do it by itself.
+            command.env_remove("MOSAIC_SCRIPT");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
+            }
+            // A test is the same without a network.
+            for name in ["http_proxy", "https_proxy", "HTTPS_PROXY", "ALL_PROXY"] {
+                command.env(name, "http://127.0.0.1:9");
             }
         });
         let mut play = Self {
@@ -154,6 +170,25 @@ impl Play {
         self.mouse(0, at, false);
     }
 
+    /// Moves the mouse from one place to another with its button held.
+    pub fn drag(&mut self, from: (usize, usize), to: (usize, usize)) {
+        let middle = ((from.0 + to.0) / 2, (from.1 + to.1) / 2);
+        self.mouse(35, from, true);
+        self.mouse(0, from, true);
+        self.mouse(32, middle, true);
+        self.mouse(32, to, true);
+        self.mouse(0, to, false);
+    }
+
+    /// Whether the program has ended by itself.
+    pub fn has_ended(&mut self) -> bool {
+        self.session
+            .child
+            .try_wait()
+            .expect("it is a child")
+            .is_some()
+    }
+
     /// Moves the mouse to some words.
     #[track_caller]
     pub fn point(&mut self, words: &str) {
@@ -176,6 +211,8 @@ impl Play {
     }
 
     pub fn resize(&mut self, size: (u16, u16)) {
+        // What the program has written before it knows of it can be for more room, for as long as the machine is busy.
+        self.session.terminal.is_changing = true;
         self.session.resize(size.0, size.1);
         self.rest(300);
     }
@@ -192,27 +229,34 @@ impl Play {
         picture::save(&name, self.screen(), &palette);
     }
 
-    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what the program wrote after that.
+    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what there is below the prompt then.
     #[track_caller]
-    pub fn quit(mut self) -> String {
-        self.session.type_in(b"\x03");
-        self.rest(50);
-        if self
-            .session
-            .child
-            .try_wait()
-            .expect("it is a child")
-            .is_none()
-        {
-            self.session.type_in(b"\x03\x03");
+    pub fn quit(self) -> String {
+        self.finish().0
+    }
+
+    /// The same. Gives the files of the program.
+    #[track_caller]
+    pub fn end(self) -> Folder {
+        self.finish().1
+    }
+
+    fn finish(mut self) -> (String, Folder) {
+        for keys in [b"\x03".as_slice(), b"\x03\x03"] {
+            if !self.has_ended() {
+                self.session.type_in(keys);
+                self.rest(50);
+            }
         }
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
+        let after = text.strip_prefix(PROMPT);
+        let after = after.unwrap_or_else(|| panic!("what was there before is gone:\n{text}"));
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");
-        text
+        (after.trim_start_matches('\n').to_owned(), self.data)
     }
 }
 
