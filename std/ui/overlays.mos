@@ -464,6 +464,20 @@ export component MenuButton {
   }
 }
 
+component LongMenuButton {
+  Column(align: .start) {
+    MenuButton(label: "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant", id: "button") {
+      MenuItem(text: "Rename", on click {})
+    }
+  }
+}
+
+test "a word that is wider than a phone breaks in a menu button" {
+  let view = render LongMenuButton()
+  view.resize(width: 320px, height: 200px)
+  expect view.by_id("button").bounds.width <= 320px
+}
+
 /// A question or a small task that must be finished first. Show it with `if`.
 ///
 /// It is 440px wide, or as wide as you say with `width`, and never wider or higher than the window. Between its children is `space.lg`, and
