@@ -34,6 +34,7 @@ const LIBRARY: &[&str] = &[
     "Codable",
     "Color",
     "Comparable",
+    "ColumnSpan",
     "Corners",
     "Cursor",
     "Date",

@@ -246,14 +246,30 @@ export struct Transition {
   func after(delay: Duration) -> Transition = self.with(delay: delay)
 }
 
-/// Columns of a `Grid`.
+/// Columns of a `Grid`. (abi)
 export enum Tracks {
   /// This many equal columns. Write a number.
   case count(int)
-  /// As many equal columns as fit, each at least this wide.
-  case fit(min: px)
-  /// One extent per column: `px`, `fr` or `.hug`.
+  /// What `.fit` makes.
+  case fitting(min: px, most: int)
+  /// One extent per column: `px`, `fr` or `.hug`. Write a list.
   case list(List<Extent>)
+  /// What `.fill` makes.
+  case filling(min: px, most: int)
+
+  /// As many equal columns as fit, each at least `min` wide, and never more than `most` if that is given. Cards keep
+  /// the size of a column, also when there are few: the others stay empty.
+  static func fit(min: px, most: int = 0) -> Tracks = .fitting(min, most)
+  /// The same without columns in which nothing stands: a few cards share the whole line.
+  static func fill(min: px, most: int = 0) -> Tracks = .filling(min, most)
+}
+
+/// How many columns of a `Grid` a view covers.
+export enum ColumnSpan {
+  /// This many. Write a number.
+  case count(int)
+  /// The whole line, however many columns there are.
+  case all
 }
 
 /// A vector icon: paths on a square canvas.
@@ -282,18 +298,21 @@ export enum FillRule {
 }
 
 /// Where children stand in the room that their parent has: up and down in a `Row`, sideways in a `Column`, both ways in a
-/// `Box` or `Grid`. Along a `Row` or `Column` it is `Justify`.
+/// `Box`. In a `Grid`, `.top_start` and the like are places in the cell, and the others are up and down as in a `Row`.
+/// Along a `Row` or `Column` it is `Justify`.
 /// Where one writes from right to left, start and end change places. (abi)
 export enum Align {
-  /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
+  /// The top in a `Row` or `Grid`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is
+  /// `.top_start`.
   case start
-  /// In the middle. In a `Box` or `Grid`, both ways. The default of `Row` and `Flow`.
+  /// In the middle. In a `Box`, both ways. The default of `Row` and `Flow`.
   case center
-  /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
+  /// The bottom in a `Row` or `Grid`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is
+  /// `.bottom_end`.
   case end
   /// As large as the room, unless the view has a size of its own. The default of `Column`, `Box` and `Grid`.
   case stretch
-  /// In a `Row`, puts texts of different sizes on one line, as a price beside its unit.
+  /// In a `Row` or `Grid`, puts texts of different sizes on one line, as a price beside its unit.
   case baseline
   /// The upper left corner of a `Box` or a cell. Also the top in a `Row`, and the left in a `Column`.
   case top_start
