@@ -316,6 +316,15 @@ impl Session {
         self.runtime.settle_now()
     }
 
+    /// Goes back to the place before, as the button of a phone or a browser does it.
+    ///
+    /// # Errors
+    /// When there is no place before, or the program stops.
+    pub(super) fn go_back(&mut self) -> Result<(), Trap> {
+        self.runtime.go_back()?;
+        self.runtime.settle_now()
+    }
+
     /// Changes what the person prefers.
     pub fn set_look(&mut self, look: Look) {
         self.setup.look = look;
