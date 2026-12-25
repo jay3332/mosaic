@@ -323,7 +323,7 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     for seed in seeds {
         let mut tree = random_tree(seed, choices);
         for (at, node) in tree.nodes.iter_mut().enumerate() {
-            node.style.beside = node.kind == Some(NodeKind::Layer) && (seed + at as u64) % 2 == 0;
+            node.style.beside = node.kind == Some(NodeKind::Layer) && (seed + at as u64).is_multiple_of(2);
         }
         let width = [0.0, 120.0, 320.0, 333.0, 800.0][seed as usize % 5];
         let height = [600.0, 200.0, 50.0][seed as usize % 3];

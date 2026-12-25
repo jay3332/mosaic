@@ -84,10 +84,9 @@ fn what_is_shown() {
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
-    assert!(
-        text.contains("Box1") && text.contains("There are `"),
-        "{text}"
-    );
+    assert!(text.contains("Box1"), "{text}");
+    let text = refused(&small, "Elephant", &[]);
+    assert!(text.contains("There are `"), "{text}");
     let text = refused(&small, "other.mos", &[]);
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
@@ -324,20 +323,23 @@ fn nothing_gets_out() {
 /// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
 #[test]
 fn problems_are_told_where_they_are_written() {
+    // The checker finds sizes that are written there, so these can change.
     let source = "\
 app Small {
   window Main { Shown() }
 }
 component Shown {
+  state low = 8px
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, padding: 0px) { \"Go\" }
+    Button(on click => {}, height: low, min_height: low, pad: 0px) { \"Go\" }
   }
 }
 component Around {
+  state side = 9px
   Box(
-    width: 9px,
-    height: 9px,
+    width: side,
+    height: side,
     label: \"Mark\",
     role: .button,
     on click => {},
@@ -350,8 +352,8 @@ component Around {
         let said = stage.notes().problems_text(Style::default());
         let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
         assert_eq!(small.len(), 2, "{said}");
-        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
-        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+        assert!(small[0].ends_with("main.mos:13:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
 }
 

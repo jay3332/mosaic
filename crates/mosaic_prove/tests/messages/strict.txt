@@ -61,16 +61,16 @@ error[spec.refuted]: `Button` sticks out of its `Row` by 2px when `self.width` i
   fix (proved): cut `"Discard all changes"` with `overflow: .ellipsis`
   fix (proved): continue on the next line: `Flow` instead of `Row`
 
-error[spec.refuted]: `Text` sticks out of its `Row` by 64.25px when `name` is 264.25px wide
-  --> app.mos:35:23
-35 |   Row(width: 200px) { Text(name) }
-   |                       ^^^^^^^^^^ 
+error[spec.refuted]: `Text` sticks out of its `Row` by 59.75px when `name` is 131.75px wide
+  --> app.mos:35:66
+35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px)  Text(name) }
+   |                                                                  ^^^^^^^^^^ 
   --> app.mos:35:3
-35 |   Row(width: 200px) { Text(name) }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 200px
-  note: it is 264.25px wide and ends at 264.25px
-  note: in this example, `name` is "Wolfeschlegelsteinhausenbergerdorff"
-  note: a line can't break inside of "Wolfeschlegelsteinhausenbergerdorff" here; `min_width: 0px` on the `Text` allows it, and `overflow: .ellipsis` cuts the text
+35 |   Row(width: 200px, gap: 8px) { Box(width: 120px, height: 20px)  Text(name) }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 200px
+  note: in this example, `name` is "Konstantinopoulos"
+  note: the views in the `Row` are 120px and 131.75px wide with 8px between them, and there is room for 200px
+  note: a line can't break inside of "Konstantinopoulos" here; `min_width: 0px` on the `Text` allows it, and `overflow: .ellipsis` cuts the text
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
   fix (proved): cut `name` with `overflow: .ellipsis`
   fix (proved): let long words of `name` break with `min_width: 0px`

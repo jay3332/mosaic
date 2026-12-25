@@ -48,7 +48,7 @@ Most views are one element. A few are two or three: text that is cut or has a `t
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > *:empty { display: none; }
+.limit > .B:empty { display: none; }
 .cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 

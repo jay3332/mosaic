@@ -248,12 +248,17 @@ fn each(cases: &[Case], act: &(dyn Fn(&Case, &Native) -> Result<(), String> + Sy
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Any other program, to look into something: `FILE=…`, and `SCRIPT=…` for a file with the steps.
+/// Any other program, to look into something: `FILE=…`, `SHOWS=…` for one of its components, and `SCRIPT=…` for a file with the
+/// steps.
 #[test]
 #[ignore = "needs a file"]
 fn a_file() {
     let file = std::env::var("FILE").expect("FILE is the path of a program");
-    try_all(&[Case::new(Path::new(&file))]);
+    let shows = std::env::var("SHOWS").ok();
+    try_all(&[Case {
+        shows,
+        ..Case::new(Path::new(&file))
+    }]);
 }
 
 #[test]

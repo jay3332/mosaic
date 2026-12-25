@@ -322,7 +322,7 @@ impl<'a> Checker<'a> {
                     place: place!(ast, def),
                     members: Map::default(),
                     made: None,
-                    is_checked: false,
+                    homes: Map::default(),
                     shape: None,
                 });
                 self.program.services.push(Service {

@@ -172,7 +172,7 @@ impl Walk<'_, '_> {
                     continue;
                 }
                 for whole in [is.ceil(), is.floor()] {
-                    let whole = size.eq(Rational::from(whole));
+                    let whole = size.eq(whole);
                     solver.push();
                     solver.assert(whole.clone());
                     let outcome = solver.check();

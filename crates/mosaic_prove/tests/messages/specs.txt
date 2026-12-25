@@ -11,16 +11,16 @@ error[spec.refuted]: `Button` sticks out of its `Row` by 57.25px when `self.widt
   note: in this example, `title` is "Geschwindigkeitsbegrenzung"
   note: the views in the `Row` are 40px, 209px and 72.25px wide with 12px between them, and there is room for 288px
   fix (proved): cut `title` with `overflow: .ellipsis`
-  fix (proved): let the `Row` scroll sideways
+  fix (proved): continue on the next line: `Flow` instead of `Row`
 
-error[spec.refuted]: `self.height == 72px` is false when `self.width` is 320px and `title` is 229.5px wide
+error[spec.refuted]: `self.height == 72px` is false when `self.width` is 320px and `title` is 298px wide
   --> app.mos:13:12
 13 |     assert self.height == 72px
    |            ^^^^^^^^^^^^^^^^^^^ 
   --> app.mos:13:12
 13 |     assert self.height == 72px
    |            ^^^^^^^^^^^^^^^^^^^ `self.height` is 80px
-  note: in this example, `title` is "The meeting moves to Thursday"
+  note: in this example, `title` is "Rechtsschutzversicherungsgesellschaften"
   fix (proved): cut `title` with `overflow: .ellipsis`
 
 error[spec.refuted]: `Text` is cut: it is 40px wide and needs 42px when `count` is -10 and "-10" is 42px wide

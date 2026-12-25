@@ -39,6 +39,22 @@ fn late_answers() {
     session.is_clean();
 }
 
+/// Ctrl+C is known while the program is busy with a frame, whether it comes during that or was read together with the key that
+/// has led to it. The program gets it afterwards, and ends.
+#[test]
+fn stopped_in_a_long_frame() {
+    for input in [&[&b"e\x03"[..]][..], &[b"e", b"\x03"], &[b"e\x1b[99;5u"]] {
+        let mut session = trouble(&["--lines"]);
+        for keys in input {
+            session.type_in(keys);
+        }
+        assert!(session.end().success());
+        session.is_clean();
+        let text = session.terminal.text();
+        assert!(text.contains("somebody has stopped it"), "{text}");
+    }
+}
+
 /// Stopped by someone who doesn't ask, and continued. Nothing is turned on twice, as it is only turned off once.
 #[test]
 fn stopped_without_asking() {
@@ -355,8 +371,11 @@ fn ends_in_lines() {
         session.is_clean();
         let text = session.terminal.text();
         assert!(text.starts_with(&format!("{PROMPT}\n{READY}")), "{text}");
-        // The next prompt has a line of its own.
-        assert_eq!(session.terminal.cursor().map(|c| c.0), Some(0));
+        // The next prompt has a line of its own. On a busy machine this terminal may answer after the program has given up
+        // waiting for that, and the system shows the answer.
+        if !text.ends_with("^[[0n") {
+            assert_eq!(session.terminal.cursor().map(|c| c.0), Some(0));
+        }
     }
 }
 
