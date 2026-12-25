@@ -1,0 +1,623 @@
+//! Writing statements.
+
+use super::Ways;
+use super::expr::Gives;
+use super::known::{Doubt, Facts, Known, joined};
+use super::places::{Base, Home, Kind, Place, Refined, Var};
+use super::write::{Focus, Writer};
+
+/// How a block was left: whether its end is never reached, and what is known there.
+type End = (bool, Facts);
+
+/// A `for` that is ready but for its body: its first line, and what is known about the number of a round.
+type Rounds = (String, Vec<(Focus, Known)>);
+
+impl Writer {
+    /// Writes the body of the function.
+    pub fn body(&mut self) {
+        self.block(self.left.into(), self.left.into());
+    }
+
+    /// Writes the statements of a block. Says whether its end is never reached.
+    fn block(&mut self, least: i64, most: i64) -> bool {
+        let names = (self.foci.len(), self.flags.len());
+        let around = std::mem::take(&mut self.deferred);
+        self.indent += 1;
+        let mut leaves = false;
+        for _ in 0..self.rng.range(least, most) {
+            if self.left == 0 || leaves {
+                break;
+            }
+            self.left -= 1;
+            leaves = self.apart(Self::statement);
+        }
+        self.indent -= 1;
+        for (var, ways) in std::mem::replace(&mut self.deferred, around) {
+            self.apart(|w| w.effect(var, ways));
+        }
+        self.foci.truncate(names.0);
+        self.facts.truncate(names.0);
+        self.flags.truncate(names.1);
+        leaves
+    }
+
+    /// Writes one statement. Says whether what follows is never reached.
+    fn statement(&mut self) -> bool {
+        let is_sure = self.facts.iter().any(|k| matches!(k, Known::Yes { .. }));
+        let asks = if is_sure || self.doubts > 0 { 9 } else { 0 };
+        let leaves = u32::from(self.here.can_leave);
+        let is_nested = u32::from(self.indent > self.top);
+        // A block with effects of its own ends what is known about states, so a loop has to foresee it.
+        let is_foreseen = self.here.hiding != Some(false) && self.here.may_change != Some(None);
+        let runs = u32::from(self.home == Home::State && is_foreseen);
+        let blocks = u32::from(self.indent < self.top + 3);
+        match self.rng.weighted([
+            asks,
+            5 * leaves,
+            if is_sure { 3 } else { 1 },
+            3,
+            2,
+            2,
+            5,
+            leaves * is_nested,
+            6 * blocks,
+            4 * blocks,
+            3 * blocks,
+            3 * blocks,
+            blocks,
+            2 * runs * blocks,
+            blocks,
+        ]) {
+            0 => return self.ask_for_type(),
+            1 => self.guard(),
+            2 => self.change_something(),
+            3 => self.assign_good(),
+            4 => self.name_value(),
+            5 => {
+                let condition = self.condition(2);
+                let name = self.fresh("ok");
+                self.line(&format!("let {name} = {}", condition.text));
+                self.named(name, condition);
+            }
+            6 => {
+                let text = self.int(3);
+                self.line(&format!("let _ = {text}"));
+            }
+            7 => {
+                self.leave();
+                return true;
+            }
+            8 => return self.branch(),
+            9 => self.looped(),
+            10 => return self.matched(),
+            11 => return self.if_let(),
+            12 => self.deferred(),
+            13 => self.called_block(),
+            _ => return self.shadowed(),
+        }
+        false
+    }
+
+    /// Leaves the function or a round of a loop.
+    fn leave(&mut self) {
+        let text = match self.rng.below(3) {
+            0 if self.here.loops > 0 => "break".to_string(),
+            1 if self.here.loops > 0 => "continue".to_string(),
+            _ => self.here.leave.clone(),
+        };
+        self.line(&text);
+    }
+
+    /// Writes something with one more step in front of it.
+    fn within(&mut self, write: impl FnOnce(&mut Self)) {
+        self.indent += 1;
+        write(self);
+        self.indent -= 1;
+    }
+
+    /// Gives a value to something with a refinement type, in one of the ways to do that.
+    fn ask_for_type(&mut self) -> bool {
+        let Some(focus) = self.wanted() else {
+            let text = self.int(1);
+            self.line(&format!("let _ = {text}"));
+            return false;
+        };
+        let ty = self.foci[focus].ty;
+        let name = self.type_name(ty);
+        if self.returns == Some(ty) && !self.here.is_lambda && self.here.can_leave {
+            let value = self.ask(focus);
+            self.line(&format!("return {value}"));
+            return true;
+        }
+        let text = match self.rng.below(12) {
+            0 => format!("let _: {name} = {}", self.ask(focus)),
+            1 => format!("let _: {name}? = {}", self.ask(focus)),
+            2 => format!("let _: List<{name}> = [{}]", self.ask(focus)),
+            3 => format!("let _: Map<string, {name}> = [\"a\": {}]", self.ask(focus)),
+            4 => format!("let _: (int, {name}) = (1, {})", self.ask(focus)),
+            5 => {
+                self.boxes.insert(ty);
+                format!("let _ = Box{ty}(1, {})", self.ask(focus))
+            }
+            6 if self.home == Home::State || !self.here.is_lambda => {
+                self.kept.insert(ty);
+                format!("kept{ty} = {}", self.ask(focus))
+            }
+            7 => {
+                let call = self.in_lambda(|w| match w.wanted() {
+                    Some(focus) => w.asked_by_call(focus),
+                    None => w.number(),
+                });
+                format!("let _ = [1, 2].map(_ => {call})")
+            }
+            8 => format!("let _: {name} = {}", self.clamped(ty)),
+            9 if self.doubts > 0 && self.types[ty].base == Base::Int => {
+                format!("let _: {name} = {}", self.grown(ty))
+            }
+            _ => format!("let _ = {}", self.asked_by_call(focus)),
+        };
+        self.line(&text);
+        false
+    }
+
+    /// Any value, brought between the ends of a type.
+    fn clamped(&mut self, ty: usize) -> String {
+        let name = self.type_name(ty);
+        let is_half_open = self.types[ty].range().is_none();
+        let is_none = self.rng.chance(50);
+        let value = match self.types[ty].base {
+            Base::Int => self.int(1),
+            Base::Float if is_none => "real(0) / real(0)".to_string(),
+            Base::Float => format!("real({})", self.number()),
+            Base::Char => format!("letter({})", self.number()),
+            Base::List | Base::Stock => return self.types[ty].certain(),
+        };
+        let is_doubtful = is_half_open && is_none && self.types[ty].base == Base::Float;
+        if is_doubtful && self.doubts == 0 {
+            return self.types[ty].certain();
+        }
+        let doubt = is_doubtful.then_some(Ways {
+            clamps: true,
+            ..Ways::NONE
+        });
+        self.ask_for(ty, &format!("{name}.clamp({value})"), doubt)
+    }
+
+    /// What a function of a trait gives, which has the refinement type because its base does.
+    fn grown(&mut self, ty: usize) -> String {
+        self.kept.insert(ty);
+        let name = format!("grown_{}", self.seed);
+        self.grows = true;
+        let ways = Ways {
+            traits: true,
+            ..Ways::NONE
+        };
+        self.ask_for(ty, &format!("kept{ty}.{name}()"), Some(ways))
+    }
+
+    /// Goes on after two ways, of which some leave.
+    fn meet(&mut self, one: End, leaves: bool) -> bool {
+        match (one.0, leaves) {
+            (true, false) => {}
+            (false, true) => self.facts = one.1,
+            _ => self.facts = joined(&one.1, &self.facts),
+        }
+        one.0 && leaves
+    }
+
+    fn branch(&mut self) -> bool {
+        let condition = self.deciding(|w| w.condition(2));
+        self.line(&format!("if {} {{", condition.text));
+        self.facts = condition.yes;
+        let leaves = self.block(1, 3);
+        let first = (leaves, std::mem::replace(&mut self.facts, condition.no));
+        let leaves = self.rng.chance(50) && {
+            self.line("} else {");
+            self.block(1, 3)
+        };
+        self.line("}");
+        self.meet(first, leaves)
+    }
+
+    /// Leaves if a condition holds, so that the opposite is known afterwards.
+    fn guard(&mut self) {
+        let condition = self.deciding(|w| w.condition(2));
+        let count = |facts: &Facts| {
+            let known = facts.iter().filter(|k| matches!(k, Known::Yes { .. }));
+            known.count()
+        };
+        let condition = if count(&condition.yes) > count(&condition.no) {
+            condition.negated()
+        } else {
+            condition
+        };
+        self.line(&format!("if {} {{", condition.text));
+        self.within(Self::leave);
+        self.line("}");
+        self.facts = condition.no;
+    }
+
+    /// Changes a variable in a statement of its own.
+    fn change_something(&mut self) {
+        let Some(var) = self.changeable() else {
+            let text = self.int(1);
+            return self.line(&format!("let _ = {text}"));
+        };
+        if self.here.hiding == Some(true) || self.rng.chance(30) {
+            let gives = *self.rng.pick(&Gives::ALL);
+            let text = self.change(gives).unwrap_or_else(|| self.number());
+            return self.line(&format!("let _ = {text}"));
+        }
+        let Var { name, kind, .. } = self.vars[var].clone();
+        let (part, kind) = if self.rng.chance(50) {
+            *self.rng.pick(kind.parts())
+        } else {
+            ("", kind)
+        };
+        let text = match (kind, self.rng.below(4)) {
+            (Kind::Int, 0) => format!("{name}{part} += {}", self.rng.range(1, 90)),
+            (Kind::Int, 1) => format!("{name}{part} = {name}{part} - 7"),
+            (Kind::List, 0) => format!("{name}{part}.pop()"),
+            (Kind::Map, 0) => format!("{name}[\"a\"] = {}", self.spoil(Kind::Int)),
+            _ => format!("{name}{part} = {}", self.spoil(kind)),
+        };
+        self.line(&text);
+        self.changed(var, Ways::NONE);
+    }
+
+    /// Gives a place a value that fits.
+    fn assign_good(&mut self) {
+        let foci = (0..self.foci.len()).filter(|focus| {
+            let place = &self.foci[*focus].place;
+            place.is_target && place.vars.iter().all(|var| self.is_changeable(*var))
+        });
+        let foci: Vec<usize> = foci.collect();
+        if foci.is_empty() || self.here.hiding == Some(true) {
+            return self.change_something();
+        }
+        let focus = *self.rng.pick(&foci);
+        let ty = self.types[self.foci[focus].ty];
+        let place = self.foci[focus].place.clone();
+        let [good, other] = [(); 2].map(|()| ty.value(ty.good(&mut self.rng)));
+        let value = if self.rng.chance(20) {
+            format!("if {} > 3 {{ {good} }} else {{ {other} }}", self.number())
+        } else {
+            good
+        };
+        self.line(&format!("{} = {value}", place.text));
+        for var in place.vars {
+            self.changed(var, Ways::NONE);
+        }
+        self.holds(focus);
+        if place.is_own_index {
+            let ways = Ways {
+                own_index: true,
+                ..Ways::NONE
+            };
+            self.facts[focus] = self.just_known(Some(ways));
+        }
+    }
+
+    /// What a loop changes may have changed already when its body begins.
+    fn looped(&mut self) {
+        let may = self.changeable().filter(|_| self.rng.chance(75));
+        let is_state = may.is_some_and(|var| self.vars[var].home == Home::State);
+        let hides = (self.here.hiding).unwrap_or(is_state && self.rng.chance(60));
+        // The ends of a `for` are evaluated once, before its body.
+        let rounds = match self.rng.below(5) {
+            0 | 1 => None,
+            2 => Some(self.enumerated(may)),
+            _ => Some(self.range(may)),
+        };
+        let here = self.here.clone();
+        self.here.may_change = Some(may);
+        self.here.hiding = may.map(|_| hides);
+        self.here.loops += 1;
+        let names = self.foci.len();
+        if let Some(var) = may {
+            let ways = Ways {
+                hidden_in_loops: hides,
+                ..Ways::NONE
+            };
+            self.apart(|w| w.effect(var, ways));
+        }
+        let mut after = self.facts.clone();
+        match rounds {
+            Some((head, foci)) => {
+                self.line(&head);
+                for (focus, known) in foci {
+                    self.foci.push(focus);
+                    self.facts.push(known);
+                }
+            }
+            None => {
+                let count = self.fresh("round");
+                let condition = self.deciding(|w| w.condition(2)).in_parentheses();
+                self.line(&format!("var {count} = 0"));
+                self.line(&format!("while {count} < 3 && {} {{", condition.text));
+                self.line(&format!("  {count} += 1"));
+                self.facts = condition.yes;
+                after = joined(&after, &condition.no);
+            }
+        }
+        let count = |w: &Self| may.map(|var| w.vars[var].changes);
+        let before = count(self);
+        let leaves = self.block(1, 4);
+        if !leaves && before.is_some() && before == count(self) {
+            self.within(|w| w.apart(Self::change_something));
+        }
+        self.line("}");
+        self.here = here;
+        self.foci.truncate(names);
+        self.facts = after;
+    }
+
+    /// `for i in lower..upper {`
+    fn range(&mut self, may: Option<usize>) -> Rounds {
+        let i = self.fresh("i");
+        let lower = self.end();
+        let before = self.changes_in(&lower);
+        let upper = if self.rng.chance(25) {
+            Err(self.int(1))
+        } else {
+            Ok(self.end())
+        };
+        let is_open = self.rng.chance(40);
+        let text = match &upper {
+            Ok(place) => &place.text,
+            Err(text) => text,
+        };
+        let sign = if is_open { "..<" } else { ".." };
+        let head = format!("for {i} in {}{sign}{text} {{", lower.text);
+        let is_changed = before != self.changes_in(&lower);
+        let from_lower = lower.read_by(|lower| format!("({i} - {lower})"));
+        let mut foci = vec![self.counted(from_lower, 0, may, is_changed)];
+        if let Ok(upper) = upper {
+            let to_upper = upper.read_by(|upper| format!("({upper} - {i})"));
+            foci.push(self.counted(to_upper, i64::from(is_open), may, false));
+        }
+        (head, foci)
+    }
+
+    /// Something that a range can end with.
+    fn end(&mut self) -> Place {
+        let places = self.foci.iter().map(|focus| &focus.place);
+        let places = places.filter(|place| place.base == Base::Int && place.is_same);
+        let places: Vec<&Place> = places.collect();
+        if places.is_empty() || self.rng.chance(25) {
+            let number = self.rng.below(4).to_string();
+            return Place::new(number, Base::Int, Vec::new());
+        }
+        (*self.rng.pick(&places)).clone()
+    }
+
+    /// `for (i, _) in xs.enumerated() {`
+    fn enumerated(&mut self, may: Option<usize>) -> Rounds {
+        let is_list = |var: &Var| var.kind == Kind::List;
+        let Some(list) = self.vars.iter().position(is_list) else {
+            return self.range(may);
+        };
+        let (i, xs) = (self.fresh("i"), self.vars[list].name.clone());
+        let left = Place::new(xs.clone(), Base::Int, vec![list]);
+        let left = left.read_by(|xs| format!("({xs}.count - {i})"));
+        let own = Place::new(i.clone(), Base::Int, Vec::new());
+        let foci = vec![
+            self.counted(left, 1, may, false),
+            self.counted(own.read_by(str::to_string), 0, may, false),
+        ];
+        (format!("for ({i}, _) in {xs}.enumerated() {{"), foci)
+    }
+
+    /// A number in a round that is at least `first`, as long as what it is made of doesn't change.
+    fn counted(
+        &mut self,
+        place: Place,
+        first: i64,
+        may: Option<usize>,
+        is_changed: bool,
+    ) -> (Focus, Known) {
+        let homes = |var: usize| self.vars[var].home;
+        let is_state = |var: usize| homes(var) == Home::State;
+        // Who changes one state may change all.
+        let may_end = may.is_some_and(|may| {
+            let mut vars = place.vars.iter();
+            vars.any(|var| is_state(may) && is_state(*var))
+        });
+        let is_changed = is_changed || may.is_some_and(|may| place.vars.contains(&may));
+        let lost = (is_changed || may_end).then_some(Ways {
+            ends_of_loops: is_changed,
+            ..Ways::NONE
+        });
+        let ty = self.type_of(Refined {
+            base: Base::Int,
+            first: Some(first),
+            last: None,
+        });
+        let known = self.just_known(lost);
+        let name_of = None;
+        (Focus { place, ty, name_of }, known)
+    }
+
+    fn matched(&mut self) -> bool {
+        let foci = (0..self.foci.len()).filter(|focus| {
+            let ty = self.types[self.foci[*focus].ty];
+            ty.range().is_some() && !matches!(ty.base, Base::List | Base::Stock)
+        });
+        let foci: Vec<usize> = foci.collect();
+        if foci.is_empty() {
+            return self.branch();
+        }
+        let focus = *self.rng.pick(&foci);
+        let range = self.types[self.foci[focus].ty].range().unwrap_or_default();
+        let place = self.foci[focus].place.clone();
+        // The value is read here. What changes it afterwards doesn't change what a pattern says about it.
+        let before = self.facts.clone();
+        if place.is_same {
+            self.holds(focus);
+        } else {
+            self.fails(focus);
+        }
+        let test = self.facts[focus].clone();
+        let untested = |facts: &Facts| -> Facts {
+            let both = facts.iter().zip(&before);
+            both.map(|(now, before)| match before {
+                _ if *now != test => now.clone(),
+                Known::No => Known::Perhaps(Doubt::default()),
+                before => before.clone(),
+            })
+            .collect()
+        };
+        let (subject, pattern) = if self.rng.chance(40) {
+            let other = self.deciding(|w| w.int(1));
+            (
+                format!("({}, {other})", place.text),
+                format!("({range}, _)"),
+            )
+        } else {
+            (place.text, range)
+        };
+        self.line(&format!("match {subject} {{"));
+        self.indent += 1;
+        let mut ends: Vec<End> = Vec::new();
+        if self.rng.chance(40) {
+            let guard = self.apart(|w| w.deciding(|w| w.condition(1)));
+            self.line(&format!("case _ if {} {{", guard.text));
+            self.facts = untested(&guard.yes);
+            let leaves = self.block(1, 2);
+            self.line("}");
+            ends.push((leaves, std::mem::replace(&mut self.facts, guard.no)));
+        }
+        let others = untested(&self.facts);
+        self.line(&format!("case {pattern} {{"));
+        let leaves = self.block(1, 3);
+        self.line("}");
+        ends.push((leaves, std::mem::replace(&mut self.facts, others)));
+        self.line("case _ {");
+        let mut leaves = self.block(1, 2);
+        self.line("}");
+        self.indent -= 1;
+        self.line("}");
+        for end in ends {
+            leaves = self.meet(end, leaves);
+        }
+        leaves
+    }
+
+    fn if_let(&mut self) -> bool {
+        let value = self.deciding(|w| w.maybe(2));
+        let name = self.fresh("found");
+        if self.here.can_leave && self.rng.chance(40) {
+            self.line(&format!("let {name} = {value} else {{"));
+            self.within(Self::leave);
+            self.line("}");
+            self.line(&format!("let _ = {name}"));
+            return false;
+        }
+        let none = self.facts.clone();
+        self.line(&format!("if let {name} = {value} {{"));
+        self.line(&format!("  let _ = {name}"));
+        let leaves = self.block(1, 3);
+        let first = (leaves, std::mem::replace(&mut self.facts, none));
+        self.line("} else {");
+        let leaves = self.block(1, 3);
+        self.line("}");
+        self.meet(first, leaves)
+    }
+
+    /// Gives a value a name, which stands for it as long as nothing in it changes.
+    fn name_value(&mut self) {
+        let focus = self.rng.below(self.foci.len());
+        let name = self.fresh("same");
+        let Focus { place, ty, .. } = self.foci[focus].clone();
+        self.line(&format!("let {name} = {}", place.text));
+        let name = Place::new(name, place.base, Vec::new());
+        self.foci.push(Focus {
+            place: name.read_by(str::to_string),
+            ty,
+            name_of: place.is_same.then(|| (focus, self.changes_of(focus))),
+        });
+        self.facts.push(self.facts[focus].clone());
+    }
+
+    /// `defer { … }`, which runs at the end of the block around it.
+    fn deferred(&mut self) {
+        let (facts, here) = (self.facts.clone(), self.here.clone());
+        for focus in 0..self.foci.len() {
+            self.doubt(focus, Ways::NONE);
+        }
+        let hides = self.home == Home::State && self.rng.chance(50);
+        let hides = here.hiding.unwrap_or(hides);
+        self.here.hiding = Some(hides);
+        self.here.can_leave = false;
+        self.here.is_async = false;
+        self.here.loops = 0;
+        let changes = |w: &Self| -> Vec<u32> { w.vars.iter().map(|var| var.changes).collect() };
+        let before = changes(self);
+        self.line("defer {");
+        self.block(1, 2);
+        self.within(|w| w.apart(Self::change_something));
+        self.line("}");
+        self.here = here;
+        self.facts = facts;
+        let ways = Ways {
+            hidden_in_loops: hides,
+            ..Ways::NONE
+        };
+        for (var, (before, now)) in before.into_iter().zip(changes(self)).enumerate() {
+            if before != now {
+                self.deferred.push((var, ways));
+            }
+        }
+    }
+
+    /// Runs a block as a lambda with effects.
+    fn called_block(&mut self) {
+        let (facts, here) = (self.facts.clone(), self.here.clone());
+        self.forget_states();
+        self.here.is_lambda = true;
+        self.here.is_async = false;
+        self.here.hiding = None;
+        self.here.loops = 0;
+        self.here.leave = "return".to_string();
+        self.here.can_leave = true;
+        let run = self.runner(Gives::Int);
+        self.line(&format!("let _ = {run}(() => {{"));
+        self.block(1, 3);
+        self.line("})");
+        self.here = here;
+        self.facts = facts;
+        for var in 0..self.vars.len() {
+            if self.vars[var].home == Home::State {
+                self.changed(var, Ways::NONE);
+            }
+        }
+    }
+
+    /// Gives the name of a variable to another value in a block.
+    fn shadowed(&mut self) -> bool {
+        let locals = (0..self.vars.len()).filter(|var| self.vars[*var].home == Home::Local);
+        let locals: Vec<usize> = locals.filter(|var| !self.shadows.contains(var)).collect();
+        if locals.is_empty() {
+            return self.branch();
+        }
+        let var = *self.rng.pick(&locals);
+        let condition = self.deciding(|w| w.condition(1));
+        self.line(&format!("if {} {{", condition.text));
+        let Var { name, kind, .. } = self.vars[var].clone();
+        let value = self.spoil(kind);
+        self.line(&format!("  let {name} = {value}"));
+        self.facts = condition.yes.clone();
+        self.apart(|w| w.changed(var, Ways::NONE));
+        self.shadows.push(var);
+        let leaves = self.block(1, 3);
+        self.shadows.pop();
+        self.line("}");
+        for (focus, known) in condition.yes.into_iter().enumerate() {
+            if self.foci[focus].place.vars.contains(&var) {
+                self.facts[focus] = known;
+            }
+        }
+        let end = (leaves, std::mem::replace(&mut self.facts, condition.no));
+        self.meet(end, false)
+    }
+}

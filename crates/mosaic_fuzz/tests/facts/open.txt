@@ -1,0 +1,174 @@
+What the checker still gets wrong about refinement types: it accepts these programs, and each of them makes a value that isn't in its
+type. Behind the number of the finding in docs/work/findings/chapter-4.md stands the way in which random programs come upon it, as in
+`Ways` of src/facts/mod.rs. Whoever corrects one takes out its programs, and with the last program of a way the random programs of
+`tests/facts.rs` have that way too.
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left < 10 && t.refill() { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  let first = max(t.left, t.refill())
+  if first < 10 { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  match (t.left, t.refill()) {
+    case (0..9, true) { return t.left }
+    case _ { return 1 }
+  }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+component App {
+  consume clock
+  state left: int = 5
+  state got: Small = 1
+  async func refill() -> bool { await clock.sleep(1ms); left = 100; return true }
+  async func work() { if left < 10 && await refill() { got = left } }
+  mount { await work() }
+  Text("$got")
+}
+test "0" {
+  let clock = TestClock()
+  let _ = render App() with { clock }
+  clock.advance(1s)
+}
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  if !t.refill() { return 1 }
+  return t.left
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func more() -> int? { left = 100; return none }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  if let x = t.more() { return min(x, 9) } else { return t.left }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock, a: bool) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = a && t.refill()
+  return t.left
+}
+test "0" { let _ = f(Stock(5), a: true) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return false }
+}
+func f(s: Stock, n: int) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  match n {
+    case _ if t.refill() { return 1 }
+    case _ { return t.left }
+  }
+}
+test "0" { let _ = f(Stock(5), n: 1) }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+func run(act: () -> void) needs { } { act() }
+component App {
+  state left: int = 5
+  state got: Small = 1
+  func work() {
+    if left >= 10 { return }
+    for _ in 0..1 {
+      got = left
+      run(() => { left = 100 })
+    }
+  }
+  mount { work() }
+  Text("$got")
+}
+test "0" { let _ = render App() }
+
+=== 4.6 ends_of_loops
+type Small = int where self < 10
+func f(a: int) -> Small {
+  var n = a
+  for i in 1..<n {
+    n = 0
+    if i > 1 && n - i < 0 { continue }
+    let _: Small = 10 - (n - i)
+  }
+  return 1
+}
+test "0" { let _ = f(5) }
+
+=== 4.7 own_index
+type Small = int where self < 10
+func f() -> Small {
+  var t = [0, 100]
+  t[t[0]] = 1
+  return t[t[0]]
+}
+test "0" { let _ = f() }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func go(first: int, second: Small) -> int = first + second
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return go(t.refill(), second: t.left)
+}
+test "0" { let _ = f(Stock(5)) }

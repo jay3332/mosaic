@@ -1,0 +1,532 @@
+//! Writing expressions. Each part of one may test a value, change a variable, or give a value where its refinement type is asked for,
+//! and is written in the order in which it is evaluated.
+
+use super::Ways;
+use super::known::{Doubt, Facts, Known, joined};
+use super::places::{Base, Home, Kind, Var};
+use super::write::{Focus, Writer};
+
+/// A condition, and what is known after it.
+pub(super) struct Condition {
+    pub text: String,
+    pub yes: Facts,
+    pub no: Facts,
+    /// Whether it needs parentheses beside `&&`, `||` and `!`.
+    is_long: bool,
+}
+
+impl Condition {
+    /// The opposite.
+    pub fn negated(self) -> Self {
+        Self {
+            text: format!("!({})", self.text),
+            yes: self.no,
+            no: self.yes,
+            is_long: false,
+        }
+    }
+
+    pub fn in_parentheses(self) -> Self {
+        Self {
+            text: self.operand(),
+            is_long: false,
+            ..self
+        }
+    }
+
+    fn operand(&self) -> String {
+        if self.is_long {
+            format!("({})", self.text)
+        } else {
+            self.text.clone()
+        }
+    }
+}
+
+/// A name for a condition.
+pub(super) struct Flag {
+    name: String,
+    yes: Facts,
+    no: Facts,
+    /// How often each value had changed then.
+    changes: Vec<u32>,
+}
+
+/// The type that a change gives, so that it fits where it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Gives {
+    Int,
+    Bool,
+    Maybe,
+}
+
+impl Gives {
+    pub const ALL: [Self; 3] = [Self::Int, Self::Bool, Self::Maybe];
+
+    /// The name of the functions that give it, and what they end with.
+    pub fn function(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Int => ("spoil", "int", "return 1"),
+            Self::Bool => ("spoiled", "bool", "return true"),
+            Self::Maybe => ("taken", "int?", "return none"),
+        }
+    }
+}
+
+impl Writer {
+    /// An expression of the type `int`.
+    pub fn int(&mut self, depth: u32) -> String {
+        if depth == 0 || self.rng.chance(15) {
+            return self.leaf();
+        }
+        let deeper = depth - 1;
+        match self.rng.weighted([4, 2, 6, 3, 2, 2, 2, 2, 1, 1]) {
+            0 => {
+                let left = self.int(deeper);
+                let sign = *self.rng.pick(&["+", "-", "*"]);
+                format!("({left} {sign} {})", self.int(deeper))
+            }
+            1 => {
+                let name = *self.rng.pick(&["min", "max"]);
+                let left = self.int(deeper);
+                format!("{name}({left}, {})", self.int(deeper))
+            }
+            2 => self.call(deeper),
+            3 => {
+                let condition = self.deciding(|w| w.condition(deeper));
+                self.facts = condition.yes;
+                let first = self.part(|w| w.int(deeper));
+                let after = std::mem::replace(&mut self.facts, condition.no);
+                let second = self.part(|w| w.int(deeper));
+                self.facts = joined(&after, &self.facts);
+                format!("(if {} {{ {first} }} else {{ {second} }})", condition.text)
+            }
+            4 => {
+                let maybe = self.maybe(deeper);
+                let before = self.facts.clone();
+                let other = self.deciding(|w| w.int(deeper));
+                self.facts = joined(&before, &self.facts);
+                format!("({maybe} ?? {other})")
+            }
+            5 => {
+                let first = self.int(deeper);
+                format!("[{first}, {}].count", self.int(deeper))
+            }
+            6 => {
+                let first = self.int(deeper);
+                format!("({first}, {}).0", self.int(deeper))
+            }
+            7 => {
+                let first = self.int(deeper);
+                format!("\"${{{first}}} ${{{}}}\".count", self.int(deeper))
+            }
+            8 => {
+                let key = self.int(deeper);
+                format!("[\"${{{key}}}\": {}].count", self.int(deeper))
+            }
+            _ => {
+                let item = self.in_lambda(|w| w.int(deeper));
+                format!("[1, 2].map(_ => {item}).count")
+            }
+        }
+    }
+
+    /// A number, a change, or a value whose type is asked for.
+    fn leaf(&mut self) -> String {
+        let is_sure = self.facts.iter().any(|k| matches!(k, Known::Yes { .. }));
+        match self.rng.weighted([3, if is_sure { 4 } else { 1 }, 5]) {
+            1 => self.change(Gives::Int),
+            2 => (self.wanted()).map(|focus| self.asked_by_call(focus)),
+            _ => None,
+        }
+        .unwrap_or_else(|| self.number())
+    }
+
+    /// A number that nothing depends on.
+    pub fn number(&mut self) -> String {
+        match self.rng.below(4) {
+            0 => "a".to_string(),
+            1 => "b".to_string(),
+            _ => self.rng.below(12).to_string(),
+        }
+    }
+
+    /// An expression of the type `int?`.
+    pub fn maybe(&mut self, depth: u32) -> String {
+        if self.rng.chance(45)
+            && let Some(change) = self.change(Gives::Maybe)
+        {
+            return change;
+        }
+        format!("some({})", self.int(depth))
+    }
+
+    /// An expression of the type `bool`, when it doesn't matter which one it is.
+    pub fn boolean(&mut self, depth: u32) -> String {
+        let condition = self.condition(depth);
+        self.facts = joined(&condition.yes, &condition.no);
+        condition.text
+    }
+
+    /// An expression of the type `bool`. What is known afterwards has to be taken from it.
+    pub fn condition(&mut self, depth: u32) -> Condition {
+        let deeper = depth.saturating_sub(1);
+        let whole = if depth == 0 { 0 } else { 1 };
+        let flag = if self.flags.is_empty() { 0 } else { 3 };
+        match self
+            .rng
+            .weighted([7, 2, 2, flag, 5 * whole, 3 * whole, whole])
+        {
+            0 => {
+                let focus = self.rng.below(self.foci.len());
+                self.test(focus)
+            }
+            1 => match self.change(Gives::Bool) {
+                Some(change) => self.neutral(change),
+                None => self.compared(deeper),
+            },
+            2 => self.compared(deeper),
+            3 => self.flagged(),
+            4 => self.deciding(|w| {
+                let left = w.condition(deeper);
+                w.facts = left.yes.clone();
+                let right = w.condition(deeper);
+                Condition {
+                    text: format!("{} && {}", left.operand(), right.operand()),
+                    no: joined(&left.no, &right.no),
+                    yes: right.yes,
+                    is_long: true,
+                }
+            }),
+            5 => self.deciding(|w| {
+                let left = w.condition(deeper);
+                w.facts = left.no.clone();
+                let right = w.condition(deeper);
+                Condition {
+                    text: format!("{} || {}", left.operand(), right.operand()),
+                    yes: joined(&left.yes, &right.yes),
+                    no: right.no,
+                    is_long: true,
+                }
+            }),
+            _ => self.condition(deeper).negated(),
+        }
+    }
+
+    /// A condition that tests nothing.
+    fn neutral(&mut self, text: String) -> Condition {
+        Condition {
+            text,
+            yes: self.facts.clone(),
+            no: std::mem::take(&mut self.facts),
+            is_long: false,
+        }
+    }
+
+    fn compared(&mut self, depth: u32) -> Condition {
+        let left = self.int(depth);
+        let sign = *self.rng.pick(&["<", ">", "==", ">="]);
+        let text = if self.rng.chance(20) {
+            let first = self.int(0);
+            format!("{left} in {first}..{}", self.int(depth))
+        } else {
+            format!("{left} {sign} {}", self.int(depth))
+        };
+        self.neutral(text)
+    }
+
+    /// Whether a value fits its type.
+    pub fn test(&mut self, focus: usize) -> Condition {
+        let (text, is_long, is_opposite) = self.tested(focus);
+        let before = self.facts.clone();
+        self.fails(focus);
+        let no = std::mem::replace(&mut self.facts, before);
+        if self.foci[focus].place.is_same {
+            self.holds(focus);
+        } else {
+            self.fails(focus);
+        }
+        let yes = std::mem::take(&mut self.facts);
+        let (yes, no) = if is_opposite { (no, yes) } else { (yes, no) };
+        Condition {
+            text,
+            yes,
+            no,
+            is_long,
+        }
+    }
+
+    /// The text of such a test, whether it needs parentheses, and whether it says the opposite.
+    fn tested(&mut self, focus: usize) -> (String, bool, bool) {
+        let ty = self.types[self.foci[focus].ty];
+        let this = ty.subject(&self.foci[focus].place.text);
+        let write = |n: Option<i64>| n.map(|n| ty.literal(n));
+        // `!(x < 0.0)` is true for a number that is none.
+        let can_be_none = ty.base == Base::Float;
+        if self.rng.chance(8) {
+            let n = ty.good(&mut self.rng);
+            return (format!("{this} == {}", ty.literal(n)), false, false);
+        }
+        match (write(ty.first), write(ty.last)) {
+            (Some(first), Some(last)) => match self.rng.below(5) {
+                0 => (format!("{this} in {first}..{last}"), false, false),
+                1 => (format!("{this} is {first}..{last}"), false, false),
+                2 if !can_be_none => (format!("{this} < {first} || {this} > {last}"), true, true),
+                3 => (
+                    format!("{first} <= {this} && {last} >= {this}"),
+                    true,
+                    false,
+                ),
+                _ => (
+                    format!("{this} >= {first} && {this} <= {last}"),
+                    true,
+                    false,
+                ),
+            },
+            (first, last) => {
+                let (n, is_first) = first
+                    .map(|n| (n, true))
+                    .or(last.map(|n| (n, false)))
+                    .unwrap_or_default();
+                let (fits, against, turned) = match is_first {
+                    true => (">=", "<", "<="),
+                    false => ("<=", ">", ">="),
+                };
+                match self.rng.below(4) {
+                    0 if !can_be_none => (format!("{this} {against} {n}"), false, true),
+                    1 => (format!("{n} {turned} {this}"), false, false),
+                    _ => (format!("{this} {fits} {n}"), false, false),
+                }
+            }
+        }
+    }
+
+    /// The name of a condition that was evaluated before.
+    fn flagged(&mut self) -> Condition {
+        let flag = &self.flags[self.rng.below(self.flags.len())];
+        let (name, changes) = (flag.name.clone(), flag.changes.clone());
+        let [yes, no] = [flag.yes.clone(), flag.no.clone()].map(|said| {
+            let mut facts = self.facts.clone();
+            for (focus, known) in said.into_iter().enumerate() {
+                let is_same = changes[focus] == self.changes_of(focus);
+                facts[focus] = match (known, &facts[focus]) {
+                    (Known::No, now) => now.clone(),
+                    (_, now @ Known::Yes { .. }) => now.clone(),
+                    (known, _) if is_same => known,
+                    (Known::Perhaps(doubt), _) => Known::Perhaps(doubt),
+                    (_, Known::No) => Known::Perhaps(Doubt::default()),
+                    (_, now) => now.clone(),
+                };
+            }
+            facts
+        });
+        Condition {
+            text: name,
+            yes,
+            no,
+            is_long: false,
+        }
+    }
+
+    /// Gives a condition a name.
+    pub fn named(&mut self, name: String, condition: Condition) {
+        let changes = (0..self.foci.len()).map(|focus| self.changes_of(focus));
+        let changes = changes.collect();
+        self.facts = joined(&condition.yes, &condition.no);
+        self.flags.push(Flag {
+            name,
+            yes: condition.yes,
+            no: condition.no,
+            changes,
+        });
+    }
+
+    /// A call of a function that is there only for it, with parameters of all kinds.
+    fn call(&mut self, depth: u32) -> String {
+        let name = self.fresh("take");
+        let (mut params, mut args, mut result) = (Vec::new(), Vec::new(), "1".to_string());
+        let mut is_generic = false;
+        for i in 0..self.rng.range(2, 4) {
+            let (ty, arg) = self.argument(depth);
+            if ty == "() -> int" {
+                result = format!("p{i}()");
+            }
+            is_generic |= ty == "T";
+            params.push(format!("p{i}: {ty}"));
+            args.push(arg);
+        }
+        let generic = if is_generic { "<T>" } else { "" };
+        self.declare(format!(
+            "func {name}{generic}({}) -> int = {result}\n",
+            params.join(", ")
+        ));
+        format!("{name}({})", args.join(", "))
+    }
+
+    /// The type of a parameter, and what is given for it. The checker looks at some kinds later than at others.
+    fn argument(&mut self, depth: u32) -> (String, String) {
+        if self.rng.chance(35)
+            && let Some(focus) = self.wanted()
+        {
+            let ty = self.type_name(self.foci[focus].ty);
+            return (ty, self.ask(focus));
+        }
+        let (ty, text) = match self.rng.below(11) {
+            0 => ("bool", self.boolean(depth)),
+            1 => ("int?", self.maybe(depth)),
+            2 => ("Way", format!(".one({})", self.int(depth))),
+            3 => {
+                let first = self.int(depth);
+                ("Way", format!(".two({first}, {})", self.int(depth)))
+            }
+            4 => ("List<int>", format!("[{}]", self.int(depth))),
+            5 => ("float", format!("real({})", self.int(depth))),
+            6 => ("string", format!("\"${{{}}}\"", self.int(depth))),
+            7 => ("(int, float)", format!("({}, 1)", self.int(depth))),
+            8 => {
+                let body = self.in_lambda(|w| w.int(depth));
+                ("() -> int", format!("() => {body}"))
+            }
+            9 => ("T", self.int(depth)),
+            _ => ("int", self.int(depth)),
+        };
+        (ty.to_string(), text)
+    }
+
+    /// Writes the body of a lambda without effects. It has copies of the variables of the function, but reads states when it is called.
+    pub fn in_lambda(&mut self, write: impl FnOnce(&mut Self) -> String) -> String {
+        let (facts, here) = (self.facts.clone(), self.here.clone());
+        self.forget_states();
+        self.here.is_pure = true;
+        let written = self.apart(write);
+        self.here = here;
+        self.facts = facts;
+        written
+    }
+
+    /// Nothing is known about states where a lambda runs.
+    pub fn forget_states(&mut self) {
+        for focus in 0..self.foci.len() {
+            let mut vars = self.foci[focus].place.vars.iter();
+            if vars.any(|var| self.vars[*var].home == Home::State) {
+                self.doubt(focus, Ways::NONE);
+            }
+        }
+    }
+
+    /// A value whose condition is known, or was known, to give it where its type is asked for.
+    pub fn wanted(&mut self) -> Option<usize> {
+        let all = 0..self.facts.len();
+        let sure = |focus: &usize| matches!(self.facts[*focus], Known::Yes { .. });
+        let sure: Vec<usize> = all.clone().filter(sure).collect();
+        let doubtful = |focus: &usize| match &self.facts[*focus] {
+            Known::Perhaps(doubt) => self.doubts > 0 && self.ways_of(doubt) != Ways::NONE,
+            _ => false,
+        };
+        let hidden: Vec<usize> = all.clone().filter(doubtful).collect();
+        let plain = |focus: &usize| matches!(self.facts[*focus], Known::Perhaps(_));
+        let plain: Vec<usize> = all.filter(plain).collect();
+        let from = if !hidden.is_empty() && (sure.is_empty() || self.rng.chance(60)) {
+            hidden
+        } else if self.doubts > 0 && !plain.is_empty() && self.rng.chance(8) {
+            plain
+        } else {
+            sure
+        };
+        (!from.is_empty()).then(|| *self.rng.pick(&from))
+    }
+
+    /// The value where its type is asked for.
+    pub fn ask(&mut self, focus: usize) -> String {
+        let doubt = match &self.facts[focus] {
+            Known::No => Some(Ways::NONE),
+            Known::Yes { .. } => None,
+            Known::Perhaps(doubt) => Some(self.ways_of(doubt)),
+        };
+        let Focus { place, ty, .. } = self.foci[focus].clone();
+        match place.twin {
+            Some(twin) if doubt.is_none() && self.doubts > 0 && self.rng.chance(50) => {
+                let ways = Ways {
+                    same_names: true,
+                    ..Ways::NONE
+                };
+                self.ask_for(ty, &twin, Some(ways))
+            }
+            _ => self.ask_for(ty, &place.text, doubt),
+        }
+    }
+
+    /// A value where a type is asked for. If it is doubtful in a way that isn't wanted, one that fits stands there.
+    pub fn ask_for(&mut self, ty: usize, text: &str, doubt: Option<Ways>) -> String {
+        if let Some(ways) = doubt {
+            self.doubts = self.doubts.saturating_sub(1);
+            if !self.ways.has(ways) {
+                return self.types[ty].certain();
+            }
+        }
+        self.marked(text, doubt)
+    }
+
+    /// A call that asks for its type.
+    pub fn asked_by_call(&mut self, focus: usize) -> String {
+        let ty = self.foci[focus].ty;
+        let value = self.ask(focus);
+        format!("{}({value})", self.needing(ty))
+    }
+
+    /// An expression that changes a variable, if there is one that may be changed here.
+    pub fn change(&mut self, gives: Gives) -> Option<String> {
+        let var = self.changeable()?;
+        let Var {
+            name, kind, home, ..
+        } = self.vars[var].clone();
+        let is_state = home == Home::State;
+        let (direct, hidden) = match self.here.hiding {
+            Some(true) => (0, 1),
+            Some(false) => (1, 0),
+            None => (1, u32::from(is_state)),
+        };
+        let own = if is_state { 3 * hidden } else { 0 };
+        let field = if home == Home::Field { 3 } else { 0 };
+        let later = if self.here.is_async { 2 * hidden } else { 0 };
+        let function = gives.function().0;
+        let text = match self
+            .rng
+            .weighted([6 * direct, own + field, 5 * hidden, later])
+        {
+            0 if gives == Gives::Maybe && kind == Kind::List => format!("{name}.pop()"),
+            0 if gives == Gives::Maybe && kind == Kind::Map => format!("{name}.remove(\"a\")"),
+            0 => {
+                let (part, kind) = *self.rng.pick(kind.parts());
+                self.changers.insert((kind, gives));
+                format!("{name}{part}.{}()", self.changer(kind, gives))
+            }
+            1 => {
+                self.setters.insert((var, gives, false));
+                format!("{function}_{name}()")
+            }
+            2 => {
+                let value = self.spoil(kind);
+                let run = self.runner(gives);
+                format!("{run}(() => {{ {name} = {value} }})")
+            }
+            _ => {
+                self.setters.insert((var, gives, true));
+                format!("(await {function}_{name}_later())")
+            }
+        };
+        self.effect(var, Ways::NONE);
+        Some(text)
+    }
+
+    /// A call has changed a variable. If it isn't one of the function, the call may have changed all others of its home too.
+    pub fn effect(&mut self, var: usize, ways: Ways) {
+        let home = self.vars[var].home;
+        self.changed(var, ways);
+        for other in 0..self.vars.len() {
+            if other != var && home != Home::Local && self.vars[other].home == home {
+                self.changed(other, Ways::NONE);
+            }
+        }
+    }
+}

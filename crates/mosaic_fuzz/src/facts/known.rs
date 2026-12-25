@@ -1,0 +1,170 @@
+//! What is known about a value at one point of a program, after the section "What is known" of the specification.
+
+use super::Ways;
+use super::places::Place;
+use super::write::Writer;
+
+/// Whether a condition holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Known {
+    /// Nothing has tested it.
+    No,
+    /// It holds since the test or assignment with this number, which stands in this expression.
+    Yes { test: u32, expression: u32 },
+    /// It has held somewhere, but nothing says that it does here.
+    Perhaps(Doubt),
+}
+
+/// Why a condition may not hold any more.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Doubt {
+    ways: Ways,
+    /// The expressions in which something may have changed, and whether that was in a condition or in another part that doesn't always
+    /// run. Which way that is depends on where the value is asked for.
+    changes: Vec<(u32, bool)>,
+}
+
+impl Doubt {
+    /// It may have changed in these ways.
+    pub fn of(ways: Ways) -> Self {
+        Self {
+            ways,
+            changes: Vec::new(),
+        }
+    }
+}
+
+/// What is known about each value that the program asks for.
+pub(super) type Facts = Vec<Known>;
+
+/// What is known where two ways through the program meet.
+pub(super) fn joined(one: &[Known], other: &[Known]) -> Facts {
+    let both = one.iter().zip(other);
+    both.map(|(one, other)| match (one, other) {
+        (one, other) if one == other => one.clone(),
+        (Known::Perhaps(one), Known::Perhaps(other)) => Known::Perhaps(Doubt {
+            ways: one.ways.or(other.ways),
+            changes: [&one.changes[..], &other.changes[..]].concat(),
+        }),
+        (Known::Perhaps(doubt), _) | (_, Known::Perhaps(doubt)) => Known::Perhaps(doubt.clone()),
+        // It holds on one of the two ways, or since different tests.
+        _ => Known::Perhaps(Doubt::default()),
+    })
+    .collect()
+}
+
+impl Writer {
+    /// The condition of a value holds from here on. A name and what it stands for are the same value.
+    pub fn holds(&mut self, focus: usize) {
+        self.tests += 1;
+        let known = Known::Yes {
+            test: self.tests,
+            expression: self.expression,
+        };
+        for other in 0..self.foci.len() {
+            if other == focus || self.is_name(other, focus) || self.is_name(focus, other) {
+                self.facts[other] = known.clone();
+            }
+        }
+    }
+
+    /// Its test has failed here, or says nothing any more.
+    pub fn fails(&mut self, focus: usize) {
+        if self.facts[focus] == Known::No {
+            self.facts[focus] = Known::Perhaps(Doubt::default());
+        }
+    }
+
+    /// Whether a name stands for the value, and nothing in that has changed since.
+    fn is_name(&self, name: usize, of: usize) -> bool {
+        self.foci[name].name_of == Some((of, self.changes_of(of)))
+    }
+
+    /// How often something may have changed a value in the text so far.
+    pub fn changes_of(&self, focus: usize) -> u32 {
+        self.changes_in(&self.foci[focus].place)
+    }
+
+    pub fn changes_in(&self, place: &Place) -> u32 {
+        let vars = place.vars.iter();
+        vars.map(|var| self.vars[*var].changes).sum()
+    }
+
+    /// Something may have changed a variable here, or in one of these ways.
+    pub fn changed(&mut self, var: usize, ways: Ways) {
+        self.vars[var].changes += 1;
+        for focus in 0..self.foci.len() {
+            if self.foci[focus].place.vars.contains(&var) {
+                self.doubt(focus, ways);
+            }
+        }
+    }
+
+    /// Something may have changed a value.
+    pub fn doubt(&mut self, focus: usize, mut ways: Ways) {
+        ways.function_values |= self.foci[focus].place.is_function_value;
+        let mut doubt = match &self.facts[focus] {
+            Known::No => return,
+            Known::Yes { expression, .. } if *expression == self.expression => {
+                ways.same_expression = true;
+                Doubt::default()
+            }
+            Known::Yes { .. } => Doubt::default(),
+            Known::Perhaps(before) => before.clone(),
+        };
+        if !ways.same_expression {
+            doubt.changes.push((self.expression, self.conditions > 0));
+        }
+        doubt.ways = doubt.ways.or(ways);
+        self.facts[focus] = Known::Perhaps(doubt);
+    }
+
+    /// In which ways a value may have changed that is asked for here.
+    pub fn ways_of(&self, doubt: &Doubt) -> Ways {
+        let mut ways = doubt.ways;
+        for (at, is_deciding) in &doubt.changes {
+            let is_before = !is_deciding && self.is_inside(self.expression, *at);
+            if is_before || self.is_inside(*at, self.expression) {
+                ways.arguments = true;
+            } else if *is_deciding {
+                ways.conditions = true;
+            }
+        }
+        ways
+    }
+
+    fn is_inside(&self, mut inner: u32, outer: u32) -> bool {
+        while inner != 0 && inner != outer {
+            inner = self.parents[inner as usize];
+        }
+        inner == outer
+    }
+
+    /// Writes a part of the expression around it whose facts are its own, such as a branch.
+    pub fn part<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        let around = self.expression;
+        self.parents.push(around);
+        self.expression = self.parents.len() as u32 - 1;
+        let written = write(self);
+        self.expression = around;
+        written
+    }
+
+    /// Writes something that belongs to no expression around it, such as the statement of a block.
+    pub fn apart<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        let around = std::mem::take(&mut self.expression);
+        let conditions = std::mem::take(&mut self.conditions);
+        let written = self.part(write);
+        self.expression = around;
+        self.conditions = conditions;
+        written
+    }
+
+    /// Writes something that decides what runs, or that doesn't always run.
+    pub fn deciding<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
+        self.conditions += 1;
+        let written = write(self);
+        self.conditions -= 1;
+        written
+    }
+}

@@ -1,0 +1,239 @@
+//! Checking programs with facts, and running them with a look at everything that the checker has proved.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_check::{Project, check};
+use mosaic_interp::platform::Memory;
+use mosaic_interp::{Code, Options, Runtime, Trap};
+use mosaic_ir::Program;
+use mosaic_ir::mono::mono;
+
+use super::{Ask, Written};
+use crate::compare::Finding;
+use crate::compare::parts::panicked;
+use crate::shrink::{Limits, text};
+
+/// How many programs are checked at once.
+pub const TOGETHER: usize = 64;
+
+/// What became of a program.
+#[derive(Clone, Debug, Default)]
+pub struct Judged {
+    /// Whether the checker accepts it.
+    pub is_accepted: bool,
+    /// What is wrong with the checker, or with the program.
+    pub findings: Vec<Finding>,
+}
+
+/// Checks and runs programs: they are modules of one package that don't import each other, so that the standard library is checked only
+/// once for all.
+#[derive(Debug)]
+pub struct Judge {
+    project: Project,
+    files: Vec<FileId>,
+}
+
+impl Default for Judge {
+    fn default() -> Self {
+        let mut project = Project::new();
+        project.add_package("app", "app/");
+        Self {
+            project,
+            files: Vec::new(),
+        }
+    }
+}
+
+impl Judge {
+    /// Judges programs. One that is refused only for its proofs runs too: a value that is wrong where the checker has said so is right.
+    pub fn judge(&mut self, programs: &[Written]) -> Vec<Judged> {
+        let together = catch_unwind(AssertUnwindSafe(|| self.together(programs)));
+        together.unwrap_or_else(|panic| {
+            *self = Self::default();
+            if programs.len() == 1 {
+                let findings = vec![panicked(&*panic)];
+                return vec![Judged {
+                    is_accepted: false,
+                    findings,
+                }];
+            }
+            let (some, others) = programs.split_at(programs.len() / 2);
+            let mut judged = self.judge(some);
+            judged.extend(self.judge(others));
+            judged
+        })
+    }
+
+    fn together(&mut self, programs: &[Written]) -> Vec<Judged> {
+        for (i, program) in programs.iter().enumerate() {
+            match self.files.get(i) {
+                Some(file) => self.project.set_file(*file, program.text.as_str()),
+                None => {
+                    let package = self.project.root().expect("there is a package");
+                    let (path, text) = (format!("p{i}.mos"), program.text.as_str());
+                    self.files.push(self.project.add_file(package, &path, text));
+                }
+            }
+        }
+        for file in &self.files[programs.len()..] {
+            self.project.remove_file(*file);
+        }
+        let mut judged = vec![Judged::default(); programs.len()];
+        // Only a program without other errors is complete, so those with some are taken out.
+        let checked = loop {
+            let checked = check(&self.project);
+            let others = |d: &&Diagnostic| d.is_error() && d.code != "refine.unproved";
+            let wrong: Vec<&Diagnostic> = checked.diagnostics.iter().filter(others).collect();
+            if wrong.is_empty() {
+                break checked;
+            }
+            for (file, judged) in self.files.iter().zip(&mut judged) {
+                let mut own = wrong.iter().filter(|d| d.span.file == *file);
+                if let Some(first) = own.next() {
+                    let kind = format!("not a right program: {}", first.code);
+                    let text = mosaic_base::render::text(self.project.sources(), first, false);
+                    judged.findings.push(Finding::new(kind, text));
+                    self.project.remove_file(*file);
+                }
+            }
+        };
+        let refused: Vec<Span> = (checked.diagnostics.iter())
+            .filter(|d| d.is_error())
+            .map(|d| d.span)
+            .collect();
+        let program = match mono(checked.program) {
+            Ok(program) => Rc::new(program),
+            Err(d) => panic!("mono: {}: {}", d.code, d.message),
+        };
+        for ((file, written), judged) in self.files.iter().zip(programs).zip(&mut judged) {
+            if !judged.findings.is_empty() {
+                continue;
+            }
+            let refused = refused.iter().filter(|span| span.file == *file);
+            let refused: Vec<Span> = refused.copied().collect();
+            judged.is_accepted = refused.is_empty();
+            for span in &refused {
+                if let Some(ask) = written.at(*span)
+                    && ask.doubt.is_none()
+                {
+                    let text = &written.text[span.start as usize..span.end as usize];
+                    judged
+                        .findings
+                        .push(Finding::new("refused though it is known", text));
+                }
+            }
+            judged
+                .findings
+                .extend(Self::wrong(&program, *file, written, &refused));
+        }
+        judged
+    }
+
+    /// Runs the tests of a file until one stops for a value that the checker has let through.
+    fn wrong(
+        program: &Rc<Program>,
+        file: FileId,
+        written: &Written,
+        refused: &[Span],
+    ) -> Option<Finding> {
+        let tests = (0..program.tests.len()).filter(|test| program.tests[*test].span.file == file);
+        for test in tests {
+            let options = Options {
+                step_limit: Some(200_000),
+                checks_proofs: true,
+                ..Options::default()
+            };
+            let run = || {
+                let platform = Box::new(Memory::default());
+                Runtime::new(Rc::clone(program), platform, options).run_test(test)
+            };
+            let trap: Trap = match catch_unwind(AssertUnwindSafe(run)) {
+                Ok(Ok(())) => continue,
+                Ok(Err(trap)) => trap,
+                Err(panic) => return Some(panicked(&*panic)),
+            };
+            // Other stops belong to the program: a position that isn't in a list, for example.
+            if trap.code() != Code::Unsupported {
+                continue;
+            }
+            let span = trap.span().unwrap_or_default();
+            let is_refused =
+                |refused: &Span| refused.start <= span.start && span.end <= refused.end;
+            if refused.iter().any(is_refused) {
+                continue;
+            }
+            let ways = written.at(span).map(|ask| ask.doubt);
+            let kind = match ways {
+                Some(Some(ways)) => format!("wrong value: {ways}"),
+                Some(None) => "wrong value: though it is known".to_string(),
+                None => "wrong value: elsewhere".to_string(),
+            };
+            let name = &program.tests[test].name;
+            let text = written.text.get(span.start as usize..span.end as usize);
+            let detail = format!(
+                "test {name}: {}: {}",
+                text.unwrap_or_default(),
+                trap.message()
+            );
+            return Some(Finding::new(kind, detail));
+        }
+        None
+    }
+}
+
+impl Written {
+    /// A program that somebody else has written, or that was made smaller.
+    pub fn of(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            asks: Vec::new(),
+        }
+    }
+
+    /// The value that is asked for at a place in the text.
+    fn at(&self, span: Span) -> Option<&Ask> {
+        let (start, end) = (span.start as usize, span.end as usize);
+        let mut asks = self.asks.iter();
+        asks.rfind(|ask| ask.at.start <= start && end <= ask.at.end)
+    }
+}
+
+/// The smallest program that still has a wrong value which the checker lets through, or nothing if this one has none.
+pub fn shrunk(program: &str) -> Option<String> {
+    let mut judge = Judge::default();
+    let mut are_wrong = |texts: &[String]| {
+        let programs: Vec<Written> = texts.iter().map(Written::of).collect();
+        let is_wrong = |finding: &Finding| finding.kind.starts_with("wrong value");
+        let judged = judge.judge(&programs).into_iter();
+        judged
+            .map(|j| j.findings.iter().any(is_wrong))
+            .collect::<Vec<bool>>()
+    };
+    are_wrong(&[program.to_string()])[0]
+        .then(|| text::shrink(program, Limits::default(), &mut are_wrong))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Ways;
+    use super::*;
+
+    #[test]
+    fn a_value_is_found_by_its_place() {
+        let ask = |at, doubt| Ask { at, doubt };
+        let written = Written {
+            text: "need(max(a, b))".to_string(),
+            asks: vec![ask(5..14, None), ask(9..10, Some(Ways::NONE))],
+        };
+        let at = |start, end| {
+            let file = FileId::default();
+            written.at(Span { file, start, end }).map(|ask| ask.doubt)
+        };
+        assert_eq!(at(5, 14), Some(None));
+        assert_eq!(at(9, 10), Some(Some(Ways::NONE)));
+        assert_eq!(at(12, 13), Some(None));
+        assert_eq!(at(0, 4), None);
+    }
+}
