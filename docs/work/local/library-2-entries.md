@@ -19,7 +19,7 @@ For [`library-2`](library-2.md). Each entry was tried again with the components 
 | 11 `Switch` in a `ListRow` | Corrected. `hide_label` for all controls, and a `Switch` straight in a `RowGroup` is a row by itself |
 | 12 `RowList` takes only data | Corrected with `RowGroup`, and with `selectable` and `selected` for `RowList` |
 | 13 `Badge`, `Keys`, `Code`, `Link` | Corrected. They are as wide as their words, also in a cell and at its end |
-| 14 `SplitPane` doesn't cut | Corrected. Both parts are cut, the line takes 1px, and 11px of it can be grabbed |
+| 14 `SplitPane` doesn't cut | Corrected. Both parts are cut, the line takes 1px, and 11px of it can be grabbed. Corrected here: with a long list in a `Scroll`, it was as high as the whole list and stuck out of the window, so nothing scrolled. The reason is that a `layout` can't be cut short (chapter 11), so the pane has a `min_height` |
 | 15 A link in a sentence | As it was. A `Span` with an `href` looks like the words around it, and `Code` can't stand in a `Text`. With `texts` and `language-3` |
 | 16 What a `Grid` can't say | With the part `grid` of this task |
 | 17 The title of a `Disclosure` | Corrected. It gets as many lines as it needs |
@@ -48,7 +48,7 @@ Only what the library shows or could correct. What isn't here is about the check
 | L 2 From right to left | With `texts`, first of all `direction`. The arrow of `Page(back:)` and the chevrons point the wrong way, and Left and Right are the wrong way round in `Calendar`, `Slider` and on the line of `SplitPane`, and by the same reason in `Chart` and `Tree`. "⌘+" in a menu becomes "+⌘". Dragging the line of a `SplitPane` is right, and so are the places of all components that I painted |
 | L 3 `focus.to` | With the cloud |
 | L 4 What is marked, scrolled into view | `Scroll` has no `position` yet, so the repairs in `EntryPanel` and `Combobox` stay |
-| L 5 Layers at the edge | A layer still touches the edge, so the repairs in `Menu`, `Popover`, `Tooltip` and `MenuButton` stay. Corrected here: a wide `Menu` or `Popover` in a narrow window touched the edge at its start, and a high menu the one below |
+| L 5 Layers at the edge | A layer still touches the edge, so the repairs in `Menu`, `Popover`, `Tooltip` and `MenuButton` stay. Corrected here: a wide `Menu` or `Popover` in a narrow window touched the edge at its start, and a high one the edge above or below. What is higher than half of the window and opens upwards stands 12px from its button, in place of 4px, because a component doesn't know on which side it opens |
 | L 6 How texts look in a layer | A layer in a `Primary` button is still white on white, so the panels go on to set color, font and alignment. Corrected here: `Menu` didn't, and a long entry of a `MenuButton` stood a little further in than the others |
 | L 7 Whether an event is handled | `back != none` is still refused. With `language-3`. Then `Page(back:)` can be an event, and rows can tell by themselves whether they can be pressed |
 | L 8, L 9, L 11 Keys and the focus | The arrow keys still stop at a view with `focusable: false`. With the cloud |
@@ -69,7 +69,7 @@ Only what the library shows or could correct. What isn't here is about the check
 | L 31 `child.least_width` | Not there. `Bar` goes on to guess, and puts what doesn't fit into a second line in time: three bars in eleven widths from 300px to 700px had no problem |
 | L 41 What is still missing | Choosing several is the part `choose` of this task. `scroll.to` and beginning at the end of a thread need L 4. A mark in a text for what was searched, and the plural, are with others |
 | L 45 What does nothing | A `Badge` never cuts off its text: corrected here. Where it has too little room, its words go on in the next line. `Link(href: "#part")` still does nothing. With the cloud |
-| L 50 A button that is busy | Corrected here. It is called "Save", and "Loading" is said beside the name. That what stands in a button with a `label` is read again by `spoken` is with the tests |
+| L 50 A button that is busy | Corrected here. It is called "Save", and "Loading" is said beside the name, as its `hint`. A `hint` that a program gives the button takes that place. That what stands in a button with a `label` is read again by `spoken` is with the tests |
 | L 54 `focus.to` while a sheet closes | Corrected. The focus goes where the program has sent it |
 | L 57 Amounts of money | A field for them needs `read_number` of [`languages.md`](../../design/languages.md). Nobody has it |
 | L 59 `Calendar`, `TimeField` and the locale | Corrected here: their descriptions say that they follow the `locale` around them |
