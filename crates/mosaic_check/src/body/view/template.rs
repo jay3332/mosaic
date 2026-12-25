@@ -1,6 +1,6 @@
 //! What templates say, and `use`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTable};
@@ -21,7 +21,7 @@ use crate::templates::{TemplateId, Used};
 impl<'a> Checker<'a> {
     /// What a template says, in terms of its shape. The first question finds it. `None` if it isn't known because of a
     /// mistake.
-    pub fn template_says(&mut self, id: TemplateId, asked: Option<Span>) -> Option<Rc<Styling>> {
+    pub fn template_says(&mut self, id: TemplateId, asked: Option<Span>) -> Option<Arc<Styling>> {
         let info = &self.templates.infos[id];
         if let Some(says) = &info.says {
             return says.clone();
@@ -43,8 +43,8 @@ impl<'a> Checker<'a> {
         // What every view takes isn't what a view has itself.
         let sig = sig.filter(|sig| sig.target != ViewTarget::Every);
         let sig = sig.unwrap_or_else(|| {
-            Rc::new(ViewSig {
-                sig: Rc::new(Sig {
+            Arc::new(ViewSig {
+                sig: Arc::new(Sig {
                     name: every.sig.name,
                     generics: Vec::new(),
                     params: Vec::new(),
@@ -101,7 +101,7 @@ impl<'a> Checker<'a> {
         self.templates.open.pop();
         let module = self.templates.infos[id].module;
         self.note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
-        let says = is_known.then(|| Rc::new(styling));
+        let says = is_known.then(|| Arc::new(styling));
         self.templates.infos[id].says = Some(says.clone());
         says
     }
@@ -111,7 +111,7 @@ impl<'a> Checker<'a> {
         &mut self,
         theme: ThemeId,
         of: &'a ast::Use,
-        sig: &Rc<Sig>,
+        sig: &Arc<Sig>,
     ) -> ThemeUseCode {
         let env = Env::module(self.themes.infos[theme].module);
         let mut body = Body::new(self, env, TypeParams::from([]), None);
@@ -273,7 +273,7 @@ impl<'a> Body<'_, 'a> {
     fn template_arguments(
         &mut self,
         asked: &'a ast::Use,
-        sig: &Rc<Sig>,
+        sig: &Arc<Sig>,
     ) -> Option<Vec<Option<Expr>>> {
         let args = asked.args.as_deref().unwrap_or(&[]);
         let name = place_of(&asked.name);

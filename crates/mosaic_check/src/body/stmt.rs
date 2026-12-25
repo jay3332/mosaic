@@ -9,6 +9,7 @@ use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
 use crate::refine::Facts;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// A block whose value nobody uses. Its type is `never` if its end can't be reached, and `void` otherwise.
@@ -853,6 +854,7 @@ impl<'a> Body<'_, 'a> {
             };
             return (Some(iter), ty);
         }
+        let marks = self.c.diagnostics.len();
         let value = self.value(e, None);
         let value = self.without_refinement(value);
         let ty = value.ty;
@@ -861,6 +863,13 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(item) = self.item_type(ty) {
             return (Some(Iter::Value(value)), item);
+        }
+        // `"1.."<count`: what is wrong with it was said.
+        if self.c.diagnostics[marks..]
+            .iter()
+            .any(|d| d.is_error() && is_inside(d.span, e.span))
+        {
+            return (None, TypeTable::ERROR);
         }
         let shown = self.show(ty);
         let text = self.c.text(e.span).to_string();

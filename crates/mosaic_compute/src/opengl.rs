@@ -136,6 +136,8 @@ pub(crate) struct OpenGl {
     gl: Functions,
     reset: Option<ResetStatus>,
     enter: Box<dyn FnMut() -> bool>,
+    /// Whether the context is gone. There may be another one now, where the same names belong to somebody else.
+    is_lost: bool,
     name: String,
     head: &'static str,
     /// The most lists that a kernel can have, with its results and stops, and the most bytes in one.
@@ -201,7 +203,8 @@ impl OpenGl {
             let mut value = 0;
             // SAFETY: there is room for one number.
             unsafe { (gl.glGetIntegerv)(what, &raw mut value) };
-            usize::try_from(value).unwrap_or(0)
+            // Some have room for more than fits into a number with a sign.
+            value as u32 as usize
         };
         let most = (
             get(MAX_COMPUTE_SHADER_STORAGE_BLOCKS),
@@ -210,6 +213,7 @@ impl OpenGl {
         let mut all = Self {
             reset,
             enter: Box::new(|| false),
+            is_lost: false,
             name: format!("{}, {version}", text(RENDERER)),
             head: if is_es {
                 "#version 310 es\n"
@@ -250,7 +254,10 @@ impl OpenGl {
     /// Makes the context current, and looks whether everything is still there.
     fn enter(&mut self) -> Result<(), Trouble> {
         // SAFETY: the function belongs to the context, which is current.
-        if !(self.enter)() || self.reset.is_some_and(|reset| unsafe { reset() } != 0) {
+        self.is_lost = self.is_lost
+            || !(self.enter)()
+            || self.reset.is_some_and(|reset| unsafe { reset() } != 0);
+        if self.is_lost {
             return Err(Trouble::Lost("the graphics card was reset".into()));
         }
         Ok(())
@@ -454,14 +461,11 @@ impl Card for OpenGl {
         Ok(Buffer(self.buffers.add(Memory { name, size })))
     }
 
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
-        if self.enter().is_err() {
-            return;
-        }
-        let Some(memory) = self.buffers.get(buffer.0) else {
-            return;
-        };
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
+        self.enter()?;
+        let memory = self.buffers.get(buffer.0).ok_or_else(|| gone("a list"))?;
         let (name, count) = (memory.name, words.len().min(memory.size));
+        let _ = self.check();
         self.with_buffer(name, |gl| {
             // SAFETY: both have so many words.
             unsafe {
@@ -469,6 +473,8 @@ impl Card for OpenGl {
                 (gl.glBufferSubData)(COPY_READ_BUFFER, 0, size, words.as_ptr().cast());
             }
         });
+        // Drivers may look for the memory only now.
+        self.check()
     }
 
     fn free(&mut self, buffer: Buffer) {
@@ -578,7 +584,7 @@ impl Card for OpenGl {
 
 impl Drop for OpenGl {
     fn drop(&mut self) {
-        // The context may go on without this.
+        // The context may go on without this. If it is lost, everything is gone with it.
         if self.enter().is_err() {
             return;
         }
