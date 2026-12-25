@@ -28,7 +28,9 @@ list: b.bin notes
 list notes: a.txt
 remove: ok
 remove again: not found
+copied: 1
 clipboard: copied
+may notify: 1
 notification: 1
 share: 0
 chosen: 0
@@ -71,6 +73,7 @@ foreign after it: 2
   title: A title
   opens https://example.org/
   clipboard: copied
+  asks whether it may show notifications
   notification: Title: Text
   shares look, https://example.org/
   asks for files: 

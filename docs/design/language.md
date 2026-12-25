@@ -573,6 +573,7 @@ It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with par
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
+`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width, in browsers to within a pixel.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -583,7 +584,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 | Built-in event | Parameters |
 |---|---|
-| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
@@ -675,6 +676,7 @@ component CartButton {
 - `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
   `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
+- What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
@@ -786,7 +788,8 @@ explore InviteRow {
 ```
 
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
-and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced. `clock.skip(1h)` lets time pass in one step, as after a computer has slept: a loop with `sleep(1min)` goes on once and not sixty times.
+`view.restart()` closes the program and opens it again, with the same storage and the services that `with` gives, and a new state. `TestStorage`, `TestClipboard` and `TestNotifications` can refuse what a program wants.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 `TestRandom(seed: 7)` stands for the service `random` with numbers that are the same every time. In a program, `var random = Random(seed: 7)` gives the same ones.
 

@@ -76,37 +76,41 @@ fn is_about_all_cases(call: &str) -> bool {
     call.starts_with("other_cases(") || call.starts_with("Reader.this(")
 }
 
-/// The functions that ask for something of a theme, themselves or through others. Those belong to views.
-fn themed(program: &Program) -> BitSet {
+/// The functions that ask for something of a theme or for the size of a text, themselves or through others. Those belong to views, and
+/// need a page: `runtime/tests/ruler.page.js` compares sizes with texts.
+fn of_views(program: &Program) -> BitSet {
     #[derive(Default)]
     struct Uses {
         funcs: Vec<FuncId>,
-        has_token: bool,
+        needs_page: bool,
     }
     impl Visitor for Uses {
         fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
             self.funcs.push(*id);
         }
         fn token_id(&mut self, _: &TokenId) {
-            self.has_token = true;
+            self.needs_page = true;
         }
     }
     let uses = program.funcs.iter().map(|func| {
-        let mut uses = Uses::default();
+        let mut uses = Uses {
+            needs_page: matches!(&func.body, FuncBody::Intrinsic(name) if name == "text_size"),
+            ..Uses::default()
+        };
         read::walk_func(&mut uses, func);
         uses
     });
     let uses: Vec<Uses> = uses.collect();
-    let mut themed = BitSet::new();
+    let mut found = BitSet::new();
     loop {
-        let before = themed.len();
+        let before = found.len();
         for (i, uses) in uses.iter().enumerate() {
-            if uses.has_token || uses.funcs.iter().any(|f| themed.contains(f.index())) {
-                themed.insert(i);
+            if uses.needs_page || uses.funcs.iter().any(|f| found.contains(f.index())) {
+                found.insert(i);
             }
         }
-        if themed.len() == before {
-            return themed;
+        if found.len() == before {
+            return found;
         }
     }
 }
@@ -138,7 +142,7 @@ fn compare(name: &str, original: &Program) {
         let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
         let count = from_env("INPUTS", 40);
         let mut functions = 0;
-        let themed = themed(&program);
+        let of_views = of_views(&program);
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
             let params: Vec<_> = f
@@ -154,7 +158,7 @@ fn compare(name: &str, original: &Program) {
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
             let is_plain = is_there
-                && !themed.contains(id.index())
+                && !of_views.contains(id.index())
                 && !f.is_async
                 && f.owner.is_none()
                 && f.captures == 0;

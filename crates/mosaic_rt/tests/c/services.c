@@ -287,9 +287,12 @@ static bool Mount_run(mos_task *task) {
       AWAIT(11, WITH(done_op, mos_files_remove(op, T("b.bin"))))
       say_done("remove again", &f->got.done);
 
-      mos_clipboard_write_text(T("copied"));
+      AWAIT(40, WITH(bool_op, mos_clipboard_write_text(op, T("copied"))))
+      printf("copied: %d\n", f->got.yes);
       AWAIT(12, WITH(str_op, mos_clipboard_read_text(op)))
       say("clipboard", f->got.str), drop_str(&f->got.str);
+      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
