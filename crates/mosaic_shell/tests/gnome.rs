@@ -284,7 +284,7 @@ fn preferences_come_without_a_portal() {
         return;
     };
     let service = Path::new("/usr/libexec/dconf-service");
-    if !service.exists() || !installed(&["gsettings"]) {
+    if !service.exists() || !installed(&["gdbus", "gsettings"]) {
         eprintln!("skipped: no {}", service.display());
         return;
     }
@@ -294,6 +294,9 @@ fn preferences_come_without_a_portal() {
     };
     let mut command = desk.command(service);
     desk.run(&mut command);
+    // Without it settings are lost, and nobody says so.
+    let mut wait = desk.command("gdbus");
+    output(wait.args(["wait", "--session", "--timeout", "20", "ca.desrt.dconf"]));
     let set = |desk: &Desk, group: &str, key: &str, value: &str| {
         let mut command = with_dconf(desk.command("gsettings"));
         output(command.args(["set", &format!("org.gnome.desktop.{group}"), key, value]));
