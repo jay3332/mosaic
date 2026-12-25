@@ -1,7 +1,7 @@
 # `fonts`: a package brings its own fonts
 
-Status: working
-Updated: 2026-12-25 18:25 UTC
+Status: ready
+Updated: 2026-12-25 18:34 UTC
 Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts.rs`, `src/stage/fonts.rs` and `src/build/fonts.rs`, `Project::fonts` in `mosaic_check/src/assets.rs`, `faces` and the order of equal fonts in `mosaic_text/src/font`, and this
 
 The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05 (`749328904`), and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
@@ -80,6 +80,12 @@ The same walk says which families are used: those in a constant, or all if one i
 1. **Letters are left out unless the license beside the font reserves a name that is in the name of the family**, and a note says why. b and c do that, with `FontFile::license`. None of the fonts of Mosaic and of the site is like that: that of STIX Two Math reserves "TM Math".
 2. The row for `mosaic_font` is in architecture.md.
 3. Tools get a profile with `unwind` when the first release is made. Until then a font that makes `skera` panic would end `mosaic`.
+
+## For whoever goes on
+This branch is finished in itself and can be joined: it has `749328904`, and `git merge-tree` finds no collision with the shared branch of 18:32. What the machine that made it had begun of the three parts is on `local/fonts-2`, with a report of its own. In this order:
+1. **`letters.rs` of part b**, because b and c both need it. Its hard part is to be on the safe side: a letter that is missing in a font is a mistake that nobody sees while building.
+2. **c**: a `.woff2` that is alone is still left out of native programs, `native_files` in `mosaic_tools/src/build/fonts.rs`.
+3. **a**: until then nobody sees the messages for files that can't be used.
 
 ## For others
 - **`skera` panics for about one of eight damaged fonts.** `mosaic_font` looks for what makes it do so before, and 160,000 damaged files find nothing any more. Whoever takes a newer `skera` runs `FILES=150000 SEED=5 cargo test -p mosaic_font --test damaged` once.
