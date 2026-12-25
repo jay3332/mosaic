@@ -127,11 +127,11 @@ fn fire(clock: *const Inst) {
     });
     // Those that are due at the same time go on in the order in which they were started.
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, ticket, is_frame) in due {
+    for (due, ticket, is_frame) in due {
         let Some(op) = with(|rt| rt.ops.take(ticket)) else {
             continue;
         };
-        let mut result = TEST_FRAME;
+        let mut result = now - due + TEST_FRAME;
         let result = if is_frame {
             (&raw mut result).cast()
         } else {
