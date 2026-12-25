@@ -440,9 +440,11 @@ impl Wayland {
             self.handle_events();
             let data = &mut self.data;
             data.writes.retain_mut(|w| !w.finished());
+            let last = start + LINGER[2];
             let end = match &data.copy {
-                _ if !data.writes.is_empty() => start + LINGER[2],
-                Some(_) => data.wanted,
+                _ if !data.writes.is_empty() => last,
+                // However often somebody asks.
+                Some(_) => data.wanted.min(last),
                 None => return,
             };
             let left = end - now();

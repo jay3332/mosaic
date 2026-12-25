@@ -18,6 +18,7 @@ const A: u32 = 30;
 const C: u32 = 46;
 const E: u32 = 18;
 const V: u32 = 47;
+const X: u32 = 45;
 
 #[test]
 fn pictures_are_exact_and_waiting_costs_nothing() {
@@ -269,6 +270,22 @@ fn a_copy_that_was_refused_is_not_on_the_clipboard() {
     probe.wait_for(&["Focus(true)"]);
     probe.tell("v");
     probe.wait_for(&["Some(\"newest\")"]);
+}
+
+/// The program waits a moment at its end for those who want its last copy, but not as long as somebody asks again and again.
+#[test]
+fn a_program_ends_although_its_copy_is_wanted() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("wanted", "").filter(|_| installed(&["wl-paste"])) else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let mut probe = sway.probe(&[]);
+    focus(&mut user, &mut probe);
+    let again = "while true; do wl-paste -n > /dev/null 2>&1; sleep 0.05; done";
+    let _curious = Running::start(sway.command("sh").args(["-c", again]));
+    user.chord(CONTROL, X);
+    probe.finish();
 }
 
 #[test]
