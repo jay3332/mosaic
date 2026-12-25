@@ -1,9 +1,13 @@
 # Kernels through CUDA
-Status: working
-Updated: 2026-12-25 14:53 UTC
-Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
+Status: ready
+Updated: 2026-12-25 15:27 UTC
+Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one line in `crates/mosaic_c/src/views/pixel.rs`
 
 ## Done
+- **A correction that the shared branch needs soon.** What it took in at 14:45 and 14:55 UTC breaks `pixel` in native programs: `mosaic_c` makes C of the text for
+  CUDA, and that text has C++ in it now. I had said `ready` without trying `mosaic_c`. The text of `translate_pixel` has none of CUDA's own helpers any more,
+  and `mosaic_c` knows one more word, `__fsqrt_rn`. `text_of_a_pixel_for_cuda_is_almost_c` says which words the text can have. All other languages have the
+  same text again as before this branch: only CUDA has the exact functions of `float32` under names of their own.
 - **The text that `mosaic_shader` writes for CUDA has run on a card, and gives the same bits as the interpreter.** `crates/mosaic_shader/tests/cuda.rs`
   compiles it with NVRTC, `nvcc` and clang, runs it, and compares: every function of `cases.mos` with random arguments, random functions, and whole
   kernels, also those of `mosaic_compute`'s tests. Without a card or a compiler it says what is missing and passes.
@@ -93,6 +97,7 @@ nothing else.
   whole or half numbers up to 40, because those results are often exact. The card computes 32 items together, and all wait for one that isn't sure. If that cost
   nothing, the sine would reach 419, the exponential 593 and the powers 224 and 241 alone.
 - An exact root takes 1.8 times as long alone as `-prec-sqrt=false` would, and no longer in a kernel that reads and writes lists.
+- Tried, and no faster: positions in lists with 64 bits, and fewer comparisons where a float becomes an `int` or may be NaN.
 - The card's own functions against what we wrote before: `asin`, `acos` and `atan` are 9 to 11 times as fast, `cbrt` 5, `atan2` 2.3, `hypot` 1.7, and those that
   only lost the checks around them 1.1 to 2.2 times.
 
@@ -100,8 +105,13 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
-All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state is being
-built.
+All runs on the card were before `local/nvidia` was taken in at 14:52 UTC. This state, with the shared branch of 14:55 UTC and the correction for `mosaic_c`, has
+passed GitHub's `Try`, with clippy:
+
+- Linux, 15:27 UTC: `mosaic_shader`, `mosaic_compute`, `mosaic_gpu` and `mosaic_c`, also the tests that run the text for CUDA as C++ on the processor.
+- macOS, 15:09 UTC, before the shared branch was taken in: `mosaic_shader` and `mosaic_compute`, with Metal and Apple's OpenGL.
+
+The tests on the card wait for a build.
 
 | What | What came out |
 | --- | --- |
@@ -120,7 +130,7 @@ it looks for a second library there. Not tried: other cards, older drivers, Wind
 
 ## What comes next
 - `mosaic_compute` can't run `Kernel::cuda` yet. `tests/common/cuda.rs` has all that is needed to load and start one, with the functions of the driver.
-- `local/nvidia-rounds` changes the same places in this crate as this branch. In `translate_for`, `is_cuda` has to be set wherever a `Lower` is made.
+- `local/nvidia-rounds` changes the same places in this crate as this branch. In `translate_for`, `has_own` has to be set wherever a `Lower` is made.
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.
