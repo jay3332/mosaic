@@ -115,13 +115,7 @@ component StoryBar {
     if session.cred != none {
       Flow(gap: space.sm) {
         if article.author.bond is .me {
-          Button(
-            use Small,
-            icon: .pencil,
-            role: .link,
-            href: Place.edit_article(article.slug).path,
-            on click {},
-          ) { "Edit Article" }
+          Button(use Small, icon: .pencil, href: Place.edit_article(article.slug).path) { "Edit Article" }
           Button(use Small, icon: .trash, color: color.text_danger, on click => asking = true) {
             "Delete Article"
           }

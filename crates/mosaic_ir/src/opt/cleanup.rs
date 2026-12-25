@@ -316,8 +316,6 @@ impl VisitorMut for Clean<'_> {
         // From the last statement to the first, so that `kept` has what follows, last to first.
         let mut kept: Vec<Stmt> = Vec::with_capacity(stmts.len());
         while let Some(mut s) = stmts.pop() {
-            let was_mark =
-                matches!(&s.kind, StmtKind::Expr(e) if self.cx.facts.is_mark(self.cx.comp, e));
             match s.kind {
                 StmtKind::Let(id, value) => {
                     let uses = self.uses.locals[id.index()];
@@ -350,10 +348,6 @@ impl VisitorMut for Clean<'_> {
                 _ => {}
             }
             match s.kind {
-                StmtKind::Expr(value) if was_mark => {
-                    s.kind = StmtKind::Expr(value);
-                    kept.push(s);
-                }
                 StmtKind::Expr(value) => self.unused(value, &mut kept),
                 StmtKind::Defer(value) if self.droppable(&value) => self.changed = true,
                 StmtKind::For { iter, body, .. } if self.droppable(&body) => {

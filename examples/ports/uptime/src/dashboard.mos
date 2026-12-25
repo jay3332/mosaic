@@ -1,0 +1,24 @@
+//! The list of monitors at the side, and beside it whatever was chosen.
+
+import monitor_list.{MonitorList}
+
+export component Dashboard {
+  /// The list needs a window that is wide enough. On a narrow one it is a screen of its own.
+  property is_wide: bool
+  property children: View
+
+  if is_wide {
+    Row(width: .fill, height: .fill, align: .stretch) {
+      Column(
+        width: 34%,
+        min_width: 340px,
+        max_width: 480px,
+        background: color.surface_raised,
+        border_end: color.line,
+      ) { MonitorList(fill: true) }
+      Box(fill: true, min_width: 0px, height: .fill) { children }
+    }
+  } else {
+    Box(width: .fill, height: .fill) { children }
+  }
+}

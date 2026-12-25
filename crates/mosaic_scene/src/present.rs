@@ -451,7 +451,7 @@ impl Scene {
         }
     }
 
-    /// Views that blur what is behind them look at all pixels under them, so they are painted as a whole or not at all.
+    /// Blurs and effects look at all pixels under them, so they are painted as a whole or not at all.
     fn include_backdrops(&mut self, window: IRect) {
         if self.backdrops.is_empty() || self.damage.is_all() || self.damage.is_empty() {
             return;
@@ -461,7 +461,13 @@ impl Scene {
             .iter()
             .filter(|&&ix| self.nodes[ix].has(Flags::ATTACHED.and(Flags::BACKDROP)))
             .filter_map(|&ix| {
+                let node = &self.nodes[ix];
                 let found = self.geometry().locate(ix, When::Now, window)?;
+                if node.is_effect() {
+                    // It isn't on whole pixels as a box is.
+                    let area = grown(found.edges, node.over, self.window.scale);
+                    return Some(found.in_window(area));
+                }
                 Some(found.box_in_window())
             })
             .collect();
@@ -607,7 +613,7 @@ impl Scene {
     ) -> Option<()> {
         let geometry = self.geometry();
         for &ix in &self.backdrops {
-            // Its blur depends on where the scroll cuts it.
+            // What it sees depends on where the scroll cuts it.
             if self.nodes[ix].has(Flags::ATTACHED.and(Flags::BACKDROP)) && self.contains(scroll, ix)
             {
                 return None;

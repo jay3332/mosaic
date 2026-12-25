@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::ptr;
 
 use mosaic_abi::EventId;
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
+use mosaic_scene::{ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, NodeId, Scene, Size};
 
 use crate::abi::List;
 use crate::canvas;
@@ -119,11 +119,14 @@ impl Host for Program {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard {
         let watcher = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
             rt.nodes.get(node)?.more.as_ref()?.watcher
         });
+        if again {
+            return Heard::once(again);
+        }
         if let Some(cx) = watcher {
             with(|rt| rt.is_sizing = true);
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
@@ -131,6 +134,7 @@ impl Host for Program {
                 mos_resized(cx, events::size(size));
             });
         }
+        Heard::once(again)
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {

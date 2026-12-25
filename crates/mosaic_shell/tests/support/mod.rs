@@ -34,12 +34,20 @@ pub fn alone() -> MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// Says that a test can't run here. With `MOSAIC_ALL_TESTS=1` it fails instead, for machines that should have everything.
+#[track_caller]
+pub fn skipped(why: impl std::fmt::Display) {
+    let all = std::env::var_os("MOSAIC_ALL_TESTS").is_some();
+    assert!(!all, "skipped: {why}");
+    eprintln!("skipped: {why}");
+}
+
 /// Whether these programs are installed. Says so when a test is skipped.
 pub fn installed(programs: &[&str]) -> bool {
     let paths = std::env::var_os("PATH").unwrap_or_default();
     for program in programs {
         if !std::env::split_paths(&paths).any(|p| p.join(program).exists()) {
-            eprintln!("skipped: {program} is not installed");
+            skipped(format_args!("{program} is not installed"));
             return false;
         }
     }

@@ -239,6 +239,7 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             row(at, 2 * n).for_each(|v| f(v, Take));
         }
         Op::Item { d, list, .. }
+        | Op::ItemField { d, list, .. }
         | Op::NextItem { d, list, .. }
         | Op::NextInSet { d, set: list, .. } => {
             f(list, Read);
@@ -252,9 +253,16 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
         Op::ItemN { list, .. }
         | Op::NextItemN { list, .. }
         | Op::NextChar { text: list, .. }
+        | Op::ItemFieldN { list, .. }
+        | Op::ItemFieldsN { list, .. }
+        | Op::PushN { list, .. }
+        | Op::SetFieldN { target: list, .. }
+        | Op::SetItemFieldN { list, .. }
+        | Op::SetItemFieldsN { list, .. }
         | Op::SetItemN { list, .. } => f(list, Read),
         Op::Push { list, s }
         | Op::SetItem { list, s, .. }
+        | Op::SetItemField { list, s, .. }
         | Op::SetField {
             target: list, s, ..
         } => {
@@ -270,6 +278,14 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(s, Read);
             keys(chunk, path).for_each(|v| f(v, Read));
             f(d, Write);
+        }
+        Op::GetPathN { s, path, .. } => {
+            f(s, Read);
+            keys(chunk, path).for_each(|v| f(v, Read));
+        }
+        Op::SetPathN { target, path, .. } => {
+            f(target, Read);
+            keys(chunk, path).for_each(|v| f(v, Take));
         }
         Op::SetPath { target, s, path } => {
             f(target, Read);
@@ -338,6 +354,7 @@ fn called(v: V, above: Option<V>, f: &mut impl FnMut(V, Access)) {
 
 fn keys(chunk: &Chunk, path: u32) -> impl Iterator<Item = V> + '_ {
     chunk.paths[path as usize]
+        .steps
         .iter()
         .filter_map(|step| match step {
             Step::Key(v) => Some(*v),

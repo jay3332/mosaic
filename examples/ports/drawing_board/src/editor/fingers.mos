@@ -1,0 +1,98 @@
+//! Tells what the fingers on the board mean: one draws, and two move and zoom the board.
+
+import vec.{Vec}
+
+export enum Meaning {
+  case nothing
+  case press
+  case move
+  case release
+  /// A second finger came, or the system took the press away: what the first one began is taken back.
+  case take_back
+  /// How far apart two fingers are now, compared with the beginning, where their middle was, and how far it moved.
+  case pinch(float, Vec, Vec)
+}
+
+export struct Fingers {
+  /// Which are down now, and where.
+  places: Map<int, Vec> = [:]
+  /// The one that draws.
+  first: int? = none
+  is_pinching: bool = false
+  distance: float = 1.0
+  middle: Vec = .zero
+
+  mutating func down(id: int, at: Vec, is_touch: bool) -> Meaning {
+    let was_free = places.is_empty
+    places[id] = at
+    if was_free {
+      first = id
+      return .press
+    }
+    // A mouse with a second button down is still one pointer, and a hand beside a pen does nothing.
+    if !is_touch || places.count != 2 || is_pinching { return .nothing }
+    first = none
+    is_pinching = true
+    let now = measured()
+    distance = now.0
+    middle = now.1
+    return .take_back
+  }
+
+  mutating func move(id: int, at: Vec) -> Meaning {
+    if places.is_empty { return .move }
+    if places[id] == none { return .nothing }
+    places[id] = at
+    if first == id { return .move }
+    if !is_pinching || places.count != 2 { return .nothing }
+    let (now, center) = measured()
+    return .pinch(now / distance, middle, center.minus(middle))
+  }
+
+  /// After two fingers, the one that is still there does nothing until it is gone too.
+  mutating func up(id: int, is_cancelled: bool = false) -> Meaning {
+    if places[id] == none { return .nothing }
+    places.remove(id)
+    let was_first = first == id
+    if was_first { first = none }
+    if places.is_empty { is_pinching = false }
+    if !was_first { return .nothing }
+    return if is_cancelled { .take_back } else { .release }
+  }
+
+  func measured() -> (float, Vec) {
+    let all = places.values
+    return (max(all[0].distance(all[1]), 1.0), all[0].middle(all[1]))
+  }
+}
+
+test "one finger draws from its press to its release" {
+  var fingers = Fingers()
+  expect fingers.move(1, at: Vec(1.0, 1.0)) == .move
+  expect fingers.down(1, at: Vec(10.0, 10.0), is_touch: true) == .press
+  expect fingers.move(1, at: Vec(20.0, 10.0)) == .move && fingers.move(2, at: .zero) == .nothing
+  expect fingers.up(1) == .release && fingers.places.is_empty
+}
+
+test "two fingers move and zoom the board, and take back what the first one began" {
+  var fingers = Fingers()
+  let _ = fingers.down(1, at: Vec(0.0, 0.0), is_touch: true)
+  expect fingers.down(2, at: Vec(100.0, 0.0), is_touch: true) == .take_back
+  expect fingers.move(2, at: Vec(200.0, 0.0)) == .pinch(2.0, Vec(50.0, 0.0), Vec(50.0, 0.0))
+  expect fingers.up(1) == .nothing && fingers.move(2, at: .zero) == .nothing
+  expect fingers.up(2) == .nothing
+  expect fingers.down(3, at: .zero, is_touch: true) == .press
+}
+
+test "a hand beside a pen does nothing" {
+  var fingers = Fingers()
+  let _ = fingers.down(1, at: .zero, is_touch: false)
+  expect fingers.down(2, at: Vec(10.0, 0.0), is_touch: false) == .nothing
+  expect fingers.up(2) == .nothing && fingers.up(1) == .release
+}
+
+test "a press that the system takes away is taken back" {
+  var fingers = Fingers()
+  let _ = fingers.down(1, at: .zero, is_touch: true)
+  expect fingers.up(1, is_cancelled: true) == .take_back
+}

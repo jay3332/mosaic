@@ -1,0 +1,193 @@
+//! When each message is sent: always a little ahead of time, so that a slow moment of the window is not heard.
+//! See https://www.html5rocks.com/en/tutorials/audio/scheduling/
+
+import midi.{Message, all_notes_off, all_sounds_off}
+import timeline.{Stretch, Timeline}
+
+/// A message of a track. Those that belong to no track are heard even when all tracks are muted.
+export struct Cue {
+  tick: int
+  track: int? = none
+  message: Message
+}
+
+/// A message and the time at which it has to be heard, in milliseconds.
+export struct Timed {
+  cue: Cue
+  time: float
+}
+
+/// What the schedule reads from.
+export trait Score {
+  /// Ticks in a quarter note.
+  func timebase() -> int
+  func end() -> int
+  /// The cues from one tick up to another, which is not part of it.
+  func between(from: int, to: int) -> List<Cue>
+  /// What an instrument has to know to go on from a tick, such as the volume.
+  func state_at(tick: int) -> List<Cue>
+}
+
+/// Behind the end of each song. A tempo from a file can be so fast that a tick would not be an `int` otherwise.
+const horizon: float = 1000000000.0
+
+export struct Loop {
+  begin: int
+  end: int
+  is_on: bool = false
+}
+
+export struct Reading {
+  cues: List<Timed>
+  /// The song is over, or was stopped.
+  is_last: bool = false
+}
+
+export struct Schedule {
+  look_ahead: float = 100.0
+  /// Heard at the time of the last reading.
+  now: float
+  /// Everything before this tick was given out.
+  given: float
+  last_time: float? = none
+  stops: bool = false
+  jump_to: int? = none
+  waiting: List<Message> = []
+  timeline: Timeline
+
+  static func at(tick: int) -> Schedule =
+    Schedule(now: float(tick), given: float(tick), timeline: Timeline(start: float(tick)))
+
+  mutating func seek(tick: int) {
+    jump_to = tick
+    // It is shown there until it is heard.
+    timeline = Timeline(start: float(tick))
+  }
+
+  mutating func stop() { stops = true }
+
+  /// Sends messages at the next reading, before everything else.
+  mutating func enqueue(messages: List<Message>) { waiting.append(messages) }
+
+  /// What has to be sent since the last reading. A tempo counts from the reading after the one that gives it out.
+  mutating func read<S: Score>(score: S, bpm: float, time: float, loop: Loop?) -> Reading {
+    let per_tick = 60000.0 / bpm / float(score.timebase())
+    let passed = max(0.0, time - (last_time ?? time)) / per_tick
+    let heard = Moment(tick: min(now + passed, horizon), time: time, per_tick: per_tick)
+    let start = given
+    let end = min(heard.tick + look_ahead / per_tick, horizon)
+    last_time = time
+
+    if stops {
+      stops = false
+      now = heard.tick
+      given = end
+      return Reading(cues: heard.timed(on_all_channels(all_sounds_off), end), is_last: true)
+    }
+
+    let first = heard.timed(waiting, heard.tick)
+    waiting = []
+
+    if let around = loop, around.is_on && start < float(around.end) && end >= float(around.end) {
+      jump_to = none
+      record(start, float(around.end), heard)
+      let after = jump(score, from: float(around.end), to: around.begin, end: end, heard: heard)
+      return Reading(cues: first.concat(heard.cues(score, start, float(around.end))).concat(after))
+    }
+    if let to = jump_to {
+      jump_to = none
+      // The rest of the old place is still heard, but not shown.
+      let after = jump(score, from: end, to: to, end: end, heard: heard)
+      return Reading(cues: first.concat(heard.cues(score, start, end)).concat(after))
+    }
+
+    now = heard.tick
+    given = end
+    record(start, end, heard)
+    return Reading(cues: first.concat(heard.cues(score, start, end)), is_last: end >= float(score.end()))
+  }
+}
+
+extend Schedule {
+  /// Goes on at another tick when `from` is heard, and gives what is sent for it: the end of all notes, what an
+  /// instrument has to know there, and the part up to the look ahead.
+  mutating func jump<S: Score>(score: S, from: float, to: int, end: float, heard: Moment) -> List<Timed> {
+    let there = heard.with(tick: float(to) - (from - heard.tick))
+    now = there.tick
+    given = float(to) + end - from
+    record(float(to), given, there)
+    return there
+      .timed(on_all_channels(all_notes_off), float(to))
+      .concat(score.state_at(to).map(c => there.at_time(c.with(tick: to))))
+      .concat(there.cues(score, float(to), given))
+  }
+
+  mutating func record(from: float, to: float, heard: Moment) {
+    if to > from {
+      let stretch = Stretch(from_time: heard.time_of(from), to_time: heard.time_of(to), from: from, to: to)
+      timeline.add(stretch, keep_after: heard.time - look_ahead)
+    }
+  }
+}
+
+/// The tick that is heard at a time, and how many milliseconds one tick takes.
+struct Moment {
+  tick: float
+  time: float
+  per_tick: float
+
+  func time_of(other: float) -> float = time + (other - tick) * per_tick
+
+  func at_time(cue: Cue) -> Timed = Timed(cue: cue, time: max(time, time_of(float(cue.tick))))
+
+  func timed(messages: List<Message>, at: float) -> List<Timed> =
+    messages.map(m => Timed(cue: Cue(tick: at.round(), message: m), time: max(time, time_of(at))))
+
+  func cues<S: Score>(score: S, from: float, to: float) -> List<Timed> =
+    score.between(from.ceil(), to.ceil()).map(at_time)
+}
+
+/// The same message for each of the 16 channels.
+export func on_all_channels(controller: int, value: int = 0) -> List<Message> =
+  (0..<16).map(c => Message.channel(c, .controller(number: controller, value: value)))
+
+struct Ticks {
+  ticks: List<int>
+}
+
+extend Ticks: Score {
+  func timebase() -> int = 480
+  func end() -> int = 999999
+  func between(from: int, to: int) -> List<Cue> =
+    ticks.filter(t => t >= from && t < to).map(t => Cue(tick: t, message: .sysex([])))
+  func state_at(tick: int) -> List<Cue> = []
+}
+
+test "readNextEvents" {
+  let score = Ticks(ticks: [0, 100, 110])
+  var schedule = Schedule.at(0)
+
+  // The first one is within the time that is looked ahead.
+  let first = schedule.read(score, 120.0, 0.0, none).cues
+  expect first.map(c => (c.cue.tick, c.time)) == [(0, 0.0)]
+
+  // Nothing more is given out as long as no time goes by.
+  expect schedule.read(score, 120.0, 0.0, none).cues.is_empty
+
+  let later = schedule.read(score, 120.0, 120.0, none).cues
+  expect later.map(c => (c.cue.tick, c.time)) == [(100, 120.0), (110, 120.0)]
+}
+
+test "a tempo of a millionth of a second" {
+  let score = Ticks(ticks: [0, 100])
+  var schedule = Schedule.at(0)
+  let first = schedule.read(score, 60000000.0, 0.0, none)
+  expect first.cues.map(c => c.cue.tick) == [0, 100] && first.is_last
+
+  // With a loop, the player goes on and doesn't come back to it, and can still be stopped.
+  var round = Schedule.at(0)
+  let loop = Loop(begin: 0, end: 200, is_on: true)
+  for n in 0..<3 { round.read(score, 60000000.0, float(n) * 50.0, loop) }
+  round.stop()
+  expect round.read(score, 60000000.0, 150.0, loop).is_last
+}

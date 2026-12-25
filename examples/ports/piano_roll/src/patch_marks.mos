@@ -1,0 +1,128 @@
+//! Where the instrument of a track changes. These marks are at the upper edge of the roll and can be dragged.
+
+import desk.{desk}
+import editor.{editor}
+import instruments.{category_of, instrument_name}
+import patch.{Patch}
+import track.{Track, TrackEvent}
+import track_colors.{track_tint}
+
+struct PatchDrag {
+  x: px
+  /// Where it was, and where it is.
+  from: int
+  at: int
+  /// Taken once, so that the drag doesn't pick up the bank of another program on its way.
+  banks: List<int>
+  has_begun: bool = false
+}
+
+/// The marks that a track has up to a tick.
+export func programs(track: Track, to: float) -> List<TrackEvent> =
+  track.events.filter(e => e.program != none && float(e.tick) <= to)
+
+export component PatchMark {
+  property event: TrackEvent
+  consume desk
+  consume editor
+
+  state drag: PatchDrag? = none
+
+  computed patch: Patch = editor.track.patch_at(event.tick)
+  computed name: string = instrument_name(patch, editor.is_rhythm)
+  computed tint: Color = track_tint(editor.track, color.accent)
+
+  func begin(p: Pointer) {
+    drag = if p.button == .primary {
+      PatchDrag(
+        x: p.window_position.x,
+        from: event.tick,
+        at: event.tick,
+        banks: editor.track.bank_ids(event.id),
+      )
+    } else {
+      none
+    }
+  }
+
+  func move(p: Pointer) {
+    let now = drag else { return }
+    let ticks = (p.window_position.x - now.x) / 1px / desk.time.scale
+    let tick = max(desk.snap.round(float(now.from) + ticks), 0)
+    if tick == now.at { return }
+    if !now.has_begun { editor.begin() }
+    var changed = editor.track
+    let has_moved = changed.drag_program(event.id, now.banks, tick)
+    if has_moved { editor.edit_track(_ => changed) }
+    drag = now.with(at: if has_moved { tick } else { now.at }, has_begun: true)
+  }
+
+  /// Which banks are needed around it is settled once, at the end.
+  func end() {
+    if let now = drag, now.has_begun { editor.edit_track(track => moved(track, event.id, now)) }
+    drag = none
+  }
+
+  func open() {
+    desk.ask(.instrument(track: editor.track_id, event: event.id))
+  }
+
+  func remove() {
+    editor.begin()
+    editor.edit_track(track => without(track, event.id))
+  }
+
+  Row(
+    offset_x: 1px * desk.time.x_of(float(event.tick)).round(),
+    offset_y: 4px,
+    z: 1,
+    max_width: 132px,
+    height: 22px,
+    gap: space.xs,
+    pad_x: space.sm,
+    radius: Corners(top_end: radius.sm, bottom_end: radius.sm),
+    background: tint,
+    color: tint.readable(),
+    font: font.caption,
+    when hovered || focused { set max_width = 400px },
+    // The roll would cut a ring off.
+    focus_ring: .clear,
+    when focus_visible { set border = Border(color.text, 2px) },
+    clip: true,
+    cursor: .grab,
+    role: .button,
+    label: "Instrument from here on: ${name}",
+    focusable: true,
+    on pointer_down(p) => begin(p),
+    on pointer_move(p) => move(p),
+    on pointer_up => end(),
+    on pointer_cancel => end(),
+    on double_click => open(),
+    on context_menu => remove(),
+    on key(k) {
+      if k.is(.enter) {
+        open()
+      } else if k.is(.delete) || k.is(.backspace) {
+        remove()
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Icon(category_of(patch.program, editor.is_rhythm).icon, size: 13px)
+    Text(name, max_lines: 1, overflow: .ellipsis)
+  }
+}
+
+func moved(track: Track, id: int, drag: PatchDrag) -> Track {
+  var changed = track
+  changed.move_program(id, drag.banks, from: drag.from, to: drag.at)
+  return changed
+}
+
+func without(track: Track, id: int) -> Track {
+  var changed = track
+  changed.remove_program(id)
+  return changed
+}

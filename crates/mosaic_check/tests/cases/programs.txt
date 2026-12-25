@@ -196,9 +196,9 @@ func c(xs: List<Duration>) -> Duration {
 >> type.operator 3:23 `sum + x`: `+` doesn't work between an `int` and a `float`
 >>   fix (certain): start with `0.0`, which makes it a `float`: 2:13 `0` -> `0.0`
 >> type.operator 8:17 `sum += x`: `+` doesn't work between an `int` and a `px`
->>   fix (certain): start with `0px`, which makes it a `px`: 7:13 `0` -> `0px`
+>>   fix (likely): start with `0px`, which makes it a `px`: 7:13 `0` -> `0px`
 >> type.operator 13:17 `sum += x`: `+` doesn't work between an `int` and a `Duration`
->>   fix (certain): start with `0s`, which makes it a `Duration`: 12:13 `0` -> `0s`
+>>   fix (likely): start with `0s`, which makes it a `Duration`: 12:13 `0` -> `0s`
 
 ## a lambda that takes a tuple apart
 func a(xs: List<(int, string)>) -> List<string> = xs.map((n, name) => { print(name); return "$n" })

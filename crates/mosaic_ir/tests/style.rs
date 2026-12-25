@@ -27,6 +27,13 @@ fn code(e: Expr) -> StyleCond {
 
 const HOVERED: StyleCond = StyleCond::Interaction(Interaction::Hovered);
 
+/// The styles of a program that didn't go through `mono`.
+fn styles_of(program: &Program) -> Styles {
+    let mut program = program.clone();
+    text::record(&mut program);
+    Styles::new(&program)
+}
+
 /// A program with a component `Card`, its cells, and a component `Page` that uses it.
 struct Fixture {
     b: Builder,
@@ -75,7 +82,7 @@ fn bare(attrs: Vec<Attr>, rules: Vec<Rule>) -> Node {
 #[track_caller]
 fn shows(f: &Fixture, node: &Node, own: &str, outer: &str) {
     let program = &f.b.program;
-    let mut styles = Styles::new(program);
+    let mut styles = styles_of(program);
     let layer = styles.node(program, node).unwrap();
     assert_eq!(
         styles.show(program, Some(f.card), &layer).trim(),
@@ -231,7 +238,7 @@ fn width_of_the_caller() {
     f.b.view(page, ROOT, inner);
     f.card = page;
     shows(&f, &node, native, slot);
-    let styles = Styles::new(&f.b.program);
+    let styles = styles_of(&f.b.program);
     assert!(styles.uses_size(card) && !styles.uses_size(page));
     assert!(styles.uses_width(card) && !styles.uses_height(card));
 }
@@ -261,7 +268,7 @@ fn events_of_the_view_and_its_gestures() {
     ];
     shows(&f, &node, "on click", "on click");
     node.gestures = vec![instance(swipe, vec![])];
-    let mut styles = Styles::new(&f.b.program);
+    let mut styles = styles_of(&f.b.program);
     let layer = styles.node(&f.b.program, &node).unwrap();
     let events: Vec<EventId> = layer.events.iter().collect();
     assert_eq!(
@@ -274,7 +281,7 @@ fn events_of_the_view_and_its_gestures() {
 fn equal_styles_are_shared() {
     let f = fixture();
     let program = &f.b.program;
-    let mut styles = Styles::new(program);
+    let mut styles = styles_of(program);
     let mut id = |attrs: Vec<Attr>| {
         let node = bare(attrs, vec![]);
         let id = styles.node(program, &node).unwrap().style;
@@ -302,7 +309,7 @@ fn too_many_slots() {
             when(HOVERED, vec![attr(PropId::PadTop, value)])
         };
         let node = bare(vec![], (0..count).map(rule).collect());
-        let mut styles = Styles::new(program);
+        let mut styles = styles_of(program);
         styles.node(program, &node).map(|layer| {
             assert_eq!(styles[layer.style].slots(), count);
         })
@@ -729,7 +736,7 @@ fn random_styles_mean_the_same() {
         b.view(comps[2], ROOT, View::Comp(Box::new(calls[1].clone())));
         let program = b.program;
 
-        let mut styles = Styles::new(&program);
+        let mut styles = styles_of(&program);
         // Whichever of these instances uses its size, its root node is the same, and so is the width.
         let watched = comps.map(|comp| styles.uses_size(comp));
         assert!(watched[0] || !card_uses_size);
@@ -816,7 +823,7 @@ fn random_widths_mean_the_same() {
         let around = common::column(vec![View::Comp(Box::new(call.clone()))]);
         b.view(comps[1], ROOT, View::Node(Box::new(around)));
         let program = b.program;
-        let mut styles = Styles::new(&program);
+        let mut styles = styles_of(&program);
         let mut split = vec![styles.node(&program, &card).unwrap()];
         split.extend(styles.outer(&program, &call).unwrap());
         let given = &[0, 1][..split.len()];

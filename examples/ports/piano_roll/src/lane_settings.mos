@@ -1,0 +1,96 @@
+//! Which lanes have a tab, and in which order.
+
+import commands.{commands}
+import controllers.{PaneMode, all_modes, first_modes}
+import desk.{desk}
+import editor.{editor}
+
+export component LaneSettings {
+  consume commands
+  consume desk
+  consume editor
+
+  state wanted = ""
+
+  computed left: List<PaneMode> = all_modes.filter(
+    m => !editor.modes.contains(m) && (wanted == "" || m.long_name.lower().contains(wanted.lower())),
+  )
+
+  func move(mode: PaneMode, by: int) {
+    let index = editor.modes.find_index(m => m == mode) ?? 0
+    let to = (index + by).clamp(0, editor.modes.count - 1)
+    var modes = editor.modes.filter(m => m != mode)
+    modes.insert(mode, at: to)
+    commands.set_modes(modes)
+  }
+
+  Dialog(
+    title: "Control Settings",
+    width: 640px,
+    cancel: "Close",
+    on close => desk.close_question(),
+    actions: Button(on click => commands.set_modes(first_modes)) { "Restore Defaults" },
+  ) {
+    Flow(gap: space.lg) {
+      Column(gap: space.sm, fill: true, min_width: 240px) {
+        Text("Tabs", font: font.label, color: color.text)
+        Scroll(height: 320px, border: color.line, radius: radius.md) {
+          Column(role: .list, label: "Tabs", pad_y: space.xs) {
+            for (index, mode) in editor.modes.enumerated() key mode {
+              ModeRow(name: mode.name) {
+                IconButton(
+                  use Small,
+                  icon: .chevron_up,
+                  label: "Move ${mode.name} up",
+                  disabled: index == 0,
+                  on click => move(mode, by: -1),
+                )
+                IconButton(
+                  use Small,
+                  icon: .chevron_down,
+                  label: "Move ${mode.name} down",
+                  disabled: index == editor.modes.count - 1,
+                  on click => move(mode, by: 1),
+                )
+                IconButton(
+                  use Small,
+                  icon: .minus,
+                  label: "Remove ${mode.name}",
+                  on click => commands.set_modes(editor.modes.filter(m => m != mode)),
+                )
+              }
+            }
+          }
+        }
+      }
+      Column(gap: space.sm, fill: true, min_width: 240px) {
+        Text("Other lanes", font: font.label, color: color.text)
+        Scroll(height: 320px, border: color.line, radius: radius.md) {
+          Column(role: .list, label: "Other lanes", pad_y: space.xs) {
+            for mode in left key mode {
+              ModeRow(name: mode.long_name) {
+                IconButton(
+                  use Small,
+                  icon: .plus,
+                  label: "Add ${mode.long_name}",
+                  on click => commands.set_modes(editor.modes.concat([mode])),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+    SearchField(label: "Find a lane", value: wanted, on change(t) => wanted = t)
+  }
+}
+
+component ModeRow {
+  property name: string
+  property children: View
+
+  Row(height: 36px, pad_start: space.md, pad_end: space.xs, align: .center, role: .list_item) {
+    Text(name, fill: true, max_lines: 1, overflow: .ellipsis, color: color.text)
+    children
+  }
+}

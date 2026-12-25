@@ -1,0 +1,18 @@
+//! Texts, icons and buttons in rows and columns.
+
+export component App {
+  state words = "387 pages, read by four people"
+
+  Column(pad: space.xl, gap: space.lg, max_width: 420px) {
+    Row(gap: space.md) {
+      Icon(.book_open, size: 24px, color: color.text_accent)
+      Text("The Sea of Stories", font: font.heading)
+    }
+    Text(words, color: color.text_muted)
+    // `fill` takes the space that is left, so the two buttons share the row.
+    Row(gap: space.sm) {
+      Button(use Primary, fill: true, on click => words = "Page 1 …") { "Read" }
+      Button(fill: true, on click => words = "On the shelf") { "Put away" }
+    }
+  }
+}

@@ -1,0 +1,76 @@
+//! Monitors that wait for a call. When one comes it is a beat, and when none comes for too long that is one too.
+
+import beat_rules.{Outcome, conclude}
+import checks.{Answer}
+import monitor.{Monitor, Pace}
+import status.{Beat, Status}
+import words.{under_maintenance}
+
+/// What somebody says with a call, in the question of the address: `?status=up&msg=OK&ping=12`.
+export struct Call {
+  /// Everything but `up` means down.
+  status: string = ""
+  message: string = ""
+  ping: float? = none
+}
+
+/// Calls may come this much later than they should.
+const grace: Duration = 1s
+const longest_ping: float = 100000000000.0
+
+/// The answer of a push monitor when it looks for itself, once in each interval. None when a good call came in time, and then nothing is written down.
+export func overdue(monitor: Monitor, previous: Beat?, now: Instant) -> Answer? {
+  if let beat = previous {
+    let good: Status = if monitor.is_upside_down { .down } else { .up }
+    if beat.status == good && now.since(beat.at) <= 1s * monitor.pace.interval + grace { return none }
+  }
+  return Answer(.down, message: "No heartbeat in the time window")
+}
+
+/// What a call leads to. None when it says the same as another call in the same interval, because one is enough. `next_check` is when the monitor
+/// looks for itself again.
+export func receive(
+  monitor: Monitor,
+  previous: Beat?,
+  call: Call,
+  is_maintained: bool,
+  at: Instant,
+  next_check: Instant?,
+) -> Result<Outcome?, string> {
+  if let ping = call.ping, !(ping >= 0 && ping <= longest_ping) {
+    return .error("Invalid ping value. Must be between 0 and 100000000000 ms.")
+  }
+  let said: Status = if call.status == "" || call.status == "up" { .up } else { .down }
+  let meant = if monitor.is_upside_down { said.flipped } else { said }
+  let (status, retries): (Status, int) = if is_maintained {
+    (.maintenance, 0)
+  } else {
+    // Whoever says "down" in so many words is believed at once
+    after_call(meant, previous, monitor.pace, is_certain: call.status == "down" && meant is .down)
+  }
+  if let before = previous, let next = next_check {
+    let begin = next.plus(-1s * monitor.pace.interval)
+    if status == before.status && at.ms < next.ms && before.at.ms >= begin.ms { return .ok(none) }
+  }
+  let beat = Beat(
+    status,
+    at: at,
+    message: if is_maintained { under_maintenance } else if call.message == "" { "OK" } else { call.message },
+    // Zero is what callers send who don't know it
+    ping: if call.ping == 0.0 { none } else { call.ping },
+    retries: retries,
+  )
+  return .ok(conclude(monitor, previous, beat))
+}
+
+/// Determines the status after a call, and how often it was tried.
+export func after_call(status: Status, previous: Beat?, pace: Pace, is_certain: bool) -> (Status, int) {
+  if !(status is .down) { return (status, 0) }
+  if is_certain { return (.down, 0) }
+  let before = previous else {
+    return if pace.max_retries > 0 { (.pending, 1) } else { (.down, 0) }
+  }
+  let is_waiting = before.status is .up || before.status is .pending
+  if is_waiting && before.retries < pace.max_retries { return (.pending, before.retries + 1) }
+  return (.down, if before.status is .up { 0 } else { before.retries + 1 })
+}
