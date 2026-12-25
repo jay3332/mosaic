@@ -250,7 +250,8 @@ two<U+0007>
     #[test]
     fn marks_in_any_line() {
         let pieces = [
-            "\t", "a", "漢", "🦊", "e\u{301}", "\u{202e}", "\u{1b}", "\r", "\r\n", "\n", " ", "\u{2028}", "\0",
+            "\t", "a", "漢", "🦊", "e\u{301}", "\u{202e}", "\u{1b}", "\r", "\r\n", "\n", " ",
+            "\u{2028}", "\0",
         ];
         let mut seed = 9u64;
         let mut random = |n: usize| {
@@ -279,7 +280,9 @@ two<U+0007>
             let marked = line.chars().skip(before).take(marks.len() - before);
             // What is marked, up to the end of the first line. At the end of one there is a single mark.
             let start = source[..from].rfind('\n').map_or(0, |at| at + 1);
-            let end = source[from..].find('\n').map_or(source.len(), |at| from + at);
+            let end = source[from..]
+                .find('\n')
+                .map_or(source.len(), |at| from + at);
             let end = source[..end].trim_end_matches('\r').len().max(start);
             let (from, to) = (from.min(end), to.min(end));
             let expected = printable(&source[from..to]);
