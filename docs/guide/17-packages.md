@@ -141,6 +141,81 @@ guide = "../docs/guide"
 
 Then `asset.text("guide/start.md")` is the text of `../docs/guide/start.md`. Only the program itself can do that, and not a package that it uses.
 
+## A folder of texts
+
+A blog, a handbook or a list of answers is a folder with one file in Markdown for each page. `markdown.files` reads all of them. Say that people write about the books of the shelf, in the folder `reviews`:
+
+```md reviews/dune.md
+---
+day: 2026-12-20
+stars: 5
+---
+# A desert worth the walk
+
+I read it in **three** days. It is as long as [Emma](emma.md), and faster.
+```
+
+```md reviews/emma.md
+---
+title: Everybody is wrong about everybody
+day: 2026-12-12
+---
+Nobody in it means any harm, and that is what makes it so funny.
+```
+
+What stands between the two lines `---` is the **head** of a file. Your program says what can be in it, with a struct. `src/reviews.mos` shows a list of all reviews, and a page for each:
+
+```mosaic src/reviews.mos
+import markdown
+import markdown.{File, Markdown}
+
+/// What stands at the top of a review.
+struct Head {
+  day: Date
+  stars: int = 3
+}
+
+const reviews: List<File<Head>> = markdown.files("reviews", at: name => "/reviews/$name")
+
+export component Reviews {
+  Page(title: "Reviews") {
+    Column(gap: space.md) {
+      for review in reviews.sorted(by: review => review.head.day).reversed() key review.name {
+        Link(review.title, href: review.address)
+        Text("${review.head.stars} stars, ${review.head.day.text()}", color: color.text_muted)
+      }
+    }
+  }
+}
+
+export component ReviewPage {
+  property name: string
+
+  if let review = reviews.find(review => review.name == name) {
+    Page(title: review.title) { Markdown(review.text) }
+  } else {
+    Text("Nobody has written this yet.")
+  }
+}
+
+test "the newest review comes first, and leads to the other one" {
+  let list = render Reviews()
+  expect list.find_all(.link).map(link => link.text) == ["A desert worth the walk", "Everybody is wrong about everybody"]
+  let page = render ReviewPage("dune")
+  expect page.text.contains("I read it in three days.")
+  expect reviews.any(review => review.text.contains("[Emma](/reviews/emma)"))
+}
+```
+
+Two lines in the `app` make a small blog out of it: `route "/" => Reviews()` and `route "/reviews/:name" => ReviewPage(name: route.name)`, as in [chapter 12](12-screens.md).
+
+- `review.head` is a `Head`. If a file has no `day`, or `stars: many`, `mosaic check` shows the line in it.
+- `review.title` is the `title` in the head, or the heading at the top of the text, or else the name of the file. `review.text` is the rest.
+- `at` says where the page of each file is. A link from one file to another, such as `[Emma](emma.md)`, works on GitHub and in your editor, and it leads to that page in your program.
+- Pictures lie beside the texts: `![The cover](dune.jpg)`.
+
+A head has a value in each line. Lists are `[food, slow]`, or have a line with `- food` for each item. A text needs quotes only if it has signs such as `: ` or `#` in it, and `mosaic check` says when.
+
 ## Use what others have made
 
 A folder with a `mosaic.toml` is a **package**. A package can use others, from the network or from a folder beside it. They stand in `mosaic.toml`:

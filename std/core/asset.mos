@@ -42,6 +42,10 @@ export intrinsic func value<T>(path: string) -> T
 /// there by themselves isn't among them, such as `.DS_Store`.
 export intrinsic func names(folder: string) -> List<string>
 
+// Where a file that comes with the program is, for an address in a text that a view shows later, as `image.url(…)` takes it. The compiler gives it the
+// name of the file. In a browser it stands in the folder `assets`, and elsewhere it is found by its name.
+intrinsic func asset_address(name: string) -> string
+
 // What a file gives whose path is computed. The compiler puts it in place of the call, with a table of all paths that come out.
 func opened<T>(files: Map<string, T>, path: string) -> T =
   files[path] ?? panic("the program was built without the file $path")

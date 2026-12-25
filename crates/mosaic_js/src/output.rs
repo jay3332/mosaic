@@ -135,7 +135,7 @@ impl Output {
 }
 
 /// The address of a file of the program, as pages use it. `#`, `?` and `%` mean something else in addresses.
-pub(crate) fn asset_address(path: &str) -> String {
+pub fn asset_address(path: &str) -> String {
     let path = path.replace('%', "%25").replace('#', "%23");
     format!("assets/{}", path.replace('?', "%3F"))
 }

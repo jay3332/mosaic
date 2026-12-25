@@ -38,7 +38,7 @@ impl Checker<'_> {
         }
         if is_own(&unknown.call) && !is_around(unknown.call, at) {
             let opens = match wanted {
-                Wanted::Names => "the folder is read here",
+                Wanted::Names | Wanted::Texts => "the folder is read here",
                 _ => "the file is opened here",
             };
             diagnostic = diagnostic.label(unknown.call, opens);
@@ -101,6 +101,7 @@ impl Checker<'_> {
             Wanted::Bytes => ("bytes", "long.pdf", "short.pdf"),
             Wanted::Value => ("value", "summer.json", "winter.json"),
             Wanted::Names => ("list of names", "new", "old"),
+            Wanted::Texts => ("list of texts", "new", "old"),
         };
         match what {
             What::Constant(_) | What::Work | What::Many => {

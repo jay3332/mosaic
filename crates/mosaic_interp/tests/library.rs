@@ -502,6 +502,99 @@ fn contents() {
     check_in(&project, "main.mos", source, "");
 }
 
+/// Folders of texts.
+#[test]
+fn texts() {
+    let source = include_str!("library/texts/main.mos");
+    check_texts(source, include_str!("library/texts/files.txt"));
+}
+
+/// The programs of the design that are made of them.
+#[test]
+fn pages() {
+    let source = include_str!("library/pages/main.mos");
+    check_texts(source, include_str!("library/pages/files.txt"));
+}
+
+/// `markdown.files` reads only the parts of a text that can have a link or a picture. The whole text at once has to give the same.
+#[test]
+fn parts_of_texts() {
+    let source = "import markdown\n\
+        struct Head { order: int = 0 }\n\
+        const files = markdown.files<Head>(\"all\", at: name => \"/$name\")\n\
+        const texts = asset.names(\"all\").filter(name => name.ends_with(\".md\")).map(name => asset.text(\"all/$name\"))\n\
+        func moved(to: string) -> string = if to == \"x.md\" || to.starts_with(\"x.md#\") { \"/x\" + to.slice(4) } else if to == \"p.png\" { \"all/p.png\" } else { to }\n\
+        test \"parts and the whole\" {\n\
+          expect files.count == texts.count && files.count > 400\n\
+          for (i, file) in files.enumerated() {\n\
+            expect file.text == markdown.with_links(texts[i].trim_prefix(\"---\\ntitle: T\\n---\\n\"), link: moved)\n\
+          }\n\
+        }\n";
+    // The checker itself looks for pictures, and doesn't see each one below a program that has no end. So one stands at the start.
+    let picture = "![c](p.png)";
+    let starts = [
+        " a\n",
+        "\n# a\n",
+        "\n===\n",
+        "\n- a\n",
+        "\n```\n",
+        "\n:::note\n",
+    ];
+    let parts = [
+        "a",
+        "[b](x.md)",
+        picture,
+        "[d][e]",
+        "[e]: x.md",
+        "\n",
+        "\n\n",
+        "\n\n",
+        "\n\n",
+        "    ",
+        "  ",
+        "- ",
+        "2. ",
+        "> ",
+        "```\n",
+        "~~~\n",
+        "\t",
+        "# ",
+        "===",
+        "---",
+        "|",
+        ":::",
+        "`",
+        "](",
+        "\r\n",
+    ];
+    let mut files = "// file: all/p.png\n// file: all/x.md\n---\ntitle: T\n---\na".to_owned();
+    let mut seed = 5u32;
+    for i in 0..600 {
+        let mut text = format!("{picture}{}", starts[i / 2 % 6]);
+        for _ in 0..16 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            text += parts[(seed >> 16) as usize % parts.len()];
+        }
+        if i % 2 == 1 {
+            text = text.replace(picture, "a");
+        }
+        files += &format!("// file: all/{i}.md\n---\ntitle: T\n---\n{text}");
+    }
+    check_texts(source, &files);
+}
+
+/// Tests a program with files beside it. Each of them stands behind a line with its path.
+#[track_caller]
+fn check_texts(source: &str, files: &str) {
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program");
+    for file in files.split("// file: ").skip(1) {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check_in(&project, "main.mos", source, "");
+}
+
 #[test]
 fn markdown() {
     check_functions("markdown.mos", include_str!("library/markdown.mos"), "");

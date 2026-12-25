@@ -329,14 +329,23 @@ impl<'a> Checker<'a> {
             .filter(|(_, g)| !self.modules[g.module].is_std)
             .map(|(id, _)| id)
             .collect();
-        let proofs = std::mem::take(&mut self.pending_proofs);
-        if own.is_empty() && proofs.is_empty() && self.opener.is_empty() {
+        if own.is_empty() && self.pending_proofs.is_empty() && self.opener.is_empty() {
             return;
         }
+        let mut proofs = Vec::new();
         let mut found = Vec::new();
         let mut is_generic = false;
-        let mut evaluator = self.evaluator();
-        let unknown = self.open_files(&mut evaluator);
+        let (mut evaluator, unknown) = loop {
+            // Files that were read have more of them.
+            proofs.append(&mut self.pending_proofs);
+            let mut evaluator = self.evaluator();
+            let unknown = self.open_files(&mut evaluator);
+            if !self.opener.wants_more() {
+                break (evaluator, unknown);
+            }
+            drop(evaluator);
+            self.read_wanted();
+        };
         let everything = !proofs.is_empty();
         let all = self.globals.iter_enumerated();
         // Those of the library that nothing uses may have no value yet.

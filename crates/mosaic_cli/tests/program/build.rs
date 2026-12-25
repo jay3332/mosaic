@@ -69,6 +69,32 @@ fn takes_files_along() {
     );
 }
 
+/// The texts of a folder are ready in the program, with the addresses that their pictures have in the browser.
+#[test]
+fn takes_folders_of_texts_along() {
+    let main = "import markdown\nimport markdown.{Markdown}\nstruct Post { day: Date? }\nconst posts = markdown.files<Post>(\"posts\", at: name => \"/$name\")\n\
+                app Small {\n  route \"/\" => First()\n  route \"/:name\" => PostPage(name: route.name)\n  window Main { Router() }\n}\n\
+                component First {\n  Column { for post in posts key post.name { Link(post.title, href: post.address) } }\n}\n\
+                component PostPage {\n  property name: string\n  Column { for post in posts key post.name { if post.name == name { Markdown(post.text) } } }\n}\n";
+    let picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", main),
+        (
+            "posts/rice.md",
+            "---\nday: 2026-12-25\n---\n# Rice\n\n![A pot](pots/50%.svg) and [beans](beans.md)\n",
+        ),
+        ("posts/beans.md", "Beans\n"),
+        ("posts/pots/50%.svg", picture),
+    ]);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert_eq!(folder.read("dist/web/assets/posts/pots/50%.svg"), picture);
+    let script = folder.read("dist/web/app.js");
+    let text = "![A pot](assets/posts/pots/50%25.svg) and [beans](/beans)";
+    assert!(script.contains(text), "{script}");
+}
+
 #[test]
 fn leaves_the_last_one_when_something_is_wrong() {
     let folder = Folder::package(APP);

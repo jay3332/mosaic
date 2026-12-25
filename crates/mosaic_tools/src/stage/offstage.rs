@@ -151,11 +151,12 @@ impl Platform for Offstage {
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
-            Image::Url(url) => {
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(url) if !self.assets.contains_key(url.as_str()) => {
                 self.leave(format!("the picture {:?}", url.as_str()));
                 None
             }
-            Image::Asset(name) => {
+            Image::Url(name) | Image::Asset(name) => {
                 let file = self.assets.get(name.as_str()).map(std::fs::read);
                 let picture = file
                     .and_then(Result::ok)

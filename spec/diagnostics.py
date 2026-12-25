@@ -27,6 +27,7 @@ MEMBERS = {
     "asset.text",
     "asset.value",
     "call.deps",
+    "markdown.files",
     "storage.problem",
     "view.events",
 }

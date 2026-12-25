@@ -393,7 +393,7 @@ impl<'p> Gen<'p> {
             }
             // Pictures are their addresses.
             "image.url" => next(),
-            "asset" => match next() {
+            "asset" | "asset_address" => match next() {
                 js::Expr::Str(path) => js::Expr::str(&crate::output::asset_address(path.as_str())),
                 _ => unreachable!("the checker lets only constants through"),
             },

@@ -56,6 +56,8 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
     }
     known_keys(eval, &name, &args)?;
     match (name.as_str(), args.as_slice()) {
+        // Where a picture of a text is depends on what runs the program. Whoever only wants to know which files it opens takes the name.
+        ("asset_address", [Str(name)]) if eval.files.is_some() => Ok(Str(name.clone())),
         ("panic", [Str(message)]) => {
             eval.why = Some(Why::Panic(message.to_string()));
             Err(Stop::Trap)

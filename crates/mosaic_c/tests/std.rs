@@ -474,6 +474,23 @@ fn values_in_files() {
     assert!(count >= 14, "{count}");
 }
 
+/// Folders of texts.
+#[test]
+fn texts_in_folders() {
+    let source = include_str!("../../mosaic_interp/tests/library/texts/main.mos");
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", functions_of_tests(source));
+    let files = include_str!("../../mosaic_interp/tests/library/texts/files.txt");
+    for file in files.split("// file: ").skip(1) {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(app, path, text);
+    }
+    let count = compare(&project, Which::TestsOf(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert_eq!(count, source.matches("\ntest \"").count());
+}
+
 /// The interpreter has whole tables, and the C program what is packed for it.
 #[test]
 fn texts_in_many_languages() {

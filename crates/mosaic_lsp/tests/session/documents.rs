@@ -334,6 +334,32 @@ fn mistakes_in_files_with_data() {
     });
 }
 
+/// The same for the head of a text, and for a text that is new in its folder.
+#[test]
+fn mistakes_in_texts() {
+    let code = "import markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("posts/a.md", "---\norder: first\n---\n");
+    let mut client = Client::new(&[&folder]);
+    let (first, second) = (folder.uri("posts/a.md"), folder.uri("posts/b.md"));
+    client.until("the mistake", |client| {
+        shown(client, &first) == ["asset.content"]
+    });
+    let changed = |client: &mut Client, uri: &str, kind: i32| {
+        let changes = vec![obj! { "uri" => uri.to_owned(), "type" => kind }];
+        let params = obj! { "changes" => Json::Arr(changes) };
+        client.notify("workspace/didChangeWatchedFiles", params);
+    };
+    folder.write("posts/a.md", "---\norder: 1\n---\n");
+    changed(&mut client, &first, 2);
+    client.until("its end", |client| shown(client, &first).is_empty());
+    folder.write("posts/b.md", "No head\n");
+    changed(&mut client, &second, 1);
+    client.until("another one", |client| {
+        shown(client, &second) == ["asset.content"]
+    });
+}
+
 /// Files in a folder that `mosaic.toml` names can be outside of what the editor has open.
 #[test]
 fn files_outside_of_the_package_are_watched() {

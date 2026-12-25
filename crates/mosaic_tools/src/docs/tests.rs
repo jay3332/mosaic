@@ -74,6 +74,7 @@ fn questions_find_what_they_mean() {
         ("parse json", "json.decode"),
         ("embed a file", "asset.text"),
         ("list the files of a folder", "asset.names"),
+        ("blog posts with frontmatter", "markdown.files"),
         ("random number", "random"),
         ("upload", "DropZone"),
         ("drawer", "Sheet"),
@@ -870,6 +871,20 @@ fn an_overview_of_everything() {
         assert!(page.contains(name), "{name} is missing in\n{page}");
     }
     assert!(!page.contains("arrow_down"), "{page}");
+}
+
+/// The compiler makes what `markdown.files` gives, and people see a function like any other.
+#[test]
+fn a_folder_of_texts() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "markdown.files");
+    let head =
+        "markdown.files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>";
+    assert!(page.contains(head), "{page}");
+    for hidden in ["Source", "found<", "asset_address"] {
+        assert!(!page.contains(hidden), "{page}");
+    }
 }
 
 #[test]

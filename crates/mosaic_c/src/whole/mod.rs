@@ -375,10 +375,14 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
 }
 
 fn level(options: &Options) -> opt::OptOptions {
-    if options.develop {
-        opt::OptOptions::default()
-    } else {
-        opt::OptOptions::release(options.optimize)
+    opt::OptOptions {
+        // The program finds its pictures by their names.
+        address_of: Some(str::to_owned),
+        ..if options.develop {
+            opt::OptOptions::default()
+        } else {
+            opt::OptOptions::release(options.optimize)
+        }
     }
 }
 
