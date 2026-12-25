@@ -40,7 +40,9 @@ impl Checker<'_> {
             return;
         }
         let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);
-        let unused: Vec<_> = unused.map(|c| c.name).collect();
+        // What the service of an implementation consumes is for the service.
+        let own = unused.filter(|c| !self.is_taken_over(comp, c.name.span));
+        let unused: Vec<_> = own.map(|c| c.name).collect();
         let (of, word) = (info.name, self.comp_word(comp));
         for name in unused {
             let line = self.without_consumed(comp, name.span);
