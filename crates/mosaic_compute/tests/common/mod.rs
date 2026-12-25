@@ -3,6 +3,8 @@
 
 #[cfg(unix)]
 pub mod angle;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod branches;
 pub mod lists;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod orders;

@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 13:11 UTC
+Updated: 2026-12-25 13:23 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -18,11 +18,12 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **HLSL has run on a card for the first time**, and it had a mistake. `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. A number has no type of its own in HLSL and takes that of the other operand. So `(-3) >> n` shifted zeros in from the left, because `n` is unsigned, and `a < (7 >> n)` compared without the sign. As C++ the same text was right, so `processor.rs` couldn't see it. `mosaic_shader` now writes `int(-3) >> n`. The test fails if `dxc` warns about anything.
 - **Tests of kernels don't need a card any more**, on any system: if there is no driver for Vulkan, they take SwiftShader from Chrome, which GitHub's computers have (`check::of_chrome` in `mosaic_vulkan`). So kernels have run on Windows for the first time.
 - **Long lists come back in parts** of 2 MB instead of all at once, and the first piece of memory of each kind has 1 MB instead of 4, because a card gets memory of the computer slowly: for 33 MB that took 62 ms.
-- **Being worked on: this driver computes wrong numbers around a short `if`, with kernels too**, as `local/nvidia` has found with WebGPU. Of 600 random functions with one such `if` and whole numbers that wrap, 11 are wrong with Vulkan on the card, and 20 if the condition differs between items. Of 1,800 with a point, 18 and 17 are, although all sums and products are marked with `NoContraction`. None is wrong on lavapipe. In all of them, the branch gives two or more variables new values, and one of these comes from another: `s = s + z; y = s + 5`. The compiler makes single instructions with a condition of the branch, and takes the new `s` for the old one.
-  - No help: `DontFlatten`, or `OpSelect` instead of the branch (3 of 600 still wrong).
+- **This driver computes wrong numbers in short branches, and `mosaic_spirv` works around it** (written, not compiled yet at 13:23 UTC). `local/nvidia` had found the mistake with WebGPU. In kernels, 1 to 3 % of random functions with one short `if` are wrong on the card, with whole numbers that wrap and with numbers with a point: `if c { s = s + z; y = s + 5 }` can add `z` to `y` twice. The compiler gives each instruction the condition of the branch, and takes new values for old ones. The same happens in a loop with at most one round, and behind `if c { continue }`.
+  - What helps is `OpMemoryBarrier` for the subgroup at the beginning of each branch that changes a variable of the function or returns something computed, and where a round goes on behind something that may leave it. The compiler then keeps the jump. Of 12,000 functions, 81 were wrong without it, and none with it.
+  - It costs nothing for checked sums, loops and the fractal in `cost.mos`, 22 to 26 % in three loops that branch all the time, and three times the time in a loop that does nothing but swap.
+  - No help: `DontFlatten`. `OpSelect` or bits with a mask instead of a branch: some functions stay wrong.
   - **Never use `DontInline`.** None of 3,600 was wrong with it, but then one function lost the card, and another one ran for more than 5 s, though it has no loop. This compiler can't do calls.
-  - What helps: `OpMemoryBarrier` for the subgroup at the beginning of each branch. The compiler then keeps the branch: 0 of 1,200 wrong instead of 31. More functions, and what it costs, come next.
-  - The programs are in `scratch/vulkan-kernels/arms`: `sets2.sh` compares a set of functions on the card with lavapipe, `barrier.py` changes modules.
+  - The programs are in `scratch/vulkan-kernels/arms`: `sets2.sh` compares a set of functions on the card with lavapipe, `barrier.py` changes modules, `cost-run` measures two in turns.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
