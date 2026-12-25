@@ -98,7 +98,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
 pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
     if let Some(target) = options.target {
-        target::settle(&mut program, target);
+        target::settle(&mut program, target, options.tests);
     }
     let mut m = Mono::new(program, options);
     m.roots();

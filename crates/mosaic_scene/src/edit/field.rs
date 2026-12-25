@@ -62,8 +62,11 @@ pub(crate) struct Editor {
 pub(crate) struct Composing {
     /// The text without it.
     pub base: Str,
-    /// What was selected in that. The new text takes its place.
+    /// What was selected in that.
     pub before: Selection,
+    /// The part of that text that the new text takes the place of, in characters: what was selected, or a word that was
+    /// there already.
+    pub over: Range<usize>,
     /// The text on the screen.
     pub shown: Str,
     /// The part of it that is being composed, in characters.

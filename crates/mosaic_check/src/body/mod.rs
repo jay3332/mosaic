@@ -55,6 +55,7 @@ mod private;
 mod proof;
 mod range;
 mod raw;
+mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;
