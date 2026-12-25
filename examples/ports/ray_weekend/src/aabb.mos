@@ -1,0 +1,105 @@
+//! Boxes with sides along the axes: `aabb.h` of the second book.
+
+import vec3.{Point3, Vec3}
+
+export enum Axis { case x  case y  case z }
+
+/// A box from one corner to the opposite one. The usual one is empty, and is no part of any other.
+export struct Aabb {
+  low: Point3 = Point3(float.infinity, float.infinity, float.infinity)
+  high: Point3 = Point3(-float.infinity, -float.infinity, -float.infinity)
+
+  /// The least box that has this one and `other` in it.
+  func joined(other: Aabb) -> Aabb = Aabb(
+    Point3(min(low.x, other.low.x), min(low.y, other.low.y), min(low.z, other.low.z)),
+    Point3(max(high.x, other.high.x), max(high.y, other.high.y), max(high.z, other.high.z)),
+  )
+
+  func longest_axis() -> Axis {
+    let size = high.minus(low)
+    if size.x > size.y {
+      return if size.x > size.z { .x } else { .z }
+    }
+    return if size.y > size.z { .y } else { .z }
+  }
+
+  /// Whether a ray is in the box somewhere between `from` and `to`. `inverse` is 1 over its direction.
+  ///
+  /// Between the two planes of an axis, the ray is from one `t` to another. It is in the box where this is so for all three. A ray asks about
+  /// 35 boxes, so this is written out for each axis. With a loop over them, a whole picture takes about 1.3 times as long in the interpreter.
+  func is_hit(origin: Point3, inverse: Vec3, from: float, to: float) -> bool {
+    var (near, far) = (from, to)
+    let x0 = (low.x - origin.x) * inverse.x
+    let x1 = (high.x - origin.x) * inverse.x
+    if x0 < x1 {
+      if x0 > near { near = x0 }
+      if x1 < far { far = x1 }
+    } else {
+      if x1 > near { near = x1 }
+      if x0 < far { far = x0 }
+    }
+    if far <= near { return false }
+    let y0 = (low.y - origin.y) * inverse.y
+    let y1 = (high.y - origin.y) * inverse.y
+    if y0 < y1 {
+      if y0 > near { near = y0 }
+      if y1 < far { far = y1 }
+    } else {
+      if y1 > near { near = y1 }
+      if y0 < far { far = y0 }
+    }
+    if far <= near { return false }
+    let z0 = (low.z - origin.z) * inverse.z
+    let z1 = (high.z - origin.z) * inverse.z
+    if z0 < z1 {
+      if z0 > near { near = z0 }
+      if z1 < far { far = z1 }
+    } else {
+      if z1 > near { near = z1 }
+      if z0 < far { far = z0 }
+    }
+    return near < far
+  }
+}
+
+const cube: Aabb = Aabb(Point3(-1.0, -1.0, -1.0), Point3(1.0, 1.0, 1.0))
+
+/// Whether a ray is in the cube somewhere ahead.
+func meets(origin: Point3, direction: Vec3) -> bool =
+  cube.is_hit(origin, Vec3(1.0 / direction.x, 1.0 / direction.y, 1.0 / direction.z), 0.001, float.infinity)
+
+test "a ray goes through a box, past it or away from it" {
+  expect meets(Point3(-5.0, 0.0, 0.0), Vec3(1.0, 0.1, 0.1))
+  expect meets(Point3(5.0, 0.0, 0.0), Vec3(-1.0, 0.1, 0.1))
+  expect !meets(Point3(-5.0, 0.0, 0.0), Vec3(-1.0, 0.1, 0.1))
+  expect !meets(Point3(-5.0, 0.0, 0.0), Vec3(1.0, 0.5, 0.1))
+  expect meets(Point3(0.0, 0.0, 0.0), Vec3(0.3, -0.2, 0.9))
+}
+
+test "a ray along an axis divides by 0, and that is fine" {
+  expect meets(Point3(0.5, -5.0, 0.5), Vec3(0.0, 1.0, 0.0))
+  expect !meets(Point3(1.5, -5.0, 0.5), Vec3(0.0, 1.0, 0.0))
+  expect meets(Point3(0.5, 0.5, 5.0), Vec3(0.0, 0.0, -1.0))
+  expect !meets(Point3(0.5, -1.5, 5.0), Vec3(0.0, 0.0, -1.0))
+}
+
+test "a box counts only between the two numbers" {
+  let (from, right) = (Point3(-5.0, 0.0, 0.0), Vec3(1.0, 1e9, 1e9))
+  // It is in the box from 4 to 6.
+  expect cube.is_hit(from, right, 0.0, 4.1)
+  expect !cube.is_hit(from, right, 0.0, 4.0)
+  expect !cube.is_hit(from, right, 6.0, 9.0)
+}
+
+test "a joined box has both in it" {
+  let other = Aabb(Point3(0.0, 2.0, -3.0), Point3(0.5, 9.0, 0.0))
+  expect cube.joined(other) == Aabb(Point3(-1.0, -1.0, -3.0), Point3(1.0, 9.0, 1.0))
+  expect Aabb().joined(cube) == cube
+}
+
+test "the longest axis, and the last one where two are as long" {
+  expect Aabb(Vec3.zero, Point3(3.0, 2.0, 1.0)).longest_axis() == .x
+  expect Aabb(Vec3.zero, Point3(1.0, 3.0, 2.0)).longest_axis() == .y
+  expect Aabb(Vec3.zero, Point3(1.0, 2.0, 3.0)).longest_axis() == .z
+  expect cube.longest_axis() == .z
+}

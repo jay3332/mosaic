@@ -5,8 +5,10 @@ use crate::caps::Capabilities;
 
 /// Asks what it can do. The last answer is that to a question which every terminal answers.
 ///
-/// With `probe` it is also tried out how it measures and repeats letters. That needs a line which may be overwritten.
-pub(crate) fn questions(probe: bool) -> Vec<u8> {
+/// With `probe` it is also tried out how it measures and repeats letters. That needs a second line which may be
+/// overwritten: in the first one the answers would look like keys. With `strings` there may be questions that are strings of
+/// their own kind (DCS).
+pub(crate) fn questions(probe: bool, strings: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
     for mode in ["2026", "2027", "2031", "1016", "69"] {
         out.extend_from_slice(b"\x1b[?");
@@ -16,15 +18,17 @@ pub(crate) fn questions(probe: bool) -> Vec<u8> {
     out.extend_from_slice(b"\x1b[?u\x1b[>0q\x1b[16t");
     out.extend_from_slice(COLORS);
     // A color that needs all of them, and what became of it.
-    out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
+    if strings {
+        out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
+    }
     if probe {
         // Hidden, and gone before anyone could see it.
-        out.extend_from_slice(b"\x1b[8m\x1b[H");
+        out.extend_from_slice(b"\x1b[8m\x1b[2H");
         // Tmux only repeats letters of ASCII.
         out.extend_from_slice("─".as_bytes());
-        out.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[H\x1b[K");
+        out.extend_from_slice(b"\x1b[3b\x1b[6n\r\x1b[K");
         out.extend_from_slice("\u{1F469}\u{200D}\u{1F680}".as_bytes());
-        out.extend_from_slice(b"\x1b[6n\x1b[m\x1b[H\x1b[K");
+        out.extend_from_slice(b"\x1b[6n\x1b[m\r\x1b[K\x1b[H");
     }
     out.extend_from_slice(b"\x1b[c");
     out
@@ -32,6 +36,9 @@ pub(crate) fn questions(probe: bool) -> Vec<u8> {
 
 /// Asks for the colors.
 pub(crate) const COLORS: &[u8] = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\";
+
+/// Asks whether it has seen everything that was sent before.
+pub(crate) const READY: &[u8] = b"\x1b[5n";
 
 /// Asks for the clipboard.
 pub(crate) const CLIPBOARD: &[u8] = b"\x1b]52;c;?\x1b\\";
@@ -41,6 +48,8 @@ pub(crate) const CLIPBOARD: &[u8] = b"\x1b]52;c;?\x1b\\";
 pub(crate) struct Modes {
     pub on: Vec<u8>,
     pub off: Vec<u8>,
+    /// Each of them.
+    all: Vec<(&'static str, &'static str)>,
 }
 
 impl Modes {
@@ -99,8 +108,20 @@ impl Modes {
         out
     }
 
+    /// What has to be sent if others are wanted instead: only the difference.
+    pub fn change_to(&self, others: &Self) -> Vec<u8> {
+        let only = |a: &Self, b: &Self| {
+            let all = a.all.iter().filter(|mode| !b.all.contains(mode));
+            all.copied().collect::<Vec<_>>()
+        };
+        let off = only(self, others).into_iter().rev().map(|(_, off)| off);
+        let on = only(others, self).into_iter().map(|(on, _)| on);
+        off.chain(on).collect::<String>().into_bytes()
+    }
+
     /// The last that is turned on is the first to be turned off.
-    fn pair(&mut self, on: &str, off: &str) {
+    fn pair(&mut self, on: &'static str, off: &'static str) {
+        self.all.push((on, off));
         self.on.extend_from_slice(on.as_bytes());
         self.off.splice(0..0, off.bytes());
     }
@@ -163,6 +184,19 @@ mod tests {
             off.sort();
             assert_eq!(on, off);
         }
+        // Only what is different is sent when more is known.
+        let (few, many) = (Capabilities::default(), &capabilities);
+        let (few, many) = (Modes::new(&few, &options), Modes::new(many, &options));
+        let change = |from: &Modes, to: &Modes| String::from_utf8(from.change_to(to)).unwrap();
+        assert_eq!(
+            change(&few, &many),
+            "\x1b[>4m\x1b[?1016h\x1b[>7u\x1b[?2027h\x1b[?2031h"
+        );
+        assert_eq!(
+            change(&many, &few),
+            "\x1b[?2031l\x1b[?2027l\x1b[<u\x1b[?1016l\x1b[>4;1m"
+        );
+        assert!(change(&few, &few).is_empty());
         let place = String::from_utf8(Modes::place(&capabilities, &options).on).unwrap();
         assert!(place.contains("\x1b]2;AB\x1b\\"));
     }

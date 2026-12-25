@@ -26,7 +26,7 @@ export component Preview {
       TableColumn(
         "Climb",
         align: .end,
-        text: s => "${s.climb.grouped()} m",
+        text: s => "${s.climb.text()} m",
         order: (a, b) => a.climb.compare(b.climb),
       ),
     ],

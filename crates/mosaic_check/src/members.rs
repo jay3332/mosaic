@@ -293,6 +293,7 @@ impl<'a> Checker<'a> {
             TypeDef::List => Head::List,
             TypeDef::Map => Head::Map,
             TypeDef::Set => Head::Set,
+            TypeDef::Component => return None,
             TypeDef::Plain(ty) => return self.head(ty),
             TypeDef::Alias(id) => {
                 let (_, ty) = self.alias(id);
@@ -342,10 +343,17 @@ impl<'a> Checker<'a> {
                         name.name
                     ))
                 } else if mutates {
-                    diagnostic.note(format!(
-                        "`{}` changes a value in its place, so the value has to be taken out first: `if let`",
-                        name.name
-                    ))
+                    diagnostic
+                        .note(format!(
+                            "`?.{}` changes the value if there is one, and does nothing otherwise",
+                            name.name
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("use `?.{}`", name.name),
+                            self.dot_before(name),
+                            "?.",
+                        )
                 } else {
                     diagnostic
                         .note(format!(
@@ -367,6 +375,13 @@ impl<'a> Checker<'a> {
             name.span,
             format!("`{shown}` has no member `{}`", name.name),
         );
+        if values
+            && matches!(self.kind(ty), Ty::Enum(id, _) if Some(*id) == self.lang.result)
+            && let Some(diagnostic) = self.case_of_result(&shown, name)
+        {
+            self.report(diagnostic);
+            return;
+        }
         // In the other group?
         let others = self.members_in_group(ty, name.name, !values, env);
         if let Some(first) = others.first() {
@@ -457,11 +472,48 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
+    /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
+    fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
+        let text = &self.project.sources.file(name.span.file).text;
+        let is_called = text[name.span.end as usize..].starts_with("()");
+        let whole = Span::new(
+            name.span.file,
+            name.span.start,
+            name.span.end + if is_called { 2 } else { 0 },
+        );
+        let is_ok = match name.name.as_str() {
+            "ok" => true,
+            "error" | "err" => false,
+            _ => return None,
+        };
+        let diagnostic = Diagnostic::error(
+            "type.unknown_member",
+            name.span,
+            format!("`{shown}` has no member `{}`", name.name),
+        );
+        Some(match is_ok {
+            true => {
+                let status = match is_called {
+                    true => FixStatus::Certain,
+                    false => FixStatus::Likely,
+                };
+                diagnostic
+                    .note("`value` is what it holds, or `none` after a failure")
+                    .fix(status, "use `value`", whole, "value")
+            }
+            false => diagnostic.note("`if let .error(reason) = … { … }` takes the error out of it"),
+        })
+    }
+
     /// Whether a member is a mutating function.
     pub fn changes_value(&self, member: &Candidate) -> bool {
         match member {
             Candidate::Member { id, .. } => {
                 matches!(self.members[*id].kind, MemberKind::Mutating(_))
+            }
+            Candidate::Trait { of, method, .. } => {
+                let func = self.program.traits[*of].methods[*method as usize];
+                self.program.funcs[func].inout_self
             }
             _ => false,
         }

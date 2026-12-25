@@ -28,6 +28,7 @@ tests! {
 
 #[test]
 fn numbers_are_those_of_the_shaders() {
-    assert_eq!(lists::TOO_LONG, mosaic_shader::Stop::TooLong as u32);
-    assert_eq!(16_777_216, mosaic_shader::MOST_KERNEL_ROUNDS);
+    // `src/job.rs` looks for this number.
+    assert_eq!(7, mosaic_shader::Stop::TooLong as u32);
+    assert_eq!(lists::MOST_CARD_ROUNDS, mosaic_shader::MOST_CARD_ROUNDS);
 }

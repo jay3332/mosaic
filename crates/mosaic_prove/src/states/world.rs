@@ -11,8 +11,8 @@ use mosaic_ir::builder::{if_else, make};
 use mosaic_ir::visit::{VisitorMut, write};
 use mosaic_ir::{
     Attr, Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component,
-    ContextId, Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, Implements, Local,
-    LocalId, Node, Program, ServiceId, Ty, TyId, TypeTable, Watch,
+    ContextId, Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, Implements,
+    Local, LocalId, Node, Program, ServiceId, Ty, TyId, TypeTable, Watch,
 };
 
 /// Asks whether a function of a service answers at once. The number of the function follows.
@@ -59,7 +59,13 @@ pub(super) fn in_world(program: &Program, contexts: &[ContextId]) -> Program {
         funcs: Vec::new(),
         span: Span::default(),
     });
-    for service in world.program.services.iter_enumerated().map(|(id, _)| id).collect::<Vec<_>>() {
+    for service in world
+        .program
+        .services
+        .iter_enumerated()
+        .map(|(id, _)| id)
+        .collect::<Vec<_>>()
+    {
         world.service(service);
     }
     for id in contexts.iter().copied() {
@@ -108,11 +114,15 @@ impl World {
     fn outside(&mut self, name: String, params: &[TyId], ret: TyId, is_async: bool) -> FuncId {
         let library = &mut self.program.externs[self.library].funcs;
         let body = FuncBody::Extern(self.library, library.len() as u32);
-        let func = self.program.funcs.push(func(&name, params, ret, is_async, body, None));
+        let func = self
+            .program
+            .funcs
+            .push(func(&name, params, ret, is_async, body, None));
         library.push(ExternFunc {
             func,
             foreign: None,
             outs: Vec::new(),
+            is_const: false,
         });
         func
     }
@@ -208,27 +218,35 @@ impl World {
         }
         let later = self.outside(format!("{LATER}{}", of.0), &[], ret, true);
         let task = self.program.types.intern(Ty::Task(ret));
-        let later = make(ExprKind::Await(Box::new(call(later, Vec::new(), task))), ret);
+        let later = make(
+            ExprKind::Await(Box::new(call(later, Vec::new(), task))),
+            ret,
+        );
         if_else(asks, gives, later)
     }
 
     /// Lets the world see the cells of a component whenever they change.
     fn show(&mut self, comp: CompId, number: FuncId) {
         let mut cells = own_cells(&self.program.comps[comp]);
-        cells.insert(0, self.program.comps[comp].cells.push(Cell {
-            name: NUMBER.into(),
-            ty: TypeTable::INT,
-            kind: CellKind::State(Code::constant(call(number, Vec::new(), TypeTable::INT))),
-            block: None,
-            span: Span::default(),
-        }));
+        cells.insert(
+            0,
+            self.program.comps[comp].cells.push(Cell {
+                name: NUMBER.into(),
+                ty: TypeTable::INT,
+                kind: CellKind::State(Code::constant(call(number, Vec::new(), TypeTable::INT))),
+                block: None,
+                span: Span::default(),
+            }),
+        );
         let types: Vec<TyId> = {
             let all = &self.program.comps[comp].cells;
             cells.iter().map(|id| all[*id].ty).collect()
         };
         let show = self.outside(format!("{SHOW}{}", comp.0), &types, TypeTable::BOOL, false);
         let args = cells.iter().zip(&types);
-        let args = args.map(|(id, ty)| make(ExprKind::Cell(*id), *ty)).collect();
+        let args = args
+            .map(|(id, ty)| make(ExprKind::Cell(*id), *ty))
+            .collect();
         let nothing = make(ExprKind::Block(Vec::new(), None), TypeTable::VOID);
         let func = self.program.funcs.push(func(
             "shown",

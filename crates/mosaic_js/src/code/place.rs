@@ -80,7 +80,11 @@ impl<'p> Gen<'p> {
         let steps = place.path.iter().map(|step| match step {
             PlaceStep::Field(i) => Step::Field(*i),
             PlaceStep::Index(e) => {
-                let is_safe = self.facts.proofs.is_index_safe(e);
+                let is_safe = self
+                    .facts
+                    .proofs
+                    .as_ref()
+                    .is_some_and(|proofs| proofs.is_index_safe(e));
                 Step::Index(values.next().expect("one for each"), is_safe)
             }
             PlaceStep::Key(_) => Step::Key(values.next().expect("one for each")),
@@ -89,17 +93,23 @@ impl<'p> Gen<'p> {
     }
 
     /// Puts values into constants that must not be evaluated after ownership was taken: those that could stop the program before a position
-    /// does, that keep something, or that change it. The positions in front of one are evaluated before it.
+    /// does, that keep something, or that change it. The positions in front of one are evaluated before it. `reads` if what is there is
+    /// read before it is changed.
     fn settle_values(
         &mut self,
         root: PlaceRoot,
         steps: &mut [Step],
         values: &mut [js::Expr],
         from: &[&'p Expr],
+        reads: bool,
     ) {
-        let is_checked = steps
-            .iter()
-            .any(|step| matches!(step, Step::Index(_, false)));
+        // Positions that are read first must not depend on the values: that one is in its list can be known because the program would have stopped
+        // in a value.
+        let last = steps.len().wrapping_sub(1);
+        let is_checked = steps.iter().enumerate().any(|(i, step)| match step {
+            Step::Index(_, is_safe) => !is_safe || reads || i != last,
+            _ => false,
+        });
         let var = super::pattern::var_of(&self.root(root));
         let may_wait = |g: &Self, value: &js::Expr, e: &'p Expr| {
             if g.is_stable(value) {
@@ -114,7 +124,7 @@ impl<'p> Gen<'p> {
         };
         let last = (values.iter().zip(from)).rposition(|(value, e)| !may_wait(self, value, e));
         let holds = last.is_some();
-        // Positions are used twice.
+        // Positions are used twice, except for one that is only written to.
         let uses = steps.len();
         for (i, step) in steps.iter_mut().enumerate() {
             if let Step::Index(value, is_safe) = step {
@@ -142,7 +152,9 @@ impl<'p> Gen<'p> {
             js::Expr::Var(_) => true,
             js::Expr::Member(of, name, false) => name.ours && self.is_quiet(of),
             js::Expr::Unary(_, a) => self.is_quiet(a),
-            js::Expr::Binary(_, sides) => self.is_quiet(&sides.0) && self.is_quiet(&sides.1),
+            js::Expr::Binary(_, sides) | js::Expr::Index(sides, _) => {
+                self.is_quiet(&sides.0) && self.is_quiet(&sides.1)
+            }
             js::Expr::Cond(parts) => {
                 self.is_quiet(&parts.0) && self.is_quiet(&parts.1) && self.is_quiet(&parts.2)
             }
@@ -402,7 +414,7 @@ impl<'p> Gen<'p> {
             return;
         }
         let (mut steps, mut values) = self.path(place, &[(value, Want::Store)]);
-        self.settle_values(place.root, &mut steps, &mut values, &[value]);
+        self.settle_values(place.root, &mut steps, &mut values, &[value], false);
         let spot = self.follow(place.root, steps);
         let value = values.pop().expect("the value");
         self.write_spot(spot, value, false);
@@ -421,9 +433,13 @@ impl<'p> Gen<'p> {
             op,
             left: place.ty,
             right: value.ty,
-            is_safe: self.facts.proofs.is_update_safe(stmt),
+            is_safe: self
+                .facts
+                .proofs
+                .as_ref()
+                .is_some_and(|proofs| proofs.is_update_safe(stmt)),
             a: None,
-            b: self.facts.proofs.range(value),
+            b: self.facts.range(value),
             at: self.at,
         };
         let (mut steps, _) = self.path(place, &[]);
@@ -512,7 +528,7 @@ impl<'p> Gen<'p> {
             let name = intrinsics::normalized(name.as_str());
             let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Store)).collect();
             let (mut steps, mut values) = self.path(place, &parts);
-            self.settle_values(place.root, &mut steps, &mut values, &from);
+            self.settle_values(place.root, &mut steps, &mut values, &from, true);
             let is_root = steps.is_empty();
             let mut spot = self.follow(place.root, steps);
             // Fields around it are changed in place, as what is changed is a collection.
@@ -523,7 +539,7 @@ impl<'p> Gen<'p> {
             spot.ty = place.ty;
             let container = self.take(&spot, is_root);
             self.changed(place.root);
-            let is_safe = self.facts.proofs.is_safe(e);
+            let is_safe = self.facts.is_safe(e);
             return self.change(&name, container, values, place.ty, is_safe, is_used);
         }
         // What the function gets besides must not change with the place.
@@ -543,7 +559,7 @@ impl<'p> Gen<'p> {
             parts.push((arg, want));
         }
         let (mut steps, mut values) = self.path(place, &parts);
-        self.settle_values(place.root, &mut steps, &mut values, &from);
+        self.settle_values(place.root, &mut steps, &mut values, &from, true);
         let is_root = steps.is_empty();
         let spot = self.follow(place.root, steps);
         let owns = self.types.owns(place.ty);

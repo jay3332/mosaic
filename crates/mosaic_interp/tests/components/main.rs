@@ -2,7 +2,6 @@
 //! [`mosaic_scene::Scene::problems`] finds. `SHOW=Name` prints the trees of the components with that name, and `PICTURES=folder` writes
 //! their pictures.
 
-mod acted;
 mod theme;
 
 use std::path::Path;
@@ -18,29 +17,13 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 9] = [
-    // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
-    ("App", "Scroll with \"Name\" cuts off the focus ring"),
-    ("App", "Scroll with \"Overview\" cuts off the focus ring"),
-    // The buttons are in a row with `clip`.
-    (
-        "NumberField",
-        "Row stepper \"Label\" cuts off the focus ring",
-    ),
-    // The yellow of `color.warning` on a light surface.
-    ("App", "The outline of Box radio \"Ink 5\" has a contrast"),
-    ("Rating", "Icon has a contrast"),
-    // The tools of the drawing example need more than 390px.
-    ("App", "Box button \"Redo\" reaches"),
+const KNOWN: [(&str, &str); 3] = [
     // It has a hairline below it, in place of an outline.
     ("CommandPalette", "The outline of TextInput"),
-    // The program has to put a button into it.
-    (
-        "DropZone",
-        "Column region \"Drop files here\" listens to `drop`",
-    ),
     // Only one day of a calendar is reached with Tab. This one alone isn't it.
-    ("DayCell", "Box button #"),
+    ("DayCell", "Box button \"3 March 2024\" listens to `click`"),
+    // The arrow keys do the same in the field around it.
+    ("StepButton", "Box button listens to `click`"),
 ];
 
 fn compile(project: &Project) -> Rc<Program> {

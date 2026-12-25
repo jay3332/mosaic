@@ -3,7 +3,11 @@
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
-    opt::{OptOptions, opt},
+    opt::{
+        OptOptions,
+        evaluate::{Evaluator, Outcome},
+        opt,
+    },
     validate::{Stage, assert_valid},
     *,
 };
@@ -305,4 +309,62 @@ fn functions() {
         });
         make(ExprKind::Call(f, vec![], vec![]), T::INT)
     });
+}
+
+#[test]
+fn a_condition_can_be_asked_about_a_value_with_names_inside() {
+    let mut b = Builder::new();
+    let small = b.func("small", &[("n", T::INT)], T::BOOL, |f| {
+        lt(f.param(0), int(6))
+    });
+    let value = |b: &mut Builder, n: i32| {
+        b.code(|f| {
+            let (x, set) = f.bind("x", int(n));
+            block(vec![set], add(f.get(x), int(1)))
+        })
+    };
+    let (yes, no) = (value(&mut b, 4), value(&mut b, 5));
+    let program = b.finish();
+    let mut evaluator = Evaluator::new(&program, 1000);
+    assert_eq!(evaluator.holds(small, &yes.expr), (Outcome::Done, true));
+    assert_eq!(evaluator.holds(small, &no.expr), (Outcome::Done, false));
+}
+
+/// The value is a piece of a function, which can have locals of its own and use others.
+#[test]
+fn conditions_of_values_with_locals() {
+    let mut b = Builder::new();
+    let is_small = b.func("Small.condition", &[("self", T::INT)], T::BOOL, |f| {
+        lt(f.param(0), int(5))
+    });
+    let mut values = Vec::new();
+    b.func("f", &[("n", T::INT)], T::INT, |f| {
+        let (x, let_x) = f.bind("x", int(3));
+        let y = f.name("y", T::INT);
+        let twice = match_on(
+            add(f.get(x), int(1)),
+            vec![(bound(y), add(f.get(y), f.get(y)))],
+        );
+        let (z, var_z) = f.var("z", f.param(0));
+        values = vec![
+            block(vec![let_x.clone()], f.get(x)),
+            block(vec![let_x], twice),
+            block(vec![var_z, assign(z, int(1))], f.get(z)),
+            f.param(0),
+        ];
+        int(0)
+    });
+    let program = b.finish();
+    let mut evaluator = Evaluator::new(&program, 1000);
+    let found = values.iter().map(|value| evaluator.holds(is_small, value));
+    let unknown = (Outcome::Unknown, false);
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [
+            (Outcome::Done, true),
+            (Outcome::Done, false),
+            unknown.clone(),
+            unknown
+        ]
+    );
 }

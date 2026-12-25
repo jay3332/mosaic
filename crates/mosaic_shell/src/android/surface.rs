@@ -8,7 +8,7 @@ use std::ptr::NonNull;
 
 use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle};
 
-use crate::app::{PixelFormat, Target, copy_rect};
+use crate::app::{PixelFormat, Target};
 use crate::geometry::{Damage, PxRect};
 use crate::shell::RawWindow;
 
@@ -201,9 +201,6 @@ impl Picture {
 
 /// Copies an area between pictures. It lies inside of both.
 fn copy(to: &mut [u32], to_stride: usize, from: &[u32], from_stride: usize, area: PxRect) {
-    if to_stride == from_stride {
-        return copy_rect(to, from, to_stride, area);
-    }
     let (x, width) = (area.x as usize, area.width as usize);
     for y in area.y as usize..(area.y + area.height) as usize {
         let (a, b) = (y * to_stride + x, y * from_stride + x);

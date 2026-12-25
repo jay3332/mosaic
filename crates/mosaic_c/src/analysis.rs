@@ -1,20 +1,21 @@
 //! What is known about functions before any of them is written: which can call themselves, which can stop the program, how each takes its
 //! parameters, and which are used as values.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use crate::known::Known;
+use crate::parallel::for_each;
 use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Arm, BinaryOp, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter, JsonOp, PlaceStep, Program,
-    Stmt, StmtKind, TyId, UnaryOp, intrinsics,
+    Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
 };
 
 use crate::context::Param;
 use crate::services::Services;
-use crate::types::layout::{Layouts, Repr};
+use crate::types::layout::{Layouts, Repr, values_in};
 
 /// Facts about functions. See the [module](self).
 pub struct Analysis {
@@ -30,11 +31,20 @@ pub struct Analysis {
     pub values: HashMap<FuncId, TyId>,
     /// Is called by its name somewhere.
     pub called: IndexVec<FuncId, bool>,
-    /// Functions that each function names, as calls or values.
-    mentions: Vec<Vec<usize>>,
-    /// The same for constants.
-    by_global: Vec<(Vec<usize>, Vec<GlobalId>)>,
-    globals: Vec<Vec<GlobalId>>,
+    /// What each function needs, each constant, and the values for the fields of each struct.
+    by_func: Vec<Asks>,
+    by_global: Vec<Asks>,
+    by_struct: Vec<Asks>,
+}
+
+/// What a piece of code needs.
+#[derive(Default)]
+struct Asks {
+    /// Functions that it names, as calls or values.
+    funcs: Vec<FuncId>,
+    globals: Vec<GlobalId>,
+    /// Types of values that come from outside, so that they are checked and get what is missing.
+    reads: Vec<TyId>,
 }
 
 /// What stands in one body.
@@ -44,6 +54,8 @@ struct Sites {
     values: Vec<(FuncId, TyId)>,
     calls_values: Vec<TyId>,
     globals: Vec<GlobalId>,
+    /// Types of values that come from outside.
+    reads: Vec<TyId>,
     stops: bool,
     /// A check is left out.
     relies: bool,
@@ -118,7 +130,11 @@ impl Visitor for Scan<'_, '_> {
             ExprKind::CheckRefined(id, _) => {
                 self.sites.calls.push(self.program.refined[*id].condition)
             }
-            ExprKind::Json(JsonOp::Encode | JsonOp::Decode, _)
+            ExprKind::Json(JsonOp::Decode, _) => {
+                self.sites.reads.push(e.ty);
+                self.sites.stops = true;
+            }
+            ExprKind::Json(JsonOp::Encode, _)
             | ExprKind::Panic(_)
             | ExprKind::Await(_)
             | ExprKind::Spawn(_)
@@ -183,24 +199,21 @@ impl Analysis {
             }
             scan.sites
         };
-        let funcs: IndexVec<FuncId, Sites> = program
-            .funcs
-            .iter()
-            .map(|f| {
-                scan(if let FuncBody::Expr(e) = &f.body {
-                    Some(e)
-                } else {
-                    None
-                })
+        let funcs: IndexVec<FuncId, Sites> = for_each(program.funcs.len(), 512, |i| {
+            scan(match &program.funcs[FuncId::new(i)].body {
+                FuncBody::Expr(e) => Some(e),
+                _ => None,
             })
-            .collect();
+        })
+        .into_iter()
+        .collect();
         let globals: IndexVec<GlobalId, Sites> = program
             .globals
             .iter()
             .map(|g| scan(Some(&g.value.expr)))
             .collect();
 
-        let mut values = HashMap::new();
+        let mut values = HashMap::default();
         let mut called: IndexVec<FuncId, bool> = program.funcs.iter().map(|_| false).collect();
         let mut others = Sites::default();
         let mut rest = Scan {
@@ -210,9 +223,13 @@ impl Analysis {
             services,
             sites: Sites::default(),
         };
-        for field in program.structs.iter().flat_map(|s| s.fields.iter()) {
-            field.default.iter().for_each(|code| rest.expr(&code.expr));
-        }
+        let structs: Vec<Sites> = (program.structs.iter())
+            .map(|s| {
+                let codes = s.fields.iter().filter_map(|f| f.default.as_ref());
+                codes.for_each(|code| rest.expr(&code.expr));
+                std::mem::take(&mut rest.sites)
+            })
+            .collect();
         program
             .contexts
             .iter()
@@ -220,7 +237,10 @@ impl Analysis {
         program.comps.iter().for_each(|comp| rest.component(comp));
         others.calls.append(&mut rest.sites.calls);
         others.values.append(&mut rest.sites.values);
-        for sites in funcs.iter().chain(globals.iter()).chain([&others]) {
+        for sites in (funcs.iter().chain(globals.iter()))
+            .chain(&structs)
+            .chain([&others])
+        {
             values.extend(sites.values.iter().copied());
             sites.calls.iter().for_each(|f| called[*f] = true);
         }
@@ -241,28 +261,24 @@ impl Analysis {
             .collect();
         let relies = spread(program, relies, &edges);
         let params = params(program, calls, layouts, &values, &called);
-        let names = |sites: &Sites| {
-            let mut all: Vec<usize> = sites
-                .calls
-                .iter()
-                .map(|f| target(program, *f).index())
-                .collect();
-            all.extend(
-                sites
-                    .values
-                    .iter()
-                    .map(|(f, _)| target(program, *f).index()),
-            );
-            all.sort_unstable();
-            all.dedup();
-            all
+        let asks = |sites: Sites| Asks {
+            funcs: (sites.calls.iter())
+                .chain(sites.values.iter().map(|(f, _)| f))
+                .map(|f| target(program, *f))
+                .collect(),
+            globals: sites.globals,
+            reads: sites.reads,
         };
-        let mentions = funcs.iter().map(names).collect();
-        let by_global = globals
-            .iter()
-            .map(|sites| (names(sites), sites.globals.clone()))
+        let by_func = (program.funcs.iter().zip(funcs.raw))
+            .map(|(f, mut sites)| {
+                if matches!(f.body, FuncBody::Extern(..)) {
+                    let params = f.locals.raw.iter().take(f.params as usize);
+                    sites.reads.extend(params.map(|l| l.ty));
+                    sites.reads.push(f.ret);
+                }
+                asks(sites)
+            })
             .collect();
-        let globals = funcs.iter().map(|sites| sites.globals.clone()).collect();
         Self {
             params,
             recursive,
@@ -270,33 +286,51 @@ impl Analysis {
             relies,
             values,
             called,
-            mentions,
-            by_global,
-            globals,
+            by_func,
+            by_global: globals.raw.into_iter().map(asks).collect(),
+            by_struct: structs.into_iter().map(asks).collect(),
         }
     }
 
     /// Every function that `roots` may need, in the order of the program.
-    pub fn reachable(&self, roots: impl IntoIterator<Item = FuncId>) -> Vec<FuncId> {
-        let (mut seen, mut seen_globals) = (BitSet::new(), BitSet::new());
-        let mut waiting: Vec<usize> = roots.into_iter().map(Idx::index).collect();
-        while let Some(at) = waiting.pop() {
-            if seen.contains(at) {
-                continue;
-            }
-            seen.insert(at);
-            waiting.extend(&self.mentions[at]);
-            let mut globals = self.globals[at].clone();
-            while let Some(global) = globals.pop() {
-                if !seen_globals.contains(global.index()) {
-                    seen_globals.insert(global.index());
-                    let (funcs, more) = &self.by_global[global.index()];
-                    waiting.extend(funcs);
-                    globals.extend(more);
+    pub fn reachable(
+        &self,
+        program: &Program,
+        roots: impl IntoIterator<Item = FuncId>,
+    ) -> Vec<FuncId> {
+        let (mut funcs, mut globals, mut types) = (BitSet::new(), BitSet::new(), BitSet::new());
+        let mut waiting = Asks {
+            funcs: roots.into_iter().collect(),
+            ..Asks::default()
+        };
+        loop {
+            let found = if let Some(func) = waiting.funcs.pop() {
+                (funcs.insert(func.index())).then(|| &self.by_func[func.index()])
+            } else if let Some(global) = waiting.globals.pop() {
+                (globals.insert(global.index())).then(|| &self.by_global[global.index()])
+            } else if let Some(ty) = waiting.reads.pop() {
+                if !types.insert(ty.index()) {
+                    continue;
                 }
+                waiting.reads.extend(values_in(program, ty));
+                match program.types.get(ty) {
+                    Ty::Refined(id) => {
+                        let refined = &program.refined[*id];
+                        waiting.funcs.push(target(program, refined.condition));
+                        None
+                    }
+                    Ty::Struct(id, _) => Some(&self.by_struct[id.index()]),
+                    _ => None,
+                }
+            } else {
+                return funcs.iter().map(FuncId::new).collect();
+            };
+            if let Some(asks) = found {
+                waiting.funcs.extend(&asks.funcs);
+                waiting.globals.extend(&asks.globals);
+                waiting.reads.extend(&asks.reads);
             }
         }
-        seen.iter().map(|i| FuncId(i as u32)).collect()
     }
 
     /// Whether a function is only ever used as a value, so that it needs no form for calls by name.
@@ -313,7 +347,7 @@ fn edges(
     globals: &IndexVec<GlobalId, Sites>,
     values: &HashMap<FuncId, TyId>,
 ) -> Vec<Vec<usize>> {
-    let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::new();
+    let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::default();
     for (func, ty) in values {
         of_type
             .entry(layouts.base(*ty))

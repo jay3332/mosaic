@@ -1,11 +1,15 @@
 //! Dumps, and the problems found in interfaces: none in those that are made well, and in broken ones exactly what is
 //! broken.
 
-use mosaic_abi::{Align, Anchor, Axis, EventId, Extent, NodeKind, Overflow, PropId, Role};
+use mosaic_abi::{
+    Align, Anchor, Axis, EventId, Extent, Interaction, NodeKind, Overflow, PropId, Role,
+};
 
 use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
 use super::{Spec, World, block, column, px, row, string, text, view};
-use crate::{AccessActions, Called, Checks, NodeId, Point, Problem, ProblemKind, Scene, Value};
+use crate::{
+    AccessActions, Called, Checks, Cond, NodeId, Point, Problem, ProblemKind, Scene, Size, Value,
+};
 
 type Kind = ProblemKind;
 
@@ -264,6 +268,46 @@ fn broken_forms() {
         ),
     ];
     check(cases, 640.0, 900.0);
+}
+
+/// A row that draws its ring inside has no use for room around it.
+#[test]
+fn a_ring_inside_is_not_cut() {
+    let list = |row: Spec| {
+        let rows = column().wide().with([row.wide()]);
+        view(NodeKind::Scroll).wide().high(60.0).with([rows])
+    };
+    let row = || LIGHT.button("Harbor");
+    let mut world = shown(&column().wide().with([list(row())]), 300.0, 200.0, 1.0);
+    expect("ring outside", &mut world, &[(Kind::FocusRing, "Harbor")]);
+    let inside = row().when(
+        Cond::Interaction(Interaction::FocusVisible),
+        &[(PropId::FocusRing, Value::Color(0))],
+    );
+    let mut world = shown(&column().wide().with([list(inside)]), 300.0, 200.0, 1.0);
+    expect("ring inside", &mut world, &[]);
+}
+
+/// Rows in a card reach to its edges on purpose, and one that is only moved doesn't.
+#[test]
+fn a_layout_may_reach_out_on_both_sides() {
+    for (left, right, expected) in [
+        (-16.0, 16.0, &[][..]),
+        (-16.0, 0.0, &[(Kind::Outside, "Harbor")][..]),
+    ] {
+        let mut world = World::new(300.0, 200.0);
+        world.host.arrange = Some(Box::new(move |host, cx, _, limits| {
+            let width = limits.width - left + right;
+            let size = cx.place(host, 0, left, 0.0, Some(width), None);
+            Size::new(limits.width, size.height)
+        }));
+        let row = row().fill(LIGHT.surface).wide().with([text("Harbor")]);
+        let layout = view(NodeKind::Custom).wide().with([row]);
+        world.add(column().wide().pad(24.0).with([layout]));
+        world.frame();
+        world.frame();
+        expect("reaching out", &mut world, expected);
+    }
 }
 
 fn field_without_name() -> Spec {
@@ -703,6 +747,21 @@ fn small_links() {
 }
 
 #[test]
+fn links_that_lead_nowhere() {
+    let link = |to: &str| {
+        text("Read on")
+            .font(12.0, 16.0, 400)
+            .p(PropId::Href, string(to))
+    };
+    let mut world = plain([link("#")]);
+    let found = problems(&mut world);
+    assert!(found[0].message.starts_with("\"#\" in Text"), "{found:?}");
+    expect("nowhere", &mut world, &[(Kind::Link, "Read on")]);
+    let mut world = plain([link("https://example.org")]);
+    expect("link", &mut world, &[]);
+}
+
+#[test]
 fn reached_by_keyboard() {
     let hot = |event| block(60.0, 30.0, LIGHT.soft).on(event);
     let focusable = |s: Spec| s.p(PropId::Focusable, Value::Bool(true));
@@ -748,6 +807,9 @@ fn space_that_is_empty() {
             .named("around")
             .with([row().size(100.0, 40.0).with([row().size(80.0, 40.0)])]),
     ]);
+    // As high as all of it.
+    world.resize(390.0, 400.0, 1.0);
+    world.frame();
     expect(
         "empty",
         &mut world,

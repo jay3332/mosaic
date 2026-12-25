@@ -112,7 +112,18 @@ impl Scene {
         }
         painter.save();
         painter.clip_rrect(&to_px(clip).into());
-        painter.fill_rect(to_px(clip), Color::hex(self.backdrop));
+        if let Some(color) = self.backdrop {
+            if color & 0xff != 0xff {
+                // What was painted before must not shine through.
+                let behind = if self.themes[0].dark {
+                    0xff
+                } else {
+                    0xffff_ffff
+                };
+                painter.fill_rect(to_px(clip), Color::hex(behind));
+            }
+            painter.fill_rect(to_px(clip), Color::hex(color));
+        }
         let geometry = Geometry {
             nodes: &self.nodes,
             old: &self.old,
@@ -456,6 +467,7 @@ impl Walk<'_> {
         }
         let scale = side as f32 / own;
         let lines = icon.lines * scale;
+        let rule = icon.icon.fill_rule;
         let x = inside.left + (inside.width() as i32 - side as i32) / 2;
         let y = inside.top + (inside.height() as i32 - side as i32) / 2;
         if let Some(instead) = self.instead {
@@ -466,13 +478,13 @@ impl Walk<'_> {
             self.painter.save();
             self.painter
                 .transform(&Affine::translate(x as f32, y as f32));
-            paint_icon(self.painter, &icon.path, scale, lines, color);
+            paint_icon(self.painter, &icon.path, scale, lines, rule, color);
             self.painter.restore();
             return;
         }
         let number = self
             .glyphs
-            .icon(icon.number, &icon.path, scale, side, lines);
+            .icon(icon.number, &icon.path, scale, side, lines, rule);
         if let Drawn::Mask(mask) = self.glyphs.get(number) {
             self.painter
                 .glyphs(&[PlacedGlyph { mask, x, y }], &color.into());

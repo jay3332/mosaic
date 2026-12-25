@@ -32,9 +32,10 @@ typedef uint32_t mos_char;
 #define MOS_STR_MOST (SIZE_MAX > UINT32_MAX ? UINT32_MAX - 64 : (uint32_t)INT32_MAX / 2)
 
 // How much is allocated for this many bytes. Sizes grow in steps of about an eighth to a quarter, so appending within a step is in place,
-// and appending many times costs time in proportion to the result, without storing a capacity.
+// and appending many times costs time in proportion to the result, without storing a capacity. There is always room for one byte more, where
+// `mos_foreign_text` writes the zero that C wants. Nothing else can count on a zero there.
 MOS_INLINE size_t mos_str_size(uint32_t bytes) {
-  size_t size = sizeof(mos_text) + (size_t)bytes;
+  size_t size = sizeof(mos_text) + (size_t)bytes + 1;
   if (size <= 64) return (size + 15) & ~(size_t)15;
 #if defined(MOS_BUILTINS)
   int top = 8 * (int)sizeof(unsigned long long) - 1 - __builtin_clzll(size - 1);
@@ -103,11 +104,12 @@ typedef struct mos_part {
     double f;
   } as;
 } mos_part;
-enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES };
+enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES, MOS_PART_FLOAT32 };
 #define MOS_S(x) {MOS_PART_STR, {.s = (x)}}
 #define MOS_I(x) {MOS_PART_INT, {.i = (x)}} // int and smaller, int64
 #define MOS_U(x) {MOS_PART_UINT, {.u = (x)}}
-#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}} // float, float32
+#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}}
+#define MOS_F32(x) {MOS_PART_FLOAT32, {.f = (x)}}
 #define MOS_C(x) {MOS_PART_CHAR, {.u = (x)}}
 #define MOS_B(x) {MOS_PART_BOOL, {.u = (x)}}
 #define MOS_RATIO(x) {MOS_PART_RATIO, {.f = (x)}}

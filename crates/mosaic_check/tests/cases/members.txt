@@ -105,7 +105,7 @@ const g: int = .dot
 >> type.unknown_implied 2:19 `dott`: `Shape` has nothing named `.dott`
 >>   fix (likely): use `.dot`: 2:19 `dott` -> `dot`
 >> name.not_a_value 3:18 `.circle`: the case `circle` of `Shape` has a payload, so it needs one here
->>   1:34 `float`: declared here
+>>   1:26 `radius`: declared here
 >>   note: it takes `radius: float`
 >> call.arguments 4:23 `1`: `dot` takes no arguments, and is given 1
 >> call.unknown_name 5:26 `size`: `circle` has no parameter `size`
@@ -114,7 +114,7 @@ const g: int = .dot
 >> type.unknown 7:12 `dot`: nothing here says which type `.dot` belongs to
 >>   note: write the type before it: `Direction.dot`
 >> type.unknown_implied 8:17 `dot`: `int` has nothing named `.dot`
->>   note: it has `.from`, `.greatest`, `.least`, `.parse` and `.zero`
+>>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
 
 ## cases and name
 enum Color2 { case red  case green }
@@ -197,7 +197,38 @@ func g() -> int {
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = x`
 >> assign.map_entry 16:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   16:10 `add`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 16:9 `.` -> `?.`
+
+## mutating functions of one name
+extend<T> List<T> {
+  mutating func cut(at: int) { self = slice(0, at) }
+}
+extend<T> List<T> {
+  mutating func cut(from: int, to: int) { self = slice(from, to) }
+}
+extend<T> List<T> {
+  func cut(from: int, to: int, step: int) -> int = to - from + step
+}
+func a() -> int {
+  var xs = [1, 2, 3]
+  xs.cut(at: 2)
+  xs.cut(from: 0, to: 1)
+  return xs.count + xs.cut(1, 2, 3)
+}
+func b(xs: List<int>) {
+  xs.cut(from: 0, to: 1)
+}
+func c() {
+  var xs = [1]
+  let f: (int) -> void = xs.cut
+}
+>> assign.mutating 17:3 `xs`: `xs` is a parameter, so it can't be changed by `cut`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
+>> warning name.unused 21:7 `f`: nothing uses the name `f`
+>>   fix (certain): use `_` where a value isn't needed: 21:7 `f` -> `_`
+>> name.not_a_value 21:26 `xs.cut`: `cut` changes the value it is called on, so it can only be called
+>>   note: a lambda can call it: `() => xs.cut(…)`
 
 ## self in a static function
 struct Counter { count: int }
@@ -286,10 +317,11 @@ func c() -> Map<string, string> {
 >>   fix (certain): remove the entry: 4:3 `m["a"] = none` -> `m.remove("a")`
 >> assign.map_entry 9:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   9:10 `push`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 9:9 `.` -> `?.`
 >> assign.map_entry 10:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   10:10 `0`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
 >> assign.map_entry 15:3 `m["a"]`: an entry of a map can't be changed with an operator, because it may be missing
 >>   fix (likely): start with `""` when there is no entry: 15:3 `m["a"] += "b"` -> `m["a"] = (m["a"] ?? "") + "b"`
 
@@ -312,6 +344,25 @@ func e(s: string) -> string = s.toUpperCase()
 >>   fix (likely): use `count`: 4:35 `cout` -> `count`
 >> type.unknown_member 5:33 `toUpperCase`: `string` has no member `toUpperCase`
 >>   fix (certain): use `upper`: 5:33 `toUpperCase` -> `upper`
+
+## corners of the window that layers don't know
+component A {
+  Column {
+    Layer(anchor: .window_bottom_start) { "a" }
+    Layer(anchor: .window_top_left) { "a" }
+    Layer(anchor: .window_bottom_right) { "a" }
+    Layer(anchor: Anchor.window_top_start) { "a" }
+    Layer(anchor: .window_bottom, width: 100%) { Text("a", align_self: .bottom_start) }
+  }
+}
+>> type.unknown_implied 3:20 `window_bottom_start`: `Anchor` has nothing named `.window_bottom_start`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_bottom, width: 100%` gives it the whole edge, and `align_self: .bottom_start` puts a view in it into the corner.
+>> type.unknown_implied 4:20 `window_top_left`: `Anchor` has nothing named `.window_top_left`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.
+>> type.unknown_implied 5:20 `window_bottom_right`: `Anchor` has nothing named `.window_bottom_right`
+>>   fix (likely): use `.window_bottom_end`: 5:20 `window_bottom_right` -> `window_bottom_end`
+>> type.unknown_member 6:26 `window_top_start`: `Anchor` has no member `window_top_start`
+>>   note: A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.
 
 ## members with the same name are used
 struct V { minor: int, minor: string }
@@ -346,3 +397,25 @@ func o() -> int = C.zero + C.zero()
 >>   16:9 `zero`: the first one is here
 >> type.duplicate_member 18:15 `zero`: there is already a member with the name `zero`
 >>   16:9 `zero`: the first one is here
+
+## the parts of a result
+struct Colors { back: Color = #000000 }
+func a(text: string) -> Colors? = json.decode<Colors>(text).ok()
+func b(text: string) -> Colors? = json.decode<Colors>(text).ok
+func c(text: string) {
+  let found = json.decode<Colors>(text)
+  if let .error(reason) = found { print("$reason") }
+  print("${found.error} ${found.err()}")
+}
+>> type.unknown_member 2:61 `ok`: `Result<Colors, JsonError>` has no member `ok`
+>>   note: `value` is what it holds, or `none` after a failure
+>>   fix (certain): use `value`: 2:61 `ok()` -> `value`
+>> type.unknown_member 3:61 `ok`: `Result<Colors, JsonError>` has no member `ok`
+>>   note: `value` is what it holds, or `none` after a failure
+>>   fix (likely): use `value`: 3:61 `ok` -> `value`
+>> type.not_describable 6:43 `reason`: a `JsonError` has no text
+>>   note: `extend JsonError: Describable { … }` gives it
+>> type.unknown_member 7:18 `error`: `Result<Colors, JsonError>` has no member `error`
+>>   note: `if let .error(reason) = … { … }` takes the error out of it
+>> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
+>>   note: `if let .error(reason) = … { … }` takes the error out of it

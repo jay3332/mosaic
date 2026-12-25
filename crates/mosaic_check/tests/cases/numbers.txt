@@ -38,8 +38,7 @@ component Bar {
   property count: int
   Progress(label: "Steps done", value: done / count)
 }
->> type.mismatch 1:42 `done / count`: this is an `int`, and a `Ratio` is expected
->>   note: whole numbers divide without a fraction, so 1 of 3 would be 0%
+>> type.whole_division 1:42 `done / count`: `done / count` has no fraction: between `int`s, 2 / 3 is 0
 >>   fix (likely): divide with a fraction: 1:42 `done / count` -> `float(done) / float(count) * 1x`
 >> warning number.whole_share 2:43 `done / count`: `done / count` has no fraction, so this is 0% until it is 100%
 >>   note: both are whole numbers, and so is what their division gives
@@ -47,19 +46,43 @@ component Bar {
 >> warning number.whole_share 3:55 `done / count`: `done / count` has no fraction, so this is 0% until it is 100%
 >>   note: both are whole numbers, and so is what their division gives
 >>   fix (likely): divide with a fraction: 3:49 `float(done / count)` -> `float(done) / float(count)`
->> type.mismatch 4:47 `(done + 1) / count`: this is an `int64`, and a `Ratio?` is expected
->>   note: whole numbers divide without a fraction, so 1 of 3 would be 0%
+>> type.whole_division 4:47 `(done + 1) / count`: `(done + 1) / count` has no fraction: between `int64`s, 2 / 3 is 0
 >>   fix (likely): divide with a fraction: 4:47 `(done + 1) / count` -> `(done + 1).to_float() / count.to_float() * 1x`
 >> type.mismatch 5:42 `done * 100 / count`: this is an `int`, and a `Ratio` is expected
 >>   fix (likely): say that it counts percent: 5:42 `done * 100 / count` -> `done * 100 / count * 1%`
->> type.mismatch 6:30 `done / 100`: this is an `int`, and a `Ratio` is expected
->>   note: whole numbers divide without a fraction, so 1 of 3 would be 0%
+>> type.whole_division 6:30 `done / 100`: `done / 100` has no fraction: between `int`s, 2 / 3 is 0
 >>   fix (likely): divide with a fraction: 6:30 `done / 100` -> `float(done) / 100 * 1x`
 >> type.mismatch 7:33 `percent`: this is an `int`, and a `Ratio` is expected
 >>   note: if it counts percent, write `percent * 1%`, and a share is `float(part) / float(all) * 1x`
->> type.mismatch 14:40 `done / count`: this is an `int`, and a `Ratio` is expected
->>   note: whole numbers divide without a fraction, so 1 of 3 would be 0%
+>> type.whole_division 14:40 `done / count`: `done / count` has no fraction: between `int`s, 2 / 3 is 0
 >>   fix (likely): divide with a fraction: 14:40 `done / count` -> `float(done) / float(count) * 1x`
+
+## divisions of whole numbers beside a `float`
+func strength(i: int, n: int) -> float = 1.0 - 0.85 * ((n - i) / n)
+func half(n: int) -> float = n / 2 + 0.5
+func small(a: int, b: int, x: float32) -> float32 = x * (a / b)
+func large(a: int64, b: int64) -> float = (a / b) * 0.5
+func row(i: int, columns: int, height: px) -> List<px> = [height * (i / columns), 4px * (i / columns)]
+func other(a: int, b: int) -> float = 0.5 * (a * b)
+func nearest(a: int, b: uint8, x: float32) -> float32 = x * a + (b * x)
+>> type.whole_division 1:56 `(n - i) / n`: `(n - i) / n` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float((n - i) / n)`
+>>   fix (likely): divide with a fraction: 1:56 `(n - i) / n` -> `float(n - i) / float(n)`
+>> type.whole_division 2:30 `n / 2`: `n / 2` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(n / 2)`
+>>   fix (likely): divide with a fraction: 2:30 `n / 2` -> `float(n) / 2`
+>> type.whole_division 3:58 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b).to_float32()`
+>>   fix (likely): divide with a fraction: 3:58 `a / b` -> `(float(a) / float(b)).to_float32()`
+>> type.whole_division 4:44 `a / b`: `a / b` has no fraction: between `int64`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `(a / b).to_float()`
+>>   fix (likely): divide with a fraction: 4:44 `a / b` -> `a.to_float() / b.to_float()`
+>> type.operator 6:39 `0.5 * (a * b)`: `*` doesn't work between a number and an `int`
+>>   fix (certain): make the `int` a `float`: 6:45 `(a * b)` -> `float(a * b)`
+>> type.operator 7:57 `x * a`: `*` doesn't work between a `float32` and an `int`
+>>   fix (likely): make the `int` a `float32`: 7:61 `a` -> `float(a).to_float32()`
+>> type.operator 7:66 `b * x`: `*` doesn't work between a `uint8` and a `float32`
+>>   fix (certain): make the `uint8` a `float32`: 7:66 `b` -> `float32(b)`
 
 ## dimensions that don't go together
 func a(w: px) -> px = w + 1
@@ -191,6 +214,20 @@ func g(x: float) -> bool = x in 0.0..1.0
 >>   5:38 `2`: here too
 >>   fix (certain): write it as a text: 5:35 `1` -> `"1"`, 5:38 `2` -> `"2"`
 >> type.operator 6:31 `5`: `in` looks into a list, a set, the keys of a map or a range, and this is an `int`
+
+## what is looked for takes on the type of the items
+enum Way { case up  case down }
+func same<T>(value: T) -> T = value
+func a(way: Way) -> bool = way in [.up] && .up in [way] && same(.up) in [way]
+func b() -> bool = [1.5].flat_map(_ => []) in [[1, 2], []]
+func c() -> bool = [1, 2].compact_map(_ => none) in [[1], []]
+func d() -> bool = [1, 2].map(_ => { return -1 }) in [[1, 2]]
+func e() -> bool = same([:]) in [[1: "a"]]
+func f(x: int64) -> bool = x in [1, 2] && same<float>(1) in [1, 2]
+func g(x: int8) -> bool = x in 1..3 && x in [3]
+func h() -> bool = same([]) in [[]]
+>> type.unknown 10:25 `[]`: nothing here says which type the items of `[]` have
+>>   note: write the type where the value goes, as in `let names: List<string> = []`
 
 ## ranges
 func a() -> List<int> = [1..3].flat_map(r => [1])

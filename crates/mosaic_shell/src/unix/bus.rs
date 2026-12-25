@@ -687,8 +687,15 @@ impl Writer {
         self.u32(u32::from(value));
     }
 
-    /// A string or an object path.
+    /// A string or an object path. The bus closes the connection of a program that sends a zero byte inside of one.
     pub(super) fn string(&mut self, value: &str) {
+        let whole;
+        let value = if value.contains('\0') {
+            whole = value.replace('\0', "\u{fffd}");
+            &whole
+        } else {
+            value
+        };
         self.u32(value.len() as u32);
         self.bytes.extend_from_slice(value.as_bytes());
         self.bytes.push(0);
@@ -832,6 +839,17 @@ mod tests {
         assert_eq!(r.bool(), Some(true));
         assert_eq!(r.u32(), Some(99));
         assert!(r.is_empty() && r.u32().is_none());
+    }
+
+    #[test]
+    fn strings_have_no_zero_inside() {
+        let bytes = message("su", |w| {
+            w.string("a\0b");
+            w.u32(5);
+        });
+        let (m, _) = parse(&bytes).unwrap();
+        let mut r = m.body();
+        assert_eq!((r.string(), r.u32()), (Some("a\u{fffd}b"), Some(5)));
     }
 
     #[test]

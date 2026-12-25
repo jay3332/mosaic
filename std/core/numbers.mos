@@ -34,18 +34,50 @@ export extend int {
     }
     return result
   }
-  /// Digits with separators: `1234567.grouped()` is `"1,234,567"`.
-  func grouped(separator: string = ",") -> string {
-    let digits = "$self".trim_prefix("-")
+  /// At least `width` digits, with zeros in front.
+  func padded(width: int) -> string = "$self".pad_start(width, '0')
+}
+
+export extend int {
+  /// Parses a whole number with an optional sign and digits of another base from 2 to 36: `int.parse("ff", base: 16)` is 255.
+  /// Upper and lower case are the same. Gives `none` for anything else, including values out of range.
+  static func parse(text: string, base: int) -> int? {
+    if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
+    let is_negative = text.has("-", at: 0)
+    let digits = if is_negative || text.has("+", at: 0) { text.slice(1) } else { text }
+    if digits.is_empty { return none }
+    // Below zero there is one number more.
+    var value = 0
+    for c in digits.chars() {
+      let digit = if c.is_digit() {
+        c.code - 48
+      } else if c >= 'a' && c <= 'z' {
+        c.code - 87
+      } else if c >= 'A' && c <= 'Z' {
+        c.code - 55
+      } else {
+        return none
+      }
+      if digit >= base { return none }
+      if value < (int.least + digit) / base { return none }
+      value = value * base - digit
+    }
+    if is_negative { return value }
+    return if value == int.least { none } else { -value }
+  }
+  /// Its digits in another base from 2 to 36, in lower case: `255.text(base: 16)` is `"ff"`.
+  func text(base: int) -> string {
+    if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    var left = if self < 0 { self } else { -self }
     var out = ""
-    for (i, c) in digits.chars().enumerated() {
-      if i > 0 && (digits.count - i) % 3 == 0 { out = "$out$separator" }
-      out = "$out$c"
+    while left != 0 || out == "" {
+      let digit = -(left % base)
+      out = "${digits.slice(digit, digit + 1)}$out"
+      left /= base
     }
     return if self < 0 { "-$out" } else { out }
   }
-  /// At least `width` digits, with zeros in front.
-  func padded(width: int) -> string = "$self".pad_start(width, '0')
 }
 
 export extend int64 {
@@ -102,7 +134,7 @@ export extend float {
   const pi: float = 3.141592653589793
   const infinity: float = 1.0 / 0.0
 
-  /// Parses a decimal number, with an optional sign and exponent.
+  /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them.
   static intrinsic func parse(text: string) -> float?
   /// Nearest whole number; halves go away from zero. Stops when out of range for `int`.
   intrinsic func round() -> int
@@ -120,6 +152,8 @@ export extend float {
   intrinsic func sqrt() -> float
   /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero.
   intrinsic func fixed(digits: int) -> string
+  /// The nearest number with at most this many decimals: `37.7777778.rounded(to: 2)` is `37.78`. Halves go away from zero.
+  func rounded(to: int) -> float = float.parse(fixed(to)) ?? self
   /// True for the result of `0.0 / 0.0`.
   func is_nan() -> bool = self != self
   /// Distance from zero.
@@ -188,25 +222,26 @@ extend string: Comparable {
   func compare(other: string) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
+// Dimensions can be NaN too, which has its place in the order of `float`.
 extend px: Comparable {
   func compare(other: px) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+    if self < other { .less } else if self > other { .greater } else { (self / 1px).compare(other / 1px) }
 }
 extend fr: Comparable {
   func compare(other: fr) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+    if self < other { .less } else if self > other { .greater } else { (self / 1fr).compare(other / 1fr) }
 }
 extend deg: Comparable {
   func compare(other: deg) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+    if self < other { .less } else if self > other { .greater } else { (self / 1deg).compare(other / 1deg) }
 }
 extend Duration: Comparable {
   func compare(other: Duration) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+    if self < other { .less } else if self > other { .greater } else { (self / 1ms).compare(other / 1ms) }
 }
 extend Ratio: Comparable {
   func compare(other: Ratio) -> Order =
-    if self < other { .less } else if self > other { .greater } else { .equal }
+    if self < other { .less } else if self > other { .greater } else { (self / 100%).compare(other / 100%) }
 }
 extend ByteSize: Comparable {
   func compare(other: ByteSize) -> Order =

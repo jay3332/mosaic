@@ -212,7 +212,7 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     near(
         "Stepper",
         "NumberField(…)",
-        "`NumberField` changes a number with two buttons, and `Steps` shows how far along somebody is.",
+        "`NumberField` takes a whole number, typed or changed with two buttons, and `Steps` shows how far along somebody is.",
     ),
     near(
         "Form",
@@ -338,7 +338,8 @@ const POSITION: &str =
     "A child of a `Box` finds its place with `align_self: .top_end`, `offset_x` and `offset_y`.";
 const SPACE_START: &str =
     "`start` is the left side, and the right one in languages that are written from right to left.";
-const SHOWN: &str = "Show a view only sometimes with `if visible { … }`.";
+/// The checker says it with the names of the call.
+pub(crate) const SHOWN: &str = "Show a view only sometimes with `if visible { … }`.";
 const PICTURE: &str =
     "`source` takes a picture: `asset(\"cover.jpg\")` or `image.url(\"https://…\")`.";
 const LINES: &str = "`underline: true` and `strikethrough: true` are arguments of `Text`.";
@@ -530,14 +531,9 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     gone("visible", SHOWN),
     gone("isVisible", SHOWN),
     gone("show", SHOWN),
-    gone(
-        "isOpen",
-        "What is open is shown by an `if`: `if open { Dialog(title: \"…\", on close => open = false) { … } }`.",
-    ),
-    gone(
-        "isPresented",
-        "What is open is shown by an `if`: `if open { Dialog(title: \"…\", on close => open = false) { … } }`.",
-    ),
+    gone("open", SHOWN),
+    gone("isOpen", SHOWN),
+    gone("isPresented", SHOWN),
     near(
         "isOn",
         "value: bind on",
@@ -609,8 +605,10 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     same("contentMode", "fit"),
     same("resizeMode", "fit"),
     same("contentScale", "fit"),
-    same("href", "to"),
-    same("destination", "to"),
+    same("to", "href"),
+    same("destination", "href"),
+    same("url", "href"),
+    same("link", "href"),
     same("alt", "label"),
     same("ariaLabel", "label"),
     same("accessibilityLabel", "label"),

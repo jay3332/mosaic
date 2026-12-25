@@ -17,7 +17,8 @@
 //!
 //! Most views are one element. [`Form`] says which are more: [`ViewCss::classes`] has the classes of each, the outermost first, and children go into the
 //! last one, [`Form::content`]. All classes that change, inline styles and custom properties belong to the outermost one, also those that a call adds.
-//! With [`ViewCss::has_gradient`] the first child in it is `<i class=g></i>`.
+//! With [`ViewCss::has_gradient`] the first child in it is `<i class=g></i>`. With [`ViewCss::around`] the view is in one more element.
+//! In an `Image`, `Icon` or `Canvas` of two elements, the inner one is only the picture: `src` and `alt`, `viewBox` and the path, or what is drawn.
 //!
 //! # Values
 //!
@@ -38,6 +39,7 @@
 
 mod cascade;
 mod finish;
+mod form;
 mod layout;
 mod length;
 mod look;
@@ -49,6 +51,7 @@ mod rules;
 mod selector;
 mod setting;
 mod sheet;
+mod shortest;
 mod slot;
 mod state;
 mod symbol;
@@ -67,7 +70,7 @@ use mosaic_base::IndexVec;
 use mosaic_ir::style::{Slot, Style};
 use mosaic_ir::{CompId, Expr, Program, ThemeId};
 
-pub use layout::Form;
+pub use form::Form;
 pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;
@@ -243,6 +246,9 @@ pub struct ViewCss {
     pub form: Form,
     /// The classes of each element, with spaces between them.
     pub classes: Vec<String>,
+    /// The classes of a `<div>` around the view, which only some pictures and views with `aspect` in a `Scroll` for both axes have. It is what comes and
+    /// goes with the view, and has nothing else in it. Values, classes that change, listeners and motion belong to the view.
+    pub around: Option<String>,
     /// Classes of the outermost element that the program switches.
     pub toggles: Vec<Toggle>,
     /// What the program sets for the outermost element.

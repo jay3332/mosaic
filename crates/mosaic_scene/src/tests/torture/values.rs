@@ -270,6 +270,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
                 tracking: pick(r, &[0.0, 0.0, 1.5]),
                 italic: one_in(r, 4),
                 tabular: one_in(r, 4),
+                ligatures: !one_in(r, 4),
             }))
         }
         P::Text if texts => text(r),
@@ -284,7 +285,8 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
             name: "check".into(),
             size: pick(r, &[24.0, 0.0]),
             path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18z", "", "nonsense"]).into(),
-            stroke: 2.0,
+            stroke: pick(r, &[2.0, 0.0]),
+            fill_rule: pick(r, &[crate::FillRule::NonZero, crate::FillRule::EvenOdd]),
         })),
         P::Animate => Value::Motion(Rc::new(motion(r, any))),
         P::Enter | P::Exit => Value::Transition(Rc::new(transition(r, any))),

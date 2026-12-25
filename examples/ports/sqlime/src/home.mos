@@ -1,0 +1,144 @@
+//! The first screen: the text, what can be done with it, and what came out.
+
+import bars.{CommandBar, TopBar}
+import editor.editor.{CodeEditor}
+import playground.{is_home, playground}
+import result.{Result, StatusLine}
+import sqlite.{sqlite}
+
+/// What is around all screens. Keys that nobody else gets come here. In a screen of the `Router` they would be lost.
+export component Frame {
+  property children: View
+  consume playground
+  consume router
+  consume window
+
+  computed title = match router.path {
+    case "/settings" => "SQLite Playground / Settings"
+    case "/about" => "SQLite Playground / About"
+    case _ => if playground.database.has_name { playground.database.name } else { "SQLite Playground" }
+  }
+  watch title { window.set_title(title) }
+
+  func used(k: Key) -> bool {
+    if k.command && k.named is .enter {
+      playground.run()
+    } else if k.shortcut("o") {
+      playground.choose_file()
+    } else if k.shortcut("u") {
+      playground.ask_url()
+    } else if k.shortcut("s") {
+      playground.save()
+    } else if k.shortcut("/") {
+      playground.show_tables()
+    } else {
+      return false
+    }
+    return true
+  }
+
+  Box(width: .fill, height: .fill, on key(k) => is_home(router.path) && used(k)) {
+    children
+    if playground.is_asking { OpenUrl() }
+  }
+}
+
+export component Home {
+  consume playground
+  consume router
+  consume sqlite
+  state version = ""
+  /// How high somebody has made the editor by pulling at its corner.
+  state pulled = 0px
+  state pulled_from = 0px
+
+  computed is_wide = self.width >= 640px
+
+  mount {
+    version = sqlite.version()
+    playground.visit(router.path)
+  }
+  watch router.path { playground.visit(router.path) }
+
+  Scroll(
+    width: .fill,
+    height: .fill,
+    pad_x: if is_wide { space.xl } else { 0px },
+    pad_top: if is_wide { space.lg } else { 0px },
+    pad_bottom: space.lg,
+  ) {
+    Column(width: .fill, max_width: 1280px) {
+      TopBar(is_wide: is_wide)
+      Box(width: .fill, align: .bottom_start) {
+        // A database that was just opened makes it new, and so it gets the keyboard.
+        for times in [playground.opened] key times {
+          CodeEditor(
+            code: playground.code,
+            label: "SQL",
+            placeholder: "select * from ...",
+            min_height: max(if is_wide { 128px } else { 80px }, pulled),
+            pad_bottom: if is_wide { control.height + space.xs } else { space.sm },
+            on change(code) => playground.edit(code),
+          )
+        }
+        if is_wide {
+          Row(width: .fill, pad: space.xs) {
+            CommandBar(is_wide: true)
+            Spacer()
+            Text(version, font: font.small, color: color.text_muted, overflow: .ellipsis)
+            Corner(on drag(d) {
+              if d.phase is .started { pulled_from = max(pulled, 128px) }
+              pulled = max(pulled_from + d.offset.y, 0px)
+            })
+          }
+        }
+      }
+      if !is_wide {
+        CommandBar(is_wide: false, pad_x: space.lg, pad_y: space.sm)
+      }
+      Column(width: .fill, pad_top: space.sm, pad_x: if is_wide { 0px } else { space.lg }) {
+        // Another key makes it new, and so it fades in, also when it says the same as before.
+        for run in [playground.runs] key run { StatusLine(enter: Transition(opacity: 40%)) }
+        Result(is_wide: is_wide)
+      }
+    }
+  }
+}
+
+/// The corner that makes the editor higher, for a mouse.
+component Corner {
+  event drag(d: Drag)
+  Box(align_self: .end, size: 16px, cursor: .resize_vertical, hidden: true, on drag(d) => drag(d)) {
+    Lines(size: 14px)
+  }
+}
+
+draw Lines(ink: Color = color.line_strong) {
+  func paint(canvas: Canvas, size: Size) {
+    for reach in [5px, 10px] {
+      let far = size.width - 2px
+      canvas.line(Point(far - reach, far), Point(far, far - reach), Stroke(1px, ink))
+    }
+  }
+}
+
+component OpenUrl {
+  consume playground
+  state url = ""
+
+  Dialog(
+    title: "Open url",
+    actions: Button(use Primary, disabled: url.trim() == "", on click => playground.open_url(url)) { "Open" },
+    on close => playground.ask_no_more(),
+  ) {
+    TextField(
+      label: "Address of a database",
+      hint: "A script that ends with .sql, or a link that somebody has shared",
+      placeholder: "https://path/to/database.sql",
+      input: .url,
+      autofocus: true,
+      value: bind url,
+      on submit => playground.open_url(url),
+    )
+  }
+}

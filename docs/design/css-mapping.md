@@ -48,6 +48,7 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
+.limit > :empty { display: none; }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
@@ -272,7 +273,7 @@ Words used in the tables:
 | `.fit(min: 240px)` | `repeat(auto-fill, minmax(min(240px, 100%), 1fr))` |
 | `[200px, .hug, 2fr]` | `200px max-content minmax(0, 2fr)` |
 
-A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`.
+A `Grid` with `.fit` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`. While it is empty it isn't shown, because its lower edge would count as the baseline instead of that of the view.
 
 ### Other views
 
@@ -512,6 +513,12 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, one whose first line begins below its lower edge stands on that edge.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
+- **Chinese and Japanese punctuation** that is half as wide (section 12.3) is `text-spacing-trim: normal`, which is the initial value, so nothing has to be written for it. Only Chromium has it, since version 123. Firefox (152) and Safari (26.3) don't know the property and set all signs in full, so a line of such text can be longer there and break earlier. Chromium differs from section 12.3 in this:
+  - It does it only in fonts with the feature `halt`. Some fonts of macOS don't have that, such as Songti.
+  - At the end of a line, only brackets and quotation marks get narrower, not commas, full stops, colons and semicolons, and none that a space follows.
+  - Between a closing and an opening sign it is always the opening one that gets narrower, also where the closing one is in smaller text.
+  - It can make the last sign of a `<span>` narrower so that it fits, and then go on with the same line.
+  - `min-content` counts an opening sign in the middle of a text as half as wide although it is full when a line starts with it. At that width it sticks out.
 - **Custom layouts** run after the browser's layout, so a program that makes one depend on its own size settles one step later. It is done before anything is painted.
 
 **In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 161 all agree except 3 of 48,000. Of 3,000 trees, at least one box differs in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differs in 37. Such trees have far more unusual combinations than programs do. What differs, for example:

@@ -557,6 +557,45 @@ hi
 }
 
 #[test]
+fn waiting_for_no_time_ends_at_once() {
+    check(
+        "no_time",
+        r#"
+component Main {
+  consume clock
+  property time: Duration
+  state answer = "none"
+  Button(on click => ask()) { answer }
+  async func ask() {
+    await clock.sleep(time)
+    answer = "done"
+  }
+}
+
+test "no time" {
+  for time in [0ms, 1ms] {
+    let clock = TestClock()
+    let view = render Main(time: time) with { clock }
+    let usual = render Main(time: time)
+    view.find(.button).click()
+    usual.find(.button).click()
+    print("$time ${view.text} ${usual.text}")
+    clock.advance(1ms)
+    print("later ${view.text} ${usual.text}")
+  }
+}
+
+/* log
+0ms done done
+later done done
+1ms none none
+later done none
+*/
+"#,
+    );
+}
+
+#[test]
 fn long_lists_make_only_what_is_shown() {
     check(
         "lazy lists",
@@ -867,6 +906,154 @@ test "end" {
 the view ends
 left: 1
 the store ends
+*/
+"#,
+    );
+}
+
+#[test]
+fn a_load_has_the_inputs_that_its_text_names() {
+    check(
+        "inputs of a load",
+        r#"
+component App {
+  state least = 2
+  state n = 1
+  computed next = n + 1
+  async computed load = fetch()
+  Column { }
+  async func fetch() -> int {
+    await work()
+    return 1
+  }
+  /// The condition is never true, and is gone after optimizing. `next` is an input all the same, and `n` changes it.
+  async func work() {
+    n = 0
+    if least > 2 { print("$next") }
+    print("work")
+  }
+}
+
+test "inputs of a load" {
+  let view = render App()
+}
+
+/* log
+work
+work
+*/
+"#,
+    );
+}
+
+#[test]
+fn what_is_made_on_the_way_is_not_gone_through() {
+    check(
+        "made on the way",
+        r#"
+component App {
+  state open = false
+  Column {
+    Button(on click => open = true) { "open" }
+    if open { Inner() }
+  }
+}
+/// Its child tells of itself while the views are made, after the `if` has been looked at. So that is for the next round, and there a load that
+/// is due comes before the views.
+component Inner {
+  state n = 1
+  async computed load = fetch(n)
+  Column {
+    if n == 1 { Child(name: "first", on told => n = 2) } else { Child(name: "second") }
+  }
+  async func fetch(n: int) -> int {
+    print("load $n")
+    return n
+  }
+}
+component Child {
+  property name: string
+  event told?()
+  async computed load = tell()
+  Text(name)
+  async func tell() -> int {
+    print(name)
+    told()
+    return 1
+  }
+}
+test "made on the way" {
+  let view = render App()
+  view.find(.button, "open").click()
+}
+
+/* log
+load 1
+first
+load 2
+second
+*/
+"#,
+    );
+}
+
+#[test]
+fn what_disappearing_changes_is_for_the_next_round() {
+    check(
+        "changed by disappear",
+        r#"
+component App {
+  state open = true
+  state n = 1
+  state more = 0
+  /// Has to be looked at after the click, and is the same.
+  computed rest = (n + more) % 4
+  watch n { print("n is $n") }
+  Column {
+    Button(on click { more = 4; open = false }) { "close" }
+    if open { Text("first", on disappear => n = 0) }
+    if rest > 0 { Text("second", on disappear => print("second goes")) }
+  }
+}
+
+test "changed by disappear" {
+  let view = render App()
+  view.find(.button, "close").click()
+}
+
+/* log
+n is 0
+second goes
+*/
+"#,
+    );
+}
+
+#[test]
+fn a_branch_that_is_always_there_disappears_first() {
+    check(
+        "always there",
+        r#"
+component App {
+  Column {
+    if true { Text("a", on disappear => print("a")) }
+    Text("b", on disappear => print("b"))
+    if true { Text("c", on disappear => print("c")) }
+  }
+}
+
+test "always there" {
+  let view = render App()
+  print(view.text)
+}
+
+/* log
+a
+b
+c
+c
+a
+b
 */
 "#,
     );

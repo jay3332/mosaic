@@ -343,9 +343,18 @@ pub enum MemberKind {
         /// Name, optional type and expression.
         decl: Const,
     },
+    /// `state s: T` and `computed c: T` in a service, which leaves the value to its implementations.
+    Open {
+        /// `computed`
+        is_computed: bool,
+        /// Its name.
+        name: Ident,
+        /// Its type.
+        ty: Type,
+    },
     /// `consume locale, cart`
     Consume(Vec<Ident>),
-    /// `watch e needs { … } { … }`
+    /// `watch e needs { … } { … }` or `watch e needs { … } => s`
     Watch {
         /// The value watched.
         value: Expr,
@@ -516,7 +525,7 @@ pub struct Service {
     pub name: Ident,
     /// The service implemented.
     pub implements: Option<Path>,
-    /// Properties, state, computed, consume, functions. Functions without a body are the interface.
+    /// Properties, state, computed, consume, functions. What has no body or value is left to implementations.
     pub members: Vec<Member>,
 }
 
@@ -736,6 +745,13 @@ pub struct Block {
     pub span: Span,
     /// Statements in order.
     pub stmts: Vec<Stmt>,
+}
+
+impl Block {
+    /// Whether this is the statement after a `=>`, without braces.
+    pub fn is_bare(&self) -> bool {
+        matches!(&self.stmts[..], [stmt] if stmt.span == self.span)
+    }
 }
 
 /// A statement or a view.

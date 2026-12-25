@@ -33,7 +33,6 @@ test "numbers are rounded" {
   expect (2.345).fixed(1) == "2.3"
   expect (0.0).fixed(2) == "0.00"
   expect (2.0).sqrt() * (2.0).sqrt() > 1.99
-  expect (1234567).grouped() == "1,234,567"
   expect (-7).modulo(3) == 2
   expect (-7).modulo(-3) == 2
   expect (1073741823).modulo(1073741825) == 1073741823
@@ -61,6 +60,14 @@ test "dimensions are moved into a range" {
   expect (100deg).clamp(-90deg, 90deg) == 90deg && (-100deg).clamp(-90deg, 90deg) == -90deg
 }
 
+test "a dimension that is no number comes last, like NaN" {
+  expect min(0ms % 0ms, 1ms) == 1ms && min(1ms, 0ms % 0ms) == 1ms
+  expect (max(0px % 0px, 1px) / 1px).is_nan() && (max(1px, 0px % 0px) / 1px).is_nan()
+  expect (0deg % 0deg).compare(1deg) == .greater && 1fr.compare(0fr % 0fr) == .less
+  expect (0% % 0%).compare(0% % 0%) == .equal && 0px.compare(-0px) == .equal
+  expect ([0px % 0px, 2px, 1px].sorted()[2] / 1px).is_nan() && [0px % 0px, 2px, 1px].min() == 1px
+}
+
 test "colors" {
   let red = Color.parse("#ff0000") ?? #000000
   expect red == #ff0000
@@ -76,4 +83,43 @@ test "colors" {
   let again = oklch((#3366cc).lightness, (#3366cc).chroma, (#3366cc).hue)
   expect again == #3366cc
   expect rgb(1, 2, 3).hex() == "#010203"
+}
+
+test "numbers in other bases" {
+  expect int.parse("ff", base: 16) == 255 && int.parse("+Ff", base: 16) == 255
+  expect int.parse("-101", base: 2) == -5 && int.parse("zz", base: 36) == 1295
+  expect int.parse("7fffffff", base: 16) == int.greatest && int.parse("80000000", base: 16) == none
+  expect int.parse("-80000000", base: 16) == int.least && int.parse("-80000001", base: 16) == none
+  expect int.parse("100000000000000000000", base: 2) == 1048576 && int.parse("99999999999", base: 10) == none
+  for text in ["", "-", "+", "8", "1.0", " 1", "+-1", "é"] { expect int.parse(text, base: 8) == none }
+  expect 255.text(base: 16) == "ff" && 0.text(base: 2) == "0" && (-5).text(base: 2) == "-101"
+  expect int.least.text(base: 16) == "-80000000" && int.greatest.text(base: 36) == "zik0zj"
+  for base in 2..36 {
+    for n in [0, 1, 35, 36, -37, 123456789, int.least, int.greatest] {
+      expect int.parse(n.text(base: base), base: base) == n
+    }
+  }
+}
+
+test "at most so many decimals" {
+  expect "${(68.0 * 5.0 / 9.0).rounded(to: 5)}" == "37.77778" && "${32.0.rounded(to: 5)}" == "32"
+  expect 2.5.rounded(to: 0) == 3.0 && (-2.5).rounded(to: 0) == -3.0 && 1234.5.rounded(to: 100) == 1234.5
+  expect float.infinity.rounded(to: 2) == float.infinity && (0.0 / 0.0).rounded(to: 2).is_nan()
+}
+
+test "motions with a name" {
+  expect ease(300ms) == Motion.curve(300ms, 0.25, 0.1, 0.25, 1.0, 0ms) && ease(1s, delay: 50ms) != ease(1s)
+  expect curve(200ms, 0.0, 0.0, 1.0, 1.0) == linear(200ms)
+}
+
+test "numbers while somebody types" {
+  expect float.parse("5.") == 5.0 && float.parse(".5") == 0.5 && float.parse("-.5e1") == -5.0
+  expect float.parse(".") == none && float.parse("-") == none && float.parse("5 ") == none
+}
+
+test "a float32 has its own shortest text" {
+  let part = (68.0 * 5.0 / 9.0).to_float32()
+  expect "$part" == "37.77778" && "${0.1.to_float32()} ${(-0.0).to_float32()}" == "0.1 0"
+  let wide: float = part
+  expect "$wide" == "37.77777862548828"
 }

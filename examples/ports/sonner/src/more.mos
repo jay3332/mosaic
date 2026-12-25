@@ -96,7 +96,7 @@ test "a long word is broken and leaves the button in the toast" {
 
 test "a toast is as wide as a narrow window allows" {
   let clock = TestClock()
-  let view = render Page() at (400px, 1200px) with { clock }
+  let view = render Page() with { clock } at (400px, 1200px)
   view.find(.button, "Default").click()
   clock.advance(frame)
   let toast = view.find(.list_item).bounds

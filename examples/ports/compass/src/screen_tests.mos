@@ -1,0 +1,340 @@
+//! The screens with made up places behind them. These tests wait for views, so they can't run before there is something that shows them.
+//! Where a comment names a screen, the names of the tests below it are those of the original.
+
+import activities.{Activities}
+import booking.{BookingScreen, NewBooking}
+import date_picker.{DateRangePicker}
+import dates.{DateRange}
+import fakes.{FakeSession, FakeTrips, Planned, Shared, Way, first_place, one_activity, one_booking}
+import frame.{Frame}
+import home.{Home}
+import local_trips.{LocalTrips}
+import login.{LoginScreen}
+import models.{Itinerary}
+import results.{Results}
+import search.{Search}
+import session.{LocalSession, session}
+import trips.{trips}
+
+/// Enough to search with.
+const january: DateRange = DateRange(Date(2024, 1, 1), end: Date(2024, 1, 31))
+const searched: Itinerary = Itinerary(continent: "Europe", dates: january, guests: 2)
+const chosen: Itinerary = searched.with(destination: first_place.ref, activities: [one_activity.ref])
+
+// LoginScreen and what is left of the tests of `Command`.
+
+test "should perform login" {
+  let session = FakeSession()
+  let router = Way(start: ["/login"])
+  let view = render Frame() with { session, trips: FakeTrips(), router }
+  expect session.token == none
+  view.find(.button, "Login").click()
+  expect session.token == "TOKEN"
+  expect router.path == "/"
+}
+
+test "running should be true" {
+  let clock = TestClock()
+  let view = render LoginScreen() with { clock, session: FakeSession(delay: 1s) }
+  view.find(.button, "Login").click()
+  expect view.has(.status, "Loading")
+  clock.advance(1s)
+  expect !view.has(.status, "Loading")
+}
+
+test "should only run once" {
+  let clock = TestClock()
+  let session = FakeSession(delay: 1s)
+  let view = render LoginScreen() with { clock, session }
+  view.find(.text_field, "Password").focus()
+  view.press(.enter)
+  view.press(.enter)
+  clock.advance(1s)
+  expect session.times_asked == 1
+}
+
+test "should handle errors" {
+  let session = FakeSession(refuses: true)
+  let view = render Frame() with { session, trips: FakeTrips(), router: Way(start: ["/login"]) }
+  view.find(.button, "Login").click()
+  expect view.text.contains("Error while trying to login")
+  view.find(.button, "Try again").click()
+  expect session.times_asked == 2
+  expect session.token == none
+}
+
+// HomeScreen.
+
+test "should show user name" {
+  let view = render Home() with { session: FakeSession(), trips: FakeTrips() }
+  expect view.has(.heading, "NAME's Trips")
+}
+
+test "should navigate to search" {
+  let router = Way()
+  let view = render Home() with { session: FakeSession(), trips: FakeTrips(), router }
+  view.find(.button, "Book New Trip").click()
+  expect router.path == "/search"
+}
+
+test "the way to a new trip is there once, however wide the window is" {
+  for width in [320px, 639px, 640px, 700px, 1280px] {
+    let view = render Home() with { session: FakeSession(), trips: FakeTrips() } at (width, 800px)
+    expect view.find_all(.button).filter(b => b.label == "Book New Trip").count == 1
+  }
+}
+
+test "should open existing booking" {
+  let router = Way()
+  let view = render Home() with { session: FakeSession(), trips: FakeTrips(start: [one_booking]), router }
+  view.find(.button, "name1, Europe, 1 Jan - 12 Feb").click()
+  expect router.path == "/booking/0"
+}
+
+test "should delete booking" {
+  let trips = FakeTrips(start: [one_booking])
+  let view = render Home() with { session: FakeSession(), trips }
+  view.find(.list_item).drag(Point(-1000px, 0px))
+  expect !view.text.contains("name1, Europe")
+  expect trips.shelf.is_empty
+}
+
+test "fail to delete booking" {
+  let trips = FakeTrips(start: [one_booking], keeps: true)
+  let view = render Home() with { session: FakeSession(), trips }
+  view.find(.list_item).drag(Point(-1000px, 0px))
+  expect view.has(.button, "name1, Europe, 1 Jan - 12 Feb")
+}
+
+test "a booking can be deleted without swiping, after a question" {
+  let trips = FakeTrips(start: [one_booking])
+  let view = render Home() with { session: FakeSession(), trips }
+  view.find(.list_item).focus()
+  view.find(.button, "Delete").click()
+  view.find(.button, "Cancel").click()
+  expect trips.shelf.count == 1
+  view.find(.button, "name1, Europe, 1 Jan - 12 Feb").focus()
+  view.press(.delete)
+  view.find_all(.button).filter(b => b.label == "Delete").last?.click()
+  expect trips.shelf.is_empty
+  expect view.text.contains("No trips yet")
+}
+
+test "a list that couldn't be loaded can be asked for again" {
+  let view = render Home() with { session: FakeSession(), trips: FakeTrips(broken: true) }
+  expect view.has(.alert)
+  expect view.text.contains("Error while loading home")
+  expect view.has(.button, "Try again")
+}
+
+// LogoutButton.
+
+test "should perform logout" {
+  let session = FakeSession(start: "TOKEN")
+  let view = render Planned(searched, children: Home()) with { session, trips: FakeTrips() }
+  expect view.text.contains("Planned: Europe")
+  view.find(.button, "Logout").click()
+  expect session.token == none
+  expect view.text.contains("Planned: nothing")
+}
+
+// SearchFormScreen and its parts.
+
+test "Should load and select continent" {
+  let view = render Search() with { trips: FakeTrips() }
+  view.find(.button, "CONTINENT").click()
+  expect view.find(.button, "CONTINENT").selected
+  expect !view.find(.button, "CONTINENT2").selected
+}
+
+test "Increase number of guests" {
+  let view = render Search() with { trips: FakeTrips() }
+  expect view.find(.stepper, "Who").value == "0"
+  view.find(.button, "More guests").click()
+  expect view.find(.stepper, "Who").value == "1"
+}
+
+test "Decrease number of guests" {
+  let view = render Planned(searched, children: Search()) with { trips: FakeTrips() }
+  expect view.find(.stepper, "Who").value == "2"
+  view.find(.button, "Fewer guests").click()
+  view.find(.button, "Fewer guests").click()
+  expect view.find(.stepper, "Who").value == "0"
+  // There are never less than none
+  expect view.find(.button, "Fewer guests").disabled
+}
+
+test "Should be enabled and allow tap" {
+  let router = Way(start: ["/search"])
+  let view = render Search() with { trips: FakeTrips(), router }
+  expect view.find(.button, "Search").disabled
+  let filled = render Planned(searched, children: Search()) with { trips: FakeTrips(), router }
+  expect !filled.find(.button, "Search").disabled
+  filled.find(.button, "Search").click()
+  expect router.path == "/results"
+}
+
+test "Should fill form and perform search" {
+  let clock = TestClock(at: Date(2024, 6, 1).start())
+  let router = Way(start: ["/search"])
+  let view = render Search() with { clock, trips: FakeTrips(), router }
+  view.find(.button, "CONTINENT").click()
+  view.find(.button, "When: Add Dates").click()
+  view.find(.button, "Wednesday, 12 June 2024").click()
+  view.find(.button, "Tuesday, 23 July 2024").click()
+  view.find(.button, "Save").click()
+  expect view.text.contains("12 Jun - 23 Jul")
+  view.find(.button, "More guests").click()
+  view.find(.button, "Search").click()
+  expect router.path == "/results"
+}
+
+test "the keyboard walks over the days, and never out of what can be chosen" {
+  let possible = DateRange(Date(2024, 6, 10), end: Date(2025, 6, 10))
+  let view = render DateRangePicker(none, possible: possible)
+  view.find(.button, "Monday, 10 June 2024").focus()
+  view.press(.left)
+  expect view.find(.button, "Monday, 10 June 2024").focused
+  view.press(.enter)
+  view.press(.page_down)
+  view.press(.down)
+  expect view.find(.button, "Wednesday, 17 July 2024").focused
+  view.press(.enter)
+  view.find(.button, "Save").click()
+  let saved = DateRange(Date(2024, 6, 10), end: Date(2024, 7, 17))
+  expect view.events == [.save(saved)]
+}
+
+test "turning the month takes the keyboard along" {
+  let possible = DateRange(Date(2024, 6, 10), end: Date(2025, 6, 10))
+  let view = render DateRangePicker(none, possible: possible)
+  view.find(.button, "Next month").click()
+  view.find(.button, "Next month").click()
+  view.press(.tab)
+  expect view.find(.button, "Thursday, 1 August 2024").focused
+}
+
+test "the calendar opens at a day that can still be chosen" {
+  let possible = DateRange(Date(2024, 6, 10), end: Date(2025, 6, 10))
+  let view = render DateRangePicker(january, possible: possible)
+  expect view.has(.group, "June 2024")
+}
+
+// ResultsScreen.
+
+test "should display destination" {
+  let view = render Planned(searched, children: Results()) with { trips: FakeTrips() }
+  // The name is shown in capitals
+  expect view.text.contains("NAME1")
+  expect view.text.contains("tags1")
+}
+
+test "should tap and navigate to activities" {
+  let router = Way(start: ["/results"])
+  let view = render Planned(searched, children: Results()) with { trips: FakeTrips(), router }
+  view.find(.button, "name1, tags1").click()
+  expect router.path == "/activities"
+}
+
+test "somebody who comes without a search finds nothing, and is told so" {
+  let router = Way(start: ["/results"])
+  let view = render Results() with { trips: FakeTrips(), router }
+  expect view.text.contains("No destinations found")
+  view.find(.button, "Search destination").click()
+  expect router.path == "/search"
+}
+
+// ActivitiesScreen.
+
+test "should list activity" {
+  let view = render Planned(chosen, children: Activities()) with { trips: FakeTrips() }
+  expect view.find_all(.checkbox).count == 1
+  expect view.text.contains("NAME")
+  // There is nothing for the evening
+  expect view.has(.heading, "Daytime") && !view.has(.heading, "Evening")
+}
+
+test "should select activity and confirm" {
+  let router = Way(start: ["/activities"])
+  let plan = chosen.with(activities: [])
+  let view = render Planned(plan, children: Activities()) with { trips: FakeTrips(), router }
+  expect view.find(.button, "Confirm").disabled
+  view.find(.checkbox).click()
+  expect view.find(.checkbox).checked
+  expect view.text.contains("1 selected")
+  view.find(.button, "Confirm").click()
+  expect router.path == "/booking"
+}
+
+test "nothing can be confirmed before the activities are there" {
+  let view = render Planned(chosen, children: Activities()) with { trips: FakeTrips(broken: true) }
+  expect view.has(.alert)
+  expect !view.has(.button, "Confirm")
+}
+
+test "there are no activities without a destination" {
+  let view = render Planned(searched, children: Activities()) with { trips: FakeTrips() }
+  expect view.text.contains("Error while loading activities")
+}
+
+// BookingScreen.
+
+test "should display booking from ID" {
+  let view = render BookingScreen(0) with { trips: FakeTrips(start: [one_booking]) }
+  expect view.has(.heading, "name1")
+  expect view.text.contains("tags1")
+}
+
+test "should create booking from itinerary config" {
+  let trips = FakeTrips()
+  let router = Way(start: ["/", "/search", "/results", "/activities", "/booking"])
+  let _ = render Planned(chosen, children: NewBooking()) with { trips, router }
+  expect trips.shelf == [one_booking.with(dates: january)]
+  // The way back leads home, and not to the activities or to another booking
+  expect router.history == ["/", "/booking/0"]
+}
+
+test "should share booking" {
+  let share = Shared()
+  let view = render BookingScreen(0) with { trips: FakeTrips(start: [one_booking]), share }
+  view.find(.button, "Share Trip").click()
+  expect share.texts == ["Trip to name1\non 1 Jan - 12 Feb\nActivities:\n - NAME."]
+}
+
+test "an unknown booking says so and leads home" {
+  let router = Way(start: ["/", "/booking/7"])
+  let view = render BookingScreen(7) with { trips: FakeTrips(), router }
+  expect view.text.contains("Error while loading booking")
+  expect view.find(.button, "Share Trip").disabled
+  view.find(.button, "Close").click()
+  expect router.path == "/"
+}
+
+// The whole app, with the data that lies in it. The screens "should load" on the way.
+
+test "Open a booking" {
+  let view = render Frame() with { session: LocalSession(), trips: LocalTrips(), router: Way() }
+  expect view.has(.heading, "Sofie's Trips")
+  view.find(.button, "Alaska, North America, 1 Jan - 1 Feb").click()
+  expect view.has(.heading, "Alaska")
+}
+
+test "Create booking" {
+  let clock = TestClock(at: Date(2024, 6, 1).start())
+  let view = render Frame() with { clock, session: LocalSession(), trips: LocalTrips(), router: Way() }
+  view.find(.button, "Book New Trip").click()
+  view.find(.button, "Europe").click()
+  view.find(.button, "When: Add Dates").click()
+  view.find(.button, "Sunday, 2 June 2024").click()
+  view.find(.button, "Monday, 3 June 2024").click()
+  view.find(.button, "Save").click()
+  view.find(.button, "More guests").click()
+  view.find(.button, "Search").click()
+  view.find(.button, "Amalfi Coast, Beach, Romantic, Foodie").click()
+  view.find_all(.checkbox).first?.click()
+  expect view.text.contains("1 selected")
+  view.find(.button, "Confirm").click()
+  expect view.has(.heading, "Amalfi Coast")
+  view.find(.button, "Home").click()
+  expect view.has(.button, "Amalfi Coast, Europe, 2 - 3 Jun")
+}

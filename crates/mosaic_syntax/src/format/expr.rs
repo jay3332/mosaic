@@ -99,13 +99,20 @@ impl<'a> Walker<'a> {
     /// The value after `=` or `=>`, which may go on the next line as a whole.
     pub fn value(&mut self, value: &'a Expr) {
         let style = match &value.kind {
-            ExprKind::Binary(..) => AssignStyle::Parts,
-            ExprKind::Match(_) => AssignStyle::Braces,
             ExprKind::Call(call) if call.args.as_deref().is_some_and(is_row_of_data) => {
                 AssignStyle::Row
             }
-            _ => AssignStyle::Start,
+            _ => style_of(value),
         };
+        self.value_as(style, value);
+    }
+
+    /// The value of a function after `=`. That is never a row of a table.
+    pub fn func_value(&mut self, value: &'a Expr) {
+        self.value_as(style_of(value), value);
+    }
+
+    fn value_as(&mut self, style: AssignStyle, value: &'a Expr) {
         let assign = self.assign(style);
         let hug = self.expr_indented(value, u8::from(style != AssignStyle::Parts));
         self.doc.assigned(assign, hug.map(|hug| hug.at));
@@ -613,11 +620,36 @@ impl<'a> Walker<'a> {
                     self.space();
                     self.tok(T::At);
                     self.space();
-                    self.expr(at);
+                    self.size(at);
                 }
                 _ => break,
             }
         }
+    }
+
+    /// `(640px, 384px)` after `at`. It has no place for a line to break, so that the arguments before it and the
+    /// services after it break first.
+    fn size(&mut self, size: &'a Expr) {
+        let has_comment = self.has_comment_before(size.span.end);
+        let parts = match &size.kind {
+            ExprKind::Tuple(parts) if !has_comment && self.next() == T::LParen => parts,
+            _ => {
+                self.expr(size);
+                return;
+            }
+        };
+        self.tok(T::LParen);
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                self.tok(T::Comma);
+                self.space();
+            }
+            self.expr(part);
+        }
+        if self.next() == T::Comma {
+            self.skip(T::Comma);
+        }
+        self.tok(T::RParen);
     }
 
     /// `with { a: b, c }`
@@ -652,6 +684,14 @@ fn is_sum_in_parens(expr: &Expr) -> bool {
         inner.kind,
         ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, ..)
     )
+}
+
+fn style_of(value: &Expr) -> AssignStyle {
+    match &value.kind {
+        ExprKind::Binary(..) => AssignStyle::Parts,
+        ExprKind::Match(_) => AssignStyle::Braces,
+        _ => AssignStyle::Start,
+    }
 }
 
 /// True for `("name", "a long text")`: at most two literals, the last of them a long string. It stays on one line, and

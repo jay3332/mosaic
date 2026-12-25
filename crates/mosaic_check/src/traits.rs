@@ -111,6 +111,8 @@ impl Checker<'_> {
             | Ty::Char
             | Ty::Str
             | Ty::Color => true,
+            // Specs tell them apart by which one they are.
+            Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_) => what == Structural::Equatable,
             Ty::Param(i, _) => env.generics.get(i as usize).is_some_and(|g| {
                 has_bound(g, what.id(), &[])
                     || what == Structural::Equatable && has_bound(g, Structural::Hashable.id(), &[])
@@ -177,8 +179,16 @@ impl Checker<'_> {
             return false;
         }
         seen.push(ty);
-        let parts = match self.kind(ty).clone() {
-            Ty::Func { .. } | Ty::View => return true,
+        if matches!(self.kind(ty), Ty::Func { .. } | Ty::View) {
+            return true;
+        }
+        let parts = self.parts_of(ty);
+        parts.into_iter().any(|p| self.finds_function(p, seen))
+    }
+
+    /// The types of everything that a value of a type is made of: its fields, the payloads of its cases, its items.
+    pub fn parts_of(&mut self, ty: TyId) -> Vec<TyId> {
+        match self.kind(ty).clone() {
             Ty::Struct(id, args) => {
                 let fields = &self.program.structs[id].fields;
                 let parts: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
@@ -191,13 +201,13 @@ impl Checker<'_> {
                 self.subst_all(&parts, &args, None)
             }
             Ty::Opaque(id) => self.opaques[id].1.clone(),
+            Ty::Refined(id) => vec![self.program.refined[id].base],
             other => {
                 let mut parts = Vec::new();
                 crate::checker::each_part(&other, &mut |p| parts.push(p));
                 parts
             }
-        };
-        parts.into_iter().any(|p| self.finds_function(p, seen))
+        }
     }
 
     pub fn is_comparable(&mut self, ty: TyId, env: &Env) -> bool {

@@ -150,7 +150,7 @@ A #term[handler] is the code after `on` in the arguments of a view: `on change(n
 - A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
 - At most one handler for an event can be in the arguments of one call.
 - A handler gives no value. The one exception is `key` (#sec("input-keys")).
-- `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional.
+- `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional. An `event click()` needs none in a call that has `href`, because the click leads there.
 
 A call of an event runs like this:
 
@@ -330,7 +330,7 @@ Services are consumed and provided in the same way. #Sec("async-services") and #
 
 == Watch and mount <components-effects>
 
-`watch e { … }` runs its block after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
+`watch e { … }` or `watch e => s` runs its block or statement after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
 
 *Watch.*
 + When the instance is made, the value of `e` is remembered, and nothing runs. If `e` needs the size of the instance, this happens as soon as the size is known (#sec("execution-size")).
@@ -348,12 +348,13 @@ Services are consumed and provided in the same way. #Sec("async-services") and #
 Both blocks may use `await`, and may write state, call events and use services. `needs { … }` after the keyword names services that only this block uses.
 
 #error-rule("watch.type")[The expression after `watch` has a type whose values can't be compared.]
+#error-rule("watch.never_starts", severity: "warning")[The value after `watch`, or a part of the tuple after it, is also the condition of a `while` that stands directly in the block. It is `true` with the first values of the states and the default values of the properties, and no `mount` of the component reads or writes what it depends on.]
 #error-rule("watch.stops_itself", severity: "warning")[The value after `watch` is a state, a part of one, how many items a state has, or a tuple with one of these. The block changes it, itself or by a call, and can come to an `await` after that, where the run is cancelled because the next one starts. The `await`s in a `while` whose condition asks for a state that is a `bool`, an enum or an optional don't count, since a change mostly ends that loop.]
 
 #example[Every second, until the clock is removed.
 ```mosaic
 component Clock {
-  property running: bool = true
+  property running: bool
   consume clock, log
   state seconds = 0
   Text("$seconds s")

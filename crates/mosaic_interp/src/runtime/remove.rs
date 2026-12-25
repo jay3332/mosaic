@@ -75,18 +75,13 @@ impl Runtime {
                 let Some(task) = last else { break };
                 self.run_kept(&task)?;
             }
-            for service in inst.services.borrow().iter() {
-                service
-                    .1
-                    .inst()
-                    .users
-                    .borrow_mut()
-                    .retain(|user| !std::ptr::eq(user.as_ptr(), Rc::as_ptr(scope)));
-            }
-            self.removed.push(Rc::downgrade(scope));
+            // What ran for these belongs to the instance, which would keep itself.
+            inst.watches.take();
+            inst.loads.take();
         } else {
             scope.leave();
         }
+        self.removed.push(Rc::downgrade(scope));
         for node in nodes {
             self.forget_node(window, &node);
             node.sized.take();
@@ -117,14 +112,6 @@ impl Runtime {
             self.call_func(func, scope.as_ref(), &mut args)?;
         }
         Ok(())
-    }
-
-    /// Forgets the scopes that were removed and that nobody can reach any more.
-    pub(super) fn sweep_removed(&mut self) {
-        if self.removed.len() > 2 * self.removed_before.max(64) {
-            self.removed.retain(|scope| scope.strong_count() > 0);
-            self.removed_before = self.removed.len();
-        }
     }
 }
 

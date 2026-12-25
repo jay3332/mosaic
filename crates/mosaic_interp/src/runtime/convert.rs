@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Extent, Repeat, ValueKind};
 use mosaic_ir::{Program, Ty, TyId};
-use mosaic_scene::{Icon, Motion, ShadowLayer, Tracks, Transition, Value as Out};
+use mosaic_scene::{FillRule, Icon, Motion, ShadowLayer, Tracks, Transition, Value as Out};
 
 use crate::Value;
 use crate::drawing::{self, Images};
@@ -104,6 +104,13 @@ fn tracks(value: &Value) -> Tracks {
     }
 }
 
+/// A value of a property in a style or a theme, which last as long as the program.
+pub(super) fn lasting(value: &Value, kind: ValueKind, images: &mut Images) -> Out {
+    let out = to_scene(value, kind, None, images);
+    out.each_image(&mut |image| images.stays(image));
+    out
+}
+
 /// A value of a property. `none` is unset. `usual` is the motion for a transition that doesn't say its own.
 pub(super) fn to_scene(
     value: &Value,
@@ -149,6 +156,10 @@ pub(super) fn to_scene(
                 size: number(&parts[1]),
                 path: parts[2].as_str().clone(),
                 stroke: number(&parts[3]),
+                fill_rule: match parts[4].as_case() {
+                    1 => FillRule::EvenOdd,
+                    _ => FillRule::NonZero,
+                },
             }))
         }
     }

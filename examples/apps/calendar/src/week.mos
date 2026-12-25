@@ -1,6 +1,6 @@
 //! Seven days side by side, with the hours from top to bottom.
 
-import agenda.{Event, Kind, Placed, agenda, arranged, time_text}
+import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
 
 const hour = 48px
 /// Nothing is drawn lower than this many minutes would be, so that a title fits.
@@ -66,7 +66,7 @@ export component WeekView {
       for day in days key day {
         Column(
           role: .button,
-          label: day.long,
+          label: day.text(.full),
           fill: true,
           align: .center,
           pad_y: space.sm,
@@ -74,7 +74,7 @@ export component WeekView {
           when hovered { set background = color.hover },
           on click => choose(day),
         ) {
-          Text(day.weekday.title.slice(0, 3), font: font.caption, color: color.text_muted)
+          Text(day.weekday.text(.short), font: font.caption, color: color.text_muted)
           Text(
             "${day.day}",
             font: font.heading.numeric,
@@ -93,14 +93,14 @@ export component WeekView {
       Column {
         if first > 0 {
           Button(use Quiet, use Small, icon: .chevron_up, align_self: .start, on click => early = true) {
-            "Show the hours before $first:00"
+            "Show the hours before ${Time(first).text()}"
           }
         }
         Row(align: .start) {
           Column(width: 56px, hidden: true) {
             for h in first..<24 {
               Text(
-                "$h:00",
+                Time(h).text(),
                 height: hour,
                 font: font.caption.numeric,
                 color: color.text_muted,
@@ -157,13 +157,13 @@ component DayColumn {
 
   Box(
     width: .fill,
-    // Or the events, as wide as this column was before, would keep it from getting narrower.
+    // Its events are as wide as it says, so they can't say how wide it has to be.
     min_width: 0px,
     height: hour * (24 - first),
     align: .top_start,
     border_start: color.line,
     role: .list,
-    label: day.long,
+    label: day.text(.full),
     on drag(d) => draw_out(d),
   ) {
     for h in first..<24 {
@@ -181,7 +181,7 @@ component DayColumn {
     }
     if let (start, end) = sketch {
       Text(
-        "${time_text(start)} to ${time_text(end)}",
+        time_of(start).text_to(time_of(end)),
         width: 100%,
         height: height_of(end - start),
         offset_y: height_of(start) - hour * first,
@@ -252,7 +252,7 @@ test "a place becomes a quarter of an hour" {
 test "early hours are folded away until something happens then" {
   let clock = TestClock(at: Date(2026, 3, 4).start())
   let view = render WeekView(start: Date(2026, 3, 2), today: Date(2026, 3, 4)) with { clock }
-  expect view.has(.button, "Show the hours before 7:00")
-  view.find(.button, "Show the hours before 7:00").click()
-  expect !view.has(.button, "Show the hours before 7:00")
+  expect view.has(.button, "Show the hours before 7:00 AM")
+  view.find(.button, "Show the hours before 7:00 AM").click()
+  expect !view.has(.button, "Show the hours before 7:00 AM")
 }

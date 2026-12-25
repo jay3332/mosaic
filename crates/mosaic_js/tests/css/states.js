@@ -17,8 +17,8 @@ border-top-color border-right-color border-bottom-color border-left-color
 border-top-left-radius border-top-right-radius border-bottom-right-radius border-bottom-left-radius
 box-shadow opacity filter backdrop-filter overflow-x overflow-y cursor mix-blend-mode isolation
 translate rotate scale transform transform-origin z-index top right bottom left
-color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric text-align text-decoration-line white-space word-break
--webkit-line-clamp user-select pointer-events object-fit transition-duration transition-timing-function transition-delay animation-name contain --ring`.split(/\s+/);
+color font-family font-size font-weight font-style line-height letter-spacing font-variant-numeric font-variant-ligatures text-align text-decoration-line white-space word-break
+-webkit-line-clamp user-select pointer-events transition-duration transition-timing-function transition-delay animation-name contain --ring`.split(/\s+/);
 // What an element needs around another one that has the gradient.
 const HOLDER = 'position isolation top right bottom left'.split(' ');
 // What a view has when others of its elements do the rest.
@@ -43,8 +43,15 @@ function look(properties) {
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
-      for (let at = view; (at = at.querySelector(':scope > :not(.g)')) && !('v' in at.dataset);) all.push(at);
+      for (let at = view; (at = at.querySelector(':scope > :not(.g, .C.Z:not(.Y))')) && !('v' in at.dataset);) all.push(at);
     }
+    // A picture can be the view itself, or be in it. Its corners are inside of the border.
+    const drawn = view.querySelector(':scope > .over') ?? view, shape = getComputedStyle(drawn), px = parseFloat;
+    const corners = view.dataset.k !== 'Image' ? '' : [['top', 'left'], ['top', 'right'], ['bottom', 'right'], ['bottom', 'left']].map(([y, x]) => {
+      const [a, b = a] = shape[`border-${y}-${x}-radius`].split(' ').map(px);
+      return [a - px(shape[`border-${x}-width`]), b - px(shape[`border-${y}-width`])].map(v => Math.max(0, Math.round(v * 100) / 100)).join(' ');
+    }).join();
+    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
     const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
     const g = view.querySelector(':scope > .g');
@@ -53,7 +60,7 @@ function look(properties) {
     const paint = css => ['color', 'image', 'size', 'position', ...hasBorder ? ['origin'] : [], 'repeat'].map(name => round(css.getPropertyValue('background-' + name))).join(' ').replace(/ none auto .*/, '');
     // A single color can be on either element.
     const own = paint(getComputedStyle(view)), inside = g && paint(getComputedStyle(g, '::before')), isEmpty = own === 'rgba(0, 0, 0, 0)';
-    return { kind: view.dataset.k, box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, covers, background: g && isEmpty ? inside : own };
+    return { kind: view.dataset.k, box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, covers, isOne: drawn === view, isAlone: view.parentElement.matches('.C.Z:not(.Y)'), picture, background: g && isEmpty ? inside : own };
   });
 }
 
@@ -111,12 +118,15 @@ function settle(k, properties) {
     }
     return list;
   };
-  const active = document.activeElement, visible = active?.matches('body :focus-visible') ? [+active.closest('[data-v]').dataset.v] : [];
+  const active = document.activeElement ?? document.body, view = active.closest('[data-v]');
+  // Chromium also gives the focus to an element that scrolls and is only a part of a view. The view doesn't have it then.
+  const isView = active === view || active.matches('input, textarea');
+  const visible = isView && active.matches('body :focus-visible') ? [+view.dataset.v] : [], focused = isView ? around('body :focus') : [];
   // A gesture leaves the press to the view that has it, and what is dragged is over one view only.
   const held = document.querySelector('[data-held]'), over = document.querySelector('[data-over]'), hovered = around(':hover');
   const pressed = around(':active').filter(i => !held || all[i] === held || !all[i].contains(held) && !held.contains(all[i]));
   if (over && !hovered.includes(+over.dataset.v)) hovered.push(+over.dataset.v);
-  const facts = { isSettled: !changes, hovered, pressed, focused: around('body :focus'), visible, widths: all.map(el => el.getBoundingClientRect().width) };
+  const facts = { isSettled: !changes, hovered, pressed, focused, visible, widths: all.map(el => el.getBoundingClientRect().width) };
   return { facts, look: look(properties) };
 }
 
@@ -154,6 +164,23 @@ async function record(browser, folder, files) {
   fs.writeFileSync('looks.json', JSON.stringify(looks));
 }
 
+/** Opens a file. A machine without free memory loses pages, so there are a few attempts. */
+async function openFile(browser, page, file, scene) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await page.setViewportSize({ width: scene.width, height: 700 });
+      await page.emulateMedia(media(scene));
+      await page.goto('file://' + file, { timeout: PATIENCE });
+      return page;
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await page.close().catch(() => {});
+      await new Promise(done => setTimeout(done, 2000));
+      page = await browser.newPage();
+    }
+  }
+}
+
 async function compare(browser, folder, files) {
   const looks = JSON.parse(fs.readFileSync('looks.json', 'utf8')), facts = JSON.parse(fs.readFileSync('facts.json', 'utf8'));
   const show = Number(process.env.MOSAIC_SHOW || 5), wrong = [];
@@ -167,15 +194,13 @@ async function compare(browser, folder, files) {
     }
     const [seed, k] = file.match(/\d+/g), { scene, look: got } = looks[seed][k];
     if (!facts[seed][k].isSettled) continue;
-    await page.setViewportSize({ width: scene.width, height: 700 });
-    await page.emulateMedia(media(scene));
-    await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
+    page = await openFile(browser, page, path.join(folder, file), scene);
     await page.addScriptTag({ content: `${open}\n${look}` });
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.
     const scrolls = list => ['overflow-x', 'overflow-y'].some(name => ['auto', 'scroll'].includes(list[PROPERTIES.indexOf(name)]));
-    const form = view => view.styles.map(scrolls).join(), hasSameForm = i => form(want[i]) === form(got[i]);
+    const form = view => view.styles.map(scrolls).join() + view.isOne + view.isAlone, hasSameForm = i => form(want[i]) === form(got[i]);
     want.forEach((view, i) => {
       const { kind, hasGradient } = got[i], isSame = hasSameForm(i) && (!view.parent || hasSameForm(view.parent));
       const mayDiffer = (name, element, value) =>
@@ -185,6 +210,8 @@ async function compare(browser, folder, files) {
         || value === '' && name.startsWith('transition')
         || !isSame && (element || !LOOK.includes(name))
         || hasGradient && HOLDER.includes(name)
+        // It is never less than the frame, which only counts if the height isn't more.
+        || kind === 'Image' && name === 'min-height'
         || name === 'isolation' && value === 'isolate';
       compared++;
       const say = (what, a, b) => lines.push(`  view ${i}: ${what} is ${a} and should be ${b}`);
@@ -194,6 +221,7 @@ async function compare(browser, folder, files) {
         if (v === old || mayDiffer(name, j, old)) return;
         say(`${name} of element ${j}`, old, v);
       }));
+      if (view.picture !== got[i].picture) say('the picture', got[i].picture, view.picture);
       const background = hasGradient ? view.background.replace(/ (border|padding)-box/, '') : view.background;
       if (!got[i].covers) say('the place of the gradient', 'another', 'that of the view');
       if (background !== got[i].background) say('background', got[i].background, background);

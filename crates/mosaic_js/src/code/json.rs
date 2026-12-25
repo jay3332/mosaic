@@ -135,7 +135,8 @@ impl<'p> Gen<'p> {
     fn writer(&mut self, ty: TyId) -> js::Expr {
         match self.types.get(ty) {
             Ty::Bool | Ty::Int(_) | Ty::Dim(Dim::Bytes) => js::Expr::global("String"),
-            Ty::Float | Ty::Float32 | Ty::Dim(_) => self.of_runtime("writeNumber"),
+            Ty::Float32 => self.of_runtime("writeFloat32"),
+            Ty::Float | Ty::Dim(_) => self.of_runtime("writeNumber"),
             Ty::Str => self.of_runtime("writeText"),
             _ => self.helper(Helper::Write, ty).into(),
         }
@@ -154,7 +155,8 @@ impl<'p> Gen<'p> {
             Ty::Bool | Ty::Int(_) | Ty::Dim(Dim::Bytes) => {
                 js::Expr::binary(Binary::Add, js::Expr::str(""), x)
             }
-            Ty::Float | Ty::Float32 | Ty::Dim(_) => self.call("writeNumber", vec![x], at),
+            Ty::Float32 => self.call("writeFloat32", vec![x], at),
+            Ty::Float | Ty::Dim(_) => self.call("writeNumber", vec![x], at),
             Ty::Str => self.call("writeText", vec![x], at),
             Ty::Char => {
                 let text = js::Expr::method(js::Expr::global("String"), "fromCodePoint", vec![x]);

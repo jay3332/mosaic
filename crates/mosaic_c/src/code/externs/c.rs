@@ -16,7 +16,7 @@ use crate::types::layout::Repr;
 
 /// How a value crosses the border.
 #[derive(Clone, Debug)]
-enum Wire {
+pub(super) enum Wire {
     /// As it is, in this type of C.
     Plain(&'static str),
     /// `const char *`, or null when it is an optional.
@@ -30,16 +30,28 @@ enum Wire {
 }
 
 /// One foreign function.
-struct Foreign<'p> {
+pub(super) struct Foreign<'p> {
     func: FuncId,
     /// Its name in the library.
     name: &'p str,
+    /// Whether it is a constant, which stands there without parentheses.
+    is_const: bool,
     /// The name of the function that calls it.
-    link_name: String,
+    pub link_name: String,
     /// Names, types and how they cross, in the order of the library. The flag says that it is an `out` parameter.
-    params: Vec<(String, TyId, Wire, bool)>,
+    pub params: Vec<(String, TyId, Wire, bool)>,
     /// The result without `out` parameters.
-    ret: Option<(TyId, Wire)>,
+    pub ret: Option<(TyId, Wire)>,
+}
+
+impl Foreign<'_> {
+    /// How everything crosses that it takes and gives.
+    fn wires(&self) -> impl Iterator<Item = &Wire> {
+        self.params
+            .iter()
+            .map(|p| &p.2)
+            .chain(self.ret.as_ref().map(|r| &r.1))
+    }
 }
 
 impl<'p> Cx<'p> {
@@ -90,7 +102,7 @@ impl<'p> Cx<'p> {
     }
 
     /// The signature of a function for C. `None` when it has a type that C can't get.
-    fn foreign(&self, library: ExternId, index: u32) -> Option<Foreign<'p>> {
+    pub(super) fn foreign(&self, library: ExternId, index: u32) -> Option<Foreign<'p>> {
         let program = self.program;
         let entry = &program.externs[library].funcs[index as usize];
         let func = &program.funcs[entry.func];
@@ -140,6 +152,7 @@ impl<'p> Cx<'p> {
         Some(Foreign {
             func: entry.func,
             name,
+            is_const: entry.is_const,
             link_name: format!(
                 "mos_foreign{}_{}",
                 library.0,
@@ -158,7 +171,7 @@ impl<'p> Cx<'p> {
         )
     }
 
-    fn wire_ty(&self, wire: &Wire) -> String {
+    pub(super) fn wire_ty(&self, wire: &Wire) -> String {
         match wire {
             Wire::Plain(ty) => format!("{ty} "),
             Wire::Text { .. } => "const char *".into(),
@@ -229,7 +242,7 @@ impl<'p> Cx<'p> {
     }
 
     /// The function that closes a handle: its name, and the text of the function when it has none that fits.
-    fn close_name(&self, of: OpaqueId) -> Option<(ExternId, u32, String)> {
+    pub(super) fn close_name(&self, of: OpaqueId) -> Option<(ExternId, u32, String)> {
         let close = self.program.opaques[of].close?;
         let FuncBody::Extern(library, index) = self.program.funcs[close].body else {
             return None;
@@ -245,8 +258,14 @@ impl<'p> Cx<'p> {
         ))
     }
 
-    /// Turns a value of the program into one for the library.
-    fn to_wire(&self, wire: &Wire, value: &str) -> String {
+    /// Turns a value of the program into one for the library. `call` is the `mos_foreign_call` that gets the handles, for an async function.
+    pub(super) fn to_wire(&self, wire: &Wire, value: &str, call: Option<&str>) -> String {
+        let get = || {
+            call.map_or_else(
+                || format!("mos_foreign_get({value}, at)"),
+                |call| format!("mos_foreign_lend({value}, {call}, at)"),
+            )
+        };
         match wire {
             Wire::Plain(_) => value.to_owned(),
             Wire::Text { optional: false } => format!("mos_foreign_text({value}, at)"),
@@ -256,9 +275,9 @@ impl<'p> Cx<'p> {
             Wire::Items(_) => format!("{value}->at"),
             Wire::Handle {
                 optional: false, ..
-            } => format!("mos_foreign_get({value}, at)"),
+            } => get(),
             Wire::Handle { optional: true, .. } => {
-                format!("{value} ? mos_foreign_get({value}, at) : NULL")
+                format!("{value} ? {} : NULL", get())
             }
             Wire::Struct(id) => {
                 let name = self.wire_name(*id);
@@ -269,7 +288,7 @@ impl<'p> Cx<'p> {
                     .map(|(i, f)| {
                         let place = format!("{value}.{}", self.layouts.field_name(*id, i as u32));
                         self.wire(f.ty)
-                            .map_or(place.clone(), |w| self.to_wire(&w, &place))
+                            .map_or(place.clone(), |w| self.to_wire(&w, &place, call))
                     })
                     .collect();
                 format!("({name}){{{}}}", fields.join(", "))
@@ -278,7 +297,7 @@ impl<'p> Cx<'p> {
     }
 
     /// Statements that check a value of the library and store it in `to`.
-    fn take_wire(
+    pub(super) fn take_wire(
         &self,
         needs: &mut Needs,
         foreign: &Foreign,
@@ -367,22 +386,14 @@ impl<'p> Cx<'p> {
         let Some(foreign) = self.foreign(library, index) else {
             return;
         };
+        if self.program.funcs[func].is_async {
+            self.define_c_later(out, func, &foreign);
+            return self.use_c(out, library, index, &foreign);
+        }
         let f = &self.program.funcs[func];
         let mut needs = Needs::default();
         let ret = self.result_ty(&mut needs, f.ret);
-        let mut ahead = String::new();
-        let mut wires: Vec<&Wire> = foreign.params.iter().map(|p| &p.2).collect();
-        wires.extend(foreign.ret.as_ref().map(|r| &r.1));
-        self.wire_structs(&wires, out.wires(), &mut ahead);
-        _ = writeln!(ahead, "{};", self.link_head(&foreign));
-        for wire in &wires {
-            if let Wire::Handle { of, .. } = wire
-                && let Some((_, _, close)) = self.close_name(*of)
-                && out.declare_foreign(&close)
-            {
-                _ = writeln!(ahead, "void {close}(void *handle);");
-            }
-        }
+        self.declare_c(out, &foreign);
         let mut params = Vec::new();
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
         let is_close = |wire: &Wire| matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func));
@@ -434,7 +445,7 @@ impl<'p> Cx<'p> {
                     _ = writeln!(
                         body,
                         "  {wire_ty}{name}_c = {};",
-                        self.to_wire(wire, &value)
+                        self.to_wire(wire, &value, None)
                     );
                     args.push(if matches!(wire, Wire::Struct(_)) {
                         format!("&{name}_c")
@@ -477,15 +488,62 @@ impl<'p> Cx<'p> {
         }
         text.push_str("}\n");
         out.need_all(self, &needs);
-        out.push(&ahead);
         out.push_function(&text);
-        out.use_foreign(library, index);
-        for wire in wires {
-            if let Wire::Handle { of, .. } = wire
-                && let Some((library, index, _)) = self.close_name(*of)
+        self.use_c(out, library, index, &foreign);
+    }
+
+    /// Declares what is in the file for the library: the function, its types, and what closes its handles.
+    pub(super) fn declare_c(&self, out: &mut Pieces, foreign: &Foreign) {
+        let mut text = String::new();
+        let wires: Vec<&Wire> = foreign.wires().collect();
+        self.wire_structs(&wires, out.wires(), &mut text);
+        _ = writeln!(text, "{};", self.link_head(foreign));
+        for of in self.handles_of(foreign) {
+            if let Some((_, _, close)) = self.close_name(of)
+                && out.declare_foreign(&close)
             {
+                _ = writeln!(text, "void {close}(void *handle);");
+            }
+        }
+        out.push(&text);
+    }
+
+    /// Notes what the file for the library has to have.
+    fn use_c(&self, out: &mut Pieces, library: ExternId, index: u32, foreign: &Foreign) {
+        out.use_foreign(library, index);
+        for of in self.handles_of(foreign) {
+            if let Some((library, index, _)) = self.close_name(of) {
                 out.use_foreign(library, index);
             }
+        }
+    }
+
+    /// The types of all handles that a function takes or gives, also inside of structs.
+    fn handles_of(&self, foreign: &Foreign) -> Vec<OpaqueId> {
+        let mut inside = Vec::new();
+        for wire in foreign.wires() {
+            self.inside(wire, "", &mut inside);
+        }
+        let of = |(wire, _): (Wire, String)| match wire {
+            Wire::Handle { of, .. } => Some(of),
+            _ => None,
+        };
+        inside.into_iter().filter_map(of).collect()
+    }
+
+    /// The texts and handles in a value of a library, with their places.
+    pub(super) fn inside(&self, wire: &Wire, place: &str, found: &mut Vec<(Wire, String)>) {
+        match wire {
+            Wire::Struct(id) => {
+                for (i, field) in self.program.structs[*id].fields.iter().enumerate() {
+                    if let Some(wire) = self.wire(field.ty) {
+                        let name = self.layouts.field_name(*id, i as u32);
+                        self.inside(&wire, &format!("{place}.{name}"), found);
+                    }
+                }
+            }
+            Wire::Text { .. } | Wire::Handle { .. } => found.push((wire.clone(), place.to_owned())),
+            Wire::Plain(_) | Wire::Items(_) => {}
         }
     }
 
@@ -507,9 +565,7 @@ impl<'p> Cx<'p> {
             .collect();
         let mut done = Vec::new();
         for foreign in &all {
-            let mut wires: Vec<&Wire> = foreign.params.iter().map(|p| &p.2).collect();
-            wires.extend(foreign.ret.as_ref().map(|r| &r.1));
-            self.wire_structs(&wires, &mut done, &mut text);
+            self.wire_structs(&foreign.wires().collect::<Vec<_>>(), &mut done, &mut text);
         }
         for foreign in &all {
             if let Some((_, line)) = self.line(self.program.funcs[foreign.func].span)
@@ -599,7 +655,10 @@ impl<'p> Cx<'p> {
                 _ => args.push(name.clone()),
             }
         }
-        let call = format!("{}({})", foreign.name, args.join(", "));
+        let call = match foreign.is_const {
+            true => foreign.name.to_owned(),
+            false => format!("{}({})", foreign.name, args.join(", ")),
+        };
         match &foreign.ret {
             None => _ = writeln!(text, "  {call};\n{}", after.trim_end()),
             Some((_, Wire::Struct(id))) => {

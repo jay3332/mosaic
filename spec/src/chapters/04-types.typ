@@ -142,6 +142,7 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`x.to_float32()`], [`float32`], [the nearest `float32`, of two the even one; NaN stays, and too large a number gives an infinity],
   [`x.sqrt()`], [`float`], [the square root, rounded like any operation; `-0.0` stays; NaN below zero],
   [`x.fixed(d)`], [`string`], [$x$ with exactly $d$ decimals, see below],
+  [`x.rounded(to: d)`], [`float`], [the `float` nearest to the number that `x.fixed(d)` writes; NaN and infinities stay],
   [`int.from(x)` `int64.from(x)`], [`int?` `int64?`], [for a `float`: $x$ if it is a whole number in the range of the result; `-0.0` gives 0],
   [`I.from(n)`], [`I?`], [for every other integer type `I` and an `int64` $n$: $n$ if it is in the range of `I`],
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
@@ -150,7 +151,9 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
   [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
-  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits, an optional `.` with digits after it, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
+  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
+  [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
+  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
 
 `x.fixed(d)` takes the exact value of $x$, rounds it to $d$ decimals with halves away from zero, and writes it with `.` and without an exponent. The result has no `-` if all its digits are 0. NaN and the infinities give the same text as in an interpolation (#sec("expressions-interpolation")).
@@ -207,9 +210,14 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
 
+#error-rule("type.whole_division")[The quotient of two values of an integer type is an operand beside a `float` or `float32`, or stands where a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
 #error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
+
+*Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
+`a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
+Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
 
 == Text and colors <types-text>
 
@@ -225,6 +233,7 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.count`], [the number of characters],
   [`s.chars()`, `string.from_chars(cs)`], [the characters as a list, and the text made of them],
   [`s.slice(a, b)`], [the characters from position $a$ up to but not including $b$. First, each of $a$ and $b$ below 0 becomes 0, and above the count becomes the count. Empty if then $a >= b$],
+  [`s.has(p, at: i)`], [whether $p$ stands in $s$ at the position $i$; `false` if $i < 0$],
   [`s.index_of(p, from: i)`], [the least position $k >= max(i, 0)$ where $p$ stands in $s$, or `none`. The empty text stands at every position from 0 to the count],
   [`s.replace(p, with: q)`], [$s$ with $q$ in place of each $p$, found from the start without overlaps. An empty $p$ changes nothing],
   [`s.split(p)`], [the pieces between the places that `replace` would find, also empty ones, so at least one. An empty $p$ gives each character as a text, and nothing for an empty $s$],
@@ -277,7 +286,7 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
   [`oklch(l, c, h, alpha)`], [the color with $L = "clamp"(l)$, $a = "clamp"(c) cos h$, $b = "clamp"(c) sin h$ and the opacity $alpha$, moved into sRGB as below. NaN or an infinity for $h$ counts as 0. $cos h$ is `deg(h).cos()`, and $sin h$ is `deg(h).sin()`],
   [`Color.from_channels(r, g, b, a)`], [these channels, each moved to the nearest end of 0 to 255],
   [`c.red` `c.green` `c.blue` `c.alpha`], [the channels],
-  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a)` times 57.29577951308232, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
+  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a) / 1deg`, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
   [`c.mix(d, t)`], [let $u = "clamp"(t)$. $c$ if $u = 0$, $d$ if $u = 1$. Otherwise let $p = (alpha_c \/ 255) (1 - u)$ and $q = (alpha_d \/ 255) u$. The opacity is $p + q$, and each of $L$, $a$, $b$ is $(x_c p + x_d q) \/ (p + q)$, moved into sRGB as below. If $p + q = 0$, the color is `#00000000`],
   [`c.covered(d)`], [$d$ painted over $c$. Let $q = alpha_d \/ 255$ and $p = (alpha_c \/ 255) (1 - q)$. The opacity is $p + q$, and each other channel, without decoding, $floor((x_d q + x_c p) \/ (p + q) + 0.5)$. If $p + q = 0$, the color is `#00000000`],
   [`c.contrast(d)`], [$(Y_1 + 0.05) \/ (Y_2 + 0.05)$, where $Y = 0.2126 R + 0.7152 G + 0.0722 B$ of the linear channels and $Y_1$ is the larger one. Opacity is ignored],
@@ -344,6 +353,8 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`xs.push(v)`], [puts $v$ at the end],
   [`xs.insert(v, at: i)`], [puts $v$ before the item at $i$; $i$ may be the count],
   [`xs.remove(at: i)`], [takes out the item at $i$ and gives it],
+  [`xs.insert_all(ys, at: i)`], [puts the items of $y s$ before the item at $i$; $i$ may be the count],
+  [`xs.remove(from: a, to: b)`], [takes out what `xs.slice(a, b)` gives],
   [`m.keys` `m.values`], [the keys and the values as lists, in order],
   [`m.remove(k)`], [takes out the entry for $k$ and gives its value, or `none`],
   [`Set.from(xs)`], [the set made by adding the items of a list from first to last],
@@ -351,6 +362,9 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.insert(v)` `s.remove(v)`], [adds or takes out $v$; `true` if this changed the set],
   [`s.to_list()`], [the items as a list, in order],
 )
+
+*Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
+A number that no `int` holds is outside of every list, like any other that is too large or negative. A message about it may name the nearest `int`. All other counts and positions of the library are `int`s.
 
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
@@ -380,6 +394,7 @@ Names and defaults of parameters aren't part of the type. A function value is ca
 Function types are equal only if all their parts are. There is no conversion from `(A) -> R` to `(B) -> S`, whatever converts between the parts; `x => f(x)` does it.
 
 A function type with the result `void`, and every `async` one, is a type of #term("action")[actions]: calling a value of it may have effects. Calling a value of any other function type has none (#sec("statements-purity")).
+A type that isn't `async` and has a parameter of the type `Canvas` isn't a type of actions, also with the result `void`: such a function paints, and does nothing else.
 
 == Structs <types-structs>
 

@@ -49,11 +49,12 @@ One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides wh
 
 | | |
 | --- | --- |
-| Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. |
+| Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. Characters that would do something to the terminal are `�`, and those that mean nothing where they are, are left out. |
 | Right to left | Put in order and joined here, since most terminals do neither. |
-| Links | OSC 8. Only addresses of the web, mail and phones are opened when a program asks for it. |
-| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box ends at the middle of its border, so in whole cells inside of it; menus and dialogs fill the cells of their borders too. |
-| One line high with a border | `▏ ▕` at the sides, as for text fields. A box with a hairline that hardly differs from what is behind it, such as a button, is filled with the color of the hairline. |
+| Links | OSC 8, and only for addresses of the web, mail and phones. The same are opened when a program asks for it. |
+| Borders | `─` for 1 px, `━` for 2, `═` for 3, halves of cells from 4 px on, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. What fills a box also fills the cells of its border, so the line is half a cell inside of its edge. |
+| One line high with a border | `▏ ▕` at the sides, as for text fields. A box with a hairline that hardly differs from what is behind it, such as a button, is filled with the color of the hairline. A small box is `[]`. |
+| Round and two cells wide | `▐▌` in the middle of them, as the part of a switch or slider that moves; with a border, `○` and `◉`. |
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
@@ -68,6 +69,10 @@ One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides wh
 Colors are mixed in 24 bits and then reduced to what there is: 24 bits, 256, 16, or none, where bold, faint, underlined and inverse have to do. That comes from
 `NO_COLOR`, `COLORTERM`, `TERM`, `TERM_PROGRAM`, and from asking the terminal. Its own background (OSC 11) decides between dark and light, also when it
 changes (mode 2031).
+
+People choose the 16 colors, so nobody knows how they look. The hue of a color decides which one it becomes, and letters get another one if they couldn't
+be read in front of what is behind them in one of nine common sets (`tests/terminal/contrast.rs`). What is filled with a color that has a hue which
+`color.surface` hasn't, such as a line that is chosen, stays different from the rest: light gray in front of white, inverse without colors.
 
 `TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no shadows, light or dark as the terminal is.
 
@@ -85,12 +90,16 @@ changes (mode 2031).
 - **An update** is one write. Only cells that differ are sent, with the shortest way to move the cursor and to change the look, erasing and repeating
   (`ESC[K`, `ESC[X`, `ESC[b`) where that is shorter. When something scrolls, the terminal moves the lines itself if that leaves less to send, with margins at
   the sides where it has them. Updates of more than 256 bytes are shown at once (mode 2026).
+- **A slow terminal** isn't sent more than it can take: writing never waits, and while something is left, or a connection hasn't answered (`ESC[5n`) after
+  1,500 bytes, frames are skipped. What is shown next is what is current then, and keys work meanwhile.
 - **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Where Escape may be a key or a start, it is
-  the key after 25 ms (60 ms through SSH). Sequences may come in any pieces, and what isn't understood is dropped.
+  the key after 25 ms (60 ms through SSH). What can't be a key is waited for longer, so that the rest of a sequence isn't typed when a connection pauses.
+  Sequences may come in any pieces, and what isn't understood is dropped.
 - **The clipboard** is written with OSC 52 and with `wl-copy`, `xclip`, `xsel`, `pbcopy`, the buffer of tmux, or the system on Windows. It is read with these, or with OSC 52; if nobody
   answers, the program gets what it copied itself.
-- **The end** is always clean: after `quit`, a panic, a signal, a crash, and while stopped with Ctrl+Z. Handlers for signals only write bytes that were made
-  before.
+- **The end** is always clean: after `quit`, a panic in any thread, a signal, a crash, and while stopped with Ctrl+Z or by another program. Answers and moves
+  of the mouse that are still on their way are taken in before that, so they aren't typed into the shell. A program that survives a panic gets the
+  terminal back. Handlers for signals only write bytes that were made before, and signals that were ignored at the start, as with `nohup`, stay so.
 - **Waiting costs nothing.** No timer runs unless something moves.
 
 ## Speed and size
@@ -105,19 +114,24 @@ changes (mode 2031).
 | Nothing changed | 0.2 µs | 0.1 µs | 0 |
 | The first frame of a program | 24 ms, best 7.7 ms | 1.1 ms, best 1.0 ms | 15,808 |
 
-When something scrolls, its area is compared with the screen twice, as it is and moved, to choose what leaves less to send.
+When something scrolls, its area is compared with the screen twice, as it is and moved, to choose what leaves less to send. Most of the time goes into
+painting the area again: the scroll bar over it moves too, and damage is made of few rectangles.
 
 From the start of `tasks` to its first screen it takes 11 ms (best 3) in a terminal that answers questions, and 165 ms in one that never does, since that
 is how long the program waits for it. A program where nothing moves isn't woken and sends nothing.
 
-`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed: the scene with its
-layout, input and editing is about 300 kB, this crate 120 kB, and the part of `std` that prints where a panic happened about 180 kB.
+`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed.
+Of the 1,065 kB of code in the smaller one, the scene is 303 kB, this crate 117 kB, painting 95 kB, text 59 kB, layout 46 kB, and at least 154 kB is the part of
+`std` that prints where a panic happened, which only a `std` built for it would be without.
 
 ## What was tried
 
 | | |
 | --- | --- |
-| The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. |
+| The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. Seeds 0 to 6,000 and 10,000 to 18,000 were run during the work on it. |
+| Keys and answers | The examples of Kitty's document and of xterm's `ctlseqs`, cut at every byte, with garbage between, late, and never (`protocols.rs`, `input.rs`, `rough.rs`). |
+| Hostile text | Control characters, sequences, marks without letters, links that aren't: nothing of it reaches the terminal (`attacks.rs`). |
+| Sizes | 1 × 1 to 1,000 × 300 cells, and things cut by edges, by others in front, and by scrolling (`extremes.rs`). |
 | tmux 3.4 | 600 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
 | xterm 390 | 200 random programs (`MOSAIC_REAL=xterm`). `tasks` and programs in Mosaic with most of `std/ui` by hand, dark and light, with pictures. |
 | Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
@@ -139,4 +153,6 @@ MOSAIC_REAL=tmux cargo test -p mosaic_tui others_show_the_same            # agai
 - Inline programs have no mouse, since that would take the selection from the terminal, and no sixel or iTerm2 pictures, since those can't move with lines.
 - Windows below the main one, file dialogs and notifications of the system don't exist in a terminal.
 - In a terminal smaller than `Options::least` a message asks for more room.
+- Ctrl+Z in a text field undoes, as everywhere; it stops the program where nothing else uses it.
+- GNU Screen isn't asked for the number of its colors, since it would show the question. `COLORTERM` tells it.
 - Nothing is read out: screen readers get the text of the terminal and the place of the cursor, not the accessibility tree.

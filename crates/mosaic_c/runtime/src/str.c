@@ -151,6 +151,7 @@ static uint32_t write_part(char *out, const mos_part *p) {
     case MOS_PART_INT: return mos_write_i64(out, p->as.i);
     case MOS_PART_UINT: return mos_write_u64(out, p->as.u);
     case MOS_PART_FLOAT: return mos_write_f64(out, p->as.f);
+    case MOS_PART_FLOAT32: return mos_write_f32(out, (float)p->as.f);
     case MOS_PART_RATIO: return mos_write_percent(out, p->as.f);
     case MOS_PART_CHAR: return encode(out, (mos_char)p->as.u);
     case MOS_PART_BOOL: return p->as.u ? (memcpy(out, "true", 4), 4) : (memcpy(out, "false", 5), 5);
@@ -273,7 +274,7 @@ void mos_str_append(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   // Most texts fit where the string is.
-  if (MOS_LIKELY(s->owners == 1 && s != part && more <= mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+  if (MOS_LIKELY(s->owners == 1 && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
   } else {

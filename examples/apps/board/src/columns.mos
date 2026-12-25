@@ -331,7 +331,7 @@ component TaskCard {
           if let day = task.due {
             Row(gap: space.xs, color: if late { color.text_danger } else { color.text_muted }) {
               Icon(.calendar, size: 14px)
-              Text(if late { "${day.short}, late" } else { day.short })
+              Text(if late { "${day.text(.day_short)}, late" } else { day.text(.day_short) })
             }
           }
           Spacer()
@@ -370,7 +370,7 @@ test "adds a card" {
 
 test "moves a card with the keyboard, and takes it back" {
   let view = render Columns()
-  view.find(.button, "Pick the date").focus()
+  view.find(.button, "Launch Pick the date").focus()
   view.press(.left, modifiers: Modifiers(alt: true))
   expect view.has(.group, "Review, 2 cards")
   view.shortcut("z")
@@ -379,7 +379,7 @@ test "moves a card with the keyboard, and takes it back" {
 
 test "drags a card to the next column" {
   let view = render Columns() at (1400px, 900px)
-  view.find(.button, "A name for the shared list").drag(Point(300px, 0px))
+  view.find(.button, "Words A name for the shared list").drag(Point(300px, 0px))
   expect view.has(.group, "Doing, 3 cards")
 }
 

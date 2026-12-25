@@ -1,0 +1,127 @@
+//! The settings, and what this is.
+
+import bars.{Words}
+
+export component Settings {
+  consume storage
+  state username = storage.get("github.username") ?? ""
+  state token = storage.get("github.token") ?? ""
+
+  Page(title: "Settings") {
+    Text("All settings are optional, you can use the playground without them.")
+    Column(pad: space.lg, gap: space.lg, border: color.line_strong, radius: radius.sm) {
+      Text("GitHub credentials (to enable sharing)", color: color.text_muted)
+      TextField(
+        label: "Username",
+        input: .name,
+        value: username,
+        on change(v) {
+          username = v
+          storage.set("github.username", v.trim())
+        },
+      )
+      TextField(
+        label: "API token",
+        input: .password,
+        value: token,
+        on change(v) {
+          token = v
+          storage.set("github.token", v.trim())
+        },
+      )
+      Text {
+        Span("This is ")
+        Span("not", font: font.body.bold)
+        Span(" your GitHub password. Create an API token with a 'gist' scope in the ")
+        Span("GitHub settings", href: "https://github.com/settings/tokens", color: color.text_accent)
+        Span(".")
+      }
+    }
+  }
+}
+
+/// A gist that the author of the original has made to show it.
+const employees = "e012594111ce51f91590c4737e41a046"
+
+export component About {
+  Page(title: "About") {
+    Text("This is a SQLite playground for debugging and sharing SQL snippets.")
+    Feature("A whole database") {
+      "It uses the library of SQLite with all that it can do: indexes, triggers, views, transactions, common table expressions, window functions and execution plans."
+    }
+    Feature("Bring your own data") {
+      "It opens files of SQLite and scripts from this device, and scripts from the web."
+    }
+    Feature("Save and share with others") {
+      "The database and the query are saved as a gist on GitHub, so that you can come back to them or show them to somebody. The database is a script in plain text there, easy to read and to load somewhere else."
+    }
+    Text {
+      Span("For example, here is the ")
+      Span("gist", href: "https://gist.github.com/$employees", color: color.text_accent)
+      Span(" for a database of employees, and here is the ")
+      Span("sharing link", href: "/#gist:$employees", color: color.text_accent)
+      Span(" for it.")
+    }
+    Feature("At home on small screens") { "Everything can be reached on a phone too." }
+    Feature("Private") {
+      "There is no server. Your name and token for GitHub stay on this device and are only sent to GitHub. Queries are saved in private gists of your own account."
+    }
+    Heading("Keyboard shortcuts", level: 2)
+    Text("Here are some quick actions:")
+    Shortcuts()
+  }
+}
+
+component Feature {
+  property title: string
+  property children: View
+  Column(gap: space.xs) {
+    Heading(title, level: 3)
+    children
+  }
+}
+
+const shortcuts = [
+  ("win", "mac", "action"),
+  ("Ctrl+Enter", "⌘↵", "run query"),
+  ("Ctrl+O", "⌘O", "open file"),
+  ("Ctrl+U", "⌘U", "open url"),
+  ("Ctrl+S", "⌘S", "save and share"),
+  ("Ctrl+/", "⌘/", "show tables"),
+]
+
+component Shortcuts {
+  Column(role: .table, label: "Keyboard shortcuts", width: .hug, border: color.line) {
+    for (i, (win, mac, action)) in shortcuts.enumerated() {
+      Row(role: .table_row, border_top: if i > 0 { Border(color.line) } else { .off }) {
+        for (at, text) in [win, mac, action].enumerated() {
+          Text(
+            text,
+            role: if i == 0 { .column_header } else { .cell },
+            font: if i == 0 { font.label } else if at < 2 { font.code } else { font.small },
+            width: if at == 0 { 120px } else if at == 1 { 64px } else { 160px },
+            pad_x: space.md,
+            pad_y: space.sm,
+          )
+        }
+      }
+    }
+  }
+}
+
+/// A page to read, with a way back.
+component Page {
+  property title: string
+  property children: View
+  consume router
+
+  Scroll(width: .fill, height: .fill, pad_x: space.lg, pad_y: space.xl) {
+    Column(width: .fill, max_width: 640px, align_self: .center, gap: space.xl, font: font.body) {
+      Heading(title, level: 1)
+      children
+      Row {
+        Words("← back", on click => if router.can_go_back { router.back() } else { router.push("/") })
+      }
+    }
+  }
+}

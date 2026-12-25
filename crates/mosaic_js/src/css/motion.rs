@@ -402,19 +402,38 @@ mod tests {
         assert_eq!((up.motion.time, up.motion.delay), (220.0, 30.0));
         assert!(!up.is_animation());
         assert_eq!(
-            up.script(true),
+            up.script(&Normal::default(), true),
             "{_look:{opacity:0,transform:'translateY(12px)'},_motion:{_ease:'cubic-bezier(.16,1,.3,1)',_ms:220,_wait:30,_spring:void 0},_collapse:false}"
         );
         let own = of(4.0, 0.5, 2, ease_out(500.0, 0.0));
         let pulse = Transition::new(&own, Some(&usual)).expect("a transition");
         assert!(pulse.is_animation());
         assert_eq!(
-            pulse.keyframes(true, false).as_deref(),
+            pulse.keyframes(&Normal::default(), true, false).as_deref(),
             Some("0%{opacity:0;transform:translate(calc(4px*var(--dir,1)),12px) scale(.5)}")
         );
         assert_eq!(
             pulse.animation(),
             ".5s cubic-bezier(.16,1,.3,1) .03s infinite alternate backwards"
         );
+        // What the view has by itself. The way of a view that is twice as large and turned is half as long and turned back.
+        let mut faint = pulse;
+        faint.opacity = 0.5;
+        let look = |opacity, scale, rotate| {
+            let normal = Normal {
+                opacity,
+                scale,
+                rotate,
+            };
+            let transform = faint.transform(&normal, true).unwrap_or_default();
+            (faint.opacity(&normal).unwrap_or_default(), transform)
+        };
+        let (opacity, transform) = look(Opacity::Always(0.5), 2.0, 90.0);
+        assert_eq!(opacity, ".25");
+        assert_eq!(
+            transform,
+            "translate(6px,calc(-2px*var(--dir,1))) scale(.5)"
+        );
+        assert_eq!(look(Opacity::Varies, 1.0, 0.0).0, "calc(var(--fade)*.5)");
     }
 }

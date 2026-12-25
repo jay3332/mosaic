@@ -1,0 +1,101 @@
+//! The picture, and what mouse and keyboard do on it.
+
+import bvh.{Bvh}
+import camera.{Camera}
+import scenes.{Scene}
+
+/// The camera after a key, or `none` when the key means nothing. `first` is where it stood at the beginning.
+export func answer(k: Key, camera: Camera, first: Camera, world: Bvh) -> Camera? {
+  if k.command || k.modifiers.alt || k.modifiers.control || k.modifiers.meta { return none }
+  let is_moving = k.modifiers.shift
+  return match k.named {
+    case left => if is_moving { camera.moved(-0.05, 0.0) } else { camera.turned(-5deg, 0deg) }
+    case right => if is_moving { camera.moved(0.05, 0.0) } else { camera.turned(5deg, 0deg) }
+    case up => if is_moving { camera.moved(0.0, 0.05) } else { camera.turned(0deg, 5deg) }
+    case down => if is_moving { camera.moved(0.0, -0.05) } else { camera.turned(0deg, -5deg) }
+    case character => match k.text {
+      case "+" | "=" => camera.nearer(1.0 / 1.1)
+      case "-" => camera.nearer(1.1)
+      case "f" | "F" => camera.focused(0.5, 0.5, world)
+      case "0" => camera.back_to(first)
+      case _ => none
+    }
+    case _ => none
+  }
+}
+
+/// Shows the picture as large as there is room for it. The scene follows the pointer, and a click makes sharp what is there.
+export component Finder {
+  property shown: image?
+  property title: string
+  property camera: Camera
+  property world: Bvh
+  event aim(camera: Camera)
+  /// Whether the press has become a turn, so that its end isn't a click.
+  state has_turned: bool = false
+
+  func follow(d: Drag) {
+    if d.phase is .started { has_turned = false }
+    if d.phase is .moved && (has_turned || max(d.offset.x.abs(), d.offset.y.abs()) > 3px) {
+      has_turned = true
+      aim(camera.turned(0.3deg * -(d.delta.x / 1px), 0.3deg * (d.delta.y / 1px)))
+    }
+    if d.phase is .ended && !has_turned { aim(camera.focused(d.x_ratio / 1x, d.y_ratio / 1x, world)) }
+  }
+
+  Box(
+    aspect: camera.aspect_ratio,
+    align: .center,
+    role: .group,
+    label: "Picture",
+    hint: "Arrow keys turn the camera, with Shift they move it. Plus and minus go nearer and further away.",
+    focusable: true,
+    autofocus: true,
+    clip: true,
+    radius: radius.sm,
+    background: color.surface_raised,
+    cursor: .grab,
+    on drag(d) => follow(d),
+    on wheel(w) => aim(camera.nearer(1.002.pow(w.delta.y / 1px))),
+  ) {
+    if let picture = shown {
+      Image(picture, label: "$title, as far as it is done", width: .fill, height: .fill)
+    } else {
+      Spinner()
+    }
+  }
+}
+
+test "keys move the camera" {
+  let camera = Scene.final.camera().with(image_width: 160)
+  let world = Bvh()
+  let after = (k: Key) => answer(k, camera, Scene.final.camera(), world)
+  expect after(Key(named: .left)) == camera.turned(-5deg, 0deg)
+  expect after(Key(named: .up)) == camera.turned(0deg, 5deg)
+  expect after(Key(named: .right, modifiers: Modifiers(shift: true))) == camera.moved(0.05, 0.0)
+  expect after(Key(named: .character, text: "-")) == camera.nearer(1.1)
+  // With Shift or without, as keyboards have it in different places, and with Caps Lock.
+  expect after(Key(named: .character, text: "+", modifiers: Modifiers(shift: true)))
+    == camera.nearer(1.0 / 1.1)
+  expect after(Key(named: .character, text: "=")) == camera.nearer(1.0 / 1.1)
+  let ball = Bvh.of(Scene.final.world())
+  let sharp = camera.focused(0.5, 0.5, ball)
+  expect sharp != camera
+  for text in ["f", "F"] {
+    expect answer(Key(named: .character, text: text), camera, camera, ball) == sharp
+  }
+  expect after(Key(named: .enter)) == none
+  expect after(Key(named: .character, text: "x")) == none
+}
+
+test "0 goes back to the start, and leaves the size and the bounces" {
+  let camera = Scene.final.camera().with(image_width: 160, max_depth: 3)
+  let away = camera.turned(40deg, 3deg).nearer(0.5)
+  expect answer(Key(named: .character, text: "0"), away, Scene.final.camera(), Bvh()) == camera
+}
+
+test "a shortcut isn't for the camera" {
+  let camera = Scene.final.camera()
+  expect answer(Key(named: .character, text: "0", command: true), camera, camera, Bvh()) == none
+  expect answer(Key(named: .left, modifiers: Modifiers(alt: true)), camera, camera, Bvh()) == none
+}

@@ -1,6 +1,7 @@
 //! Pictures of the program: numbers for the scene, and decoding when one is shown for the first time.
 //!
-//! Only `mos_image_url` and `mos_image_bytes` know the decoder, so that a program without pictures doesn't contain it.
+//! Only `mos_image_url` and `mos_image_bytes` know the decoder, so that a program without files of pictures doesn't contain it. A picture
+//! from numbers is there at once: a program can show another one in every frame, with no moment without a picture in between.
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -38,9 +39,17 @@ enum State {
 enum Name {
     Address(String),
     /// Where data in the program is, and its length: found without looking at the data.
-    Static(usize, usize),
+    Static(Kind, usize, usize),
     /// Two hashes of data with keys that nobody knows, and its length.
-    Content(u64, u64, usize),
+    Content(Kind, u64, u64, usize),
+}
+
+/// What data means.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Kind {
+    File,
+    /// Colors in rows of this many pixels.
+    Pixels(i32),
 }
 
 struct Entry {
@@ -70,7 +79,7 @@ impl Images {
         Some(number)
     }
 
-    fn add(&mut self, name: Name, source: impl FnOnce() -> Source) -> u32 {
+    fn add(&mut self, name: Name, state: impl FnOnce() -> State) -> u32 {
         if let Some(number) = self.find(&name) {
             return number;
         }
@@ -84,24 +93,30 @@ impl Images {
         let entry = Entry {
             owners: 1,
             names: vec![name],
-            state: State::New(source()),
+            state: state(),
         };
         self.all.insert(self.last, entry);
         self.last
     }
 
-    fn add_bytes(&mut self, bytes: &[u8]) -> u32 {
-        let name = self.name_of(bytes);
-        self.add(name, || Source::Bytes(bytes.into()))
+    fn add_bytes(&mut self, kind: Kind, bytes: &[u8]) -> u32 {
+        let name = self.name_of(kind, bytes);
+        self.add(name, || match kind {
+            Kind::File => State::New(Source::Bytes(bytes.into())),
+            Kind::Pixels(width) => from_pixels(width, bytes),
+        })
     }
 
-    fn add_static(&mut self, bytes: &'static [u8]) -> u32 {
-        let place = Name::Static(bytes.as_ptr() as usize, bytes.len());
+    fn add_static(&mut self, kind: Kind, bytes: &'static [u8]) -> u32 {
+        let place = Name::Static(kind, bytes.as_ptr() as usize, bytes.len());
         if let Some(number) = self.find(&place) {
             return number;
         }
-        let name = self.name_of(bytes);
-        let number = self.add(name, || Source::Static(bytes));
+        let name = self.name_of(kind, bytes);
+        let number = self.add(name, || match kind {
+            Kind::File => State::New(Source::Static(bytes)),
+            Kind::Pixels(width) => from_pixels(width, bytes),
+        });
         if let Some(entry) = self.all.get_mut(&number) {
             entry.names.push(place.clone());
         }
@@ -109,13 +124,13 @@ impl Images {
         number
     }
 
-    fn name_of(&self, bytes: &[u8]) -> Name {
+    fn name_of(&self, kind: Kind, bytes: &[u8]) -> Name {
         let [one, two] = self.keys.each_ref().map(|key| {
             let mut hasher = key.build_hasher();
             hasher.write(bytes);
             hasher.finish()
         });
-        Name::Content(one, two, bytes.len())
+        Name::Content(kind, one, two, bytes.len())
     }
 
     /// Forgets an owner. True if it was the last one.
@@ -161,6 +176,24 @@ impl Images {
         let mut all = self.all.values();
         all.any(|entry| matches!(entry.state, State::Coming))
     }
+}
+
+/// A picture from the colors of its pixels, which are not premultiplied.
+fn from_pixels(width: i32, bytes: &[u8]) -> State {
+    let pixels = u32::try_from(width).ok().filter(|width| *width > 0);
+    let pixels = pixels.and_then(|width| {
+        let height = u32::try_from(bytes.len() / 4 / width as usize).ok()?;
+        Pixmap::from_straight(width, height, bytes).filter(|_| height > 0)
+    });
+    if let Some(pixels) = pixels {
+        return State::There(Picture::new(mosaic_paint::Image::new(pixels)));
+    }
+    let count = bytes.len();
+    crate::stop::warn(
+        "image.broken",
+        &format!("{count} bytes aren't whole rows of {width} pixels with 4 bytes each"),
+    );
+    State::Broken
 }
 
 /// Another thread has decoded a picture. `None` if it can't be.
@@ -304,7 +337,8 @@ pub unsafe extern "C" fn mos_image_url(address: TextRef) -> *mut Image {
     give(with(|rt| {
         rt.images.load = Some(load);
         let name = Name::Address(address.to_owned());
-        rt.images.add(name, || Source::Address(address.to_owned()))
+        rt.images
+            .add(name, || State::New(Source::Address(address.to_owned())))
     }))
 }
 
@@ -314,6 +348,24 @@ pub unsafe extern "C" fn mos_image_url(address: TextRef) -> *mut Image {
 /// `data` is a list of bytes of the program.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_image_bytes(data: *const List<u8>) -> *mut Image {
+    with(|rt| rt.images.load = Some(load));
+    // SAFETY: the caller promises it.
+    unsafe { of_data(Kind::File, data) }
+}
+
+/// A picture from the red, green, blue and alpha of its pixels, not premultiplied, in rows of `width` pixels.
+///
+/// # Safety
+/// `data` is a list of bytes of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_image_pixels(data: *const List<u8>, width: i32) -> *mut Image {
+    // SAFETY: the caller promises it.
+    unsafe { of_data(Kind::Pixels(width), data) }
+}
+
+/// # Safety
+/// `data` is a list of bytes of the program.
+unsafe fn of_data(kind: Kind, data: *const List<u8>) -> *mut Image {
     // SAFETY: the caller promises it. Data that is static lives as long as the program.
     let (bytes, is_static) = unsafe {
         let items = List::items(data);
@@ -323,11 +375,10 @@ pub unsafe extern "C" fn mos_image_bytes(data: *const List<u8>) -> *mut Image {
         )
     };
     give(with(|rt| {
-        rt.images.load = Some(load);
         if is_static {
-            rt.images.add_static(bytes)
+            rt.images.add_static(kind, bytes)
         } else {
-            rt.images.add_bytes(bytes)
+            rt.images.add_bytes(kind, bytes)
         }
     }))
 }
@@ -391,7 +442,7 @@ mod tests {
     #[test]
     fn numbers_are_shared_and_freed() {
         let mut images = Images::default();
-        let source = || Source::Address("a".into());
+        let source = || State::New(Source::Address("a".into()));
         let name = || Name::Address("a".into());
         let first = images.add(name(), source);
         assert_eq!(images.add(name(), source), first);
@@ -406,19 +457,43 @@ mod tests {
     fn the_same_bytes_are_the_same_picture() {
         static DATA: [u8; 6] = *b"abcabc";
         let mut images = Images::default();
-        let first = images.add_bytes(b"abc");
-        assert_eq!(images.add_static(&DATA[..3]), first);
-        assert_eq!(images.add_static(&DATA[..3]), first);
-        assert_eq!(images.add_static(&DATA[3..]), first);
-        assert_ne!(images.add_bytes(b"abd"), first);
-        assert_ne!(images.add_bytes(b"ab"), first);
+        let first = images.add_bytes(Kind::File, b"abc");
+        assert_eq!(images.add_static(Kind::File, &DATA[..3]), first);
+        assert_eq!(images.add_static(Kind::File, &DATA[..3]), first);
+        assert_eq!(images.add_static(Kind::File, &DATA[3..]), first);
+        assert_ne!(images.add_bytes(Kind::File, b"abd"), first);
+        assert_ne!(images.add_bytes(Kind::File, b"ab"), first);
         for _ in 0..3 {
             assert!(!images.drop(first));
         }
         assert!(images.drop(first));
         // Nothing still leads to the number that is gone.
-        let again = images.add_static(&DATA[..3]);
+        let again = images.add_static(Kind::File, &DATA[..3]);
         assert_ne!(again, first);
-        assert_eq!(images.add_bytes(b"abc"), again);
+        assert_eq!(images.add_bytes(Kind::File, b"abc"), again);
+    }
+
+    #[test]
+    fn pictures_from_numbers_are_there_at_once() {
+        static DATA: [u8; 16] = [255, 0, 0, 255, 0, 0, 255, 51, 1, 2, 3, 0, 9, 9, 9, 255];
+        let mut images = Images::default();
+        let wide = images.add_static(Kind::Pixels(2), &DATA);
+        assert_eq!(images.add_bytes(Kind::Pixels(2), &DATA), wide);
+        // The same numbers in other rows, or as a file, are something else.
+        let high = images.add_static(Kind::Pixels(1), &DATA);
+        assert!(high != wide && images.add_static(Kind::File, &DATA) != wide);
+        let of = |number: u32| {
+            let picture = images.picture(ImageRef(number)).unwrap();
+            let pixmap = picture.image.pixmap();
+            let pixels = pixmap.pixels().to_vec();
+            (pixmap.width(), pixmap.height(), pixels)
+        };
+        let pixels = vec![0xff00_00ff, 0x3333_0000, 0, 0xff09_0909];
+        assert_eq!(of(wide), (2, 2, pixels.clone()));
+        assert_eq!(of(high), (1, 4, pixels));
+        for (width, count) in [(3, 16), (0, 16), (-1, 16), (2, 15), (2, 0), (0, 0)] {
+            let broken = images.add_bytes(Kind::Pixels(width), &DATA[..count]);
+            assert!(images.picture(ImageRef(broken)).is_none());
+        }
     }
 }

@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
-    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId,
-    ServiceId, StructId, TraitId, Ty, TyId,
+    CompId, ContextId, Dim, EnumId, ExternId, FuncId, GenericParam, GlobalId, IntTy, KernelId,
+    OpaqueId, RefinedId, ServiceId, StructId, ThemeId, TraitId, Ty, TyId,
 };
 use mosaic_syntax::ast;
 
@@ -90,6 +90,8 @@ pub(crate) enum TypeDef {
     Opaque(OpaqueDeclId),
     /// Types without parameters that are built in: `Color`, `Duration`, `View`, …
     Plain(TyId),
+    /// `Component`, a view with states, which only functions for specs take.
+    Component,
     List,
     Map,
     Set,
@@ -130,6 +132,9 @@ pub(crate) struct OpaqueDecl<'a> {
     /// The declaration, for its type parameters.
     pub item: Option<&'a ast::Item>,
     pub def: DefinitionId,
+    /// The `extern` block that declares it, and its name there.
+    pub library: Option<ExternId>,
+    pub foreign: Option<String>,
 }
 
 /// Something that only views, tests or the app use. Collected here, checked by the modules for components.
@@ -152,20 +157,13 @@ impl Other<'_> {
             K::Draw(_) => "a drawing",
             K::Gesture(_) => "a gesture",
             K::Platform(_) => "a platform view",
-            K::Kernel(_) => "a kernel",
             K::App(_) => "an app",
             _ => "a declaration",
         }
     }
 
-    /// Whether it is an item of an `extern` block.
-    pub fn is_extern(&self) -> bool {
-        matches!(self.item.kind, ast::ItemKind::Extern(_))
-    }
-
-    /// Whether everything in it is checked, so that names which nothing uses are known.
-    pub fn is_checked(&self) -> bool {
-        self.is_view() || self.is_service()
+    pub fn is_gesture(&self) -> bool {
+        matches!(self.item.kind, ast::ItemKind::Gesture(_))
     }
 
     /// Whether it is an implementation of a service.
@@ -307,6 +305,10 @@ pub(crate) enum Owner {
     Component(CompId),
     /// The condition of a refinement type.
     Condition(RefinedId),
+    /// Written in another language.
+    Extern(ExternId),
+    /// Known in the theme and in those that extend it.
+    Theme(ThemeId),
     /// Made by the compiler: a default value, a closure.
     Made,
 }
@@ -321,6 +323,12 @@ pub(crate) enum Source<'a> {
     Value(&'a ast::Expr),
     /// `intrinsic computed`
     Intrinsic,
+    /// What callers of a kernel see: a head without code of its own.
+    Kernel(&'a ast::Kernel),
+    /// The `reference` or an `impl` of a kernel, which have the head of the kernel.
+    Version(KernelId, &'a ast::FuncBody),
+    /// What stands after `keep if` in a kernel.
+    Keep(&'a ast::Expr),
 }
 
 impl<'a> Source<'a> {
@@ -328,6 +336,15 @@ impl<'a> Source<'a> {
         match self {
             Self::Func(ast) => Some(ast),
             _ => None,
+        }
+    }
+
+    /// The written parameters.
+    pub fn params(self) -> &'a [ast::Param] {
+        match self {
+            Self::Func(ast) => &ast.params,
+            Self::Kernel(ast) => &ast.params,
+            _ => &[],
         }
     }
 }
@@ -360,7 +377,10 @@ impl<'a> FuncInfo<'a> {
     /// The contexts that callers pass along, in the order of the parameters for them, which come after the written ones. A
     /// component has the contexts that its functions need, so nobody passes them.
     pub fn contexts(&self) -> Vec<ContextId> {
-        if matches!(self.owner, Owner::Service(_) | Owner::Component(_)) {
+        if matches!(
+            self.owner,
+            Owner::Service(_) | Owner::Component(_) | Owner::Extern(_)
+        ) {
             return Vec::new();
         }
         let needs = self.needs.iter().flatten();
@@ -385,18 +405,9 @@ impl<'a> FuncInfo<'a> {
     ) -> Self {
         Self {
             source: Source::Func(ast),
-            module,
-            owner,
             def: Some(def),
-            sig: None,
-            needs: None,
-            effects: Vec::new(),
-            uses: Vec::new(),
-            names: Rc::from([]),
             exported,
-            closures: Vec::new(),
-            needs_wrong: false,
-            quiet: false,
+            ..Self::made(module, owner, Rc::from([]))
         }
     }
 

@@ -239,6 +239,215 @@ fn a_changed_program_keeps_the_state_that_still_fits() {
     assert!(session.tree().contains("a: 3"));
 }
 
+/// What an edit does to a program that was used a little: the new source, what is on the screen then, and which state is lost.
+#[track_caller]
+fn edit(what: &str, from: &str, to: &str, shown: &[&str], lost: &[&str]) {
+    let mut session = start(COUNTER, setup("App"));
+    act(
+        &mut session,
+        r#"click "Add to a"; click "Add to a"; click "Add to b"; click "New""#,
+    );
+    let changed = COUNTER.replace(from, to);
+    assert_ne!(changed, COUNTER, "{what}");
+    let restored = session.reload(program(&changed)).unwrap();
+    assert_eq!(session.stopped(), None, "{what}");
+    let found: Vec<_> = restored
+        .lost
+        .iter()
+        .map(|l| format!("{} {}", l.path, l.cell.map_or("*", |cell| cell.as_str())))
+        .collect();
+    assert_eq!(found, lost, "{what}");
+    let tree = session.tree();
+    for text in shown {
+        assert!(tree.contains(text), "{what}: no `{text}` in\n{tree}");
+    }
+    // The old program is gone, and the new one works.
+    assert_eq!(session.runtime().remains(), [""; 0], "{what}");
+    let before = session.tree();
+    assert!(session.reload(program(&changed)).unwrap().lost.is_empty());
+    let after = session.tree();
+    let still = |tree: &str| tree.replace("  hovered", "").replace(" hovered", "");
+    assert_eq!(still(&after), still(&before), "{what}, once more");
+}
+
+#[test]
+fn every_kind_of_edit() {
+    let all = ["a 2", "b 1", "c 0", "total 3", "many"];
+    edit(
+        "a text",
+        "total $total",
+        "sum $total",
+        &["a 2", "sum 3"],
+        &[],
+    );
+    edit("a computed value", "clicks * 2", "clicks * 3", &all, &[]);
+    edit("a function", "clicks += by", "clicks += by + by", &all, &[]);
+    edit("a condition", "total > 2", "total > 5", &all[..4], &[]);
+    let first = "state clicks: int = start";
+    edit("a first value", first, "state clicks: int = 7", &all, &[]);
+    edit(
+        "a new state",
+        first,
+        "state more: string = \"new\"\n  state clicks: int = start",
+        &all,
+        &[],
+    );
+    edit(
+        "a new property",
+        "property start: int = 0",
+        "property start: int = 0\n  property last: int = 4",
+        &all,
+        &[],
+    );
+    edit(
+        "another name",
+        "clicks",
+        "count",
+        &["a 0", "total 3"],
+        &[
+            "App/[\"a\"]/Line clicks",
+            "App/[\"b\"]/Line clicks",
+            "App/[\"c\"]/Line clicks",
+        ],
+    );
+    edit(
+        "another component",
+        "Line",
+        "Entry",
+        &["a 0", "total 3"],
+        &[
+            "App/[\"a\"]/Line *",
+            "App/[\"b\"]/Line *",
+            "App/[\"c\"]/Line *",
+        ],
+    );
+    edit(
+        "another key",
+        "name in names key name",
+        "(i, name) in names.enumerated() key i",
+        &["a 0", "c 0"],
+        &[
+            "App/[\"a\"]/Line *",
+            "App/[\"b\"]/Line *",
+            "App/[\"c\"]/Line *",
+        ],
+    );
+    edit(
+        "a view around everything",
+        "Column(width: 200px) {",
+        "Row { Text(\"new\") } Column(width: 200px) {",
+        &all,
+        &[],
+    );
+    edit(
+        "a call after the others",
+        r#"Text("total $total")"#,
+        r#"Text("total $total") Line(name: "last", on picked(n) => total += n)"#,
+        &["a 2", "b 1", "last 0"],
+        &[],
+    );
+    // Calls of one component are told apart by their order.
+    edit(
+        "a call before the others",
+        "Text(title)",
+        r#"Text(title) Line(name: "first", on picked(n) => total += n)"#,
+        &["first 0", "a 0", "total 3"],
+        &[
+            "App/[\"a\"]/Line *",
+            "App/[\"b\"]/Line *",
+            "App/[\"c\"]/Line *",
+        ],
+    );
+}
+
+const SHAPES: &str = r#"
+struct Entry { name: string, done: bool = false }
+enum Filter {
+  case all
+  case open
+  case done
+}
+component App {
+  state entries: List<Entry> = []
+  state filter: Filter = .open
+  state chosen: Entry? = none
+  state next: int = 0
+  Column {
+    for entry in entries { Text(entry.name) }
+    Text(match filter {
+      case .all => "all"
+      case .open => "open"
+      case .done => "finished"
+    })
+    Text(if chosen != none { "chosen" } else { "nothing" })
+    Button(label: "add", on click { entries.push(Entry(name: "e$next")); next += 1; chosen = entries[0] }) { "+" }
+    Button(label: "next", on click => filter = .done) { ">" }
+    Button(label: "clear", on click => entries = []) { "-" }
+  }
+}
+"#;
+
+#[test]
+fn edits_of_types() {
+    let edited = |actions: &str, from: &str, to: &str| {
+        let mut session = start(SHAPES, setup("App"));
+        act(&mut session, actions);
+        let changed = SHAPES.replace(from, to);
+        assert_ne!(changed, SHAPES);
+        let restored = session.reload(program(&changed)).unwrap();
+        assert_eq!(session.stopped(), None);
+        let lost: Vec<_> = restored.lost.iter().map(|lost| lost.why.clone()).collect();
+        (session.tree(), lost)
+    };
+    let has = |tree: &str, texts: &[&str]| {
+        for text in texts {
+            assert!(tree.contains(text), "no `{text}` in\n{tree}");
+        }
+    };
+    let used = r#"click "add"; click "add"; click "next""#;
+    let (tree, lost) = edited(
+        used,
+        "done: bool = false",
+        "done: bool = false, more: int = 7",
+    );
+    assert_eq!(lost, [""; 0]);
+    has(&tree, &["e0", "e1", "finished", "chosen"]);
+    let (tree, lost) = edited(used, "done: bool = false", "size: int = 7");
+    assert_eq!(lost, [""; 0]);
+    has(&tree, &["e0", "e1", "finished", "chosen"]);
+    // The order of cases and the numbers behind them don't matter.
+    let (tree, lost) = edited(
+        used,
+        "case all\n  case open\n  case done",
+        "case done\n  case open\n  case all",
+    );
+    assert_eq!(lost, [""; 0]);
+    has(&tree, &["finished"]);
+    let (tree, lost) = edited(used, "done", "closed");
+    assert_eq!(lost, ["`Filter` has no case `done` any more"]);
+    has(&tree, &["e0", "e1", "open", "chosen"]);
+    // An empty list stays one, whatever it is a list of.
+    let empty = r#"click "add"; click "clear""#;
+    let source = "state entries: List<Entry> = []";
+    let (tree, lost) = edited(
+        empty,
+        source,
+        r#"state entries: List<Entry> = [Entry(name: "first")]"#,
+    );
+    assert_eq!(lost, [""; 0]);
+    assert!(!tree.contains("first"), "{tree}");
+    // Without a default there is nothing to put into the new field. The program has to give one where it makes an entry, too.
+    let whole = SHAPES.replace("Entry(name:", "Entry(note: \"\", name:");
+    let wrong = "name: string, done";
+    let (tree, lost) = edited(
+        used,
+        SHAPES,
+        &whole.replace(wrong, "name: string, note: string, done"),
+    );
+    assert_eq!(lost, ["`Entry` has a new field `note`"; 2]);
+    has(&tree, &["finished", "nothing"]);
+}
+
 #[test]
 fn properties_can_be_given_and_changed() {
     let mut given = setup("Line");
@@ -388,6 +597,31 @@ fn answers_have_a_form_outside() {
         }),
     );
     assert_eq!(memory.name(), "web");
+}
+
+/// The second drawing sees nothing behind it yet, so it is empty and the first one shows.
+#[test]
+fn a_shader_is_painted_without_a_graphics_card() {
+    let source = "
+draw Halves(left: Color, right: Color) {
+  func pixel(at: Point, size: Size) -> Color = if at.x < size.width / 2 { left } else { right }
+}
+draw Moved(by: px) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(at.x + by, at.y))
+}
+component App {
+  Box(align_self: .start) {
+    Halves(left: #ff0000, right: #0000ff, width: 40.5px, height: 20px)
+    Moved(by: 4px, width: 40px, height: 20px)
+  }
+}";
+    let mut session = start(source, setup("App"));
+    let picture = session.picture();
+    let scale = picture.width() / 300;
+    let at = |x: u32| picture.get((x * scale) as i32, (10 * scale) as i32);
+    // As `0xAABBGGRR`.
+    assert_eq!([at(1), at(18)], [0xff00_00ff; 2]);
+    assert_eq!([at(22), at(39)], [0xffff_0000; 2]);
 }
 
 /// Text, its focus ring and what is behind everything have the colors of the theme without anybody saying so.

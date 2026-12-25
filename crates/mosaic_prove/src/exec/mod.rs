@@ -13,6 +13,8 @@ mod callable;
 mod cells;
 mod expr;
 mod intrinsics;
+mod lengths;
+mod locale;
 mod loops;
 mod ops;
 mod pattern;
@@ -21,13 +23,13 @@ mod services;
 mod tasks;
 mod unknown;
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
-    ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -250,6 +252,8 @@ pub struct Machine<'p> {
     pub(crate) positions: Vec<Term>,
     /// Cells whose value isn't up to whoever uses the component, but to what happened since it appeared.
     pub(crate) changing: Vec<(Scope, CellId)>,
+    /// What a function from outside gives is an input with a name, `format()`. In an example it gives the same whenever it is called.
+    pub(crate) names_answers: bool,
     /// Code that waits is taken apart, for the state graph. Otherwise waiting is only a call that gives anything.
     pub(crate) follows: bool,
     /// Ways through the task that runs which ended where it waits.
@@ -266,6 +270,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// The languages of the program, once a function needs them.
+    languages: OnceCell<Rc<mosaic_locale::Languages>>,
 }
 
 impl<'p> Machine<'p> {
@@ -299,6 +305,7 @@ impl<'p> Machine<'p> {
             lists: Vec::new(),
             positions: Vec::new(),
             changing: Vec::new(),
+            names_answers: false,
             follows: false,
             cuts: Vec::new(),
             arrivals: 0,
@@ -307,6 +314,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            languages: OnceCell::new(),
         }
     }
 
@@ -526,10 +534,16 @@ impl<'p> Machine<'p> {
                     }
                     let effects = self.effects.clone();
                     effects.other(self, path);
+                    if self.names_answers && matches!(self.origin, Origin::Example(_)) {
+                        return self.outside_value(&format!("{path}()"), ret);
+                    }
                     let what = "what a function from outside gives";
                     let why = self.g.cx.note(what);
                     let stops = self.g.cx.loose_truth(why);
                     self.stop_if(stops, what);
+                    if self.names_answers {
+                        return self.outside_value(&format!("{path}()"), ret);
+                    }
                     self.any(what, ret)
                 }
             },

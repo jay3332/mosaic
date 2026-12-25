@@ -1,0 +1,74 @@
+//! Statements of SQL as trees. This is the part of the language that the small engine knows.
+
+import sqlite.{Cell}
+
+export enum Expr {
+  case value(Cell)
+  case column(table: string, name: string)
+  case unary(sign: string, of: Expr)
+  case binary(sign: string, left: Expr, right: Expr)
+  case one_of(value: Expr, items: List<Expr>)
+  case call(name: string, args: List<Expr>)
+  /// The `*` of `count(*)`.
+  case star
+}
+
+/// One column of an answer. All columns of the table are `.star`.
+export struct Choice {
+  expr: Expr
+  alias: string? = none
+  /// The part of the statement that makes it.
+  written: string = ""
+
+  /// Without a name of its own, it is called like the column of the table, or like the text that makes it.
+  func name(columns: List<string>) -> string {
+    if let alias = alias { return alias }
+    let .column(_, name) = expr else { return written }
+    return columns.find(c => c.lower() == name.lower()) ?? written
+  }
+}
+
+export struct Term {
+  expr: Expr
+  is_descending: bool
+}
+
+export struct Query {
+  choices: List<Choice>
+  source: Source? = none
+  filter: Expr? = none
+  groups: List<Expr> = []
+  order: List<Term> = []
+  limit: Expr? = none
+  offset: Expr? = none
+}
+
+/// What rows come from. With an `argument` it is a function, such as `pragma_table_info('t')`.
+export struct Source {
+  name: string
+  argument: string? = none
+  alias: string? = none
+}
+
+export struct Column {
+  name: string
+  kind: string = ""
+  is_required: bool = false
+  /// The place in the primary key, from 1 on, or 0.
+  key: int = 0
+}
+
+export enum Statement {
+  /// `sql` is what `sqlite_schema` shows.
+  case create(name: string, columns: List<Column>, sql: string, if_missing: bool)
+  case drop(name: string, if_there: bool)
+  case insert(table: string, columns: List<string>, rows: List<List<Expr>>)
+  case update(table: string, changes: List<(string, Expr)>, filter: Expr?)
+  case delete(table: string, filter: Expr?)
+  case select(Query)
+  case begin
+  case commit
+  case rollback
+  /// A setting that changes nothing here.
+  case nothing
+}

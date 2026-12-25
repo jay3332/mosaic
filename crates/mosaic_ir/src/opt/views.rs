@@ -1,6 +1,6 @@
 //! Views and style rules whose conditions are constant.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
 
 use super::eval::Eval;
@@ -8,8 +8,8 @@ use super::facts::Facts;
 use super::shape::{as_bool, binds, binds_cells, boolean};
 use super::value::from_expr;
 use crate::{
-    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Node, Pattern, Program,
-    Rule, StyleCond, Ty, View, mono,
+    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Handler, HandlerEvent,
+    Node, Pattern, Program, Rule, StyleCond, Ty, View, mono,
 };
 
 /// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
@@ -100,6 +100,7 @@ impl Views<'_> {
             match &mut view {
                 View::Node(node) => self.node(id, node),
                 View::Comp(usage) => self.usage(usage),
+                View::If { cond, then, .. } => self.never_shown(cond, then),
                 _ => {}
             }
             match self.chosen(&view) {
@@ -107,7 +108,8 @@ impl Views<'_> {
                 Chosen::Nothing => {}
                 Chosen::Block(block) => {
                     self.settle(block);
-                    if !self.blocks[block.index()].params.is_empty() {
+                    let inner = &self.blocks[block.index()];
+                    if !inner.params.is_empty() || tells_the_end(&inner.views) {
                         out.push(view);
                         continue;
                     }
@@ -120,6 +122,24 @@ impl Views<'_> {
             }
         }
         *views = out;
+    }
+
+    /// Gives a view an empty block instead of one whose names the condition can't set anymore, because it never holds, although it may
+    /// still stop. The functions of the old one, which may use its names, go away with it.
+    fn never_shown(&mut self, cond: &Code, then: &mut BlockId) {
+        let block = &self.blocks[then.index()];
+        if block.params.is_empty() || sets_cells(&cond.expr) {
+            return;
+        }
+        let empty = Block {
+            parent: block.parent,
+            params: Vec::new(),
+            lets: Vec::new(),
+            views: Vec::new(),
+        };
+        *then = BlockId::new(self.blocks.len());
+        self.moved.push(*then);
+        self.blocks.push(empty);
     }
 
     /// What a view with a constant condition always shows.
@@ -181,6 +201,31 @@ impl Views<'_> {
     fn usage(&self, usage: &mut CompUse) {
         self.rules(&mut usage.outer, &mut usage.outer_rules);
     }
+}
+
+fn sets_cells(e: &Expr) -> bool {
+    struct Sets(bool);
+    impl crate::visit::Visitor for Sets {
+        fn expr(&mut self, e: &Expr) {
+            self.0 |= matches!(&e.kind, ExprKind::Is(_, p) if binds_cells(p));
+            crate::visit::read::walk_expr(self, e);
+        }
+    }
+    let mut sets = Sets(false);
+    crate::visit::Visitor::expr(&mut sets, e);
+    sets.0
+}
+
+/// Whether a node of this block hears when it disappears. The nodes of a block hear that after everything in the blocks inside of it, so
+/// such a block has to stay one.
+fn tells_the_end(views: &[View]) -> bool {
+    views.iter().any(|view| {
+        let View::Node(node) = view else {
+            return false;
+        };
+        let disappears = |h: &Handler| h.event == HandlerEvent::Scene(EventId::Disappear);
+        node.handlers.iter().any(disappears) || tells_the_end(&node.children)
+    })
 }
 
 enum Chosen {

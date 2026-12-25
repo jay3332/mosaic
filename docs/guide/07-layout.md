@@ -155,6 +155,70 @@ export component App {
 
 For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 
+## One component decides
+
+Each component asks for its *own* width, and that is another one than that of the component around it. So two components with the same limit don't switch at the same moment. In this program, a button belongs into the head of a wide window, and below the text of a narrow one. **It is wrong:**
+
+```mosaic
+component Head {
+  event add()
+
+  Row(width: .fill, gap: space.md) {
+    Heading("Books", fill: true)
+    if self.width >= 640px {
+      Button(use Primary, on click => add()) { "Add a book" }
+    }
+  }
+}
+
+export component App {
+  state count = 0
+
+  Column(width: .fill, pad: space.group, gap: space.lg) {
+    Head(on add => count += 1)
+    Text("$count books")
+    if self.width < 640px {
+      Button(use Primary, on click => count += 1) { "Add a book" }
+    }
+  }
+}
+```
+
+At 500px the button is below, and at 760px in the head. At 700px there is none. `App` is 700px wide, and leaves the button to the head. But the head stands inside of `pad`, 48px on each side, so it is only 604px wide, and leaves the button to `App`. Nothing warns, because each of the two is right about itself, and on a phone and on a large display everything looks fine.
+
+Let one component decide, and tell the other:
+
+```mosaic
+component Head {
+  property has_button: bool
+  event add()
+
+  Row(width: .fill, gap: space.md) {
+    Heading("Books", fill: true)
+    if has_button {
+      Button(use Primary, on click => add()) { "Add a book" }
+    }
+  }
+}
+
+export component App {
+  state count = 0
+  computed is_wide = self.width >= 640px
+
+  Column(width: .fill, pad: space.group, gap: space.lg) {
+    Head(has_button: is_wide, on add => count += 1)
+    Text("$count books")
+    if !is_wide {
+      Button(use Primary, on click => count += 1) { "Add a book" }
+    }
+  }
+}
+```
+
+![The title "Books" with a blue button on the right, and below it "0 books"](one-decides.png)
+
+Now there is one button at every width. The rule: `self.width` is for what a component does with its own room. As soon as two parts of a screen have to agree, one of them asks, and the others are told by a property, or by a [`context`](10-shared-state.md#a-value-for-a-part-of-the-screen) if they are far apart.
+
 ## In front of others
 
 Since a `Box` puts its children on top of each other, a mark on a picture is easy: the picture first, then the mark with its own place.
@@ -187,6 +251,7 @@ When something isn't where you expected it, don't guess:
 | Text pushes a button out | The text needs `fill: true` and `overflow: .ellipsis` |
 | A `Scroll` doesn't scroll | Nothing limits its height. Add `fill: true`, in a column that has a height |
 | Something is wider than you want | `Column` and `Box` stretch. Add `align: .start` to them, or `align_self: .start` to the child |
+| At some widths, something is missing or there twice | Two components ask for `self.width`. [One decides](#one-component-decides), and tells the other |
 
 > **If you know CSS:** a `Row` is a flexbox, and sizes always include padding and border. There are no margins, no `position` and no `display`. **If you know SwiftUI:** a `Column` is a `VStack` that stretches its children, and `fill: true` is `.frame(maxWidth: .infinity)` along the axis.
 

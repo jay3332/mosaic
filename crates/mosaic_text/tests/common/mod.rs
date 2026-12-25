@@ -22,6 +22,10 @@ pub fn devanagari() -> FontData {
 pub fn ligatures() -> FontData {
     font!("ligatures.ttf")
 }
+/// Noto Sans CJK with brackets, dots and quotation marks.
+pub fn cjk() -> FontData {
+    font!("cjk.otf")
+}
 pub fn emoji_layers() -> FontData {
     font!("emoji-colr.ttf")
 }

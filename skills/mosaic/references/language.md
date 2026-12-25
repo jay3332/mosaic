@@ -11,7 +11,7 @@ func demo() -> string {
   names.push("Cleo")
   for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
   let age = ages["Ana"] ?? 0             // a map gives an optional
-  let first = names.get(9) ?? "nobody"   // names[9] would stop the program
+  let first = names.get(9) ?? "nobody"   // names[9] would stop the program. Any whole number type is an index
   let point = (3, "three")               // tuple: point.0, point.1
   return "$first is not ${age + 1}, and ${point.1} costs \$5"
 }
@@ -27,6 +27,21 @@ func demo() -> string {
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
 Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
+
+### Texts for people
+
+`"$n"` is the plain form, for files, addresses and other programs. What people read comes from these, which write it as in their language. Never build it from pieces, as in `"€$price"` or `"$month/$day"`.
+
+| | English |
+|---|---|
+| `n.text()`, `x.text(digits: 2)`, `n.compact()` | `1,234`, `2.50`, `1.2M` |
+| `price.money("EUR")`, `share.text()` for a `Ratio` | `€12.50`, `45%` |
+| `x.unit(.kilometer)`, `size.text()` for a `ByteSize` | `12.5 km`, `1.2 MB` |
+| `day.text(.long)`, `day.weekday.text()`, `time.text()`, `moment.text(offset: offset)` | `December 24, 2026`, `Thursday`, `6:05 PM`, `Dec 24, 2026, 6:05 PM` |
+| `first.text_to(last)`, `day.ago(today)`, `duration.text()` | `Dec 24 – 26, 2026`, `in 3 days`, `1 hr, 30 min` |
+| `names.listed()` | `Ana, Ben, and Cleo` |
+
+`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles.
 
 ## Functions and flow
 
@@ -54,7 +69,8 @@ func first_even(numbers: List<int>) -> int? {
 - `1..5` includes 5, `0..<n` doesn't include `n`. `for (i, x) in xs.enumerated()`, `for (key, value) in map`.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
-- `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
+- Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
+- `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `.value` of a `Result` is what is in `ok`, or `none`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
@@ -67,7 +83,7 @@ struct Track {
   title: string
   length: Duration = 0s
   computed minutes: float = length / 1min
-  func label() -> string = "$title (${minutes.fixed(1)} min)"
+  func label() -> string = "$title (${length.text()})"
 }
 
 enum Step {
@@ -85,6 +101,7 @@ func describe(step: Step, track: Track) -> string = match step {
 
 - Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`.
 - Write `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
+- A line that begins with a dot goes on with the line above. At the end of a block write `return .ball(size)`, or `Shape.ball(size)` where the block is a value.
 - `match` must cover every case.
 - `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.

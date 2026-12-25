@@ -53,10 +53,17 @@ fn refuted(old: &str, new: &str, wrong: usize) -> Vec<String> {
     let (answers, time) = answers(&SOURCE.replace(old, new));
     println!("{time:?}");
     for (index, answer) in answers.iter().enumerate() {
-        assert_eq!(answer.is_proved(), index != wrong, "statement {index}: {answer}");
+        assert_eq!(
+            answer.is_proved(),
+            index != wrong,
+            "statement {index}: {answer}"
+        );
     }
     let refutation = answers[wrong].refutation();
-    refutation.unwrap_or_else(|| panic!("{}", answers[wrong])).steps.clone()
+    refutation
+        .unwrap_or_else(|| panic!("{}", answers[wrong]))
+        .steps
+        .clone()
 }
 
 #[test]
@@ -81,7 +88,10 @@ fn without_another_try() {
     let steps = refuted(note, "Text(e.message)", 0);
     assert_eq!(
         steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
+        [
+            "click button \"Pay\"",
+            "payments.charge answers .error(.offline)"
+        ]
     );
 }
 
@@ -90,20 +100,31 @@ fn a_dead_end_after_an_error() {
     let steps = refuted("step = .failed(e)", "step = .paying", 0);
     assert_eq!(
         steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
+        [
+            "click button \"Pay\"",
+            "payments.charge answers .error(.offline)"
+        ]
     );
 }
 
 #[test]
 fn charging_from_the_wrong_state() {
-    let steps = refuted("Button(on click => done(order))", "Button(on click => pay())", 1);
+    let steps = refuted(
+        "Button(on click => done(order))",
+        "Button(on click => pay())",
+        1,
+    );
+    let [pay, answer, done] = &steps[..] else {
+        panic!("{steps:?}");
+    };
     assert_eq!(
-        steps,
-        [
-            "click button \"Pay\"",
-            "payments.charge answers .ok(Order(number: \"a\"))",
-            "click button \"Done\"",
-        ]
+        [&**pay, done],
+        ["click button \"Pay\"", "click button \"Done\""]
+    );
+    // The number can be any text.
+    assert!(
+        answer.starts_with("payments.charge answers .ok(Order(number: "),
+        "{answer}"
     );
 }
 

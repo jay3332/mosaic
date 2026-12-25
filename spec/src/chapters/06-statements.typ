@@ -89,7 +89,8 @@ Every name gets a value where it is declared, so there is no variable without on
   [`.name`], [a field of a struct], [anywhere],
   [`.0`], [a part of a tuple], [anywhere],
   [`[i]`], [the item of a list at the position $i$], [anywhere],
-  [`[k]`], [the entry of a map for the key $k$], [only as the last step, and only with `=`],
+  [`[k]`], [the entry of a map for the key $k$], [as the last step, with `=`, and in front of `?.`],
+  [`?`], [the value in an optional, if there is one], [in front of `.`],
 )
 
 The variable is a `var` of the same function, a state of the same component or service, or in a `mutating` function `self` or a field of `self` by its name.
@@ -113,6 +114,17 @@ For `m[k] = e` on a `Map<K, V>`, $T$ is `V`. The entry is added or replaced (#se
   + Take the value that $x$ has now, and follow $pi$ in it with the indexes from step 1. An index outside of its list stops the program.
   + Give $x$ the value that differs from this one only at the end of $pi$, where it has $w$.
 ]
+
+So if `e` waits (#sec("async-tasks")), `t += e` writes what $t$ was before the wait, and what has changed $t$ in the meantime is lost.
+
+#error-rule("async.old_value", severity: "warning")[The value that is assigned to a state is made from what that state was before an `await` in the same assignment, as in `t += await f()` and `t = t + await f()`.]
+
+*Behind `?.`.* `page?.count = 3` changes what is in the optional `page`, and the optional then has the changed value. If there is no value, nothing happens. So step 1 goes along $pi$ and looks at the optional in front of each `?.`: at the first `none`, the assignment ends, and neither the indexes behind it nor `e` are evaluated.
+Evaluating `e` can take away what was there, or wait while other code does. Therefore step 5 looks at the optionals again, and at a `none` the assignment ends there, without a change.
+
+In `m[k]?.n = e`, the optional is the entry of a map. The entry is replaced if there is one, and none is added.
+
+A target with `?.` that isn't one place in the end is an error like any other: `x` in `x?.n = 1` must be a variable, and in `(x?.n) = 1` the parentheses end the chain, whose value is no place.
 
 #infer(
   name: "E-Assign",
@@ -139,8 +151,8 @@ component Order {
 ```
 The first statement of `mount` prints `first` once, reads 10, takes out 20, and stores 15 in what is left: `[15, 30]`. The second one stops the program, because position 2 doesn't exist any more.]
 
-#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, the result of a call, or something behind `?.`.]
-#error-rule("assign.map_entry")[An entry of a map is followed by another step, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`.]
+#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, or the result of a call.]
+#error-rule("assign.map_entry")[An entry of a map is followed by another step without `?.`, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 #error-rule("statement.lost_change", severity: "warning")[A variable of a function or lambda is changed by an assignment, or by a call of a mutating function whose result is `void` or dropped, and on no way from there is the variable read before it gets another value or its block ends. `t += e` doesn't count as reading `t`. Only the last change of each variable is reported.]
 
@@ -156,9 +168,11 @@ A `mutating func` of a type computes a new value for the place that it is called
 + When the body has ended, give the place the value that `self` has now, as in the last two steps of an assignment.
 + The value of the call is that of the `return`.
 
+The path can go through `?.`, as in an assignment. Without a value at step 1 or 3, nothing after that happens, and the chain that the call belongs to is `none` (#sec("expressions-operators")).
+
 While the body runs, the place still has its old value. This can be seen only if an argument is a function that reads it; if such a function writes the place, the last step replaces what it wrote.
 
-#error-rule("assign.mutating")[A mutating function is called on something that isn't a place, or on an entry of a map. For a `let`, the message suggests `var`.]
+#error-rule("assign.mutating")[A mutating function is called on something that isn't a place. For a `let`, the message suggests `var`.]
 
 `xs.push(1)` on a copy changes only the copy: after `var b = a`, `b.push(1)` leaves `a` as it is.
 
@@ -269,6 +283,7 @@ An #term[effect] is something that a piece of code does besides giving its value
 + `await`, `spawn`, and starting a task by calling an `async` function.
 
 Reading a state, a context or a token, writing a local `var`, and making a lambda aren't effects. `panic` isn't one either.
+Painting on a `Canvas` isn't one, and neither is calling `place` of a child of a `layout`. A canvas exists only while something is painted, and only `paint` of a `draw` is given one (#sec("layout-custom")). So whoever calls a function with a parameter `Canvas` has got one, and such a function needs no `needs`.
 `print` isn't an effect, but it isn't allowed in constants, conditions of refinement types and specs.
 
 Code is _pure_ if it has no effects. Its value then depends only on the names in it and on the states that it reads.
@@ -297,7 +312,7 @@ A service that is used without any declaration is the error #code-ref("context.n
 
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
-- A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call.
+- A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
 - There is one exception. A lambda with effects may be written directly as an argument for a parameter with any function type, if the function that is called is pure, and its result type, with the type arguments put in, contains neither a function type nor `View`. Such a call has the effects of the lambda.
 
 The exception is safe because a pure function can use the lambda only while it runs.

@@ -1,0 +1,314 @@
+//! Gives code its colors. It knows words and signs and no grammar, which is enough for the short pieces in a document.
+
+import languages.{Language, language_named}
+import pieces.{Ink, Piece, Style}
+
+/// Code as pieces, with its line breaks in them. Without a language that it knows all is one color.
+export func highlighted(code: string, language: string) -> List<Piece> {
+  let known = language_named(language) else { return [Piece(code, Style(ink: .plain))] }
+  var lexer = Lexer(known, code: code, chars: code.chars(), inks: known.inks())
+  match known.shape {
+    case program => lexer.read_program()
+    case markup => lexer.read_markup()
+    case settings => lexer.read_settings()
+    case changes => lexer.read_changes()
+  }
+  return lexer.pieces
+}
+
+const operators = "+-*/%=<>!&|^~?:"
+const punctuation = "()[]{},;."
+
+struct Lexer {
+  language: Language
+  code: string
+  chars: List<char>
+  inks: Map<string, Ink>
+  at: int = 0
+  pieces: List<Piece> = []
+  /// Whether the next word is the name of a type.
+  is_class_next: bool = false
+
+  func char_at(i: int) -> char = chars.get(i) ?? '\n'
+
+  func text(end: int) -> string = string.from_chars(chars.slice(at, end))
+
+  func is_at(part: string) -> bool {
+    if part == "" || "${char_at(at)}" != part.slice(0, 1) { return false }
+    return text(at + part.count) == part
+  }
+
+  /// Everything up to `end` is one piece.
+  mutating func take(end: int, ink: Ink) {
+    let end = min(end, chars.count)
+    if end <= at { return }
+    let text = text(end)
+    let style = Style(ink, is_bold: ink == .name_class, is_underlined: ink == .name_class)
+    if (pieces.last?.style ?? Style()) == style {
+      pieces[pieces.count - 1].text += text
+    } else {
+      pieces.push(Piece(text, style))
+    }
+    at = end
+  }
+
+  func end_of_line() -> int = code.index_of("\n", from: at) ?? chars.count
+
+  func end_while(test: (char) -> bool, from: int) -> int {
+    var i = from
+    while i < chars.count && test(chars[i]) { i += 1 }
+    return i
+  }
+
+  /// Spaces, comments, and nothing else. False when something else is here.
+  mutating func take_common() -> bool {
+    let c = chars[at]
+    if c.is_space() {
+      take(end_while(c => c.is_space(), from: at), .plain)
+      return true
+    }
+    if let (start, end) = language.block_comment {
+      if is_at(start) {
+        let close = code.index_of(end, from: at + start.count) ?? chars.count
+        take(close + end.count, .comment)
+        return true
+      }
+    }
+    for start in language.line_comments {
+      // `#` in the middle of a word is a part of it in shells, and so is `//` in an address.
+      let is_free = at == 0 || chars[at - 1].is_space() || start == "//" && chars[at - 1] != ':'
+      if is_free && is_at(start) {
+        take(end_of_line(), .comment)
+        return true
+      }
+    }
+    return false
+  }
+
+  mutating func take_quoted(ink: Ink) -> bool {
+    for quote in language.long_quotes {
+      if is_at(quote) {
+        take((code.index_of(quote, from: at + quote.count) ?? chars.count) + quote.count, ink)
+        return true
+      }
+    }
+    let quote = chars[at]
+    if language.raw_quotes.contains("$quote") {
+      take((code.index_of("$quote", from: at + 1) ?? chars.count) + 1, ink)
+      return true
+    }
+    if !language.quotes.contains("$quote") { return false }
+    var i = at + 1
+    while i < chars.count && chars[i] != quote && (chars[i] != '\n' || quote == '`') {
+      if chars[i] == '\\' && i + 1 < chars.count {
+        take(i, ink)
+        take(i + 2, if ink == .quoted { .escape } else { ink })
+        i = at
+      } else {
+        i += 1
+      }
+    }
+    take(if char_at(i) == quote { i + 1 } else { i }, ink)
+    return true
+  }
+
+  mutating func take_number() -> bool {
+    if !chars[at].is_digit() { return false }
+    take(end_while(c => c.is_letter() || c.is_digit() || c == '.' || c == '_', from: at), .number)
+    return true
+  }
+
+  mutating func read_program() {
+    while at < chars.count {
+      if take_common() { continue }
+      let is_name = language.names.starts_with("json") && is_key()
+      if take_quoted(if is_name { .name_tag } else { .quoted }) || take_number() { continue }
+      let c = chars[at]
+      if c == '$' {
+        take(end_while(c => is_word_char(c) || c == '{', from: at + 1), .name)
+      } else if language.mark != "" && is_at(language.mark) && char_at(at + 1).is_letter() {
+        take(end_while(is_word_char, from: at + 1), language.mark_ink)
+      } else if is_in_word(c) {
+        take_word()
+      } else if operators.contains("$c") {
+        take(at + 1, .operator)
+      } else {
+        take(at + 1, if punctuation.contains("$c") { .punctuation } else { .plain })
+      }
+    }
+  }
+
+  /// In JSON, a text with a `:` behind it.
+  func is_key() -> bool {
+    if chars[at] != '"' { return false }
+    let end = code.index_of("\"", from: at + 1) else { return false }
+    return char_at(end_while(c => c.is_space(), from: end + 1)) == ':'
+  }
+
+  func is_in_word(c: char) -> bool = is_word_char(c) || language.signs_in_words.contains("$c")
+
+  mutating func take_word() {
+    let end = end_while(is_in_word, from: at)
+    let word = text(end)
+    let ink = inks[if language.ignores_case { word.lower() } else { word }]
+    let is_call = char_at(end) == '(' || char_at(end) == '!' && char_at(end + 1) == '('
+    let is_class = is_class_next
+    is_class_next = language.class_words.words().contains(word)
+    take(end, ink ?? if is_class { .name_class } else if is_call { .name_function } else { .name })
+  }
+
+  mutating func read_markup() {
+    var is_in_tag = false
+    while at < chars.count {
+      let c = chars[at]
+      if !is_in_tag {
+        if is_at("<!--") {
+          take_common()
+        } else if is_at("<!") || is_at("<?") {
+          take((code.index_of(">", from: at) ?? chars.count) + 1, .directive)
+        } else if c == '<' {
+          take(at + (if char_at(at + 1) == '/' { 2 } else { 1 }), .punctuation)
+          take(end_while(is_tag_char, from: at), .name_tag)
+          is_in_tag = true
+        } else {
+          take(end_while(c => c != '<', from: at), .plain)
+        }
+      } else if c == '>' || c == '/' {
+        is_in_tag = c != '>'
+        take(at + 1, .punctuation)
+      } else if c == '=' {
+        take(at + 1, .operator)
+      } else if !take_common() && !take_quoted(.quoted) {
+        take(max(end_while(is_tag_char, from: at), at + 1), .name_attribute)
+      }
+    }
+  }
+
+  mutating func read_settings() {
+    while at < chars.count {
+      if take_common() { continue }
+      let line = text(end_of_line())
+      let is_yaml = language.names.starts_with("yaml")
+      if !is_yaml && line.starts_with("[") {
+        take(end_of_line(), .keyword)
+        continue
+      }
+      if is_yaml && (line.starts_with("- ") || line == "-") {
+        take(at + 1, .punctuation)
+        continue
+      }
+      let sign = if is_yaml { ":" } else { "=" }
+      if let end = line.index_of(sign) {
+        let is_name = !is_yaml || line.slice(end + 1, end + 2).trim() == ""
+        if is_name {
+          take(at + end, if is_yaml { .name_tag } else { .name_attribute })
+          take(at + 1, if is_yaml { .punctuation } else { .operator })
+        }
+      }
+      read_value()
+    }
+  }
+
+  /// The rest of a line of settings.
+  mutating func read_value() {
+    while at < chars.count && chars[at] != '\n' {
+      if chars[at] == ' ' {
+        take(end_while(c => c == ' ', from: at), .plain)
+        continue
+      }
+      if take_common() || take_quoted(.quoted) { continue }
+      let c = chars[at]
+      if "[]{},".contains("$c") {
+        take(at + 1, .punctuation)
+        continue
+      }
+      let end = end_while(c => c != '\n' && c != ',' && c != ']' && c != '}' && c != '#', from: at)
+      let value = text(max(end, at + 1)).trim()
+      let ink = inks[value] ?? if float.parse(value) != none { .number } else { .quoted }
+      take(at + value.count, ink)
+    }
+  }
+
+  mutating func read_changes() {
+    while at < chars.count {
+      let ink: Ink = match chars[at] {
+        case '+' => .inserted
+        case '-' => .deleted
+        case '@' => .subheading
+        case _ => .plain
+      }
+      take(end_of_line() + 1, ink)
+    }
+  }
+}
+
+func is_word_char(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_'
+
+func is_tag_char(c: char) -> bool = is_word_char(c) || c == '-' || c == ':' || c == '@' || c == '.'
+
+/// `keyword:let name:x operator:=`, without spaces and what has no color.
+func short(code: string, language: string) -> string = highlighted(code, language)
+  .filter(p => p.style.ink != .plain)
+  .map(p => "${p.style.ink.name}:${p.text.trim()}")
+  .join(" ")
+
+test "a program" {
+  expect short("package main // the start", "go") == "keyword_import:package name:main comment:// the start"
+  expect short("x := f(1.5, \"a\\n\")", "go")
+    == "name:x operator::= name_function:f punctuation:( number:1.5 punctuation:, quoted:\"a escape:\\n quoted:\" punctuation:)"
+  expect short("`a\\n\nb`", "go") == "quoted:`a\\n\nb`"
+  expect short("/* a\n*/ b /* c", "rust") == "comment:/* a\n*/ name:b comment:/* c"
+  expect short("struct A { b: i32 }", "rs")
+    == "keyword:struct name_class:A punctuation:{ name:b operator:: keyword_type:i32 punctuation:}"
+  expect short("println!(\"a", "rust") == "name_function:println operator:! punctuation:( quoted:\"a"
+}
+
+test "other languages" {
+  expect short("@cached\ndef f(): # no\n  \"\"\"a\n\"b\"\"\"\"", "Python")
+    == "name_decorator:@cached keyword:def name_function:f punctuation:() operator:: comment:# no quoted:\"\"\"a\n\"b\"\"\"\""
+  expect short("sudo tee /etc/apt/a.list | go-get -d x=1 && for", "sh")
+    == "name:sudo name:tee name:/etc/apt/a.list operator:| name:go-get name:-d name:x operator:= number:1 operator:&& keyword:for"
+  expect short("echo \$HOME#a 'b\\' # c", "sh")
+    == "name_builtin:echo name:\$HOME name:a quoted:'b\\' comment:# c"
+  expect short("SELECT a FROM b", "sql") == "keyword:SELECT name:a keyword:FROM name:b"
+  expect short("#include <a.h>", "c")
+    == "directive:#include operator:< name:a punctuation:. name:h operator:>"
+  expect short("{\"a\" : [\"b\", 1, true]}", ".json")
+    == "punctuation:{ name_tag:\"a\" operator:: punctuation:[ quoted:\"b\" punctuation:, number:1 punctuation:, keyword:true punctuation:]}"
+}
+
+test "tags" {
+  expect short("<!-- a --><p class=\"b\">c</p>", "html")
+    == "comment:<!-- a --> punctuation:< name_tag:p name_attribute:class operator:= quoted:\"b\" punctuation:> punctuation:</ name_tag:p punctuation:>"
+}
+
+test "settings" {
+  expect short("a: 1 # b\n- c: d e\n- true", "yaml")
+    == "name_tag:a punctuation:: number:1 comment:# b punctuation:- name_tag:c punctuation:: quoted:d e punctuation:- keyword:true"
+  expect short("[a]\nb = \"c\"", "toml") == "keyword:[a] name_attribute:b operator:= quoted:\"c\""
+}
+
+test "changes" {
+  expect short("@@ -1 @@\n a\n-b\n+c", "diff") == "subheading:@@ -1 @@ deleted:-b inserted:+c"
+}
+
+test "nothing gets lost" {
+  let parts = [
+    "a", " ", "\n", "\"", "'", "`", "\\", "/*", "*/", "//", "#", "<", "<!--", "-->", "</", ">", "=", ":",
+    "- ", "[", "é", "1.", "$", "@", "{",
+  ]
+  var seed = 7
+  for name in [
+    "go", "rust", "python", "js", "sh", "lua", "haskell", "css", "json", "html", "yaml", "toml", "diff",
+    "what", "",
+  ] {
+    for _ in 0..<60 {
+      var code = ""
+      for _ in 0..<12 {
+        seed = (seed * 1103 + 12345) % 65536
+        code += parts[seed % parts.count]
+      }
+      expect highlighted(code, name).map(p => p.text).join("") == code
+    }
+  }
+}

@@ -1,6 +1,6 @@
 //! Values that satisfy what was asserted.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::formula::Formula;
 use crate::rational::Rational;
@@ -46,6 +46,37 @@ impl Model {
     /// The value of a boolean variable.
     pub fn truth(&self, var: BoolVar) -> bool {
         self.truths[var.index()]
+    }
+
+    /// Whether it was found after all variables of a term were made. It has no value for later ones.
+    pub fn knows(&self, term: &Term) -> bool {
+        let mut vars = term.parts().iter().map(|(var, _)| var.index());
+        vars.all(|index| index < self.numbers.len())
+    }
+
+    /// The same for a formula.
+    pub fn knows_all_of(&self, formula: &Formula) -> bool {
+        self.knows_all_but(formula, &mut HashSet::new())
+    }
+
+    /// `seen` are parts that occur more than once and are known.
+    fn knows_all_but(&self, formula: &Formula, seen: &mut HashSet<usize>) -> bool {
+        if formula.is_shared()
+            && let Some(address) = formula.address()
+            && !seen.insert(address)
+        {
+            return true;
+        }
+        let mut all = |parts: &[Formula]| parts.iter().all(|part| self.knows_all_but(part, seen));
+        match formula {
+            Formula::Const(_) => true,
+            Formula::Bool(var) => var.index() < self.truths.len(),
+            Formula::Linear(linear) => self.knows(&linear.term),
+            Formula::Not(inner) => self.knows_all_but(inner, seen),
+            Formula::And(parts) | Formula::Or(parts) => all(parts),
+            Formula::Iff(parts) => all(&parts[..]),
+            Formula::Ite(parts) => all(&parts[..]),
+        }
     }
 
     /// The value of a term.

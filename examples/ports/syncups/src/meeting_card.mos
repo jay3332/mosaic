@@ -52,7 +52,7 @@ component MeetingHeader {
       label: "Time elapsed",
       value_now: time.progress * 100.0,
       value_max: 100.0,
-      value_text: time.elapsed.in_units,
+      value_text: time.elapsed.text(units: 3),
     ) {
       Box(
         align_self: .start,
@@ -68,13 +68,13 @@ component MeetingHeader {
         Text("Time Elapsed", font: font.caption)
         Row(gap: space.xs) {
           Icon(.hourglass, size: control.icon)
-          Text(time.elapsed.in_units)
+          Text(time.elapsed.text(units: 3))
         }
       }
       Column(align: .end) {
         Text("Time Remaining", font: font.caption)
         Row(gap: space.xs) {
-          Text(time.remaining.in_units)
+          Text(time.remaining.text(units: 3))
           Icon(.hourglass, size: control.icon)
         }
       }

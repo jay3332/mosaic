@@ -42,6 +42,23 @@ enum Items {
 }
 
 impl List {
+    /// See [`Value::shared`]. All items are of one type, so the first one shows whether they can only be data.
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        let items = self.0.as_ref()?;
+        let first = self.as_values()?.first()?;
+        let is_data = matches!(
+            first,
+            Value::Bool(_)
+                | Value::Int(_)
+                | Value::UInt64(_)
+                | Value::Float(_)
+                | Value::Char(_)
+                | Value::Color(_)
+                | Value::Str(_)
+        );
+        (!is_data).then(|| (Rc::as_ptr(items).addr(), Rc::strong_count(items)))
+    }
+
     /// An empty list.
     pub const fn new() -> Self {
         Self(None)

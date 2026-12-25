@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 2 // changes whenever something here changes
+#define MOS_INTERFACE 4 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -44,7 +44,7 @@ typedef struct mos_font {
   double size, line;
   int32_t weight;
   double tracking;
-  bool italic, tabular;
+  bool italic, tabular, ligatures;
 } mos_font;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
@@ -110,7 +110,7 @@ typedef struct mos_tracks {
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; } mos_icon; // `IconData`
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
 typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
 typedef struct mos_pointer {
@@ -236,8 +236,9 @@ typedef struct mos_handler {
 typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
 
-// The node is the root of a component that asks for its size: after a layout that changed it, mos_resized is called.
-void mos_node_watch_size(mos_node node, void *cx);
+// The node is the root of a component that uses its width, its height or both: after a layout that changed one that it uses, mos_resized
+// is called.
+void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
 
 // `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
 void mos_node_claim(mos_node node, const void *gesture);
@@ -314,8 +315,39 @@ void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
 void mos_print(mos_str line);
+
+// Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
+// that its functions read, as `Languages::read` of mosaic_locale takes it. A static text, which these functions keep.
+mos_str mos_locale_here(mos_str languages); // the tag of the locale that somebody has set in the system
+mos_str mos_locale_tag(mos_str wanted, mos_str languages);
+mos_str mos_locale_name(mos_str tag, mos_str languages);
+bool mos_locale_right_to_left(mos_str tag, mos_str languages);
+bool mos_locale_has_24_hours(mos_str tag, mos_str languages);
+int32_t mos_locale_first_weekday(mos_str tag, mos_str languages);
+bool mos_locale_is_weekend(int32_t weekday, mos_str tag, mos_str languages);
+mos_str mos_decimal(double value, int32_t digits);
+int32_t mos_money_digits(mos_str currency);
+mos_str mos_number_text(mos_str number, mos_str tag, mos_str languages);
+mos_str mos_percent_text(mos_str part, mos_str tag, mos_str languages);
+mos_str mos_compact_text(mos_str number, mos_str tag, mos_str languages);
+mos_str mos_money_text(mos_str number, mos_str currency, mos_str tag, mos_str languages);
+mos_str mos_unit_text(mos_str number, mos_str unit, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_duration_text(double ms, int32_t units, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_list_text(mos_strs items, bool is_or, mos_str tag, mos_str languages);
+mos_str mos_read_number(mos_str text, mos_str tag, mos_str languages); // null is none
+mos_str mos_date_text(int32_t year, int32_t month, int32_t day, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_dates_text(int32_t year, int32_t month, int32_t day, int32_t to_year, int32_t to_month, int32_t to_day, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_time_text(int32_t hour, int32_t minute, int32_t second, bool seconds, mos_str tag, mos_str languages);
+mos_str mos_times_text(int32_t hour, int32_t minute, int32_t to_hour, int32_t to_minute, mos_str tag, mos_str languages);
+mos_str mos_moment_text(int32_t year, int32_t month, int32_t day, int32_t hour, int32_t minute, int32_t style, mos_str tag, mos_str languages);
+mos_str mos_weekday_text(int32_t weekday, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_month_text(int32_t month, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_ago_text(double seconds, int32_t year, int32_t month, int32_t day, int32_t now_year, int32_t now_month, int32_t now_day, int32_t length, mos_str tag, mos_str languages);
+mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_year, int32_t now_month, int32_t now_day, int32_t length, mos_str tag, mos_str languages);
+
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
+mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
@@ -342,6 +374,17 @@ void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
+
+// Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
+typedef struct mos_work {
+  void (*run)(struct mos_work *work);              // there: uses nothing of the program but this block
+  void (*done)(struct mos_work *work, mos_op *op); // here, later: ends the block, and calls mos_finished unless `op` is null: then nobody waits any more
+  const uint64_t *lines;                           // works with the same number never run at the same time, but in the order in which they were started
+  uint32_t line_count;
+} mos_work;
+void mos_work_start(mos_op *op, mos_work *work);
+void mos_work_wait(uint64_t line); // until none of those that were started has this number
+void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
 
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
 
@@ -390,6 +433,8 @@ typedef struct mos_app {
   uint8_t renderer; // auto, cpu, gpu
   // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
   uint16_t enter_motion, exit_motion;
+  // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
+  uint16_t surface_token, settle_token;
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

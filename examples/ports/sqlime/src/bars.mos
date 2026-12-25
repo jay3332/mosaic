@@ -1,0 +1,185 @@
+//! The name of the database with the commands beside it, and those below the text.
+
+import playground.{playground}
+
+/// Blue words that fill up under the pointer. With `border: color.accent` they have a frame.
+export template Plain for Button {
+  set background = .clear
+  set border = .off
+  set shadow = .off
+  set color = color.text_accent
+  set pad_x = space.sm
+  when hovered { set background = color.accent  set color = color.on_accent }
+  when pressed { set background = color.accent_strong  set color = color.on_accent_strong }
+}
+
+export component TopBar {
+  property is_wide: bool
+  consume playground
+  consume router
+
+  Row(
+    pad_x: if is_wide { 0px } else { space.lg },
+    pad_top: if is_wide { 0px } else { space.lg },
+    pad_bottom: space.sm,
+    gap: space.sm,
+  ) {
+    Box(
+      role: .link,
+      label: "Start from scratch",
+      size: 28px,
+      align: .center,
+      color: color.text_accent,
+      cursor: .pointer,
+      radius: radius.sm,
+      when hovered { set background = color.hover },
+      on click => playground.reset(),
+    ) {
+      Icon(.database, size: 22px)
+      Tooltip("Start from scratch")
+    }
+    Text("SQLite Playground  //", font: font.heading)
+    DatabaseName(fill: true)
+    if is_wide {
+      Button(use Plain, use Small, on click => playground.choose_file()) {
+        "open file"
+        Hint("Open a file", key: "O")
+      }
+      Button(use Plain, use Small, on click => playground.ask_url()) {
+        "open url"
+        Hint("Open an address", key: "U")
+      }
+      Button(use Plain, use Small, icon: .sliders_vertical, on click => router.push("/settings")) {
+        "settings"
+      }
+      Button(use Plain, use Small, icon: .info, label: "About", on click => router.push("/about")) {
+        Tooltip("About")
+      }
+    } else {
+      MoreButton()
+    }
+  }
+}
+
+/// The commands that have no room on a phone.
+component MoreButton {
+  consume playground
+  consume router
+  state is_open = false
+
+  Box {
+    IconButton(icon: .ellipsis, label: "More", expanded: is_open, on click => is_open = !is_open)
+    if is_open {
+      Menu(on close => is_open = false) {
+        MenuItem("Open file", icon: .folder_open, on click => playground.choose_file())
+        MenuItem("Open url", icon: .link, on click => playground.ask_url())
+        MenuItem("Settings", icon: .sliders_vertical, on click => router.push("/settings"))
+        MenuItem("About", icon: .info, on click => router.push("/about"))
+      }
+    }
+  }
+}
+
+/// What a button does, and its shortcut as the system writes it.
+component Hint {
+  property text: string
+  property key: string
+  consume system
+  state is_apple = system.platform() is "macos" | "ios"
+  Tooltip(text, keys: if is_apple { "⌘$key" } else { "Ctrl+$key" })
+}
+
+/// The name, which a press makes a field. Enter and going elsewhere keep what was typed, and Escape doesn't.
+component DatabaseName {
+  consume playground
+  state draft: string? = none
+
+  func keep() {
+    if let name = draft { playground.rename(name) }
+    draft = none
+  }
+
+  Row(font: font.heading, min_width: 0px) {
+    if let name = draft {
+      TextInput(
+        id: "name",
+        label: "Name of the database",
+        value: name,
+        autofocus: true,
+        fill: true,
+        max_width: 320px,
+        pad_x: space.xs,
+        border: color.line_strong,
+        focus_ring: .clear,
+        on change(v) => draft = v,
+        on submit => keep(),
+        on blur => keep(),
+        on key(k) => if k.is(.escape) {
+          draft = none
+          true
+        } else {
+          false
+        },
+      )
+    } else if playground.is_ready {
+      Row(
+        role: .button,
+        label: "Rename ${playground.database.name}",
+        gap: space.xs,
+        pad_x: space.xs,
+        radius: radius.sm,
+        border: Color.clear,
+        cursor: .pointer,
+        when hovered { set background = color.hover },
+        on click => draft = playground.database.name,
+      ) {
+        Text(playground.database.name, overflow: .ellipsis)
+        Icon(.pencil, size: 13px, color: color.text_muted)
+      }
+    } else {
+      Text("loading...", pad_x: space.xs)
+    }
+  }
+}
+
+/// What can be done with the text: run it, share it, or look at the tables.
+export component CommandBar {
+  property is_wide: bool
+  consume playground
+  computed is_off = !playground.can_run
+  computed frame = if is_wide { Border.off } else { Border(color.accent) }
+
+  Row(gap: if is_wide { 0px } else { space.xs }) {
+    if is_wide {
+      Button(use Plain, icon: .play, disabled: is_off, on click => playground.run()) {
+        "run"
+        Hint("Run the query", key: "Enter")
+      }
+    } else {
+      Button(use Primary, icon: .play, disabled: is_off, fill: true, on click => playground.run()) { "run" }
+    }
+    Button(use Plain, icon: .star, border: frame, disabled: is_off, on click => playground.save()) {
+      "share"
+      Hint("Save and share", key: "S")
+    }
+    Button(use Plain, icon: .table_2, border: frame, disabled: is_off, on click => playground.show_tables()) {
+      "tables"
+      Hint("Show the tables", key: "/")
+    }
+  }
+}
+
+/// Words that do something, in the middle of a text.
+export component Words {
+  property text: string
+  event click()
+  Text(
+    text,
+    role: .button,
+    color: color.text_accent,
+    cursor: .pointer,
+    radius: radius.xs,
+    when hovered { set underline = true },
+    on click => click(),
+  )
+}

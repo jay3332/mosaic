@@ -10,8 +10,10 @@
 //! - `graph`: the packages together,
 //! - `change`: adding, removing and updating dependencies,
 //! - `edit`: what that does with the text of `mosaic.toml`,
+//! - `files`: reading and writing `mosaic.toml` and `mosaic.lock`,
 //! - `store`: the folder where versions are kept, for all projects of a user,
 //! - `git`: getting them from repositories,
+//! - `process`: running `git` with limits,
 //! - `tree`: which files a version has, and which repositories can't be used,
 //! - `lock`: `mosaic.lock`.
 //!
@@ -20,22 +22,26 @@
 
 mod change;
 mod edit;
+mod files;
 mod git;
 mod graph;
 mod lock;
 mod manifest;
 mod names;
 mod problem;
+mod process;
 mod resolve;
-mod sha256;
+pub mod sha256;
 mod store;
 #[cfg(test)]
 mod tests;
 pub mod toml;
+pub mod toml_places;
 mod tree;
 mod version;
 
 pub use change::{Change, Changed, NotChanged, Place};
+pub use git::Moved;
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{Dependency, Link, LinkSettings, Manifest, Source, read_manifest};

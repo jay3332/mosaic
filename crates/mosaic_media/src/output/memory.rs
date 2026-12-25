@@ -1,0 +1,114 @@
+//! Sound that goes into memory instead of the air.
+
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use super::{Device, Fill, Moment};
+use crate::play::Frame;
+
+/// Takes the place of a device in tests. Time passes for the sound when [`Self::hear`] is called, and only then.
+#[derive(Clone)]
+pub struct Memory {
+    rate: u32,
+    parts: Arc<Mutex<Parts>>,
+}
+
+#[derive(Default)]
+struct Parts {
+    fill: Option<Fill>,
+    /// Waits until everything that was asked for before has arrived where it belongs, but not longer than this.
+    settle: Option<Box<dyn Fn(Duration) + Send>>,
+}
+
+/// How long to wait for a player before silence is the answer.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+impl Memory {
+    /// A device that takes this many frames in a second.
+    pub fn new(rate: u32) -> Self {
+        Self {
+            rate,
+            parts: Arc::default(),
+        }
+    }
+
+    /// The next frames. While nothing plays, that is silence. It waits for players that are still decoding, but at most for
+    /// two seconds.
+    pub fn hear(&self, count: usize) -> Vec<Frame> {
+        let mut frames = vec![[0.0; 2]; count];
+        let start = Instant::now();
+        for part in frames.chunks_mut(512) {
+            loop {
+                self.settle(PATIENCE.saturating_sub(start.elapsed()));
+                let moment = Moment {
+                    rate: self.rate,
+                    latency: 0,
+                    can_wait: start.elapsed() < PATIENCE,
+                };
+                let is_done = self
+                    .lock()
+                    .fill
+                    .as_mut()
+                    .is_none_or(|fill| fill(part, moment));
+                if is_done {
+                    break;
+                }
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        }
+        self.settle(PATIENCE.saturating_sub(start.elapsed()));
+        frames
+    }
+
+    /// Waits until everything that was asked of the sound and its players so far has begun.
+    fn settle(&self, limit: Duration) {
+        // Not while others wait for the lock, because the engine may be one of them.
+        let settle = self.lock().settle.take();
+        if let Some(settle) = settle {
+            settle(limit);
+            self.lock().settle.get_or_insert(settle);
+        }
+    }
+
+    pub(crate) fn on_settle(&self, settle: impl Fn(Duration) + Send + 'static) {
+        self.lock().settle = Some(Box::new(settle));
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Parts> {
+        self.parts.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the device is open, which it is only while something plays and for a few seconds after.
+    pub fn is_open(&self) -> bool {
+        self.settle(PATIENCE);
+        self.lock().fill.is_some()
+    }
+
+    pub(super) fn open(&self, fill: Fill) -> Box<dyn Device> {
+        self.lock().fill = Some(fill);
+        Box::new(Open(self.clone()))
+    }
+}
+
+impl fmt::Debug for Memory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Memory")
+            .field("rate", &self.rate)
+            .finish_non_exhaustive()
+    }
+}
+
+struct Open(Memory);
+
+impl Device for Open {
+    fn rate(&self) -> u32 {
+        self.0.rate
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.lock().fill = None;
+    }
+}

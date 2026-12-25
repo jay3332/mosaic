@@ -149,7 +149,7 @@ The task that called it waits for the operation. When the operation has finished
 - Two operations that finish are two turns, also if both finish at the same moment.
 - An operation of a foreign function works in the same way (#sec("interop-extern")).
 
-*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later.
+*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later. `clock.until(m)` is a `sleep` for the time from now to the moment $m$, so what waits for moments that are a second apart doesn't fall behind.
 Timers that become due while other timers fire wait until the platform had an opportunity to handle input and paint.
 
 #choice[How much later than its time a timer fires depends on the platform. It never fires earlier than its time, by the clock that `clock.now()` shows.]
@@ -305,13 +305,14 @@ service Bank for payments {
 
 A service can have properties, `state`, `computed`, `async computed`, `consume`, `watch`, `mount` and functions. It has no views and no events. Its members work like those of a component, and it runs as an #t[instance].
 
-- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. If each of its functions has a body and each of its properties a default, it is also its own _default implementation_.
-- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function that has no body in $s$.
-  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type.
+- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. A function without a body is left open. If there is one, the service can also leave values open, which then have a type and no `=`: `state token: string?`, `computed signed_in: bool`.
+  If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
+- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
+  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
   What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
 
-#error-rule("service.incomplete")[An implementation lacks a function that has no body in the service.]
+#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
 #error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 
@@ -397,7 +398,7 @@ These services are part of every target. Their functions without a body are call
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far local time is from UTC at that moment], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
-  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
@@ -407,7 +408,7 @@ These services are part of every target. Their functions without a body are call
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
-  [`system`], [`platform()`: fixed when the program is built. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
+  [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 

@@ -1,0 +1,267 @@
+//! Tests for the part of the file that the window shows.
+
+import viewer.{Action, Viewer}
+import viewer_tests.{open}
+
+const object: string = """{ "1": 1, "2": [ 3, "4" ], "6": { "7": null, "8": true, "9": 9 }, "11": 11 }"""
+const containers: string = """{ "1": { "2": 2 }, "4": [ { "6": 6 }, { "9": 9 } ], "12": { "13": 13 } }"""
+
+/// Does one action after the other. Stops the test when the rows at the top and with the focus aren't those that stand next to the action.
+func after(viewer: Viewer, steps: List<(Action, int, int)>) -> Viewer {
+  var out = viewer
+  for i in steps.indices {
+    out.perform(steps[i].0)
+    if out.top_row != steps[i].1 || out.focused_row != steps[i].2 {
+      panic("step $i: ${out.top_row} and ${out.focused_row}, not ${steps[i].1} and ${steps[i].2}")
+    }
+  }
+  return out
+}
+
+/// The viewer with other settings, as if somebody had scrolled.
+func at(viewer: Viewer, top: int, focus: int) -> Viewer = viewer.with(top_row: top, focused_row: focus)
+
+test "ensure focused line is visible in line mode" {
+  var viewer = open(object, .line, height: 8).with(scrolloff_setting: 2)
+  viewer.show_focus()
+  expect viewer.top_row == 0
+
+  // Past the bottom, and past the top.
+  viewer = after(viewer, [(.down(1), 0, 1), (.down(5), 1, 6), (.down(1), 2, 7)])
+  viewer = after(viewer, [(.up(1), 2, 6), (.up(3), 1, 3), (.up(1), 0, 2), (.up(1), 0, 1)])
+
+  // Without lines around the focus.
+  viewer.scrolloff_setting = 0
+  viewer = after(viewer, [(.down(6), 0, 7), (.down(1), 1, 8), (.down(4), 5, 12), (.down(1), 5, 12)])
+  viewer = after(viewer, [(.up(7), 5, 5), (.up(1), 4, 4), (.up(5), 0, 0)])
+
+  // At the end of the file there is nothing to show around the focus.
+  viewer = at(viewer, top: 0, focus: 1)
+  viewer.scrolloff_setting = 2
+  viewer = after(viewer, [(.down(9), 5, 10), (.down(1), 5, 11), (.down(1), 5, 12)])
+
+  // With the end of the file further up in the window.
+  viewer = after(
+    at(viewer, top: 8, focus: 10),
+    [(.down(1), 8, 11), (.down(1), 8, 12), (.up(2), 8, 10), (.up(1), 7, 9)],
+  )
+
+  // With something collapsed.
+  viewer = at(viewer, top: 0, focus: 0)
+  viewer.height = 6
+  viewer.json.collapse(2)
+  viewer = after(viewer, [(.down(3), 0, 6), (.down(1), 1, 7), (.down(1), 2, 8), (.down(1), 6, 9)])
+  let _ = after(viewer, [(.up(2), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)])
+}
+
+test "ensure focused line is visible in data mode" {
+  var viewer = open(object, .data, height: 7).with(scrolloff_setting: 2)
+  viewer.show_focus()
+  expect viewer.top_row == 0
+
+  viewer = after(viewer, [(.down(1), 0, 1), (.down(4), 1, 6), (.down(1), 2, 7)])
+  viewer = after(viewer, [(.up(1), 2, 6), (.up(2), 1, 3), (.up(1), 0, 2), (.up(1), 0, 1)])
+  viewer = after(viewer, [(.down(6), 3, 8), (.down(1), 3, 9), (.down(1), 3, 11)])
+  viewer =
+    after(at(viewer, top: 6, focus: 8), [(.down(1), 6, 9), (.down(1), 6, 11), (.up(2), 6, 8), (.up(1), 4, 7)])
+
+  viewer = at(viewer, top: 0, focus: 0)
+  viewer.height = 5
+  viewer.json.collapse(2)
+  viewer = after(viewer, [(.down(2), 0, 2), (.down(1), 1, 6), (.down(1), 2, 7), (.down(1), 6, 8)])
+  let _ = after(viewer, [(.up(1), 2, 7), (.up(1), 1, 6), (.up(1), 0, 2)])
+}
+
+test "ensure focused line is visible centers focus line after big jump" {
+  let tall = "[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]"
+  var viewer = open(tall, .line, height: 9).with(scrolloff_setting: 2)
+  viewer = after(
+    viewer,
+    [(.down(8), 2, 8), (.top, 0, 0), (.down(9), 3, 9), (.top, 0, 0), (.down(12), 6, 12), (.top, 0, 0)],
+  )
+  // So far that the focus gets a place a third from the top.
+  viewer = after(viewer, [(.down(13), 11, 13)])
+  // The lines above the focus count more.
+  viewer.scrolloff_setting = 3
+  let _ = after(viewer, [(.top, 0, 0), (.down(13), 10, 13)])
+}
+
+test "scroll" {
+  var viewer = open(object, .line, height: 8).with(scrolloff_setting: 2)
+  viewer = after(viewer, [(.scroll_down(1), 1, 3), (.scroll_down(1), 2, 4), (.scroll_down(3), 5, 7)])
+  // The end of the file can go up to the first line, but not further.
+  viewer = after(viewer, [(.scroll_down(1), 6, 8), (.scroll_down(4), 10, 12), (.scroll_down(1), 11, 12)])
+  viewer = after(viewer, [(.scroll_down(1), 12, 12), (.scroll_down(1), 12, 12)])
+  // Moving shows lines above the focus again.
+  viewer = after(viewer, [(.scroll_up(1), 11, 12), (.scroll_down(1), 12, 12), (.up(1), 9, 11)])
+
+  viewer = at(viewer, top: 12, focus: 12)
+  viewer = after(viewer, [(.scroll_up(1), 11, 12), (.scroll_up(1), 10, 12), (.scroll_up(4), 6, 11)])
+  let _ = after(viewer, [(.scroll_up(1), 5, 10), (.scroll_up(6), 0, 5)])
+}
+
+test "jump" {
+  // The rows 0 to 19.
+  let tall = """{ "1": [2], "4": [5], "7": [8], "10": [11], "13": [14], "16": [17], }"""
+  var viewer = at(open(tall, .line, height: 5).with(scrolloff_setting: 0), top: 0, focus: 3)
+  // Half a window, rounded down.
+  viewer = after(viewer, [(.jump_down(none), 2, 5), (.jump_down(none), 4, 7), (.jump_up(none), 2, 5)])
+  // As many lines as asked for, also the next times.
+  viewer = after(viewer, [(.jump_down(4), 6, 9), (.jump_down(none), 10, 13), (.jump_up(none), 6, 9)])
+
+  // The focus moves only when the window can't.
+  viewer = at(viewer, top: 3, focus: 7).with(height: 8, scrolloff_setting: 3)
+  viewer = after(
+    viewer,
+    [(.jump_up(2), 1, 5), (.jump_up(none), 0, 4), (.jump_up(none), 0, 2), (.jump_up(none), 0, 0)],
+  )
+  viewer = after(viewer, [(.jump_down(none), 2, 2)])
+
+  viewer = at(viewer, top: 9, focus: 11)
+  viewer = after(viewer, [(.jump_down(2), 11, 13), (.jump_down(none), 12, 14), (.jump_down(none), 12, 16)])
+  viewer = after(viewer, [(.jump_down(none), 12, 18), (.jump_down(none), 12, 19), (.jump_up(none), 10, 17)])
+
+  // The window shows more behind the end only if it did already.
+  let _ = after(at(viewer, top: 14, focus: 15), [(.jump_down(2), 14, 17), (.jump_down(none), 14, 19)])
+}
+
+test "move focus" {
+  let to_top = Action.focus_to_top
+  let to_center = Action.focus_to_center
+  let to_bottom = Action.focus_to_bottom
+  var viewer = open(object, .line, height: 5).with(scrolloff_setting: 1)
+  viewer = after(viewer, [(to_top, 0, 0), (to_center, 0, 0), (to_bottom, 0, 0)])
+  viewer = after(at(viewer, top: 10, focus: 12), [(to_top, 11, 12), (to_center, 10, 12), (to_bottom, 9, 12)])
+  viewer = after(
+    at(viewer, top: 4, focus: 6).with(height: 7),
+    [(to_top, 5, 6), (to_center, 3, 6), (to_bottom, 1, 6)],
+  )
+  let _ = after(viewer.with(height: 8), [(to_top, 5, 6), (to_center, 2, 6), (to_bottom, 0, 6)])
+}
+
+test "click row" {
+  let is_collapsed = (viewer: Viewer, row: int) => viewer.json.rows[row].is_collapsed
+  // On a closing bracket, which collapses nothing.
+  var viewer = after(open(object, .line, height: 7), [(.click(5), 2, 5)])
+  expect !is_collapsed(viewer, 5)
+  viewer = after(viewer, [(.click(0), 0, 2)])
+  expect is_collapsed(viewer, 2)
+  viewer = after(viewer, [(.click(2), 0, 2)])
+  expect !is_collapsed(viewer, 2)
+  let _ = after(viewer, [(.click(4), 1, 4)])
+}
+
+test "focus top and bottom" {
+  let line = open(object, .line, height: 8)
+  let _ = after(line, [(.bottom, 5, 12), (.top, 0, 0)])
+  let _ = after(line.with(mode: .data), [(.bottom, 2, 11), (.top, 0, 0)])
+}
+
+test "focus bottom newline delimited json" {
+  var viewer = after(open("0\n1\n2\n{ \"a\": 4 }\n", .line), [(.bottom, 0, 5), (.top, 0, 0)])
+  viewer.json.collapse(3)
+  viewer = after(viewer, [(.bottom, 0, 3), (.top, 0, 0)])
+  viewer.mode = .data
+  viewer.json.expand(3)
+  viewer = after(viewer, [(.bottom, 0, 4), (.top, 0, 0)])
+  viewer.json.collapse(3)
+  let _ = after(viewer, [(.bottom, 0, 3)])
+}
+
+test "toggle mode" {
+  let viewer = open(containers, .line, height: 5).with(scrolloff_setting: 1)
+  let _ = after(viewer.with(mode: .data), [(.toggle_mode, 0, 0)])
+  let _ = after(viewer, [(.toggle_mode, 0, 0)])
+  // Closing brackets appear above the focus, or go away there.
+  let _ = after(at(viewer, top: 2, focus: 4).with(mode: .data), [(.toggle_mode, 3, 4)])
+  let _ = after(at(viewer, top: 2, focus: 4), [(.toggle_mode, 1, 4)])
+  // The focus is on a closing bracket, and then on the last one of the file.
+  let _ = after(at(viewer, top: 7, focus: 11), [(.toggle_mode, 5, 12)])
+  let _ = after(at(viewer, top: 12, focus: 15), [(.toggle_mode, 8, 13)])
+}
+
+test "collapsing at a closing bracket shows the opening one" {
+  let viewer = at(open(containers, .line, height: 4), top: 8, focus: 11)
+  let collapsed = after(viewer, [(.toggle_collapsed, 3, 4)])
+  expect collapsed.focused_line == 1
+}
+
+test "a window with one line" {
+  let viewer = after(open(object, .line), [(.resize(0), 0, 0), (.down(3), 3, 3), (.jump_down(none), 4, 4)])
+  expect viewer.height == 1
+  let _ = after(
+    viewer,
+    [(.page_down(1), 5, 5), (.focus_to_bottom, 5, 5), (.bottom, 12, 12), (.jump_up(none), 11, 11)],
+  )
+}
+
+/// Every action that a key can cause.
+const actions: List<Action> = [
+  .up(1),
+  .up(7),
+  .down(1),
+  .down(9),
+  .left,
+  .right,
+  .up_until_depth_changes,
+  .down_until_depth_changes,
+  .parent,
+  .previous_sibling(1),
+  .next_sibling(1),
+  .next_sibling(3),
+  .first_sibling,
+  .last_sibling,
+  .top,
+  .bottom,
+  .matching_bracket,
+  .scroll_up(1),
+  .scroll_down(1),
+  .page_up(1),
+  .page_down(1),
+  .jump_up(none),
+  .jump_down(none),
+  .jump_down(3),
+  .jump_to(9, make_visible: true),
+  .jump_to(17, make_visible: false),
+  .focus_to_top,
+  .focus_to_center,
+  .focus_to_bottom,
+  .click(0),
+  .click(2),
+  .toggle_collapsed,
+  .collapse_siblings,
+  .deep_collapse_siblings,
+  .expand_siblings,
+  .deep_expand_siblings,
+  .toggle_mode,
+  .resize(1),
+  .resize(4),
+  .resize(11),
+]
+
+test "whatever one does, the focus is on a line of the window" {
+  let start = open("""$containers { "17": [ 18, [], {} ], } 23 [24]""", .line, height: 5)
+  var seed = 7
+  var viewer = start
+  for i in 0..<20000 {
+    if i % 500 == 0 { viewer = start }
+    seed = (seed * 1103 + 12345) % 1000003
+    let action = actions[seed / 7 % actions.count]
+    viewer.perform(action)
+    let lines = visible_rows(viewer)
+    let top = lines.index_of(viewer.top_row) ?? panic("$i: row ${viewer.top_row} at the top is hidden")
+    let focus = lines.index_of(viewer.focused_row) ?? panic("$i: row ${viewer.focused_row} is hidden")
+    if focus < top || focus >= top + viewer.height { panic("$i: line $focus isn't in the window from $top") }
+    if focus - top != viewer.focused_line { panic("$i: wrong line in the window") }
+  }
+}
+
+/// All lines of the file, found in the slow way: every row that no container around it hides.
+func visible_rows(viewer: Viewer) -> List<int> {
+  let json = viewer.json
+  return json.rows.indices.filter(
+    row =>
+      json.first_visible_ancestor(row) == row
+      && !(json.rows[row].is_closing && (json.rows[row].is_collapsed || viewer.mode == .data)),
+  )
+}

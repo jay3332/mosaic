@@ -8,7 +8,7 @@ use super::recover::is_closer;
 use super::{Ctx, Parser};
 use crate::ast::{
     Alias, Const, Context, Expr, ExprKind, Ident, Import, ImportName, Item, ItemKind, Number,
-    NumberValue, StrLit, StrPart, Test, Unit,
+    NumberValue, StrLit, StrPart, Test, Type, Unit,
 };
 use crate::token::TokenKind as T;
 
@@ -381,7 +381,7 @@ impl Parser<'_> {
                         let before = p.pos;
                         p.beside(|p| member(p, before));
                         if p.pos == before {
-                            p.expected(what);
+                            p.no_member(what);
                             p.skip_one();
                             p.skip_line();
                         }
@@ -411,7 +411,7 @@ impl Parser<'_> {
                 let before = p.pos;
                 p.beside(|p| member(p, open));
                 if p.pos == before {
-                    p.expected(what);
+                    p.no_member(what);
                     p.skip_one();
                     p.skip_line();
                 }
@@ -525,17 +525,28 @@ impl Parser<'_> {
 
     /// What follows the name of a constant, state or computed value: `: T = e`.
     pub(super) fn binding(&mut self, name: Ident, word: &str) -> Const {
-        let ty = if self.at(T::Colon) && self.nth(1) != T::Eq {
+        let ty = self.type_note();
+        self.initial(name, ty, word)
+    }
+
+    /// `: T`, if it is there.
+    pub(super) fn type_note(&mut self) -> Option<Type> {
+        if self.at(T::Colon) && self.nth(1) != T::Eq {
             self.bump();
-            Some(self.beside(|p| p.ty_after("`:`")))
-        } else {
-            if self.at(T::Colon) {
-                self.walrus();
-            }
-            None
-        };
+            return Some(self.beside(|p| p.ty_after("`:`")));
+        }
+        if self.at(T::Colon) {
+            self.walrus();
+        }
+        None
+    }
+
+    /// `= e` after a name and its type.
+    pub(super) fn initial(&mut self, name: Ident, ty: Option<Type>, word: &str) -> Const {
         let value = if self.eat(T::Eq) {
             self.beside(|p| p.expr_after("`=`"))
+        } else if self.at(T::LBrace) && !name.name.is_empty() {
+            self.block_after(name, word)
         } else {
             self.structural(|p| {
                 Diagnostic::error(

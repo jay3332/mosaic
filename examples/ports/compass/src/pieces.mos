@@ -1,0 +1,221 @@
+//! What the screens have in common.
+
+import languages.{texts}
+import places.{Place, go_up}
+
+/// A window that is narrower than this is laid out like a phone.
+export const narrow = 640px
+
+/// Lies in front of a picture, so that white words can be read on it.
+export const shade: Paint = .linear(
+  180deg,
+  [Stop(#000000.faded(0%), at: 25%), Stop(#000000.faded(50%), at: 65%), Stop(#000000.faded(75%), at: 100%)],
+)
+
+/// The words of one screen, which scroll.
+export component Page {
+  property children: View
+  /// Stays at the bottom, below the words.
+  property bar: View
+  /// Lies in front of the words, at the bottom.
+  property floating: View
+
+  Box(width: .fill, height: .fill, enter: Transition(opacity: 0%, offset_y: 12px, motion: motion.enter)) {
+    Column(width: .fill, height: .fill) {
+      Scroll(width: .fill, height: .fill, role: .main) {
+        // Room at the end, so that nothing stays behind what floats
+        Column(align: .center, gap: space.xl, pad_bottom: space.section) { children }
+      }
+      bar
+    }
+    Box(align_self: .bottom, pad_bottom: space.xl) { floating }
+  }
+}
+
+/// The widest that a screen gets.
+export const page = 1040px
+
+/// Keeps its content away from the sides of the window, and in the middle of a wide one.
+export component Margins {
+  property widest: px = page
+  property children: View
+  Column(
+    width: .fill,
+    max_width: widest,
+    gap: space.xl,
+    pad_x: if self.width < narrow { space.gutter } else { space.group },
+  ) { children }
+}
+
+/// The first line of a screen: what it is about, and the way to the first screen.
+export component TopLine {
+  property children: View
+  Row(gap: space.md, pad_top: space.gutter) {
+    children
+    HomeButton()
+  }
+}
+
+/// The buttons that lead away from a screen.
+template Square for IconButton {
+  set size = control.large
+  set radius = radius.lg
+  set border = color.line
+  set background = color.surface_raised
+  set color = color.text
+  when hovered { set background = color.surface_raised.covered(color.hover) }
+  when pressed { set background = color.surface_raised.covered(color.press) }
+}
+
+/// Leads to the first screen.
+export component HomeButton {
+  consume router, texts
+  IconButton(use Square, icon: .house, label: texts.home, on click => go_up(.home))
+}
+
+/// On a picture, which shines through. Its sky is always dark enough for a white ring.
+export template Glass for HomeButton {
+  set border = .off
+  set background = color.surface.faded(72%)
+  set backdrop_blur = 12px
+  set focus_ring = raw #ffffff
+  when hovered { set background = color.surface_raised.covered(color.hover) }
+}
+
+export component BackButton {
+  property to: Place
+  consume router, texts
+  IconButton(use Square, icon: .arrow_left, label: texts.back, on click => go_up(to))
+}
+
+/// The field at the top of the search and of its results. It shows what is searched for, and leads to where that can be changed.
+export component SearchBar {
+  property text: string
+  property hint: string
+  event click()
+  Row(
+    role: .button,
+    label: if text == "" { hint } else { text },
+    height: 56px,
+    width: .fill,
+    pad_x: space.lg,
+    gap: space.md,
+    radius: radius.xl,
+    border: color.line,
+    background: color.surface_raised,
+    font: if self.width < 340px { font.small } else { font.body },
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set background = color.surface_raised.covered(color.hover) },
+    on click => click(),
+  ) {
+    Icon(.search, size: 18px, color: color.text_muted)
+    Text(
+      if text == "" { hint } else { text },
+      fill: true,
+      overflow: .ellipsis,
+      color: if text == "" { color.text_muted } else { color.text },
+    )
+  }
+}
+
+/// What a screen shows until it has something to show.
+export component Loaded<T> {
+  /// The last one that came. It stays while another is loaded, so that the screen doesn't jump.
+  property value: T?
+  property failed: bool
+  /// What to say when it didn't come.
+  property trouble: string
+  /// What the button below that says.
+  property way_out: string
+  property view: (T) -> View
+  event leave()
+
+  Box(width: .fill, align: .center) {
+    if failed {
+      ErrorIndicator(text: trouble, way_out: way_out, on leave => leave())
+    } else if let known = value {
+      view(known)
+    } else {
+      Waiting()
+    }
+  }
+}
+
+export component Waiting {
+  consume texts
+  // The spinner takes its own `pad` out of its size
+  Box(pad: space.group) { Spinner(size: 32px, label: texts.loading) }
+}
+
+/// Something went wrong, and one button that helps.
+export component ErrorIndicator {
+  property text: string
+  property way_out: string
+  event leave()
+
+  Column(align: .center, gap: space.lg, pad_y: space.xxl) {
+    Row(
+      role: .alert,
+      gap: space.sm,
+      pad: space.md,
+      radius: radius.lg,
+      background: color.danger_soft,
+      color: color.on_danger_soft,
+      font: font.label,
+    ) {
+      Icon(.triangle_exclamation_point, size: 20px)
+      Text(text)
+    }
+    Button(use Primary, on click => leave()) { way_out }
+  }
+}
+
+/// What a place is known for, with an icon for the usual words.
+export component TagChip {
+  property tag: string
+  Row(
+    height: 32px,
+    pad_x: space.md,
+    gap: space.xs,
+    radius: radius.full,
+    background: color.accent_soft,
+    font: font.label,
+  ) {
+    Icon(icon_of(tag), size: 15px)
+    Text(tag, max_lines: 1, overflow: .ellipsis, min_width: 0px)
+  }
+}
+
+/// On a picture, and smaller.
+export template OnPicture for TagChip {
+  set height = 24px
+  // With `space.sm`, two of them no longer fit beside each other on a card
+  set pad_x = raw 7px
+  set background = raw #ffffff.faded(18%)
+  set backdrop_blur = 6px
+  set color = raw #ffffff
+  set font = font.caption.medium
+}
+
+func icon_of(tag: string) -> IconData = match tag {
+  case "Adventure sports" => .person_cycling
+  case "Beach" => .umbrella
+  case "City" => .building
+  case "Cultural experiences" => .landmark
+  case "Foodie" | "Food tours" => .utensils
+  case "Hiking" => .footprints
+  case "Historic" => .landmark
+  case "Island" | "Coastal" | "Lake" | "River" => .sailboat
+  case "Luxury" => .gem
+  case "Mountain" | "Wildlife watching" => .mountain
+  case "Nightlife" => .martini
+  case "Off-the-beaten-path" => .route
+  case "Romantic" => .heart
+  case "Rural" => .trees
+  case "Secluded" => .tent_tree
+  case "Sightseeing" => .binoculars
+  case "Skiing" | "Winter destination" => .snowflake
+  case "Wine tasting" => .wine
+  case _ => .tag
+}

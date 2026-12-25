@@ -46,7 +46,11 @@ impl Random {
             Ty::Str => Fixed::Text((*self.pick(&["", "a", "b", "Some text"])).into()),
             Ty::Optional(item) => {
                 let is_some = self.one_in(2);
-                let parts = if is_some { all(self, vec![*item]) } else { Vec::new() };
+                let parts = if is_some {
+                    all(self, vec![*item])
+                } else {
+                    Vec::new()
+                };
                 Fixed::Case(u32::from(is_some), parts)
             }
             Ty::Enum(id, _) => {
@@ -86,11 +90,17 @@ impl Chance {
         let func = &program.funcs[method];
         let is_early = !func.is_async || self.random.one_in(4);
         let answer = is_early.then(|| self.random.value(&program, func.ret, 5));
-        let types = func.locals.iter().skip(func.captures as usize).map(|l| l.ty);
+        let types = func
+            .locals
+            .iter()
+            .skip(func.captures as usize)
+            .map(|l| l.ty);
         let args = args.iter().zip(types);
         self.calls.push(Called {
             method,
-            args: args.map(|(arg, ty)| Fixed::from_interp(&program, ty, arg)).collect(),
+            args: args
+                .map(|(arg, ty)| Fixed::from_interp(&program, ty, arg))
+                .collect(),
             answer: answer.clone(),
         });
         answer.map(|answer| answer.to_interp(&program, func.ret).expect("a plain value"))
@@ -134,11 +144,12 @@ pub(in crate::states) struct Seen {
 }
 
 /// Events that a person can bring about here.
-const EVENTS: [EventId; 10] = [
+const EVENTS: [EventId; 11] = [
     EventId::Change,
     EventId::Submit,
     EventId::Dismiss,
     EventId::Focus,
+    EventId::Blur,
     EventId::Hover,
     EventId::PointerDown,
     EventId::PointerUp,
@@ -214,13 +225,15 @@ impl Stage {
 impl Run<'_> {
     /// What has happened since the last time.
     fn seen(&mut self, by: By) -> Seen {
-        let now = self.cells();
+        let now = self.state().cells;
         let mut world = self.world.borrow_mut();
         let chance = world.chance.as_mut().expect("it is random");
         let calls = std::mem::take(&mut chance.calls);
         let shown = std::mem::take(&mut chance.shown);
         drop(world);
-        let shown = shown.iter().map(|cells| self.fixed(self.stage.comp, &cells[..]));
+        let shown = shown
+            .iter()
+            .map(|cells| self.fixed(self.stage.comp, &cells[..]));
         let mut shown: Vec<_> = shown.chain([now]).collect();
         shown.dedup();
         Seen {

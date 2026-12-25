@@ -155,13 +155,19 @@ impl Heights {
 }
 
 impl LazyNode {
-    /// The item at a distance from the start of the first one, and how far it is from there itself. Nothing if none is
-    /// above that.
+    /// The first item that is seen below a distance from the start of the first one, and how far it is from there itself. Nothing if none
+    /// is above that.
     fn at_top(&self, top: f32) -> Option<(u32, f32)> {
         if self.heights.each.is_empty() || top <= 0.0 {
             return None;
         }
-        let item = self.heights.item_at(top, self.gap);
+        let mut item = self.heights.item_at(top, self.gap);
+        // In the gap after an item, nothing is seen of it anymore.
+        let next = item + 1;
+        if next < self.heights.each.len() && self.heights.start_of(next, self.gap) - self.gap <= top
+        {
+            item = next;
+        }
         Some((item as u32, self.heights.start_of(item, self.gap)))
     }
 }

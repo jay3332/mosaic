@@ -44,6 +44,8 @@ pub enum Format {
     Tracking,
     /// `font-variant-numeric` of a font.
     Figures,
+    /// `font-variant-ligatures` of a font.
+    Ligatures,
     /// `grid-template-columns`
     Columns,
     /// The number of columns.
@@ -54,9 +56,11 @@ pub enum Format {
 
 impl Format {
     /// The text of a custom property for a value that is missing. No distance is one of 0, which can also be a part of something longer.
-    pub(crate) const fn unset(&self) -> &'static str {
+    pub(crate) fn unset(&self) -> &'static str {
         match self {
             Self::Px | Self::SignedPx => "0px",
+            // `fit` and `border_style` begin with the first word, and in browsers with another one.
+            Self::Word([first @ ("cover" | "solid"), ..]) => first,
             _ => "initial",
         }
     }
@@ -73,6 +77,8 @@ pub enum Part {
     IconSize,
     /// `stroke` of an `IconData`.
     IconStroke,
+    /// `fill_rule` of an `IconData`.
+    IconRule,
 }
 
 /// A part of a value as text.
@@ -91,6 +97,7 @@ impl Part {
             Self::Payload => "._0",
             Self::IconSize => ".$size",
             Self::IconStroke => ".$stroke",
+            Self::IconRule => ".$fill_rule",
         }
     }
 
@@ -102,6 +109,7 @@ impl Part {
             Self::Payload => case(e).and_then(|(_, parts)| parts.first()),
             Self::IconSize => value::parts(e).get(1),
             Self::IconStroke => value::parts(e).get(3),
+            Self::IconRule => value::parts(e).get(4),
         };
         part.map_or(e, bare)
     }
@@ -146,6 +154,7 @@ impl Reading {
             Format::Font => value::font(e),
             Format::Tracking => value::tracking(e),
             Format::Figures => figures(value::tabular(e)).into(),
+            Format::Ligatures => ligatures(value::ligatures(e)).into(),
             Format::Columns => value::columns(e).0,
             Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
             Format::Motion => Motion::new(e).text(),
@@ -187,6 +196,7 @@ impl Reading {
             Format::Font => call("fontText", ""),
             Format::Tracking => format!("{v}.$tracking+'px'"),
             Format::Figures => format!("{v}.$tabular?'tabular-nums':'normal'"),
+            Format::Ligatures => format!("{v}.$ligatures?'normal':'none'"),
             Format::Columns => call("columnsText", ""),
             Format::ColumnCount => call("columnCount", ""),
             Format::Motion => call("motionText", ""),
@@ -196,6 +206,10 @@ impl Reading {
 
 const fn figures(tabular: bool) -> &'static str {
     if tabular { "tabular-nums" } else { "normal" }
+}
+
+const fn ligatures(on: bool) -> &'static str {
+    if on { "normal" } else { "none" }
 }
 
 /// Something about a value that decides which rules apply.

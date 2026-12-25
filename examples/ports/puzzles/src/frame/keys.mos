@@ -1,0 +1,88 @@
+//! What the keys mean: something to a game, or else to the frame.
+
+import frame.puzzle.{Input}
+
+/// What the player asks the frame for.
+export enum Command {
+  case new_game
+  case restart
+  case undo
+  case redo
+  case solve
+  case leave
+}
+
+/// A key as the games see it. Letters keep their case, because `N` can mean something to a game
+/// while `n` starts a new one.
+export func input_of(key: Key) -> Input? {
+  let shift = key.modifiers.shift
+  let control = key.modifiers.control || key.command
+  return match key.named {
+    case up => .arrow(.up, shift: shift, control: control)
+    case down => .arrow(.down, shift: shift, control: control)
+    case left => .arrow(.left, shift: shift, control: control)
+    case right => .arrow(.right, shift: shift, control: control)
+    case enter => .enter
+    case space if !control => .space
+    case tab => .tab(back: shift)
+    case character if !control && !key.modifiers.alt =>
+      if let c = key.text.chars().first { .letter(c) } else { none }
+    case _ => none
+  }
+}
+
+/// Keys that a button needs itself while it has the focus.
+export func is_for_buttons(key: Key) -> bool = key.is(.enter) || key.is(.space) || key.is(.tab)
+
+/// Keys with Control. They work before the game sees the key.
+export func shortcut(key: Key) -> Command? = if !key.command {
+  none
+} else {
+  match key.text.lower() {
+    case "z" => if key.modifiers.shift { .redo } else { .undo }
+    case "y" => .redo
+    case "s" => .solve
+    case _ => none
+  }
+}
+
+/// Single letters. They are for the frame when the game has no use for them, and when the player
+/// wants them.
+export func command_of(key: Key, with_letters: bool) -> Command? =
+  if key.command || key.modifiers.control || key.modifiers.alt {
+    none
+  } else {
+    match key.text {
+      case "*" => .undo
+      case "#" => .redo
+      case "u" | "U" if with_letters => .undo
+      case "r" | "R" if with_letters => .redo
+      case "n" | "N" if with_letters => .new_game
+      case "q" | "Q" if with_letters => .leave
+      case _ => none
+    }
+  }
+
+func typed(text: string) -> Key = Key(named: .character, text: text)
+
+test "keys as the games see them" {
+  expect input_of(Key(named: .up)) == .arrow(.up, shift: false, control: false)
+  expect input_of(Key(named: .left, modifiers: Modifiers(shift: true)))
+    == .arrow(.left, shift: true, control: false)
+  expect input_of(typed("N")) == .letter('N')
+  expect input_of(Key(named: .character, text: "n", modifiers: Modifiers(control: true))) == none
+  expect input_of(Key(named: .tab, modifiers: Modifiers(shift: true))) == .tab(back: true)
+  expect input_of(Key(named: .space)) == .space
+  expect input_of(Key(named: .space, modifiers: Modifiers(control: true))) == none
+  expect input_of(Key(named: .escape)) == none
+}
+
+test "keys as the frame sees them" {
+  expect command_of(typed("u"), true) == .undo
+  expect command_of(typed("u"), false) == none
+  expect command_of(typed("#"), false) == .redo
+  expect shortcut(Key(named: .character, text: "z", command: true)) == .undo
+  expect shortcut(Key(named: .character, text: "z", modifiers: Modifiers(shift: true), command: true))
+    == .redo
+  expect shortcut(typed("z")) == none
+}

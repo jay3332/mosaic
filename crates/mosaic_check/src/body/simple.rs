@@ -69,10 +69,11 @@ impl<'a> Checker<'a> {
             DefaultOf::Param(func, param) => {
                 let info = &self.funcs[func];
                 let (owner, names) = (info.owner, info.names.clone());
-                let ast = info.source.func()?;
+                let params = info.source.params();
                 let has_self = info.sig.as_ref().is_some_and(|s| s.this.is_some());
                 let written = param.checked_sub(u32::from(has_self))?;
-                let value = ast.params.get(written as usize)?.default.as_ref()?;
+                let mut params = params.iter().filter(|p| !p.is_out);
+                let value = params.nth(written as usize)?.default.as_ref()?;
                 let program = &self.program.funcs[func];
                 let generics = program.generics.clone();
                 let local = &program.locals.raw[param as usize];
@@ -226,13 +227,12 @@ impl<'a> Checker<'a> {
             let info = &self.funcs[id];
             if matches!(info.owner, Owner::Made | Owner::Condition(_))
                 || !self.is_looked_at(info.module)
+                || self.func_waits(id)
             {
                 continue;
             }
-            let Some(ast) = info.source.func() else {
-                continue;
-            };
-            if ast.params.iter().all(|p| p.default.is_none()) {
+            let written = info.source.params();
+            if written.iter().all(|p| p.default.is_none()) {
                 continue;
             }
             let generics = self.program.funcs[id].generics.clone();
@@ -242,7 +242,7 @@ impl<'a> Checker<'a> {
                 .as_ref()
                 .map_or(0, |s| usize::from(s.this.is_some()));
             let mut defaults: Vec<Option<Code>> = vec![None; params as usize];
-            for (i, param) in ast.params.iter().enumerate() {
+            for (i, param) in written.iter().filter(|p| !p.is_out).enumerate() {
                 if param.default.is_some() {
                     let at = first + i;
                     let ty = self.program.funcs[id].locals.raw[at].ty;
@@ -254,7 +254,7 @@ impl<'a> Checker<'a> {
         }
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
-            if !self.is_looked_at(place.module) {
+            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
                 continue;
             }
             let generics = self.program.structs[id].generics.clone();

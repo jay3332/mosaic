@@ -41,6 +41,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
+    /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
+    pub is_built_in: bool,
     /// What has this name.
     pub declarations: Vec<Declaration>,
 }
@@ -122,8 +124,18 @@ impl<'a> Library<'a> {
             }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
-            for mut found in declarations(project.sources(), file, module) {
+            let all = declarations(project.sources(), file, module);
+            // What is added to a type that nobody else sees.
+            let hidden: Vec<_> = all
+                .iter()
+                .filter(|found| !found.exported && !is_open && found.kind != Kind::Extend)
+                .map(|found| found.name.clone())
+                .collect();
+            for mut found in all {
                 if !found.exported && !is_open || found.kind == Kind::App {
+                    continue;
+                }
+                if found.kind == Kind::Extend && hidden.contains(&found.name) {
                     continue;
                 }
                 if package.is_none() {
@@ -141,14 +153,16 @@ impl<'a> Library<'a> {
                         found.name = name;
                     }
                 }
-                library.add(found, package.as_ref().map(|(_, name)| name.as_str()));
+                let is_built_in = package.is_none() && path == "std/ui/views.mos";
+                let package = package.as_ref().map(|(_, name)| name.as_str());
+                library.add(found, package, is_built_in);
             }
         }
         library.describe();
         library
     }
 
-    fn add(&mut self, found: Declaration, package: Option<&str>) {
+    fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
         let same = self
             .pages
             .iter_mut()
@@ -158,6 +172,7 @@ impl<'a> Library<'a> {
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
+                is_built_in,
                 declarations: vec![found],
             }),
         }
@@ -170,7 +185,7 @@ impl<'a> Library<'a> {
             self.topics.push(Topic::Language(i));
             let index = &mut self.index;
             for name in &entry.names {
-                index.add(number, name, 7.0);
+                index.add(number, name, 8.0);
                 index.add(number, words::for_name(name), 4.0);
             }
             index.add(number, &first_sentence(entry.docs), 2.0);
@@ -200,8 +215,11 @@ impl<'a> Library<'a> {
                 }
                 for (i, part) in declaration.parts.iter().enumerate() {
                     index.add(number, &part.name, 1.5 * importance);
-                    index.add(number, &part.docs, importance);
-                    if !stands_alone(part.kind) {
+                    // A hundred arguments have a word for every question, but `View` answers none of them.
+                    if !page.is_view() {
+                        index.add(number, &part.docs, importance);
+                    }
+                    if !stands_alone(page, part) {
                         continue;
                     }
                     let number = self.topics.len();
@@ -211,8 +229,13 @@ impl<'a> Library<'a> {
                         part: i,
                     });
                     let full = part_name(page, part);
-                    index.add(number, &part.name, 8.0);
-                    index.add(number, &full.to_lowercase(), 4.0);
+                    // `pad` and `gap` are asked for by themselves, and `web view` means something else.
+                    if page.is_built_in {
+                        index.add(number, &part.name, 9.0);
+                    } else {
+                        index.add(number, &part.name, 8.0);
+                        index.add(number, &full.to_lowercase(), 4.0);
+                    }
                     index.add(number, &first_sentence(&part.docs), 4.0);
                     index.add(number, &part.docs, 2.0);
                     if page.package.is_none() {
@@ -237,23 +260,31 @@ impl<'a> Library<'a> {
         let pages = pages.map(|(i, page)| (page.name.as_str(), Topic::Page(i)));
         let mut whole: Vec<_> = language.chain(pages).collect();
         whole.retain(|(known, _)| same(known, name));
-        if !whole.is_empty() {
-            // `Menu` and `menu` can be two things, but `.with` and `with` are asked for in the same way.
-            let is_exact =
-                |known: &str| known.trim_start_matches('.') == name.trim_start_matches('.');
-            if whole.iter().any(|(known, _)| is_exact(known)) {
-                whole.retain(|(known, _)| is_exact(known));
-            }
-            return whole.into_iter().map(|(_, topic)| topic).collect();
+        // `Menu` and `menu` can be two things, but `.with` and `with` are asked for in the same way.
+        let is_exact = |known: &str| known.trim_start_matches('.') == name.trim_start_matches('.');
+        if whole.iter().any(|(known, _)| is_exact(known)) {
+            whole.retain(|(known, _)| is_exact(known));
+        }
+        let mut whole: Vec<_> = whole.into_iter().map(|(_, topic)| topic).collect();
+        // `align` is an argument, and then the type of its values. `text` is a component before anything else.
+        let is_value = |topic: &Topic| {
+            let page = self.page(*topic).filter(|page| page.package.is_none());
+            page.is_some_and(|page| !page.is_component() && page.name != name)
+        };
+        if !whole.iter().all(is_value) {
+            return whole;
         }
         let mut found = Vec::new();
+        // `Hidden` would be a component, and is not the argument `hidden`.
+        let is_type = name.starts_with(char::is_uppercase);
         for (p, page) in self.pages.iter().enumerate() {
             for (d, declaration) in page.declarations.iter().enumerate() {
                 for (i, part) in declaration.parts.iter().enumerate() {
                     let full = part_name(page, part);
                     let is_whole =
                         same(&full, name) || same(&format!("{}.{}", page.name, part.name), name);
-                    if is_whole || same(&part.name, name) && stands_alone(part.kind) {
+                    let is_enough = stands_alone(page, part) && !(is_type && page.is_built_in);
+                    if is_whole || is_enough && same(&part.name, name) {
                         found.push((
                             is_whole,
                             Topic::Part {
@@ -269,7 +300,25 @@ impl<'a> Library<'a> {
         if found.iter().any(|(is_whole, _)| *is_whole) {
             found.retain(|(is_whole, _)| *is_whole);
         }
-        found.into_iter().map(|(_, topic)| topic).collect()
+        if !whole.is_empty() {
+            found.retain(|(_, topic)| self.is_built_in(*topic));
+        }
+        // `width` is an argument of every view before it is something of one type in the library.
+        found.sort_by_key(|(_, topic)| match self.page(*topic) {
+            Some(page) if page.package.is_none() && !page.is_view() => {
+                1 + u8::from(!page.is_built_in)
+            }
+            _ => 0,
+        });
+        let mut found: Vec<_> = found.into_iter().map(|(_, topic)| topic).collect();
+        found.append(&mut whole);
+        found
+    }
+
+    /// Whether a topic is an argument or an event of a view that each target implements.
+    pub fn is_built_in(&self, topic: Topic) -> bool {
+        let page = self.page(topic).filter(|_| topic != topic.whole());
+        page.is_some_and(|page| page.is_built_in)
     }
 
     /// Finds things by words that describe them, the best first.
@@ -281,6 +330,25 @@ impl<'a> Library<'a> {
             .iter()
             .filter(|hit| hit.score > best * 0.2 && (hit.complete || !is_complete));
         good.map(|hit| self.topics[hit.thing]).collect()
+    }
+
+    /// What a name means that other toolkits have: `useState`, `justify-content`, `v-if`, `@Binding`, `Expanded`. A plain
+    /// word such as `toggle` is searched for instead, and `set_state` can only be a name in Mosaic.
+    fn known_elsewhere(&self, name: &str) -> Vec<Topic> {
+        let parts = words(name);
+        let is_word = parts.len() < 2 && name.starts_with(char::is_lowercase);
+        if is_word || name.contains(|c: char| c.is_whitespace() || c == '_') {
+            return Vec::new();
+        }
+        let name = parts.concat();
+        let known = words::WORDS.iter();
+        let known = known.filter(|(_, others)| others.split(' ').any(|other| other == name));
+        let mut known: Vec<_> = known.flat_map(|(ours, _)| self.named(ours)).collect();
+        // The `justify` of a `Row` is asked for more often than that of a `Column`.
+        if known.iter().all(|topic| self.is_built_in(*topic)) {
+            known.sort_by_key(|topic| self.topics.iter().position(|other| other == topic));
+        }
+        known
     }
 
     /// What a topic of the language is.
@@ -346,6 +414,16 @@ impl<'a> Library<'a> {
             return Ok(Docs::overview(self));
         }
         let named = self.named(question);
+        let mut known = self.known_elsewhere(question);
+        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
+        if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
+            // `justify-content` is the `justify` of several containers.
+            if known.len() == 1 || known.iter().all(|topic| self.is_built_in(*topic)) {
+                return Ok(Docs::found(self, question, known, named));
+            }
+            known.extend(named);
+            return Ok(Docs::found(self, question, Vec::new(), known));
+        }
         if named.is_empty() && ["token", "tokens"].contains(&question.to_lowercase().as_str()) {
             return Ok(Docs::tokens(self));
         }
@@ -366,12 +444,28 @@ impl<'a> Library<'a> {
     }
 }
 
+impl Page {
+    /// Whether it has the arguments and events of every view.
+    fn is_view(&self) -> bool {
+        self.is_built_in && self.name == "View"
+    }
+
+    fn is_component(&self) -> bool {
+        self.declarations[0].kind == Kind::Component
+    }
+}
+
 /// Whether somebody would look for a part without knowing what it belongs to.
-fn stands_alone(kind: PartKind) -> bool {
-    matches!(
-        kind,
-        PartKind::Func | PartKind::Computed | PartKind::Const | PartKind::State | PartKind::Token
-    )
+fn stands_alone(page: &Page, part: &Part) -> bool {
+    match part.kind {
+        PartKind::Func
+        | PartKind::Computed
+        | PartKind::Const
+        | PartKind::State
+        | PartKind::Token => true,
+        PartKind::Property | PartKind::Event => page.is_built_in,
+        _ => false,
+    }
 }
 
 /// `List.sorted`, but `color.accent`: tokens are used without the name of the theme.

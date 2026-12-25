@@ -25,7 +25,7 @@ export component Icons {
         value: bind query,
         role: .search_field,
         label: "Search icons",
-        placeholder: "Search ${icons.count.grouped()} icons",
+        placeholder: "Search ${icons.count.text()} icons",
         placeholder_color: color.text_muted,
         focus_ring: .clear,
         fill: true,

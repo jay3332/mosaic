@@ -582,7 +582,7 @@ component A { Button(onClick: () => save()) { "a" } }
 component A { Button(on click => save()) { "a" } }
 
 === on_click
-component A { Button(on_click: save, label: "a") }
+component A { Button(on_click = save, label: "a") }
 ---
 1:22 error syntax.handler at `on_click`: a handler is written `on click => …`
     fix (Likely): write `on click`
@@ -1423,10 +1423,22 @@ template A: Button { background: red  set color: blue }
     fix (Certain): write `for`
 1:22 error syntax.set at `background`: a style sets a property with `set background = …`
     fix (Certain): add `set`
-1:32 error syntax.colon_equals at `:`: styles are written `set name = value`
+1:48 error syntax.colon_equals at `:`: styles are written `set name = value`
     fix (Certain): write `=`
 ---
 template A for Button { set background = red  set color = blue }
+
+=== style without set
+template A for Row { gap: 2px
+  pad:1px
+  width = 3px }
+---
+1:22 error syntax.set at `gap`: a style sets a property with `set gap = …`
+    fix (Certain): add `set`
+---
+template A for Row { set gap = 2px
+  set pad = 1px
+  set width = 3px }
 
 === template with if
 template A for Button { if hovered { set color = red } }
@@ -1658,7 +1670,9 @@ func f() {}
 func f() { let x = { a() } }
 ---
 1:20 error syntax.block_value at `{`: a block is not a value here
-    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): write the value without braces
+---
+func f() { let x = a() }
 
 === object literal
 func f() { g({ name: "a", size: 1 }) }
@@ -1727,6 +1741,46 @@ func f() { match x { case .circle(let r) => g(r) } }
 ---
 func f() { match x { case .circle(r) => g(r) } }
 
+=== var in a condition
+func f() { if var .ok(r) = answer { g(r) } }
+---
+1:15 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { if let .ok(r) = answer { g(r) } }
+
+=== var in the condition of a loop
+func f() { while a, var next = queue.pop() { g(next) } }
+---
+1:21 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { while a, let next = queue.pop() { g(next) } }
+
+=== at before with
+test "a" {
+  let v = render App() at (390px, 844px) with { clock, http: Fake() }
+}
+---
+2:42 error syntax.expected at `with { clock, http: Fake() }`: in a `render`, `with` comes before `at`
+    fix (Certain): change the order
+---
+test "a" {
+  let v = render App() with { clock, http: Fake() } at (390px, 844px)
+}
+
+=== two lists and two sizes
+test "a" {
+  let v = render App() with { clock } with { http } at (1px, 2px) at (3px, 4px)
+}
+---
+2:39 error syntax.expected at `with { http }`: a `render` has one list after `with`
+    2:24 it is here, and takes the others, too
+2:67 error syntax.expected at `at (3px, 4px)`: a `render` has one size
+    2:53 it is here
+
 === unit type
 func f() -> () {}
 ---
@@ -1754,6 +1808,16 @@ component A { event save  "a" }
     fix (Likely): separate the statements
 ---
 component A { event save()  "a" }
+
+=== watch of two with an arrow
+component A { watch a, b => c()
+"a" }
+---
+1:21 error syntax.watch at `a, b`: several values are watched together as `watch (a, b)`
+    fix (Certain): add parentheses
+---
+component A { watch (a, b) => c()
+"a" }
 
 === watch of two
 component A { watch a, b { c() }  "a" }
@@ -2843,6 +2907,86 @@ component A { find().Card { "a" } }
 ---
 1:27 error syntax.children at `{`: only a component takes children, which is named directly as in `Card { … }`
 
+=== a keyword as the name of a parameter, everywhere
+func go(to: int, extend: bool) -> int = if extend { to } else { 0 }
+func a() -> int = go(1, extend: true) + go(2, extend: false)
+extend int { func half() -> int = self / 2 }
+---
+1:18 error syntax.reserved at `extend`: `extend` is a keyword and can't be a name
+    fix (Likely): write `extend_`
+---
+func go(to: int, extend_: bool) -> int = if extend_ { to } else { 0 }
+func a() -> int = go(1, extend_: true) + go(2, extend_: false)
+extend int { func half() -> int = self / 2 }
+
+=== keywords as names of fields and variables
+struct Slot { in: int, is: bool }
+func go(slot: Slot, for: List<int>) -> string {
+  var in = slot.in
+  in += 1
+  for x in for { in = x + in * 2 }
+  let trait = [in, find(in).in]
+  if trait.count > in && !(in == 2) { return "$in ${in}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+---
+1:15 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+1:24 error syntax.reserved at `is`: `is` is a keyword and can't be a name
+    fix (Likely): write `is_`
+2:21 error syntax.reserved at `for`: `for` is a keyword and can't be a name
+    fix (Likely): write `for_`
+6:7 error syntax.reserved at `trait`: `trait` is a keyword and can't be a name
+    fix (Likely): write `trait_`
+---
+struct Slot { in_: int, is_: bool }
+func go(slot: Slot, for_: List<int>) -> string {
+  var in_ = slot.in_
+  in_ += 1
+  for x in for_ { in_ = x + in_ * 2 }
+  let trait_ = [in_, find(in_).in_]
+  if trait_.count > in_ && !(in_ == 2) { return "$in_ ${in_}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+
+=== the value of nothing, from Rust
+func a() { return .ok(()) }
+func b() { match r { case .ok(()) => run(()); case .error(_) => return () } }
+func c() { return () => 3 }
+---
+1:23 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:31 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:42 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `run()`
+2:72 error syntax.unexpected at `()`: `()` is not a value, and `return` needs none here
+    fix (Certain): write `return`
+---
+func a() { return .ok() }
+func b() { match r { case .ok() => run(); case .error(_) => return } }
+func c() { return () => 3 }
+
+=== leaving after two question marks, from Kotlin
+func a(names: List<string>) {
+  let name = names.get(3) ?? return "none"
+  var other = names.get(4)
+    ?? names.first ?? break
+  let twice = f(names.first ?? continue)
+  "${names.get(2) ?? return}"
+}
+---
+2:30 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return "none" }`
+4:23 error syntax.expected at `break`: `??` needs another value, and `break` gives none
+    fix (Certain): write `else { break }`
+5:32 error syntax.expected at `continue`: `??` needs another value, and `continue` gives none
+    note: `continue` can stand in the `else` of a `let`: `let x = … else { continue }`
+6:22 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    note: `return` can stand in the `else` of a `let`: `let x = … else { return }`
+
 === keywords as labels and events
 component A { B(case: 1, on return => c()) }
 ---
@@ -3053,3 +3197,85 @@ const c: float = 1E9
 ---
 1:18 error syntax.number at `1e999`: `1e999` is too large for any number type
 2:18 error syntax.number at `1E999`: `1E999` is too large for any number type
+
+=== blocks as values
+struct Name {
+  text: string
+  computed short: string = {
+    let parts = text.split(" ")
+    return parts.first ?? ""
+  }
+  computed long: string { return text }
+  computed count: int { let n = text.count; n * 2 }
+  computed size: int { if text == "" { 0 } else { 1 } }
+  computed sign: int { if text == "" { return 0 }  return 1 }
+  computed kind: int { if text == "" { return 0 } else { return 1 } }
+  computed other = { text }
+}
+component A {
+  state open { false }
+  "$open"
+}
+func f() -> int {
+  let a = { let b = 2; b + 1 }
+  let c = { for x in xs { g(x) } }
+  return a
+}
+---
+3:28 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+7:25 error syntax.block_value at `{`: `computed` takes a value, `long = …`, and this is a block
+    fix (Likely): write the value without braces
+8:23 error syntax.block_value at `{`: `computed` takes a value, `count = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+9:22 error syntax.block_value at `{`: `computed` takes a value, `size = …`, and this is a block
+    fix (Likely): write the value without braces
+10:22 error syntax.block_value at `{`: `computed` takes a value, `sign = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+11:22 error syntax.block_value at `{`: `computed` takes a value, `kind = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+12:12 error syntax.missing_type at `other`: a computed value of a type needs its type: `other: T`
+12:20 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+15:14 error syntax.block_value at `{`: `state` takes a value, `open = …`, and this is a block
+    fix (Likely): write the value without braces
+19:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+20:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+
+=== properties of drawings and layouts
+draw Bars {
+  property levels: List<float>
+  property gap: px = 2px
+  func paint(canvas: Canvas, size: Size) {}
+}
+layout Steps(gap: px) {
+  property indent: px = 8px
+  func arrange(children: Children, limits: Limits) -> Size = limits.max
+}
+layout Rows() { property gap: px  func arrange(children: Children, limits: Limits) -> Size = limits.max }
+draw Dots {
+  /// How many.
+  property count: int
+  func paint(canvas: Canvas, size: Size) {}
+}
+draw Lines {
+  state x = 1
+  func paint(canvas: Canvas, size: Size) {}
+}
+---
+2:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
+    3:3 and this
+    fix (Certain): move it there
+7:3 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Steps(gap: px, indent: px = 8px)`
+    fix (Certain): move it there
+10:17 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Rows(gap: px)`
+    fix (Certain): move it there
+13:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Dots(count: int)`
+17:3 error syntax.expected at `state`: expected `func`, `spec` or `}`, but found `state`

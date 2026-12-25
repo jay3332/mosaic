@@ -1,13 +1,13 @@
 //! Running in a window of the desktop, or as the program of a phone, with `mosaic_shell`.
 
+use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
     App, Damage, Dialog, DialogKind, Event, Metrics, Notice, Options, PixelFormat, PxRect,
-    RequestId, Shell, Target, WindowId, WindowOptions,
+    RequestId, Shell, Shift, Target, WindowId, WindowOptions,
 };
 
 use super::keys;
-use super::surface::Surface;
 use super::title::Title;
 use crate::abi::{self, c_text};
 use crate::ops::{self, Answer, Arrival, Ticket, arrive, finish};
@@ -31,7 +31,9 @@ struct Program {
     window: Option<WindowId>,
     is_open: bool,
     turns: Turns,
-    surface: Surface,
+    renderer: Renderer,
+    /// The last frame is in the memory of the window, and not on a surface of the graphics processor.
+    was_painted: bool,
     #[cfg(feature = "gpu")]
     graphics: mosaic_shell::gpu::Graphics,
     waiting: Vec<(RequestId, Waiting)>,
@@ -80,8 +82,18 @@ fn window_options(app: &'static abi::App) -> WindowOptions {
     options
 }
 
-fn px_rect(r: mosaic_paint::IRect) -> PxRect {
+fn px_rect(r: IRect) -> PxRect {
     PxRect::new(r.left, r.top, r.width() as i32, r.height() as i32)
+}
+
+/// The memory of a window, for the painter. Nothing without pixels.
+pub(super) fn pixels_of<'a>(target: &'a mut Target<'_>) -> Option<mosaic_paint::Target<'a>> {
+    let order = match target.format {
+        PixelFormat::Bgra => Order::Bgra,
+        PixelFormat::Rgba => Order::Rgba,
+    };
+    let (width, height, stride) = (target.width, target.height, target.stride as usize);
+    mosaic_paint::Target::new(target.pixels, width, height, stride, order)
 }
 
 impl Program {
@@ -298,16 +310,22 @@ impl Program {
         target: &mut Target<'_>,
         frame: &Frame,
     ) -> Damage {
+        let painted: Vec<PxRect> = frame.damage.iter().copied().map(px_rect).collect();
+        let shift = |m: &mosaic_scene::Move| Shift {
+            area: px_rect(m.area),
+            x: m.x,
+            y: m.y,
+        };
+        let shifts: Vec<Shift> = frame.moves.iter().map(shift).collect();
         let mut changed = Damage::NONE;
+        let areas = shifts.iter().map(|shift| shift.area);
+        areas
+            .chain(painted.iter().copied())
+            .for_each(|area| changed.add(area));
         let _ = (&cx, window);
         #[cfg(feature = "gpu")]
         if target.pixels.is_empty() {
-            let parts = frame.moves.iter().map(|part| part.area);
-            for area in parts.chain(frame.damage.iter().copied()) {
-                changed.add(px_rect(area));
-            }
-            // What was painted before is on another surface.
-            self.surface.pixmap.reset(0, 0);
+            self.was_painted = false;
             return at_work(0, |scene| {
                 self.graphics
                     .paint(cx, window, target, &changed, &mut |canvas| {
@@ -317,33 +335,21 @@ impl Program {
                     })
             });
         }
-        let size = (target.width, target.height);
-        at_work(0, |scene| {
-            self.surface
-                .paint(scene, frame, size, |area| changed.add(px_rect(area)));
-        });
-        let mut copy = if target.age == 0 {
-            Damage::ALL
-        } else {
-            target.stale
-        };
-        copy.add_all(&changed);
-        let stride = target.stride as usize;
-        let pixmap = &self.surface.pixmap;
-        for r in copy.clipped(target.width, target.height).rects() {
-            let area = mosaic_paint::IRect::new(r.x, r.y, r.width, r.height);
-            match target.format {
-                PixelFormat::Bgra => pixmap.copy_to_bgra(area, target.pixels, stride),
-                PixelFormat::Rgba => {
-                    let (left, width) = (r.x as usize, r.width as usize);
-                    for y in r.y as usize..(r.y + r.height) as usize {
-                        let from = y * target.width as usize + left;
-                        let to = y * stride + left;
-                        target.pixels[to..to + width]
-                            .copy_from_slice(&pixmap.pixels()[from..from + width]);
-                    }
+        let follows = std::mem::replace(&mut self.was_painted, true);
+        let mut areas = &frame.damage[..];
+        let all = [IRect::new(0, 0, target.width as i32, target.height as i32)];
+        if !(follows && target.follow(&shifts, &painted)) {
+            target.pixels.fill(0);
+            areas = &all;
+            changed = Damage::ALL;
+        }
+        if let Some(mut pixels) = pixels_of(target) {
+            at_work(0, |scene| {
+                for &area in areas {
+                    let pixels = pixels.reborrow();
+                    scene.paint(&mut self.renderer.paint(pixels, area), area);
                 }
-            }
+            });
         }
         changed
     }
@@ -504,7 +510,7 @@ impl App for Program {
             Notice::Dialog(request, paths) => self.answered(request, None, paths),
             // Phones forbid painting in the background, so everything has to be on its way before.
             Notice::LowMemory | Notice::Suspended => {
-                self.surface.trim();
+                self.renderer = Renderer::new();
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
@@ -614,7 +620,8 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         window: None,
         is_open: false,
         turns: Turns::new(),
-        surface: Surface::new(),
+        renderer: Renderer::new(),
+        was_painted: false,
         #[cfg(feature = "gpu")]
         graphics: mosaic_shell::gpu::Graphics::new(choice(app)),
         waiting: Vec::new(),

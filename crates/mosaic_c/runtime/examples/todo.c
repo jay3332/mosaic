@@ -40,26 +40,26 @@ static MOS_LITERAL(s_circle_exclamation_point_path, 67, 67, "M2 12a10 10 0 1 0 2
 static const mos_shadow no_shadow = {MOS_LIST_OF(mos_shadow_layers, mos_no_items)};
 static const mos_transition tooltip_enter = {0, 0, 4, 1, 0, false, {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, 0, MOS_REPEAT_ONCE, true};
 static const mos_transition tooltip_exit = {0, 0, 0, 1, 0, false, {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, 0, MOS_REPEAT_ONCE, true};
-static const mos_icon list_checks = {MOS_STR(s_list_checks), 24, MOS_STR(s_list_checks_path), 2};
+static const mos_icon list_checks = {MOS_STR(s_list_checks), 24, MOS_STR(s_list_checks_path), 2, 0};
 static const mos_transition check_enter = {0, 0, 0, 0.4, 0, false, {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, 0, MOS_REPEAT_ONCE, true};
-static const mos_icon check = {MOS_STR(s_check), 24, MOS_STR(s_check_path), 2};
+static const mos_icon check = {MOS_STR(s_check), 24, MOS_STR(s_check_path), 2, 0};
 static const mos_transition toast_enter = {0, 0, 16, 0.96, 0, false, {MOS_MOTION_SPRING, {.spring = {420, 38, 1, 0}}}, 0, MOS_REPEAT_ONCE, true};
 static const mos_transition toast_exit = {0, 0, 0, 0.96, 0, false, {MOS_NO_CASE, {.curve = {0, 0, 0, 0, 0, 0}}}, 0, MOS_REPEAT_ONCE, true};
-static const mos_icon circle_check = {MOS_STR(s_circle_check), 24, MOS_STR(s_circle_check_path), 2};
-static const mos_icon circle_exclamation_point = {MOS_STR(s_circle_exclamation_point), 24, MOS_STR(s_circle_exclamation_point_path), 2};
-static const mos_font font_label_semibold = {MOS_STR(s_system), 14, 20, 600, 0, false, false};
+static const mos_icon circle_check = {MOS_STR(s_circle_check), 24, MOS_STR(s_circle_check_path), 2, 0};
+static const mos_icon circle_exclamation_point = {MOS_STR(s_circle_exclamation_point), 24, MOS_STR(s_circle_exclamation_point_path), 2, 0};
+static const mos_font font_label_semibold = {MOS_STR(s_system), 14, 20, 600, 0, false, false, true};
 static const mos_transition expand = {0, 0, 0, 1, 0, true, {MOS_NO_CASE, {.curve = {0, 0, 0, 0, 0, 0}}}, 0, MOS_REPEAT_ONCE, true};
-static const mos_font font_label_small = {MOS_STR(s_system), 13, 18, 500, 0, false, false};
+static const mos_font font_label_small = {MOS_STR(s_system), 13, 18, 500, 0, false, false, true};
 static MOS_LIST_LITERAL(shadow_sm_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 1, 2, 0, 0x050B180F, false});
 static const mos_shadow shadow_sm = {MOS_LIST_OF(mos_shadow_layers, shadow_sm_layers)};
-static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false};
+static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false, true};
 static const mos_motion motion_quick = {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}};
 static MOS_LIST_LITERAL(shadow_md_layers, mos_shadow_layer, 2) = MOS_ITEMS(2, {0, 1, 2, 0, 0x050B180D, false}, {0, 4, 12, -2, 0x050B1814, false});
 static const mos_shadow shadow_md = {MOS_LIST_OF(mos_shadow_layers, shadow_md_layers)};
-static const mos_font font_caption = {MOS_STR(s_system), 12, 16, 400, 0, false, false};
-static const mos_font font_heading = {MOS_STR(s_system), 18, 26, 600, -0.1, false, false};
-static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false};
-static const mos_font font_small = {MOS_STR(s_system), 14, 20, 400, 0, false, false};
+static const mos_font font_caption = {MOS_STR(s_system), 12, 16, 400, 0, false, false, true};
+static const mos_font font_heading = {MOS_STR(s_system), 18, 26, 600, -0.1, false, false, true};
+static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false, true};
+static const mos_font font_small = {MOS_STR(s_system), 14, 20, 400, 0, false, false, true};
 static MOS_LIST_LITERAL(shadow_focus_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 0, 0, 3, 0x2D74E840, false});
 static const mos_shadow shadow_focus = {MOS_LIST_OF(mos_shadow_layers, shadow_focus_layers)};
 static MOS_LIST_LITERAL(shadow_lg_layers, mos_shadow_layer, 3) = MOS_ITEMS(3, {0, 2, 4, 0, 0x050B180D, false}, {0, 8, 20, -4, 0x050B181A, false}, {0, 24, 56, -12, 0x050B182E, false});
@@ -73,8 +73,8 @@ static MOS_LIST_LITERAL(shadow_focus_dark_layers, mos_shadow_layer, 1) = MOS_ITE
 static const mos_shadow shadow_focus_dark = {MOS_LIST_OF(mos_shadow_layers, shadow_focus_dark_layers)};
 static MOS_LIST_LITERAL(shadow_lg_dark_layers, mos_shadow_layer, 3) = MOS_ITEMS(3, {0, 2, 4, 0, 0x050B1826, false}, {0, 8, 20, -4, 0x050B184D, false}, {0, 24, 56, -12, 0x050B188A, false});
 static const mos_shadow shadow_lg_dark = {MOS_LIST_OF(mos_shadow_layers, shadow_lg_dark_layers)};
-static const mos_icon pencil = {MOS_STR(s_pencil), 24, MOS_STR(s_pencil_path), 2};
-static const mos_icon trash = {MOS_STR(s_trash), 24, MOS_STR(s_trash_path), 2};
+static const mos_icon pencil = {MOS_STR(s_pencil), 24, MOS_STR(s_pencil_path), 2, 0};
+static const mos_icon trash = {MOS_STR(s_trash), 24, MOS_STR(s_trash_path), 2, 0};
 
 enum { // what MOS_LARGE refers to
   C_no_shadow, C_tooltip_enter, C_tooltip_exit, C_list_checks, C_s_items_you, C_s_input, C_check_enter, C_check, C_s_show, C_toast_enter,
@@ -2241,6 +2241,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "todo", .name = "todo", .title = "todo", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

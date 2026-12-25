@@ -57,7 +57,7 @@ component Week {
 /// A day with its lowest and its highest temperature.
 func day_row(day: Day, is_today: bool) -> View =
   Row(role: .list_item, gap: space.sm, font: font.small.numeric) {
-    Text(if is_today { "Today" } else { day.date.weekday.title }, width: 88px)
+    Text(if is_today { "Today" } else { day.date.weekday.text() }, width: 88px)
     Icon(day.sky.icon, label: day.sky.title, size: 20px)
     temperature("Low", day.low)
     temperature("High", day.high)
@@ -110,7 +110,7 @@ component Week {
 /// A day, and a bar that begins and ends where its temperatures lie on the scale.
 func day_row(day: Day, is_today: bool, start: Ratio, end: Ratio) -> View =
   Row(role: .list_item, gap: space.sm, font: font.small.numeric) {
-    Text(if is_today { "Today" } else { day.date.weekday.title }, width: 88px)
+    Text(if is_today { "Today" } else { day.date.weekday.text() }, width: 88px)
     Icon(day.sky.icon, label: day.sky.title, size: 20px)
     temperature("Low", day.low)
     Row(fill: true, hidden: true, height: 6px, radius: radius.full, background: color.surface_sunken) {
@@ -304,7 +304,7 @@ component Forecast {
       case failed(e) => Text(e.message)
       case ready(days) => Week(days: days)
     }
-    Link("Weather data by Open-Meteo.com", to: "https://open-meteo.com", font: font.small, align_self: .start)
+    Link("Weather data by Open-Meteo.com", href: "https://open-meteo.com", font: font.small, align_self: .start)
   }
 }
 
@@ -335,7 +335,7 @@ component Week {
 /// A day, and a bar that begins and ends where its temperatures lie on the scale.
 func day_row(day: Day, is_today: bool, start: Ratio, end: Ratio) -> View =
   Row(role: .list_item, gap: space.sm, font: font.small.numeric) {
-    Text(if is_today { "Today" } else { day.date.weekday.title }, width: 88px)
+    Text(if is_today { "Today" } else { day.date.weekday.text() }, width: 88px)
     Icon(day.sky.icon, label: day.sky.title, size: 20px)
     temperature("Low", day.low)
     Row(fill: true, hidden: true, height: 6px, radius: radius.full, background: color.surface_sunken) {
@@ -596,7 +596,7 @@ component Forecast {
       case failed(e) => ErrorNote(message: e.message, on retry => week.reload())
       case ready(days) => Week(days: days)
     }
-    Link("Weather data by Open-Meteo.com", to: "https://open-meteo.com", font: font.small, align_self: .start)
+    Link("Weather data by Open-Meteo.com", href: "https://open-meteo.com", font: font.small, align_self: .start)
   }
 }
 ```
@@ -904,7 +904,7 @@ component Forecast {
       case failed(e) => ErrorNote(message: e.message, on retry => week.reload())
       case ready(days) => Week(days: days)
     }
-    Link("Weather data by Open-Meteo.com", to: "https://open-meteo.com", font: font.small, align_self: .start)
+    Link("Weather data by Open-Meteo.com", href: "https://open-meteo.com", font: font.small, align_self: .start)
   }
 }
 
@@ -935,7 +935,7 @@ component Week {
 /// A day, and a bar that begins and ends where its temperatures lie on the scale.
 func day_row(day: Day, is_today: bool, start: Ratio, end: Ratio) -> View =
   Row(role: .list_item, gap: space.sm, font: font.small.numeric) {
-    Text(if is_today { "Today" } else { day.date.weekday.title }, width: 88px)
+    Text(if is_today { "Today" } else { day.date.weekday.text() }, width: 88px)
     Icon(day.sky.icon, label: day.sky.title, size: 20px)
     temperature("Low", day.low)
     Row(fill: true, hidden: true, height: 6px, radius: radius.full, background: color.surface_sunken) {

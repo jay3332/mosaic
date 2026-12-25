@@ -353,10 +353,11 @@ mod tests {
         {
             assert_eq!(gcc.kind, Kind::Gcc);
         }
-        if let Some(clang) = Compiler::at(
-            words("clang"),
-            Target::parse("arm64-darwin").expect("a target"),
-        ) {
+        // It needs a `--target=` for every other computer.
+        let other =
+            ["arm64-darwin", "x64-linux"].map(|name| Target::parse(name).expect("a target"));
+        let other = other.into_iter().find(|t| *t != Target::host());
+        if let Some(clang) = Compiler::at(words("clang"), other.expect("one of two")) {
             assert_eq!((clang.kind, clang.path.len()), (Kind::Clang, 2));
         }
     }

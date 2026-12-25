@@ -30,6 +30,8 @@ impl Body<'_> {
         match as_bool(b) {
             Some(known) if known != decides => *e = take(a),
             Some(_) if self.droppable(a) => *e = take(b),
+            // Like a test with names.
+            _ if gives_names(e) => {}
             _ => self.hoist(e),
         }
     }
@@ -445,6 +447,15 @@ impl Body<'_> {
                 }
             }
         }
+    }
+}
+
+/// Whether this condition gives names to anything where it holds.
+fn gives_names(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::And(a, b) => gives_names(a) || gives_names(b),
+        ExprKind::Is(_, pattern) => binds(pattern),
+        _ => false,
     }
 }
 

@@ -3,7 +3,7 @@
 use mosaic_base::Symbol;
 use mosaic_syntax::token::TokenKind;
 
-use super::place::{Inside, Place, Probe};
+use super::place::{Fixed, Inside, Next, Place, Probe};
 
 /// A word that can stand in a place.
 pub struct Word {
@@ -208,9 +208,90 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("optimize", "Optimize"),
 ];
 
+/// Names that only mean something in one place, with their type or what they are.
+pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
+    match of {
+        Fixed::Target => &[
+            ("web", ""),
+            ("macos", ""),
+            ("windows", ""),
+            ("linux", ""),
+            ("ios", ""),
+            ("android", ""),
+            ("terminal", ""),
+        ],
+        Fixed::WindowArgument => &[
+            ("title", "string"),
+            ("width", "px"),
+            ("height", "px"),
+            ("min_width", "px"),
+            ("min_height", "px"),
+        ],
+        Fixed::Dimension => &[
+            ("self", "A property of the component, or its size"),
+            ("theme", "Theme"),
+            ("dark", "bool"),
+            ("direction", "TextDirection"),
+            ("reduced_motion", "bool"),
+        ],
+        Fixed::Measure => &[
+            ("contrast", ""),
+            ("alignment", ""),
+            ("rhythm", ""),
+            ("hierarchy", ""),
+            ("balance", ""),
+            ("density", ""),
+        ],
+        Fixed::Version => &[
+            ("simd", "Many values at once, on every processor"),
+            ("portable", "Another formula for one value"),
+            ("avx2", "Only for these processors"),
+            ("sse4", "Only for these processors"),
+            ("neon", "Only for these processors"),
+            ("wasm_simd", "Only for WebAssembly"),
+        ],
+        Fixed::Proof => &[
+            ("exhaustive", "Tries every input"),
+            ("solver", "Proves it for every input"),
+            ("sampled", "Tries some inputs, which proves nothing"),
+        ],
+    }
+}
+
 /// The words that can begin what stands in a place, the usual ones first.
 pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ELSE: &Word = &word("else", "else {\n  $0\n}", "");
+    const ELSE_VALUE: &Word = &word("else", "else { $0 }", "The other value");
+    const EXPECT: &Word = &word("expect", "expect $0", "What has to be true now");
+    const GIVEN: &Word = &word("given", "given $0", "Which inputs are meant");
+    const ASSERT: &Word = &word("assert", "assert $0", "What has to be proved");
+    const BUDGET: &Word = &word("budget", "budget $0", "What may be used of time or memory");
+    const VARY: &Word = &word("vary", "vary $0", "Something that has several values");
+    const ACROSS: &Word = &word("across", "across $0", "What all are shown with");
+    const JUDGE: &Word = &word("judge", "judge $0", "What makes one better than another");
+    const KEY: &Word = &word(
+        "key",
+        "key $0",
+        "What tells the values apart when they move",
+    );
+    const NEEDS: &Word = &word("needs", "needs $0", "Services that the function uses");
+    const FOR: &Word = &word("for", "for $0", "What it stands for");
+    const VERIFY: &Word = &word("verify", "verify $0", "How the fast versions are proved");
+    const KEEP: &Word = &word("keep", "keep if $0", "When a fast version is worth it");
+    const WITH: &Word = &word(
+        "with",
+        "with { $0 }",
+        "Services and contexts to use instead of the usual ones",
+    );
+    const AT: &Word = &word("at", "at ($0)", "The size of the window");
+    const RENDER: &Word = &word("render", "render $0", "A component without a window");
+    const FORALL: &Word = &word("forall", "forall $0 in ", "True for each of several values");
+    const EXISTS: &Word = &word(
+        "exists",
+        "exists $0 in ",
+        "True for at least one of several",
+    );
+    const COMPUTED: &Word = &word("computed", "computed $0", "What a function gives later");
     const CASE: &Word = &word("case", "case $0", "What happens for some of the values");
     const IN: &Word = &word("in", "in $0", "");
     const FUNC: &Word = &word("func", "func $0", "A function");
@@ -239,16 +320,20 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const IMPL: &Word = &word("impl", "impl $0", "A fast version");
 
     let before = probe.around.before.map(|token| token.kind);
-    let is_after_block = before == Some(TokenKind::RBrace) && !probe.around.starts_line;
-    if is_after_block
-        && matches!(
-            place,
-            Place::Statement { .. } | Place::Member(_) | Place::Nothing
-        )
-    {
-        return vec![ELSE];
-    }
     match place {
+        Place::Next(Next::For) => vec![IN],
+        Place::Next(Next::Key) => vec![KEY],
+        Place::Next(Next::Async) => vec![FUNC, COMPUTED],
+        Place::Next(Next::Signature) => vec![NEEDS],
+        Place::Next(Next::Name) => vec![FOR],
+        Place::Next(Next::Rendered { with, at }) => {
+            let with = with.then_some(WITH);
+            with.into_iter().chain(at.then_some(AT)).collect()
+        }
+        Place::Next(Next::Budget) => vec![ON],
+        // `if a { 1 }` in the middle of a line gives a value.
+        Place::Next(Next::If { is_value: true }) => vec![ELSE_VALUE],
+        Place::Next(Next::If { is_value: false }) => vec![ELSE],
         Place::Item { is_exported } => {
             let words = ITEMS.iter();
             let words = words.filter(|word| {
@@ -266,38 +351,41 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Member(Inside::Theme) => vec![USE, FUNC],
         Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
         Place::Member(Inside::Gesture) => SERVICE.iter().chain([ON]).collect(),
-        Place::Member(Inside::Kernel) => vec![REFERENCE, IMPL],
+        Place::Member(Inside::Kernel) => vec![REFERENCE, IMPL, VERIFY, KEEP],
+        Place::Member(Inside::Explore) => vec![VARY, ACROSS, JUDGE],
+        Place::Clause => vec![GIVEN, ASSERT, BUDGET],
         Place::Statement { in_view: true } => VIEWS.iter().collect(),
-        Place::Statement { in_view: false } => CODE.iter().chain([AWAIT, SPAWN]).collect(),
+        Place::Statement { in_view: false } => {
+            let expect = probe.is_in_test().then_some(EXPECT);
+            let words = expect.into_iter().chain(CODE);
+            words.chain([AWAIT, SPAWN]).collect()
+        }
         Place::Arm => vec![CASE, ELSE],
         Place::Argument => vec![ON, USE, WHEN, NONE, TRUE, FALSE, IF, MATCH, AWAIT],
+        // Only components can be rendered.
+        Place::Value if before == Some(TokenKind::Render) => Vec::new(),
         Place::Value => {
             let mut words = vec![NONE, TRUE, FALSE, IF, MATCH, AWAIT, SPAWN];
             if before == Some(TokenKind::Colon) {
                 words.extend([RAW, BIND]);
             }
+            if before == Some(TokenKind::Assert) {
+                words.extend([FORALL, EXISTS]);
+            }
+            if probe.is_in_test() {
+                words.push(RENDER);
+            }
             words
         }
-        // `for x` goes on with `in`.
-        Place::Nothing if follows_for(probe) => vec![IN],
         _ => Vec::new(),
-    }
-}
-
-/// Whether a name after `for` stands before the place.
-fn follows_for(probe: &Probe) -> bool {
-    let tokens = &probe.project.parsed(probe.name.file).tokens;
-    let at = tokens.partition_point(|token| token.span.start < probe.name.start);
-    match tokens[..at] {
-        [.., before, last] => before.kind == TokenKind::For && last.kind.is_name(),
-        _ => false,
     }
 }
 
 /// The values of a type that are words: whether this is one of them.
 pub fn is_value_of(word: &Word, ty: &str) -> bool {
     match word.text {
-        "true" | "false" => ty.trim_end_matches('?') == "bool",
+        // `fill: true` is one part of the room.
+        "true" | "false" => matches!(ty.trim_end_matches('?'), "bool" | "fr"),
         "none" => ty.ends_with('?'),
         _ => false,
     }

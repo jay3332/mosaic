@@ -1,0 +1,212 @@
+//! The random numbers of the original, so that its game IDs make the same puzzles here.
+//!
+//! A seed is hashed with SHA-1, and so is a counter after it, and the bytes of the hashes are the
+//! random numbers. They don't depend on the machine: `15x15dt#12345` is one puzzle everywhere.
+
+/// The five words of a SHA-1 hash.
+export struct Hash { a: int, b: int, c: int, d: int, e: int }
+
+const start: Hash = Hash(a: 0x67452301, b: -0x10325477, c: -0x67452302, d: 0x10325476, e: -0x3c2d1e10)
+
+func rotated(x: int, by: int) -> int = (x << by) | ((x >> (32 - by)) & ((1 << by) - 1))
+
+/// The core of SHA-1: takes the 16 words of one block into the hash.
+func with_block(hash: Hash, block: List<int>) -> Hash {
+  var words = block
+  for t in 16..<80 {
+    words.push(rotated(words[t - 3] ^ words[t - 8] ^ words[t - 14] ^ words[t - 16], 1))
+  }
+  var a = hash.a
+  var b = hash.b
+  var c = hash.c
+  var d = hash.d
+  var e = hash.e
+  for t in 0..<80 {
+    let mixed = if t < 20 {
+      wrapping_add((b & c) | (d & (b ^ -1)), 0x5a827999)
+    } else if t < 40 {
+      wrapping_add(b ^ c ^ d, 0x6ed9eba1)
+    } else if t < 60 {
+      wrapping_add((b & c) | (b & d) | (c & d), -0x70e44324)
+    } else {
+      wrapping_add(b ^ c ^ d, -0x359d3e2a)
+    }
+    let next = wrapping_add(wrapping_add(rotated(a, 5), mixed), wrapping_add(e, words[t]))
+    e = d
+    d = c
+    c = rotated(b, 30)
+    b = a
+    a = next
+  }
+  return Hash(
+    a: wrapping_add(hash.a, a),
+    b: wrapping_add(hash.b, b),
+    c: wrapping_add(hash.c, c),
+    d: wrapping_add(hash.d, d),
+    e: wrapping_add(hash.e, e),
+  )
+}
+
+/// The hash of bytes: they are filled up with one bit, zeros and the length to whole blocks.
+export func hash(bytes: List<int>) -> Hash {
+  var padded = bytes
+  padded.push(0x80)
+  while padded.count % 64 != 56 { padded.push(0) }
+  padded.append([0, 0, 0, 0])
+  for shift in [24, 16, 8, 0] { padded.push(((bytes.count * 8) >> shift) & 255) }
+  var out = start
+  for block in padded.chunked(64) {
+    out = with_block(out, block.chunked(4).map(w => (w[0] << 24) | (w[1] << 16) | (w[2] << 8) | w[3]))
+  }
+  return out
+}
+
+export extend Hash {
+  computed words: List<int> = [a, b, c, d, e]
+
+  /// The byte at a position from 0 to 19.
+  func byte(at: int) -> int {
+    let word = match at / 4 {
+      case 0 => a
+      case 1 => b
+      case 2 => c
+      case 3 => d
+      case _ => e
+    }
+    return (word >> (24 - at % 4 * 8)) & 255
+  }
+}
+
+/// The bytes of a text as numbers.
+export func bytes_of(text: string) -> List<int> = text.to_bytes().map(b => int(b))
+
+/// Where a sequence of random numbers stands. The same seed gives the same sequence.
+export struct Random {
+  // The two hashes of the seed, as words. The first 20 bytes are also the counter.
+  seed: List<int>
+  // The random bytes, of which `used` are gone.
+  data: Hash
+  used: int = 0
+
+  static func from(seed: string) -> Random {
+    let first = hash(bytes_of(seed))
+    let second = hash((0..<20).map(i => first.byte(i)))
+    let words = first.words.concat(second.words)
+    return Random(seed: words, data: hashed(words))
+  }
+
+  mutating func byte() -> int {
+    if used >= 20 {
+      count_up()
+      data = hashed(seed)
+      used = 0
+    }
+    used += 1
+    return data.byte(used - 1)
+  }
+
+  /// Adds one to the counter, whose first byte is the lowest.
+  mutating func count_up() {
+    for i in 0..<20 {
+      let shift = 24 - i % 4 * 8
+      if ((seed[i / 4] >> shift) & 255) != 255 {
+        seed[i / 4] = wrapping_add(seed[i / 4], 1 << shift)
+        return
+      }
+      seed[i / 4] = seed[i / 4] ^ (255 << shift)
+    }
+  }
+
+  /// A number with this many random bits, at most 30.
+  mutating func bits(count: int) -> int {
+    var out = 0
+    for _ in 0..<(count + 7) / 8 { out = (out << 8) | byte() }
+    return out & ((1 << count) - 1)
+  }
+
+  /// A number from 0 up to but not including `limit`, all with the same chance. `limit` stays
+  /// below 2 to the 27th.
+  mutating func upto(limit: int) -> int {
+    var count = 3
+    while limit >> (count - 3) != 0 { count += 1 }
+    let share = (1 << count) / limit
+    // The numbers at the end don't fill a whole share for everybody, so they are thrown again.
+    while true {
+      let thrown = bits(count)
+      if thrown < limit * share { return thrown / share }
+    }
+  }
+
+  /// The items in a random order.
+  mutating func shuffled<T>(items: List<T>) -> List<T> {
+    var out = items
+    var i = items.count - 1
+    while i > 0 {
+      let j = upto(i + 1)
+      let item = out[i]
+      out[i] = out[j]
+      out[j] = item
+      i -= 1
+    }
+    return out
+  }
+}
+
+/// The hash of the 40 bytes of the seed, which fit into one block.
+func hashed(words: List<int>) -> Hash = with_block(start, words.concat([-0x80000000, 0, 0, 0, 0, 320]))
+
+/// The hash as text, with two digits for each byte.
+func hex(of: Hash) -> string {
+  let digits = "0123456789abcdef".chars()
+  return string.from_chars((0..<40).map(i => digits[(of.byte(i / 2) >> (4 - i % 2 * 4)) & 15]))
+}
+
+test "SHA-1 gives the hashes of its standard" {
+  expect hex(hash([])) == "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+  expect hex(hash(bytes_of("abc"))) == "a9993e364706816aba3e25717850c26c9cd0d89d"
+  expect hex(hash(bytes_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")))
+    == "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+  expect hex(hash(List.filled(64, 0))) == "c8d7d0ef0eedfa82d2ea1aa592845b9a6d4b02b7"
+}
+
+test "40 bytes in one block have the hash that they have elsewhere" {
+  let words = [1, -2, 3, 4, 5, 6, 7, 8, 9, 0x01020304]
+  var bytes: List<int> = []
+  for word in words {
+    for shift in [24, 16, 8, 0] { bytes.push((word >> shift) & 255) }
+  }
+  expect hashed(words) == hash(bytes)
+}
+
+test "the counter goes on from its first byte" {
+  var random = Random.from("x")
+  random.seed[0] = 0x01020304
+  random.count_up()
+  expect random.seed[0] == 0x02020304
+  random.seed[0] = -1
+  random.seed[1] = -0x00ffffff
+  random.count_up()
+  expect random.seed[0] == 0
+  expect random.seed[1] == 0x00010001
+}
+
+test "the same seed gives the same numbers, and all in range" {
+  var a = Random.from("761628688787632")
+  var b = Random.from("761628688787632")
+  var counts = List.filled(7, 0)
+  for _ in 0..<700 {
+    let x = a.upto(7)
+    expect x == b.upto(7)
+    counts[x] += 1
+  }
+  expect counts.all(n => n > 60 && n < 140)
+  expect a.upto(1) == 0
+  expect a.upto(100000000) < 100000000
+}
+
+test "shuffling keeps every item" {
+  var random = Random.from("cards")
+  let cards = random.shuffled((0..<52).map(i => i))
+  expect cards != (0..<52).map(i => i)
+  expect cards.sorted(by: i => i) == (0..<52).map(i => i)
+}

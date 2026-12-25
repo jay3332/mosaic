@@ -8,7 +8,7 @@ use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
 
 use super::example::Round;
-use super::{Asked, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute};
+use super::{Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute};
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};
@@ -22,16 +22,28 @@ const MOST_POINTED_AT: usize = 48;
 const USUAL_WIDTHS: [i64; 3] = [320, 768, 1280];
 
 /// A usual height of a window, in px.
-const USUAL_HEIGHT: i64 = 800;
+pub(super) const USUAL_HEIGHT: i64 = 800;
 
 /// How often the solver is told what was wrong with the case that it found.
 const MOST_ROUNDS: usize = 5;
+
+/// How many steps the solver may take to make an example simpler.
+const STEPS_TO_SIMPLIFY: u64 = 300_000;
+
+/// How many cases of the solver are tried for one statement.
+const MOST_CASES: usize = 24;
+
+/// How many examples that can't be run are enough to give up.
+const MOST_NOT_RUN: usize = 6;
 
 /// How many items of a list an example has that nothing but a condition on inputs is about.
 const MOST_ITEMS: i64 = 2;
 
 /// How many rounds loops have in an example, if the model says nothing about single rounds.
 pub(super) const ROUNDS_OF_AN_EXAMPLE: u32 = 3;
+
+/// How many expressions code may take then. Nested loops with all their rounds soon are too much for the solver.
+const STEPS_OF_AN_EXAMPLE: u64 = 50_000;
 
 /// Tries a case that the solver found.
 type Run<'a, 'p> = &'a mut dyn FnMut(&Case<'p>, &Model, &mut Tried) -> Option<Replay<'p>>;
@@ -48,6 +60,10 @@ struct Tried {
     problem: Option<String>,
     /// The solver gave up.
     is_too_hard: bool,
+    /// How many couldn't be run.
+    not_run: usize,
+    /// How many there were.
+    cases: usize,
 }
 
 impl<'p> Prover<'p> {
@@ -69,6 +85,7 @@ impl<'p> Prover<'p> {
             // Nothing is known about single rounds of a loop. A loop with a few rounds may do.
             let limits = Limits {
                 few_rounds: Some(ROUNDS_OF_AN_EXAMPLE),
+                steps: STEPS_OF_AN_EXAMPLE,
                 ..Limits::default()
             };
             let at_once = case.machine.scene.singled_out;
@@ -184,6 +201,7 @@ impl<'p> Prover<'p> {
         model: &Model,
         tried: &mut Tried,
     ) -> Option<Replay<'p>> {
+        let mut runs = false;
         for round in [Round::Near, Round::Down, Round::Not] {
             let example = case.example(model, round);
             match self.fails(comp, givens, statement, example) {
@@ -191,9 +209,10 @@ impl<'p> Prover<'p> {
                 Err(Some(problem)) => {
                     tried.problem.get_or_insert(problem);
                 }
-                Err(None) => {}
+                Err(None) => runs = true,
             }
         }
+        tried.not_run += usize::from(!runs);
         None
     }
 
@@ -219,6 +238,16 @@ impl<'p> Prover<'p> {
         givens: &[Code],
         example: Example,
     ) -> Result<Replay<'p>, Option<String>> {
+        let sizes = |all: &[Rational; 2]| all.each_ref().map(|size| Term::from(size.clone()));
+        let (window, given) = (sizes(&example.window), sizes(&example.given));
+        if self.assumed.usual_window
+            && !is_true(&Assumed::window_is_usual(
+                window.each_ref(),
+                given.each_ref(),
+            ))
+        {
+            return Err(None);
+        }
         let more = self.options.more.clone();
         let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
         if self.assumed.passed_fits && !is_true(&replay.machine.passed_fits()) {
@@ -423,6 +452,10 @@ impl<'p> Case<'p> {
         run: Run<'_, 'p>,
     ) -> Option<Replay<'p>> {
         for _ in 0..MOST_ROUNDS {
+            if tried.not_run >= MOST_NOT_RUN || tried.cases >= MOST_CASES {
+                return None;
+            }
+            tried.cases += 1;
             let model = self.simplest(condition, &goals.all, tried)?;
             if let Some(replay) = run(self, &model, tried) {
                 return Some(replay);
@@ -466,18 +499,15 @@ impl<'p> Case<'p> {
         tried: &mut Tried,
     ) -> Option<Model> {
         let solver = &mut self.machine.g.cx.solver;
+        // Whoever reads an example wants a simple one, but not to wait for the simplest of all.
+        solver.set_minimize_limit(STEPS_TO_SIMPLIFY);
         match solver.prove_or_minimize(condition, goals) {
             Outcome::Sat(Minimum { model, .. }) => Some(model),
             Outcome::Unsat(_) => None,
-            // The simplest one is hard to find. Is there any?
-            Outcome::Unknown(_) => match solver.prove(condition) {
-                Outcome::Sat(model) => Some(model),
-                Outcome::Unsat(_) => None,
-                Outcome::Unknown(_) => {
-                    tried.is_too_hard = true;
-                    None
-                }
-            },
+            Outcome::Unknown(_) => {
+                tried.is_too_hard = true;
+                None
+            }
         }
     }
 

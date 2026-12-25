@@ -40,7 +40,7 @@ component Greeting {
   if let name = name {
     Text("${if late { "Good evening" } else { "Hello" }}, $name")
   } else {
-    Link("Sign in", to: "/sign-in")
+    Link("Sign in", href: "/sign-in")
   }
 }
 ```
@@ -530,6 +530,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
 }
 ```
 
+A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
+
 ## gesture, go
 
 Turns presses into events of its own, for what `on drag` and `on long_press` don't cover. The first `when` is where it starts, and `go` changes the phase. `claim()` takes the press away from everybody else. A view takes it with `use`: `Box(use Swipe(on left => next()))`.
@@ -782,7 +784,7 @@ const most: ByteSize = 10mb
 
 ## image
 
-A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")` or `image.bytes(data)`. An `Image` shows it.
+A picture: `asset("logo.png")` from the files of the package, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, or `image.pixels(data, width: 2)` for red, green, blue and alpha of each pixel. An `Image` shows it.
 
 ```mosaic
 component Portrait {
@@ -874,4 +876,42 @@ A changed copy of a struct: `track.with(title: "Outro")` has a new title, and al
 struct Task { text: string, done: bool = false }
 
 func all_done(tasks: List<Task>) -> List<Task> = tasks.map(t => t.with(done: true))
+```
+
+## children
+
+What stands in braces after a view. A component takes it with `property children: View`, and shows it where it says `children`. Other properties of the type `View` are given as arguments, and one such as `row: (T) -> View` gets a value to show.
+
+```mosaic
+component Panel {
+  property title: string
+  property actions: View
+  property children: View
+  Column(gap: space.md) {
+    Row {
+      Heading(title, fill: true)
+      actions
+    }
+    children
+  }
+}
+
+component Shelf {
+  Panel(title: "Books", actions: Badge("New")) { Text("Emma") }
+}
+```
+
+## self.width, self.height
+
+The size that a component has right now, to show something else where there is less room. It can be read when it doesn't depend on what is inside, so the outermost view fills or has a length. To change only an argument, `when self.width < 480px { … }` is enough.
+
+```mosaic
+component Halves {
+  property children: View
+  if self.width >= 640px {
+    Row(width: .fill, gap: space.xl, align: .start) { children }
+  } else {
+    Column(width: .fill, gap: space.lg) { children }
+  }
+}
 ```

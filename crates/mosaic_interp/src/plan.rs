@@ -51,8 +51,10 @@ pub(crate) struct CompPlan {
     pub size_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
-    /// The scene has to watch the size of its root.
-    pub uses_size: bool,
+    /// The scene has to watch the width of its root.
+    pub uses_width: bool,
+    /// The scene has to watch the height of its root.
+    pub uses_height: bool,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -154,6 +156,10 @@ pub(crate) struct Planner<'p> {
 }
 
 impl CompPlan {
+    pub fn uses_size(&self) -> bool {
+        self.uses_width || self.uses_height
+    }
+
     pub(crate) fn new(source: Source<'_>, comp: CompId) -> Result<Self, Trap> {
         let planner = Planner { source, comp };
         let program = source.program;
@@ -190,8 +196,11 @@ impl CompPlan {
         }
 
         let (mut states, mut loads) = (Vec::new(), Vec::new());
-        let (mut uses_size, mut contexts) =
-            (source.facts.styles.borrow().uses_size(comp), Vec::new());
+        let mut contexts = Vec::new();
+        let (uses_width, uses_height) = {
+            let styles = source.facts.styles.borrow();
+            (styles.uses_width(comp), styles.uses_height(comp))
+        };
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
@@ -217,7 +226,6 @@ impl CompPlan {
                         span: call.expr.span,
                     });
                 }
-                CellKind::SelfWidth | CellKind::SelfHeight => uses_size = true,
                 CellKind::Context(context) if !contexts.contains(context) => {
                     contexts.push(*context)
                 }
@@ -274,7 +282,8 @@ impl CompPlan {
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
-            uses_size,
+            uses_width,
+            uses_height,
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
@@ -330,6 +339,10 @@ impl CompPlan {
                 if let Some(text) = text {
                     for input in &text.inputs {
                         reads.all.insert(input.index());
+                        // What a computed value reads changes it.
+                        if let CellKind::Computed(code) = &decl.cells[*input].kind {
+                            reads.all.union_with(&planner.reads(code).all);
+                        }
                     }
                 }
                 self.note(decl, &reads, &|readers| readers.loads = true);
@@ -538,6 +551,7 @@ pub(crate) enum Environment {
     Dark,
     ReducedMotion,
     Direction,
+    Locale,
 }
 
 impl Environment {
@@ -548,6 +562,7 @@ impl Environment {
             "dark" => Self::Dark,
             "reduced_motion" => Self::ReducedMotion,
             "direction" => Self::Direction,
+            "locale" => Self::Locale,
             _ => return None,
         })
     }

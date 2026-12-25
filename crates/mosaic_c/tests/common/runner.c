@@ -52,6 +52,7 @@ bool mos_case_wait(mos_task *call, void *result) {
   double start = fake_time;
   mos_run_go(&w.run, &owner, call, NULL);
   while (!w.done) {
+    if (cancel_at > 0 && fake_work_ends()) continue;
     double due = mos_wake_at();
     if (!(due - start < cancel_at)) {
       if (!is_quiet) printf("> 9\ncancelled\n");
@@ -89,6 +90,7 @@ int main(int argc, char **argv) {
         mos_str to = MOS_EMPTY;
         is_quiet = turn > 0;
         mos_cases[i](&to);
+        while (fake_work_ends()) {}
         if (!is_quiet) write_text("=", to);
         mos_str_drop(to);
         leaked = mos_blocks - before;

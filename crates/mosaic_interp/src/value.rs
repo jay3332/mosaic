@@ -28,6 +28,7 @@ use std::rc::Rc;
 use mosaic_ir::ThemeId;
 use mosaic_scene::{NodeId, Str};
 
+pub(crate) use compare::same_image;
 pub use compare::{compare, equal, hash, identical, same_key, unchanged};
 pub use fields::Fields;
 pub use func::{Block, Callee, Closure, View};
@@ -139,6 +140,8 @@ pub enum Image {
     Url(Str),
     /// `image.bytes`
     Bytes(List),
+    /// `image.pixels`: how many are in a row, and their colors.
+    Pixels(i32, List),
     /// `asset`: a file of the program.
     Asset(Str),
 }
@@ -337,6 +340,23 @@ impl Value {
         }
     }
 
+    /// Where the parts of the value are in memory and how many values share them, if there can be anything in them that refers to instances.
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        fn at<T>(shared: &Rc<T>) -> (usize, usize) {
+            (Rc::as_ptr(shared).addr(), Rc::strong_count(shared))
+        }
+        match self {
+            Self::Some(inner) => Some(at(inner)),
+            Self::Struct(parts) | Self::Enum(_, parts) => parts.shared(),
+            Self::List(list) => list.shared(),
+            Self::Map(map) => map.shared(),
+            Self::Set(set) => set.shared(),
+            Self::Func(closure) => Some(at(closure)),
+            Self::View(view) => Some(at(view)),
+            _ => None,
+        }
+    }
+
     /// Takes the value, leaving [`Value::Void`].
     #[inline]
     pub fn take(&mut self) -> Self {
@@ -404,6 +424,9 @@ impl fmt::Debug for Value {
             Self::Image(image) => match &**image {
                 Image::Url(url) => write!(f, "image.url({url:?})"),
                 Image::Bytes(bytes) => write!(f, "image.bytes({} bytes)", bytes.len()),
+                Image::Pixels(width, colors) => {
+                    write!(f, "image.pixels({} bytes, width: {width})", colors.len())
+                }
                 Image::Asset(path) => write!(f, "asset({path:?})"),
             },
             Self::Theme(theme) => theme.fmt(f),

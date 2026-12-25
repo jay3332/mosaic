@@ -1,0 +1,378 @@
+//! The articles of the demo. All of them were written for this program.
+
+import demo_people.{ago}
+import demo_server.{Post}
+
+export func demo_posts(now: Instant) -> List<Post> = [
+  Post(
+    slug: "how-to-read-a-tide-table",
+    title: "How to read a tide table",
+    description: "Four numbers for each day tell you when the beach will be there, and when it won't.",
+    tags: ["sea", "maps"],
+    author: "Inês Duarte",
+    created: ago(now, 2.4),
+    liked_by: ["ruth", "mei"],
+    more_likes: 31,
+    body: """
+      A tide table looks like a list of trains. For each day there are two high tides and two low ones, and for each of them a time and a height.
+
+      The height is measured from the level that the *chart* calls zero. Add it to the depth on the chart, and you have the water that is really there.
+
+      ## The rule of twelfths
+
+      The water doesn't rise at one speed. In the six hours or so between low and high it comes like this:
+
+      1. in the first hour, one twelfth
+      2. in the second hour, two twelfths
+      3. in the third hour, **three** twelfths
+      4. in the fourth hour, **three** twelfths
+      5. in the fifth hour, two twelfths
+      6. in the last hour, one twelfth
+
+      So half of all the water comes in the two hours in the middle. If you walk out over the sand, that is when you want to be back.
+
+      > The sea doesn't come in as a wave. It comes in as a wet place where there was none a minute ago.
+
+      ## What the table doesn't know
+
+      A strong wind towards the land can add half a meter. Low air pressure lifts the water as well, by about one centimeter for each hectopascal. The table was printed a year ago and knows nothing of this, so look at the sky too: [the clouds before rain](/article/the-clouds-before-rain) are a good start.
+      """,
+  ),
+  Post(
+    slug: "a-commonplace-book",
+    title: "A commonplace book, and why to keep one",
+    description: "Before search engines there were notebooks with other people's sentences in them. They still work.",
+    tags: ["reading", "habits"],
+    author: "ruth",
+    created: ago(now, 3.1),
+    liked_by: ["ana", "Inês Duarte", "tomasz"],
+    more_likes: 58,
+    body: """
+      For some hundred years, people who read a lot kept a *commonplace book*. It wasn't a diary. They copied into it what they wanted to find again: a sentence, a recipe, a proof, the price of a horse.
+
+      I bind books, so people think that I must be careful with them. I'm not. I fill about two a year, and this is what I have learned.
+
+      ## Copy by hand
+
+      Copying is slow, and that is the point. You ask yourself for each sentence whether it is worth the time. Most aren't.
+
+      ## Say where it is from
+
+      Always write down:
+
+      - who said it
+      - where, with the page
+      - the day on which you found it
+
+      The third seems useless and is the best of all. It tells you who *you* were.
+
+      ## Give it an index
+
+      Leave the first four pages empty and number the others. When you write something down, add a word for it in front:
+
+      ```
+      bread ......... 12, 31
+      bridges ....... 8
+      doubt ......... 4, 5, 19, 40
+      ```
+
+      After a year the index is the most honest portrait of you that there is. I had no idea that I read so much about ~~doubt~~ bridges.
+
+      ## Read it
+
+      A notebook that nobody opens is a drawer. I read mine on the first of each month, with a cup of tea, and I'm surprised every time.
+
+      ---
+
+      If you start one, begin on the second page. The first page is too important, and people have given up because of it.
+      """,
+  ),
+  Post(
+    slug: "truing-a-wheel-without-a-stand",
+    title: "Truing a wheel without a stand",
+    description: "A bicycle, two cable ties and a quarter of a turn at a time.",
+    tags: ["repair", "tools"],
+    author: "tomasz",
+    created: ago(now, 4.2),
+    liked_by: ["kofi"],
+    more_likes: 17,
+    body: """
+      A wheel that rubs on the brake at one place is out of true. You don't need a stand for it. The bicycle is the stand.
+
+      1. Turn the bicycle upside down.
+      2. Fix a cable tie on each side of the fork, and cut the ends so that they nearly touch the rim.
+      3. Turn the wheel slowly. Where a tie scratches, the rim is too far on that side.
+
+      Each spoke pulls the rim to *its* side of the hub. So if the rim is too far to the left, tighten the spoke on the right, and loosen the one on the left.
+
+      **A quarter of a turn at a time.** Then turn the wheel and look again. Everybody who has ruined a wheel has done it with half turns.
+
+      The nipple turns the way that seems wrong, because you look at it from behind. Say it aloud each time. I still do.
+      """,
+  ),
+  Post(
+    slug: "bread-on-a-day-without-time",
+    title: "Bread on a day without time",
+    description: "Four things, two minutes of work, and a night in which you sleep.",
+    tags: ["kitchen", "habits"],
+    author: "kofi",
+    created: ago(now, 7.0),
+    liked_by: ["ruth", "mei", "Inês Duarte"],
+    more_likes: 44,
+    body: """
+      Kneading is a way to save time. If you have a night, the dough does it alone.
+
+      - 500 g flour
+      - 375 g water
+      - 10 g salt
+      - 1 g dry yeast, which is less than you think
+
+      Stir until no dry flour is left. Cover it, and go to bed.
+
+      In the morning it is wet, wide and full of bubbles. Fold it a few times with wet hands, let it rest for an hour, and heat the oven with a heavy pot inside, as hot as it goes. Bake it in the pot: **30 minutes with the lid, 15 without.**
+
+      The lid keeps the steam in, so the crust stays soft for long enough to let the bread grow. After that it may get dark. Darker than you like. Then it's right.
+      """,
+  ),
+  Post(
+    slug: "moss-does-not-point-north",
+    title: "Moss doesn't point north",
+    description: "It points to where it's wet, which is much more useful.",
+    tags: ["nature", "maps"],
+    author: "mei",
+    created: ago(now, 9.3),
+    liked_by: ["tomasz"],
+    more_likes: 26,
+    body: """
+      Everybody has heard it: moss grows on the north side of trees, so you can't get lost. I have counted. In the wood behind my house it was right for 61 of 100 trees. That is a bad compass.
+
+      Moss has no roots. It drinks through its leaves, so it lives where water *stays*:
+
+      - below a fork, where the rain runs down
+      - on the upper side of a trunk that leans
+      - near the ground, close to a stream, on all sides
+
+      On an open field in the north of the world, the south side dries first, and so the old rule is right there. In a deep valley it says nothing about north, and a lot about the stream.
+
+      So when you're lost, follow the moss to the water, and the water down to the village.
+      """,
+  ),
+  Post(
+    slug: "the-clouds-before-rain",
+    title: "The clouds before rain",
+    description: "A warm front tells you a day before that it is coming. It says it in five words.",
+    tags: ["sky", "sea"],
+    author: "Inês Duarte",
+    created: ago(now, 11.0),
+    liked_by: ["ana"],
+    more_likes: 39,
+    body: """
+      Warm air slides up over cold air like a boat onto a beach. The top of it arrives first, so the highest clouds are the first word.
+
+      1. **Cirrus.** Thin hair, very high. The rain is about a day away.
+      2. **Cirrostratus.** A veil. The sun has a ring around it.
+      3. **Altostratus.** The sun looks as if it were behind wet paper, and throws no shadow. Some hours left.
+      4. **Nimbostratus.** Grey without edges. Too late for the washing.
+
+      One of them alone means little. All of them in this order, with a wind that turns and air pressure that falls, mean that I cancel the class.
+      """,
+  ),
+  Post(
+    slug: "finding-a-word-in-seventeen-steps",
+    title: "Finding a word in seventeen steps",
+    description: "You already know binary search. You learned it with a dictionary.",
+    tags: ["reading", "code"],
+    author: "kofi",
+    created: ago(now, 13.5),
+    more_likes: 22,
+    body: """
+      Open a dictionary in the middle. Your word comes before or after that page, so you can forget one half of the book. Do it again with the other half. A dictionary with 100,000 words needs at most **17** steps, because 2 × 2 × 2 …, seventeen times, is 131,072.
+
+      ```
+      low  = 0
+      high = count
+      while low < high
+          middle = low + (high - low) / 2
+          if words[middle] < word
+              low = middle + 1
+          else
+              high = middle
+      ```
+
+      Why not `(low + high) / 2`? With very big numbers the sum doesn't fit any more, and it becomes negative. This mistake was in well known libraries for years, and nobody saw it, because nobody had a dictionary that was so long.
+
+      The trick has one condition: the words must be in order. Somebody has done that work before you. Thank them.
+      """,
+  ),
+  Post(
+    slug: "darning-a-sock",
+    title: "Darning a sock",
+    description: "A hole is only a place where the cloth has to be woven again.",
+    tags: ["craft", "repair"],
+    author: "ruth",
+    created: ago(now, 16.2),
+    liked_by: ["mei"],
+    more_likes: 19,
+    body: """
+      Take wool in *another* color. If the repair can be seen anyway, it may as well be proud.
+
+      1. Put something round into the sock. An orange is fine.
+      2. Sew parallel threads over the hole, and begin well outside of it, where the cloth is strong.
+      3. Now go across, over one thread and under the next. In the next row, do the opposite.
+
+      Don't pull. The new cloth should lie there like a small field.
+
+      My grandmother used a wooden egg. When I got it, there were three needles inside, and a note: *the grey one is the good one.*
+      """,
+  ),
+  Post(
+    slug: "what-a-lighthouse-says",
+    title: "What a lighthouse says",
+    description: "Every light on the coast has its own rhythm, and the chart tells you which.",
+    tags: ["sea", "maps"],
+    author: "Inês Duarte",
+    created: ago(now, 19.0),
+    liked_by: ["mei", "tomasz"],
+    more_likes: 47,
+    body: """
+      At night all lights look the same, so each one has a name that it repeats all night. On a chart it is written like this:
+
+      > `Fl(3) W 15s 42m 18M`
+
+      - `Fl(3)`: three flashes in a group
+      - `W`: white
+      - `15s`: the whole thing begins again after 15 seconds
+      - `42m`: the lamp is 42 meters above the water
+      - `18M`: you can see it from 18 nautical miles away
+
+      Take a watch, count, and compare with the chart. Count it *three times*. When you are tired you will see what you hope for.
+
+      Two lights that are close to each other never have the same rhythm. Somebody sat down with a list of the whole coast and made sure of that. I like to think about this person.
+      """,
+  ),
+  Post(
+    slug: "a-pencil-and-a-knife",
+    title: "A pencil and a knife",
+    description: "A longer point, a better evening.",
+    tags: ["craft", "tools"],
+    author: "mei",
+    created: ago(now, 22.4),
+    more_likes: 12,
+    body: """
+      A machine makes the point that machines like: short. With a knife you can have two centimeters of wood taken off and a long, thin lead that lasts a whole drawing.
+
+      Hold the knife still and close to the wood. Push the *pencil* back with your other thumb. Take thin pieces, turn the pencil a little, and go around.
+
+      At last, rub the lead on fine paper, again while you turn it. Keep the dust. It's good for shadows.
+      """,
+  ),
+  Post(
+    slug: "why-bridges-have-teeth",
+    title: "Why bridges have teeth",
+    description: "Look down at the end of a long bridge. There is a gap, and it's there on purpose.",
+    tags: ["tools"],
+    author: "tomasz",
+    created: ago(now, 26.1),
+    liked_by: ["Inês Duarte", "kofi"],
+    more_likes: 28,
+    body: """
+      Steel gets longer when it's warm: about 12 millionths of its length for each degree. That sounds like nothing.
+
+      ```
+      1000 m × 0.000012 × 50 degrees = 0.6 m
+      ```
+
+      Between a cold night in January and a hot day in July, a bridge of one kilometer grows by **sixty centimeters**. If it had no place to go, it would push its own ends away.
+
+      So there are joints that look like two combs. The teeth slide into each other, and your tires don't fall in. Listen for them the next time. You can hear the seasons: in summer the sound is shorter.
+      """,
+  ),
+  Post(
+    slug: "knots-that-i-really-use",
+    title: "Knots that I really use",
+    description: "The book has four hundred. I need five.",
+    tags: ["sea", "craft"],
+    author: "Inês Duarte",
+    created: ago(now, 31.7),
+    more_likes: 35,
+    body: """
+      - **Bowline**: a loop that doesn't slip, and that you can open again after it has held a boat all night.
+      - **Cleat hitch**: for making fast. One turn, one eight, one lock. More isn't better.
+      - **Clove hitch**: for fenders. Quick, and quickly gone, so look at it now and then.
+      - **Figure eight**: at the end of a rope that must not run out.
+      - **Sheet bend**: two ropes that aren't equally thick.
+
+      Learn them behind your back. When you need one, it will be dark, and you'll hold on to something with the other hand.
+      """,
+  ),
+  Post(
+    slug: "five-birds-before-breakfast",
+    title: "Five birds before breakfast",
+    description: "Learn one song a week. In May the garden will be full of people whom you know.",
+    tags: ["nature", "habits"],
+    author: "mei",
+    created: ago(now, 38.0),
+    liked_by: ["ana", "ruth"],
+    more_likes: 21,
+    body: """
+      Don't start with an app and three hundred birds. Start in February, when only a few sing.
+
+      1. The **great tit** has two notes and repeats them like a squeaking pump.
+      2. The **robin** sings as if water ran over stones, and it stops in the middle.
+      3. The **chiffchaff** says its own name, for hours.
+      4. The **blackbird** sings from the highest place, slowly, in the evening.
+      5. The **wren** is the smallest and the loudest.
+
+      Take one a week, and only listen for this one. In the fifth week something strange happens: you can't stop hearing them.
+      """,
+  ),
+  Post(
+    slug: "folding-a-map-back",
+    title: "Folding a map back",
+    description: "There is one right way, and the paper remembers it.",
+    tags: ["maps"],
+    author: "Inês Duarte",
+    created: ago(now, 45.5),
+    more_likes: 14,
+    body: """
+      Never fold against a crease. Lay the map flat and look for the folds that go all the way across. They were made first when it was printed, so close them *last*.
+
+      Begin with the many short ones, like a fan. Each goes the other way than the one before. At the end there's a long strip, and the title should be on top. If it isn't, turn the strip around, and act as if you had planned it.
+      """,
+  ),
+  Post(
+    slug: "rowing-against-the-stream",
+    title: "Rowing against the stream",
+    description: "The river is slow where it's shallow. Use that.",
+    tags: ["sea"],
+    author: "Inês Duarte",
+    created: ago(now, 52.3),
+    liked_by: ["ana"],
+    more_likes: 9,
+    body: """
+      In the middle a river is deep and fast. Near the bank the ground holds the water back. So go up close to the bank, and come down in the middle.
+
+      In a bend, the fast water is on the outside. Cross over before it, not in it. You row a longer way and arrive earlier, which isn't only true for rivers.
+      """,
+  ),
+  Post(
+    slug: "what-lives-in-one-square-meter",
+    title: "What lives in one square meter",
+    description: "I looked at the same tide pool for a month.",
+    tags: ["nature", "sea"],
+    author: "ana",
+    created: ago(now, 58.8),
+    liked_by: ["mei", "Inês Duarte"],
+    more_likes: 6,
+    body: """
+      I chose a pool that is as big as a table and went there at every low tide that wasn't at night.
+
+      - Week one: I saw stones.
+      - Week two: some of the stones were limpets. Each has its own place, and comes back to it.
+      - Week three: a crab, always under the same edge. I began to say hello.
+      - Week four: 23 kinds of things, and I stopped counting the green ones.
+
+      *Nothing in the pool had changed.*
+      """,
+  ),
+]

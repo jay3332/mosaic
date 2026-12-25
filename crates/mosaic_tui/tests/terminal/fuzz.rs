@@ -57,6 +57,13 @@ const WORDS: &[&str] = &[
     "🇳🇱🇳🇱",
     "=========",
     "ｶﾅ",
+    "\u{301}marks\u{200B} \u{200D}\u{FE0F}first",
+    "soft\u{AD}hy\u{AD}phens and\u{A0}more",
+    "\x1b[2J\x1b]2;x\x07",
+    "\u{202E}back\u{2066}wards",
+    "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}👩‍👩‍👧‍👦",
+    "漢漢漢漢漢漢漢漢漢漢漢漢",
+    "▏▌▐▕ ● ◉",
 ];
 
 /// Values that can change, by their slots.
@@ -109,7 +116,9 @@ fn value(random: &mut Random, prop: PropId) -> Value {
             _ => 0.0,
         }),
         PropId::BorderTop | PropId::BorderEnd | PropId::BorderBottom | PropId::BorderStart => {
-            Value::F32(*random.pick(&[0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 6.0]))
+            Value::F32(*random.pick(&[
+                0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 3.0, 6.0, 8.0, 12.0, 20.0, 40.0,
+            ]))
         }
         PropId::OffsetX | PropId::OffsetY => Value::F32(match random.below(8) {
             0 => length(random) - 20.0,
@@ -347,7 +356,7 @@ fn change(world: &mut World, random: &mut Random) -> String {
                 world.resize(columns, rows);
                 return format!("{columns} by {rows}");
             }
-            if random.one_in(2) && !world.in_lines {
+            if random.one_in(2) {
                 world.screen.forget();
                 world.terminal.spoil();
             }
@@ -365,12 +374,14 @@ fn change(world: &mut World, random: &mut Random) -> String {
 pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let random = &mut Random::new(seed);
     let mut yes = || random.below(4) > 0;
-    let any_can = Abilities {
+    let mut any_can = Abilities {
         joins: yes(),
         erases_in_color: yes(),
         repeats: yes(),
         margins: yes(),
+        slips: false,
     };
+    any_can.slips = !any_can.joins && seed.is_multiple_of(2);
     let can = real.unwrap_or(any_can);
     let depth = *random.pick(&[
         Depth::True,

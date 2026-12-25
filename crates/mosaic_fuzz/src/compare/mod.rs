@@ -15,10 +15,9 @@ pub mod mistakes;
 pub mod outside;
 pub mod parts;
 pub mod report;
+pub mod script;
 #[cfg(feature = "syntax")]
 pub mod syntax;
-#[cfg(feature = "check")]
-mod theme;
 #[cfg(feature = "interp")]
 mod window;
 
@@ -58,13 +57,26 @@ impl Job {
         }
     }
 
-    /// The job of running a program that somebody wrote: its only test, or its function `main`.
+    /// The job of calling the function that does everything, for backends that call functions by
+    /// themselves. The program has no test, because then every function stays as it is written.
+    /// `None` if the program has an interface.
+    pub fn of_main(case: &Case) -> Option<Self> {
+        case.main?;
+        Some(Self {
+            source: crate::print::program(&case.program),
+            script: Vec::new(),
+            ..Self::new(case)
+        })
+    }
+
+    /// The job of running a program that somebody wrote: its only test, or its function `main`, or
+    /// its component `App`.
     pub fn of_file(source: String) -> Self {
         Self {
-            source,
             app: "App".to_string(),
             main: Some("main".to_string()),
-            script: Vec::new(),
+            script: script::script(&source).unwrap_or_default(),
+            source,
         }
     }
 }

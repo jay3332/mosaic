@@ -58,8 +58,56 @@ export const brush = (c, p, { $x: x, $y: y, $width: w, $height: h }) => {
   (p._tag === 1 ? p._1 : p._3).forEach(s => g.addColorStop(last = Math.min(Math.max(s.$at, last), 1), colorOf(s.$color)));
   return g;
 };
+
+// A picture is its address, but one from `image.pixels` has none and is an object. A <canvas> shows its numbers in the same frame. As a BMP file in a Blob they
+// are ready about 8 ms later, for 1280 × 720 in Chrome, and Safari reads no such file from a Blob.
+/** `image.pixels`: red, green, blue and alpha of each pixel. If these aren't whole rows, there is nothing to see. */
+export const pixelsOf = (bytes, width) => {
+  const height = bytes.length / 4 / width;
+  return { _width: width, _height: height > 0 && height % 1 === 0 ? height : 0, _colors: new Uint8ClampedArray(bytes) };
+};
+/** `==` for pictures, where some are made of pixels. */
+export const samePicture = (a, b) => {
+  if (!a._colors || a._width !== b._width || a._colors.length !== b._colors.length) return a === b;
+  // Ten times as fast as `every`, for millions of numbers.
+  let i = a._colors.length;
+  while (i-- && a._colors[i] === b._colors[i]);
+  return i < 0;
+};
+/** A text that is different for different pictures. */
+export const keyOfPicture = p => p._colors ? `${p._width},${p._colors.length}:${p._colors}` : `${p.length}:${p}`;
+/** Paints pixels on a <canvas>, which gets their size. */
+export const paintPixels = (el, p) => {
+  const width = p._height && p._width;
+  if (el.width !== width) el.width = width;
+  if (el.height !== p._height) el.height = p._height;
+  if (width) el.getContext('2d').putImageData(new ImageData(p._colors, width), 0, 0);
+  return el;
+};
+export const canvasOf = p => p._canvas ||= paintPixels(document.createElement('canvas'), p);
+/** The address of a picture, for CSS. Pixels get one that contains them, which takes a while for large pictures. */
+export const pictureAddress = p => p._colors ? p._address ||= canvasOf(p).toDataURL() : p;
+/**
+ * Shows a picture in the element of an `Image`. For pixels, a <canvas> takes the place of the <img>, and the other way round. Gives the element that is there now. `label` is '' for
+ * a picture that is only decoration.
+ */
+export const showPicture = (el, p, label) => {
+  const name = p._colors ? 'canvas' : 'img';
+  if (el.localName !== name) {
+    const next = document.createElement(name);
+    next.className = el.className;
+    next.style.cssText = el.style.cssText;
+    el.replaceWith(next);
+    el = next;
+  }
+  if (!p._colors) return Object.assign(el, { src: p, alt: label });
+  // Without a name, nobody is told of a <canvas>.
+  return paintPixels(Object.assign(el, { role: label ? 'img' : null, ariaLabel: label || null }), p);
+};
+
 /** An image that can be drawn. When it is loaded later, all is painted again. A canvas keeps those that it painted the last time. */
 export const picture = ({ canvas: el }, address) => {
+  if (address._colors) return address._height ? canvasOf(address) : undefined;
   const now = el._pictures ||= new Map;
   let image = now.get(address) || el._older?.get(address);
   if (!image) {
@@ -74,8 +122,8 @@ export const picture = ({ canvas: el }, address) => {
 export const coverWith = (c, address, { $x: x, $y: y, $width: w, $height: h }) => {
   const image = picture(c, address);
   if (!image) return;
-  const scale = Math.max(w / image.naturalWidth, h / image.naturalHeight), sw = w / scale, sh = h / scale;
-  c.drawImage(image, (image.naturalWidth - sw) / 2, (image.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
+  const iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height, scale = Math.max(w / iw, h / ih), sw = w / scale, sh = h / scale;
+  c.drawImage(image, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
 };
 export const pen = (c, s) => {
   c.lineWidth = s.$width;
@@ -155,15 +203,30 @@ export const useFont = (c, f) => {
   c.letterSpacing = f.$tracking + 'px';
   c.fontVariantCaps = 'normal';
 };
+// A canvas has no setting for ligatures that every browser knows, so what a font could join is drawn piece by piece. Text that
+// is read from right to left stays whole, as its pieces would change places.
+export const joinable = /(?<=[!-/:-@[-`{-~])(?=[!-/:-@[-`{-~])|(?<=f)(?=[bfhijklt])|(?<=w)(?=w)/i;
+export const piecesOf = (c, text, font) => font.$ligatures || c.direction === 'rtl' || /[\u0590-\u08ff\ufb1d-\ufefc]/.test(text) ? [text] : text.split(joinable);
+export const widthOf = (c, pieces) => pieces.reduce((sum, piece) => sum + c.measureText(piece).width, 0);
 export const drawText = (c, text, at, font, color, align) => {
   useFont(c, font);
   c.fillStyle = colorOf(color);
-  c.textAlign = aligns[align];
-  c.fillText(text, at.$x, at.$y);
+  const pieces = piecesOf(c, text, font);
+  if (pieces.length < 2) {
+    c.textAlign = aligns[align];
+    c.fillText(text, at.$x, at.$y);
+    return;
+  }
+  let x = at.$x - widthOf(c, pieces) * (align === 1 ? .5 : align === 2 ? 1 : 0);
+  c.textAlign = 'left';
+  for (const piece of pieces) {
+    c.fillText(piece, x, at.$y);
+    x += c.measureText(piece).width;
+  }
 };
 export const measureText = (c, text, font) => {
   useFont(c, font);
-  return c.measureText(text).width;
+  return widthOf(c, piecesOf(c, text, font));
 };
 export const drawImage = (c, address, r) => {
   const image = picture(c, address);

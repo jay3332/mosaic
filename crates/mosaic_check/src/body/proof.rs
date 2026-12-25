@@ -461,7 +461,10 @@ impl<'a> Body<'_, 'a> {
                 format!("this is never a `{name}`, which is only for `{condition}`")
             }
             (Some(known), _) => {
-                format!("this can be {known}{unit}, and `{name}` is only for `{condition}`")
+                // Only the end that is wrong, because the other one would lead elsewhere.
+                let outside = misfit.allowed.and_then(|a| known.outside(&a, unit));
+                let outside = outside.unwrap_or_else(|| format!("{known}{unit}"));
+                format!("this can be {outside}, and `{name}` is only for `{condition}`")
             }
             _ => format!(
                 "nothing here shows that this is a `{name}`, which is only for `{condition}`"
@@ -628,7 +631,7 @@ pub(super) fn is_never(e: &Expr) -> bool {
 }
 
 /// Whether something in an expression was reported.
-pub(super) fn has_errors(e: &Expr) -> bool {
+pub(crate) fn has_errors(e: &Expr) -> bool {
     let mut found = false;
     mosaic_ir::visit::each_expr(e, &mut |e| {
         found |= matches!(e.kind, ExprKind::Error);
@@ -637,7 +640,7 @@ pub(super) fn has_errors(e: &Expr) -> bool {
 }
 
 /// Whether an expression only has constants, pure operations on them, and names for parts of it.
-fn is_constant(e: &Expr) -> bool {
+pub(super) fn is_constant(e: &Expr) -> bool {
     let mut own = Vec::new();
     let mut used = Vec::new();
     let mut constant = true;

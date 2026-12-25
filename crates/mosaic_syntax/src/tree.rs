@@ -387,11 +387,20 @@ impl From<&Member> for Tree {
                 },
                 decl,
             ),
+            MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } => Tree::new(if *is_computed { "computed" } else { "state" })
+                .with(name)
+                .group(":", [ty]),
             MemberKind::Consume(names) => Tree::new("consume").all(names),
-            MemberKind::Watch { value, needs, body } => Tree::new("watch")
-                .with(value)
-                .group("needs", needs)
-                .with(body),
+            MemberKind::Watch { value, needs, body } => {
+                Tree::new(if body.is_bare() { "watch=>" } else { "watch" })
+                    .with(value)
+                    .group("needs", needs)
+                    .with(body)
+            }
             MemberKind::Mount { needs, body } => {
                 Tree::new("mount").group("needs", needs).with(body)
             }

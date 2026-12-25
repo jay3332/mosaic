@@ -15,11 +15,11 @@ program ─ Facts ─ Gen ─────────────── Script �
 
 | Place | What it does |
 |---|---|
-| `src/output.rs` | `generate`, `Options`, `Entry`, the files that come out |
+| `src/output.rs` | `generate`, `Options`, `Entry`, the files that come out, addresses of files (`asset_address`) |
 | `src/js/` | A tree for JavaScript, its reader (`read`), names (`names`) and printer (`print`, `write`). Nothing in it knows Mosaic |
 | `src/runtime.rs` | Reads `runtime/src/*.js` and takes the functions that a program uses. `NEEDS` says which parts (`//? NAME` lines) come with which function |
 | `src/code/` | Functions, statements, expressions, values, async code, services, foreign functions, JSON, tests |
-| `src/small/` | Makes release scripts smaller: values that are used once move, statements join |
+| `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 
@@ -33,10 +33,23 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `stmt.rs`, `pattern.rs`, `place.rs` | Statements, patterns, and changes of parts of values (`a[i].b = c`) |
 | `ops.rs`, `intrinsics.rs` | Operators and conversions, functions of the library that the runtime has |
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
-| `tasks.rs` | Async functions, tasks, tests, and who gets the hidden parameter `o` |
+| `tasks.rs` | Async functions, tasks, and who gets the hidden parameter `o` |
+| `testing.rs` | The list of the tests, with what each has after `with` |
 | `members.rs` | Cells, functions and effects of components and services, and whole services |
+| `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
 | `views.rs` | The door to the generator of views |
+
+`src/small/` goes through a finished script, only in release:
+
+| File | What it does |
+|---|---|
+| `inline.rs` | A variable that is used once is replaced by its value, if nothing in between can change it |
+| `known.rs` | A result that is made and taken apart in the same place is never made |
+| `join.rs`, `settle.rs`, `expr.rs` | Statements become expressions, declarations join, conditions get shorter |
+| `count.rs` | How often each variable is used |
+
+`src/js/read/` has the reader's lexer and statements, `src/js/print/` the printer's literals and statements.
 
 ## Rules inside `Gen`
 
@@ -46,10 +59,12 @@ program ─ Facts ─ Gen ─────────────── Script �
   too. `own` compares the two and copies or marks the value if it has to. No other place decides that.
 - Each check that may stop the program is a call with the place of the source in `Call::at`. Traps are found by that place, so no pass may lose it.
 - A question about ranges, last uses or changes goes to `mosaic_ir::proofs` and `mosaic_ir::uses`. They know expressions by their address, so
-  the program must not be copied in between.
+  the program must not be copied in between. Ranges are only looked for in release, because that takes longer than everything else together. In dev
+  every operation that could stop the program has its check.
 - What can't be generated goes to `Gen::missing` with its place. `generate` gives the list as an error.
-- `Entry::Tests` gives other functions for services (`in_test` in `intrinsics.rs`), and `TestClock` and `TestRandom` in place of the clock and the random
-  numbers.
+- `Entry::Tests` gives a script that exports `tests`, a list of `[name, function, with]`, and `runTest(function, with)`. It has other functions for services (`in_test` in `intrinsics.rs`), and `TestClock` and `TestRandom` in place of the clock and the random
+  numbers. `mono` must have run with `tests`, so that both are still there.
+- A kernel always runs its reference. Functions of `Lanes` exist only inside of its other versions, so they are never reached.
 - Everything is generated in the order of the program or of its first use, and never in the order of a hash map.
 
 ## For the generator of views
@@ -59,7 +74,7 @@ These places are open:
 - `Entry::App` in `src/output.rs`: the start of an app, its files, prerendering, the base path. `Options::prerender`, `base_path` and `fidelity` aren't
   read by anything yet.
 - `src/code/views.rs`: a function for each thing in code that needs views: tokens, themes, views as values, `render`, handlers of events, and the
-  functions of the library for windows and canvases.
+  functions of the library for windows and canvases, and `dark`, `theme` and the like after the `with` of a test.
 - `Gen::missing`: `views.rs` uses it now. Nothing should be left of it at the end.
 
 A component is a function `(up, …properties) => …`, and so is a service. `Gen::instance` in `members.rs` makes one without views, and shows the order:
@@ -83,10 +98,11 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 | `tests/random.rs` | Random programs of `mosaic_ir`'s tests against its reference machine: values, output, places of stops |
 | `tests/fuzz.rs` | Random programs of `mosaic_fuzz` as text, against what it expects and what the interpreter does |
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
-| `tests/tests.rs` | Test blocks with tasks and services, against the interpreter. What the services do there is `runtime/src/outside.js` |
+| `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
+| `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`. `UPDATE=1` writes the files |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
-
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
 
 `SEEDS=20000 FIRST_SEED=5000` tries more random programs. A failure says which seed it was and where the script is.
+`RUN=name` lets two runs of the same test work at the same time, each in its own folder.

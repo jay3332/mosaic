@@ -145,7 +145,7 @@ impl<'a> Body<'_, 'a> {
     /// `await e`
     pub(super) fn await_(&mut self, e: &'a ast::Expr, span: Span, want: Want) -> Expr {
         let word = Span::new(span.file, span.start, span.start + 5);
-        let allowed = self.waits_here(word, "await");
+        let allowed = self.waits_here(word, e, "await");
         let mut operand = e;
         while let ast::ExprKind::Paren(inner) = &operand.kind {
             operand = inner;
@@ -182,7 +182,7 @@ impl<'a> Body<'_, 'a> {
     /// `spawn f()`. The result is a task, which only a `let` or a statement takes.
     pub(super) fn spawn(&mut self, e: &'a ast::Expr, span: Span) -> Expr {
         let word = Span::new(span.file, span.start, span.start + 5);
-        let allowed = self.waits_here(word, "spawn");
+        let allowed = self.waits_here(word, e, "spawn");
         let mut operand = e;
         while let ast::ExprKind::Paren(inner) = &operand.kind {
             operand = inner;
@@ -218,8 +218,48 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::Spawn(Box::new(value)), ty, span)
     }
 
+    /// `await` or `spawn` in a handler that says whether it has used a key. All other handlers can wait.
+    fn key_waits(
+        &self,
+        word: Span,
+        operand: &ast::Expr,
+        name: &str,
+        is_statement: bool,
+    ) -> Diagnostic {
+        let is_spawn = name == "spawn";
+        let message = if is_spawn {
+            "a `key` handler answers at once and waits for nothing, so it has no use for `spawn`"
+        } else {
+            "a `key` handler answers at once whether it has used the key, so it can't wait"
+        };
+        let diagnostic = Diagnostic::error("async.no_wait", word, message);
+        if !is_statement {
+            return diagnostic.note(
+                "write what has to wait in an `async` function, call it here, and `return true`",
+            );
+        }
+        let shown = self.c.text(operand.span);
+        let title = if shown.contains('\n') {
+            format!("remove `{name}`, the call goes on by itself")
+        } else {
+            format!("write `{shown}`, it goes on by itself")
+        };
+        let status = if is_spawn {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        };
+        let before = Span::new(word.file, word.start, operand.span.start);
+        diagnostic.fix(status, title, before, "")
+    }
+
     /// Whether code can wait here, reported if it can't.
-    fn waits_here(&mut self, word: Span, name: &str) -> bool {
+    fn waits_here(&mut self, word: Span, operand: &ast::Expr, name: &str) -> bool {
+        let is_statement = self.statement.take() == Some(word.start);
+        if name == "await" && self.in_phase() {
+            self.no_wait_in_phase(word);
+            return false;
+        }
         if self.can_wait() {
             return true;
         }
@@ -244,6 +284,11 @@ impl<'a> Body<'_, 'a> {
         }
         // Whoever waits has effects, which would only repeat this.
         self.needs_wrong = true;
+        if self.frame().handler.is_some() {
+            let diagnostic = self.key_waits(word, operand, name, is_statement);
+            self.report(diagnostic);
+            return false;
+        }
         let mut diagnostic = Diagnostic::error(
             "async.no_wait",
             word,
@@ -278,7 +323,7 @@ impl<'a> Body<'_, 'a> {
         if self.default_of.is_some() || self.frames.len() > 1 {
             return None;
         }
-        let func = self.func?;
+        let func = self.func.filter(|func| !self.c.is_in_drawing(*func))?;
         let ast = self.c.funcs[func].source.func()?;
         if ast.is_mutating {
             return None;

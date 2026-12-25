@@ -88,6 +88,8 @@ pub(crate) struct Setting {
     pub has_tracking: bool,
     /// Some font in the program has digits of equal width.
     pub has_figures: bool,
+    /// Some font in the program draws every letter and sign apart, without ligatures.
+    pub has_apart: bool,
     /// The view has an element for a gradient that goes outward.
     pub has_helper: bool,
     /// The same, and it says how far that one reaches under the border.
@@ -131,6 +133,7 @@ pub(crate) fn add(
     setting: &Setting,
     enter: Option<&Expr>,
 ) {
+    let is_picture = look.classes.has(Classes::IMG);
     let mut copy = |prop: PropId, name: &'static str, format: Format| {
         if let Some(text) = state.text(prop, format) {
             look.set(name, text);
@@ -152,7 +155,7 @@ pub(crate) fn add(
     copy(PropId::SelectionColor, "--picked", Format::Color);
     copy(PropId::PlaceholderColor, "--hint", Format::Color);
     copy(PropId::Font, "font", Format::Font);
-    if kind == NodeKind::Image {
+    if is_picture {
         copy(PropId::Fit, "object-fit", Format::Word(FITS));
     }
     for (prop, name, format, usual) in [
@@ -174,6 +177,9 @@ pub(crate) fn add(
     }
     if setting.has_figures {
         copy(PropId::Font, "font-variant-numeric", Format::Figures);
+    }
+    if setting.has_apart {
+        copy(PropId::Font, "font-variant-ligatures", Format::Ligatures);
     }
     if kind == NodeKind::Layer {
         copy(PropId::Scrim, "--scrim", Format::Paint(Longer::Asked));
@@ -256,11 +262,38 @@ pub(crate) fn add(
     }
 }
 
+/// Adds what an image has that is an element in the view: how it fits, and corners like those of the view inside of its border.
+pub(crate) fn add_to_image(look: &mut Look, state: &State<'_, '_>) {
+    if let Some(fit) = state.text(PropId::Fit, Format::Word(FITS)) {
+        look.set("object-fit", fit);
+    }
+    let [top, end, bottom, start] = EDGES.map(|edge| state.length(edge));
+    let edges = [
+        (&start, &top),
+        (&end, &top),
+        (&end, &bottom),
+        (&start, &bottom),
+    ];
+    for ((prop, name), (x, y)) in RADII.into_iter().zip(edges) {
+        if state.has(prop) {
+            let less = |edge: &Length| {
+                let rest = Length::sum([state.length(prop), edge.clone().times(Length::Px(-1.0))]);
+                Length::max([rest, Length::ZERO]).text()
+            };
+            look.set(name, two(&less(x), &less(y)));
+        }
+    }
+}
+
 /// The style sheet of the elements draws lines of width 2.
 fn icon(look: &mut Look, state: &State<'_, '_>) {
     if state.test(PropId::Data) == Some(Test::Filled) {
         look.set("fill", "currentColor");
         look.set("stroke", "none");
+        let rules = Format::Word(&["nonzero", "evenodd"]);
+        if let Some(rule) = state.part(PropId::Data, Part::IconRule, rules) {
+            look.set("fill-rule", rule);
+        }
         return;
     }
     let width = state.text(PropId::StrokeWidth, Format::Number);

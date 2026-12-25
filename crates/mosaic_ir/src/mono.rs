@@ -99,7 +99,7 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
         return Err(error);
     }
     let mut new = m.finish();
-    locale::resolve(&mut new);
+    locale::resolve(&mut new, options.keep_all);
     text::record(&mut new);
     effects::compute(&mut new);
     Ok(new)
@@ -162,6 +162,8 @@ struct Mono<'a> {
     made: HashMap<(crate::TraitId, TyId), FuncId>,
     /// Implementations by trait.
     impls: Vec<Vec<usize>>,
+    /// Functions of traits that change their `self`, with the trait and their number in it.
+    changing: HashMap<FuncId, (crate::TraitId, u32)>,
     /// Implementations found so far, by trait, its type arguments and the implementing type.
     found: HashMap<(crate::TraitId, Vec<TyId>, TyId), traits::Found>,
     /// Text is decoded into values of some type, which needs the defaults of fields.
@@ -190,6 +192,14 @@ impl<'a> Mono<'a> {
         for (i, implementation) in old.impls.iter().enumerate() {
             impls[implementation.of.index()].push(i);
         }
+        let mut changing = HashMap::new();
+        for (of, declared) in old.traits.iter_enumerated() {
+            for (method, func) in declared.methods.iter().enumerate() {
+                if old.funcs[*func].inout_self {
+                    changing.insert(*func, (of, method as u32));
+                }
+            }
+        }
         Self {
             options,
             closed: vec![None; old.types.len()],
@@ -214,6 +224,7 @@ impl<'a> Mono<'a> {
             origins: Origins::default(),
             made: HashMap::new(),
             impls,
+            changing,
             found: HashMap::new(),
             decodes: false,
             defaults: Vec::new(),
@@ -588,7 +599,7 @@ impl<'a> Mono<'a> {
             reference: old.reference,
             impls: Vec::new(),
             verify: old.verify,
-            keep: old.keep,
+            keep: None,
         });
         self.kernels.insert(id, new);
         self.todo.push(Work::Kernel(id, new, func));
@@ -682,8 +693,9 @@ impl<'a> Mono<'a> {
                     .into_iter()
                     .map(|(target, f)| (target, self.func_id(f, &none, span)))
                     .collect();
+                let keep = kernel.keep.map(|f| self.func_id(f, &none, span));
                 let new = &mut self.new.kernels[new];
-                (new.reference, new.impls) = (reference, impls);
+                (new.reference, new.impls, new.keep) = (reference, impls, keep);
             }
         }
     }

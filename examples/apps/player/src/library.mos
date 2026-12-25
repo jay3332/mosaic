@@ -52,7 +52,7 @@ export component AlbumPage {
     AlbumContent(album: found)
   } else {
     EmptyState(title: "This record isn't here", text: "Somebody must have borrowed it.", icon: .disc_3) {
-      Link("Back to the collection", to: "/")
+      Link("Back to the collection", href: "/")
     }
   }
 }
@@ -110,7 +110,7 @@ export component Liked {
         title: "Nothing liked yet",
         text: "Press the heart beside a song to keep it here.",
         icon: .heart,
-      ) { Link("Look through the collection", to: "/") }
+      ) { Link("Look through the collection", href: "/") }
     } else {
       SongList(songs: songs, show_album: true)
     }

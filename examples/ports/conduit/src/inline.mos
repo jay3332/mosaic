@@ -1,0 +1,365 @@
+//! Marks inside of the lines of Markdown: `*`, `_`, `~~`, backticks, links and pictures.
+//! No text makes this slow: each step is taken once for a character, and nothing looks further ahead than an address is long.
+
+import pieces.{Piece, Style, safe_link}
+
+const longest_address = 2000
+/// Brackets inside of an address. Without this limit, `[a](` a thousand times would take a second.
+const deepest_brackets = 32
+const entities: Map<string, char> =
+  ["&amp;": '&', "&lt;": '<', "&gt;": '>', "&quot;": '"', "&#39;": '\'', "&nbsp;": '\u{A0}']
+
+/// Some `*`, `_` or `~` in a row. Those that are `left` when every pair is found are only characters.
+struct Run {
+  mark: char
+  left: int
+  opens: bool
+  closes: bool
+  ended: Counts = Counts()
+  begun: Counts = Counts()
+}
+
+/// How often a style applies: `**a **b** c**` has it twice in the middle.
+struct Counts {
+  strong: int = 0
+  emphasis: int = 0
+  struck: int = 0
+
+  func plus(mark: char, length: int) -> Counts = if mark == '~' {
+    with(struck: struck + 1)
+  } else if length == 2 {
+    with(strong: strong + 1)
+  } else {
+    with(emphasis: emphasis + 1)
+  }
+}
+
+enum Atom {
+  case text(string)
+  case code(string)
+  case line_break
+  case picture(address: string, label: string)
+  case run(Run)
+  /// A `[` or `![` that nothing has closed so far.
+  case bracket(string)
+  case link_start(string)
+  case link_end
+}
+
+export func read_pieces(text: string) -> List<Piece> {
+  var scanner = Scanner(text.chars())
+  scanner.read()
+  return styled(paired(scanner.out))
+}
+
+/// Finds everything but the pairs of `*`, `_` and `~~`. Links come first, so that a pair can't begin inside of one and end outside.
+struct Scanner {
+  chars: List<char>
+  at: int = 0
+  /// Characters since the last atom.
+  plain: List<char> = []
+  out: List<Atom> = []
+  /// Where in `out` the open brackets are.
+  open: List<int> = []
+  /// Where the last run of so many backticks begins.
+  last_ticks: Map<int, int> = [:]
+
+  mutating func read() {
+    var i = 0
+    while i < chars.count {
+      let end = max(end_of_run(i), i + 1)
+      if chars[i] == '`' { last_ticks[end - i] = i }
+      i = end
+    }
+    while at < chars.count { step() }
+    flush()
+  }
+
+  mutating func step() {
+    let next = chars.get(at + 1) ?? ' '
+    match chars[at] {
+      case '\\' if next == '\n' => put(.line_break, length: 2)
+      case '\\' if is_ascii_mark(next) => keep([next], length: 2)
+      case '\n' => end_line()
+      case '`' => code()
+      case '!' if next == '[' => bracket("![")
+      case '[' => bracket("[")
+      case ']' => close_bracket()
+      case '<' | 'h' => bare_link()
+      case '*' | '_' | '~' => put(.run(run()), length: end_of_run(at) - at)
+      case '&' => entity()
+      case _ => keep([chars[at]], length: 1)
+    }
+  }
+
+  /// Shows characters as they are. `length` is how many are read.
+  mutating func keep(shown: List<char>, length: int) {
+    for c in shown { plain.push(c) }
+    at += length
+  }
+
+  mutating func put(atom: Atom, length: int) {
+    flush()
+    out.push(atom)
+    at += length
+  }
+
+  mutating func flush() {
+    if !plain.is_empty { out.push(.text(string.from_chars(plain))) }
+    plain = []
+  }
+
+  /// Two spaces at the end of a line keep it. Otherwise the lines of a paragraph flow together.
+  mutating func end_line() {
+    var spaces = 0
+    while plain.last == ' ' {
+      let _ = plain.pop()
+      spaces += 1
+    }
+    if spaces >= 2 { put(.line_break, length: 1) } else { keep([' '], length: 1) }
+  }
+
+  mutating func code() {
+    let start = end_of_run(at)
+    let length = start - at
+    if (last_ticks[length] ?? 0) <= at { return keep(chars.slice(at, start), length: length) }
+    var end = start
+    while chars[end] != '`' || end_of_run(end) - end != length { end = max(end_of_run(end), end + 1) }
+    let inside = string.from_chars(chars.slice(start, end)).replace("\n", with: " ")
+    put(.code(if inside.trim() == "" { inside } else { inside.trim() }), length: end + length - at)
+  }
+
+  mutating func bracket(mark: string) {
+    flush()
+    open.push(out.count)
+    put(.bracket(mark), length: mark.count)
+  }
+
+  mutating func close_bracket() {
+    let from = open.pop()
+    let start = from else { return keep([']'], length: 1) }
+    let (address, end) = target() else {
+      if let .bracket(mark) = out[start] { out[start] = .text(mark) }
+      return keep([']'], length: 1)
+    }
+    flush()
+    let picture = out[start] is .bracket("![")
+    // A link in the words of another one is only words.
+    let inside = out.slice(start + 1).filter(t => !(t is .link_start(_)) && !(t is .link_end))
+    out = out.take(start)
+    if picture {
+      let label = styled(paired(inside)).map(words_of).join("")
+      let web = address.lower().starts_with("http://") || address.lower().starts_with("https://")
+      out.push(if web { .picture(address: address, label: label) } else { .text(label) })
+    } else if let to = safe_link(address) {
+      out.push(.link_start(to))
+      out.append(inside)
+      out.push(.link_end)
+    } else {
+      out.append(inside)
+    }
+    at = end
+  }
+
+  /// The address in `](address "title")`, where `at` is at the `]`, and the place behind it.
+  func target() -> (string, int)? {
+    if chars.get(at + 1) != '(' { return none }
+    var depth = 0
+    var end = at + 2
+    while end < chars.count && end - at < longest_address && !chars[end].is_space() {
+      if chars[end] == '(' { depth += 1 }
+      if depth > deepest_brackets { return none }
+      if chars[end] == ')' {
+        if depth == 0 { break }
+        depth -= 1
+      }
+      end += 1
+    }
+    let address = string.from_chars(chars.slice(at + 2, end))
+    if chars.get(end) == ' ' && chars.get(end + 1) == '"' {
+      let title = end + 2
+      end = title
+      while end < chars.count && end - title < longest_address && chars[end] != '"' { end += 1 }
+      end += 1
+    }
+    return if chars.get(end) == ')' { (address, end + 1) } else { none }
+  }
+
+  /// `https://…`, alone or in `<` and `>`.
+  mutating func bare_link() {
+    let angle = chars[at] == '<'
+    let start = if angle { at + 1 } else { at }
+    let head = string.from_chars(chars.slice(start, start + 8)).lower()
+    let inside_word = at > 0 && chars[at - 1].is_letter()
+    if !(head.starts_with("http://") || head == "https://") || inside_word {
+      return keep([chars[at]], length: 1)
+    }
+    var end = start
+    while end < chars.count
+        && end - start < longest_address
+        && !chars[end].is_space()
+        && !['<', '>'].contains(chars[end]) {
+      end += 1
+    }
+    if angle && chars.get(end) != '>' { return keep(['<'], length: 1) }
+    // The dot at the end of a sentence isn't a part of the address.
+    if !angle {
+      while ['.', ',', ';', ':', '!', '?', ')', ']', '"', '\'', '*', '_'].contains(chars[end - 1]) {
+        end -= 1
+      }
+    }
+    let address = string.from_chars(chars.slice(start, end))
+    put(.link_start(address), length: 0)
+    put(.text(address), length: 0)
+    put(.link_end, length: if angle { end + 1 - at } else { end - at })
+  }
+
+  mutating func entity() {
+    for (name, character) in entities {
+      if string.from_chars(chars.slice(at, at + name.count)) == name {
+        return keep([character], length: name.count)
+      }
+    }
+    keep(['&'], length: 1)
+  }
+
+  /// The marks at `at`, and whether a style can begin or end with them: that depends on what is around them.
+  func run() -> Run {
+    let end = end_of_run(at)
+    let before = if at == 0 { ' ' } else { chars[at - 1] }
+    let after = chars.get(end) ?? ' '
+    let before_words = !after.is_space() && (!is_mark(after) || before.is_space() || is_mark(before))
+    let behind_words = !before.is_space() && (!is_mark(before) || after.is_space() || is_mark(after))
+    // `snake_case_name` has no emphasis in it, and one `~` means nothing.
+    let inner = chars[at] == '_' && before_words && behind_words
+    let means = chars[at] != '~' || end - at >= 2
+    return Run(
+      mark: chars[at],
+      left: end - at,
+      opens: means && before_words && (!inner || is_mark(before)),
+      closes: means && behind_words && (!inner || is_mark(after)),
+    )
+  }
+
+  func end_of_run(from: int) -> int {
+    var end = from
+    while end < chars.count && chars[end] == chars[from] { end += 1 }
+    return end
+  }
+}
+
+func is_ascii_mark(c: char) -> bool =
+  c.code in 33..47 || c.code in 58..64 || c.code in 91..96 || c.code in 123..126
+
+func is_mark(c: char) -> bool =
+  is_ascii_mark(c) || c == '«' || c == '»' || c.code in 0x2010..0x205e || c.code in 0x3001..0x3003
+
+func words_of(piece: Piece) -> string = match piece {
+  case words(words, _) => words
+  case line_break => " "
+  case picture(_, label) => label
+}
+
+/// Runs that something can still end, the last one on top.
+struct Open {
+  places: List<int> = []
+  marks: List<char> = []
+  waiting: Map<char, int> = [:]
+
+  mutating func push(mark: char, place: int) {
+    places.push(place)
+    marks.push(mark)
+    waiting[mark] = (waiting[mark] ?? 0) + 1
+  }
+
+  mutating func pop() -> int? {
+    if let mark = marks.pop() { waiting[mark] = (waiting[mark] ?? 1) - 1 }
+    return places.pop()
+  }
+
+  /// The last run with this mark. What began after it has no end, and never will have one.
+  mutating func pop_to(mark: char) -> int? {
+    if (waiting[mark] ?? 0) == 0 { return none }
+    while marks.last != mark { let _ = pop() }
+    return pop()
+  }
+}
+
+/// Finds which marks belong together.
+func paired(atoms: List<Atom>) -> List<Atom> {
+  var out = atoms
+  var open = Open()
+  var outside = open
+  for (place, atom) in atoms.enumerated() {
+    match atom {
+      case link_start(_) {
+        outside = open
+        open = Open()
+      }
+      case link_end => open = outside
+      case run(found) {
+        var run = found
+        let least = if run.mark == '~' { 2 } else { 1 }
+        while run.closes && run.left >= least,
+            let start = open.pop_to(run.mark),
+            let .run(opener) = out[start] {
+          let length = if min(run.left, opener.left) >= 2 { 2 } else { 1 }
+          let left = opener.left - length
+          out[start] = .run(opener.with(left: left, begun: opener.begun.plus(run.mark, length)))
+          run = run.with(left: run.left - length, ended: run.ended.plus(run.mark, length))
+          if left >= least { open.push(run.mark, start) }
+        }
+        out[place] = .run(run)
+        if run.opens && run.left >= least { open.push(run.mark, place) }
+      }
+      case _ {}
+    }
+  }
+  return out
+}
+
+/// The atoms as words that know how they look.
+func styled(atoms: List<Atom>) -> List<Piece> {
+  var out: List<Piece> = []
+  var now = Counts()
+  var link = ""
+  for atom in atoms {
+    let style = Style(strong: now.strong > 0, emphasis: now.emphasis > 0, struck: now.struck > 0, link: link)
+    match atom {
+      case text(words) | bracket(words) => out = adding(out, words, style)
+      case code(words) => out = adding(out, words, style.with(code: true))
+      case line_break => out.push(.line_break)
+      case picture(address, label) => out.push(.picture(address: address, label: label))
+      case link_start(address) => link = address
+      case link_end => link = ""
+      case run(run) {
+        now = Counts(
+          strong: now.strong - run.ended.strong,
+          emphasis: now.emphasis - run.ended.emphasis,
+          struck: now.struck - run.ended.struck,
+        )
+        let between = style.with(strong: now.strong > 0, emphasis: now.emphasis > 0, struck: now.struck > 0)
+        if run.left > 0 {
+          out = adding(out, "${run.mark}".repeated(run.left), between)
+        }
+        now = Counts(
+          strong: now.strong + run.begun.strong,
+          emphasis: now.emphasis + run.begun.emphasis,
+          struck: now.struck + run.begun.struck,
+        )
+      }
+    }
+  }
+  return out
+}
+
+/// The pieces with more words at the end. Words that look the same become one piece.
+func adding(pieces: List<Piece>, words: string, style: Style) -> List<Piece> {
+  var out = pieces
+  if let .words(before, same) = out.last, same == style {
+    out[out.count - 1] = .words("$before$words", style: style)
+  } else {
+    out.push(.words(words, style: style))
+  }
+  return out
+}

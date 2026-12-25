@@ -34,7 +34,7 @@ Kinds: pure      a function that uses all of the language without interfaces
   --size N --depth N     how large programs are
   --mixing N --stops N   how many of 100 programs have a feature, or stop
   --only a,b --without c the features
-  --parts syntax,check,interp,opt
+  --parts syntax,check,interp,opt,window
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
                          what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small

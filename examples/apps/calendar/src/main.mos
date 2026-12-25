@@ -45,9 +45,9 @@ export component Main {
 
   computed monday = day.plus_days(-day.weekday.number)
   computed title: string = match range {
-    case month => "${day.month_name} ${day.year}"
-    case week if monday.month == monday.plus_days(6).month => "${monday.month_name} ${monday.year}"
-    case week => "${monday.short} to ${monday.plus_days(6).short}"
+    case month => day.text(.month)
+    case week if monday.month == monday.plus_days(6).month => monday.text(.month)
+    case week => monday.text_to(monday.plus_days(6), style: .day_short)
   }
 
   func go(by: int) {
@@ -114,14 +114,7 @@ export component Main {
           live: .polite,
         )
         Spacer()
-        Segments(
-          label: "Show",
-          options: Range.cases,
-          name: r => r.title,
-          value: bind range,
-          min_width: 180px,
-          max_width: 280px,
-        )
+        Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
         Button(use Primary, icon: .plus, on click => add()) {
           "New event"
           Tooltip("Add an event", keys: "N")
@@ -161,17 +154,17 @@ test "goes from week to week and back to today" {
   let view = render Main() with { clock }
   expect view.text.contains("March 2026")
   for _ in 1..4 { view.find(.button, "Next week").click() }
-  expect view.text.contains("30 Mar to 5 Apr")
+  expect view.text.contains("Mar 30\u{2009}–\u{2009}Apr 5")
   view.find(.button, "Today").click()
   expect view.text.contains("March 2026")
 }
 
 test "adds an event with the keyboard" {
   let clock = TestClock(at: Date(2026, 3, 4).start())
-  let view = render Main() at (1180px, 820px) with { clock }
+  let view = render Main() with { clock } at (1180px, 820px)
   view.type("n")
   view.find(.text_field, "Title").type("Choir")
   view.press(.enter)
   expect !view.has(.dialog)
-  expect view.has(.button, "Choir, 9:00 to 10:00")
+  expect view.has(.button, "Choir, 9:00\u{2009}–\u{2009}10:00 AM")
 }

@@ -3,7 +3,7 @@
 use super::{
     Paragraph, TOLERANCE,
     block::{Char, Clusters, Kind, Run, Segment, Shaped, glyphs_of},
-    max_lines, wraps,
+    max_lines, signs, wraps,
 };
 use crate::{
     bidi,
@@ -125,12 +125,31 @@ struct Cut {
     width: f32,
 }
 
+/// How far a block is broken into lines.
+#[derive(Default)]
+struct Progress {
+    /// Number of the segment that the next line starts in.
+    segment: usize,
+    /// More than what is left of that segment can get wider or narrower, once somebody asked. A long word can have
+    /// thousands of lines and as many styles, so they aren't gone through again for each.
+    spare: Option<f32>,
+}
+
 /// What to show after the text of a line.
 #[derive(Clone, Copy, PartialEq)]
 enum Tail {
     None,
     Ellipsis,
     Hyphen,
+    /// Nothing, and the last character is a sign that is half as wide.
+    Half,
+}
+
+/// The line that a piece of text is placed on.
+struct Place {
+    line: Range<u32>,
+    /// A sign that is half as wide because the line ends with it.
+    half: Option<u32>,
 }
 
 /// Where the next tab stop is.
@@ -267,16 +286,26 @@ impl Paragraph {
                 least = least.max(tabs.unwrap_or(s.width));
             } else if s.tabs
                 || !self.starts_glyphs(block, start)
-                || s.width + self.size_in(block, start..s.end) > least
+                || s.width + self.spare(block, start..s.end) > least
             {
-                // On a line of its own it may be shaped differently. The difference is less than an em, so most don't
-                // have to be tried.
+                // On a line of its own it may be shaped differently, but most are too narrow for that to matter.
                 let tail = if hyphen { Tail::Hyphen } else { Tail::None };
                 let (fragments, extra) = (self.fragments.len(), self.extra.len());
                 least = least.max(self.place(db, block, start, s.ink, s.end, tail));
                 self.undo(fragments, extra);
             }
             start = s.end;
+        }
+    }
+
+    /// More than some characters can get wider or narrower on a line of their own: an em for a letter that looks
+    /// different or a hyphen, and one for signs at both ends that are half as wide next to others.
+    fn spare(&self, block: usize, range: Range<u32>) -> f32 {
+        let size = self.size_in(block, range);
+        if self.shaped(block).signs.is_empty() {
+            size
+        } else {
+            size * 2.0
         }
     }
 
@@ -331,7 +360,7 @@ impl Paragraph {
             self.shape(db, block);
             let len = self.blocks[block].len();
             let mut from = 0;
-            let mut segment = 0;
+            let mut progress = Progress::default();
             loop {
                 let first_fragment = self.fragments.len();
                 let last_line = self.lines.len() + 1 == limit;
@@ -344,9 +373,9 @@ impl Paragraph {
                 let cut = if let Some(cut) = kept {
                     cut
                 } else if last_line && ellipsis {
-                    self.cut_last(db, block, from, &mut segment, wrap, max, more)
+                    self.cut_last(db, block, from, &mut progress, wrap, max, more)
                 } else if wrap {
-                    self.cut_line(db, block, from, &mut segment, max)
+                    self.cut_line(db, block, from, &mut progress, max)
                 } else {
                     let ink = self.blocks[block].trim(from, len);
                     let width = self.place(db, block, from, ink, len, Tail::None);
@@ -428,14 +457,13 @@ impl Paragraph {
         })
     }
 
-    /// Finds how much of a block fits on a line, and puts it in place. `segment` is the number of the segment that
-    /// `from` is in or before; it moves along.
+    /// Finds how much of a block fits on a line, and puts it in place. `progress` moves along.
     fn cut_line(
         &mut self,
         db: &mut FontDb,
         block: usize,
         from: u32,
-        segment: &mut usize,
+        progress: &mut Progress,
         max: f32,
     ) -> Cut {
         let limit = max + TOLERANCE;
@@ -448,10 +476,21 @@ impl Paragraph {
             };
         }
         self.blocks[block].need_segments();
-        while self.shaped(block).segments[*segment].end <= from {
-            *segment += 1;
+        while self.shaped(block).segments[progress.segment].end <= from {
+            *progress = Progress {
+                segment: progress.segment + 1,
+                spare: None,
+            };
         }
-        let first = *segment;
+        let first = progress.segment;
+
+        // What is wider than this doesn't fit however its edges are shaped.
+        let end = self.shaped(block).segments[first].end;
+        let spare = progress
+            .spare
+            .unwrap_or_else(|| self.spare(block, from..end));
+        progress.spare = Some(spare);
+        let far = limit + spare;
 
         // Take what fits by the widths of the unbroken text.
         let mut at = 0.0;
@@ -460,11 +499,15 @@ impl Paragraph {
         let mut too_wide = 0.0;
         for (n, s) in self.shaped(block).segments.iter().enumerate().skip(first) {
             let width = if s.tabs || start == from && !self.starts_segment(block, n, from) {
-                self.advance(block, start..s.ink, at, limit).0
+                self.advance(block, start..s.ink, at, far).0
             } else {
                 at + s.width
             };
             if width > limit {
+                if self.fits_with_half(block, s.ink, 0..len, width, limit) {
+                    fits = Some(n);
+                    break;
+                }
                 too_wide = width;
                 break;
             }
@@ -482,22 +525,19 @@ impl Paragraph {
         }
 
         // What is broken may be shaped differently, so check. That can also make the first segment fit.
-        let end = self.shaped(block).segments[first].end;
-        let close = |p: &Self| {
-            too_wide < limit + p.size_in(block, from..end) || !p.starts_glyphs(block, end)
-        };
+        let close = too_wide < far || !self.starts_glyphs(block, end);
         let mut n = match fits {
             Some(n) => n,
-            None if close(self) => first,
+            None if close => first,
             None => return self.cut_word(db, block, from, len, max, false),
         };
         loop {
             let s = self.shaped(block).segments[n];
             let (fragments, extra) = (self.fragments.len(), self.extra.len());
             let ink = s.ink.max(from);
-            let width = self.place(db, block, from, ink, s.end, self.tail(block, s.end));
+            let tail = self.tail(block, s.end);
+            let width = self.place_in(db, block, from, ink, s.end, tail, limit);
             if width <= limit {
-                *segment = n;
                 return Cut {
                     end: s.end,
                     ink,
@@ -549,6 +589,11 @@ impl Paragraph {
             }
             if after != next {
                 shown = b.prev_cluster(after);
+            } else if !ellipsis
+                && signs::at_end(&self.shaped(block).signs, over, &(0..b.len())).is_some()
+            {
+                // It may fit with half its width.
+                shown = next;
             }
         }
         loop {
@@ -563,7 +608,7 @@ impl Paragraph {
                 (end, b.skip_spaces(end))
             };
             let (fragments, extra) = (self.fragments.len(), self.extra.len());
-            let width = self.place(db, block, from, ink, end, tail);
+            let width = self.place_in(db, block, from, ink, end, tail, limit);
             if width <= limit || ink <= least {
                 return Cut { end, ink, width };
             }
@@ -589,7 +634,7 @@ impl Paragraph {
         db: &mut FontDb,
         block: usize,
         from: u32,
-        segment: &mut usize,
+        progress: &mut Progress,
         wrap: bool,
         max: f32,
         more: bool,
@@ -597,15 +642,18 @@ impl Paragraph {
         let len = self.blocks[block].len();
         let (fragments, extra) = (self.fragments.len(), self.extra.len());
         let cut = if wrap {
-            self.cut_line(db, block, from, segment, max)
+            self.cut_line(db, block, from, progress, max)
         } else {
             let ink = self.blocks[block].trim(from, len);
             // Don't lay out a book to show its first words.
-            let (width, _) = self.advance(block, from..ink, 0.0, max + TOLERANCE);
-            if width > max + TOLERANCE {
+            let limit = max + TOLERANCE;
+            let (width, over) = self.advance(block, from..ink, 0.0, limit);
+            let is_last = over + 1 >= ink;
+            if width > limit && !(is_last && self.fits_with_half(block, ink, 0..len, width, limit))
+            {
                 return self.cut_word(db, block, from, ink, max, true);
             }
-            let width = self.place(db, block, from, ink, len, Tail::None);
+            let width = self.place_in(db, block, from, ink, len, Tail::None, limit);
             Cut {
                 end: len,
                 ink,
@@ -620,9 +668,50 @@ impl Paragraph {
     }
 
     /// Removes fragments that were placed to find out if they fit.
-    fn undo(&mut self, fragments: usize, extra: usize) {
+    pub(super) fn undo(&mut self, fragments: usize, extra: usize) {
         self.fragments.truncate(fragments);
         self.extra.truncate(extra);
+    }
+
+    /// True if a text that ends before `ink` is narrow enough once its last sign is half as wide. The width is that of
+    /// the characters on a line with those of `line`.
+    fn fits_with_half(
+        &self,
+        block: usize,
+        ink: u32,
+        line: Range<u32>,
+        width: f32,
+        limit: f32,
+    ) -> bool {
+        ink > 0
+            && signs::at_end(&self.shaped(block).signs, ink - 1, &line)
+                .is_some_and(|less| width - less <= limit)
+    }
+
+    /// Like [`place`](Self::place), but with half of the last sign if that makes the line fit and it otherwise doesn't.
+    #[allow(clippy::too_many_arguments)]
+    fn place_in(
+        &mut self,
+        db: &mut FontDb,
+        block: usize,
+        from: u32,
+        ink: u32,
+        to: u32,
+        tail: Tail,
+        limit: f32,
+    ) -> f32 {
+        let (fragments, extra) = (self.fragments.len(), self.extra.len());
+        let width = self.place(db, block, from, ink, to, tail);
+        if width <= limit
+            || tail != Tail::None
+            || !self.fits_with_half(block, ink, from..to, width, limit)
+        {
+            return width;
+        }
+        self.undo(fragments, extra);
+        // With more room the sign is as wide as it was.
+        self.whole = false;
+        self.place(db, block, from, ink, to, Tail::Half)
     }
 
     /// Adds fragments for a line with the characters from `from` to `to`, of which those from `ink` hang past its
@@ -658,11 +747,15 @@ impl Paragraph {
             } else {
                 trailing.clamp(start, end)
             };
-            self.piece(db, block, &run, start..split, run.level);
-            self.piece(db, block, &run, split..end, base);
+            let on = Place {
+                line: from..to,
+                half: (tail == Tail::Half).then(|| ink.max(1) - 1),
+            };
+            self.piece(db, block, &run, start..split, &on, run.level);
+            self.piece(db, block, &run, split..end, &on, base);
             n += 1;
         }
-        if tail != Tail::None {
+        if matches!(tail, Tail::Ellipsis | Tail::Hyphen) {
             self.mark(
                 db,
                 block,
@@ -705,26 +798,37 @@ impl Paragraph {
     }
 
     /// Adds part of a run, shaping its edges again if they look different on their own.
-    fn piece(&mut self, db: &mut FontDb, block: usize, run: &Run, range: Range<u32>, level: u8) {
+    fn piece(
+        &mut self,
+        db: &mut FontDb,
+        block: usize,
+        run: &Run,
+        range: Range<u32>,
+        on: &Place,
+        level: u8,
+    ) {
         let Range { start, end } = range;
         if start >= end {
             return;
         }
         let b = &self.blocks[block];
-        let safe = |at: u32| at == run.start || at == run.end || b.is_safe(at);
+        // Where a run starts or ends within the line, what is on the other side is still there.
+        let inside = |at: u32| at != on.line.start && at != on.line.end;
+        let safe = |at: u32| (at == run.start || at == run.end) && inside(at) || b.is_safe(at);
         let mut from = start;
         while from < end && !safe(from) {
             from += 1;
         }
-        let mut to = end;
+        // A sign at the end that is half as wide is no longer what it was in the text.
+        let mut to = on.half.filter(|h| (start..end).contains(h)).unwrap_or(end);
         while to > from && !safe(to) {
             to -= 1;
         }
         if from >= to {
-            self.reshape(db, block, run, start..end, level);
+            self.reshape(db, block, run, start..end, on, level);
             return;
         }
-        self.reshape(db, block, run, start..from, level);
+        self.reshape(db, block, run, start..from, on, level);
         let glyphs = &self.shaped(block).glyphs[run.glyphs.0 as usize..run.glyphs.1 as usize];
         let glyphs = if from == run.start && to == run.end {
             0..glyphs.len()
@@ -737,10 +841,18 @@ impl Paragraph {
         );
         self.fragments
             .push(run.fragment(from..to, glyphs, false, level));
-        self.reshape(db, block, run, to..end, level);
+        self.reshape(db, block, run, to..end, on, level);
     }
 
-    fn reshape(&mut self, db: &mut FontDb, block: usize, run: &Run, range: Range<u32>, level: u8) {
+    fn reshape(
+        &mut self,
+        db: &mut FontDb,
+        block: usize,
+        run: &Run,
+        range: Range<u32>,
+        on: &Place,
+        level: u8,
+    ) {
         if range.is_empty() {
             return;
         }
@@ -753,6 +865,10 @@ impl Paragraph {
             range.clone(),
             &mut self.extra,
         );
+        if let Some(shaped) = &self.blocks[block].shaped {
+            let glyphs = &mut self.extra[first as usize..];
+            signs::narrow(&shaped.signs, glyphs, run.rtl(), &range, &on.line, on.half);
+        }
         let glyphs = (first, self.extra.len() as u32);
         self.fragments.push(Fragment {
             simple,

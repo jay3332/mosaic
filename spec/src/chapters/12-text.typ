@@ -39,6 +39,7 @@ Names are compared without regard to case.
 
 *Shaping.* Glyphs and their widths come from the font by the rules of OpenType, for the script and language of the text, with the features that OpenType turns on by default.
 `tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29), also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
+`ligatures: false` turns off `liga`, `clig` and `calt`, as `font-variant-ligatures: none` does in CSS, so that `!=` in a font for code is drawn as two signs. What the script itself needs stays, such as `rlig`. `font.code` of `Base` has no ligatures.
 Widths aren't rounded to device pixels.
 
 A `Font` has a height above the baseline and one below it. With $a$ and $d$, the ascent and descent of the font at its `size`, and $l$, its `line`:
@@ -65,10 +66,54 @@ A tab is a break opportunity as UAX 14 says, and is as wide as it takes to get t
 ]
 
 A segment that is wider than $w$ starts on a line of its own, because the sequence before it ends where it begins.
-The width that counts is that of the text as it is shown, shaped with nothing before and after it on the line.
+The width that counts is that of the text as it is shown, shaped with nothing before and after it on the line. Where Chinese and Japanese punctuation is half as wide (#sec("text-punctuation")), that counts too.
 Spaces at the end of a line _hang_: they belong to the line, but don't count for its width, and can stick out. A soft hyphen in the middle of a line isn't shown.
 
 *Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character. If it has none, it is that of the window. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
+
+== Chinese and Japanese punctuation <text-punctuation>
+
+A bracket, comma or full stop of Chinese and Japanese text is as wide as an ideograph, but only half of that has ink. Where two such signs meet, the empty halves make a hole in the line. So one of them is set _half as wide_: it loses its empty half, and nothing else about it changes.
+
+These are the signs:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Sign][Characters],
+  [#term[opening sign], empty on the left],
+  [
+    the opening brackets among U+3008–U+301B and U+FF08–U+FF5F, and U+301D; \
+    U+2018 and U+201C, if the font has them as wide as an ideograph, with their ink in the right half
+  ],
+  [#term[closing sign], empty on the right],
+  [
+    the closing brackets among U+3009–U+301B and U+FF09–U+FF60, and U+301E and U+301F; \
+    U+2019 and U+201D, if the font has them as wide as an ideograph, with their ink in the left half; \
+    the dots U+3001, U+3002, U+FF0C, U+FF0E, U+FF1A and U+FF1B, if the font has their ink in the left half
+  ],
+  [#term[middle sign], empty on both sides],
+  [
+    U+00B7, U+2027, U+30FB and the ideographic space U+3000; \
+    the same dots, if the font has their ink in the middle
+  ],
+)
+
+Fonts put the dots where the language of the text wants them: in the middle for traditional Chinese, on the left for simplified Chinese, and for Japanese on the left except U+FF1A and U+FF1B.
+Ink is in the middle if it is in neither half and at least a quarter of the width is empty on each side. A dot elsewhere is no sign.
+A sign that has a combining mark or a variation selector counts as any other character.
+
++ An opening sign is half as wide if the character before it on its line is an opening sign, a middle sign, a closing sign that isn't in a smaller `size`, or any other opening bracket (general category Ps).
++ A closing sign is half as wide if the character after it on its line is a closing sign, a middle sign, an opening sign in a larger `size`, or any other closing bracket (general category Pe). Where they aren't signs themselves, U+2018 and U+201C count as brackets that open, and U+2019 and U+201D as those that close.
++ A closing sign that is the last character of a line, not counting spaces, is half as wide if the line fits with that and doesn't fit without it.
+
+Which `Span`s and fonts the two characters are in doesn't matter otherwise. Middle signs always keep their width, and so does an opening sign at the start of a line.
+
+*How wide half is* says the font, with the feature `halt` of OpenType. In a font without that feature, the sign loses what is empty on its empty side, but at most half of its width. It loses nothing if less than 40% of its width is empty there or if its ink is in the middle, as that of brackets is in some Korean fonts. Nor does a sign that is narrower than 0.8 times the font size, because it is no full-width sign. `tracking` is added afterwards, and `.justify` divides what is left after that.
+
+The third rule never makes a box narrower: the natural width and the widest part that can't be broken (#sec("text-measuring")) count the last sign of a line in full. It applies wherever a line has to fit, so also to the one line of `.ellipsis`, but not with `.clip`. If an ellipsis is shown, the sign before it isn't the last character.
+In a terminal, these signs keep their two cells.
+
+#example[In a font of 20px, two ideographs, a closing bracket and an ideograph take 80px. With an opening bracket after the closing one they take 90px and not 100px, because the opening one is only 10px wide there. At 60px the first line has the two ideographs and the closing bracket, which is 20px wide, and at 59px it has the same characters, but the bracket is 10px wide. At 49px the bracket goes to the next line, together with the ideograph before it, because a line can't start with one.]
 
 == Measuring <text-measuring>
 

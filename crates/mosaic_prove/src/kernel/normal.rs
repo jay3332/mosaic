@@ -76,7 +76,7 @@ impl Normal<'_> {
             }
             Op::MulLow(a, b, bits) => {
                 let (a, b) = (id(a), id(b));
-                let product = times(&*self.low_sum(a, bits), &*self.low_sum(b, bits));
+                let product = times(&self.low_sum(a, bits), &self.low_sum(b, bits));
                 match product.and_then(|sum| self.wrapped(&sum, bits)) {
                     Some(id) => id,
                     None => self.to.push(Op::MulLow(a.min(b), a.max(b), bits)),
@@ -185,7 +185,7 @@ impl Normal<'_> {
             Op::ToReal(a) => self.to.push(Op::ToReal(id(a))),
             Op::ToSingle(a) => {
                 let a = id(a);
-                self.to.to_single(a)
+                self.to.int_to_single(a)
             }
             Op::RealEq(a, b) => {
                 let (a, b) = (id(a), id(b));
@@ -326,7 +326,7 @@ impl Normal<'_> {
             let times = sum.remove(&factors)?;
             let mut others = factors;
             others.remove(at);
-            let part = times_term(&*self.sum(inner), &others, times)?;
+            let part = times_term(&self.sum(inner), &others, times)?;
             sum = add(&sum, &part, 1)?;
         }
     }

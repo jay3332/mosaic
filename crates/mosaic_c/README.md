@@ -22,6 +22,7 @@ long each step takes for a large random program.
 | `known.rs` | Which checks can't fail. A build for development doesn't ask, because finding that out takes most of the time |
 | `names.rs`, `items.rs` | Names in C. `Item` is one piece of a C file: a type, a function, an operation of a type |
 | `file.rs` | Puts pieces into files. A piece is written right before the first one that needs it, so nothing is written that isn't used |
+| `parallel.rs`, `maps.rs` | Work on several processors. Quick maps |
 | `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `pack`: for Rust and JavaScript. `show`: for tests |
 | `code/` | Function bodies; see below |
 | `services.rs` | Which functions a call of a service runs, where the library's own answer is only a function |
@@ -58,7 +59,8 @@ strong it binds (`prec`), who owns the value (`Own`), and what evaluating it doe
 | `assign.rs`, `place.rs` | Changing something in its place |
 | `task.rs`, `platform.rs` | Async functions as state machines. Services that the platform has |
 | `intrinsic.rs`, `lanes.rs`, `kernel.rs` | The library, and kernels |
-| `externs/` | Foreign libraries: `c`, `packed` for Rust and JavaScript, and `rust` with the Rust side |
+| `locale.rs` | Functions that write texts in the language of somebody, and the text with the tables that they get |
+| `externs/` | Foreign libraries: `c`, `packed` for Rust and JavaScript, and `rust` with the Rust side. `later` is for async functions of all of them, `callback` for function values that they get |
 | `tidy.rs` | Finds variables that nothing reads, once a function is finished, so that no compiler warns |
 
 ## Views: where to go on
@@ -90,6 +92,8 @@ translated like a default value; see `define_default` in `function.rs`.
 | `tests/tasks.rs` | Random async functions: waiting for several at once, `defer`, cancelling in every moment, stops |
 | `tests/kernels.rs` | Random kernels with every operation on lanes, on lists of every length around the number of lanes |
 | `tests/externs.rs`, `tests/rust_js.rs` | Foreign functions in C and Rust, and in JavaScript with a small engine that isn't one |
+| `tests/blocks.rs` | `extern` blocks of C and Rust as programs write them, from source to results |
+| `tests/later.rs`, `tests/callbacks.rs` | Async foreign functions, and function values that a library keeps and calls later or from other threads |
 | `tests/compilers.rs` | No warning from clang, GCC, MinGW, and clang in the place of Visual C++ |
 | `tests/driver.rs` | The cache, several builds at once, messages |
 | `runtime/tests/run.py` | The core by itself, on many targets |

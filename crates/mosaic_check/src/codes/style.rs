@@ -50,6 +50,62 @@ component Note {
 }
 "#,
     ),
+    warning(
+        "style.never",
+        "The rule can never apply",
+        "The condition of the `when` can't hold, by itself or together with the one of a `when` around it. So the rule does nothing. Correct the condition, or leave the rule out.",
+        r#"
+component Panel {
+  Column(width: .fill, when self.width < 600px {
+    set gap = space.sm
+    when self.width >= 900px { set gap = space.lg }
+  }) { Text("One")  Text("Two") }
+}
+"#,
+        r#"
+component Panel {
+  Column(
+    width: .fill,
+    when self.width < 600px { set gap = space.sm },
+    when self.width >= 900px { set gap = space.lg },
+  ) { Text("One")  Text("Two") }
+}
+"#,
+    ),
+    warning(
+        "style.overridden",
+        "The rule never has an effect",
+        "Whenever this `set` holds, a stronger one gives the same property another value. Of two rules that hold, the later one wins. So write the general rule first, and the more special one after it.",
+        r#"
+template Calm for Button {
+  when hovered && focused { set opacity = 100% }
+  when hovered { set opacity = 80% }
+}
+"#,
+        r#"
+template Calm for Button {
+  when hovered { set opacity = 80% }
+  when hovered && focused { set opacity = 100% }
+}
+"#,
+    ),
+    warning(
+        "style.own_name",
+        "The name means something of the component, and not the view",
+        "In a `when`, `hovered`, `pressed` and `focused` ask the view. But a name of the component comes first, as everywhere. So with a state called `hovered`, the rule follows that state, and the pointer does nothing. Give the state a name of its own.",
+        r#"
+component Tip {
+  state hovered = false
+  Text("Hi", when hovered { set opacity = 80% }, on click => hovered = !hovered)
+}
+"#,
+        r#"
+component Tip {
+  state open = false
+  Text("Hi", when hovered || open { set opacity = 80% }, on click => open = !open)
+}
+"#,
+    ),
     error(
         "style.rule_property",
         "The pointer can only change the look",
@@ -222,7 +278,7 @@ theme Wide {
     error(
         "theme.missing_token",
         "A theme lacks a token that is used",
-        "The library's themes know the tokens of the library. A token of your own needs a value in every theme that the program uses. Extend the theme that has it, or name that theme in the `app`.",
+        "The library's themes know the tokens of the library. A token of your own needs a value in each of your themes that the program uses. Extend the theme that has it, or name that theme in the `app`.",
         r#"
 theme Sea {
   color { brand = #0a5f7a }

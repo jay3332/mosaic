@@ -94,7 +94,7 @@ pub fn branches(s: &mut Stmt) {
     };
     if then.is_empty() {
         std::mem::swap(then, or_else);
-        *test = take(test).not();
+        *test = take(test).negated();
     }
     if then.is_empty() {
         s.kind = StmtKind::Expr(take(test));

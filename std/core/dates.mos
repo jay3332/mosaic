@@ -20,17 +20,51 @@ export enum Weekday {
     case saturday => 5
     case sunday => 6
   }
-  /// Its English name.
-  computed title: string = match self {
-    case monday => "Monday"
-    case tuesday => "Tuesday"
-    case wednesday => "Wednesday"
-    case thursday => "Thursday"
-    case friday => "Friday"
-    case saturday => "Saturday"
-    case sunday => "Sunday"
-  }
+  /// Saturday or Sunday. Where people have other days off, `locale.is_weekend` knows them.
   computed is_weekend: bool = self is .saturday | .sunday
+
+  /// Its name: `Monday`, `Mon`.
+  func text(length: TextLength = .long) -> string = weekday_text(number, length.number, Locale.current().tag)
+}
+
+/// Which parts of a date are written, and how. Each language has its own order and signs for them.
+export enum DateStyle {
+  /// `12/24/26`
+  case short
+  /// `Dec 24, 2026`
+  case medium
+  /// `December 24, 2026`
+  case long
+  /// `Thursday, December 24, 2026`
+  case full
+  /// `December 24`
+  case day
+  /// `Dec 24`
+  case day_short
+  /// `Thursday, December 24`
+  case weekday_and_day
+  /// `Thu, Dec 24`
+  case weekday_and_day_short
+  /// `December 2026`
+  case month
+  /// `Dec 2026`
+  case month_short
+  /// `2026`
+  case year
+
+  computed number: int = match self {
+    case short => 0
+    case medium => 1
+    case long => 2
+    case full => 3
+    case day => 4
+    case day_short => 5
+    case weekday_and_day => 6
+    case weekday_and_day_short => 7
+    case month => 8
+    case month_short => 9
+    case year => 10
+  }
 }
 
 /// A day, without a time or a time zone.
@@ -40,12 +74,6 @@ export struct Date {
   month: int
   /// 1 to 31.
   day: int
-
-  /// English names of the months, January first.
-  const month_names: List<string> = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
-    "November", "December",
-  ]
 
   /// This day, or `none` when there is no such day.
   static func of(year: int, month: int, day: int) -> Date? =
@@ -72,6 +100,10 @@ export struct Date {
   /// The day at a moment, where clocks are `offset` from UTC.
   static func at(moment: Instant, offset: Duration = 0s) -> Date =
     Date.from_day_number(((moment.ms + offset / 1ms) / 86400000.0).floor())
+
+  /// The name of a month by itself, such as `March` for 3.
+  static func month_name(month: int, length: TextLength = .long) -> string =
+    month_text(month, length.number, Locale.current().tag)
 
   static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
@@ -109,14 +141,19 @@ export struct Date {
   })
 
   computed weekday: Weekday = Weekday.cases[(day_number + 3).modulo(7)]
-  computed month_name: string = Date.month_names[month - 1]
-  /// `2026-03-31`.
+  /// `2026-03-31`, the same everywhere.
   computed iso: string = "${year.padded(4)}-${month.padded(2)}-${day.padded(2)}"
-  /// `31 March 2026`.
-  computed long: string = "$day $month_name $year"
-  /// `31 Mar`.
-  computed short: string = "$day ${month_name.slice(0, 3)}"
   computed first_of_month: Date = Date(year, month, 1)
+
+  /// As people write it: `Dec 24, 2026`, `24.12.2026`, `2026/12/24`.
+  func text(style: DateStyle = .medium) -> string =
+    date_text(year, month, day, style.number, Locale.current().tag)
+  /// From this day to another one, without saying anything twice: `Dec 24 – 26, 2026`.
+  func text_to(last: Date, style: DateStyle = .medium) -> string =
+    dates_text(year, month, day, last.year, last.month, last.day, style.number, Locale.current().tag)
+  /// Seen from another day: `today`, `yesterday`, `in 3 days`, `2 weeks ago`.
+  func ago(today: Date, length: TextLength = .long) -> string =
+    days_ago_text(year, month, day, today.year, today.month, today.day, length.number, Locale.current().tag)
 
   func plus_days(days: int) -> Date = Date.from_day_number(day_number + days)
   /// The same day some months later, or the last day of that month when it is shorter.
@@ -145,10 +182,28 @@ export struct Time {
     let seconds = ((ms - (ms / 86400000.0).floored() * 86400000.0) / 1000.0).floor()
     return Time(seconds / 3600, seconds / 60 % 60, seconds % 60)
   }
-  /// `18:05`.
-  computed text: string = "${hour.padded(2)}:${minute.padded(2)}"
-  /// `6:05 PM`.
-  computed text_12: string = "${if hour % 12 == 0 { 12 } else { hour % 12 }}:${minute.padded(2)} ${if hour < 12 { "AM" } else { "PM" }}"
+  /// `18:05`, the same everywhere.
+  computed iso: string = "${hour.padded(2)}:${minute.padded(2)}"
+  /// As people write it: `6:05 PM`, `18:05`.
+  func text(seconds: bool = false) -> string = time_text(hour, minute, second, seconds, Locale.current().tag)
+  /// From this time to another one: `6:05 – 8:00 PM`.
+  func text_to(last: Time) -> string = times_text(hour, minute, last.hour, last.minute, Locale.current().tag)
+}
+
+export extend Instant {
+  /// The day and the time, where clocks are `offset` from UTC: `Dec 24, 2026, 6:05 PM`.
+  func text(style: DateStyle = .medium, offset: Duration = 0s) -> string {
+    let (day, time) = (Date.at(self, offset), Time.at(self, offset))
+    return moment_text(
+      day.year,
+      day.month,
+      day.day,
+      time.hour,
+      time.minute,
+      style.number,
+      Locale.current().tag,
+    )
+  }
 }
 
 extend Date: Comparable {
@@ -162,21 +217,72 @@ extend Time: Comparable {
     hour.compare(other.hour).then(minute.compare(other.minute)).then(second.compare(other.second))
 }
 extend Time: Describable {
-  func describe() -> string = text
+  func describe() -> string = iso
 }
 
-/// How long ago something was, in a few words: `just now`, `5 min ago`, `yesterday`, `12 Mar`.
-export func ago(moment: Instant, now: Instant, offset: Duration = 0s) -> string {
-  let passed = now.since(moment)
-  if passed < 45s { return "just now" }
-  if passed < 60min { return "${max((passed / 1min).round(), 1)} min ago" }
+/// When something was or will be, seen from now: `3 minutes ago`, `yesterday`, `in 2 hours`. Days are those of a calendar where clocks are
+/// `offset` from UTC.
+export func ago(moment: Instant, now: Instant, offset: Duration = 0s, length: TextLength = .long) -> string {
   let (day, today) = (Date.at(moment, offset), Date.at(now, offset))
-  if day == today { return "${(passed / 1h).round()} h ago" }
-  let days = today.days_since(day)
-  if days == 1 { return "yesterday" }
-  if days < 7 { return "$days days ago" }
-  return if day.year == today.year { day.short } else { "${day.short} ${day.year}" }
+  return ago_text(
+    moment.since(now) / 1s,
+    day.year,
+    day.month,
+    day.day,
+    today.year,
+    today.month,
+    today.day,
+    length.number,
+    Locale.current().tag,
+  )
 }
+
+intrinsic func date_text(year: int, month: int, day: int, style: int, tag: string) -> string
+intrinsic func dates_text(
+  year: int,
+  month: int,
+  day: int,
+  to_year: int,
+  to_month: int,
+  to_day: int,
+  style: int,
+  tag: string,
+) -> string
+intrinsic func time_text(hour: int, minute: int, second: int, seconds: bool, tag: string) -> string
+intrinsic func times_text(hour: int, minute: int, to_hour: int, to_minute: int, tag: string) -> string
+intrinsic func moment_text(
+  year: int,
+  month: int,
+  day: int,
+  hour: int,
+  minute: int,
+  style: int,
+  tag: string,
+) -> string
+intrinsic func weekday_text(weekday: int, length: int, tag: string) -> string
+intrinsic func month_text(month: int, length: int, tag: string) -> string
+/// `seconds` are negative for the past. After them come the day and today.
+intrinsic func ago_text(
+  seconds: float,
+  year: int,
+  month: int,
+  day: int,
+  now_year: int,
+  now_month: int,
+  now_day: int,
+  length: int,
+  tag: string,
+) -> string
+intrinsic func days_ago_text(
+  year: int,
+  month: int,
+  day: int,
+  now_year: int,
+  now_month: int,
+  now_day: int,
+  length: int,
+  tag: string,
+) -> string
 
 test "dates go around months, years and leap days" {
   expect Date(1970, 1, 1).day_number == 0

@@ -1,0 +1,189 @@
+//! What all screens have in common: the bar at the top, the title of the window, and the line at the end.
+
+import models.{picture}
+import places.{Place}
+import session.{session}
+
+export const app_name = "Commonplace"
+
+/// The words of one screen. Each screen scrolls by itself, so a new one begins at its top.
+export component Page {
+  /// Shown by the window or the browser, not on the page.
+  property title: string
+  property widest: px = 680px
+  property children: View
+  consume window
+  mount { window.set_title("$title - $app_name") }
+  watch title { window.set_title("$title - $app_name") }
+
+  Scroll(width: .fill, height: .fill, role: .main) {
+    Column(align: .center) {
+      Column(
+        width: .fill,
+        max_width: widest,
+        pad: space.xl,
+        pad_bottom: space.section,
+        gap: space.xl,
+        when self.width < 600px { set pad = space.lg },
+      ) { children }
+      Footer()
+    }
+  }
+}
+
+/// What belongs to one address. The router keeps a screen when an address leads from one article to the next. This makes a new
+/// one, so nothing of the old article stays, such as a comment half written.
+export component Fresh {
+  property address: string
+  property view: (string) -> View
+  Box(width: .fill, height: .fill) {
+    for one in [address] key one { view(one) }
+  }
+}
+
+component Footer {
+  Column(
+    width: .fill,
+    align: .center,
+    gap: space.xxs,
+    pad: space.xl,
+    font: font.caption,
+    color: color.text_muted,
+  ) {
+    Text(app_name, font: font.label)
+    Text(text_align: .center) {
+      Span("A translation of ")
+      Span("elm-spa-example", href: "https://github.com/rtfeldman/elm-spa-example", underline: true)
+      Span(" by Richard Feldman and contributors. Code licensed under MIT.")
+    }
+  }
+}
+
+/// The bar above all screens.
+export component TopBar {
+  consume router
+  consume session
+  state menu = false
+  // Somebody has signed in or out, here or in another window. What is on the screen belongs to who was here before.
+  watch session.viewer {
+    if router.path != Place.home.path { router.replace(Place.home.path) }
+  }
+
+  Row(
+    role: .navigation,
+    label: "Main",
+    width: .fill,
+    height: control.bar,
+    pad_x: space.xl,
+    gap: space.xs,
+    background: color.surface,
+    border_bottom: Border(color.line),
+    when self.width < 600px { set pad_x = space.md },
+  ) {
+    // With less, there is no room for all links and a long name.
+    let narrow = self.width < 800px
+    // The narrowest phones have no room for two links with all their space, or for one next to the menu.
+    let tiny = self.width < 360px
+    Text(
+      app_name,
+      font: font.heading,
+      role: .link,
+      href: Place.home.path,
+      cursor: .pointer,
+      when hovered { set color = color.text_accent },
+    )
+    Spacer()
+    if let viewer = session.viewer {
+      let mine = Place.profile(viewer.cred.username)
+      let name = viewer.cred.username.text
+      if narrow {
+        if !tiny { BarLink("New Post", to: .new_article) }
+        // Not a `MenuButton`, because that shows the name, and a long one doesn't fit.
+        Button(use Quiet, label: name, expanded: menu, pad_x: space.sm, on click => menu = !menu) {
+          Avatar(name: name, photo: picture(viewer.avatar), diameter: 28px, hidden: true)
+          Icon(.chevron_down, size: control.icon, color: color.text_muted)
+          if menu {
+            Menu(label: name, on close => menu = false) {
+              if tiny {
+                MenuItem("New Post", icon: .pencil, on click => router.push(Place.new_article.path))
+              }
+              MenuItem("Home", icon: .house, on click => router.push(Place.home.path))
+              MenuItem("My Profile", icon: .user, on click => router.push(mine.path))
+              MenuItem("Settings", icon: .settings, on click => router.push(Place.settings.path))
+              MenuItem("Sign out", icon: .log_out, on click => session.sign_out())
+            }
+          }
+        }
+      } else {
+        BarLink("Home", to: .home)
+        BarLink("New Post", to: .new_article)
+        BarLink("Settings", to: .settings)
+        BarLink(name, to: mine) {
+          Avatar(name: name, photo: picture(viewer.avatar), diameter: 24px, hidden: true)
+        }
+        BarLink("Sign out", to: .sign_out)
+      }
+    } else {
+      if !narrow { BarLink("Home", to: .home) }
+      let around = if tiny { space.xs } else { space.md }
+      BarLink("Sign in", to: .sign_in, pad_x: around)
+      BarLink("Sign up", to: .sign_up, pad_x: around)
+    }
+  }
+}
+
+component BarLink {
+  property text: string
+  property to: Place
+  /// In front of the text.
+  property children: View
+  consume router
+  let here = router.path == to.path
+
+  Row(
+    role: .link,
+    label: text,
+    href: to.path,
+    selected: here,
+    height: control.height,
+    pad_x: space.md,
+    gap: space.sm,
+    radius: radius.md,
+    cursor: .pointer,
+    font: font.label,
+    color: if here { color.text } else { color.text_muted },
+    animate: motion.quick,
+    when hovered { set background = color.hover  set color = color.text },
+  ) {
+    children
+    Text(text, max_width: 160px, overflow: .ellipsis)
+  }
+}
+
+/// Signs out and goes to the first screen: `/logout` is an address, so that a link can do it.
+export component SignOut {
+  consume router
+  consume session
+  mount {
+    session.sign_out()
+    router.replace(Place.home.path)
+  }
+  Box()
+}
+
+export component NotFound {
+  Page(title: "Page Not Found") {
+    EmptyState(title: "Not Found", text: "There is nothing at this address.", icon: .compass) {
+      Link("Home", href: Place.home.path)
+    }
+  }
+}
+
+/// What to show to somebody who has to sign in first.
+export component SignInFirst {
+  property title: string
+  property message: string
+  Page(title: title) {
+    EmptyState(title: message, icon: .key_round) { Link("Sign in", href: Place.sign_in.path) }
+  }
+}

@@ -1,0 +1,198 @@
+//! The list of documents: its sections, pages and filter, and what the keys do with it.
+
+import actions.{Action}
+import documents.{Document, in_order}
+import fuzzy.{find_fuzzy, plain_letters}
+import help.{help_height}
+
+/// Rows of one document, with the empty one below it.
+export const item_height = 3
+/// The logo, the sections and empty rows.
+const rows_above = 5
+/// The dots for the pages and empty rows. The help is counted by itself.
+const rows_below = 3
+/// Empty cells at the sides, together.
+export const edges = 6
+
+export enum Filter {
+  case off
+  /// Being typed.
+  case typing
+  case applied
+}
+
+/// All documents, or those that a filter has found. Each remembers its place.
+export struct Section {
+  is_filtered: bool = false
+  page: int = 0
+  cursor: int = 0
+}
+
+export struct Stash {
+  width: int = 80
+  height: int = 24
+  documents: List<Document> = []
+  filter: Filter = .off
+  filter_text: string = ""
+  sections: List<Section> = [Section()]
+  section: int = 0
+  shows_full_help: bool = false
+  /// False while files are being looked for.
+  is_loaded: bool = false
+  /// The document that is being read.
+  opening: Document? = none
+  error: string? = none
+  shows_error: bool = false
+
+  computed is_typing: bool = filter == .typing
+  /// Whether all keys are shown. The original pushes the documents out of a window that is too low for both.
+  computed has_full_help: bool = shows_full_help && height >= rows_above + item_height + 6 + rows_below
+  computed current: Section = sections[section]
+
+  /// The documents that fit the filter, best first. All of them when nothing has been typed.
+  computed found: List<Document> = if filter_text == "" {
+    documents
+  } else {
+    find_fuzzy(filter_text, documents.map(d => plain_letters(d.name))).map(m => documents[m.index])
+  }
+
+  computed visible: List<Document> = if is_typing || current.is_filtered { found } else { documents }
+
+  /// Documents on one page.
+  computed per_page: int = max((height - rows_above - help_height(self) - rows_below) / item_height, 1)
+  computed pages: int = max((visible.count + per_page - 1) / per_page, 1)
+  computed page: int = min(current.page, pages - 1)
+  computed on_page: List<Document> = visible.slice(page * per_page, (page + 1) * per_page)
+  computed chosen: Document? = on_page.get(current.cursor)
+
+  mutating func resize(width: int, height: int) {
+    self.width = width
+    self.height = height
+    keep_in_bounds()
+  }
+
+  /// Takes documents in. One that is there already is replaced.
+  mutating func add(more: List<Document>) {
+    let paths = Set.from(more.map(d => d.path))
+    documents = in_order(documents.filter(d => !paths.contains(d.path)).concat(more))
+    keep_in_bounds()
+  }
+
+  /// A document was written in this program.
+  mutating func set_written(path: string, at: Instant) {
+    documents = documents.map(d => if d.path == path { d.with(written_at: at) } else { d })
+  }
+
+  mutating func move_to(page: int, cursor: int) {
+    sections[section].page = clamp(page, 0, pages - 1)
+    sections[section].cursor = max(cursor, 0)
+    keep_in_bounds()
+  }
+
+  mutating func keep_in_bounds() {
+    sections[section].page = page
+    sections[section].cursor = clamp(current.cursor, 0, max(on_page.count - 1, 0))
+  }
+
+  mutating func up() {
+    if current.cursor > 0 {
+      move_to(page, current.cursor - 1)
+    } else if page > 0 {
+      move_to(page - 1, per_page - 1)
+    }
+  }
+
+  mutating func down() {
+    if current.cursor + 1 < on_page.count {
+      move_to(page, current.cursor + 1)
+    } else if page + 1 < pages {
+      move_to(page + 1, 0)
+    }
+  }
+
+  mutating func change_section(by: int) {
+    section = (section + by + sections.count) % sections.count
+    keep_in_bounds()
+  }
+
+  mutating func open(document: Document) -> Action? {
+    opening = document
+    return .open(document)
+  }
+
+  /// Opens a document that was clicked, and goes to it.
+  mutating func choose(document: Document) -> Action? {
+    if is_typing { let _ = finish_filter() }
+    if let i = visible.find_index(d => d.path == document.path) { move_to(i / per_page, i % per_page) }
+    return open(document)
+  }
+
+  /// What a key does while no filter is being typed.
+  mutating func press(key: string) -> Action? {
+    if shows_error {
+      shows_error = false
+      return none
+    }
+    match key {
+      case "k" | "ctrl+k" | "up" => up()
+      case "j" | "ctrl+j" | "down" => down()
+      case "g" | "home" => move_to(0, 0)
+      case "G" | "end" => move_to(pages - 1, per_page - 1)
+      case "h" | "left" | "pgup" | "b" | "u" => move_to(page - 1, current.cursor)
+      case "l" | "right" | "pgdown" | "f" | "d" => move_to(page + 1, current.cursor)
+      case "tab" | "L" => change_section(by: 1)
+      case "shift+tab" | "H" => change_section(by: -1)
+      case "esc" => clear_filter()
+      case "/" {
+        filter = .typing
+        move_to(0, 0)
+      }
+      case "?" {
+        shows_full_help = !shows_full_help
+        keep_in_bounds()
+      }
+      case "!" => shows_error = error != none
+      case "enter" => if let chosen = chosen { return open(chosen) }
+      case "e" => if let chosen = chosen { return .edit(chosen) }
+      case "r" {
+        documents = []
+        is_loaded = false
+        return .search
+      }
+      case "F" {
+        is_loaded = false
+        return .search
+      }
+      case _ {}
+    }
+    return none
+  }
+
+  mutating func type_filter(text: string) {
+    filter_text = text
+    move_to(0, 0)
+  }
+
+  /// Goes to the list of what was found, or opens it when it is only one.
+  mutating func finish_filter() -> Action? {
+    if documents.is_empty { return none }
+    let found = found
+    if found.count <= 1 || filter_text == "" {
+      clear_filter()
+      return if found.count == 1 { open(found[0]) } else { none }
+    }
+    if !sections.any(s => s.is_filtered) { sections.push(Section(is_filtered: true)) }
+    section = sections.count - 1
+    filter = .applied
+    move_to(0, 0)
+    return none
+  }
+
+  mutating func clear_filter() {
+    filter = .off
+    filter_text = ""
+    sections = sections.filter(s => !s.is_filtered)
+    section = 0
+    keep_in_bounds()
+  }
+}

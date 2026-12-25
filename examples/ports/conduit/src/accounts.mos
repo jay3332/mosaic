@@ -1,0 +1,87 @@
+//! Signing in, and making an account.
+
+import api.{sign_in, sign_up}
+import form_page.{FormPage}
+import forms.{SignInForm, SignUpForm, at_field}
+import models.{Viewer}
+import places.{Place}
+import session.{session}
+
+export component SignInScreen {
+  consume router
+  consume session
+  state form = SignInForm()
+
+  FormPage<Viewer>(
+    title: "Login",
+    heading: "Sign in",
+    fields: ["email", "password"],
+    action: "Sign in",
+    aside: Link("Need an account?", href: Place.sign_up.path),
+    ask: () => form.check().map(sign_in),
+    on done(viewer) {
+      session.sign_in(viewer)
+      router.replace(Place.home.path)
+    },
+    view: (problems, send) => Column(gap: space.lg) {
+      TextField(
+        label: "Email",
+        value: bind form.email,
+        input: .email,
+        error: at_field(problems, "email"),
+        autofocus: true,
+        on submit => send(),
+      )
+      TextField(
+        label: "Password",
+        value: bind form.password,
+        input: .password,
+        error: at_field(problems, "password"),
+        on submit => send(),
+      )
+    },
+  )
+}
+
+export component SignUpScreen {
+  consume router
+  consume session
+  state form = SignUpForm()
+
+  FormPage<Viewer>(
+    title: "Register",
+    heading: "Sign up",
+    fields: ["username", "email", "password"],
+    action: "Sign up",
+    aside: Link("Have an account?", href: Place.sign_in.path),
+    ask: () => form.check().map(sign_up),
+    on done(viewer) {
+      session.sign_in(viewer)
+      router.replace(Place.home.path)
+    },
+    view: (problems, send) => Column(gap: space.lg) {
+      TextField(
+        label: "Username",
+        value: bind form.username,
+        error: at_field(problems, "username"),
+        autofocus: true,
+        on submit => send(),
+      )
+      TextField(
+        label: "Email",
+        value: bind form.email,
+        input: .email,
+        error: at_field(problems, "email"),
+        on submit => send(),
+      )
+      TextField(
+        label: "Password",
+        value: bind form.password,
+        input: .new_password,
+        hint: "At least 6 characters",
+        error: at_field(problems, "password"),
+        on submit => send(),
+      )
+    },
+  )
+}

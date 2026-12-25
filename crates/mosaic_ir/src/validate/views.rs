@@ -272,7 +272,7 @@ impl<'a> Validator<'a> {
         let cases = &self.program.enums[*id].cases;
         let fits = |case: usize, ty: TyId| {
             let payload = cases.get(case).and_then(|c| c.payload.first());
-            payload.is_some_and(|(_, p)| matches(&self.program.types, *p, env, ty))
+            payload.is_some_and(|(_, p)| matches(self.program, *p, env, ty))
         };
         fits(0, value) && error.is_some_and(|e| fits(1, e))
     }
@@ -432,8 +432,12 @@ impl<'a> Validator<'a> {
                 let ty = iter.expr.ty;
                 self.code(at, iter, ty);
                 let item = match (range, self.program.types.get(ty)) {
-                    (Some(_), Ty::Tuple(ends)) if ends[..] == [TypeTable::INT; 2] => {
-                        Some(TypeTable::INT)
+                    (Some(_), Ty::Tuple(ends))
+                        if ends.len() == 2
+                            && ends[0] == ends[1]
+                            && matches!(self.program.types.get(ends[0]), Ty::Int(_)) =>
+                    {
+                        Some(ends[0])
                     }
                     (Some(_), Ty::Error) => Some(TypeTable::ERROR),
                     (Some(_), _) => None,
@@ -594,10 +598,9 @@ impl<'a> Validator<'a> {
                     };
                     let env = Env::for_use(decl.generics.len(), &usage.type_args, at.generics)
                         .unwrap_or(Env::SAME);
-                    let types = &self.program.types;
                     let fits = params.len() == event.params.len()
                         && (event.params.iter().zip(&params))
-                            .all(|((_, a), b)| matches(types, *a, env, *b));
+                            .all(|((_, a), b)| matches(self.program, *a, env, *b));
                     self.ensure(fits, || {
                         format!(
                             "handler `{}` doesn't take what `{}` gives",

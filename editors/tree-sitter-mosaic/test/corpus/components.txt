@@ -16,6 +16,8 @@ export component Counter<T> {
   consume theme, router
   watch n { log(n) }
   watch (n, seen) needs { net } { sync() }
+  watch n => half = n / 2
+  watch (n, seen) needs { net } => sync()
   mount { start() }
   mount needs { net } { load() }
   semantics(role: .button, label: "Count $n")
@@ -100,6 +102,22 @@ export component Counter<T> {
           (call_expression
             (identifier)
             (arguments))))
+      (watch_declaration
+        (identifier)
+        (assignment
+          (identifier)
+          (binary_expression
+            (identifier)
+            (integer))))
+      (watch_declaration
+        (tuple
+          (identifier)
+          (identifier))
+        (needs_clause
+          (identifier))
+        (call_expression
+          (identifier)
+          (arguments)))
       (mount_declaration
         (block
           (call_expression
@@ -506,6 +524,11 @@ service Clock {
 }
 service FakeClock for Clock { func now() -> int = 3 }
 export service files { }
+service session {
+  state token: string?
+  computed signed_in: bool
+  func logout()
+}
 
 --------------------------------------------------------------------------------
 
@@ -534,7 +557,20 @@ export service files { }
   (service_declaration
     (modifiers)
     (identifier)
-    (component_body)))
+    (component_body))
+  (service_declaration
+    (identifier)
+    (component_body
+      (state_declaration
+        (identifier)
+        (optional_type
+          (type_identifier)))
+      (computed_declaration
+        (identifier)
+        (type_identifier))
+      (function_declaration
+        (identifier)
+        (parameters)))))
 
 ================================================================================
 Gestures and platform views

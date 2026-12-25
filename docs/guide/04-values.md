@@ -103,7 +103,7 @@ There are four ways to deal with it:
 - `a ?? b` takes `b` if `a` is nothing: `titles.first ?? "missing"`.
 - `if let pages = … { … }` does something only if there is a value, and calls it `pages`.
 - `let pages = … else { return … }` leaves the function if there is none. After that, `pages` is certain.
-- `title?.count` asks further only if there is something, and gives nothing otherwise.
+- `title?.count` asks further only if there is something, and gives nothing otherwise. In the same way, `book?.pages += 1` changes a `var` or a state only if there is something in it.
 
 ## Things of your own
 
@@ -150,6 +150,43 @@ export component App {
 - Where it is clear which enum is meant, a dot and the case are enough: `.finished`.
 
 To get a book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
+
+## Numbers and dates for people
+
+`"$n"` writes a number the same way everywhere: `38200.5`. People like it better as `38,200.5`, and in Germany as `38.200,5`. `.text()` writes a value as people read it, and it has some relatives:
+
+```mosaic
+const due = Date(2026, 12, 24)
+
+export component App {
+  state copies = 38200
+  state price = 89.5
+  state writers = ["Austen", "Butler", "Morrison"]
+
+  Column(pad: space.xl, gap: space.sm) {
+    Text("${copies.text()} copies for ${price.money("EUR")} each")
+    Text("By ${writers.listed()}")
+    Text("Back by ${due.text(.long)}, ${due.ago(Date(2026, 12, 21))}")
+  }
+}
+```
+
+![Three lines: 38,200 copies for €89.50 each, By Austen, Butler, and Morrison, and Back by December 24, 2026, in 3 days](for-people.png)
+
+| Written | Gives |
+|---|---|
+| `copies.text()`, `price.text(digits: 2)` | `38,200`, `89.50` |
+| `copies.compact()` | `38K`, where there is little room |
+| `price.money("EUR")` | `€89.50` |
+| `share.text()`, for a `Ratio` | `45%` |
+| `length.unit(.kilometer)` | `12.5 km` |
+| `day.text()`, `day.text(.long)`, `day.text(.full)` | `Dec 24, 2026`, `December 24, 2026`, `Thursday, December 24, 2026` |
+| `time.text()` | `6:05 PM` |
+| `(90min).text()` | `1 hr, 30 min` |
+| `day.ago(today)` | `yesterday`, `in 3 days` |
+| `names.listed()` | `Austen, Butler, and Morrison` |
+
+Don't put these together from pieces, as in `"€${price}"`: the sign stands behind the number in half of Europe. `"$n"` and `day.iso` are right for files, addresses and other programs, which want the same text everywhere.
 
 ## Everything is a value
 

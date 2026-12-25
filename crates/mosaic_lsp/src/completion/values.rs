@@ -14,6 +14,20 @@ use crate::analysis::Analysis;
 use crate::declared::{item_at, name_of};
 use crate::theme::Look;
 
+/// Types that most declarations are made of.
+const USUAL_TYPES: &[&str] = &["string", "int", "bool", "float", "List", "Map"];
+
+/// Components that most views are made of.
+const USUAL_VIEWS: &[&str] = &[
+    "Text",
+    "Row",
+    "Column",
+    "Button",
+    "Icon",
+    "Image",
+    "TextField",
+];
+
 impl List<'_> {
     /// All names that the checker has found for the place.
     pub fn values(&mut self, in_view: bool) {
@@ -24,7 +38,7 @@ impl List<'_> {
         let look = Look::of(&self.probe.project);
         let before = self.before_dot();
         for choice in &choices {
-            if self.is_wrong(choice) {
+            if self.is_wrong(&analysis, choice) {
                 continue;
             }
             let kind = Kind::of(choice.kind, choice.origin);
@@ -67,8 +81,21 @@ impl List<'_> {
     }
 
     /// Whether something that has a name in the place makes no sense there.
-    fn is_wrong(&self, choice: &Choice) -> bool {
+    fn is_wrong(&self, analysis: &Analysis, choice: &Choice) -> bool {
+        if choice.kind == ChoiceKind::Other {
+            // They have a name, but aren't values.
+            let item = choice.definition.and_then(|id| item_of(analysis, id));
+            if item
+                .is_some_and(|item| matches!(item.kind, ItemKind::App(_) | ItemKind::Template(_)))
+            {
+                return true;
+            }
+        }
+        let before = self.probe.around.before.map(|token| token.kind);
         match self.place {
+            Place::Value if before == Some(TokenKind::Render) => {
+                !matches!(choice.kind, ChoiceKind::Component | ChoiceKind::Module)
+            }
             Place::Service => !matches!(
                 choice.kind,
                 ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module
@@ -89,11 +116,19 @@ impl List<'_> {
             Origin::Module => 20,
             Origin::Library => 30,
         };
-        // Nothing begins with a group of tokens but a value.
-        if choice.kind == ChoiceKind::Group
-            && matches!(self.place, Place::Statement { .. } | Place::Member(_))
-        {
-            rank += 40;
+        // Nothing begins with a group of tokens but a value. Where a token fits, all of them are offered with their groups.
+        if choice.kind == ChoiceKind::Group {
+            return match self.place {
+                Place::Statement { .. } | Place::Member(_) => 40,
+                _ => 24,
+            };
+        }
+        if choice.origin == Origin::Library {
+            rank -= match self.place {
+                Place::Type if USUAL_TYPES.contains(&choice.name.as_str()) => 15,
+                _ if in_view && USUAL_VIEWS.contains(&choice.name.as_str()) => 2,
+                _ => 0,
+            };
         }
         if in_view {
             rank += match choice.kind {
@@ -104,13 +139,18 @@ impl List<'_> {
                     _ => 25,
                 },
             };
-        }
-        if let (Some(wanted), Some(ty)) = (self.here.wanted, choice.ty) {
-            let is_type = matches!(choice.kind, ChoiceKind::Type | ChoiceKind::Trait);
-            rank += match fits(analysis, ty, wanted) {
-                true if !is_type => -30,
-                // Its members can still fit.
-                _ => 5,
+        } else if let Some(wanted) = self.here.wanted.filter(|ty| *ty != TypeTable::VIEW) {
+            rank += match choice.ty {
+                // A struct is made by calling its name. Of others, members can still fit.
+                _ if choice.kind == ChoiceKind::Type => {
+                    match is_named(analysis, wanted, choice.name) {
+                        true => -30,
+                        false => 5,
+                    }
+                }
+                Some(ty) if choice.kind != ChoiceKind::Trait && fits(analysis, ty, wanted) => -30,
+                Some(_) => 5,
+                None => 0,
             };
         }
         rank
@@ -183,7 +223,8 @@ impl List<'_> {
         let look = Look::of(&self.probe.project);
         let text = self.question.text();
         let param = self.param_name();
-        for (i, choice) in std::mem::take(&mut self.here.implied).iter().enumerate() {
+        let is_many = self.here.implied.len() > 40;
+        for choice in &std::mem::take(&mut self.here.implied) {
             let name = choice.name.as_str();
             let mut entry = Entry::new(
                 format!(".{name}"),
@@ -191,7 +232,8 @@ impl List<'_> {
                 -10,
             );
             entry.filter = Some(name.to_owned());
-            entry.rank += i32::from(i >= 40);
+            // One of many, such as an icon, is less likely than what has only a few possibilities.
+            entry.rank += i32::from(is_many) * 14;
             // Functions that make a value are needed much less often than cases and constants.
             entry.rank += i32::from(choice.kind == ChoiceKind::Func) * 25;
             entry.definition = choice.definition;
@@ -373,11 +415,11 @@ impl List<'_> {
             .filter(|file| *file == own || project.is_std(*file))
         {
             for item in &project.parsed(file).module.items {
-                if let Some(entry) = template(&project, item, of, 0) {
-                    if file == own || item.exported {
-                        known.extend(name_of(item).map(|name| name.name));
-                        self.entries.push(entry);
-                    }
+                if (file == own || item.exported)
+                    && let Some(entry) = template(&project, item, of, 0)
+                {
+                    known.extend(name_of(item).map(|name| name.name));
+                    self.entries.push(entry);
                 }
             }
         }
@@ -617,5 +659,14 @@ fn goes_with(argument: Option<&str>, group: &str) -> bool {
         }
         "control" => argument.contains("height") || argument.contains("size"),
         _ => argument == group,
+    }
+}
+
+/// Whether a type is a struct with this name.
+fn is_named(analysis: &Analysis, ty: TyId, name: Symbol) -> bool {
+    let program = &analysis.checked.program;
+    match program.types.get(below(analysis, ty)) {
+        Ty::Struct(id, _) => program.structs[*id].name == name,
+        _ => false,
     }
 }

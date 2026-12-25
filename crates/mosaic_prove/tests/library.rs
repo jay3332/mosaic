@@ -7,20 +7,84 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use mosaic_base::{SourceMap, render};
+use mosaic_base::{SourceMap, Span, render};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::{CompId, Program};
+use mosaic_ir::{CompId, Expr, ExprKind, Program, Theme};
 use mosaic_prove::check::{Checker, Options};
 use mosaic_prove::prove::Prover;
 
 /// The share of components, in percent, for which there has to be an answer.
 const ANSWERED: usize = 85;
 
+/// The values of the standard theme as constants: `color.text` is `color_text`.
+fn theme_as_constants() -> String {
+    let theme = include_str!("../../../std/ui/theme.mos");
+    let (_, theme) = theme.split_once("export theme Base {\n").expect("a theme");
+    let (theme, _) = theme.split_once("\n}\n").expect("its end");
+    let lines = || {
+        theme
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+    };
+    let groups: Vec<_> = lines()
+        .filter_map(|line| line.strip_prefix("  ")?.strip_suffix(" {"))
+        .filter(|name| name.chars().all(|c| c.is_ascii_lowercase()))
+        .collect();
+    let mut group = None;
+    let mut out = String::new();
+    for line in lines() {
+        if let Some(name) = groups.iter().find(|name| line == format!("  {name} {{")) {
+            group = Some(name);
+        } else if group.is_some() && line == "  }" {
+            group = None;
+        } else if let Some(name) = group
+            && line.starts_with(|c: char| c == ' ')
+            && !line.starts_with("     ")
+            && !line.is_empty()
+        {
+            out += &format!("const {name}_{}\n", line.trim_start());
+        } else {
+            out += &format!("{line}\n");
+        }
+    }
+    for name in groups {
+        for before in [" ", "(", "-"] {
+            out = out.replace(&format!("{before}{name}."), &format!("{before}{name}_"));
+        }
+    }
+    out
+}
+
+/// Gives the program the standard theme, as long as the checker makes only the names and types of tokens.
+fn add_theme(program: &mut Program) {
+    if !program.themes.is_empty() {
+        return;
+    }
+    let global = |name: String| {
+        let mut all = program.globals.iter_enumerated();
+        let (id, _) = all.find(|(_, global)| global.name == name.as_str())?;
+        Some(ExprKind::Global(id))
+    };
+    let tokens = program.tokens.iter().map(|token| Expr {
+        kind: global(token.name.as_str().replace('.', "_"))
+            .unwrap_or_else(|| panic!("no value for `{}`", token.name)),
+        ty: token.ty,
+        span: Span::default(),
+    });
+    let theme = Theme {
+        name: "Base".into(),
+        values: tokens.collect(),
+        spans: program.tokens.iter().map(|_| Span::default()).collect(),
+        span: Span::default(),
+    };
+    program.themes.push(theme);
+}
+
 /// Every component of a file, of the parts of the library that it uses, and of those that need no types. `None` if the file has mistakes,
 /// which is for another test to say.
 fn compile(path: &str, source: &str) -> Option<(Project, Program)> {
-    let project = Project::single(path, source);
+    let project = Project::single(path, format!("{source}\n{}", theme_as_constants()));
     let checked = mosaic_check::check(&project);
     if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
         println!("{path} isn't looked at: {}", found.message);
@@ -30,7 +94,8 @@ fn compile(path: &str, source: &str) -> Option<(Project, Program)> {
         keep_all: true,
         ..MonoOptions::default()
     };
-    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let mut program = mono_with(checked.program, &options).expect("a program that ends");
+    add_theme(&mut program);
     Some((project, program))
 }
 

@@ -92,7 +92,7 @@ pub(super) struct Arg<'a> {
     pub span: Span,
     /// The parameter that it is for.
     pub param: Option<usize>,
-    class: Class,
+    pub(super) class: Class,
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,
@@ -186,7 +186,7 @@ impl<'a> Body<'_, 'a> {
                 *slot = Some(want);
             }
         }
-        self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
 
         for arg in &args {
@@ -206,6 +206,7 @@ impl<'a> Body<'_, 'a> {
         let found: Vec<Option<TyId>> = type_args.iter().map(|t| Some(*t)).collect();
         if !failed {
             self.check_bounds(&sig, &type_args, given);
+            self.c.no_painter_from_action(given.name, ret, &type_args);
         }
 
         // Everything has its final type now.
@@ -296,6 +297,16 @@ impl<'a> Body<'_, 'a> {
 
     /// The arguments that are values. Others belong to components.
     pub(super) fn arguments(&mut self, given: Given<'a>, failed: &mut bool) -> Vec<Arg<'a>> {
+        self.arguments_with(given, false, failed)
+    }
+
+    /// The same for a template, where `raw` marks a literal that isn't from the theme on purpose.
+    pub(super) fn arguments_with(
+        &mut self,
+        given: Given<'a>,
+        takes_raw: bool,
+        failed: &mut bool,
+    ) -> Vec<Arg<'a>> {
         let mut args = Vec::with_capacity(given.args.len());
         for arg in given.args {
             let problem = match &arg.kind {
@@ -312,6 +323,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
+                        ArgMode::Raw if takes_raw => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
@@ -363,8 +375,10 @@ impl<'a> Body<'_, 'a> {
         if want == TypeTable::ERROR || !self.c.is_open(ret) {
             return None;
         }
-        if !matches!(self.c.kind(ret), Ty::Optional(_)) {
-            want = self.c.below_optionals(want);
+        if !matches!(self.c.kind(ret), Ty::Optional(_))
+            && let Ty::Optional(inner) = *self.c.kind(want)
+        {
+            want = inner;
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {
@@ -408,7 +422,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
             });
             if !is_open {
-                arg.found = Some(self.check(arg.value, ty));
+                arg.found = Some(self.check_argument(sig, param, arg.value, ty));
                 arg.done = true;
                 continue;
             }
@@ -504,6 +518,7 @@ impl<'a> Body<'_, 'a> {
 
     fn flexible_arguments(
         &mut self,
+        sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &mut [Option<TyId>],
@@ -522,7 +537,7 @@ impl<'a> Body<'_, 'a> {
             };
             let ty = self.c.fill(types[param], known);
             if !self.c.is_open(ty) {
-                arg.found = Some(self.check(value, ty));
+                arg.found = Some(self.check_argument(sig, param, value, ty));
                 arg.done = true;
                 continue;
             }
@@ -533,6 +548,7 @@ impl<'a> Body<'_, 'a> {
             let found = self.value(value, None);
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
+                self.wrong_argument(sig, param, types[param], known, &found, value);
             }
             arg.found = Some(found);
         }
@@ -588,7 +604,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn default_for(
+    pub(super) fn default_for(
         &mut self,
         of: Defaults,
         param: u32,
@@ -606,7 +622,12 @@ impl<'a> Body<'_, 'a> {
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    fn keep_order(&mut self, values: &mut [Option<Expr>], order: &[usize], before: &mut Vec<Stmt>) {
+    pub(super) fn keep_order(
+        &mut self,
+        values: &mut [Option<Expr>],
+        order: &[usize],
+        before: &mut Vec<Stmt>,
+    ) {
         let mut last = None;
         let mut in_order = true;
         for param in order {
@@ -647,7 +668,7 @@ impl<'a> Body<'_, 'a> {
 /// Whether a parameter is declared with a type of functions without effects.
 fn must_be_pure(c: &Checker<'_>, sig: &Sig, param: usize) -> bool {
     let ty = c.below_optionals(sig.params[param].ty);
-    matches!(c.kind(ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID)
+    matches!(c.kind(ty), Ty::Func { .. }) && !c.is_action(ty)
 }
 
 /// The function of a lambda that was converted to the type of its place.

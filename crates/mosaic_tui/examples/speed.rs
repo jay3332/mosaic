@@ -1,10 +1,12 @@
 //! How long a screen takes, and how many bytes. `cargo run --release -p mosaic_tui --example speed`
+//!
+//! With a word after it, only what has that in its name is measured.
 
 use std::time::Instant;
 
 use mosaic_abi::{NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value,
+    ArrangeCx, Canvas, EventData, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value,
 };
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Screen};
 
@@ -116,53 +118,75 @@ impl Program {
         }
     }
 
-    /// Microseconds for the scene and for the screen.
-    fn frame(&mut self) -> (f64, f64) {
+    fn frame(&mut self) -> Took {
         self.now += 16.0;
         let start = Instant::now();
         let frame = self.scene.frame(self.now, &mut Nobody);
         let middle = Instant::now();
-        self.show(&frame);
-        (
-            (middle - start).as_secs_f64() * 1e6,
-            middle.elapsed().as_secs_f64() * 1e6,
-        )
-    }
-
-    fn show(&mut self, frame: &Frame) {
         self.bytes.clear();
-        self.screen.show(&self.scene, frame);
+        self.screen.show(&self.scene, &frame);
         self.screen.flush(&mut self.bytes);
+        let end = Instant::now();
+        let cells = |r: &mosaic_paint::IRect| {
+            let across = (r.right + 7).div_euclid(8) - r.left.div_euclid(8);
+            across * ((r.bottom + 15).div_euclid(16) - r.top.div_euclid(16))
+        };
+        Took {
+            scene: (middle - start).as_secs_f64() * 1e6,
+            screen: (end - middle).as_secs_f64() * 1e6,
+            painted: frame.damage.iter().map(cells).sum(),
+            bytes: self.bytes.len(),
+        }
     }
 }
 
+/// What a frame took.
+struct Took {
+    /// Microseconds for the scene, and for the screen.
+    scene: f64,
+    screen: f64,
+    /// Cells.
+    painted: i32,
+    bytes: usize,
+}
+
 /// The middle one of many, because other programs use the same processor.
-fn report(what: &str, count: usize, mut run: impl FnMut(usize) -> (f64, f64, usize)) {
-    let mut all: Vec<_> = (0..count).map(&mut run).collect();
-    let mut middle = |key: fn(&(f64, f64, usize)) -> f64| {
+fn report(what: &str, count: usize, run: impl FnMut(usize) -> Took) {
+    if std::env::args()
+        .nth(1)
+        .is_some_and(|word| !what.contains(&word))
+    {
+        return;
+    }
+    let mut all: Vec<_> = (0..count).map(run).collect();
+    let last = &all[count - 1];
+    let (painted, bytes) = (last.painted, last.bytes);
+    let mut middle = |key: fn(&Took) -> f64| {
         all.sort_by(|a, b| key(a).total_cmp(&key(b)));
         (key(&all[0]), key(&all[count / 2]))
     };
-    let (scene, screen) = (middle(|v| v.0), middle(|v| v.1));
-    let bytes = middle(|v| v.2 as f64).1;
+    let (scene, screen) = (middle(|v| v.scene), middle(|v| v.screen));
     println!(
-        "{what:34} scene {:8.1} µs (best {:8.1})   screen {:8.1} µs (best {:8.1})   {bytes:7.0} bytes",
+        "{what:<28} scene {:>8.1} µs (best {:>7.1})   screen {:>7.1} µs (best {:>7.1})   {painted:>6} cells painted   {bytes:>6} bytes",
         scene.1, scene.0, screen.1, screen.0
     );
 }
 
 fn main() {
-    report("A new program", 20, |_| {
-        let mut program = Program::new();
-        let (scene, screen) = program.frame();
-        (scene, screen, program.bytes.len())
-    });
+    println!("{COLUMNS} × {ROWS} cells");
+    report("A new program", 20, |_| Program::new().frame());
     let mut program = Program::new();
     program.frame();
     report("Everything painted and sent", 300, |_| {
+        program.screen.resize(COLUMNS, ROWS);
+        Took {
+            painted: COLUMNS * ROWS,
+            ..program.frame()
+        }
+    });
+    report("Everything sent", 300, |_| {
         program.screen.forget();
-        let (scene, screen) = program.frame();
-        (scene, screen, program.bytes.len())
+        program.frame()
     });
     let line = program.names["line"];
     report("A changed line", 1000, |n| {
@@ -170,19 +194,14 @@ fn main() {
             "Saved file number {n} of a thousand, and that is a line of nearly a hundred letters or so."
         );
         program.scene.set(line, 0, 1, string(&words));
-        let (scene, screen) = program.frame();
-        (scene, screen, program.bytes.len())
+        program.frame()
     });
     let list = program.names["list"];
     report("Three lines further down", 60, |n| {
         program
             .scene
             .scroll_to(list, Point::new(0.0, (n + 1) as f32 * 48.0));
-        let (scene, screen) = program.frame();
-        (scene, screen, program.bytes.len())
+        program.frame()
     });
-    report("Nothing changed", 1000, |_| {
-        let (scene, screen) = program.frame();
-        (scene, screen, program.bytes.len())
-    });
+    report("Nothing changed", 1000, |_| program.frame());
 }

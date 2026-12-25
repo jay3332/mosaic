@@ -280,6 +280,9 @@ export component Player<T:Equatable>{
   async computed lyrics = await net.get(track.id)
   consume theme
   watch track.id { reload() }
+  watch  query=>open=true
+  watch (query,open) needs {net} =>{ b() }
+  watch track.id needs {net}=>b()
   mount { a() }
 
   mount needs {net} { b() }
@@ -301,6 +304,9 @@ export component Player<T: Equatable> {
   async computed lyrics = await net.get(track.id)
   consume theme
   watch track.id { reload() }
+  watch query => open = true
+  watch (query, open) needs { net } { b() }
+  watch track.id needs { net } => b()
   mount { a() }
 
   mount needs { net } { b() }
@@ -705,14 +711,40 @@ const k = true && none == x
 const l = forall a, b in c where d > 1 { a == b }
 const m = exists a in c { a }
 
+=== functions are no table
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> = refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+---
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+
 === render
 test "a" {
-  let v = render Counter(start:1) with{a:b(),c} at(320px,200px)
+  let v = render Counter(start:1) with{a:b(),c} at(320px,200px,)
+  let v = render Editor(file: "a.c", start: "a long text of words", more: "another long text of words") with { clock: TestClock(), log } at (640px, 384px)
+  let v = render Editor("a.c") with { clock: TestClock(), files: FakeFiles(broken: true), log: Log() } at (640px, 384px)
+  let v = render Editor("a.c") with { clock } at (
+    640px, // as wide as a page
+    384px)
   let v = render CommandPalette(commands: [Command("Open", run: () => ran.add("open")), Command("Save", run: () => ran.add("save"))])
 }
 ---
 test "a" {
   let v = render Counter(start: 1) with { a: b(), c } at (320px, 200px)
+  let v = render Editor(file: "a.c", start: "a long text of words", more: "another long text of words") with {
+    clock: TestClock(),
+    log,
+  } at (640px, 384px)
+  let v = render Editor("a.c") with {
+    clock: TestClock(),
+    files: FakeFiles(broken: true),
+    log: Log(),
+  } at (640px, 384px)
+  let v = render Editor("a.c") with { clock } at (
+    640px, // as wide as a page
+    384px,
+  )
   let v = render CommandPalette(commands: [
     Command("Open", run: () => ran.add("open")),
     Command("Save", run: () => ran.add("save")),

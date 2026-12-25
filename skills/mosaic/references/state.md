@@ -20,7 +20,7 @@ component Order {
   computed price = 4.5 * float(count)       // derived, so not a state
   Column(gap: space.md) {
     Stepper(value: bind count)               // same as: value: count, on change(v) => count = v
-    Text("€${price.fixed(2)}")
+    Text(price.money("EUR"))
   }
 }
 ```
@@ -51,6 +51,8 @@ component CartButton {
   Button(on click => cart.add(product)) { "Add (${cart.items.count})" }
 }
 ```
+
+A service can leave to its implementations what differs: `func logout()` without a body, and beside such a function `state token: string?` and `computed signed_in: bool` without a value. `service Local for session { … }` must have them all.
 
 Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
 A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
@@ -120,7 +122,7 @@ component Editor {
 - Everything a component started stops when it goes away.
 - That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 - `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
-- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time.
+- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 
 ## Screens
 
@@ -134,8 +136,7 @@ app Shop {
 }
 
 component Home {
-  consume router
-  Button(on click => router.push("/product/42")) { "Open" }
+  Button(href: "/product/42") { "Open" }
 }
 
 component ProductScreen {
@@ -144,7 +145,7 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns.
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`.
 
 ## The system
 

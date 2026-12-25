@@ -2,105 +2,12 @@
 
 mod common;
 
-use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use mosaic_interp::platform::Memory;
-use mosaic_interp::testing::items;
-use mosaic_interp::{Code, Look, Options, Runtime};
-use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
-
-/// A running program and its clock.
-struct Shown {
-    rt: Runtime,
-    now: f64,
-}
-
-impl Shown {
-    fn with(source: &str, options: Options) -> Self {
-        let mut rt = Runtime::new(
-            Rc::new(common::lower(source)),
-            Box::new(Memory::default()),
-            options,
-        );
-        rt.start(None, 0.0);
-        let mut shown = Self { rt, now: 0.0 };
-        for window in shown.rt.windows().collect::<Vec<_>>() {
-            shown.resize(window, 400.0, 300.0);
-        }
-        shown.frame(0.0);
-        shown
-    }
-
-    fn new(source: &str) -> Self {
-        Self::with(source, common::options())
-    }
-
-    fn resize(&mut self, window: u32, width: f32, height: f32) {
-        self.rt.input(
-            window,
-            Input::Resize {
-                size: Size::new(width, height),
-                scale: 1.0,
-                insets: [0.0; 4],
-            },
-        );
-    }
-
-    /// Lets time pass, and makes a frame of each window.
-    fn frame(&mut self, by: f64) {
-        self.now += by;
-        for window in self.rt.windows().collect::<Vec<_>>() {
-            self.rt.frame(window, self.now);
-        }
-    }
-
-    fn pointer(&mut self, window: u32, action: PointerAction, id: i32, x: f32, y: f32) -> bool {
-        self.rt.input(
-            window,
-            Input::Pointer {
-                time: self.now,
-                action,
-                position: Point::new(x, y),
-                kind: if id == 0 {
-                    PointerKind::Mouse
-                } else {
-                    PointerKind::Touch
-                },
-                id,
-                button: Button::Primary,
-                pressure: 1.0,
-                modifiers: Modifiers::default(),
-            },
-        )
-    }
-
-    fn click(&mut self, window: u32, x: f32, y: f32) {
-        self.pointer(window, PointerAction::Down, 0, x, y);
-        self.pointer(window, PointerAction::Up, 0, x, y);
-        self.frame(0.0);
-    }
-
-    fn printed(&mut self) -> String {
-        common::printed(&mut self.rt).join("; ")
-    }
-
-    /// The names of everything that a window shows.
-    fn labels(&mut self, window: u32) -> String {
-        let scene = self.rt.window_scene(window);
-        items(scene)
-            .into_iter()
-            .map(|item| item.label.to_string())
-            .filter(|label| !label.is_empty())
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-
-    fn stopped(&self) -> Option<Code> {
-        self.rt.stopped().map(|trap| trap.code())
-    }
-}
+use common::shown::Shown;
+use mosaic_interp::{Code, Look, Options};
+use mosaic_scene::PointerAction;
 
 #[test]
 fn routes_show_components_and_keep_their_state() {
@@ -423,4 +330,42 @@ component App {
     let span = trap.span().expect("a place");
     assert_eq!(&source[span.start as usize..span.end as usize], "items[at]");
     assert_eq!(shown.labels(0), "item 1");
+}
+
+#[test]
+fn another_size_of_the_window_before_the_first_layout() {
+    let mut shown = Shown::new(
+        r#"
+app Sizes {
+  window Main(title: "Sizes") { Page() }
+}
+component Page {
+  state clicks = 0
+  Column {
+    Box(width: 50px, height: 50px, on click => clicks += 1)
+    if clicks > 0 { Part(clicks: clicks) }
+  }
+}
+component Part {
+  property clicks: int
+  computed small: bool = self.width < 500px
+  state first: bool = small
+  watch clicks { print("then $small") }
+  mount { print("first $first, now $small") }
+  Column { if small { Text("small") } else { Text("wide") } }
+}
+"#,
+    );
+    let click = |shown: &mut Shown| {
+        shown.pointer(0, PointerAction::Down, 0, 5.0, 5.0);
+        shown.pointer(0, PointerAction::Up, 0, 5.0, 5.0);
+    };
+    click(&mut shown);
+    // Until it is laid out, a component goes by the size of the window, and what has read that follows.
+    shown.resize(0, 800.0, 300.0);
+    click(&mut shown);
+    assert_eq!(shown.printed(), "then false");
+    shown.frame(0.0);
+    assert_eq!(shown.printed(), "first true, now false");
+    assert_eq!(shown.labels(0), "wide");
 }

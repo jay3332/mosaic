@@ -14,9 +14,9 @@ export component Preview {
   SidebarLayout(
     title: "Harbor Choir",
     navigation: Column(gap: space.xxs) {
-      NavItem("Rehearsals", to: "/", icon: .calendar)
-      NavItem("Songs", to: "/songs", icon: .eighth_notes, count: 14)
-      NavItem("Singers", to: "/singers", icon: .users)
+      NavItem("Rehearsals", href: "/", icon: .calendar)
+      NavItem("Songs", href: "/songs", icon: .eighth_notes, count: 14)
+      NavItem("Singers", href: "/singers", icon: .users)
     },
     footer: ListRow(title: "Ines Okafor", text: "Alto", lead: Avatar(name: "Ines Okafor")),
   ) {

@@ -8,8 +8,10 @@
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
 mod arguments;
+mod asset;
 mod assigned;
 mod async_;
+mod behind;
 mod call;
 mod collections;
 mod control;
@@ -17,25 +19,33 @@ mod convert;
 mod expr;
 mod flexible;
 mod func_value;
+mod gesture;
+mod held;
 mod here;
 mod infer;
 mod instance;
 mod items;
+mod kernel;
 mod lambda;
+mod looks;
 mod members;
 mod mismatch;
+mod moments;
 mod names;
 mod operands;
 mod ops;
 mod optional;
 mod pattern;
 mod place;
+mod position;
 mod proof;
 mod range;
 mod simple;
+mod spec;
 mod stmt;
 mod target;
 mod terms;
+pub(crate) mod test;
 mod text;
 mod type_args;
 mod type_call;
@@ -45,11 +55,13 @@ mod view;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
-    PatternVar, StmtKind, Ty, TyId, TypeTable,
+    PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
+pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -253,6 +265,8 @@ pub(crate) struct Body<'c, 'a> {
     in_text: bool,
     /// The code is the condition of a rule.
     in_rule: bool,
+    /// The rules around the code, and those beside them.
+    written: view::Written,
     /// Names in patterns after `is`, which can't give them to anything.
     not_bound: Vec<Symbol>,
     /// Names of the next pattern become cells of this block.
@@ -263,28 +277,40 @@ pub(crate) struct Body<'c, 'a> {
     default_of: Option<DefaultOf>,
     /// Contexts that callers pass along, with the parameters that have them.
     contexts: Vec<(ContextId, VarId)>,
-    /// This is the value of a constant or context.
+    /// The code belongs to a test, which has this after `with`.
+    test: Option<test::InTest>,
+    /// The code belongs to a route with these names.
+    route: Option<view::InRoute>,
+    /// This is the value of a constant, context or token.
     is_constant: bool,
+    /// The code belongs to a `spec`, or to a function that specs use.
+    stating: Option<spec::Stating>,
+    /// The code belongs to this theme.
+    theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
     unknown: Set<Symbol>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
+    /// Where an `await` or `spawn` starts that is a statement.
+    statement: Option<u32>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
     quiet_implied: bool,
+    /// The chain with a `?.` that was checked last, and where each value before a `?.` in it ends.
+    skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
     /// The variable whose new value is being checked.
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
-    /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
-    chain: Vec<(*const ast::Expr, Expr)>,
+    /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
+    chain: Vec<behind::Link>,
     /// How many lambdas around the code are checked a second time.
     reruns: u32,
     flow: proof::Flow,
@@ -314,18 +340,25 @@ impl<'c, 'a> Body<'c, 'a> {
             shown: Vec::new(),
             in_text: false,
             in_rule: false,
+            written: view::Written::default(),
             not_bound: Vec::new(),
             binding: None,
             func: None,
             default_of: None,
             contexts: Vec::new(),
+            test: None,
+            route: None,
+            stating: None,
             is_constant: false,
+            theme: None,
             needs_wrong: false,
             unknown: Set::default(),
             task_ok: false,
+            statement: None,
             passing: None,
             implied: None,
             quiet_implied: false,
+            skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
             growing: None,
             assigning: None,
@@ -369,7 +402,10 @@ impl<'c, 'a> Body<'c, 'a> {
         self.frame().effects.push(Effect { kind, span });
         // What a `Write` changes is known where it is written.
         let changes = match kind {
-            EffectKind::Call(func) => self.c.may_change_state(func),
+            EffectKind::Call(func) => {
+                self.c.uses(Mention::Func(func));
+                self.c.may_change_state(func)
+            }
             EffectKind::Emit(_)
             | EffectKind::Action
             | EffectKind::Wait
@@ -382,6 +418,7 @@ impl<'c, 'a> Body<'c, 'a> {
     }
 
     fn mention(&mut self, what: Mention, span: Span) {
+        self.c.uses(what);
         self.frame().uses.push((what, span));
     }
 
@@ -671,7 +708,9 @@ impl<'c, 'a> Body<'c, 'a> {
     /// The type that stands in the code.
     fn written(&mut self, ty: &'a ast::Type) -> TyId {
         let from = self.c.obligations.len();
+        self.c.allows_views = self.stating.is_some();
         let id = self.c.written(ty, &self.scope);
+        self.c.allows_views = false;
         self.c.duties_since(from, &self.env);
         id
     }
@@ -765,19 +804,14 @@ impl<'a> Body<'_, 'a> {
                 self.dropped(value)
             }
             ast::FuncBody::Expr(e) => self.check(e, ret),
-            ast::FuncBody::Block(block) => self.function_block(block, ret, Some(ast)),
+            ast::FuncBody::Block(block) => self.function_block(block, ret, Some(ast.name.name)),
         }
     }
 
     /// The code of a function or lambda in `{ }`, which gives its result with `return`.
-    fn function_block(
-        &mut self,
-        block: &'a ast::Block,
-        ret: TyId,
-        ast: Option<&'a ast::Func>,
-    ) -> Expr {
+    fn function_block(&mut self, block: &'a ast::Block, ret: TyId, name: Option<Symbol>) -> Expr {
         let code = self.steps(block);
-        self.block_ends(block, code, ret, ast)
+        self.block_ends(block, code, ret, name)
     }
 
     /// Reports the end of a block in `{ }` that can be reached although a result is missing.
@@ -786,12 +820,12 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         expr: Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) -> Expr {
         if expr.ty == TypeTable::NEVER || matches!(ret, TypeTable::VOID | TypeTable::ERROR) {
             return expr;
         }
-        self.missing_return(block, &expr, ret, ast);
+        self.missing_return(block, &expr, ret, name);
         Expr {
             ty: TypeTable::NEVER,
             ..expr
@@ -803,7 +837,7 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         code: &Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) {
         let end = Span::new(
             block.span.file,
@@ -811,8 +845,8 @@ impl<'a> Body<'_, 'a> {
             block.span.end,
         );
         let shown = self.show(ret);
-        let what = match ast {
-            Some(ast) => format!("`{}`", ast.name.name),
+        let what = match name {
+            Some(name) => format!("`{name}`"),
             None => "this lambda".into(),
         };
         let mut diagnostic = Diagnostic::error(

@@ -5,7 +5,6 @@ import floor.{Cells, Floor, Tile, desk, tablet}
 import pictures.{narrow, picture, wide}
 import pieces.{Picture, Piece, Pieces}
 import sizes.{sizes}
-import theme.{letters}
 
 export component Targets {
   /// How many lines the program has that the pictures show.
@@ -94,8 +93,6 @@ draw FromTop(source: image, ratio: float) {
 
 /// The three ways to be alike, each with the same piece on three systems.
 export component Fidelity {
-  consume sizes
-
   Floor(role: .region, label: "Fidelity") {
     Tile(use Cells(12, 12, 3), when window.width >= desk { set row_span = 3 }) {
       Say("How alike it looks is your choice.")

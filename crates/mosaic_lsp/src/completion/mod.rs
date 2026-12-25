@@ -12,7 +12,7 @@ use std::sync::Arc;
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
 use mosaic_check::{DefinitionId, Here};
-use mosaic_syntax::ast::ItemKind;
+use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
@@ -24,7 +24,7 @@ use crate::question::Question;
 use crate::theme::Look;
 use entry::{Entry, Kind};
 use imports::Wanted;
-use place::{Inside, Place, Probe};
+use place::{Fixed, Inside, Place, Probe};
 
 /// The longest list. More letters find the rest.
 const MOST: usize = 250;
@@ -90,8 +90,10 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::ImportName(_)
             | Place::Group
             | Place::Token(_)
-            | Place::Setting
+            | Place::Fixed(_)
             | Place::Nothing
+            | Place::Next(_)
+            | Place::Clause
             | Place::Arm
     );
     if needs_checking {
@@ -166,6 +168,14 @@ impl List<'_> {
         }
     }
 
+    /// Whether the call around the place makes a view. If nothing is known about it, it could.
+    fn is_in_view_call(&self) -> bool {
+        self.here
+            .call
+            .as_ref()
+            .is_none_or(|call| call.gives.is_none())
+    }
+
     /// The expected type as it is written.
     fn wanted_text(&self) -> Option<String> {
         let analysis = self.analysis.as_ref()?;
@@ -203,7 +213,12 @@ impl List<'_> {
                 self.words();
                 self.groups();
             }
-            Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Nothing => self.words(),
+            Place::Item { .. }
+            | Place::Member(_)
+            | Place::Arm
+            | Place::Clause
+            | Place::Next(_)
+            | Place::Nothing => self.words(),
             Place::Value => {
                 self.words();
                 self.ready_values();
@@ -237,7 +252,7 @@ impl List<'_> {
             Place::Template { of } => self.templates(*of),
             Place::Group => self.groups(),
             Place::Token(group) => self.tokens(*group),
-            Place::Setting => self.settings(),
+            Place::Fixed(of) => self.fixed(*of),
         }
     }
 
@@ -246,16 +261,23 @@ impl List<'_> {
         let wanted = self.wanted_text().unwrap_or_default();
         let is_start = matches!(
             self.place,
-            Place::Item { .. } | Place::Member(_) | Place::Arm
+            Place::Item { .. } | Place::Member(_) | Place::Arm | Place::Clause | Place::Next(_)
         );
         for (i, word) in words::words(self.place, self.probe).into_iter().enumerate() {
             let is_value = words::is_value_of(word, &wanted);
+            let is_of_view = matches!(word.text, "on" | "use" | "when");
+            if is_of_view && self.place == &Place::Argument && !self.is_in_view_call() {
+                continue;
+            }
             let rank = match (is_value, is_start) {
-                (true, _) => -8,
+                // Behind variables of the function that fit, before those of the component.
+                (true, _) => -21,
                 (_, true) => i as i32,
-                // After variables, but before all that the module and the library have.
+                // After the arguments of the component itself, before those that every view has.
+                _ if is_of_view => 3,
+                // After variables, but before all that the module has, or the library.
                 _ if matches!(self.place, Place::Statement { .. }) => 11,
-                _ => 50 + i as i32,
+                _ => 23,
             };
             // Where a type is expected that has other values, these can't be meant.
             let is_wrong =
@@ -285,6 +307,49 @@ impl List<'_> {
                 entry.detail = (*ty).to_owned();
                 self.entries.push(entry);
             }
+        }
+    }
+
+    /// Names that only mean something here, without those that are there already.
+    fn fixed(&mut self, of: Fixed) {
+        let name = self.probe.name;
+        let items = &self.probe.project.parsed(name.file).module.items;
+        let app = items.iter().find_map(|item| match &item.kind {
+            ItemKind::App(app) if item.span.touches(name.start) => Some(app),
+            _ => None,
+        });
+        let given: Vec<Symbol> = match (of, app) {
+            (Fixed::Target, Some(app)) => app.targets.iter().map(|target| target.name).collect(),
+            (Fixed::WindowArgument, Some(app)) => {
+                let mut windows = app.windows.iter().rev();
+                let window = windows.find(|window| window.name.span.start <= name.start);
+                let args = window.iter().flat_map(|window| &window.args);
+                let names = args.filter_map(|arg| match &arg.kind {
+                    ArgKind::Value { name, .. } => *name,
+                    _ => None,
+                });
+                names.map(|name| name.name).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (i, (name, about)) in words::fixed(of).iter().enumerate() {
+            if given.iter().any(|given| given.as_str() == *name) {
+                continue;
+            }
+            let kind = match of {
+                Fixed::Target | Fixed::Measure | Fixed::Version | Fixed::Proof => Kind::EnumMember,
+                Fixed::WindowArgument | Fixed::Dimension => Kind::Property,
+            };
+            let mut entry = Entry::new(*name, kind, i as i32);
+            let has_colon = self.probe.around.after.map(|t| t.kind) == Some(TokenKind::Colon);
+            if of == Fixed::WindowArgument && !has_colon {
+                entry.insert = format!("{name}: ");
+            }
+            if *name == "sampled" {
+                entry.insert = "sampled($0)".into();
+            }
+            entry.detail = (*about).to_owned();
+            self.entries.push(entry);
         }
     }
 

@@ -39,11 +39,13 @@ component Header {
 - A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`, or one long word pushes the buttons out.
 - A window-sized screen: `Column(width: .fill, height: .fill)` with a fixed header and `Scroll(fill: true) { … }` below.
 - Everything in a `Column` that isn't a `Scroll` keeps the height of its content, with `clip: true` too, and pushes what is below it out. `min_height: 0px` lets it get lower.
-- Long text reads best at `max_width: 640px`. `Page(title: …) { … }` does that and the outer padding.
+- Long text reads best at `max_width: 640px`. `Page(title: …) { … }` has the outer padding and is at most 960px wide. `max_width: 720px` is right for forms and text.
 
 ## Different sizes of screens
 
-`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. Otherwise ask for the space the component itself has, so it also works in a side panel:
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. A grid has as many columns as fit, also with fewer children, and then the line ends with a hole. In a `Page` on a wide window, `min: 340px` gives two columns, `240px` three and `200px` four: take the one that fits the number of children.
+
+Otherwise ask for the space the component itself has, so it also works in a side panel:
 
 ```mosaic
 component ProductPage {
@@ -67,6 +69,8 @@ component ProductPage {
 
 For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout` and `Page` already adapt.
+
+What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.
 
 ## A layout of your own
 
@@ -96,6 +100,8 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`.
+- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message.
+- A cover, `Box(width: .fill, height: .fill, …)`, makes the `Box` around it as high as the window. Give that one `height: .hug`.
 
 ## When it looks wrong
 

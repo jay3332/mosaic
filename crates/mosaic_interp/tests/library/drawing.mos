@@ -1,0 +1,114 @@
+//! Pictures from numbers, fonts and paths.
+
+test "pictures of the same pixels are equal" {
+  let colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 51]
+  let row = image.pixels(colors, width: 2)
+  expect row == image.pixels(colors.slice(0, 3).concat(colors.slice(3)), width: 2)
+  expect row != image.pixels(colors, width: 1)
+  expect row != image.pixels([255, 0, 0, 255, 0, 0, 255, 50], width: 2)
+  expect row != image.bytes(colors)
+  // A picture that can't be shown is still a value.
+  expect image.pixels([], width: 0) == image.pixels([], width: 0)
+  expect image.pixels(colors, width: 3) != row
+  let names = [row: "row", image.pixels(colors, width: 1): "column", image.bytes(colors): "file"]
+  expect names[image.pixels(colors, width: 2)] == "row"
+  expect names.count == 3
+}
+
+test "ligatures are on unless a font says otherwise" {
+  let plain = Font()
+  expect plain.ligatures
+  expect plain != plain.with(ligatures: false)
+  expect !Font("system_mono", ligatures: false).bold.ligatures
+}
+
+test "every command of a path in SVG" {
+  var path = Path()
+  path.move_to(Point(1px, 2px))
+  path.line_to(Point(4px, 2px))
+  path.line_to(Point(4px, 6.5px))
+  path.line_to(Point(3.5px, 6px))
+  path.cubic_to(Point(1px, 1px), Point(2px, 2px), Point(3px, 3px))
+  path.cubic_to(Point(4px, 4px), Point(5px, 5px), Point(6px, 6px))
+  path.quad_to(Point(7px, 7px), Point(8px, 6px))
+  path.quad_to(Point(9px, 5px), Point(10px, 6px))
+  path.close()
+  expect Path.parse("M1 2H4V6.5L3.5 6C1 1 2 2 3 3S5 5 6 6Q7 7 8 6T10 6Z") == path
+  expect Path.parse("m1,2h3v4.5l-.5-.5C1 1 2 2 3 3s2 2 3 3q1 1 2 0t2 0z") == path
+  expect Path.parse(" M 1 2 4 2 4 6.5 3.5 6 c-2.5-5-1.5-4-.5-3 S 5 5 6 6 Q 7 7 8 6 T 1e1 6 z ") == path
+}
+
+test "a path goes on from its start when it is closed" {
+  var path = Path()
+  path.move_to(Point(1px, 1px))
+  path.line_to(Point(5px, 1px))
+  path.close()
+  path.line_to(Point(1px, 3px))
+  path.move_to(Point(3px, 4px))
+  path.line_to(Point(4px, 5px))
+  expect Path.parse("M1 1h4zv2m2 1 1 1") == path
+}
+
+test "smooth curves without one before" {
+  expect Path.parse("M1 1S2 2 3 3") == Path.parse("M1 1C1 1 2 2 3 3")
+  expect Path.parse("M1 1Q2 2 3 3S4 4 5 5") == Path.parse("M1 1Q2 2 3 3C3 3 4 4 5 5")
+  expect Path.parse("M1 1C1 1 2 2 3 3T5 5") == Path.parse("M1 1C1 1 2 2 3 3Q3 3 5 5")
+}
+
+/// The ends of the commands and all control points.
+func points(text: string) -> List<Point> {
+  var all: List<Point> = []
+  for command in (Path.parse(text) ?? Path()).commands {
+    match command {
+      case .move(p) | .line(p) => { all.push(p) }
+      case .quad(a, p) => { all = all.concat([a, p]) }
+      case .cubic(a, b, p) => { all = all.concat([a, b, p]) }
+      case .close => {}
+    }
+  }
+  return all
+}
+
+test "arcs become curves" {
+  // Three quarters of a circle around (12, 12), in pieces of an eighth.
+  let round = points("M12 2a10 10 0 1 0 10 10")
+  expect round.count == 19
+  for i in 0..6 {
+    expect (round[3 * i].distance(Point(12px, 12px)) - 10px).abs() < 0.000001px
+  }
+  expect round[18] == Point(22px, 12px)
+  expect Path.parse("M12 2a10 10 0 1010 10") == Path.parse("M12 2a10 10 0 1 0 10 10")
+  // The four ways between two points.
+  expect points("M0 0A5 5 0 0 0 5 5")[3].distance(Point(1.464466px, 3.535534px)) < 0.00001px
+  expect points("M0 0A5 5 0 0 1 5 5")[3].distance(Point(3.535534px, 1.464466px)) < 0.00001px
+  expect points("M0 0A5 5 0 1 0 5 5")[12].distance(Point(0px, 10px)) < 0.00001px
+  expect points("M0 0A5 5 0 1 1 5 5")[12].distance(Point(10px, 0px)) < 0.00001px
+  // One that is too small grows until it reaches both, here to a half of a circle.
+  expect points("M0 0A1 1 0 0 1 10 0")[6].distance(Point(5px, -5px)) < 0.00001px
+  // A turned ellipse.
+  expect points("M0 0A4 2 90 0 1 0 8")[6].distance(Point(2px, 4px)) < 0.00001px
+  // Without a radius it is a line, and without a way it is nothing.
+  expect Path.parse("M1 1A0 5 0 0 1 9 9L1 1") == Path.parse("M1 1L9 9L1 1")
+  expect Path.parse("M1 1A5 5 0 0 1 1 1") == Path.parse("M1 1")
+  expect points("M0 0A1e300 1e300 0 1 1 1e-9 1").count == 2
+}
+
+test "what isn't a path" {
+  for text in [
+    "L1 1",
+    "M1",
+    "M1 2X3",
+    "M1 2L3",
+    "12",
+    "M1 2 A1 1 0 2 0 1 1",
+    "M--1 2",
+    "M1 2e",
+    "M1e999 2",
+    "M1 2z3",
+    "M１ 2",
+  ] {
+    expect Path.parse(text) == none
+  }
+  expect Path.parse("") == Path()
+  expect Path.parse(" \n") == Path()
+}

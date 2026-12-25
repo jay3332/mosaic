@@ -7,24 +7,110 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
+use super::behind::{Held, Link};
+use super::call::after;
 use super::{Body, Ret, Want};
 
+/// A member behind `?.`, what stands before that, and the name.
+pub(super) type First<'a> = (*const ast::Expr, &'a ast::Expr, Span);
+
 impl<'a> Body<'_, 'a> {
+    /// Takes refinements away below `?`, for a value that meets others of the type `joined`: `Short.from(s) == "abc"`. An
+    /// implicit conversion leaves what is inside of a value as it is.
+    pub(super) fn below_optional(&mut self, value: Expr, joined: TyId) -> Expr {
+        let (Ty::Optional(from), Ty::Optional(to)) = (self.c.kind(value.ty), self.c.kind(joined))
+        else {
+            return value;
+        };
+        let (from, to) = (*from, *to);
+        if from == to || self.c.has_error(from) || self.c.has_error(to) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(from, span);
+        let inner = Expr::new(ExprKind::Local(local), from, span);
+        let inner = self.below_optional(inner, to);
+        let Ok(inner) = self.try_convert(inner, to) else {
+            return value;
+        };
+        let some = Expr::new(ExprKind::Some(Box::new(inner)), joined, span);
+        let none = Expr::new(ExprKind::None, joined, span);
+        choose(value, local, some, none, joined, span)
+    }
+
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
     pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
-        let Some((part, object, name)) = self.first_optional(e) else {
+        let Some(first) = self.first_optional(e) else {
             return self.link(e, want);
         };
+        let task_ok = self.task_ok;
+        let link = self.optional_link(first);
+        let is_error = self.c.has_error(link.value.ty);
+        let (rest, held) = self.behind_link(link, |this| {
+            this.chain(e, if is_error { None } else { want })
+        });
+        if is_error {
+            return self.error(e.span);
+        }
+        let Some((local, held)) = held else {
+            return rest;
+        };
+        if self.skipping.0 != e.span {
+            self.skipping = (e.span, Vec::new());
+        }
+        self.skipping.1.push(held.found.span.end);
+        let rest = match held.again {
+            Some((again, result)) => self.if_present(again, result, rest, e, task_ok),
+            None => rest,
+        };
+        let value = self.if_present(held.found, local, rest, e, task_ok);
+        after(held.before, value)
+    }
+
+    /// `a?.b = value` and `a?.b += value`, from the first `?.` on that wasn't looked at yet.
+    pub(super) fn assign_optional(
+        &mut self,
+        first: First<'a>,
+        target: &'a ast::Expr,
+        op: Option<ast::BinaryOp>,
+        value: &'a ast::Expr,
+        span: Span,
+    ) -> Vec<Stmt> {
+        let link = self.optional_link(first);
+        let (rest, held) = self.behind_link(link, |this| this.assign(target, op, value, span));
+        let Some((local, held)) = held else {
+            return rest;
+        };
+        let some = Expr::new(ExprKind::Block(rest, None), TypeTable::VOID, span);
+        let whole = choose(
+            held.found,
+            local,
+            some,
+            self.void(span),
+            TypeTable::VOID,
+            span,
+        );
+        let mut stmts = held.before;
+        stmts.push(Stmt {
+            kind: StmtKind::Expr(whole),
+            span,
+        });
+        stmts
+    }
+
+    /// Evaluates what stands before a `?.`.
+    fn optional_link(&mut self, (part, object, name): First<'a>) -> Link {
         // The value of the chain isn't that of its last link.
         self.passing = None;
-        let task_ok = self.task_ok;
         let found = self.object(object);
         let found = self.without_refinement(found);
+        let always = |value| Link {
+            part,
+            value,
+            held: None,
+        };
         if self.c.has_error(found.ty) {
-            self.chain.push((part, self.error(object.span)));
-            self.chain(e, None);
-            self.chain.pop();
-            return self.error(e.span);
+            return always(self.error(object.span));
         }
         let Ty::Optional(inner) = *self.c.kind(found.ty) else {
             if found.ty != TypeTable::NEVER {
@@ -34,20 +120,57 @@ impl<'a> Body<'_, 'a> {
                     Span::new(name.file, object.span.end, name.start),
                 );
             }
-            self.chain.push((part, found));
-            let value = self.chain(e, want);
-            self.chain.pop();
-            return value;
+            return always(found);
         };
         let local = self.temporary(inner, object.span);
-        let value = Expr::new(ExprKind::Local(local), inner, object.span);
-        let before = self.flow.fork();
-        self.chain.push((part, value));
-        let rest = self.chain(e, want);
-        self.chain.pop();
-        let after = self.flow.fork();
-        self.flow.join(before.clone(), &[before, after]);
-        self.if_present(found, local, rest, e, task_ok)
+        let effects = self.frame().effects.len();
+        Link {
+            part,
+            value: Expr::new(ExprKind::Local(local), inner, object.span),
+            held: Some(Held::new(local, self.frames.len(), effects, found)),
+        }
+    }
+
+    /// Checks what follows a `?.`, and gives the optional back with the local that has its value.
+    fn behind_link<T>(
+        &mut self,
+        link: Link,
+        rest: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Option<(LocalId, Held)>) {
+        let before = link.held.is_some().then(|| self.flow.fork());
+        self.chain.push(link);
+        let rest = rest(self);
+        let link = self.chain.pop().expect("pushed above");
+        if let Some(before) = before {
+            let after = self.flow.fork();
+            self.flow.join(before.clone(), &[before, after]);
+        }
+        (rest, link.held.map(|held| (held.local, held)))
+    }
+
+    /// `(a?).b` for a chain `a?.b` that was checked last, if a `?` there can return `none`.
+    pub(super) fn leaving_instead(&mut self, chain: Span) -> Option<String> {
+        if self.skipping.0 != chain || self.frame().in_defer {
+            return None;
+        }
+        let returns_none = match self.frame().ret {
+            Ret::Known(ret) => matches!(self.c.kind(self.c.underlying(ret)), Ty::Optional(_)),
+            Ret::Open(_) => true,
+            Ret::Nothing => false,
+        };
+        let mut text = self.c.text(chain).to_owned();
+        if !returns_none || text.contains('\n') {
+            return None;
+        }
+        // From the back, so that the places before stay where they are.
+        let mut ends = self.skipping.1.clone();
+        ends.sort_unstable_by(|a, b| b.cmp(a));
+        for end in &ends {
+            let at = (end - chain.start) as usize;
+            text.replace_range(at..text[at..].find('?')? + at + 1, "?)");
+        }
+        text.insert_str(0, &"(".repeat(ends.len()));
+        Some(text)
     }
 
     /// `none` if `found` is, and otherwise `rest`, in which `local` is the value.
@@ -141,7 +264,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
-    fn first_optional(&self, e: &'a ast::Expr) -> Option<(*const ast::Expr, &'a ast::Expr, Span)> {
+    pub(super) fn first_optional(&self, e: &'a ast::Expr) -> Option<First<'a>> {
         let mut found = None;
         let mut at = e;
         loop {
@@ -151,7 +274,7 @@ impl<'a> Body<'_, 'a> {
                     name,
                     optional,
                 } => {
-                    if self.chain.iter().any(|(part, _)| std::ptr::eq(*part, at)) {
+                    if self.found_in_chain_is(at) {
                         return found;
                     }
                     if *optional {
@@ -196,12 +319,12 @@ impl<'a> Body<'_, 'a> {
     /// The value before the `?.` of a member, if the chain around it has evaluated it.
     pub(super) fn found_in_chain(&self, e: &ast::Expr) -> Option<Expr> {
         let found = self.chain.iter().rev();
-        let mut found = found.filter(|(part, _)| std::ptr::eq(*part, e));
-        found.next().map(|(_, value)| value.clone())
+        let mut found = found.filter(|link| std::ptr::eq(link.part, e));
+        found.next().map(|link| link.value.clone())
     }
 
     pub(super) fn found_in_chain_is(&self, e: &ast::Expr) -> bool {
-        self.chain.iter().any(|(part, _)| std::ptr::eq(*part, e))
+        self.chain.iter().any(|link| std::ptr::eq(link.part, e))
     }
 
     /// `a ?? b`
@@ -212,6 +335,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
+        // Only what has no type of its own takes on what is expected.
+        let want = want.filter(|_| self.is_flexible(a));
         let optional = want.map(|w| match self.c.kind(w) {
             Ty::Optional(_) => w,
             _ => self.c.optional(w),
@@ -242,13 +367,21 @@ impl<'a> Body<'_, 'a> {
             return left;
         };
         let before = self.flow.fork();
-        let first = if super::expr::can_be_none(b) {
+        // With a value that is optional itself, `none` can be one.
+        let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
+        // Only all branches together say whether an `if` or `match` is an optional itself.
+        let is_choice = !self.is_flexible(b) && has_branches(b);
+        let first = if is_choice || super::expr::can_be_none(b) && !is_double {
             left.ty
         } else {
             inner
         };
-        let right = self.value(b, Some(first));
-        let (right, ty) = if first == inner && self.fits(right.ty, inner) {
+        let mut right = self.value(b, Some(first));
+        let has_value = is_choice && has_value(&right, is_double);
+        if has_value {
+            take_value(&mut right, inner);
+        }
+        let (right, ty) = if (has_value || first == inner) && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
         } else if self.fits(right.ty, left.ty) {
             (self.convert(right, left.ty, b.span), left.ty)
@@ -429,7 +562,14 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// `match found { case let x => some, case none => none }`
-fn choose(found: Expr, local: LocalId, some: Expr, none: Expr, ty: TyId, span: Span) -> Expr {
+pub(super) fn choose(
+    found: Expr,
+    local: LocalId,
+    some: Expr,
+    none: Expr,
+    ty: TyId,
+    span: Span,
+) -> Expr {
     let arms = vec![
         Arm {
             pattern: Pattern::Some(Box::new(Pattern::Bind(PatternVar::Local(local)))),
@@ -443,4 +583,53 @@ fn choose(found: Expr, local: LocalId, some: Expr, none: Expr, ty: TyId, span: S
         },
     ];
     Expr::new(ExprKind::Match(Box::new(found), arms), ty, span)
+}
+
+/// Whether an expression has branches with values.
+fn has_branches(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => has_branches(inner),
+        ast::ExprKind::If(_) | ast::ExprKind::Match(_) | ast::ExprKind::Block(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether every branch of an optional is a value that was made an optional only because one is expected. In an optional of an optional,
+/// `none` can be such a value.
+fn has_value(e: &Expr, is_double: bool) -> bool {
+    match &e.kind {
+        ExprKind::Convert(Conversion::Wrap | Conversion::FromNever, _) => true,
+        ExprKind::None => is_double,
+        ExprKind::Block(_, Some(value)) => has_value(value, is_double),
+        ExprKind::If(_, then, Some(other)) => {
+            has_value(then, is_double) && has_value(other, is_double)
+        }
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| has_value(&arm.body, is_double)),
+        _ => e.ty == TypeTable::NEVER,
+    }
+}
+
+/// Makes such an optional the value itself, which has the type `ty`.
+fn take_value(e: &mut Expr, ty: TyId) {
+    if e.ty == TypeTable::NEVER {
+        return;
+    }
+    e.ty = ty;
+    match &mut e.kind {
+        ExprKind::Convert(Conversion::Wrap, value) => {
+            let value = std::mem::replace(&mut **value, Expr::new(ExprKind::Error, ty, e.span));
+            *e = value;
+        }
+        ExprKind::Block(_, Some(value)) => take_value(value, ty),
+        ExprKind::If(_, then, Some(other)) => {
+            take_value(then, ty);
+            take_value(other, ty);
+        }
+        ExprKind::Match(_, arms) => {
+            for arm in arms {
+                take_value(&mut arm.body, ty);
+            }
+        }
+        _ => {}
+    }
 }

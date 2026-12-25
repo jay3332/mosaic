@@ -130,13 +130,6 @@ impl<'a> Tasks<'a> {
                 Outcome::Stopped(_, code, true) => task.made.stop(*code),
                 Outcome::Stopped(..) => None,
             };
-            if order.stops.is_none() {
-                // The interpreter has no limit for loops.
-                let is_too_long = stop.is_some_and(|s| s.reason == mosaic_shader::Stop::TooLong);
-                if is_too_long && name.starts_with("too_many") {
-                    continue;
-                }
-            }
             judge.stops += 1;
             let is_right = order
                 .stops
@@ -190,8 +183,12 @@ pub fn cards() -> Vec<(&'static str, bool, Compute)> {
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
         all.push(("OpenGL ES", false, compute));
     }
-    all.retain_mut(|(name, _, compute)| {
+    all.retain_mut(|(name, is_card, compute)| {
         let card = compute.card_name();
+        // The Macs of GitHub are virtual, and so is what they have as a card.
+        *is_card &= !card
+            .as_ref()
+            .is_some_and(|card| card.contains("Paravirtual"));
         println!("{name}: {card:?} {:?}", compute.reports());
         card.is_some()
     });

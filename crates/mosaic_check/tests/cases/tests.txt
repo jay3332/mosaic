@@ -1,0 +1,284 @@
+Tests: `render`, `expect`, `with`, and implementations of services as values.
+
+## a test of a function
+func double(n: int) -> int = n * 2
+test "doubles" {
+  expect double(2) == 4
+  let n = double(3)
+  expect n == 6 && n > 5
+  for i in 0..<3 { expect double(i) == i + i }
+}
+
+## a component with properties and events
+component Stepper {
+  property value: int
+  property step: int = 1
+  event change(value: int)
+  Row {
+    Button("Less", on click => change(value - step))
+    "$value"
+    Button("More", on click => change(value + step))
+  }
+}
+test "counts" {
+  let view = render Stepper(3, step: 2)
+  view.find(.button, "More").click()
+  expect view.events == [.change(5)]
+  expect view.text.contains("3")
+  let large = render Stepper(value: 1) at (300px, 200px)
+  expect large.has(.button, "Less")
+}
+
+## services for a component
+struct Failure {}
+service mailer {
+  func send(to: string) -> Result<int, Failure>
+}
+service FakeMailer for mailer {
+  property answer: int = 1
+  state sent: List<string> = []
+  func send(to: string) -> Result<int, Failure> {
+    sent.push(to)
+    return .ok(answer)
+  }
+}
+component Invite {
+  consume mailer
+  state count = 0
+  Button("Send", on click { if mailer.send("ana") is .ok(n) { count += n } })
+}
+test "sends" {
+  let mailer = FakeMailer(answer: 2)
+  let view = render Invite() with { mailer }
+  view.find(.button, "Send").click()
+  expect mailer.sent == ["ana"]
+  let other = render Invite() with { mailer: FakeMailer(), clock: TestClock(), dark: true }
+  expect other.text == "Send"
+  expect mailer.send("bo") == .ok(2)
+}
+>> match.binds_nothing 16:58 `n`: nothing could use `n` after `is`
+>>   note: `if let … = …` tests a value and names its parts
+>>   fix (likely): take the value apart with `if let`: 16:32 `mailer.send("ana") is .ok(n)` -> `let .ok(n) = mailer.send("ana")`
+
+## services and contexts for a whole test
+context depth: int = 0
+func deep() -> int needs { depth } = depth + 1
+func now() -> Instant needs { clock } = clock.now()
+component Shown {
+  consume depth
+  "$depth"
+}
+test "in depth" with { depth: 2, clock: TestClock() } {
+  expect deep() == 3
+  expect depth == 2
+  let before = now()
+  expect now() == before
+  let view = render Shown()
+  expect view.text == "2"
+  let other = render Shown() with { depth: 5, dark: true, reduced_motion: true, direction: .right_to_left, theme: Base }
+  expect other.text == "5"
+}
+test "with the default" { expect deep() == 1 }
+
+## time in a test
+test "waits" {
+  let clock = TestClock()
+  let before = clock.now()
+  clock.advance(2s)
+  expect clock.now().since(before) == 2s
+}
+
+## a component with type parameters
+component Picker<T: Hashable> {
+  property items: List<T>
+  property row: (T) -> string
+  event pick(value: T)
+  Column {
+    for item in items key item { Button(row(item), on click => pick(item)) }
+  }
+}
+test "picks" {
+  let view = render Picker(items: [1, 2], row: n => "Number $n")
+  view.find(.button, "Number 2").click()
+  expect view.events == [.pick(2)]
+}
+
+## anything that views can call
+component Card { property children: View; Box { children } }
+component Ask { event answer(yes: bool); Button("Yes", on click => answer(true)) }
+test "shows" {
+  let title = "Hello"
+  let card = render Card { Text(title) }
+  expect card.text == "Hello"
+  let wide = render Ask(width: 200px, on answer(yes) { print("$yes") })
+  wide.find(.button, "Yes").click()
+  expect wide.events == [.answer(yes: true)]
+  let text = render Text(title, size: 20px)
+  expect text.text == "Hello"
+  let button = render Button("Go", on click => print("went"))
+  button.find(.button).click()
+  expect button.events.count == 1
+}
+
+## the same name twice
+test "adds" { expect 1 + 1 == 2 }
+test "adds" { expect 2 + 2 == 4 }
+>> test.duplicate 2:6 `"adds"`: this module already has a test "adds"
+>>   1:6 `"adds"`: the first one is here
+
+## outside of a test
+component Hello { "Hello" }
+func half(n: int) -> int {
+  expect n % 2 == 0
+  return n / 2
+}
+func shown() -> string {
+  let view = render Hello()
+  return view.text
+}
+>> test.outside_test 3:3 `expect`: `expect` can only stand in the block of a `test`
+>>   note: a program that can't go on calls `panic("…")`
+>> test.outside_test 7:14 `render`: `render` can only stand in the block of a `test`
+>>   note: a component is shown by writing it among the views of another one
+
+## names that nothing can be given to
+component Hello { "Hello" }
+struct User { name: string }
+test "greets" {
+  let a = render Hello() with { colour: 3 }
+  let b = render Hello() with { User: 3 }
+  let c = render Hello() with { clok: TestClock() }
+  let d = render Hello() with { TestClock: TestClock() }
+  expect a.text == b.text && c.text == d.text
+}
+>> test.with 4:33 `colour`: there is no service or context `colour`
+>> test.with 5:33 `User`: `User` is a type, and `with` gives services and contexts
+>> test.with 6:33 `clok`: there is no service or context `clok`
+>>   fix (likely): use `clock`: 6:33 `clok` -> `clock`
+>> test.with 7:33 `TestClock`: `TestClock` is an implementation of a service, and `with` gives services and contexts
+>>   note: it is the service `clock` that gets another implementation: `clock: TestClock()`
+>>   fix (likely): write `clock` before the `:`: 7:33 `TestClock` -> `clock`
+
+## values that don't fit
+component Hello { "Hello" }
+test "greets" {
+  let clock = TestClock()
+  let a = render Hello() with { random: clock }
+  let b = render Hello() with { clock: 3, dark: 1 }
+  let c = render Hello() with { clock, clock: TestClock() }
+  expect a.text == b.text && c.text == ""
+}
+>> test.with 4:41 `clock`: `TestClock` implements the service `clock`, not `random`
+>> test.with 5:40 `3`: this is an `int`, not an implementation of the service `clock`
+>> test.with 5:49 `1`: `dark` is a `bool`, and this is an `int`
+>> test.with 6:40 `clock`: `clock` is given twice
+>>   6:33 `clock`: the first time here
+
+## a name alone that is nothing
+component Hello { "Hello" }
+context depth: int = 0
+test "greets" {
+  let a = render Hello() with { clock }
+  let b = render Hello() with { depth }
+  expect a.text == b.text
+}
+>> test.with 4:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
+>>   fix (likely): give the one for tests: 4:38 `` -> `: TestClock()`
+>> test.with 5:33 `depth`: `depth` alone is short for `depth: depth`, and nothing here has this name
+>>   note: make a value before, as in `let depth = …`, or give it here: `depth: …`
+
+## something else after render
+struct Point3 { x: int }
+func five() -> int = 5
+component Hello { "Hello" }
+test "greets" {
+  let a = render Hello
+  let b = render five()
+  let d = render Unknown()
+}
+>> view.type 5:18 `Hello`: `render` shows a component, as in `render Counter()`
+>>   fix (certain): call it: 5:23 `` -> `()`
+>> view.type 6:18 `five`: `render` shows a component, and `five` is none
+>> name.unknown 7:18 `Unknown`: there is no name `Unknown` here
+
+## missing and wrong arguments
+component Hello { property name: string; "Hello $name" }
+test "greets" {
+  let a = render Hello()
+  let b = render Hello(name: 3)
+  let c = render Hello(nam: "Ana")
+  let d = render Hello("Ana") at (3, 4px)
+  let e = render Hello("Ana") at (300px, 200px, 1px)
+}
+>> warning name.unused 3:7 `a`: nothing uses the name `a`
+>>   fix (certain): use `_` where a value isn't needed: 3:7 `a` -> `_`
+>> component.missing_property 3:18 `Hello`: `Hello` also needs `name: string`
+>>   1:28 `name`: declared here
+>> warning name.unused 4:7 `b`: nothing uses the name `b`
+>>   fix (certain): use `_` where a value isn't needed: 4:7 `b` -> `_`
+>> type.mismatch 4:30 `3`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 4:30 `3` -> `"3"`
+>> warning name.unused 5:7 `c`: nothing uses the name `c`
+>>   fix (certain): use `_` where a value isn't needed: 5:7 `c` -> `_`
+>> component.unknown_argument 5:24 `nam`: `Hello` has no property `nam`
+>>   fix (likely): use `name`: 5:24 `nam` -> `name`
+>> warning name.unused 6:7 `d`: nothing uses the name `d`
+>>   fix (certain): use `_` where a value isn't needed: 6:7 `d` -> `_`
+>> type.mismatch 6:35 `3`: this is an `int`, and a `px` is expected
+>>   fix (certain): give it the unit `px`: 6:36 `` -> `px`
+>> warning name.unused 7:7 `e`: nothing uses the name `e`
+>>   fix (certain): use `_` where a value isn't needed: 7:7 `e` -> `_`
+>> type.mismatch 7:34 `(300px, 200px, 1px)`: this is a `(px, px, px)`, and a `(px, px)` is expected
+
+## members of an implementation
+test "logs" {
+  let log = TestLog()
+  log.add("one")
+  expect log.lines == ["one"]
+  expect log.at == 1
+  log.lines = []
+  log.count()
+  let clock = TestClock(at: Instant(3.0))
+  expect clock.at == Instant(3.0)
+  clock.at = Instant(4.0)
+}
+>> type.unknown_member 5:14 `at`: `TestLog` has no member `at`
+>> assign.target 6:3 `log.lines`: this is a value of a service, which only the service changes, so nothing can be assigned to it
+>> type.unknown_member 7:7 `count`: `TestLog` has no member `count`
+>> assign.target 10:3 `clock.at`: this is a value of a service, which only the service changes, so nothing can be assigned to it
+
+## a condition that isn't one
+test "adds" {
+  expect 1 + 1
+  expect "a"
+  expect
+}
+>> type.mismatch 2:10 `1 + 1`: a condition is a `bool`, and this is an `int`
+>> type.mismatch 3:10 `"a"`: a condition is a `bool`, and this is a `string`
+>> name.unknown 4:3 `expect`: there is no name `expect` here
+
+## operators with moments
+func passed(from: Instant, to: Instant) -> Duration = to - from
+func later(from: Instant) -> Instant = from + 3s - 1min
+func wrong(from: Instant) -> Instant = 3s + from
+func sum(from: Instant) -> Instant = from + from
+>> type.operator 3:40 `3s + from`: `+` doesn't work between a `Duration` and an `Instant`
+>> type.operator 4:38 `from + from`: `+` doesn't work on an `Instant`
+
+## refinements below `?`
+type Short = string where self.count <= 5
+test "short texts" {
+  let (short, long) = ("abc" + "de", "abc" + "def")
+  expect Short.from(short) == "abcde" && "abcde" == Short.from(short)
+  expect Short.from(long) == none && Short.from(long) != long
+  let either = if long.is_empty { Short.from(long) } else { long }
+  expect either == "abcdef"
+}
+func text(s: string) -> string? = Short.from(s)
+>> type.optional 9:35 `Short.from(s)`: this is a `Short?`, which can be `none`, and a `string?` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## shifts where another number is expected
+func shifted(x: int) -> float = float(3 << x)
+func part(x: int) -> float = float(1 << x >> 2) * 0.5
+func large(x: int) -> int64 = 1 << x

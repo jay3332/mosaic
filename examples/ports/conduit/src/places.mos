@@ -1,0 +1,45 @@
+//! The addresses of the app. Each screen that leads to another one takes the address from here.
+
+import models.{Slug, Username}
+import wire.{escaped}
+
+/// A place that one can go to by a link.
+export enum Place {
+  case home
+  case sign_in
+  case sign_up
+  case sign_out
+  case settings
+  case profile(Username)
+  case article(Slug)
+  case new_article
+  case edit_article(Slug)
+
+  computed path: string = match self {
+    case home => "/"
+    case sign_in => "/login"
+    case sign_up => "/register"
+    case sign_out => "/logout"
+    case settings => "/settings"
+    case profile(name) => "/profile/${escaped(name.text)}"
+    case article(slug) => "/article/${escaped(slug.text)}"
+    case new_article => "/editor"
+    case edit_article(slug) => "/editor/${escaped(slug.text)}"
+  }
+}
+
+test "addresses" {
+  let names: List<(Place, string)> = [
+    (.home, "/"),
+    (.sign_in, "/login"),
+    (.sign_out, "/logout"),
+    (.settings, "/settings"),
+    (.profile(Username("foo")), "/profile/foo"),
+    (.sign_up, "/register"),
+    (.article(Slug("foo")), "/article/foo"),
+    (.new_article, "/editor"),
+    (.edit_article(Slug("foo")), "/editor/foo"),
+    (.profile(Username("a/b c?")), "/profile/a%2Fb%20c%3F"),
+  ]
+  for (place, path) in names { expect place.path == path }
+}

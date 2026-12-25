@@ -119,6 +119,7 @@ impl Tasks {
                     .grow()
                     .yes(PropId::Focusable)
                     .with([text(NOTES).color(look.muted).pad(8.0, 0.0)]),
+                look.divider().fill(look.strong),
                 row().pad(8.0, 0.0).with([
                     boxed().grow(),
                     look.danger_button("Delete…").named("remove"),
@@ -287,6 +288,7 @@ fn circle(done: bool) -> Value {
         size: 24.0,
         path: kit::CHECK.into(),
         stroke: 2.0,
+        fill_rule: mosaic_scene::FillRule::NonZero,
     };
     Value::Icon(std::rc::Rc::new(icon))
 }

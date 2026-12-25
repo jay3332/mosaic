@@ -12,13 +12,13 @@ static MOS_LITERAL(s_plus_path, 16, 16, "M5 12h14M12 5v14");
 static const mos_shadow no_shadow = {MOS_LIST_OF(mos_shadow_layers, mos_no_items)};
 static MOS_LIST_LITERAL(shadow_sm_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 1, 2, 0, 0x050B180F, false});
 static const mos_shadow shadow_sm = {MOS_LIST_OF(mos_shadow_layers, shadow_sm_layers)};
-static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false};
+static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false, true};
 static const mos_motion motion_quick = {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}};
-static const mos_font font_display_numeric = {MOS_STR(s_system), 52, 56, 680, -1.4, false, true};
+static const mos_font font_display_numeric = {MOS_STR(s_system), 52, 56, 680, -1.4, false, true, true};
 static MOS_LIST_LITERAL(shadow_sm_dark_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 1, 2, 0, 0x050B182E, false});
 static const mos_shadow shadow_sm_dark = {MOS_LIST_OF(mos_shadow_layers, shadow_sm_dark_layers)};
-static const mos_icon minus = {MOS_STR(s_minus), 24, MOS_STR(s_minus_path), 2};
-static const mos_icon plus = {MOS_STR(s_plus), 24, MOS_STR(s_plus_path), 2};
+static const mos_icon minus = {MOS_STR(s_minus), 24, MOS_STR(s_minus_path), 2, 0};
+static const mos_icon plus = {MOS_STR(s_plus), 24, MOS_STR(s_plus_path), 2, 0};
 
 enum { // what MOS_LARGE refers to
   C_no_shadow, C_shadow_sm, C_font_label, C_motion_quick, C_font_display_numeric, C_shadow_sm_dark,
@@ -30,19 +30,19 @@ static const void *const constants[] = {
 enum { // tokens
   T_control_height, T_space_lg, T_space_sm, T_color_surface_raised, T_color_line, T_radius_md, T_shadow_sm, T_color_text, T_font_label,
   T_motion_quick, T_button_hovered, T_button_pressed, T_control_icon, T_font_display_numeric, T_color_accent, T_color_on_accent,
-  T_color_accent_strong, T_color_on_accent_strong,
+  T_color_accent_strong, T_color_on_accent_strong, T_color_surface,
 };
 static const mos_prop Base_tokens[] = {
   MOS_PROP_F32(0, 36), MOS_PROP_F32(0, 16), MOS_PROP_F32(0, 8), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0xE1E3E7FF), MOS_PROP_F32(0, 8),
   MOS_PROP_LARGE(0, C_shadow_sm), MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_LARGE(0, C_font_label), MOS_PROP_LARGE(0, C_motion_quick),
   MOS_PROP_U32(0, 0xF3F3F4FF), MOS_PROP_U32(0, 0xE7E8E8FF), MOS_PROP_F32(0, 16), MOS_PROP_LARGE(0, C_font_display_numeric),
-  MOS_PROP_U32(0, 0x2269DCFF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0x0E59CBFF), MOS_PROP_U32(0, 0xFFFFFFFF),
+  MOS_PROP_U32(0, 0x2269DCFF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0x0E59CBFF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0xFDFDFFFF),
 };
 static const mos_prop BaseDark_tokens[] = {
   MOS_PROP_F32(0, 36), MOS_PROP_F32(0, 16), MOS_PROP_F32(0, 8), MOS_PROP_U32(0, 0x171B20FF), MOS_PROP_U32(0, 0x282C31FF), MOS_PROP_F32(0, 8),
   MOS_PROP_LARGE(0, C_shadow_sm_dark), MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_LARGE(0, C_font_label), MOS_PROP_LARGE(0, C_motion_quick),
   MOS_PROP_U32(0, 0x282C31FF), MOS_PROP_U32(0, 0x33363BFF), MOS_PROP_F32(0, 16), MOS_PROP_LARGE(0, C_font_display_numeric),
-  MOS_PROP_U32(0, 0x296CD8FF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0x397BE9FF), MOS_PROP_U32(0, 0x0B0C0EFF),
+  MOS_PROP_U32(0, 0x296CD8FF), MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_U32(0, 0x397BE9FF), MOS_PROP_U32(0, 0x0B0C0EFF), MOS_PROP_U32(0, 0x0F1216FF),
 };
 static const mos_theme themes[] = {
   {"Base", false, Base_tokens},
@@ -309,6 +309,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "counter", .name = "counter", .title = "counter", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

@@ -1,0 +1,357 @@
+//! Tents: every tree gets a tent beside it, tents don't touch, and the numbers count them.
+
+import frame.puzzle.{About, Input, Invented, Puzzle, Reply, Scene, Spot, Way}
+import frame.random.{Random}
+import frame.reading.{Reader}
+import tents.errors.{mistakes_in}
+import tents.make.{campground, tents_text}
+import tents.matching.{matched}
+import tents.params.{TentsParams}
+import tents.picture.{Camp}
+import tents.solver.{solved}
+import tents.squares.{Grid, Square}
+
+export struct Tents {
+  grid: Grid
+  squares: List<Square>
+  /// How many tents a line has: the columns, then the rows.
+  numbers: List<int>
+  is_done: bool = false
+  is_helped: bool = false
+}
+
+/// A row or a column under the pressed pointer.
+export struct Sweep {
+  button: PointerButton
+  finger: bool
+  from: (int, int)
+  to: (int, int)
+  /// False while the pointer is outside of the grid.
+  is_inside: bool = true
+}
+
+export struct TentsHand {
+  sweep: Sweep? = none
+  cursor: (int, int) = (0, 0)
+  shows_cursor: bool = false
+}
+
+extend Tents: Puzzle<TentsParams, TentsHand> {
+  static func about() -> About = About(
+    name: "Tents",
+    word: "tents",
+    short: "Put a tent beside every tree.",
+    goal: "Put a tent beside every tree. Tents don't touch, not even at a corner, and the numbers say how many are in a row or column.",
+    controls: [
+      ("Click", "put a tent, or take it away"),
+      ("Right click", "mark a square that has no tent"),
+      ("Right drag", "mark a part of a row or column"),
+      ("Finger", "tap for a tent, tap again for no tent, drag to mark several"),
+      ("Arrow keys", "go to a square"),
+      ("Enter", "put a tent"),
+      ("Space", "mark a square that has no tent"),
+      ("Shift and arrow keys", "mark blank squares on the way"),
+      ("Control and arrow keys", "mark all squares on the way"),
+    ],
+  )
+
+  static func invent(params: TentsParams, random: Random) -> Invented =
+    campground(Grid(w: params.w, h: params.h), params.level, random)
+
+  static func desc_fault(params: TentsParams, desc: string) -> string? {
+    let area = params.w * params.h
+    var reader = Reader.over(desc)
+    var squares = 0
+    while !reader.is_done && reader.next != ',' {
+      let c = reader.next
+      reader.skip()
+      match c {
+        case '_' => squares += 1
+        // Not a run and not a tree, so no square is added.
+        case '!' | '-' => if squares < 1 || squares > area { return "Tent or non-tent placed off the grid" }
+        case 'z' => squares += 25
+        case c if c >= 'a' && c < 'z' => squares += c.code - 'a'.code + 2
+        case _ => return "Invalid character in grid specification"
+      }
+    }
+    // The last one is a tree after the end.
+    if squares < area + 1 { return "Not enough data to fill grid" }
+    if squares > area + 1 { return "Too much data to fill grid" }
+    for _ in 0..<params.w + params.h {
+      if reader.is_done { return "Not enough numbers given after grid specification" }
+      if !reader.take(',') { return "Invalid character in number list" }
+      while reader.next.is_digit() { reader.skip() }
+    }
+    return if reader.is_done { none } else { "Unexpected additional data at end of game description" }
+  }
+
+  static func start(params: TentsParams, desc: string) -> Tents {
+    let grid = Grid(w: params.w, h: params.h)
+    var squares: List<Square> = []
+    var reader = Reader.over(desc)
+    while !reader.is_done && reader.next != ',' {
+      let c = reader.next
+      reader.skip()
+      if c == '!' || c == '-' {
+        squares[squares.count - 1] = if c == '!' { .tent } else { .grass }
+        continue
+      }
+      let run = if c == '_' { 0 } else { c.code - 'a'.code + 1 }
+      for _ in 0..<min(run, 25) { squares.push(.blank) }
+      if c != 'z' { squares.push(.tree) }
+    }
+    var numbers: List<int> = []
+    while reader.take(',') { numbers.push(reader.number()) }
+    return Tents(grid: grid, squares: squares.take(grid.count), numbers: numbers)
+  }
+
+  func solve(now: Tents, known: string?) -> Result<string, string> {
+    if let text = known { return .ok(text) }
+    let (verdict, found) = solved(grid, squares, numbers, .tricky)
+    return match verdict {
+      case impossible => .error("This puzzle is not self-consistent")
+      case open => .error("Unable to find a unique solution for this puzzle")
+      case solved => .ok("S${tents_text(grid, found)}")
+    }
+  }
+
+  func after(move: string) -> Tents? {
+    var next = self
+    var reader = Reader.over(move)
+    while !reader.is_done {
+      if reader.take('S') {
+        next.is_helped = true
+        // What isn't a tent in the rest of the move is none.
+        next.squares = next.squares.map(s => if s == .tree { .tree } else { Square.grass })
+      } else {
+        let to: Square = match reader.next {
+          case 'B' => .blank
+          case 'T' => .tent
+          case 'N' => .grass
+          case _ => return none
+        }
+        reader.skip()
+        let place = reader.pair() else { return none }
+        let square = square_at(place) else { return none }
+        if squares[square] == .tree { return none }
+        next.squares[square] = to
+      }
+      if !reader.take(';') && !reader.is_done { return none }
+    }
+    next.is_done = is_done || next.is_right()
+    return next
+  }
+
+  func is_solved() -> bool = is_done
+  func was_helped() -> bool = is_helped
+
+  func hand(seed: string) -> TentsHand = TentsHand()
+
+  func press(hand: TentsHand, input: Input) -> (TentsHand, Reply) {
+    match input {
+      case press(button, spot) {
+        let at = spot.cell(spot.tile / 2)
+        if button == .middle || square_at(at) == none { return (hand, .nothing) }
+        let sweep = Sweep(button: button, finger: spot.finger, from: at, to: at)
+        return (hand.with(sweep: sweep, shows_cursor: false), .hand)
+      }
+      case drag(_, spot) => return (swept(hand, spot), .hand)
+      case release(_, spot) {
+        let ended = swept(hand, spot)
+        let sweep = ended.sweep else { return (hand, .nothing) }
+        let next = ended.with(sweep: none)
+        if !sweep.is_inside { return (next, .hand) }
+        let changes = after_sweep(sweep)
+        let moves = grid_changes(changes)
+        return (next, if moves == "" { .hand } else { .move(moves) })
+      }
+      case arrow(way, shift, control) => return walk(hand, way, shift, control)
+      case enter => return key(hand, .tent)
+      case space => return key(hand, .grass)
+      case letter(c) {
+        let to: Square = match c {
+          case 'T' => .tent
+          case 'N' => .grass
+          case 'B' => .blank
+          case _ => return (hand, .unused)
+        }
+        let square = cursor_square(hand) else { return (hand, .unused) }
+        return if squares[square] == .tree { (hand, .unused) } else { (hand, put(to, square)) }
+      }
+      case tab => return (hand, .unused)
+    }
+  }
+
+  func flash(to: Tents) -> Duration =
+    if !is_done && to.is_done && !is_helped && !to.is_helped { 300ms } else { 0s }
+
+  /// Half a tile of space at the left and at the top, and room for the numbers.
+  func extent() -> (float, float) = (float(grid.w + 2), float(grid.h + 2))
+
+  func picture(scene: Scene<Tents, TentsHand>) -> View {
+    let hand = scene.hand
+    let shown = if let sweep = hand.sweep { after_sweep(sweep) } else { squares }
+    let is_hidden = scene.flashed > 0s && (scene.flashed / 100ms).truncate() != 1
+    Camp(
+      grid: grid,
+      squares: shown,
+      mistakes: mistakes_in(grid, judged(hand), numbers),
+      numbers: numbers,
+      cursor: if hand.shows_cursor { hand.cursor } else { none },
+      hides_things: is_hidden,
+      width: .fill,
+      height: .fill,
+    )
+  }
+
+  func status(hand: TentsHand) -> string {
+    let tents = squares.count_where(s => s == .tent)
+    let trees = squares.count_where(s => s == .tree)
+    return "Tents: $tents/$trees"
+  }
+
+  /// The grid with a frame, and the numbers in a last row and a last column.
+  func text() -> string? {
+    if grid.w > 1998 || grid.h > 1998 { return none }
+    var out = ""
+    for y in 0..grid.h {
+      out += "+---".repeated(grid.w + 1) + "+\n"
+      for x in 0..<grid.w {
+        out += "|" + if y == grid.h { centered(numbers[x]) } else { drawn(squares[y * grid.w + x]) }
+      }
+      out += if y == grid.h { "|    \n" } else { "|${centered(numbers[grid.w + y])}|\n" }
+    }
+    return out + "+---".repeated(grid.w) + "+   \n"
+  }
+}
+
+/// A number in three places. The original leaves out what is longer.
+func centered(n: int) -> string =
+  if n < 10 { " $n " } else if n < 100 { "$n " } else if n < 1000 { "$n" } else { "   " }
+
+func drawn(square: Square) -> string = match square {
+  case blank => " . "
+  case tree => " T "
+  case tent => "//\\"
+  case grass => "   "
+}
+
+export extend Tents {
+  func square_at(place: (int, int)) -> int? {
+    let (x, y) = place
+    return if x >= 0 && y >= 0 && x < grid.w && y < grid.h { y * grid.w + x } else { none }
+  }
+
+  func cursor_square(hand: TentsHand) -> int? = if hand.shows_cursor { square_at(hand.cursor) } else { none }
+
+  /// True when the tents are the solution. Every other solution would do as well.
+  func is_right() -> bool {
+    let trees = squares.indices.filter(at => squares[at] == .tree)
+    let tents = squares.indices.filter(at => squares[at] == .tent)
+    if tents.count != trees.count || grid.numbers(squares) != numbers { return false }
+    if tents.any(at => grid.around(at).any(other => squares[other] == .tent)) { return false }
+    let choices = trees.map(at => grid.neighbors(at).compact_map(to => tents.find_index(t => t == to)))
+    return matched(choices, tents.count, Random.from("")).count == trees.count
+  }
+
+  // ---- pointer
+
+  /// Follows the pointer, but stays in one row or column.
+  func swept(hand: TentsHand, spot: Spot) -> TentsHand {
+    var sweep = hand.sweep else { return hand }
+    let at = spot.cell(spot.tile / 2)
+    sweep.is_inside = square_at(at) != none
+    if sweep.is_inside {
+      let (x, y) = sweep.from
+      sweep.to = if (at.0 - x).abs() < (at.1 - y).abs() { (x, at.1) } else { (at.0, y) }
+    }
+    return hand.with(sweep: sweep)
+  }
+
+  /// The squares as they are when the pointer is let go here.
+  func after_sweep(sweep: Sweep) -> List<Square> {
+    var out = squares
+    let is_primary = sweep.button == .primary
+    // Dragging with the first button of a mouse does nothing, so it stays a click.
+    let end = if is_primary && !sweep.finger { sweep.from } else { sweep.to }
+    let is_click = end == sweep.from
+    for y in min(sweep.from.1, end.1)..max(sweep.from.1, end.1) {
+      for x in min(sweep.from.0, end.0)..max(sweep.from.0, end.0) {
+        let at = y * grid.w + x
+        if squares[at] == .tree { continue }
+        out[at] = if !is_click {
+          if squares[at] == .blank { .grass } else { squares[at] }
+        } else if sweep.finger {
+          around(squares[at], is_primary)
+        } else if squares[at] != .blank {
+          .blank
+        } else if is_primary {
+          .tent
+        } else {
+          .grass
+        }
+      }
+    }
+    return out
+  }
+
+  /// The squares in which mistakes are looked for. A drag counts only where it began: a click shows at
+  /// once what is wrong with it, and marks don't come and go on the way.
+  func judged(hand: TentsHand) -> List<Square> {
+    let sweep = hand.sweep else { return squares }
+    let start = square_at(sweep.from) else { return squares }
+    var out = squares
+    out[start] = after_sweep(sweep)[start]
+    return out
+  }
+
+  func grid_changes(to: List<Square>) -> string =
+    to.enumerated().filter(s => s.1 != squares[s.0]).map(s => change(s.1, s.0)).join(";")
+
+  func change(to: Square, square: int) -> string {
+    let kind = match to {
+      case tent => "T"
+      case grass => "N"
+      case _ => "B"
+    }
+    return "$kind${square % grid.w},${square / grid.w}"
+  }
+
+  func put(to: Square, square: int) -> Reply = .move(change(to, square))
+
+  // ---- keys
+
+  func key(hand: TentsHand, to: Square) -> (TentsHand, Reply) {
+    let square = cursor_square(hand) else { return (hand.with(shows_cursor: true), .hand) }
+    return match squares[square] {
+      case tree => (hand, .nothing)
+      case blank => (hand, put(to, square))
+      case _ => (hand, put(.blank, square))
+    }
+  }
+
+  /// Moves the cursor. With Shift or Control it marks the squares that it leaves and reaches.
+  func walk(hand: TentsHand, way: Way, shift: bool, control: bool) -> (TentsHand, Reply) {
+    let (x, y) = hand.cursor
+    let to = ((x + way.dx).clamp(0, grid.w - 1), (y + way.dy).clamp(0, grid.h - 1))
+    let next = hand.with(cursor: to, shows_cursor: true)
+    if shift || control {
+      let both = if to == hand.cursor { [to] } else { [hand.cursor, to] }
+      let marks = both
+        .compact_map(p => square_at(p))
+        .filter(at => squares[at] == .blank || (control && squares[at] == .tent))
+      if !marks.is_empty {
+        return (next, .move(marks.map(at => change(.grass, at)).join(";")))
+      }
+    }
+    return (next, if next == hand { .nothing } else { .hand })
+  }
+}
+
+/// A finger goes round the three kinds, and the second way round when it was held.
+func around(square: Square, is_primary: bool) -> Square = match square {
+  case blank => if is_primary { .tent } else { .grass }
+  case tent => if is_primary { .grass } else { .blank }
+  case grass => if is_primary { .blank } else { .tent }
+  case tree => .tree
+}

@@ -112,9 +112,8 @@ export component App {
         }
       }
       Section(title: "Notifications") {
-        Card {
+        RowGroup {
           Switch(label: "Notify me", hint: "When someone writes to you", value: bind draft.notify)
-          Divider()
           Switch(
             label: "Weekly summary",
             hint: "Every Monday morning",

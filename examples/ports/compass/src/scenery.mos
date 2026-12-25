@@ -1,0 +1,116 @@
+//! Pictures of places, drawn from what the data says about them. The original has photographs from the web in their place.
+
+import landforms.{city, dunes, hills, jungle, lake, mountains, savanna, sea, sky}
+import lights.{Light, dawn, dusk, ember, jade, night, noon}
+
+/// What there is to see.
+export enum Landform {
+  case mountains
+  case lake
+  case sea
+  /// Towers with lights.
+  case city
+  /// Roofs, domes and spires.
+  case old_town
+  case dunes
+  case savanna
+  case jungle
+  case hills
+}
+
+/// One picture.
+export struct Scene {
+  landform: Landform
+  light: Light
+  /// Moves everything a little, so that two places with the same landform look different.
+  seed: int
+}
+
+/// The first tag that has a landform decides, and the others make it more exact.
+export func scene_of(name: string, tags: List<string>) -> Scene {
+  let seed = name.chars().fold(7, (n, c) => (n * 31 + c.code) % 9973)
+  let first = tags.compact_map(landform_of).first ?? .mountains
+  let landform: Landform = if first is .city && ("Historic" in tags || tags.first == "Cultural experiences") {
+    .old_town
+  } else if first is .sea && "Hiking" in tags {
+    // An island to walk on rather than to swim
+    .lake
+  } else {
+    first
+  }
+  let lights = match landform {
+    case mountains => [noon, night, dawn, jade]
+    case lake => [noon, dawn]
+    case sea => [noon, dusk, jade, dawn]
+    case city => [dusk, night]
+    case old_town => [dawn, dusk]
+    case dunes | savanna => [ember]
+    case jungle => [jade]
+    case hills => [dawn, jade]
+  }
+  return Scene(landform, light: lights[seed % lights.count], seed: seed)
+}
+
+func landform_of(tag: string) -> Landform? = match tag {
+  case "Mountain" | "Hiking" | "Skiing" | "Winter destination" => .mountains
+  case "Lake" | "River" => .lake
+  case "Beach" | "Coastal" | "Island" | "Scuba diving" | "Snorkeling" | "Tropical" => .sea
+  case "City" | "Nightlife" | "Shopping" => .city
+  case "Historic" => .old_town
+  case "Desert" => .dunes
+  case "Safari" | "Wildlife watching" => .savanna
+  case "Jungle" => .jungle
+  case "Rural" | "Wine tasting" => .hills
+  case _ => none
+}
+
+export func scene_of_continent(name: string) -> Scene = match name {
+  case "Europe" => Scene(.old_town, light: dawn, seed: 4)
+  case "Asia" => Scene(.lake, light: dusk, seed: 11)
+  case "South America" => Scene(.jungle, light: jade, seed: 3)
+  case "Africa" => Scene(.savanna, light: ember, seed: 5)
+  case "North America" => Scene(.mountains, light: noon, seed: 8)
+  case "Oceania" => Scene(.sea, light: noon, seed: 2)
+  case "Australia" => Scene(.dunes, light: ember, seed: 9)
+  case _ => scene_of(name, tags: [])
+}
+
+/// Fills its box. It says nothing to screen readers, because the name of the place always stands beside it or in front of it.
+export draw Picture(scene: Scene) {
+  func paint(canvas: Canvas, size: Size) {
+    let light = scene.light
+    canvas.save()
+    canvas.clip(Rect(0px, 0px, size.width, size.height))
+    sky(canvas, size, light, scene.seed)
+    match scene.landform {
+      case mountains => mountains(canvas, size, light, scene.seed)
+      case lake => lake(canvas, size, light, scene.seed)
+      case sea => sea(canvas, size, light, scene.seed)
+      case city => city(canvas, size, light, scene.seed, old: false)
+      case old_town => city(canvas, size, light, scene.seed, old: true)
+      case dunes => dunes(canvas, size, light, scene.seed)
+      case savanna => savanna(canvas, size, light, scene.seed)
+      case jungle => jungle(canvas, size, light, scene.seed)
+      case hills => hills(canvas, size, light, scene.seed)
+    }
+    canvas.restore()
+  }
+}
+
+test "tags decide what a picture shows" {
+  let kind = (tags: List<string>) => scene_of("Somewhere", tags: tags).landform
+  expect kind(["Mountain", "Off-the-beaten-path", "Wildlife watching"]) is .mountains
+  expect kind(["City", "Cultural experiences", "Foodie"]) is .city
+  expect kind(["Cultural experiences", "City", "Shopping"]) is .old_town
+  expect kind(["City", "Historic", "Sightseeing"]) is .old_town
+  expect kind(["Adventure sports", "Lake", "Mountain"]) is .lake
+  expect kind(["Island", "Luxury", "Secluded"]) is .sea
+  expect kind(["Island", "Secluded", "Hiking"]) is .lake
+  expect kind([]) is .mountains
+}
+
+test "a place always looks the same" {
+  let tags = ["Beach"]
+  expect scene_of("Zanzibar", tags: tags) == scene_of("Zanzibar", tags: tags)
+  expect scene_of("Zanzibar", tags: tags) != scene_of("Amalfi Coast", tags: tags)
+}

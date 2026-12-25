@@ -1,7 +1,9 @@
 //! From lines to the area that a pen covers. The result is made of simple pieces that turn the same way, as they may overlap.
 
+use super::budget::Budget;
 use super::path::Lines;
 use super::values::Point;
+use crate::Error;
 
 /// How two lines meet.
 #[derive(Clone, Copy, PartialEq)]
@@ -25,6 +27,19 @@ pub(super) struct Pen {
     pub cap: Cap,
     /// How far a sharp corner may reach, as a multiple of the width.
     pub miter: f32,
+}
+
+impl Pen {
+    /// How far from a line what is drawn can be.
+    pub fn reach(&self) -> f32 {
+        let corner = if self.join == Join::Miter {
+            self.miter
+        } else {
+            1.0
+        };
+        // Square ends reach as far as the corners of a square.
+        self.width / 2.0 * corner.max(std::f32::consts::SQRT_2)
+    }
 }
 
 /// The most dashes on a path. More would not be visible as such.
@@ -100,8 +115,18 @@ pub(super) fn dash(lines: &Lines, pattern: &[f32], offset: f32) -> Option<Lines>
     Some(result)
 }
 
-/// Covers lines with a pen. Curves have an error of at most `tolerance`.
-pub(super) fn stroke(lines: &Lines, pen: &Pen, tolerance: f32) -> Lines {
+/// How large the pieces of a stroke can get before they are passed on.
+const MAX_PIECES: usize = 1 << 17;
+
+/// Covers lines with a pen. Curves have an error of at most `tolerance`. Returns the last pieces of the result. Those
+/// before them go to `add`, so that no stroke takes much memory.
+pub(super) fn stroke(
+    lines: &Lines,
+    pen: &Pen,
+    tolerance: f32,
+    budget: &mut Budget,
+    add: &mut dyn FnMut(&Lines, &mut Budget) -> Result<(), Error>,
+) -> Result<Lines, Error> {
     let radius = pen.width / 2.0;
     // Round parts are made of triangles with this angle.
     let step = 2.0 * (1.0 - (tolerance / radius).min(0.5)).acos();
@@ -114,6 +139,7 @@ pub(super) fn stroke(lines: &Lines, pen: &Pen, tolerance: f32) -> Lines {
     let mut points: Vec<Point> = Vec::new();
     let mut directions: Vec<Direction> = Vec::new();
     for (part, is_closed) in lines.parts() {
+        budget.spend(20 + 80 * part.len() as u64)?;
         // Only points that differ have a direction between them.
         points.clear();
         points.extend_from_slice(part);
@@ -142,6 +168,7 @@ pub(super) fn stroke(lines: &Lines, pen: &Pen, tolerance: f32) -> Lines {
             // A single point still has caps, which make it a dot.
             pieces.cap(start, [-1.0, 0.0], pen.cap);
             pieces.cap(start, [1.0, 0.0], pen.cap);
+            pieces.pass_on(MAX_PIECES, budget, add)?;
             continue;
         };
         let (last_sides, mut sides) = if is_closed {
@@ -158,9 +185,11 @@ pub(super) fn stroke(lines: &Lines, pen: &Pen, tolerance: f32) -> Lines {
             };
             pieces.push(&[sides[0], sides[1], end[1], end[0]]);
             sides = next;
+            pieces.pass_on(MAX_PIECES, budget, add)?;
         }
     }
-    pieces.out
+    budget.spend(5 * pieces.out.points.len() as u64)?;
+    Ok(pieces.out)
 }
 
 /// Where a line goes, and how far.
@@ -181,6 +210,22 @@ struct Pieces {
 }
 
 impl Pieces {
+    /// Empties the result if it is larger than `limit`.
+    fn pass_on(
+        &mut self,
+        limit: usize,
+        budget: &mut Budget,
+        add: &mut dyn FnMut(&Lines, &mut Budget) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if self.out.size() > limit {
+            budget.spend(5 * self.out.points.len() as u64)?;
+            add(&self.out, budget)?;
+            self.out.points.clear();
+            self.out.parts.clear();
+        }
+        Ok(())
+    }
+
     /// Adds a polygon, and turns it if necessary.
     fn push(&mut self, points: &[Point]) {
         let next = points.iter().cycle().skip(1);
@@ -287,7 +332,7 @@ impl Pieces {
 #[cfg(test)]
 mod tests {
     use super::super::path::Outline;
-    use super::super::raster::{Area, fill};
+    use super::super::raster::{Area, tests::draw};
     use super::*;
 
     const ALL: Area = Area {
@@ -298,7 +343,7 @@ mod tests {
     };
 
     fn lines(data: &str) -> Lines {
-        let mut outline = Outline::new(10.0, 1.0);
+        let mut outline = Outline::new(10.0, 1.0, 10_000);
         outline.data(data);
         outline.finish()
     }
@@ -311,12 +356,9 @@ mod tests {
             cap,
             miter: 4.0,
         };
-        let mask = fill(
-            &stroke(&lines(data), &pen, 0.05),
-            false,
-            ALL,
-            &mut 1_000_000,
-        );
+        let mut add = |_: &Lines, _: &mut Budget| unreachable!("there are few pieces");
+        let pieces = stroke(&lines(data), &pen, 0.05, &mut Budget::small(), &mut add).unwrap();
+        let mask = draw(&pieces, false, ALL);
         mask.data.iter().map(|&v| f32::from(v) / 255.0).sum()
     }
 

@@ -662,6 +662,7 @@ macro_rules! visitor {
                     v.func_id(&$($m)? k.func, None);
                     v.func_id(&$($m)? k.reference, None);
                     for (_, func) in &$($m)? k.impls { v.func_id(func, None) }
+                    if let Some(keep) = &$($m)? k.keep { v.func_id(keep, None) }
                 }
                 for t in &$($m)? p.tests {
                     v.func_id(&$($m)? t.func, None);
@@ -684,6 +685,7 @@ macro_rules! visitor {
                     v.theme_id(&$($m)? app.theme);
                     v.theme_id(&$($m)? app.dark_theme);
                     v.theme_id(&$($m)? app.terminal_theme);
+                    v.theme_id(&$($m)? app.terminal_dark_theme);
                     for w in &$($m)? app.windows {
                         v.comp_id(&$($m)? w.comp, None);
                         for (_, e) in &$($m)? w.args { v.expr(e) }

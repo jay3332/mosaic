@@ -218,7 +218,7 @@ impl<'a> Body<'_, 'a> {
                 self.block_value(block, want)
             }
             K::Quantifier(q) => self.quantifier(q, span),
-            K::Render(_) => self.later(span),
+            K::Render(render) => self.render(render, span),
         }
     }
 
@@ -227,13 +227,10 @@ impl<'a> Body<'_, 'a> {
         self.expr(inner, want)
     }
 
-    /// Something that belongs to components, views, tests or the app. Those who check them replace this.
-    pub(super) fn later(&mut self, span: Span) -> Expr {
-        self.c.partial.insert(self.env.module);
-        self.error(span)
-    }
-
     fn self_value(&mut self, span: Span) -> Expr {
+        if self.whole_kernel(span) {
+            return self.error(span);
+        }
         if let Some(var) = self.self_var {
             if self.default_of.is_some() {
                 self.default_uses(Ident {
@@ -243,6 +240,9 @@ impl<'a> Body<'_, 'a> {
                 return self.error(span);
             }
             return self.read(var, span);
+        }
+        if let Some(whole) = self.whole_component(span) {
+            return whole;
         }
         if let Some(comp) = self.comp() {
             let name = self.c.comps[comp].name;
@@ -381,13 +381,13 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             None => {
-                self.unknown_type(span, "`none`", "`let x: int? = none`");
+                self.unknown_type(span, "`none` has", "`let x: int? = none`");
                 self.error(span)
             }
         }
     }
 
-    /// Reports that nothing says which type something has.
+    /// Reports that nothing says which type something has. `what` ends with "has" or "have".
     pub(super) fn unknown_type(&mut self, span: Span, what: &str, example: &str) {
         if self.quiet_implied {
             return;
@@ -396,7 +396,7 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "type.unknown",
                 span,
-                format!("nothing here says which type {what} has"),
+                format!("nothing here says which type {what}"),
             )
             .note(format!(
                 "write the type where the value goes, as in {example}"
@@ -547,7 +547,10 @@ impl<'a> Body<'_, 'a> {
         }
         let result = values.iter().zip(found).map(|(value, found)| match found {
             Some(expr) if ty == TypeTable::ERROR => expr,
-            Some(expr) => self.convert(expr, ty, value.span),
+            Some(expr) => {
+                let expr = self.below_optional(expr, ty);
+                self.convert(expr, ty, value.span)
+            }
             None if ty == TypeTable::ERROR => self.error(value.span),
             None => self.check(value, ty),
         });
@@ -669,6 +672,22 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
         Unit::Times => (TypeTable::RATIO, 1.0),
         Unit::Kb => (TypeTable::BYTES, 1000.0),
         Unit::Mb => (TypeTable::BYTES, 1_000_000.0),
+    }
+}
+
+/// The dimension that the unit of a written number has.
+pub(super) fn unit_in(e: &ast::Expr) -> Option<Dim> {
+    match &e.kind {
+        ast::ExprKind::Number(n) => match unit_of(n.unit?).0 {
+            TypeTable::PX => Some(Dim::Px),
+            TypeTable::FR => Some(Dim::Fr),
+            TypeTable::DEG => Some(Dim::Deg),
+            TypeTable::DURATION => Some(Dim::Duration),
+            TypeTable::BYTES => Some(Dim::Bytes),
+            _ => Some(Dim::Ratio),
+        },
+        ast::ExprKind::Unary(_, e) | ast::ExprKind::Paren(e) => unit_in(e),
+        _ => None,
     }
 }
 

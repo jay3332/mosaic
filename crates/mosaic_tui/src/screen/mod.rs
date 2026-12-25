@@ -171,7 +171,7 @@ impl Screen {
     /// Changes the number of columns and rows. Nobody knows what the terminal shows then, so it is cleared with the next
     /// [`flush`](Self::flush).
     pub fn resize(&mut self, columns: i32, rows: i32) {
-        if let Some((now, _)) = &mut self.lines {
+        if let Some((now, _)) = self.lines {
             // The terminal has broken lines that are too long now, so what was painted takes more of them.
             let width = columns.max(1);
             let used = |y: i32| {
@@ -179,7 +179,7 @@ impl Screen {
                 let used = row.iter().rposition(|c| *c != Cell::blank(OWN));
                 used.map_or(1, |at| at as i32 / width + 1)
             };
-            let count = (*now).min(self.front.height);
+            let count = now.min(self.front.height);
             let above: i32 = match self.out.at {
                 Some((_, y)) => (0..y.min(count)).map(used).sum(),
                 None => (0..count).map(used).sum::<i32>() - 1,
@@ -188,9 +188,7 @@ impl Screen {
             if above > 0 {
                 self.out.control(above, b'A');
             }
-            self.out.text("\x1b[J");
             self.out.at = Some((0, 0));
-            *now = 1;
         }
         self.back.reset(columns, rows);
         self.is_stale = true;
@@ -198,7 +196,7 @@ impl Screen {
         self.forget();
     }
 
-    /// Paints everything again with the next [`flush`](Self::flush), as something else was in the terminal.
+    /// Clears everything and paints it again with the next [`flush`](Self::flush), as something else was in the terminal.
     pub fn forget(&mut self) {
         let (width, height) = self.size();
         self.front.reset(width, height);
@@ -207,15 +205,23 @@ impl Screen {
         for picture in &mut self.pictures.shown {
             picture.sent = false;
         }
-        if self.lines.is_none() {
+        self.out.plain();
+        if let Some((now, _)) = &mut self.lines {
+            *now = 1;
+            // Only the cursor says where the lines are.
+            if self.out.at.is_some() {
+                self.out.go(0, 0);
+            }
+            self.out.text("\r\x1b[J");
+            self.out.at = Some((0, 0));
+        } else {
             self.out.at = None;
-            self.out.plain();
             self.out.text("\x1b[2J");
         }
         self.touch(self.back.bounds());
     }
 
-    /// Starts again after the terminal belonged to something else.
+    /// Starts again after the terminal belonged to something else. Call [`resize`](Self::resize) next.
     pub(crate) fn restart(&mut self) {
         if let Some((now, _)) = &mut self.lines {
             *now = 0;
@@ -343,7 +349,9 @@ impl Screen {
         Look {
             fg: self.capabilities.foreground,
             bg: self.capabilities.background,
+            surface: self.surface.unwrap_or_default(),
             depth: self.capabilities.colors,
+            joins: self.capabilities.joins,
         }
     }
 
@@ -491,6 +499,8 @@ impl Screen {
             let width = self.front.width;
             for y in needed..now.min(self.front.height) {
                 self.front.row_mut(y, 0, width).fill(Cell::blank(OWN));
+                // When they are needed again, all of them has to be sent.
+                self.dirty[y as usize] = (0, width);
             }
         }
     }
@@ -498,10 +508,9 @@ impl Screen {
     /// Goes behind everything, for whatever comes next in the terminal.
     pub fn leave(&mut self, to: &mut Vec<u8>) {
         self.out.plain();
-        for picture in &mut self.pictures.shown {
-            if picture.sent && self.pictures.kind == Graphics::Kitty && self.lines.is_none() {
-                picture.sent = false;
-            }
+        if self.pictures.kind == Graphics::Kitty && self.lines.is_none() {
+            // What stays in lines needs them.
+            self.drop_pictures();
         }
         if let Some((now, _)) = self.lines {
             self.out.go(0, (now - 1).max(0));
@@ -550,7 +559,8 @@ impl Screen {
                 self.send_row(y, left, right, &look, &mut pictures);
             }
         }
-        for row in &mut self.dirty {
+        // What is below that is sent when it is needed.
+        for row in &mut self.dirty[..rows as usize] {
             *row = (self.back.width, 0);
         }
         self.place_pictures(&pictures);
@@ -690,7 +700,16 @@ impl Screen {
             text::REST => self.out.bytes.push(b' '),
             c if c & text::CLUSTER != 0 => {
                 let letters = self.clusters.get(c & !text::CLUSTER);
-                self.out.bytes.extend_from_slice(letters.as_bytes());
+                // While lines don't wrap, tmux takes the last column for the one after the letter that is there, and puts
+                // marks on the letter before.
+                let wraps = x + columns >= width && letters.chars().skip(1).all(is_mark);
+                if wraps {
+                    self.out.text("\x1b[?7h");
+                }
+                self.out.text(letters);
+                if wraps {
+                    self.out.text("\x1b[?7l");
+                }
                 is_certain = false;
             }
             c => {
@@ -746,8 +765,15 @@ fn clear(grid: &mut Grid, area: IRect) {
 /// Whether all terminals agree how wide a character is.
 fn has_certain_width(c: char) -> bool {
     matches!(c as u32,
-        0x20..0x300 | 0x370..0x483 | 0x48A..0x530 | 0x2010..0x2027 | 0x2500..0x25A0
+        0x20..=0x7e | 0xa0..=0xac | 0xae..0x300 | 0x370..0x483 | 0x48A..0x530 | 0x2010..0x2027 | 0x2500..0x25A0
         | 0x2800..0x2900 | 0x3041..0x3097 | 0x30A1..0x3100 | 0x4E00..0xA000 | 0xAC00..0xD7A4)
+}
+
+/// Whether a character has no cell of its own in any terminal. Of the rest, some terminals would put it into the next line.
+fn is_mark(c: char) -> bool {
+    matches!(c as u32,
+        0x300..0x370 | 0x483..0x488 | 0x591..0x5BE | 0x64B..0x660 | 0x670 | 0x93C | 0x941..0x949 | 0x94D | 0xE31
+        | 0xE34..0xE3B | 0xE47..0xE4F | 0x1DC0..0x1DF6 | 0x20D0..0x20F1 | 0x3099 | 0x309A | 0xFE0E | 0xFE0F | 0xFE20..0xFE27)
 }
 
 /// The nearest character that the console of Linux has.

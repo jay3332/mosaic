@@ -1,0 +1,470 @@
+Themes: tokens, inheritance, the forms of a theme, and the contrast of its colors.
+
+## tokens from tokens and functions
+theme Sea {
+  color {
+    brand = oklch(0.42, 0.09, 230)
+    on_brand = readable(brand_of())
+    brand_soft = color.brand.mix(#ffffff, 80%)
+  }
+  size {
+    page = 640px
+    side = size.page * 0.25
+    ratio: float = 1.5
+  }
+  func brand_of() -> Color = color.brand
+  func readable(c: Color) -> Color = if c.lightness > 0.6 { #000000 } else { #ffffff }
+}
+
+component Card {
+  Text("Hi", background: color.brand, color: color.on_brand, max_width: size.side, theme: Sea)
+}
+
+## a theme that extends another
+theme Sea {
+  size {
+    page = 640px
+    side = size.page * 0.25
+  }
+}
+
+theme Wide: Sea {
+  size { page = 900px }
+}
+
+component Card {
+  Column(theme: Wide) { Text("Hi", max_width: size.side) }
+}
+
+## an inherited function that is replaced
+theme Sea {
+  size {
+    small = step(1)
+    large = twice(step(2))
+  }
+  func step(n: int) -> px = 4px * n
+  func twice(size: px) -> px = size * 2 + step(0)
+}
+
+theme Wide: Sea {
+  func step(n: int) -> px = 10px * n
+}
+
+component Card {
+  Column(theme: Wide) { Text("Hi", max_width: size.large) }
+}
+
+## forms of a theme
+theme Sea {
+  color { brand = if look.dark { #9fd0e4 } else { #0a5f7a } }
+}
+
+component Card {
+  property dark: bool = false
+
+  Column(theme: if dark { Sea.dark } else { Sea.light }) { Text("Hi") }
+}
+
+## a theme in a value
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+func choose(wide: bool) -> Theme = if wide { Sea } else { Sea.dark }
+
+component Card {
+  state wide = false
+
+  Column(theme: choose(wide)) { Text("Hi", color: color.brand) }
+}
+
+## a token twice
+theme Wide {
+  space {
+    md = 16px
+    md = 20px
+  }
+}
+>> theme.duplicate_token 4:5 `md`: the theme gives `space.md` a value twice
+>>   3:5 `md`: the first value is here
+>>   fix (likely): keep only the first: 3:14 `…` -> ``
+
+## a token twice in two groups
+theme Wide {
+  space { md = 16px }
+  space { md = 20px }
+}
+>> theme.duplicate_token 3:11 `md`: the theme gives `space.md` a value twice
+>>   2:11 `md`: the first value is here
+>>   fix (likely): keep only the first: 3:10 ` md = 20px` -> ``
+
+## another type
+theme Wide {
+  space { md = #ffffff }
+}
+>> type.mismatch 2:16 `#ffffff`: this is a `Color`, and a `px` is expected
+
+## another type in a second theme
+theme Sea {
+  size { page = 640px }
+}
+
+theme Wide: Sea {
+  size { page = "wide" }
+}
+>> type.mismatch 6:17 `"wide"`: this is a `string`, and a `px` is expected
+
+## an unknown base
+theme Wide: Seo {
+  space { md = 16px }
+}
+>> name.unknown 1:13 `Seo`: there is no theme `Seo` here
+
+## a theme that extends itself
+theme Wide: Narrow {
+  space { md = 16px }
+}
+
+theme Narrow: Wide { }
+>> theme.cycle 1:13 `Narrow`: the theme `Wide` extends `Narrow`, which extends it in turn
+>>   note: a theme takes the values that it doesn't give from the one that it extends
+
+## a base that is no theme
+component Seo { Text("Hi") }
+
+theme Wide: Seo {
+  space { md = 16px }
+}
+>> name.unknown 3:13 `Seo`: `Seo` is a component, not a theme
+
+## a circle
+theme Wide {
+  space {
+    md = space.lg * 0.5
+    lg = space.md * 2
+  }
+}
+>> theme.cycle 3:16 `lg`: the token `space.md` needs its own value in `Wide`
+>>   4:16 `md`: `space.lg` uses `space.md` here
+
+## a circle through a function
+theme Wide {
+  size {
+    a = half()
+    b = size.a + 1px
+  }
+  func half() -> px = size.b * 0.5
+}
+
+component Note { Text("Hi", max_width: size.a, theme: Wide) }
+>> theme.cycle 3:9 `half()`: the token `size.a` needs its own value in `Wide`
+>>   6:28 `b`: `half` uses `size.b` here
+>>   4:14 `a`: `size.b` uses `size.a` here
+
+## a circle by replacing
+theme Sea {
+  size {
+    a = 10px
+    b = size.a * 2
+  }
+}
+
+theme Wide: Sea {
+  size { a = size.b * 0.5 }
+}
+>> theme.cycle 9:19 `b`: the token `size.a` needs its own value in `Wide`
+>>   4:14 `a`: `size.b` uses `size.a` here
+>>   note: values that a theme takes over use the tokens that it has itself
+
+## a token of itself
+theme Wide {
+  space { md = space.md * 2 }
+}
+>> theme.cycle 2:22 `md`: the token `space.md` can't be made from itself
+
+## no value in the theme of the app
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  window Main(title: "Mosaic") { Logo() }
+}
+>> theme.missing_token 7:5 `Mosaic`: the app has the theme `Base`, which has no value for `color.brand`
+>>   5:46 `brand`: it is used here
+>>   note: the theme `Sea` has a value
+>>   fix (likely): use the theme `Sea` for the app: 7:13 `` -> `\n  theme = Sea`
+
+## no value in one of two themes
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+theme Sun {
+  color { sand = #7a5f0a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Column(theme: Sun) { Logo() } }
+}
+>> theme.missing_token 5:7 `Sun`: the theme `Sun` has no value for `color.brand`
+>>   9:46 `brand`: it is used here
+>>   fix (likely): give `color.brand` a value: 6:25 `` -> `  brand = #0a5f7a`
+
+## a theme of a package has the tokens that the project adds
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Column(theme: Base) { Logo() } }
+}
+
+## code of a token that goes wrong
+theme Sea {
+  size {
+    parts = 0
+    part = 640px * float(100 / size.parts)
+  }
+}
+>> const.stops 4:26 `100 / size.parts`: the token `size.part` can't be computed, because it divides by zero
+
+## a token from a service
+service Payments {
+  func price() -> px
+}
+
+theme Sea {
+  size { page = Payments.price() }
+}
+>> const.not_pure 6:17 `Payments`: a token can't use the service `Payments`
+>>   note: values of tokens are evaluated while compiling; a function with `needs`, a component or a service can use it
+
+## a pair without its color
+theme Sea {
+  color { on_brand = #ffffff }
+}
+>> theme.pair 2:11 `on_brand`: `color.on_brand` is for text on `color.brand`, which doesn't exist
+
+## contrast of a pair
+theme Sun {
+  color {
+    accent = #ffd84d
+    on_accent = #ffffff
+  }
+}
+>> theme.contrast 4:17 `#ffffff`: `color.on_accent` can't be read well on `color.accent`: the contrast is 1.38, and it needs 4.5
+>>   3:14 `#ffd84d`: the color behind it is here
+>>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#606060`
+>>   fix (certain): use `#606060`: 4:17 `#ffffff` -> `#606060`
+
+## contrast in the dark form only
+theme Sun {
+  color {
+    brand = if look.dark { #335577 } else { #0a3f5a }
+    on_brand = if look.dark { #223344 } else { #ffffff }
+  }
+}
+>> theme.contrast 4:16 `if look.dark { #223344 } else { #ffffff }`: `color.on_brand` can't be read well on `color.brand` in the dark form of `Sun`: the contrast is 1.66, and it needs 4.5
+>>   3:13 `if look.dark { #335577 } else { #0a3f5a }`: the color behind it is here
+>>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#b8c7d8`
+>>   fix (certain): use `#b8c7d8`: 4:31 `#223344` -> `#b8c7d8`
+
+## contrast of text on surfaces
+theme Pale {
+  color { text_muted = #c0c0c0 }
+}
+>> theme.contrast 2:24 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
+>>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
+>>   fix (certain): use `#707070`: 2:24 `#c0c0c0` -> `#707070`
+
+## contrast because of the surface
+theme Pale {
+  color {
+    surface = #707070
+  }
+}
+>> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
+>>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface` and `color.text_danger` on `color.surface`
+>>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#f0f0f0`
+>>   fix (certain): use `#f0f0f0`: 3:15 `#707070` -> `#f0f0f0`
+
+## contrast with a see-through color
+theme Pale {
+  color {
+    brand = #0a5f7a.faded(20%)
+    on_brand = #ffffff
+  }
+}
+>> theme.contrast 4:16 `#ffffff`: `color.on_brand` can't be read well on `color.brand`: the contrast is 1.39, and it needs 4.5
+>>   3:13 `#0a5f7a.faded(20%)`: the color behind it is here
+>>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#606060`
+>>   fix (certain): use `#606060`: 4:16 `#ffffff` -> `#606060`
+
+## a color that a function of the library makes
+theme Deep {
+  color {
+    brand = #ffd84d.darker(0.05)
+    on_brand = color.brand.lighter(0.3)
+  }
+}
+>> theme.contrast 4:16 `color.brand.lighter(0.3)`: `color.on_brand` can't be read well on `color.brand`: the contrast is 1.62, and it needs 4.5
+>>   3:13 `#ffd84d.darker(0.05)`: the color behind it is here
+>>   note: the nearest color for `color.on_brand` with the same hue and enough contrast is `#565656`
+>>   fix (certain): use `#565656`: 4:16 `color.brand.lighter(0.3)` -> `#565656`
+
+## another hue for the library
+theme Loud {
+  look { hue = 100 }
+}
+
+## an unknown theme in the app
+app Mosaic {
+  theme = Seo
+  window Main(title: "Mosaic") { Text("Hi") }
+}
+>> name.unknown 2:11 `Seo`: there is no name `Seo` here
+
+## a group in a component
+theme Sea {
+  size { page = 640px }
+}
+
+component Page {
+  property size: px = 10px
+
+  Text("Hi", max_width: size.page)
+}
+
+## a color under the pointer
+theme Sea {
+  color {
+    accent = #0a5f7a
+    on_accent = #ffffff
+  }
+}
+
+template Loud for Button {
+  set background = color.accent
+  set color = color.on_accent
+  when hovered { set background = color.accent.lighter(0.3) }
+  when pressed { set background = color.accent.darker(0.1) }
+}
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Button("Save", use Loud, on click => print("saved")) }
+}
+>> theme.contrast 11:35 `color.accent.lighter(0.3)`: `color.on_accent` can't be read well on this color in `Sea`: the contrast is 2.15, and it needs 4.5
+>>   fix (likely): use `darker`: 11:48 `lighter` -> `darker`
+
+## colors that a view makes, which another direction doesn't help
+theme Sea {
+  color {
+    brand = #ffd84d
+    on_brand = #202020
+  }
+}
+
+app Mosaic {
+  theme = Sea
+  dark_theme = Sea
+  window Main(title: "Mosaic") {
+    Column {
+      Text("One", color: color.on_brand, background: color.brand, when hovered { set background = color.brand.mix(color.on_brand, 70%) })
+      Text("Two", color: color.text, background: color.surface.mix(color.text, 70%))
+      Text("Three", color: color.on_brand, background: color.brand, when disabled { set background = color.brand.mix(color.on_brand, 70%) })
+    }
+  }
+}
+>> theme.contrast 13:99 `color.brand.mix(color.on_brand, 70%)`: `color.on_brand` can't be read well on this color in `Sea`: the contrast is 2.09, and it needs 4.5
+>>   note: the nearest color with the same hue and enough contrast is `#908766`
+>>   fix (likely): use `#908766` in every theme: 13:99 `color.brand.mix(color.on_brand, 70%)` -> `raw #908766`
+>> theme.contrast 14:50 `color.surface.mix(color.text, 70%)`: `color.text` can't be read well on this color in `Sea`: the contrast is 2.33, and it needs 4.5
+>>   note: the nearest color with the same hue and enough contrast is `#7d8288`
+>>   fix (likely): use `#7d8288` in every theme: 14:50 `color.surface.mix(color.text, 70%)` -> `raw #7d8288`
+
+## a color that the library makes from one of a theme
+theme Fog {
+  color {
+    text = #7a7a7a
+    text_muted = #767676
+  }
+}
+>> theme.contrast 3:12 `#7a7a7a`: `color.text` can't be read well on `color.surface_sunken`: the contrast is 3.9, and it needs 4.5
+>>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_raised`
+>>   note: the nearest color for `color.text` with the same hue and enough contrast is `#6c6c6c`
+>>   fix (certain): use `#6c6c6c`: 3:12 `#7a7a7a` -> `#6c6c6c`
+>> theme.contrast 4:18 `#767676`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 4.13, and it needs 4.5
+>>   note: the same goes for `color.text_muted` on `color.surface`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
+>>   fix (certain): use `#707070`: 4:18 `#767676` -> `#707070`
+
+## values that are written out
+component Note {
+  Column(gap: 13px, pad: 100px, background: #f4f4f4, border: Border(#d0d0d0)) {
+    Text("One", color: #222222, font: Font(size: 15px, line: 20px))
+    Text("Two", color: if dark { #dddddd } else { color.text }, pad: Insets(top: 4px))
+    Text("Three", animate: ease_out(130ms), radius: 7px, shadow: Shadow.soft(2px, 3px, color.line))
+  }
+}
+>> warning style.literal 2:15 `13px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.md`, which is `12px`
+>>   fix (likely): use `space.md`: 2:15 `13px` -> `space.md`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:15 `` -> `raw `
+>> warning style.literal 2:26 `100px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.section`, which is `96px`
+>>   fix (likely): use `space.section`: 2:26 `100px` -> `space.section`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:26 `` -> `raw `
+>> warning style.literal 2:45 `#f4f4f4`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.surface_sunken`, which is `#f3f4f7`
+>>   fix (likely): use `color.surface_sunken`: 2:45 `#f4f4f4` -> `color.surface_sunken`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:45 `` -> `raw `
+>> warning style.literal 2:69 `#d0d0d0`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.line`, which is `#e1e3e7`
+>>   fix (likely): use `color.line`: 2:69 `#d0d0d0` -> `color.line`
+>>   fix (likely): say that it is meant to be the same in every theme: 2:62 `` -> `raw `
+>> warning style.literal 3:24 `#222222`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.text`, which is `#151a20`
+>>   fix (likely): use `color.text`: 3:24 `#222222` -> `color.text`
+>>   fix (likely): say that it is meant to be the same in every theme: 3:24 `` -> `raw `
+>> warning style.literal 3:39 `Font(size: 15px, line: 20px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.small`
+>>   fix (likely): use `font.small`: 3:39 `Font(size: 15px, line: 20px)` -> `font.small`
+>>   fix (likely): say that it is meant to be the same in every theme: 3:39 `` -> `raw `
+>> warning style.literal 4:34 `#dddddd`: this color is written out, so no theme can change it
+>>   note: the nearest token is `color.on_accent`, which is `#ffffff`
+>>   fix (likely): use `color.on_accent`: 4:34 `#dddddd` -> `color.on_accent`
+>>   fix (likely): say that it is meant to be the same in every theme: 4:24 `` -> `raw `
+>> warning style.literal 4:70 `Insets(top: 4px)`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 4:70 `` -> `raw `
+>> warning style.literal 5:28 `ease_out(130ms)`: this motion is written out, so no theme can change it
+>>   note: the nearest token is `motion.quick`
+>>   fix (likely): use `motion.quick`: 5:28 `ease_out(130ms)` -> `motion.quick`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:28 `` -> `raw `
+>> warning style.literal 5:53 `7px`: this radius is written out, so no theme can change it
+>>   note: the nearest token is `radius.sm`, which is `6px`
+>>   fix (likely): use `radius.sm`: 5:53 `7px` -> `radius.sm`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:53 `` -> `raw `
+
+## the dark form of the theme for terminals
+theme Cells: TerminalTheme { color { text = if look.dark { #707070 } else { #202020 } } }
+component Home { Column { Text("a") } }
+app Main {
+  terminal_theme = Cells
+  window Main { Home() }
+}
+>> theme.contrast 1:45 `if look.dark { #707070 } else { #202020 }`: `color.text` can't be read well on `color.surface_raised` in the dark form of `Cells`: the contrast is 3.47, and it needs 4.5
+>>   note: the same goes for `color.text` on `color.surface` and `color.text` on `color.surface_sunken`
+>>   note: the nearest color for `color.text` with the same hue and enough contrast is `#949494`
+>>   fix (certain): use `#949494`: 1:60 `#707070` -> `#949494`

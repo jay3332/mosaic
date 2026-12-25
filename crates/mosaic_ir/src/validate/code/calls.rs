@@ -27,12 +27,23 @@ impl<'v, 'a> Body<'v, 'a> {
                     self.error(e, "this function doesn't change its `self`");
                     return;
                 }
-                self.callable(e, *func);
-                if let Some(env) = self.env(e, f, args) {
-                    let this = f.locals.raw[f.captures as usize].ty;
-                    self.fits(e, this, env, place.ty, "`self`");
+                let of_trait = program.traits.iter().any(|t| t.methods.contains(func));
+                if !of_trait {
+                    self.callable(e, *func);
+                } else if self.v.stage == Stage::Mono {
+                    self.error(e, "a trait function is still called after specialization");
                 }
-                self.call(e, f, args, values, 1);
+                let Some(mut env) = self.env(e, f, args) else {
+                    self.exprs(values);
+                    return;
+                };
+                if of_trait {
+                    env.self_ty = Some(place.ty);
+                }
+                let this = f.locals.raw[f.captures as usize].ty;
+                self.fits(e, this, env, place.ty, "`self`");
+                self.parts(e, values, &param_types(f, 1), env, "argument");
+                self.call_result(e, f.is_async, f.ret, env);
             }
             ExprKind::CallValue(callee, values) => {
                 self.expr(callee);
@@ -221,7 +232,7 @@ impl<'v, 'a> Body<'v, 'a> {
                 let case = self.v.program.enums[*id].cases.get(case as usize);
                 case.is_some_and(|c| {
                     matches!(c.payload[..], [(_, ty)]
-                        if matches(&self.v.program.types, ty, Env::of(args), error))
+                        if matches(self.v.program, ty, Env::of(args), error))
                 })
             }
             _ => false,

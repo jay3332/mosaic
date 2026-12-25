@@ -7,7 +7,7 @@ use std::path::Path;
 
 use common::{check_all, project};
 
-/// Codes that aren't reported yet, because they belong to themes, templates, tests, kernels or apps, or to what is only known when a program runs.
+/// Codes that aren't reported yet, because they belong to kernels or specs, or to what is only known when a program runs.
 fn is_later(code: &str) -> bool {
     let known = mosaic_check::codes::explain(code).is_some();
     assert!(known, "`{code}` in the specification doesn't exist");
@@ -16,22 +16,16 @@ fn is_later(code: &str) -> bool {
 }
 
 const LATER: &[&str] = &[
-    "app.",
-    "asset.",
-    "budget.",
-    "explore.",
-    "expect.",
-    "extern.",
-    "gesture.",
-    "kernel.",
+    "extern.library",
+    "extern.mismatch",
+    "kernel.refuted",
+    "kernel.too_many_inputs",
+    "kernel.unknown",
     "layout.overflow",
-    "platform.",
-    "route.",
-    "service.missing",
-    "spec.",
-    "template.",
-    "test.",
-    "theme.",
+    "spec.contradiction",
+    "spec.refuted",
+    "spec.unknown",
+    "spec.weakened",
     "view.duplicate_key",
 ];
 

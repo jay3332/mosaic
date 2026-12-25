@@ -1,14 +1,14 @@
 //! The text of title bars that the desktop leaves to its programs.
 
 use mosaic_abi::{Align, EventId, Extent, Justify, NodeKind, Overflow, PropId};
-use mosaic_paint::IRect;
+use mosaic_paint::{IRect, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Frame, Host, Input, NodeId, Scene, Size, Str, StyleDef,
+    ArrangeCx, Canvas, EventData, Font, Host, Input, NodeId, Scene, Size, Str, StyleDef,
     StyleValue, Value,
 };
 use mosaic_shell::Target;
 
-use super::surface::Surface;
+use super::desktop::pixels_of;
 
 /// There is no program behind it.
 struct Still;
@@ -35,15 +35,15 @@ const SIZE: f32 = 13.0;
 
 /// A scene of its own with one line, made when a desktop asks for it.
 #[derive(Default)]
-pub(super) struct Title(Option<(Scene, NodeId, Surface)>);
+pub(super) struct Title(Option<(Scene, NodeId, Renderer)>);
 
 /// Slots of the line.
 const TEXT: u8 = 0;
 const COLOR: u8 = 1;
 
-fn make() -> (Scene, NodeId, Surface) {
+fn make() -> (Scene, NodeId, Renderer) {
     let mut scene = super::new_scene();
-    scene.set_backdrop(0);
+    scene.remove_backdrop();
     let fixed = |prop, value| (prop, StyleValue::Const(value));
     let bar = scene.define_style(StyleDef {
         base: vec![
@@ -68,7 +68,7 @@ fn make() -> (Scene, NodeId, Surface) {
     let line = scene.create(NodeKind::Text, line);
     scene.insert(bar, line, None);
     scene.insert(scene.root(), bar, None);
-    (scene, line, Surface::new())
+    (scene, line, Renderer::new())
 }
 
 fn font() -> Font {
@@ -80,8 +80,8 @@ fn font() -> Font {
 }
 
 impl Title {
-    pub fn paint(&mut self, title: &str, dark: bool, target: Target<'_>) {
-        let (scene, line, surface) = self.0.get_or_insert_with(make);
+    pub fn paint(&mut self, title: &str, dark: bool, mut target: Target<'_>) {
+        let (scene, line, renderer) = self.0.get_or_insert_with(make);
         scene.set(*line, 0, TEXT, Value::Str(Str::new(title)));
         let color = if dark { 0xffff_ffff } else { 0x0000_00cc };
         scene.set(*line, 0, COLOR, Value::Color(color));
@@ -95,10 +95,10 @@ impl Title {
         scene.input(resize, &mut Still);
         scene.frame(target.time, &mut Still);
         // Its background is transparent, so all of it is painted each time.
-        surface.pixmap.reset(0, 0);
-        surface.paint(scene, &Frame::default(), (width, height), |_| {});
-        let all = IRect::new(0, 0, width as i32, height as i32);
-        let stride = target.stride as usize;
-        surface.pixmap.copy_to_bgra(all, target.pixels, stride);
+        target.pixels.fill(0);
+        if let Some(pixels) = pixels_of(&mut target) {
+            let all = IRect::new(0, 0, width as i32, height as i32);
+            scene.paint(&mut renderer.paint(pixels, all), all);
+        }
     }
 }

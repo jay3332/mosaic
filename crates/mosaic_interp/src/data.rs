@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
-use mosaic_ir::{Program, Ty, TyId};
+use mosaic_ir::{IntTy, Program, Ty, TyId};
 use mosaic_scene::Str;
 
 use crate::foreign::holds;
@@ -64,6 +64,8 @@ pub enum Kept {
     Url(Str),
     /// `image.bytes`
     Bytes(Vec<u8>),
+    /// `image.pixels`
+    Pixels(i32, Vec<u8>),
     /// `asset`
     Asset(Str),
 }
@@ -98,9 +100,10 @@ impl Data {
                 let parts = parts.map(|((_, ty), part)| of(*ty, part));
                 Self::Enum(decl.name, case.name, parts.collect::<Option<_>>()?)
             }
-            (Ty::List(item), Value::List(list)) => match list.as_bytes() {
-                Some(bytes) => Self::Bytes(bytes.to_vec()),
-                None => Self::List(
+            // An empty list doesn't know what it is a list of.
+            (Ty::List(item), Value::List(list)) => match program.types.get(*item) {
+                Ty::Int(IntTy::U8) => Self::Bytes(list.to_bytes().into_owned()),
+                _ => Self::List(
                     list.iter()
                         .map(|value| of(*item, &value))
                         .collect::<Option<_>>()?,
@@ -166,6 +169,9 @@ impl Data {
                 Image::Url(url) => Kept::Url(url.clone()),
                 Image::Asset(path) => Kept::Asset(path.clone()),
                 Image::Bytes(bytes) => Kept::Bytes(bytes.to_bytes().into_owned()),
+                Image::Pixels(width, colors) => {
+                    Kept::Pixels(*width, colors.to_bytes().into_owned())
+                }
             }),
             _ => return None,
         })
@@ -214,12 +220,8 @@ impl Data {
             Self::Image(image) => Value::Image(Rc::new(match image {
                 Kept::Url(url) => Image::Url(url.clone()),
                 Kept::Asset(path) => Image::Asset(path.clone()),
-                Kept::Bytes(bytes) => {
-                    let Value::List(bytes) = Value::bytes(bytes.clone()) else {
-                        unreachable!("bytes are a list")
-                    };
-                    Image::Bytes(bytes)
-                }
+                Kept::Bytes(bytes) => Image::Bytes(bytes.clone().into()),
+                Kept::Pixels(width, colors) => Image::Pixels(*width, colors.clone().into()),
             })),
             _ => return None,
         })
@@ -308,7 +310,7 @@ impl Data {
                 let values = all(cx, item, items)?;
                 match cx.ty(item) {
                     // These are kept in another way.
-                    Ty::Int(mosaic_ir::IntTy::U8) => Value::bytes(
+                    Ty::Int(IntTy::U8) => Value::bytes(
                         values
                             .iter()
                             .map(|value| value.as_int() as u8)
@@ -317,9 +319,7 @@ impl Data {
                     _ => Value::List(List::from(values)),
                 }
             }
-            (Ty::List(item), Self::Bytes(bytes))
-                if matches!(cx.ty(item), Ty::Int(mosaic_ir::IntTy::U8)) =>
-            {
+            (Ty::List(item), Self::Bytes(bytes)) if matches!(cx.ty(item), Ty::Int(IntTy::U8)) => {
                 Value::bytes(bytes.clone())
             }
             (Ty::Set(item), Self::Set(items)) => Value::Set(set(all(cx, item, items)?)),
@@ -331,14 +331,14 @@ impl Data {
                 }
                 Value::Map(map)
             }
-            (Ty::Int(ty), Self::Int(value)) if ty != mosaic_ir::IntTy::U64 => {
+            (Ty::Int(ty), Self::Int(value)) if ty != IntTy::U64 => {
                 let (least, most) = ty.range();
                 if !(least..=most).contains(&i128::from(*value)) {
                     return wrong(cx);
                 }
                 Value::Int(*value)
             }
-            (Ty::Int(mosaic_ir::IntTy::U64), Self::UInt64(value)) => Value::UInt64(*value),
+            (Ty::Int(IntTy::U64), Self::UInt64(value)) => Value::UInt64(*value),
             (Ty::Float32, Self::Float(value)) => Value::Float(f64::from(*value as f32)),
             (Ty::Dim(mosaic_ir::Dim::Bytes), Self::Int(value)) => Value::Int(*value),
             (Ty::Dim(dim), Self::Float(value)) if dim != mosaic_ir::Dim::Bytes => {
@@ -422,6 +422,10 @@ impl Data {
             Self::Image(Kept::Url(url)) => tagged("image.url", vec![(&**url).into()]),
             Self::Image(Kept::Asset(path)) => tagged("image.asset", vec![(&**path).into()]),
             Self::Image(Kept::Bytes(bytes)) => tagged("image.bytes", vec![hex(bytes).into()]),
+            Self::Image(Kept::Pixels(width, colors)) => tagged(
+                "image.pixels",
+                vec![width.to_string().into(), hex(colors).into()],
+            ),
             Self::Theme(name, dark) => tagged("theme", vec![name.as_str().into(), (*dark).into()]),
         }
     }
@@ -482,6 +486,10 @@ impl Data {
                     "image.url" => Self::Image(Kept::Url(Str::new(first()?))),
                     "image.asset" => Self::Image(Kept::Asset(Str::new(first()?))),
                     "image.bytes" => Self::Image(Kept::Bytes(from_hex(first()?)?)),
+                    "image.pixels" => {
+                        let colors = from_hex(rest.get(1)?.as_str()?)?;
+                        Self::Image(Kept::Pixels(first()?.parse().ok()?, colors))
+                    }
                     "theme" => Self::Theme(
                         Symbol::new(first()?),
                         match rest.get(1)? {

@@ -8,6 +8,8 @@
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
+//!
+//! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -20,7 +22,9 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "Layer.at",
     "ago_text",
+    "asset",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -46,13 +50,12 @@ const TOTAL: &[&str] = &[
     "decode",
     "duration_text",
     "encode",
-    "first_weekday",
     "float.floored",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
-    "has_24_hours",
     "image.bytes",
+    "image.pixels",
     "image.url",
     "int.from",
     "int.parse",
@@ -62,7 +65,6 @@ const TOTAL: &[&str] = &[
     "int64.to_float",
     "int64.to_int",
     "int8.from",
-    "is_weekend",
     "json.decode",
     "json.encode",
     "lanes.abs",
@@ -104,7 +106,11 @@ const TOTAL: &[&str] = &[
     "list.slice",
     "list_text",
     "locale.current",
+    "locale_first_weekday",
+    "locale_has_24_hours",
+    "locale_is_weekend",
     "locale_name",
+    "locale_right_to_left",
     "locale_tag",
     "map.count",
     "map.get",
@@ -119,7 +125,6 @@ const TOTAL: &[&str] = &[
     "oklch",
     "percent_text",
     "read_number",
-    "right_to_left",
     "router.view",
     "saturating_add",
     "saturating_sub",
@@ -142,6 +147,7 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "system.platform",
     "theme.dark",
     "theme.light",
     "time_text",
@@ -218,6 +224,7 @@ mod tests {
                 if let Some(rest) = declaration
                     .strip_prefix("extend")
                     .or_else(|| declaration.strip_prefix("service "))
+                    .or_else(|| declaration.strip_prefix("struct "))
                 {
                     let rest = rest
                         .strip_prefix('<')
@@ -254,7 +261,7 @@ mod tests {
                     "files.",
                     "clipboard.",
                     "window.",
-                    "system.",
+                    "system.language",
                     "focus.",
                     "print",
                     "notifications.",

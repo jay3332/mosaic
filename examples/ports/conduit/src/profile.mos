@@ -1,0 +1,69 @@
+//! A person, with what they have written and what they like.
+
+import api.{author, follow, load}
+import article_list.{ArticleList}
+import buttons.{FollowButton}
+import models.{Author, Shelf, Source, Username, picture}
+import optimistic.{Optimistic}
+import page.{Page}
+import session.{session}
+import waiting.{Loaded}
+
+const per_page = 5
+
+export component ProfileScreen {
+  property name: Username
+  consume http
+  consume session
+  state shelf = Shelf(.written_by(name))
+  async computed person = load(author(name, cred: session.cred))
+  let mine = session.cred?.username == name
+
+  Page(title: if mine { "My Profile" } else { "Profile — ${name.text}" }, widest: 760px) {
+    Loaded<Author>(
+      person.value,
+      failed: person is .failed,
+      what: "profile",
+      rows: 3,
+      on retry => person.reload(),
+      view: known => ProfileHead(known),
+    )
+    if person.value != none {
+      Tabs(
+        label: "Articles",
+        options: [Source.written_by(name), .liked_by(name)],
+        name: source => match source {
+          case liked_by(_) => "Favorited Articles"
+          case _ => if mine { "My Articles" } else { "Articles" }
+        },
+        value: shelf.source,
+        on change(source) => shelf = Shelf(source),
+      ) {
+        ArticleList(shelf, per_page: per_page, on turn(page) => shelf.page = page)
+      }
+    }
+  }
+}
+
+component ProfileHead {
+  property author: Author
+  consume session
+
+  Column(align: .center, text_align: .center, gap: space.md, pad_y: space.xl) {
+    Avatar(name: author.username.text, photo: picture(author.profile.avatar), diameter: 88px, hidden: true)
+    Heading(author.username.text, level: 1, width: .fill)
+    if author.profile.bio != "" {
+      Text(author.profile.bio, font: font.lead, color: color.text_muted, width: .fill, max_width: 480px)
+    }
+    if session.cred != none && !(author.bond is .me) {
+      Optimistic<Author>(
+        author,
+        next: a => a.with(bond: if a.bond is .following { .stranger } else { .following }),
+        ask: (a, cred) => follow(a.username, on: a.bond is .following, cred: cred),
+        trouble: "The server didn't take that. ${author.username.text} is as before.",
+        view: (a, press) => FollowButton(a, on click => press()),
+        width: .hug,
+      )
+    }
+  }
+}

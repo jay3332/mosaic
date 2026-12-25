@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block.]
-#error-rule("syntax.missing_value")[A constant, state, context or token has no `=` with a value.]
+#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Functions <grammar-functions>
@@ -231,13 +231,16 @@ Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
 Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
 Consume     = "consume" <same-line> name ("," name)*
-Watch       = "watch" <value-follows> <head> Expr Needs? Block
+Watch       = "watch" <value-follows> <head> Guard Needs?
+                (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"
-ServiceMember = Property | State | Computed | Consume | Watch | Mount | Func
+ServiceMember = Property | State | Computed | Open | Consume | Watch | Mount
+              | Func
+Open        = ("state" | "computed") <same-line> name TypeNote
 
 Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
 Given       = "given" Expr
@@ -249,6 +252,7 @@ Members and views can be mixed in any order.
 What isn't a #nt("Member") is a statement, which #sec("views-blocks") limits to those that make views.
 
 A service has no events, no semantics, no spec and no views, because it has no place on the screen.
+A value is #nt("Open") only in a service without `for` that also has a function without a body, and an `intrinsic` one doesn't count (#sec("async-services")).
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
 
@@ -368,7 +372,7 @@ func check(x: int, strict: bool) -> Result<void, string> = if strict {
 
 #note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
 
-An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler or a match arm; the formatter writes the second.
+An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler, a match arm or `watch`; the formatter writes the second.
 A block after `=>` is never a children block or a map.
 
 #error-rule("syntax.assignment")[An assignment is used where a value is needed, as in `if a = b { … }` or `x = y = z`.]
@@ -471,7 +475,7 @@ Entry       = Expr ":" Expr
 Literal     = number | char | color | "true" | "false" | "none"
 String      = string
             | string-start (string-text | string-name | "${" Expr "}")* string-end
-Render      = "render" <same-line> &name Postfix (With At? | At With?)?
+Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
 At          = <same-line> "at" "(" Expr "," Expr ")"
@@ -512,7 +516,7 @@ Guard       = Quantifier | Coalesce
 `else` belongs to the nearest `if` before it that has none.
 Arms need nothing between them, because `case` can't continue one.
 
-A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm.
+A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm. What `watch` watches is one too, so in `watch size => twice = size * 2` the value is `size`.
 
 #error-rule("syntax.arm")[A match has something other than `case` arms, or an arm has neither `=>` nor a block.]
 
@@ -551,7 +555,7 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
 
-#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`.]
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 #error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 

@@ -1,9 +1,11 @@
-//! What the painter promises, one promise per test.
+//! What the painter promises, one promise per test, with both orders of the colors.
+
+mod orders;
 
 use mosaic_paint::{
     Affine, Blend, Border, Color, FillRule, GlyphMask, Gradient, IRect, Image, ImagePaint, Layer,
     LineStyle, Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow,
-    Stop,
+    Stop, Stroke,
 };
 
 const SIZE: u32 = 40;
@@ -13,14 +15,13 @@ const HALF_BLACK: Color = Color::hex(0x0000_0080);
 const EVERYTHING: Rect = Rect::new(-1000.0, -1000.0, 2000.0, 2000.0);
 
 /// Paints on white.
-fn paint(draw: impl FnOnce(&mut dyn Painter)) -> Pixmap {
+fn paint(draw: impl Fn(&mut dyn Painter)) -> Pixmap {
     let mut pixmap = Pixmap::new(SIZE, SIZE);
     let area = pixmap.bounds();
-    let mut renderer = Renderer::new();
-    let mut canvas = renderer.paint(&mut pixmap, area);
-    canvas.fill_rect(Rect::new(0.0, 0.0, SIZE as f32, SIZE as f32), Color::WHITE);
-    draw(&mut canvas);
-    drop(canvas);
+    orders::paint(&mut Renderer::new(), &mut pixmap, area, |p| {
+        p.fill_rect(Rect::new(0.0, 0.0, SIZE as f32, SIZE as f32), Color::WHITE);
+        draw(p);
+    });
     pixmap
 }
 
@@ -421,15 +422,14 @@ fn a_blurred_backdrop_can_be_seen_through() {
     let glass = |blurs: bool| {
         let mut p = Pixmap::new(40, 40);
         let all = p.bounds();
-        let mut renderer = Renderer::new();
-        let mut canvas = renderer.paint(&mut p, all);
-        canvas.fill_rect(EVERYTHING, Color::rgba(200, 100, 0, 100));
-        if blurs {
-            canvas.clip_rrect(&RRect::uniform(Rect::new(3.5, 2.0, 32.0, 35.3), 9.0));
-            let shape = RRect::uniform(Rect::new(5.0, 5.3, 28.5, 30.0), 12.0);
-            canvas.backdrop_blur(&shape, 2.0);
-        }
-        drop(canvas);
+        orders::paint(&mut Renderer::new(), &mut p, all, |p| {
+            p.fill_rect(EVERYTHING, Color::rgba(200, 100, 0, 100));
+            if blurs {
+                p.clip_rrect(&RRect::uniform(Rect::new(3.5, 2.0, 32.0, 35.3), 9.0));
+                let shape = RRect::uniform(Rect::new(5.0, 5.3, 28.5, 30.0), 12.0);
+                p.backdrop_blur(&shape, 2.0);
+            }
+        });
         p
     };
     let (before, after) = (glass(false), glass(true));
@@ -460,8 +460,8 @@ fn a_blurred_backdrop_is_the_same_in_a_part() {
     };
     let whole = paint(draw);
     let mut pixmap = whole.clone();
-    let mut renderer = Renderer::new();
-    draw(&mut renderer.paint(&mut pixmap, IRect::new(0, 30, 40, 8)));
+    let part = IRect::new(0, 30, 40, 8);
+    orders::paint(&mut Renderer::new(), &mut pixmap, part, draw);
     check(&pixmap, |x, y| at(&whole, x, y));
 }
 
@@ -475,4 +475,42 @@ fn paints_without_colors_do_nothing() {
         }
     });
     check(&p, |_, _| WHITE);
+}
+
+/// Where two curves meet in a point, it points in the direction in which they end, and not in that of the last lines they are made of.
+#[test]
+fn curves_meet_in_the_right_point() {
+    let at = |x, y| Point::new(x, y);
+    let start = at(26.336433, 0.49223995);
+    let curves = [
+        [start, at(32.232044, 27.17218), at(6.438349, 38.333946)],
+        [
+            at(6.438349, 38.333946),
+            at(32.984154, 1.458106),
+            at(71.07315, -0.23978043),
+        ],
+    ];
+    let pen = Stroke {
+        miter_limit: 3.9375439,
+        ..Stroke::new(1.2762944)
+    };
+    let picture = |lines: u32| {
+        let mut path = Path::new();
+        path.move_to(start);
+        for [from, control, to] in curves {
+            if lines == 0 {
+                path.quad_to(control, to);
+            }
+            for i in 1..=lines {
+                let t = i as f32 / lines as f32;
+                let (a, b) = (from + (control - from) * t, control + (to - control) * t);
+                path.line_to(a + (b - a) * t);
+            }
+        }
+        paint(|p| p.stroke_path(&path, &pen, &Color::BLACK.into()))
+    };
+    let (is, wanted) = (picture(0), picture(1500));
+    let pixels = is.pixels().iter().zip(wanted.pixels());
+    let most = pixels.map(|(a, b)| (a & 0xff).abs_diff(b & 0xff)).max();
+    assert!(most < Some(16), "{most:?}");
 }

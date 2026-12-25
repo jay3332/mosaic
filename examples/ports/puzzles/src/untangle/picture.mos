@@ -1,0 +1,59 @@
+//! How Untangle is painted.
+
+export enum DotLook {
+  case free
+  /// Joined with the point that is dragged.
+  case neighbor
+  case cursor
+  case dragged
+}
+
+/// A point, counted in tiles.
+export struct Dot { x: float, y: float, look: DotLook }
+
+/// The points are as large on every screen as in the original, so `size` is only the field.
+export draw Web(
+  size: int,
+  dots: List<Dot>,
+  lines: List<(int, int, bool)>,
+  numbers: bool,
+  flash: int,
+  flashes: bool,
+) {
+  func paint(canvas: Canvas, area: Size) {
+    let tile = area.width / size
+    let ground = if flashes && flash % 2 == 0 { untangle.flash } else { color.surface_raised }
+    if flashes {
+      canvas.fill_rect(Rect(x: 0px, y: 0px, width: area.width, height: area.height), ground, radius: 12px)
+    }
+    let at = (dot: Dot) => Point(tile * dot.x, tile * dot.y)
+    let radius = min(7.5px, max(3px, area.width / 45))
+    for (a, b, is_crossed) in lines {
+      canvas.line(
+        at(dots[a]),
+        at(dots[b]),
+        Stroke(width: radius / 4, color: if is_crossed { color.danger } else { untangle.line }, cap: .round),
+      )
+    }
+    // What matters most comes last and covers the others.
+    for look in [DotLook.free, .neighbor, .cursor, .dragged] {
+      let paint = match look {
+        case free => untangle.point
+        case neighbor => untangle.neighbor
+        case cursor => untangle.cursor
+        case dragged => untangle.dragged
+      }
+      for (i, dot) in dots.enumerated() {
+        if dot.look != look { continue }
+        if numbers {
+          let font = font.heading.with(size: 17px, weight: 600)
+          canvas.fill_circle(at(dot), 12px, ground)
+          canvas.text("$i", at: Point(at(dot).x, at(dot).y + 6px), font: font, color: paint, align: .center)
+        } else {
+          canvas.fill_circle(at(dot), radius + radius / 4, untangle.rim)
+          canvas.fill_circle(at(dot), radius, paint)
+        }
+      }
+    }
+  }
+}

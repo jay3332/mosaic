@@ -1,0 +1,413 @@
+// Written for this translation of Jetsnack, instead of the photographs in `model/Snack.kt`.
+// Jetsnack: Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Cakes, sweets and ice cream. All of them get light from the top left.
+
+import shapes.{at, blob, block, curve, go, oval, polygon}
+
+export const white = #ffffff
+/// Shadows on whatever is below.
+export const dim = #2b14552e
+
+/// The shadow on which something stands.
+export func ground(canvas: Canvas, x: int, y: int, wide: int) {
+  canvas.fill_path(oval(x, y, wide, wide / 7 + 1), dim)
+}
+
+export func thick(canvas: Canvas, pulls: List<(int, int)>, width: px, color: Color) {
+  canvas.stroke_path(curve(pulls), Stroke(width, color, cap: .round))
+}
+
+export func cupcake(canvas: Canvas) {
+  ground(canvas, 100, 170, 48)
+  canvas.fill_path(polygon([(57, 112), (143, 112), (131, 170), (69, 170)]), #ee5f8e)
+  for i in 0..<4 {
+    canvas.fill_path(
+      polygon([(66 + i * 20, 112), (75 + i * 20, 112), (79 + i * 16, 170), (72 + i * 16, 170)]),
+      #ff8fb2,
+    )
+  }
+  canvas.fill_path(oval(100, 112, 54, 21), #f3dcd2)
+  canvas.fill_path(oval(100, 107, 54, 20), #fff6ee)
+  canvas.fill_path(oval(100, 92, 43, 18), #f3dcd2)
+  canvas.fill_path(oval(100, 87, 43, 18), #fff6ee)
+  canvas.fill_path(oval(100, 73, 29, 15), #f3dcd2)
+  canvas.fill_path(oval(100, 69, 29, 15), #fff6ee)
+  thick(canvas, [(104, 45), (106, 30), (120, 26)], 3px, #3f8a4c)
+  canvas.fill_circle(at(100, 50), 13px, #d9264f)
+  canvas.fill_circle(at(96, 46), 4px, #ff8ba6)
+  for (x, y, tint) in [
+    (70, 104, #7057f5),
+    (88, 113, #13b9cf),
+    (112, 106, #ffb52e),
+    (131, 109, #ee5f8e),
+    (78, 86, #ffb52e),
+    (99, 91, #7057f5),
+    (122, 85, #13b9cf),
+    (88, 69, #ee5f8e),
+    (113, 71, #7057f5),
+  ] {
+    canvas.fill_circle(at(x, y), 3px, tint)
+  }
+}
+
+export func donut(canvas: Canvas, paper: Color) {
+  canvas.fill_circle(at(104, 108), 68px, dim)
+  canvas.fill_circle(at(100, 100), 68px, #d99a55)
+  canvas.fill_circle(at(98, 97), 65px, #efb978)
+  canvas.fill_path(
+    blob([
+      (100, 36),
+      (138, 44),
+      (164, 74),
+      (158, 104),
+      (163, 132),
+      (132, 152),
+      (104, 158),
+      (72, 160),
+      (46, 136),
+      (40, 104),
+      (38, 70),
+      (64, 46),
+    ]),
+    #ff86b0,
+  )
+  canvas.fill_circle(at(100, 100), 25px, #e8648f)
+  canvas.fill_circle(at(100, 101), 22px, #d99a55)
+  canvas.fill_circle(at(101, 103), 18px, paper)
+  canvas.arc(at(100, 100), 48px, start: 190deg, sweep: 55deg, stroke: Stroke(7px, #ffc3d8, cap: .round))
+  let tints = [#7057f5, #ffffff, #13d0e4, #ffd23f]
+  for i in 0..<14 {
+    let turn = 360deg / 14 * i + 8deg
+    let far = if i % 2 == 0 { 36 } else { 50 }
+    go(canvas, 100, 100, turn)
+    canvas.line(at(far, 0), at(far + 5, 7 - i % 3 * 6), Stroke(4px, tints[i % 4], cap: .round))
+    canvas.restore()
+  }
+}
+
+export func eclair(canvas: Canvas) {
+  go(canvas, 100, 100, -24deg)
+  canvas.fill_rect(block(-72, -14, 148, 52), dim, radius: 26px)
+  canvas.fill_rect(block(-74, -24, 148, 54), #c98443, radius: 27px)
+  canvas.fill_rect(block(-74, -26, 148, 46), #eab26d, radius: 23px)
+  canvas.fill_path(oval(0, 8, 66, 9), #fff3dc)
+  canvas.fill_path(
+    blob([
+      (-70, -20),
+      (-40, -34),
+      (0, -32),
+      (40, -34),
+      (70, -22),
+      (70, -2),
+      (48, 8),
+      (30, 2),
+      (8, 7),
+      (-14, 2),
+      (-36, 9),
+      (-58, 2),
+      (-72, -4),
+    ]),
+    #5b3024,
+  )
+  for i in 0..<6 {
+    canvas.line(at(-50 + i * 19, -22), at(-42 + i * 19, -6), Stroke(4px, #fff3dc, cap: .round))
+  }
+  canvas.line(at(-50, -27), at(-20, -28), Stroke(3px, #8a5746, cap: .round))
+  canvas.restore()
+}
+
+export func froyo(canvas: Canvas) {
+  ground(canvas, 100, 172, 40)
+  canvas.fill_path(oval(100, 112, 50, 19), #f0d3dc)
+  canvas.fill_path(oval(100, 106, 50, 19), #fff2f6)
+  canvas.fill_path(oval(101, 90, 40, 16), #f0d3dc)
+  canvas.fill_path(oval(101, 85, 40, 16), #fff2f6)
+  canvas.fill_path(oval(99, 70, 29, 13), #f0d3dc)
+  canvas.fill_path(oval(99, 66, 29, 13), #fff2f6)
+  canvas.fill_path(blob([(82, 60), (90, 46), (110, 30), (108, 44), (118, 58), (100, 66)]), #fff2f6)
+  for (x, y) in [(68, 102), (131, 98), (120, 78)] {
+    canvas.fill_circle(at(x, y), 9px, #4b3fc4)
+    canvas.fill_circle(at(x - 3, y - 3), 3px, #9b8ff2)
+  }
+  canvas.fill_path(blob([(80, 74), (98, 74), (98, 92), (88, 104), (78, 92)]), #e5304f)
+  for (x, y) in [(85, 84), (92, 83), (88, 92)] { canvas.fill_circle(at(x, y), 1.4px, #ffd9a0) }
+  canvas.fill_path(polygon([(48, 112), (152, 112), (136, 172), (64, 172)]), #7057f5)
+  canvas.fill_path(polygon([(51, 122), (149, 122), (146, 134), (54, 134)]), #9b86fa)
+  canvas.fill_path(polygon([(48, 112), (74, 112), (82, 172), (64, 172)]), #ffffff33)
+}
+
+export func gingerbread(canvas: Canvas) {
+  let body = (by: int, color: Color) => {
+    let whole = Stroke(30px, color, cap: .round)
+    return [
+      ((100, 100 + by), (62, 88 + by)),
+      ((100, 100 + by), (138, 88 + by)),
+      ((100, 118 + by), (76, 160 + by)),
+      ((100, 118 + by), (124, 160 + by)),
+    ].map(l => (l, whole))
+  }
+  for by in [5, 0] {
+    let tint = if by > 0 { #8d4d22 } else { #c47a3d }
+    for ((from, to), stroke) in body(by, tint) { canvas.line(at(from.0, from.1), at(to.0, to.1), stroke) }
+    canvas.fill_path(oval(100, 112 + by, 25, 32), tint)
+    canvas.fill_circle(at(100, 62 + by), 29px, tint)
+  }
+  canvas.fill_circle(at(90, 58), 4px, white)
+  canvas.fill_circle(at(110, 58), 4px, white)
+  thick(canvas, [(88, 70), (100, 80), (112, 70)], 4px, white)
+  for (y, tint) in [(98, #ee3f6d), (113, #13b9cf), (128, #ffc93f)] {
+    canvas.fill_circle(at(100, y), 5px, tint)
+  }
+  for (a, b) in [
+    ((58, 78), (54, 96)),
+    ((142, 78), (146, 96)),
+    ((66, 158), (84, 166)),
+    ((116, 166), (134, 158)),
+  ] {
+    canvas.line(at(a.0, a.1), at(b.0, b.1), Stroke(4px, white, cap: .round))
+  }
+}
+
+func hexagon(x: int, y: int, size: int) -> Path = polygon([
+  (x, y - size),
+  (x + size * 13 / 15, y - size / 2),
+  (x + size * 13 / 15, y + size / 2),
+  (x, y + size),
+  (x - size * 13 / 15, y + size / 2),
+  (x - size * 13 / 15, y - size / 2),
+])
+
+export func honeycomb(canvas: Canvas) {
+  for (x, y) in [(100, 100), (52, 100), (148, 100), (76, 59), (124, 59), (76, 141), (124, 141)] {
+    canvas.fill_path(hexagon(x, y + 6, 30), #b86a08)
+  }
+  for (i, (x, y)) in [
+    (100, 100),
+    (52, 100),
+    (148, 100),
+    (76, 59),
+    (124, 59),
+    (76, 141),
+    (124, 141),
+  ].enumerated() {
+    canvas.fill_path(hexagon(x, y, 28), #f0a01e)
+    canvas.fill_path(hexagon(x, y, 21), if i % 3 == 0 { #ffd55c } else { #ffc031 })
+    thick(canvas, [(x - 11, y - 3), (x - 9, y - 11), (x - 1, y - 14)], 3px, #fff0b8)
+  }
+}
+
+export func ice_cream_sandwich(canvas: Canvas) {
+  go(canvas, 100, 102, -16deg)
+  canvas.fill_rect(block(-64, -38, 134, 92), dim, radius: 16px)
+  canvas.fill_rect(block(-66, 14, 132, 32), #5a3024, radius: 12px)
+  canvas.fill_rect(block(-62, -24, 124, 50), #fff1dd, radius: 10px)
+  canvas.fill_rect(block(-62, 6, 124, 14), #ffb3c9)
+  canvas.fill_rect(block(-66, -48, 132, 34), #5a3024, radius: 12px)
+  canvas.fill_rect(block(-66, -50, 132, 31), #7c4635, radius: 12px)
+  for i in 0..<5 {
+    canvas.fill_circle(at(-46 + i * 23, -40), 3px, #4a251b)
+    canvas.fill_circle(at(-46 + i * 23, -28), 3px, #4a251b)
+  }
+  canvas.fill_path(blob([(-40, 24), (-26, 24), (-28, 40), (-33, 48), (-38, 40)]), #fff1dd)
+  canvas.restore()
+}
+
+export func jellybean(canvas: Canvas) {
+  let beans = [
+    (66, 70, -30deg, #ee3f6d),
+    (126, 62, 25deg, #7057f5),
+    (98, 104, -8deg, #13c3d8),
+    (52, 122, 40deg, #ff9d2e),
+    (148, 112, -48deg, #58b947),
+    (88, 150, 12deg, #c44fd0),
+    (136, 152, -22deg, #ffd02e),
+  ]
+  for (x, y, turn, tint) in beans {
+    go(canvas, x, y, turn)
+    canvas.stroke_path(curve([(-13, 5), (0, -5), (13, 5)]), Stroke(26px, dim, cap: .round))
+    canvas.stroke_path(curve([(-13, 1), (0, -9), (13, 1)]), Stroke(26px, tint, cap: .round))
+    canvas.stroke_path(
+      curve([(-14, -4), (-6, -10), (2, -10)]),
+      Stroke(5px, tint.mix(white, 60%), cap: .round),
+    )
+    canvas.restore()
+  }
+}
+
+export func kulfi(canvas: Canvas) {
+  go(canvas, 100, 100, 18deg)
+  canvas.fill_rect(block(-8, 44, 16, 50), #d9a566, radius: 8px)
+  canvas.fill_rect(block(-8, 44, 16, 14), #a87940)
+  canvas.fill_path(
+    blob([(-30, -78), (0, -92), (30, -78), (36, -20), (42, 58), (0, 60), (-42, 58), (-36, -20)]),
+    #8db96a,
+  )
+  canvas.fill_path(
+    blob([(-30, -80), (0, -94), (28, -80), (33, -20), (36, 54), (-2, 55), (-42, 54), (-36, -20)]),
+    #b9dc93,
+  )
+  canvas.stroke_path(curve([(-20, -56), (-24, -20), (-27, 30)]), Stroke(7px, #dcf0c4, cap: .round))
+  for (x, y, tint) in [
+    (4, -66, #7a9c3a),
+    (14, -40, #d9804a),
+    (-6, -28, #7a9c3a),
+    (8, -4, #d9804a),
+    (-10, 12, #7a9c3a),
+    (18, 24, #7a9c3a),
+    (0, 36, #d9804a),
+    (-24, 40, #d9804a),
+  ] {
+    canvas.fill_path(oval(x, y, 5, 3), tint)
+  }
+  canvas.restore()
+}
+
+export func lollipop(canvas: Canvas) {
+  canvas.line(at(104, 104), at(134, 186), Stroke(9px, dim, cap: .round))
+  canvas.line(at(100, 100), at(130, 184), Stroke(9px, white, cap: .round))
+  canvas.fill_circle(at(96, 86), 58px, dim)
+  canvas.fill_circle(at(92, 80), 58px, #f4568b)
+  for (turn, tint) in [(0.0, #fff2f6), (3.14, #ffb52e)] {
+    // From the middle to the edge, two and a half times around
+    let swirl = (0..32).map(i => {
+      let angle = float(i) * 0.5 + turn
+      return (92 + (angle.cos() * float(i) * 1.6).round(), 80 + (angle.sin() * float(i) * 1.6).round())
+    })
+    thick(canvas, swirl, 7px, tint)
+  }
+  canvas.stroke_circle(at(92, 80), 55px, Stroke(6px, #d13a70))
+  canvas.arc(at(92, 80), 46px, start: 195deg, sweep: 50deg, stroke: Stroke(6px, #ffffffb0, cap: .round))
+}
+
+export func marshmallow(canvas: Canvas) {
+  for (x, y, turn, tint) in [
+    (70, 116, -14deg, #ffd7e4),
+    (134, 118, 12deg, #fffaf5),
+    (104, 72, 5deg, #fff1c9),
+  ] {
+    go(canvas, x, y, turn)
+    canvas.fill_rect(block(-30, -24, 66, 66), dim, radius: 20px)
+    canvas.fill_rect(block(-33, -30, 66, 66), tint.darker(0.08), radius: 20px)
+    canvas.fill_rect(block(-33, -32, 66, 58), tint, radius: 20px)
+    canvas.fill_path(oval(0, -20, 30, 12), tint.mix(white, 70%))
+    canvas.restore()
+  }
+}
+
+export func nougat(canvas: Canvas) {
+  for (x, y, turn) in [(92, 128, -9deg), (108, 78, 7deg)] {
+    go(canvas, x, y, turn)
+    canvas.fill_rect(block(-58, -16, 124, 46), dim, radius: 9px)
+    canvas.fill_rect(block(-62, -24, 124, 48), #dcc7a8, radius: 9px)
+    canvas.fill_rect(block(-62, -27, 124, 40), #fff6e6, radius: 9px)
+    for (nx, ny, tint) in [
+      (-46, -14, #b9773f),
+      (-26, 0, #7fa650),
+      (-8, -16, #b9773f),
+      (10, -1, #d13a5c),
+      (28, -15, #7fa650),
+      (46, -3, #b9773f),
+      (-48, 5, #d13a5c),
+    ] {
+      canvas.fill_path(oval(nx, ny, 9, 6), tint)
+      canvas.fill_path(oval(nx - 2, ny - 2, 4, 2), tint.lighter(0.14))
+    }
+    canvas.restore()
+  }
+}
+
+export func cookie(canvas: Canvas) {
+  canvas.fill_circle(at(104, 107), 64px, dim)
+  canvas.fill_path(
+    blob([
+      (100, 32),
+      (142, 40),
+      (166, 78),
+      (168, 114),
+      (146, 154),
+      (104, 170),
+      (60, 160),
+      (34, 124),
+      (32, 82),
+      (60, 42),
+    ]),
+    #a9682f,
+  )
+  canvas.fill_path(
+    blob([
+      (98, 32),
+      (138, 40),
+      (162, 78),
+      (162, 112),
+      (142, 148),
+      (102, 162),
+      (60, 152),
+      (36, 118),
+      (34, 80),
+      (60, 42),
+    ]),
+    #d69a58,
+  )
+  for (x, y, wide) in [
+    (70, 70, 9),
+    (112, 58, 7),
+    (138, 88, 9),
+    (100, 100, 10),
+    (62, 112, 8),
+    (126, 128, 9),
+    (88, 140, 7),
+  ] {
+    canvas.fill_circle(at(x + 1, y + 2), 1px * wide, #8a4c1e)
+    canvas.fill_circle(at(x, y), 1px * wide, #5e2f1d)
+    canvas.fill_circle(at(x - wide / 3, y - wide / 3), 2px, #9a6148)
+  }
+  for (x, y, turn) in [
+    (90, 74, 20deg),
+    (128, 72, -40deg),
+    (80, 94, 70deg),
+    (118, 108, 10deg),
+    (104, 128, -30deg),
+    (72, 134, 40deg),
+    (146, 110, 80deg),
+  ] {
+    go(canvas, x, y, turn)
+    canvas.fill_path(oval(0, 0, 7, 4), #f3cf9c)
+    canvas.restore()
+  }
+}
+
+export func pie(canvas: Canvas) {
+  canvas.fill_circle(at(104, 108), 68px, dim)
+  for i in 0..<20 {
+    go(canvas, 100, 100, 18deg * i)
+    canvas.fill_circle(at(62, 0), 11px, #d58f45)
+    canvas.restore()
+    go(canvas, 99, 98, 18deg * i)
+    canvas.fill_circle(at(62, 0), 9px, #f0bd74)
+    canvas.restore()
+  }
+  canvas.fill_circle(at(100, 100), 58px, #a5203f)
+  canvas.fill_circle(at(100, 102), 56px, #d6365a)
+  for (x, y) in [
+    (80, 78),
+    (122, 80),
+    (100, 101),
+    (78, 124),
+    (123, 122),
+    (100, 62),
+    (100, 141),
+    (60, 101),
+    (141, 101),
+  ] {
+    canvas.fill_circle(at(x, y), 7px, #ee5f7c)
+  }
+  for turn in [45deg, -45deg] {
+    go(canvas, 100, 100, turn)
+    for (y, reach) in [(-32, 46), (0, 56), (32, 46)] {
+      canvas.line(at(-reach, y + 3), at(reach, y + 3), Stroke(11px, #a5203f66))
+      canvas.line(at(-reach, y), at(reach, y), Stroke(11px, #f0bd74))
+    }
+    canvas.restore()
+  }
+}

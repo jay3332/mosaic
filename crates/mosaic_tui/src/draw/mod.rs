@@ -6,17 +6,18 @@ mod fill;
 mod focus;
 mod group;
 pub(crate) mod icons;
+mod letters;
 mod lines;
 mod picture;
 
 use mosaic_paint::IRect;
 use mosaic_scene::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
-    CellsTint, Paint, Underline,
+    CellsTint, Paint,
 };
 
 use crate::color::{Depth, OWN, alpha, mix};
-use crate::grid::{Cell, Grid, Names, attr, text};
+use crate::grid::{Cell, Grid, Names, attr};
 
 use group::Group;
 pub(crate) use picture::Pictures;
@@ -28,7 +29,11 @@ pub(crate) struct Look {
     pub fg: u32,
     /// What is behind them.
     pub bg: u32,
+    /// What the program made its colors for.
+    pub surface: u32,
     pub depth: Depth,
+    /// It takes what a person sees as one character as one.
+    pub joins: bool,
 }
 
 /// The number of the layer that the window itself is.
@@ -102,11 +107,6 @@ impl<'a> Drawer<'a> {
             };
         }
     }
-
-    /// The number for several characters in one cell.
-    fn cluster(clusters: &mut Names, letters: &str) -> u32 {
-        text::CLUSTER | clusters.number(letters)
-    }
 }
 
 /// What the parts of two rectangles have in common.
@@ -116,12 +116,6 @@ fn common(a: &IRect, b: &IRect, bounds: IRect) -> IRect {
 
 fn contains(area: &IRect, x: i32, y: i32) -> bool {
     x >= area.left && x < area.right && y >= area.top && y < area.bottom
-}
-
-/// Whether a terminal can be given a character without being confused by it.
-fn is_harmless(c: char) -> bool {
-    !c.is_control()
-        && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 impl CellPainter for Drawer<'_> {
@@ -166,73 +160,7 @@ impl CellPainter for Drawer<'_> {
     }
 
     fn text(&mut self, line: &CellsText<'_>) {
-        let clip = line.clip.intersect(&self.grid.bounds());
-        let a = alpha(line.color, line.opacity);
-        if a == 0 || line.row < clip.top || line.row >= clip.bottom {
-            return;
-        }
-        let mut attrs = 0;
-        let mut add = |on, what| attrs |= if on { what } else { 0 };
-        add(line.weight >= 600, attr::BOLD);
-        add(line.italic, attr::ITALIC);
-        add(line.underline != Underline::None, attr::UNDERLINE);
-        add(line.underline == Underline::Strong, attr::BOLD);
-        add(line.strikethrough, attr::STRIKE);
-        let link = line.link.map_or(0, |to| {
-            u16::try_from(self.links.number(to) + 1).unwrap_or(0)
-        });
-        // A space can be seen if something is under it.
-        let space_shows = attrs & (attr::UNDERLINE | attr::STRIKE) != 0 || link != 0;
-        let own = self.look.bg;
-        let mut letters = line.letters().peekable();
-        while let Some(first) = letters.next() {
-            let mut letter = first.letter as u32;
-            if letters.peek().is_some_and(|next| next.joined) {
-                self.letters.clear();
-                self.letters.push(first.letter);
-                while let Some(next) = letters.next_if(|next| next.joined) {
-                    self.letters.push(next.letter);
-                }
-                self.letters.retain(is_harmless);
-                letter = Self::cluster(self.clusters, &self.letters);
-            } else if !is_harmless(first.letter) {
-                letter = '\u{FFFD}' as u32;
-            } else if letter == ' ' as u32 || letter == 0xA0 {
-                letter = text::BLANK;
-            }
-            let mut width = 1 + i32::from(first.wide);
-            let x = first.column;
-            if letter == text::BLANK
-                && let Some(next) = letters.peek()
-            {
-                // Those in justified text can be as wide as they like.
-                width = (next.column - x).max(1);
-            }
-            if letter == text::BLANK && !space_shows || x + width <= clip.left || x >= clip.right {
-                continue;
-            }
-            // Half a character can't be shown.
-            let whole = x >= clip.left && x + width <= clip.right;
-            let (from, to) = (x.max(clip.left), (x + width).min(clip.right));
-            if whole || letter != text::BLANK {
-                self.grid.cut(line.row, from, to);
-            }
-            for (n, cell) in self.grid.row_mut(line.row, from, to).iter_mut().enumerate() {
-                let behind = if cell.bg == OWN { own } else { cell.bg };
-                *cell = Cell {
-                    text: match (whole, n) {
-                        (false, _) => text::BLANK,
-                        (true, 0) => letter,
-                        (true, _) if letter == text::BLANK => text::BLANK,
-                        (true, _) => text::REST,
-                    },
-                    fg: mix(behind, line.color, a),
-                    bg: cell.bg,
-                    attrs: cell.attrs & attr::MARK | attrs,
-                    link,
-                };
-            }
-        }
+        self.draw_text(line);
     }
 
     fn icon(&mut self, icon: &CellsIcon<'_>) {

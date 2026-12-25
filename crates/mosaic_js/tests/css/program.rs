@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use mosaic_abi::{Align, Blend, Cursor, Interaction, Justify, NodeKind, PropId, ValueKind};
+use mosaic_abi::{
+    Align, Axis, Blend, Cursor, Fit, Interaction, Justify, NodeKind, PropId, ValueKind,
+};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::builder::{Builder, boolean, color, float, instance, int, make, px, string};
 use mosaic_ir::{
@@ -66,6 +68,8 @@ struct Maker<'r> {
     views: u32,
     /// Views that may still be added.
     left: usize,
+    /// Most views without children are pictures, whose size browsers find in ways of their own.
+    is_gallery: bool,
 }
 
 const CONTAINERS: [NodeKind; 5] = [
@@ -140,6 +144,7 @@ impl Types {
             ("tracking", float),
             ("italic", TypeTable::BOOL),
             ("tabular", TypeTable::BOOL),
+            ("ligatures", TypeTable::BOOL),
         ];
         let font = b.strukt("Font", &[], &font);
         let font = b.struct_ty(font);
@@ -224,6 +229,8 @@ impl Types {
             P::Cursor => one_of(rng, Cursor::ALL.len()),
             P::Blend => one_of(rng, Blend::ALL.len()),
             P::TextAlign => one_of(rng, 4),
+            P::Fit => one_of(rng, Fit::ALL.len()),
+            P::StrokeWidth => float(rng.pick(&[1.0, 1.5, 3.0])),
             P::BorderStyle | P::Overflow | P::Axis => one_of(rng, 3),
             P::ColumnSpan | P::RowSpan => int(1 + rng.below(3) as i32),
             P::MaxLines => int(rng.below(3) as i32),
@@ -288,6 +295,7 @@ impl Types {
                     px(rng.pick(&[0.0, 0.0, 1.0])),
                     boolean(rng.chance(20)),
                     boolean(rng.chance(20)),
+                    boolean(rng.chance(80)),
                 ];
                 make(ExprKind::Struct(parts), self.font)
             }
@@ -317,6 +325,7 @@ impl Made {
                 span: Span::default(),
             });
         }
+        let is_gallery = rng.chance(30);
         let mut maker = Maker {
             b,
             rng,
@@ -327,6 +336,7 @@ impl Made {
             nights: Vec::new(),
             views: 0,
             left: 0,
+            is_gallery,
         };
         maker.token(
             "look.dark",
@@ -341,7 +351,7 @@ impl Made {
                 maker.cell(comp, &format!("flag{flag}"), TypeTable::BOOL, Holds::Flag);
             }
             maker.left = if is_main { 10 } else { 4 };
-            let mut view = maker.view(comp, 0);
+            let mut view = maker.view(comp, 0, None);
             if let View::Node(node) = &mut view {
                 node.is_root = true;
             }
@@ -399,8 +409,14 @@ impl Maker<'_> {
         mosaic_ir::builder::cell(CellId(self.rng.below(2) as u32), TypeTable::BOOL)
     }
 
-    /// A view with everything in it.
-    fn view(&mut self, comp: CompId, depth: usize) -> View {
+    /// A view with everything in it. `around` is the kind of the one that it is in, and the axis if that is a scroll.
+    fn view(
+        &mut self,
+        comp: CompId,
+        depth: usize,
+        around: Option<(NodeKind, Option<Axis>)>,
+    ) -> View {
+        let is_wide = around == Some((NodeKind::Scroll, Some(Axis::Both)));
         if !self.comps.is_empty() && self.rng.chance(25) {
             let used = self.rng.pick(&self.comps.clone());
             let mut usage: CompUse = instance(used, Vec::new());
@@ -411,13 +427,19 @@ impl Maker<'_> {
         self.left = self.left.saturating_sub(1);
         self.views += 1;
         let number = self.views;
-        let holds_more = depth == 0 || depth < 4 && self.left > 0 && self.rng.chance(60);
+        let holds_more = depth == 0
+            || depth < 4 && self.left > 0 && self.rng.chance(if is_wide { 25 } else { 60 });
         let kind = if holds_more {
             match self.rng.below(12) {
                 0 => NodeKind::Scroll,
                 1 if depth > 0 => NodeKind::Layer,
+                2..5 if self.is_gallery => NodeKind::Grid,
+                5..8 if self.is_gallery => NodeKind::Scroll,
                 _ => self.rng.pick(&CONTAINERS),
             }
+        } else if self.is_gallery {
+            let pictures = [NodeKind::Image, NodeKind::Icon, NodeKind::Canvas];
+            self.rng.pick(&pictures)
         } else {
             let leaves = [
                 NodeKind::Text,
@@ -432,6 +454,32 @@ impl Maker<'_> {
             self.rng.pick(&leaves)
         };
         let mut attrs = self.attrs(comp, kind, 45);
+        let is_in_grid = around.is_some_and(|(kind, _)| kind == NodeKind::Grid);
+        if is_in_grid && self.is_gallery && self.rng.chance(50) {
+            // What its cell says about the height.
+            attrs.retain(|attr| !matches!(attr.prop, PropId::Height | PropId::MaxHeight));
+            let extent = |case, part| {
+                make(
+                    ExprKind::Variant(case, vec![float(part)]),
+                    self.types.extent,
+                )
+            };
+            let height = self.rng.pick(&[(2, 1.0), (4, 0.5)]);
+            attrs.push(attr(PropId::Height, extent(height.0, height.1)));
+            if self.rng.chance(60) {
+                attrs.push(attr(PropId::MaxHeight, px(self.rng.from(20, 80).into())));
+            }
+        }
+        let axis = (kind == NodeKind::Scroll).then(|| match self.rng.below(5) {
+            0 | 1 => Axis::Vertical,
+            2 => Axis::Horizontal,
+            _ => Axis::Both,
+        });
+        if let Some(axis) = axis.filter(|axis| *axis != Axis::Vertical) {
+            let ty = self.types.cases[&(Axis::ALL.len() as u32)];
+            let axis = make(ExprKind::Variant(axis as u32, Vec::new()), ty);
+            attrs.push(attr(PropId::Axis, axis));
+        }
         // These are what conditions ask for. The scripts of the test set them.
         for (prop, percent) in [
             (PropId::Disabled, 12),
@@ -453,7 +501,7 @@ impl Maker<'_> {
         let mut children = Vec::new();
         if holds_more {
             for _ in 0..1 + self.rng.below(3) {
-                children.push(self.view(comp, depth + 1));
+                children.push(self.view(comp, depth + 1, Some((kind, axis))));
             }
         }
         View::Node(Box::new(Node {
@@ -535,6 +583,8 @@ impl Maker<'_> {
             }
             NodeKind::Text => &[P::Underline, P::Strikethrough, P::MaxLines, P::Overflow],
             NodeKind::Layer => &[P::Align],
+            NodeKind::Image => &[P::Fit],
+            NodeKind::Icon => &[P::StrokeWidth],
             _ => &[],
         };
         let list = match self.rng.below(10) {

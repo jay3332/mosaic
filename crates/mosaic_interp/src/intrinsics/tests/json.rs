@@ -82,6 +82,7 @@ impl Types {
             ("List<int>", Ty::List(int)),
             ("Set<int>", Ty::Set(int)),
             ("Map<string, int>", Ty::Map(string, int)),
+            ("Map<string, int?>", Ty::Map(string, optional_int)),
             ("Map<int, string>", Ty::Map(int, string)),
             ("Map<Suit, int>", Ty::Map(suit, int)),
         ] {
@@ -198,6 +199,11 @@ fn both_ways() {
                 ("1".into(), int(3)),
             ]),
             "{\"2\":1,\"a b\":2,\"1\":3}",
+        ),
+        (
+            "Map<string, int?>",
+            map(&[("a".into(), Value::None), ("b".into(), int(1))]),
+            "{\"a\":null,\"b\":1}",
         ),
         (
             "Map<int, string>",
@@ -329,6 +335,11 @@ fn other_ways_to_write_the_same() {
             "Map<string, int>",
             r#"{"a":"wrong","b":2,"a":1}"#,
             map(&[("a".into(), Value::Int(1)), ("b".into(), Value::Int(2))]),
+        ),
+        (
+            "Map<string, int?>",
+            r#"{"a":1,"b":null,"a":null,"b":2}"#,
+            map(&[("a".into(), Value::None), ("b".into(), Value::Int(2))]),
         ),
         (
             "Map<int, string>",

@@ -1,0 +1,31 @@
+//! `interval.h`
+
+/// All numbers from `min` to `max`. Without its ends given, it is empty.
+export struct Interval {
+  min: float = float.infinity
+  max: float = -float.infinity
+
+  /// True between the ends, and not at them.
+  func surrounds(x: float) -> bool = min < x && x < max
+
+  func clamp(x: float) -> float = if x < min { min } else if x > max { max } else { x }
+}
+
+test "surrounds leaves out the ends" {
+  let interval = Interval(1.0, 3.0)
+  expect interval.surrounds(2.0)
+  expect !interval.surrounds(1.0)
+  expect !interval.surrounds(3.0)
+  expect !interval.surrounds(float.infinity)
+}
+
+test "clamp goes to the nearest end" {
+  let interval = Interval(1.0, 3.0)
+  expect interval.clamp(0.0) == 1.0
+  expect interval.clamp(2.5) == 2.5
+  expect interval.clamp(9.0) == 3.0
+}
+
+test "an interval without ends is empty" {
+  for x in [-1e300, 0.0, 1e300] { expect !Interval().surrounds(x) }
+}
