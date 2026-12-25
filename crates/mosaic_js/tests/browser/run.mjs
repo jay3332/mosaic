@@ -1,13 +1,12 @@
-// Runs generated programs in Chromium.
+// Runs generated programs in Chromium, or in the browser that `MOSAIC_ENGINE` names: `firefox`, `webkit` or `safari`. See `driver.mjs`.
 // `node run.mjs tests <folder> [part of a name]`: every test of a program that was built with `Entry::Tests`, each in a page of its own.
 // `node run.mjs logs <folder>...`: the same for many programs, and gives everything as JSON: `[folder, [[name, error or null, printed lines], ...]]`, a line for each.
 // `node run.mjs open <folder>...`: opens programs, and says what their consoles do. With `PICTURES=<folder>` it takes a picture of each.
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { WATCH, launch } from './driver.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const KINDS = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
 };
@@ -25,7 +24,8 @@ export const serve = async folder => {
     else if (path.endsWith('/') || !existsSync(file) && !extname(path)) file = join(root, 'index.html');
     if (!existsSync(file)) return answer.writeHead(404).end();
     answer.writeHead(200, { 'content-type': KINDS[extname(file)] || 'application/octet-stream' });
-    createReadStream(file).pipe(answer);
+    if (WATCH && file.endsWith('.html')) answer.end(readFileSync(file, 'utf8').replace(/<head[^>]*>|(?=<script)/, found => found + WATCH));
+    else createReadStream(file).pipe(answer);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   return { address: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
@@ -76,7 +76,7 @@ export const runTests = async (browser, address, part = '') => {
 };
 
 const main = async ([what, ...args]) => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   let failures = 0;
   if (what === 'tests') {
     const [folder, part] = args, { address, close } = await serve(folder), results = await runTests(browser, address, part);

@@ -1,18 +1,17 @@
 // What a generated program shows, as assistive technology sees it.
-// `node shows.mjs <folder> <width>x<height> [actions]`: opens a program, does what a person would do, and prints the accessibility tree of Chromium at the start
+// `node shows.mjs <folder> <width>x<height> [actions]`: opens a program, does what a person would do, and prints the accessibility tree of the browser at the start
 // and after each action, one line of JSON each: `[role, name, value, states, [x, y, width, height]]` for each item. The actions are those of `mosaic_interp::tools`,
-// such as `type "New item" "Buy milk"; press enter; click checkbox "Buy milk"`. Input is real: the mouse and keys of the browser.
-import { createRequire } from 'node:module';
+// such as `type "New item" "Buy milk"; press enter; click checkbox "Buy milk"`. Input is real: the mouse and keys of the browser. `MOSAIC_ENGINE` says which browser.
+import { engine, launch } from './driver.mjs';
 import { open, serve } from './run.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
-/** What Mosaic calls the roles of Chromium that have another name there. `null` is for what isn't an item. */
+/** What Mosaic calls the roles of browsers that have another name there. `null` is for what isn't an item. */
 const ROLES = {
   textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress', combobox: 'combo_box', listbox: 'list_box',
   listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list', tabpanel: 'tab_panel', menubar: 'menu_bar',
   menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside', gridcell: 'cell', splitter: 'separator', StaticText: 'text',
   img: 'image', SvgRoot: 'image', Canvas: 'image', ComboBoxGrouping: 'combo_box', paragraph: null, ListMarker: null, LineBreak: null, LabelText: null, RootWebArea: null,
-  InlineTextBox: null, generic: null, none: null, Section: null, Iframe: null,
+  InlineTextBox: null, generic: null, none: null, Section: null, Iframe: null, presentation: null, '': null,
 };
 const KEYS = {
   enter: 'Enter', tab: 'Tab', space: 'Space', escape: 'Escape', backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft',
@@ -24,9 +23,8 @@ const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed
 const read = actions => (actions.match(/(?:"(?:\\.|[^"\\])*"|[^";\n])+/g) || []).map(line =>
   (line.match(/"(?:\\.|[^"\\])*"|[^\s"]+/g) || []).map(word => word[0] === '"' ? { text: JSON.parse(word) } : word)).filter(words => words.length);
 
-const session = async (browser, address, [width, height]) => {
-  const { page, problems } = await open(browser, address, { viewport: { width, height } });
-  await page.goto(address + '/');
+/** The tree of Chromium, which it gives as a whole. */
+const treeOf = async page => {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Accessibility.enable'), await cdp.send('DOM.enable');
   const ask = async (id, functionDeclaration) => {
@@ -60,6 +58,55 @@ const session = async (browser, address, [width, height]) => {
     visit(nodes[0]);
     return out;
   };
+  return {
+    items, boxOf, attributes,
+    reach: id => cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {}), focus: id => cdp.send('DOM.focus', { backendNodeId: id }),
+  };
+};
+/** The same from the others. They say which role and label an element has, and the rest is in its attributes. */
+const treeByElements = page => {
+  const items = async () => {
+    const found = await page.evaluate(() => {
+      const out = [], all = window.seen = [], boxOf = from => { const { x, y, width, height } = from.getBoundingClientRect(); return [x, y, width, height].map(v => Math.round(v * 10) / 10) };
+      const visit = (n, isDisabled) => {
+        if (n.nodeType === 3) {
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          if (n.data.trim() && getComputedStyle(n.parentNode).visibility === 'visible') all.push(n.parentNode), out.push([null, n.data, {}, boxOf(range)]);
+        }
+        if (n.nodeType !== 1 || n.ariaHidden === 'true' || n.inert || /^(SCRIPT|STYLE)$/.test(n.tagName) || getComputedStyle(n).display === 'none') return;
+        const of = name => n.getAttribute('aria-' + name), states = {}, set = (name, value) => { if (value !== null && value !== undefined) states[name] = String(value) };
+        isDisabled ||= n.matches(':disabled') || of('disabled') === 'true';
+        set('checked', of('checked') ?? (/^(checkbox|radio)$/.test(n.type) ? n.checked : null)), set('selected', of('selected')), set('expanded', of('expanded'));
+        set('pressed', of('pressed')), set('level', of('level') ?? /^H(\d)$/.exec(n.tagName)?.[1]), set('disabled', isDisabled || null);
+        if (of('current') && of('current') !== 'false') states.selected = 'true';
+        // Nothing else can have a role.
+        if (!/^(DIV|SPAN|P|I|BR)$/.test(n.tagName) || n.hasAttribute('role')) {
+          const value = of('valuetext') ?? of('valuenow') ?? (/^(INPUT|TEXTAREA)$/.test(n.tagName) ? n.value : '');
+          if (getComputedStyle(n).visibility === 'visible') all.push(n), out.push([n, value, states, boxOf(n), of('description') || '']);
+        }
+        n.childNodes.forEach(c => visit(c, isDisabled));
+      };
+      visit(document.body, false);
+      return out;
+    });
+    const said = await page.said(found.map(([element]) => element).filter(element => element));
+    return found.map(([element, value, states, box, about], id) => {
+      if (!element) return { id, box, role: 'text', name: value, value: '', states };
+      const [kind, name] = said.shift(), role = kind in ROLES ? ROLES[kind] : kind;
+      return { id, box, role, name, value: role === 'image' || role === 'group' ? about : value, states };
+    }).filter(({ role }) => role);
+  };
+  return {
+    items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: () => ({}),
+    reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
+  };
+};
+
+const session = async (browser, address, [width, height]) => {
+  const { page, problems } = await open(browser, address, { viewport: { width, height } });
+  await page.goto(address + '/');
+  const { items, boxOf, attributes, reach, focus } = engine === 'chromium' ? await treeOf(page) : treeByElements(page);
   /** Until nothing moves and no frame is needed. */
   const rest = async () => {
     await page.waitForTimeout(60);
@@ -73,7 +120,7 @@ const session = async (browser, address, [width, height]) => {
     // A control is meant rather than a text with the same words.
     const found = role ? known : [...known.filter(item => item.role !== 'text' && item.role !== 'heading'), ...known];
     if (!found[nth - 1]) throw new Error(`nothing is ${JSON.stringify(words)}`);
-    await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: found[nth - 1].id }).catch(() => {});
+    await reach(found[nth - 1].id);
     const [x, y, w, h] = await boxOf(found[nth - 1].id);
     return { x: x + w / 2, y: y + h / 2, id: found[nth - 1].id };
   };
@@ -89,7 +136,7 @@ const session = async (browser, address, [width, height]) => {
     } else if (verb === 'hover') {
       const { x, y } = await find(words);
       await mouse.move(x, y);
-    } else if (verb === 'focus') await cdp.send('DOM.focus', { backendNodeId: (await find(words)).id });
+    } else if (verb === 'focus') await focus((await find(words)).id);
     else if (verb === 'type') {
       if (words.length > 1) {
         const { x, y } = await find(words.slice(0, -1));
@@ -114,10 +161,10 @@ const session = async (browser, address, [width, height]) => {
   const look = async () => {
     await rest();
     const all = [];
-    for (const { id, role, name, value, states } of await items()) {
+    for (const { id, box, role, name, value, states } of await items()) {
       const about = await attributes(id);
       if (about.current && about.current !== 'false') states.selected = 'true';
-      all.push([role, name, about.text || value, states, await boxOf(id)]);
+      all.push([role, name, about.text || value, states, box || await boxOf(id)]);
     }
     return all;
   };
@@ -136,7 +183,7 @@ export const shows = async (browser, folder, size, actions = '') => {
 };
 
 if (process.argv[1] && import.meta.filename.endsWith(process.argv[1].split('/').at(-1))) {
-  const [folder, size, actions] = process.argv.slice(2), browser = await chromium.launch();
+  const [folder, size, actions] = process.argv.slice(2), browser = await launch();
   const { steps, problems } = await shows(browser, folder, size, actions);
   for (const step of steps) console.log(JSON.stringify(step));
   for (const problem of problems) console.error(problem);

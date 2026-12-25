@@ -45,8 +45,12 @@ pub fn runtime() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")
 }
 
-/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one.
+/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one. `MOSAIC_ENGINE=firefox`, `webkit` or `safari` takes that one, with its
+/// driver: see `tests/browser/driver.mjs`.
 pub fn has_browser() -> bool {
+    if is_other_engine() {
+        return true;
+    }
     let check = std::process::Command::new("node")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .args(["-e", "require('playwright')"])
@@ -58,4 +62,9 @@ pub fn has_browser() -> bool {
         eprintln!("not tested: Playwright isn't installed");
     }
     found
+}
+
+/// Whether another browser than Chromium was asked for.
+pub fn is_other_engine() -> bool {
+    std::env::var("MOSAIC_ENGINE").is_ok_and(|engine| !engine.is_empty() && engine != "chromium")
 }
