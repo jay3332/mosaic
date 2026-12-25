@@ -113,8 +113,8 @@ Not good yet:
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes and `app` yet.
-- There are 247 tests. **All 247 have run and pass.** They press, pull and release, write, undo, resize, turn, bind, open and save. None of them renders, so what the screen shows has no test.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
+- **All 252 tests pass.** They press, pull and release, write, undo, resize, turn, bind, open and save. 5 of them do this in the rendered window, with mouse and keys (`ui/window_tests.mos`).
 - 24 of them have exactly the name of a test of the original, and many others follow one with other words. The original has about 3,000 tests in 187 files, also for what was left out.
 - **The original was never run.** The drawing by hand was compared with a model in Python that was written from the original's code for this purpose: 2,352 shapes with many seeds, sizes and looks, and 2,400 freehand lines. All agree. 60 of the shapes are in `sloppy/parity.mos`. If the model misread the original, this port does so as well. In round corners and ends of freehand lines, rounding decides in the original whether the last place of an arc is there. Here it always is, and the model was told so.
 - The app was painted by a tool of this repository that isn't finished, with clicks, pulls, typing and keys. It was looked at with 1280 by 800, 390 by 800, 320 by 568 and 800 by 390 pixels, in light and in dark. What was tried there: every tool, the panel, the color picker with a wrong color, both menus, the help, writing in shapes and on arrows, moving and resizing shapes with arrows, lines point by point, groups, aligning, the eraser, locking, pasting, undo and redo, opening a drawing from the original's repository with 31 elements, and drawings with 1,000 and 3,000 that a script has made.

@@ -123,9 +123,9 @@ Different:
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format. The check doesn't look at tests, themes and `app` yet.
-- **133 tests have run and passed.** Those of `test-uptime-calculator.js` are there with their numbers, except for the ones about loading from the database and about the date that a test can set. From `test-monitor.ts`, `test-maintenance.ts`, `test-status-page.js`, `test-status-page.ts` and `test-ping-chart.js` came those about the parts that are here. The others are new.
-- **8 haven't run, because they render, and nothing can run those yet** (`screen_tests.mos`). What they do was done by hand in the pictures instead, except for a server whose answers change, and for waiting.
+- `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
+- **All 141 tests pass.** Those of `test-uptime-calculator.js` are there with their numbers, except for the ones about loading from the database and about the date that a test can set. From `test-monitor.ts`, `test-maintenance.ts`, `test-status-page.js`, `test-status-page.ts` and `test-ping-chart.js` came those about the parts that are here. The others are new.
+- 8 of them render the app and use it (`screen_tests.mos`), also with a server that goes away and comes back while a minute passes.
 - All screens were painted by a tool that runs the program without a window, and looked at. All 22 were painted light and dark, 1280 and 390 pixels wide, and the main ones also at widths between. The tool says what is cut off, too small or hard to read. What is left of that is in the library: the rings around rows of a `Table` and entries of a menu that have the focus.
 - In these pictures the following was tried: watching a server go down and come back, adding monitors with odd names and numbers, the errors of the forms, searching, the menus of the filters, choosing several monitors and pausing them, pausing and resuming quickly, tags, the periods of the chart, a new maintenance, deleting with its question, editing a status page, moving its lines and groups, links, incidents, a status page as the first page, making the window narrow and wide again, and all settings.
 - With `StoredArchive()`, beginning empty, adding a monitor and 200 seconds of beats were tried in a copy.

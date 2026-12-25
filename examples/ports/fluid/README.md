@@ -93,7 +93,7 @@ Nothing calls these kernels. A program that does stops today, and `mosaic check`
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-49 tests ran, and all of them passed.
+All 53 tests pass.
 
 - Each formula of `shaders.mos` with numbers that were worked out from the shader by hand.
 - A splat that spreads evenly to all sides, and is round in a wide window. Smoke that keeps its amount while nothing moves and nothing fades. When it moves, it never gets brighter, but its amount changes: from 13.9 to 10.4 in a small window after five frames, the same in the model. The original's way to move it doesn't keep it. A push that carries the smoke along, with an eddy on each side that is the mirror of the other. Smoke that is squeezed at a wall.
@@ -102,7 +102,7 @@ Nothing calls these kernels. A program that does stops today, and `mosaic check`
 
 The numbers of "the pressure makes room where the smoke is squeezed" show something about the original. With 20 rounds, as it has them, the smoke is squeezed less than with none. With 200 rounds it is squeezed more. The reason is that the original takes away twice the difference that the usual formula has: with half of it, in the model, 200 rounds leave about a quarter. It was kept as it is, because it is a part of how the smoke looks.
 
-4 tests **have not run**: those that render `Smoke`, because Mosaic can't run such tests yet. Their types were checked, except for the line that looks into the saved files.
+4 tests render `Smoke`: splats that are asked for with a key, a pause, both files of a screenshot, and a narrow window.
 
 The window was painted and used with a small program around Mosaic's own engine, because `mosaic run` and `mosaic render` aren't there yet. This was done in 1280 × 800 and 390 × 844, light and dark, and in sizes down to 900 × 340 while the smoke was there:
 
