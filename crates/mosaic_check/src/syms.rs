@@ -34,6 +34,7 @@ symbols! {
     over = "over",
     comparable = "Comparable",
     describable = "Describable",
+    optional_map = "optional.map",
 }
 
 /// The names that the language gives a meaning.

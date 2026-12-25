@@ -327,6 +327,9 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
 #infer(name: "T-None", $Gamma tack code("none") arrow.l.double T#code("?")$)
 
 There are several ways to get at the value: `if let` and `let … else` (#sec("expressions-conditions")), `??`, `?.` and `?` (#sec("expressions-operators")), `match`, and the functions `or`, `map` and `ok_or` of the library.
+
+`x.map(f)` is `none` if $x$ is, and otherwise what $f$ gives for its value. If $f$ gives a `U?`, then so does `map`, and not a `U??`: `words.get(1).map(n => int.parse(n))` is an `int?`, which is `none` without a second word and also if that is no number.
+
 Comparing with `none` doesn't change the type of a name:
 
 #error-rule("type.optional")[A member of `T` is used on a `T?`, or a `T?` is given where a `T` is expected. The message suggests `?.`, `??` or `if let`.]
