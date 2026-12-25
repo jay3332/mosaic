@@ -13,7 +13,7 @@ use crate::checker::Checker;
 use crate::hash::Set;
 
 /// The direction of a size.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Axis {
     X,
     Y,
@@ -321,38 +321,42 @@ impl Checker<'_> {
         if asking.is_empty() {
             return;
         }
-        let calls = self.sized_calls(&asking);
+        let (calls, sized) = self.sized_calls(&asking);
         let mut found = Vec::new();
         for one in &asking {
             self.size_of(one, &calls, &mut found);
         }
-        self.without_size(&asking, &calls, &mut found);
+        self.without_size(&asking, &sized, &mut found);
         for diagnostic in found {
             self.report(diagnostic);
         }
     }
 
-    /// The ways through calls that say something about a size, and lead to a component that uses its own.
-    fn sized_calls(&self, asking: &[Asking]) -> Vec<Path<'_>> {
+    /// The ways through calls that say something about a size, and lead to a component that uses its own. Also all components that such a call
+    /// says it for.
+    fn sized_calls(&self, asking: &[Asking]) -> (Vec<Path<'_>>, Set<(CompId, Axis)>) {
         let program = &self.program;
-        let mut found = Vec::new();
+        let (mut found, mut sized) = (Vec::new(), Set::default());
         for (user, comp) in program.comps.iter_enumerated() {
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             for usage in parts(comp, &blocks).comps {
                 let rules = usage.outer_rules.iter().flat_map(|rule| &rule.attrs);
-                let mut said = usage.outer.iter().chain(rules);
-                let is_size = |prop: PropId| {
-                    let axes = [Axis::X, Axis::Y].into_iter();
-                    prop == PropId::Aspect || axes.flat_map(Axis::all_props).any(|p| p == prop)
-                };
-                if said.any(|attr| is_size(attr.prop)) {
-                    let mut ways = paths_of_call(program, user, usage);
-                    ways.retain(|way| asking.iter().any(|one| way.calls(one.of)));
-                    found.append(&mut ways);
+                let said: Vec<_> = usage.outer.iter().chain(rules).map(|a| a.prop).collect();
+                let is_said = |axis: &Axis| axis.all_props().iter().any(|p| said.contains(p));
+                let axes: Vec<Axis> = [Axis::X, Axis::Y].into_iter().filter(is_said).collect();
+                if axes.is_empty() && !said.contains(&PropId::Aspect) {
+                    continue;
                 }
+                let mut ways = paths_of_call(program, user, usage);
+                for axis in axes {
+                    let called = ways.iter().flat_map(|way| way.called());
+                    sized.extend(called.map(|comp| (comp, axis)));
+                }
+                ways.retain(|way| asking.iter().any(|one| way.calls(one.of)));
+                found.append(&mut ways);
             }
         }
-        found
+        (found, sized)
     }
 
     fn size_of(&self, one: &Asking, calls: &[Path<'_>], found: &mut Vec<Diagnostic>) {

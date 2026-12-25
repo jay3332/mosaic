@@ -9,6 +9,7 @@ use super::paths::{Path, path_of_node, paths_of_call};
 use super::sizes::{Asking, Axis, case_of, fills};
 use super::walk::{blocks_of, parts};
 use crate::checker::Checker;
+use crate::hash::Set;
 
 /// What views ask for in a parent that is as large as what is in it.
 #[derive(Clone, Default)]
@@ -208,11 +209,11 @@ fn is_nothing(e: &Expr) -> bool {
 }
 
 impl Checker<'_> {
-    /// Finds components that ask for their size where nothing gives them one. `calls` are those that say something about sizes.
+    /// Finds components that ask for their size where nothing gives them one. `sized` are those whose root view a call says something about.
     pub(super) fn without_size(
         &self,
         asking: &[Asking],
-        calls: &[Path<'_>],
+        sized: &Set<(CompId, Axis)>,
         found: &mut Vec<Diagnostic>,
     ) {
         for axis in [Axis::X, Axis::Y] {
@@ -222,7 +223,7 @@ impl Checker<'_> {
             for (of, comp) in self.program.comps.iter_enumerated() {
                 // What is wrong in a copy is reported in what it was made from, and a call can say how large a root view is.
                 let is_copy = self.comps[of].copy_of.is_some();
-                let is_sized = calls.iter().any(|call| call.calls(of));
+                let is_sized = sized.contains(&(of, axis));
                 let blocks: Vec<BlockId> = comp.blocks.indices().collect();
                 for node in parts(comp, &blocks).nodes {
                     if !is_copy && !(node.is_root && is_sized) {

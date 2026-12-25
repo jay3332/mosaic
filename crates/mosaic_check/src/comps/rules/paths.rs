@@ -184,9 +184,14 @@ impl<'p> Path<'p> {
         });
     }
 
-    /// Whether a component is one of those that are called on the way.
+    /// The components that are called on the way.
+    pub fn called(&self) -> impl Iterator<Item = CompId> + '_ {
+        self.comps[1..].iter().copied()
+    }
+
+    /// Whether a component is one of them.
     pub fn calls(&self, comp: CompId) -> bool {
-        self.comps[1..].contains(&comp)
+        self.called().any(|called| called == comp)
     }
 
     /// What is said about a property of the view: the strongest first, up to the value that always holds.
