@@ -538,6 +538,7 @@ pub(crate) enum Environment {
     ReducedMotion,
     Direction,
     Locale,
+    Fonts,
 }
 
 impl Environment {
@@ -549,6 +550,7 @@ impl Environment {
             "reduced_motion" => Self::ReducedMotion,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
+            "fonts" => Self::Fonts,
             _ => return None,
         })
     }

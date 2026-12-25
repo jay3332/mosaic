@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "color" "json" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "arrange" "service" "outside" "test" "extern" "locale"
+    "canvas" "ruler" "arrange" "service" "outside" "test" "extern" "locale"
 }
 
 macro_rules! parts {
@@ -78,6 +78,7 @@ const NEEDS: &[(&str, Part)] = {
         ("service", SCOPE),
         ("serve", SCOPE),
         ("localeHere", SCOPE),
+        ("fontsHere", SCOPE),
         ("startThemes", THEME),
         ("turnTime", TIME),
         ("memo", MEMO),
