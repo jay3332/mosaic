@@ -1,9 +1,12 @@
 //! Both ways to paint a scene give the same picture.
 #![cfg(feature = "gpu")]
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod random;
 mod scenes;
 
+use left_out::left_out;
 use std::sync::Arc;
 
 use mosaic_3d::{
@@ -76,9 +79,7 @@ fn check(gpu: &Gpu, name: &str, scene: &mut Scene, view: &View, most: f64) -> Op
 }
 
 fn gpu() -> Option<Gpu> {
-    Gpu::offscreen()
-        .map_err(|reason| eprintln!("skipped: {reason}"))
-        .ok()
+    Gpu::offscreen().map_err(|reason| left_out(reason)).ok()
 }
 
 #[test]

@@ -97,7 +97,7 @@ const b = model.f(2)
 export const one: int = "1"
 export func f(x: Nowhere) -> int = 1
 >> type.mismatch model.mos:1:25 `"1"`: this is a `string`, and an `int` is expected
->>   note: `int.parse("1")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: model.mos:1:25 `"1"` -> `1`
 >> name.unknown model.mos:2:18 `Nowhere`: there is no type `Nowhere` here
 
 ## a constant that needs one of a file that needs it
