@@ -515,7 +515,7 @@ impl<'a> Body<'_, 'a> {
                     None => StyleCond::All(Vec::new()),
                 }
             }
-            ast::ExprKind::Binary(op, ..) => {
+            ast::ExprKind::Binary(op @ (ast::BinaryOp::And | ast::BinaryOp::Or), ..) => {
                 let mut parts = Vec::new();
                 operands(e, *op, &mut parts);
                 // What isn't about the view stays together, because one part can rely on those before it.

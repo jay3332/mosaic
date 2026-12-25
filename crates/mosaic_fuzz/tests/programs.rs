@@ -2,7 +2,7 @@
 
 use mosaic_fuzz::ast::{Expr, Kind, Type};
 use mosaic_fuzz::change::WAYS;
-use mosaic_fuzz::command::on_large_stack;
+use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::machine::End;
 use mosaic_fuzz::make::{Case, Features, Settings, any, interface, prediction, pure};
 use mosaic_fuzz::mistake::changes::BREAKS;
@@ -304,8 +304,8 @@ fn mistakes_are_one_change() {
 #[test]
 fn shrinking_leaves_what_matters() {
     on_large_stack(|| {
-        std::panic::set_hook(Box::new(|_| {}));
-        let mut tried = 0;
+        be_quiet();
+        let (mut tried, mut large) = (0, 0);
         for seed in 0..200 {
             let case = pure(seed, Settings::default());
             let fails = |case: &Case| {
@@ -323,14 +323,15 @@ fn shrinking_leaves_what_matters() {
                 cases.iter().map(fails).collect()
             });
             assert!(fails(&small));
-            // Without the frame of a program, which is always there.
+            // A trait or a struct that something still needs stays whole, so not every program gets as small as most do.
+            let size = small.source().len();
+            large += usize::from(size >= 450);
             assert!(
-                small.source().len() < 700,
+                size < 1000 && large < 2,
                 "seed {seed} is still\n{}",
                 small.source()
             );
         }
-        let _ = std::panic::take_hook();
         assert_eq!(tried, 5);
     });
 }

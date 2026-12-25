@@ -1,0 +1,43 @@
+// A call with a `theme` that changes: what its component reads from the theme itself, and what it shows only then.
+
+theme Wide { space { md = 28px } }
+
+component Card {
+  property is_open: bool
+  computed inside = space.md
+  Column {
+    Box(id: "token", width: space.md, height: 16px)
+    Box(id: "sum", width: space.md + 1px, height: 16px)
+    Box(id: "computed", width: inside, height: 16px)
+    if is_open { Box(id: "new", width: space.md + 2px, height: 16px) }
+  }
+}
+
+component App {
+  state on = false
+  state is_open = false
+  Column {
+    Card(is_open, theme: if on { Wide } else { none })
+    Switch("wide", value: bind on)
+    Switch("open", value: bind is_open)
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.switch, "wide").click()
+  view.find(.switch, "open").click()
+  for id in ["token", "sum", "computed", "new"] { print("$id ${view.by_id(id).bounds.width}") }
+  view.find(.switch, "wide").click()
+  for id in ["token", "sum", "computed", "new"] { print("$id ${view.by_id(id).bounds.width}") }
+}
+
+// prints "token 28px"
+// prints "sum 29px"
+// prints "computed 28px"
+// prints "new 30px"
+// prints "token 12px"
+// prints "sum 13px"
+// prints "computed 12px"
+// prints "new 14px"
+// ends
