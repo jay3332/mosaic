@@ -5,7 +5,7 @@ use mosaic_ir::CellKind;
 use super::frame::Writer;
 use super::nodes::ROOT;
 use super::pieces::Place;
-use super::plan::{ChoicePiece, On, Piece};
+use super::plan::{ChoicePiece, FrameKind, On, Piece};
 use super::reads;
 use super::text::{Text, not};
 use crate::code::value::{Fx, Own, Val, prec};
@@ -389,7 +389,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let set = cx.set(&mut t.needs, ty, &place, from);
             t.line(&format!("{set};"));
             if bits != 0 {
-                t.line(&format!("{dirty} |= {};", self.plan.bit_names(bits)));
+                let names = self.plan.bit_names(bits);
+                t.line(&format!("{dirty} |= {names};"));
+                // Those that others show were told of what is dirty before this has changed.
+                let shows = self.plan.frames.iter().enumerate().any(|(at, f)| {
+                    f.kind == FrameKind::Shown
+                        && f.up == self.at
+                        && self.plan.bits_in(cx, at) & bits != 0
+                });
+                if shows {
+                    let var = self.frame().var();
+                    t.line(&format!("mos_shows_changed(&{var}->shows, {names});"));
+                }
             }
             if stales != 0 {
                 t.line(&format!(

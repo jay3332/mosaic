@@ -48,7 +48,8 @@ pub struct CellsBox {
     pub edges: IRect,
     /// Its edges without rounding: left, top, right, bottom. They are between cells where a size is a part of another.
     pub exact: [f32; 4],
-    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise.
+    /// Its width and height in px as the program wants them, where that is less than a cell. 0 otherwise. What fills
+    /// something thin is as thin as that.
     pub meant: [f32; 2],
     /// How round its corners are, in px: top left, top right, bottom right, bottom left.
     pub radii: [f32; 4],

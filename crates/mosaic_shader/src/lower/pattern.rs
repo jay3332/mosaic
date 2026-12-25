@@ -1,9 +1,10 @@
 //! Patterns, `match` and `is`.
 
-use mosaic_ir::{Arm, Const, Expr, LocalId, Pattern, PatternVar};
+use mosaic_ir::{Arm, BinaryOp, Const, Expr, LocalId, Pattern, PatternVar};
 
 use super::body::{Body, Val};
 use super::expr::{float, int};
+use super::ops::compared;
 use crate::shape::Shape;
 
 const ALWAYS: &str = "true";
@@ -32,7 +33,7 @@ impl<'a> Body<'a, '_> {
         match pattern {
             Pattern::Any | Pattern::Bind(_) => ALWAYS.into(),
             Pattern::Const(expected) => match self.pattern_constant(expected, shape) {
-                Some(expected) => format!("({value} == {})", expected.text),
+                Some(expected) => compared(BinaryOp::Eq, shape, value, &expected.text),
                 None => self.no_pattern(),
             },
             Pattern::Range(first, last, exclusive) => {
@@ -41,10 +42,15 @@ impl<'a> Body<'a, '_> {
                 let (Some(first), Some(last)) = (first, last) else {
                     return self.no_pattern();
                 };
-                let below = if *exclusive { "<" } else { "<=" };
+                let below = if *exclusive {
+                    BinaryOp::Lt
+                } else {
+                    BinaryOp::Le
+                };
                 format!(
-                    "(({value} >= {}) && ({value} {below} {}))",
-                    first.text, last.text
+                    "({} && {})",
+                    compared(BinaryOp::Ge, shape, value, &first.text),
+                    compared(below, shape, value, &last.text)
                 )
             }
             Pattern::Variant(case, parts) if parts.is_empty() && shape == Shape::Case => {
