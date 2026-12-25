@@ -373,8 +373,8 @@ mos_image mos_image_bytes(mos_bytes data);
 mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
-typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
-typedef struct mos_response { int32_t status; mos_dict headers; mos_str body; } mos_response;
+typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; bool redirects; } mos_request;
+typedef struct mos_response { int32_t status; mos_dict headers; mos_str body, url; } mos_response;
 typedef struct mos_http_error {
   uint8_t tag; // offline, timeout, status, failed
   union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;

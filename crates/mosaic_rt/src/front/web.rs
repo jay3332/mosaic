@@ -73,6 +73,7 @@ unsafe extern "C" {
         body: *const u8,
         length: usize,
         timeout: f64,
+        redirects: bool,
     );
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -204,7 +205,8 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
         words.len(),
         body.as_ptr(),
         body.len(),
-        call.timeout
+        call.timeout,
+        call.redirects
     ));
 }
 
@@ -720,27 +722,35 @@ extern "C" fn mos_page_drop(x: f32, y: f32, text: *mut u8, length: usize) {
     });
 }
 
-/// A server has answered. Headers are names and values with a 0 behind each.
+/// A server has answered. The words are its address, and names and values of headers, with a 0 behind each.
+///
+/// The status is 0 for an answer that leads elsewhere and wasn't followed, as the program asked for it.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_reply(
     request: u32,
     status: i32,
-    headers: *mut u8,
-    headers_length: usize,
+    words: *mut u8,
+    words_length: usize,
     body: *mut u8,
     length: usize,
 ) {
-    let headers = taken_text(headers, headers_length);
+    let words = taken_text(words, words_length);
+    let (url, headers) = words.split_once('\0').unwrap_or_default();
     let words: Vec<&str> = headers.split('\0').collect();
     let pairs = words.as_chunks::<2>().0.iter();
     let reply = Reply {
         status,
         headers: pairs.map(|pair| (pair[0].into(), pair[1].into())).collect(),
         body: taken(body, length),
+        url: url.into(),
     };
     event(|| {
         if let Some(Waiting::Http(ticket)) = answered(request) {
-            finish(ticket, &Answer::Http(Ok(Answered::from(reply))));
+            let answer = Answered {
+                takes_redirects: status == 0,
+                ..Answered::from(reply)
+            };
+            finish(ticket, &Answer::Http(Ok(answer)));
         }
         true
     });

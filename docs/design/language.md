@@ -85,9 +85,9 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `float2` `float3` `float4` | structs of the library with the parts `x`, `y`, `z` and `w`, each a `float`: colors in numbers, directions, shaders |
 | `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
 | `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
-| `T?` | optional: `none` or a value |
+| `T?` | optional: `none` or a value. `x.map(f)` with an `f` that gives a `U?` is a `U?`, not a `U??` |
 | `Result<T, E>` | `.ok(T)` or `.error(E)` |
-| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order |
+| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `[1, 2]`, `["a": 1]`; a list literal where a `Set` is expected makes a set. `Map` and `Set` iterate in insertion order, which `==` ignores |
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
@@ -100,6 +100,8 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 **Dimension arithmetic.** `d + d`, `d - d`, `-d`, `d * number`, `number * d`, `d / number`, `d / d` (gives
 `float`), `d % d`, comparisons, `min`, `max`, `abs`, `clamp`. `Ratio` also multiplies any dimension and acts as a `float` in
 arithmetic. Everything else (`44px + 2`) is an error.
+`px`, `deg` and `Duration` go to a multiple of a step with `d.floor(to: 8px)`, `d.ceil(to: …)` and `d.rounded(to: …)`. Without
+`to` the step is `1px`, `1deg` or `1s`. Halves go away from zero, as in `x.round()`.
 Angles are `deg`: `sin`, `cos` and `tan` take one, and `atan2`, `atan`, `asin` and `acos` give one, as in `dy.atan2(dx)`.
 `angle.radians()` is the number of radians, and `deg.radians(x)` the way back. On a `float`, `sin`, `cos` and `tan` take
 it as a number of radians.
@@ -670,6 +672,9 @@ component CartButton {
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
+- `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
+  `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
+  of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
@@ -783,6 +788,7 @@ explore InviteRow {
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
 and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
+`TestRandom(seed: 7)` stands for the service `random` with numbers that are the same every time. In a program, `var random = Random(seed: 7)` gives the same ones.
 
 ## 18 Apps, targets and fidelity
 

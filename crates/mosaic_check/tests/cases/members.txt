@@ -487,20 +487,33 @@ func f(w: px, n: int, p: Point) -> px {
 
 ## members of a number, on a length
 func f(w: px, h: px, t: Duration) -> deg {
-  let whole = w.round()
-  let beats = (t * 2).floor()
+  let whole = w.sqrt()
+  let beats = (t * 2).truncate()
   print("$whole $beats")
   return h.atan2(w / 1px)
 }
->> type.unknown_member 2:17 `round`: `px` has no member `round`
->>   note: `round` is a function of a `float`, which a `px` gives divided by `1px`
+>> type.unknown_member 2:17 `sqrt`: `px` has no member `sqrt`
+>>   note: `sqrt` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 2:15 `` -> `(`, 2:16 `` -> ` / 1px)`
->> type.unknown_member 3:23 `floor`: `Duration` has no member `floor`
->>   note: `floor` is a function of a `float`, which a `Duration` gives divided by `1ms`
+>> type.unknown_member 3:23 `truncate`: `Duration` has no member `truncate`
+>>   note: `truncate` is a function of a `float`, which a `Duration` gives divided by `1ms`
 >>   fix (likely): take its number of `ms`: 3:15 `` -> `(`, 3:22 `` -> ` / 1ms)`
 >> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
 >>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
+
+## whole numbers of a length
+func f(w: px, t: Duration, x: fr) {
+  print("${w.round()} ${t.floored()} ${w.floor()} ${t.ceil(to: 5min)}")
+  print("${x.round()}")
+}
+>> type.unknown_member 2:14 `round`: `px` has no member `round`
+>>   fix (likely): use `rounded`, which gives a `px`: 2:14 `round` -> `rounded`
+>> type.unknown_member 2:27 `floored`: `Duration` has no member `floored`
+>>   fix (likely): use `floor`, which gives a `Duration`: 2:27 `floored` -> `floor`
+>> type.unknown_member 3:14 `round`: `fr` has no member `round`
+>>   note: `round` is a function of a `float`, which a `fr` gives divided by `1fr`
+>>   fix (likely): take its number of `fr`: 3:12 `` -> `(`, 3:13 `` -> ` / 1fr)`
 
 ## entries of a map that can be `none`
 func main() {
