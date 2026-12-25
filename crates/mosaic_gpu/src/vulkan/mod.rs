@@ -1310,6 +1310,9 @@ impl Vulkan {
         self.device.commands()?;
         self.turn(from, Use::Give);
         self.turn(to, Use::Take);
+        if let Some(it) = self.textures.get(to.0) {
+            it.fresh.push((0, there));
+        }
         let commands = self.commands()?;
         let region = vk::ImageCopy {
             src_subresource: layers(a.format, 0),
