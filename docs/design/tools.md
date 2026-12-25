@@ -41,7 +41,7 @@ What agents need that people don't is in the design from the start: answers that
 
 `<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
 
-**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
+**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--touch` for fingers, `--reduced-motion` for people who want less motion, `--time 2026-05-15T10:30` for what clocks show, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
 
 **Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself. A search that finds nothing ends with 2.
 
@@ -90,6 +90,8 @@ InviteRow 390x64
     Button button "Invite" 286,10 88x44  on click
 problems: none
 ```
+
+With `--source`, each line also ends with the place of the view in the source, such as `at src/invite_row.mos:12:5`.
 
 Problems it reports by itself: content outside its container or the window, overlapping text, text cut without an ellipsis, controls smaller than 24px (44px for touch), contrast below 4.5:1 as actually painted, controls without a label, things that can't be reached by keyboard, empty containers with a size.
 
