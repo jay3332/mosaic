@@ -500,7 +500,7 @@ class Machine:
             t.told(value)
         for a in t.awaiters:
             a.left -= 1
-            if a.left == 0:
+            if a.left == 0 and a.state != "cancelled":
                 a.state = "ready"
                 self.ready.append(a)
 

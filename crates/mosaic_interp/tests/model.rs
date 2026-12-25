@@ -18,6 +18,7 @@ scenarios! {
     branches_that_depend_on_the_width
     callback_after_the_end
     cancel_from_the_inside_out
+    cancelled_while_it_waits_for_a_task
     child_that_tells_its_parent_at_once
     children_of_something_that_closes
     disappearing_changes_what_comes_later
@@ -44,23 +45,13 @@ scenarios! {
     tasks_of_the_removed
     the_end_of_the_program
     the_time_between_two_frames
+    things_that_wait_for_a_size
     two_awaits_in_one_turn
     watch_nan
     watch_never_settles
     watch_order
     watch_there_and_back
     watch_writes_what_it_reads
-}
-
-/// `number` is an input of `content`, because `make` reads it. So the cell whose number becomes 30 starts again, which the log in the file
-/// leaves out: there, the model was told that `content` has no inputs.
-#[test]
-fn things_that_wait_for_a_size() {
-    let source = include_str!("../../../spec/model/scenarios/things_that_wait_for_a_size.mos");
-    common::check(
-        "things_that_wait_for_a_size",
-        &source.replace("make cell 2\n*/", "make cell 2\nmake cell 30\n*/"),
-    );
 }
 
 /// A new scenario belongs in the list above.

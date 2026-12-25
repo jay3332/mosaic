@@ -154,6 +154,36 @@ def cancel_from_the_inside_out():
 
 
 @scenario
+def cancelled_while_it_waits_for_a_task():
+    def rest(x, n):
+        yield sleep(x, 100)
+        x.log(f"rested for {n}")
+
+    def fetch(x, n):
+        yield Join(x.spawn(rest(x, n)))
+        x.log(f"fetched {n}")
+        return n
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            state={"n": 1},
+            loads={"data": Load(("n",), lambda x: fetch(x, x.n))},
+            watches=[(lambda x: x.data, lambda x: x.log(f"now it is {status(x.data)}"))],
+            view=[text("next", click=lambda x: x.set(n=x.n + 1))],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.clock.advance(50)
+    m.click("next")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
 def reload_in_a_defer():
     def fetch(x, n):
         x.log(f"start {n}")
@@ -796,7 +826,7 @@ def a_root_that_is_replaced():
 
 @scenario
 def things_that_wait_for_a_size():
-    cell = Comp("Cell", props={"number": 0}, loads={"content": Load((), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
+    cell = Comp("Cell", props={"number": 0}, loads={"content": Load(("number",), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
 
     def load(x):
         x.log(f"load {x.columns} columns")
