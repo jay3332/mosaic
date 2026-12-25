@@ -44,9 +44,11 @@ impl Parser<'_> {
     /// Drops the diagnostics after the first `known` when all are about how parameters are written, which a fix that
     /// uses [`Self::param_text`] corrects as well. False when there are others.
     pub(in super::super) fn only_params_changed(&mut self, known: usize) -> bool {
-        let only = self.diagnostics[known..]
-            .iter()
-            .all(|d| matches!(d.code, "syntax.parameter" | "syntax.type"));
+        // A tag takes away what the lexer reported in it, which can be more than there was since.
+        let only = self.diagnostics.get(known..).is_some_and(|new| {
+            new.iter()
+                .all(|d| matches!(d.code, "syntax.parameter" | "syntax.type"))
+        });
         if only {
             self.keep_diagnostics(known);
         }
