@@ -105,8 +105,10 @@ test "the place at rest is where a view is in the end" {
   compare(view, wait, "less", all.concat(["one", "more 3"]))
   view.find(.button, "Open").click()
   compare(view, wait, "open", all.concat(["popped"]))
+  // A press beside what is open closes it too.
   view.find(.button, "Wide").click()
-  compare(view, wait, "narrow with something open", all.concat(["popped"]))
+  compare(view, wait, "narrow and closed", all)
+  view.find(.button, "Open").click()
   view.press(.escape)
   compare(view, wait, "closed", all)
   view.find(.tab, "Costs").click()
