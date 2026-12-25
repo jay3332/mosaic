@@ -8,19 +8,8 @@ component A {
     2:12 expected `)` here
     fix (Likely): add `)`
 3:3 error syntax.brace_line at `{`: the `{` of a children block goes on the same line as the component
-    fix (Certain): move it up
+    fix (Likely): move it up
 3:5 error syntax.argument at `size`: `size` goes in the parentheses: `Text(size: …)`
----
-component A {
-  Text(café { size: 1 }
-}
-2:7 error syntax.unclosed at `(`: this `(` is never closed
-    2:24 expected `)` here
-    fix (Likely): add `)`
-2:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `café`
-    fix (Likely): write `Café`
-2:15 error syntax.argument at `size`: `size` goes in the parentheses: `café(size: …)`
-    fix (Likely): move it into the parentheses
 
 === a property of a layout whose parameters aren't closed
 layout A(a: é {

@@ -164,14 +164,18 @@ impl Parser<'_> {
             last = last.max(*end);
             *end = last;
         }
-        for diagnostic in &mut self.diagnostics {
-            let at = diagnostic.span.start;
+        let within = |at: u32| {
             let before = regions.partition_point(|(start, _)| *start <= at);
-            if before > 0 && at < regions[before - 1].1 {
-                for fix in &mut diagnostic.fixes {
-                    if fix.status == FixStatus::Certain {
-                        fix.status = FixStatus::Likely;
-                    }
+            before > 0 && at < regions[before - 1].1
+        };
+        for diagnostic in &mut self.diagnostics {
+            let reported_within = within(diagnostic.span.start);
+            for fix in &mut diagnostic.fixes {
+                // What moves up to the line of the bracket is reported below it.
+                if fix.status == FixStatus::Certain
+                    && (reported_within || fix.edits.iter().any(|e| within(e.span.start)))
+                {
+                    fix.status = FixStatus::Likely;
                 }
             }
         }
