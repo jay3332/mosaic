@@ -383,7 +383,7 @@ impl Parser<'_> {
         if let Some(end) = self.scan_type(self.pos + 2, 0) {
             let at = match self.tokens[end] {
                 // `xs?: List<int>= []`
-                after if after.kind == T::GtEq => after.span.start + 1,
+                after if after.kind == T::Ge => after.span.start + 1,
                 _ => self.tokens[end - 1].span.end,
             };
             edits.push(self.edit(at, at, "?"));

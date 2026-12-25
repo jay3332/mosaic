@@ -570,7 +570,7 @@ impl Parser<'_> {
             match self.tokens.get(i)?.kind {
                 T::Comma => i += 1,
                 T::Gt => return Some(i + 1),
-                T::GtEq => return Some(i),
+                T::Ge => return Some(i),
                 _ => return None,
             }
         }
