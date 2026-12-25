@@ -381,6 +381,22 @@ fn json() {
     check("json", &Project::single("json.mos", source));
 }
 
+/// Addresses, bytes, random numbers, and optionals that are changed.
+#[test]
+fn small_types() {
+    let mut project = Project::new();
+    let package = project.add_package("small", "");
+    for (name, source) in [
+        ("addresses.mos", include_str!(library!("url.mos"))),
+        ("bytes.mos", include_str!(library!("bytes.mos"))),
+        ("numbers.mos", include_str!(library!("random.mos"))),
+        ("optionals.mos", include_str!(library!("optionals.mos"))),
+    ] {
+        project.add_file(package, name, functions_of_tests(source));
+    }
+    check("small_types", &project);
+}
+
 /// Texts with translations, which the checker puts into the program.
 #[test]
 fn words() {
