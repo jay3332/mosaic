@@ -119,6 +119,17 @@ fn adds_finishes_and_filters() {
 }
 
 #[test]
+fn draws_a_line_and_takes_it_back() {
+    let mut view = start("sketch.mos", example!("sketch"), "App", &[]);
+    view.act("drag image \"Drawing with 0 lines\" 200,120");
+    view.shows("Drawing with 1 lines");
+    view.act("drag image \"Drawing with 1 lines\" 100,-80");
+    view.shows("Drawing with 2 lines");
+    view.act("click button \"Undo\"");
+    view.shows("Drawing with 1 lines");
+}
+
+#[test]
 fn explains_what_is_wrong_with_the_email() {
     let mut view = start("settings.mos", example!("settings"), "App", &[]);
     view.act("type text_field \"Email\" \"ana\"\nclick button \"Save\"");
@@ -229,4 +240,27 @@ fn the_arrow_keys_and_enter_run_a_command() {
     let mut view = start("palette.mos", source, "App", &[]);
     view.act("press down\npress enter");
     view.shows("ran close save");
+}
+
+#[test]
+fn a_shader_is_painted_without_a_graphics_card() {
+    let source = "draw Halves(left: Color, right: Color) {
+      func pixel(at: Point, size: Size) -> Color = if at.x < size.width / 2 { left } else { right }
+    }
+    draw Moved(by: px) {
+      func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(Point(at.x + by, at.y))
+    }
+    component App {
+      Box {
+        Halves(left: #ff0000, right: #0000ff, width: 40px, height: 20px)
+        Moved(by: 4px, width: 40px, height: 20px)
+      }
+    }";
+    let mut view = start("shader.mos", source, "App", &[]);
+    let picture = view.session.picture();
+    let scale = picture.width() as i32 / 800;
+    let at = |x: i32| picture.get(x * scale, 10 * scale);
+    assert_eq!(at(18), at(1));
+    assert_eq!(at(22), at(38));
+    assert_ne!(at(18), at(22));
 }
