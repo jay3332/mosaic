@@ -231,7 +231,7 @@ fn a_key_that_stops() {
 #[test]
 fn arguments_that_stop() {
     const SOURCE: &str = "func pieces(all: List<int>, size: int) -> int = all.chunked(size).count
-func lowest(all: List<int>, _: int) -> int = all.index_of_min()
+func lowest(all: List<int>, unused: int) -> int = all.index_of_min()
 func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
 ";
     let project = Project::single("stops.mos", SOURCE);
