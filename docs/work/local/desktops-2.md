@@ -1,7 +1,7 @@
 # What a program can ask the system for
 
 Status: working
-Updated: 2026-12-25 15:04 UTC
+Updated: 2026-12-25 15:50 UTC
 Paths: `crates/mosaic_shell`, `crates/mosaic_tui/src/app.rs` where it has an `Appearance`, `.github/workflows/shell.yml`, a small commit each in `crates/mosaic_rt` and `crates/mosaic_preview` (see *For others*), and this report
 
 The answer of the board to `local/desktops`, in its order: `accent` and `text_scale` in `Appearance`; the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Each on all systems, or with nothing to do where a system has none. The owner: yes, "if requested by the programmer of course".
@@ -70,13 +70,13 @@ Points 3 and 5. Each test clicks as a user does, and looks at what the program h
 
 | | |
 | --- | --- |
-| `cargo clippy` as above | Clean for all sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86, with the shared branch of 14:42 UTC |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with the same | All pass |
-| `cargo test -p mosaic_rt --test programs services` | Passes. The other tests of `mosaic_rt` were not run |
-| `cargo check -p mosaic_rt -p mosaic_preview -p mosaic_tui` with the same | Compiles |
-| GitHub's `Windows and input`, run 51801430606, on `a3e3818f` | All pass but the iPhone: Ubuntu 26.04, macOS, Windows, iPad, Android 24 and 35. On the iPhone the last line of a program that ended was lost before the tests began, though the file was there; the script looks at the file now |
+| `cargo clippy` as above | Clean for all sets of features, and for Windows, macOS, iOS, Android, FreeBSD and 32-bit x86, on `9a1e895d`, with the shared branch of 15:18 UTC |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell` here, with the same | All pass. `text_is_copied_in_gnome` failed in the whole run and passes alone: `TMPDIR` was so long that the socket of PipeWire had no room for its path (108 bytes) |
+| `cargo test -p mosaic_rt` with the same | All pass |
+| `cargo check -p mosaic_preview -p mosaic_tui` with the same | Compiles |
+| GitHub's `Windows and input`, run 51807322665, on `9a1e895d` | All pass: Ubuntu 26.04, macOS, Windows, iPhone, iPad, Android 24 and 35 |
 
-Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS.
+Nobody has tried: a real session of GNOME 47 and later with its own portal, and Plasma 6 with its portal; notifications from a real Flatpak and with the portal of GNOME; a computer that really sleeps; a real logout in KDE, Xfce, Windows and macOS; `Closed` on iOS; a toast on the screen of Windows, and its buttons.
 
 ## Questions
 
@@ -100,4 +100,5 @@ None.
 - **Why an option, and not at the first use**: Mutter doesn't tell a program that connects late what is selected, so the first paste would be empty. sway and KWin do. The same may hold for other protocols.
 - **Seen once, and not understood**: `mouse` in `tests/x11.rs` got no first frame within 20 s after its window was open. In about 2,500 more starts, most with a new Xvfb each and up to eight at the same time, it never happened again. Nothing of this work runs between the window and its first frame there.
 - **Seen once, and not understood, too**: in `testDialogs` on the simulator of an iPad, the window stayed black for 6 s after its first frame was drawn (run 51787847254). Nothing of points 3 and 5 runs there.
+- **Tests that needed more than one try on GitHub's machines**: the notifications on the iPad, where a long press doesn't always open the buttons (the test pulls it down then, and says "skipped" if that doesn't help either; in the last run it wasn't needed), and on Android 7, whose list sometimes shuts again while it opens.
 - **Testing**: `cargo test --test …` doesn't build `examples/probe.rs`, so build that first (`cargo build -p mosaic_shell --example probe`). `gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops-2` runs the tests on Linux, macOS, Windows, iPhone, iPad and Android.
