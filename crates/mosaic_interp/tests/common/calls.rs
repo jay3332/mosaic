@@ -3,8 +3,8 @@
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::builder::{self, discard, make};
 use mosaic_ir::{
-    BinaryOp, CellKind, Const, ContextId, Expr, ExprKind, Render, ServiceId, StmtKind, Ty, TyId,
-    TypeTable as T,
+    BinaryOp, CellKind, Const, ContextId, Expr, ExprKind, FuncId, LocalId, Render, ServiceId,
+    StmtKind, Ty, TyId, TypeTable as T,
 };
 use mosaic_syntax::ast::{self, ArgKind};
 
@@ -276,6 +276,14 @@ impl Lower {
             let args = self.arguments(env, args, &params);
             return make(ExprKind::CallMut(func, vec![], Box::new(place), args), ret);
         }
+        if name.as_str() == "pop" {
+            let place = self.place(env, object);
+            let (func, ret) = self.pop(place.ty);
+            return make(
+                ExprKind::CallMut(func, vec![], Box::new(place), vec![]),
+                ret,
+            );
+        }
         let value = self.expr(env, object, None);
         let of = value.ty;
         match (self.kind(of), name.as_str()) {
@@ -286,6 +294,7 @@ impl Lower {
                 builder::binary(BinaryOp::Ne, found, none)
             }
             (Ty::List(_), "enumerated") => self.enumerated(value),
+            (Ty::List(T::INT), "sum") => self.sum(value),
             (Ty::List(item), "map") => {
                 let ast::ExprKind::Lambda(lambda) = &args[0].1.kind else {
                     panic!("a lambda")
@@ -350,7 +359,7 @@ impl Lower {
         let pair = self.b.tuple(&[T::INT, item]);
         let pairs = self.b.list(pair);
         let key = format!("enumerated {item:?}");
-        let id = self.made.get(&key).copied().map(mosaic_ir::FuncId);
+        let id = self.made.get(&key).copied().map(FuncId);
         let id = id.unwrap_or_else(|| {
             let push = self.library("list.push", &[pairs, pair], T::VOID);
             self.func(push).inout_self = true;
@@ -374,6 +383,50 @@ impl Lower {
         make(ExprKind::Call(id, vec![], vec![list]), pairs)
     }
 
+    /// `list.pop()`, as in the standard library, and what it gives.
+    fn pop(&mut self, list: TyId) -> (FuncId, TyId) {
+        let Ty::List(item) = self.kind(list) else {
+            panic!("only lists")
+        };
+        let found = self.b.optional(item);
+        let key = format!("pop {item:?}");
+        if let Some(id) = self.made.get(&key) {
+            return (FuncId(*id), found);
+        }
+        let count = self.library("list.count", &[list], T::INT);
+        let remove = self.library("list.remove", &[list, T::INT], item);
+        self.func(remove).inout_self = true;
+        let id = self.b.func("pop", &[("self", list)], found, |f| {
+            let (left, count) = f.bind("left", f.call(count, vec![f.param(0)]));
+            let last = builder::sub(f.get(left), builder::int(1));
+            let item = f.call_mut(remove, LocalId(0), vec![last]);
+            let item = f.some(item);
+            let is_empty = builder::eq(f.get(left), builder::int(0));
+            let value = builder::if_else(is_empty, make(ExprKind::None, found), item);
+            builder::block(vec![count], value)
+        });
+        self.func(id).inout_self = true;
+        self.made.insert(key, id.0);
+        (id, found)
+    }
+
+    /// `list.sum()` of whole numbers, as in the standard library.
+    fn sum(&mut self, list: Expr) -> Expr {
+        let id = self.made.get("sum").copied().map(FuncId);
+        let id = id.unwrap_or_else(|| {
+            let id = self.b.func("sum", &[("self", list.ty)], T::INT, |f| {
+                let (out, make_out) = f.var("out", builder::int(0));
+                let x = f.name("x", T::INT);
+                let body = vec![builder::assign_op(BinaryOp::Add, out, f.get(x))];
+                let add_all = builder::for_each(x, f.param(0), body);
+                builder::block(vec![make_out, add_all], f.get(out))
+            });
+            self.made.insert("sum".to_owned(), id.0);
+            id
+        });
+        make(ExprKind::Call(id, vec![], vec![list]), T::INT)
+    }
+
     /// `list.map(change)`, as in the standard library.
     fn mapped(&mut self, list: Expr, change: Expr) -> Expr {
         let (Ty::List(item), Ty::Func { ret, .. }) = (self.kind(list.ty), self.kind(change.ty))
@@ -382,7 +435,7 @@ impl Lower {
         };
         let results = self.b.list(ret);
         let key = format!("map {item:?} {ret:?}");
-        let id = self.made.get(&key).copied().map(mosaic_ir::FuncId);
+        let id = self.made.get(&key).copied().map(FuncId);
         let id = id.unwrap_or_else(|| {
             let push = self.library("list.push", &[results, ret], T::VOID);
             self.func(push).inout_self = true;

@@ -237,8 +237,20 @@ fn whole(found: &Declaration) -> String {
 
 /// The documentation of a definition. Parameters have theirs in that of their function, if at all.
 pub fn docs(analysis: &Analysis, id: DefinitionId) -> &str {
-    let docs = analysis.definition(id).docs.as_deref();
-    docs.unwrap_or_default().trim()
+    let definition = analysis.definition(id);
+    let docs = match &definition.docs {
+        Some(docs) => docs,
+        None if analysis.project.is_std(definition.span.file) => above(analysis, definition.span),
+        None => "",
+    };
+    docs.trim()
+}
+
+/// The line that describes an icon. Checks leave these lines out, see `mosaic_check::icons`.
+fn above(analysis: &Analysis, name: Span) -> &str {
+    let before = &analysis.source(name.file).text[..name.start as usize];
+    let line = before.lines().rev().nth(1).unwrap_or_default();
+    line.trim_start().strip_prefix("///").unwrap_or_default()
 }
 
 /// What an item is called and where, for items that have a name.

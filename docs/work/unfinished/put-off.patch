@@ -1,0 +1,1796 @@
+diff --git a/crates/mosaic_fuzz/src/machine/inputs.rs b/crates/mosaic_fuzz/src/machine/inputs.rs
+index f93266087..95c4ea954 100644
+--- a/crates/mosaic_fuzz/src/machine/inputs.rs
++++ b/crates/mosaic_fuzz/src/machine/inputs.rs
+@@ -17,12 +17,28 @@ pub(crate) enum Input {
+ struct Finds<'p> {
+     program: &'p Program,
+     part: usize,
++    /// What the call can write, once that is known. Before that, computed values are always looked into.
++    written: Option<&'p [Input]>,
+     reads: Vec<Input>,
+     writes: Vec<Input>,
+     funcs: Vec<usize>,
++    /// Computed values that aren't inputs themselves.
++    replaced: Vec<Id>,
+ }
+ 
+-impl Finds<'_> {
++impl<'p> Finds<'p> {
++    fn new(program: &'p Program, part: usize, written: Option<&'p [Input]>) -> Self {
++        Self {
++            program,
++            part,
++            written,
++            reads: Vec::new(),
++            writes: Vec::new(),
++            funcs: Vec::new(),
++            replaced: Vec::new(),
++        }
++    }
++
+     fn is_service(&self, part: usize) -> bool {
+         matches!(self.program.parts[part].kind, PartKind::Service(_))
+     }
+@@ -60,18 +76,29 @@ impl Finds<'_> {
+         }
+     }
+ 
++    /// A computed value is an input itself, unless the call can write something that it is made from. Then what it names counts in its place.
+     fn member(&mut self, id: Id) {
+-        if self.reads.contains(&Input::Member(id)) {
++        if self.reads.contains(&Input::Member(id)) || self.replaced.contains(&id) {
+             return;
+         }
+-        self.read(Input::Member(id));
+-        for member in &self.program.parts[self.part].members {
+-            if let Member::Computed(of, _, value) = member
+-                && *of == id
+-            {
+-                self.walk_expr(value);
++        let program = self.program;
++        let mut members = program.parts[self.part].members.iter();
++        let value = members.find_map(|member| match member {
++            Member::Computed(of, _, value) if *of == id => Some(value),
++            _ => None,
++        });
++        let Some(value) = value else {
++            return self.read(Input::Member(id));
++        };
++        if let Some(written) = self.written {
++            let mut sources = Self::new(program, self.part, None);
++            sources.walk_expr(value);
++            if !sources.reads.iter().any(|input| written.contains(input)) {
++                return self.read(Input::Member(id));
+             }
+         }
++        self.replaced.push(id);
++        self.walk_expr(value);
+     }
+ }
+ 
+@@ -114,17 +141,11 @@ impl Visit for Finds<'_> {
+ 
+ /// The inputs of a call in a component.
+ pub(crate) fn inputs(program: &Program, part: usize, call: &Expr) -> Vec<Input> {
+-    let mut finds = Finds {
+-        program,
+-        part,
+-        reads: Vec::new(),
+-        writes: Vec::new(),
+-        funcs: Vec::new(),
+-    };
++    let mut all = Finds::new(program, part, None);
++    all.walk_expr(call);
++    let mut finds = Finds::new(program, part, Some(&all.writes));
+     finds.walk_expr(call);
+-    let Finds {
+-        mut reads, writes, ..
+-    } = finds;
+-    reads.retain(|r| !writes.contains(r));
++    let mut reads = finds.reads;
++    reads.retain(|r| !all.writes.contains(r));
+     reads
+ }
+diff --git a/crates/mosaic_fuzz/src/machine/mod.rs b/crates/mosaic_fuzz/src/machine/mod.rs
+index 1d7fb1c02..dffa288ba 100644
+--- a/crates/mosaic_fuzz/src/machine/mod.rs
++++ b/crates/mosaic_fuzz/src/machine/mod.rs
+@@ -103,7 +103,8 @@ pub(crate) struct Load<'p> {
+     /// `x.value`.
+     last: CellId,
+     is_asked: bool,
+-    inputs: Vec<(CellId, Value)>,
++    /// What they were when the last run started: nothing for one whose code would have stopped the program.
++    inputs: Vec<(CellId, Option<Value>)>,
+     run: Option<TaskId>,
+ }
+ 
+diff --git a/crates/mosaic_fuzz/src/machine/tasks.rs b/crates/mosaic_fuzz/src/machine/tasks.rs
+index 06b4ca622..ecd798715 100644
+--- a/crates/mosaic_fuzz/src/machine/tasks.rs
++++ b/crates/mosaic_fuzz/src/machine/tasks.rs
+@@ -415,6 +415,16 @@ impl<'p> Eval<'p> {
+         }
+     }
+ 
++    /// Evaluates the arguments of a call of an async function, and nothing else.
++    pub(super) fn try_arguments(&mut self, f: &mut Frame, e: &Expr) -> Result<(), Exit> {
++        match &e.kind {
++            Kind::Call { func, args, .. } | Kind::Method { func, args, .. } => {
++                self.arguments(f, args, *func).map(drop)
++            }
++            other => panic!("{other:?} isn't a call of an async function"),
++        }
++    }
++
+     /// Evaluates the arguments of a call of an async function and starts it.
+     fn start_async(
+         &mut self,
+diff --git a/crates/mosaic_fuzz/src/machine/turns.rs b/crates/mosaic_fuzz/src/machine/turns.rs
+index 9ed32033a..ba2402c9e 100644
+--- a/crates/mosaic_fuzz/src/machine/turns.rs
++++ b/crates/mosaic_fuzz/src/machine/turns.rs
+@@ -8,6 +8,15 @@ const ROUNDS: usize = 100;
+ /// Frames in a row in a test.
+ const FRAMES: usize = 100;
+ 
++/// Whether a watch or an `async computed` starts when its turn comes.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum Due {
++    No,
++    Yes,
++    /// Code whose value it needs would stop the program now. The views may be about to remove its instance.
++    PutOff,
++}
++
+ impl<'p> Eval<'p> {
+     /// Every live instance in tree order.
+     fn instances(&self) -> Vec<PlaceId> {
+@@ -47,7 +56,7 @@ impl<'p> Eval<'p> {
+     }
+ 
+     fn settle(&mut self) -> Result<(), Exit> {
+-        for _ in 0..ROUNDS {
++        for round in 1..=ROUNDS {
+             while !self.tasks.ready.is_empty() {
+                 let task = self.tasks.ready.remove(0);
+                 self.resume(task, None)?;
+@@ -55,7 +64,7 @@ impl<'p> Eval<'p> {
+             let mut has_started = false;
+             for inst in self.instances() {
+                 for watch in 0..self.watches(inst) {
+-                    if self.watch_is_due(inst, watch)? {
++                    if self.watch_due(inst, watch)? == Due::Yes {
+                         self.start_watch(inst, watch)?;
+                         has_started = true;
+                     }
+@@ -63,7 +72,7 @@ impl<'p> Eval<'p> {
+             }
+             for inst in self.instances() {
+                 for load in 0..self.loads(inst) {
+-                    if self.load_is_due(inst, load)? {
++                    if self.load_due(inst, load)? == Due::Yes {
+                         self.start_load(inst, load)?;
+                         has_started = true;
+                     }
+@@ -79,13 +88,39 @@ impl<'p> Eval<'p> {
+                     self.update(Content::Place(top))?;
+                 }
+             }
+-            if !self.is_unfinished()? {
++            if !self.is_unfinished()? && !self.has_late(round < ROUNDS)? {
+                 return Ok(());
+             }
+         }
+         Self::endless()
+     }
+ 
++    /// Nothing else is left to do. Whether a watch or an `async computed` is put off. If another round is left, the first one starts, and stops the
++    /// program if it is a watch.
++    fn has_late(&mut self, may_start: bool) -> Result<bool, Exit> {
++        for inst in self.instances() {
++            for watch in 0..self.watches(inst) {
++                if self.watch_due(inst, watch)? == Due::PutOff {
++                    if may_start {
++                        self.start_watch(inst, watch)?;
++                    }
++                    return Ok(true);
++                }
++            }
++        }
++        for inst in self.instances() {
++            for load in 0..self.loads(inst) {
++                if self.load_due(inst, load)? == Due::PutOff {
++                    if may_start {
++                        self.start_load(inst, load)?;
++                    }
++                    return Ok(true);
++                }
++            }
++        }
++        Ok(false)
++    }
++
+     fn watches(&self, inst: PlaceId) -> usize {
+         self.screen.places[inst]
+             .instance
+@@ -106,12 +141,12 @@ impl<'p> Eval<'p> {
+         }
+         for inst in self.instances() {
+             for watch in 0..self.watches(inst) {
+-                if self.watch_is_due(inst, watch)? {
++                if self.watch_due(inst, watch)? == Due::Yes {
+                     return Ok(true);
+                 }
+             }
+             for load in 0..self.loads(inst) {
+-                if self.load_is_due(inst, load)? {
++                if self.load_due(inst, load)? == Due::Yes {
+                     return Ok(true);
+                 }
+             }
+@@ -134,21 +169,25 @@ impl<'p> Eval<'p> {
+     }
+ 
+     /// Whether the watched value differs from the one that is remembered.
+-    fn watch_is_due(&mut self, inst: PlaceId, watch: usize) -> Result<bool, Exit> {
++    fn watch_due(&mut self, inst: PlaceId, watch: usize) -> Result<Due, Exit> {
+         let reaction = self.instance(inst).watches[watch].reaction;
+         let reads = self.screen.reactions[reaction].reads.clone();
+         if !self.is_stale(&reads)? {
+-            return Ok(false);
+-        }
+-        let value = self.watched(inst, watch)?;
+-        if self.instance(inst).watches[watch]
+-            .known
+-            .is_identical(&value)
+-        {
+-            return Ok(false);
++            return Ok(Due::No);
+         }
++        let due = match self.watched(inst, watch) {
++            Ok(value) => {
++                let known = &self.instance(inst).watches[watch].known;
++                if known.is_identical(&value) {
++                    return Ok(Due::No);
++                }
++                Due::Yes
++            }
++            Err(Exit::Stop(_)) => Due::PutOff,
++            Err(other) => return Err(other),
++        };
+         self.screen.reactions[reaction].reads = reads;
+-        Ok(true)
++        Ok(due)
+     }
+ 
+     fn start_watch(&mut self, inst: PlaceId, watch: usize) -> Result<(), Exit> {
+@@ -191,18 +230,38 @@ impl<'p> Eval<'p> {
+             .collect()
+     }
+ 
+-    fn load_is_due(&mut self, inst: PlaceId, load: usize) -> Result<bool, Exit> {
++    /// The value of an input, or nothing if its code would stop the program.
++    fn input(&mut self, cell: CellId) -> Result<Option<Value>, Exit> {
++        match self.tracked(|this| this.read_cell(cell)) {
++            Ok((value, _)) => Ok(Some(value)),
++            Err(Exit::Stop(_)) => Ok(None),
++            Err(other) => Err(other),
++        }
++    }
++
++    fn load_due(&mut self, inst: PlaceId, load: usize) -> Result<Due, Exit> {
+         let this = &self.instance(inst).loads[load];
+-        if this.is_asked {
+-            return Ok(true);
++        let (mut is_due, call) = (this.is_asked, this.call);
++        let mut has_all = true;
++        for (cell, old) in this.inputs.clone() {
++            let now = self.input(cell)?;
++            is_due |= match (&old, &now) {
++                (Some(old), Some(now)) => {
++                    !crate::eval::library::is_func(now) && !now.is_identical(old)
++                }
++                _ => old.is_some() != now.is_some(),
++            };
++            has_all &= now.is_some();
+         }
+-        for (cell, value) in this.inputs.clone() {
+-            let (now, _) = self.tracked(|this| this.read_cell(cell))?;
+-            if !crate::eval::library::is_func(&now) && !now.is_identical(&value) {
+-                return Ok(true);
+-            }
++        if !is_due {
++            return Ok(Due::No);
++        }
++        let mut f = self.frame_at(inst);
++        match self.tracked(|this| this.try_arguments(&mut f, call)) {
++            Ok(_) if has_all => Ok(Due::Yes),
++            Ok(_) | Err(Exit::Stop(_)) => Ok(Due::PutOff),
++            Err(other) => Err(other),
+         }
+-        Ok(false)
+     }
+ 
+     /// "Start an async computed", in place of the run before.
+@@ -216,8 +275,7 @@ impl<'p> Eval<'p> {
+         self.set_cell(cell, Self::loading());
+         let mut inputs = Vec::new();
+         for cell in self.input_cells(inst, load) {
+-            let (value, _) = self.tracked(|this| this.read_cell(cell))?;
+-            inputs.push((cell, value));
++            inputs.push((cell, self.input(cell)?));
+         }
+         self.instance(inst).loads[load].inputs = inputs;
+         let mut f = self.frame_at(inst);
+diff --git a/crates/mosaic_interp/src/compile.rs b/crates/mosaic_interp/src/compile.rs
+index ebc73c70b..c3cd79c38 100644
+--- a/crates/mosaic_interp/src/compile.rs
++++ b/crates/mosaic_interp/src/compile.rs
+@@ -124,6 +124,53 @@ pub(crate) fn awaited(
+     c.finish()
+ }
+ 
++/// Compiles what is evaluated before the call of an `async computed`: its arguments. Nothing if they are only names and constants, which can't
++/// stop the program.
++pub(crate) fn arguments(
++    source: Source<'_>,
++    home: Home,
++    locals: &IndexVec<LocalId, Local>,
++    call: &Expr,
++) -> Option<Chunk> {
++    if given(call).iter().all(is_name) && !matches!(call.kind, ExprKind::Block(..)) {
++        return None;
++    }
++    let mut c = Compiler::new(source, home, locals);
++    for local in locals.indices() {
++        c.local(local);
++    }
++    c.above_locals = c.top;
++    c.span = call.span;
++    let d = c.new_value();
++    let mut call = call;
++    // Arguments in another order than the parameters stand in front of the call.
++    while let ExprKind::Block(stmts, Some(value)) = &call.kind {
++        stmts.iter().for_each(|s| c.stmt(s));
++        call = value;
++    }
++    given(call).iter().for_each(|e| c.value_into(e, d));
++    c.emit(Op::RetV { s: d });
++    Some(c.finish())
++}
++
++/// What a call gives to the function.
++fn given(call: &Expr) -> &[Expr] {
++    match &call.kind {
++        ExprKind::Call(_, _, args)
++        | ExprKind::CallService(_, _, args)
++        | ExprKind::CallValue(_, args)
++        | ExprKind::Background(_, args) => args,
++        _ => &[],
++    }
++}
++
++fn is_name(e: &Expr) -> bool {
++    matches!(
++        e.kind,
++        ExprKind::Const(_) | ExprKind::None | ExprKind::Local(_) | ExprKind::Cell(_)
++    )
++}
++
+ /// Compiles a test whether the one parameter, a value of type `ty`, matches a pattern. Gives a `bool`.
+ pub(crate) fn matching(
+     source: Source<'_>,
+diff --git a/crates/mosaic_interp/src/instance.rs b/crates/mosaic_interp/src/instance.rs
+index 30b339d97..a09ceebcd 100644
+--- a/crates/mosaic_interp/src/instance.rs
++++ b/crates/mosaic_interp/src/instance.rs
+@@ -217,8 +217,8 @@ pub(crate) struct Watch {
+ /// An `async computed`.
+ #[derive(Default)]
+ pub(crate) struct Load {
+-    /// What its inputs were when the last run started. Nothing before that.
+-    pub inputs: Option<Vec<Value>>,
++    /// What its inputs were when the last run started, with nothing for one whose code would have stopped the program. Nothing at all before that.
++    pub inputs: Option<Vec<Option<Value>>>,
+     /// `reload()` was called.
+     pub asked: bool,
+     pub run: Option<Rc<Task>>,
+diff --git a/crates/mosaic_interp/src/plan.rs b/crates/mosaic_interp/src/plan.rs
+index f8a58714d..6d371688c 100644
+--- a/crates/mosaic_interp/src/plan.rs
++++ b/crates/mosaic_interp/src/plan.rs
+@@ -168,6 +168,8 @@ pub(crate) struct LoadPlan {
+     pub cell: u16,
+     pub last: Option<u16>,
+     pub call: Quick,
++    /// The arguments of the call without the call, if they could stop the program.
++    pub args: Option<Quick>,
+     /// The call gives a `Result`.
+     pub fallible: bool,
+     pub inputs: Vec<CellId>,
+@@ -260,6 +262,13 @@ impl CompPlan {
+                             &call.locals,
+                             &call.expr,
+                         ))),
++                        args: compile::arguments(
++                            source,
++                            planner.home(root),
++                            &call.locals,
++                            &call.expr,
++                        )
++                        .map(|chunk| Quick::Chunk(Rc::new(chunk))),
+                         fallible: *fallible,
+                         inputs: text.inputs,
+                         only_computes: text.only_computes,
+diff --git a/crates/mosaic_interp/src/runtime.rs b/crates/mosaic_interp/src/runtime.rs
+index 1a7e0c6ac..f1d07f3ac 100644
+--- a/crates/mosaic_interp/src/runtime.rs
++++ b/crates/mosaic_interp/src/runtime.rs
+@@ -154,6 +154,8 @@ pub struct Runtime {
+     rounds_left: u32,
+     /// What the program has begun by itself last, for saying what doesn't come to an end.
+     begun: Option<turns::Begun>,
++    /// The first thing that this round has put off.
++    is_put_off: Option<turns::PutOff>,
+     /// How many passes over the views there have been.
+     pass: u32,
+     has_worked: bool,
+@@ -394,6 +396,7 @@ impl Runtime {
+             is_in_turn: false,
+             rounds_left: turns::ROUNDS,
+             begun: None,
++            is_put_off: None,
+             pass: 0,
+             has_worked: false,
+             ready: VecDeque::new(),
+diff --git a/crates/mosaic_interp/src/runtime/cycles.rs b/crates/mosaic_interp/src/runtime/cycles.rs
+index c145130f5..53cd0671a 100644
+--- a/crates/mosaic_interp/src/runtime/cycles.rs
++++ b/crates/mosaic_interp/src/runtime/cycles.rs
+@@ -451,7 +451,7 @@ impl Scope {
+         for (load, plan) in inst.loads.borrow().iter().zip(&self.plan.loads) {
+             let inputs = load.inputs.iter().flatten().zip(&plan.inputs);
+             let inputs = inputs.filter(|(_, cell)| holds.cells[cell.index()]);
+-            refer_values(inputs.map(|(value, _)| value), visit);
++            refer_values(inputs.filter_map(|(value, _)| value.as_ref()), visit);
+             refer_all(&load.run, visit);
+         }
+     }
+diff --git a/crates/mosaic_interp/src/runtime/keep.rs b/crates/mosaic_interp/src/runtime/keep.rs
+index be04c3819..9bd59a76c 100644
+--- a/crates/mosaic_interp/src/runtime/keep.rs
++++ b/crates/mosaic_interp/src/runtime/keep.rs
+@@ -203,7 +203,9 @@ impl Runtime {
+         let loads = scope.inst().loads.borrow();
+         let inputs = loads.get(at)?.inputs.as_ref()?;
+         let cells = &self.program.comps[scope.plan.comp].cells;
+-        let of = |(cell, value): (&CellId, &Value)| Data::of(&self.program, cells[*cell].ty, value);
++        let of = |(cell, value): (&CellId, &Option<Value>)| {
++            Data::of(&self.program, cells[*cell].ty, value.as_ref()?)
++        };
+         scope.plan.loads[at]
+             .inputs
+             .iter()
+@@ -347,8 +349,9 @@ impl Runtime {
+         };
+         let mut inputs = Vec::with_capacity(load.inputs.len());
+         for (at, cell) in load.inputs.iter().enumerate() {
+-            let value = self.read_cell(scope, *cell)?;
+-            if Data::of(&program, cells[*cell].ty, &value).as_ref() != old_inputs.get(at) {
++            let value = self.input_of_load(scope, *cell)?;
++            let data = (value.as_ref()).and_then(|v| Data::of(&program, cells[*cell].ty, v));
++            if data.is_none() || data.as_ref() != old_inputs.get(at) {
+                 return Ok(false);
+             }
+             inputs.push(value);
+diff --git a/crates/mosaic_interp/src/runtime/tasks.rs b/crates/mosaic_interp/src/runtime/tasks.rs
+index 87e3af44e..d2631bbc5 100644
+--- a/crates/mosaic_interp/src/runtime/tasks.rs
++++ b/crates/mosaic_interp/src/runtime/tasks.rs
+@@ -3,11 +3,11 @@
+ use std::rc::Rc;
+ 
+ use mosaic_base::Span;
+-use mosaic_ir::{FuncId, OUTDATED_FOR};
++use mosaic_ir::{CellId, FuncId, OUTDATED_FOR};
+ 
+ use super::Runtime;
+ use super::time::{Timer, Wakes};
+-use super::turns::Begun;
++use super::turns::{Begun, PutOff};
+ use crate::code::Chunk;
+ use crate::context::{Cx, Outside};
+ use crate::instance::{Flags, Outdated, Scope};
+@@ -16,7 +16,7 @@ use crate::platform::{Answer, OperationId};
+ use crate::stack::Saved;
+ use crate::task::{Body, Pending, State, Task, Told};
+ use crate::value::{identical_in, unchanged};
+-use crate::{Closure, Trap, Value};
++use crate::{Closure, Code, Trap, Value};
+ 
+ impl Runtime {
+     /// Calls an `async` function that nobody awaits. It runs until it ends or waits.
+@@ -286,7 +286,14 @@ impl Runtime {
+             if !self.has_changed(scope, &watch.value.deps, seen)? {
+                 continue;
+             }
+-            let value = self.evaluate(&watch.value.code, scope)?;
++            let value = match self.evaluate(&watch.value.code, scope) {
++                Ok(value) => value,
++                Err(trap) if trap.code() == Code::Interrupted => return Err(trap),
++                Err(trap) => {
++                    self.put_off(scope, Flags::WATCHES, PutOff::Watch(trap));
++                    continue;
++                }
++            };
+             let run = {
+                 let mut watches = scope.inst().watches.borrow_mut();
+                 let state = &mut watches[at];
+@@ -344,21 +351,62 @@ impl Runtime {
+         for at in 0..scope.plan.loads.len() {
+             if !self.load_is_due(scope, at)? {
+                 self.load_is_current(scope, at);
+-            } else if !self.load_may_go_on(scope, at)? {
+-                self.begun = Some(Begun {
+-                    what: "this `async computed` starts again and again, because what it leads to changes what it uses",
+-                    at: scope.plan.loads[at].span,
+-                });
+-                self.work()?;
++                continue;
++            }
++            if self.load_may_go_on(scope, at)? {
++                continue;
++            }
++            if self.load_has_all(scope, at)? {
++                self.begin_load(scope, at)?;
+                 started = true;
+-                self.now.begin_code();
+-                self.start_load(scope, at)?;
+-                self.now.end_code();
++            } else {
++                self.put_off(scope, Flags::LOADS, PutOff::Load(scope.clone(), at));
+             }
+         }
+         Ok(started)
+     }
+ 
++    /// Starts an `async computed` that is due.
++    pub(super) fn begin_load(&mut self, scope: &Rc<Scope>, at: usize) -> Result<(), Trap> {
++        self.begun = Some(Begun {
++            what: "this `async computed` starts again and again, because what it leads to changes what it uses",
++            at: scope.plan.loads[at].span,
++        });
++        self.work()?;
++        self.now.begin_code();
++        self.start_load(scope, at)?;
++        self.now.end_code();
++        Ok(())
++    }
++
++    /// The value of an input of an `async computed`, or nothing if its code would stop the program. The call may be able to do without it.
++    pub(super) fn input_of_load(
++        &mut self,
++        scope: &Rc<Scope>,
++        cell: CellId,
++    ) -> Result<Option<Value>, Trap> {
++        match self.read_cell(scope, cell) {
++            Ok(value) => Ok(Some(value)),
++            Err(trap) if trap.code() == Code::Interrupted => Err(trap),
++            Err(_) => Ok(None),
++        }
++    }
++
++    /// Whether the inputs of an `async computed` and the arguments of its call have a value now.
++    fn load_has_all(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
++        let plan = scope.plan.clone();
++        for cell in &plan.loads[at].inputs {
++            if self.input_of_load(scope, *cell)?.is_none() {
++                return Ok(false);
++            }
++        }
++        match (plan.loads[at].args.as_ref()).map(|args| self.evaluate(args, scope)) {
++            Some(Err(trap)) if trap.code() == Code::Interrupted => Err(trap),
++            Some(Err(_)) => Ok(false),
++            _ => Ok(true),
++        }
++    }
++
+     fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
+         let plan = scope.plan.clone();
+         let old = match scope.inst().loads.borrow().get(at) {
+@@ -369,8 +417,11 @@ impl Runtime {
+             None => return Ok(false),
+         };
+         for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
+-            let new = self.read_cell(scope, *cell)?;
+-            if !unchanged(old, &new) {
++            let is_same = match (old, self.input_of_load(scope, *cell)?) {
++                (Some(old), Some(new)) => unchanged(old, &new),
++                (old, new) => old.is_none() && new.is_none(),
++            };
++            if !is_same {
+                 return Ok(true);
+             }
+         }
+@@ -448,7 +499,7 @@ impl Runtime {
+         let inputs = load
+             .inputs
+             .iter()
+-            .map(|cell| self.read_cell(scope, *cell))
++            .map(|cell| self.input_of_load(scope, *cell))
+             .collect::<Result<Vec<_>, _>>()?;
+         scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
+         let Value::Task(task) = self
+diff --git a/crates/mosaic_interp/src/runtime/turns.rs b/crates/mosaic_interp/src/runtime/turns.rs
+index ac219405a..61cba6f0d 100644
+--- a/crates/mosaic_interp/src/runtime/turns.rs
++++ b/crates/mosaic_interp/src/runtime/turns.rs
+@@ -29,6 +29,14 @@ const LEFT: Flags = Flags::WATCHES
+ /// What to do with an instance whose flag is set. True if it started something.
+ type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
+ 
++/// Something that a turn has put off: see [`Runtime::put_off`].
++pub(super) enum PutOff {
++    /// A `watch`, and why its value can't be worked out.
++    Watch(Trap),
++    /// One of the `async computed` of an instance.
++    Load(Rc<Scope>, usize),
++}
++
+ /// Something that the program begins by itself, or because of what it has done itself.
+ #[derive(Clone, Copy)]
+ pub(super) struct Begun {
+@@ -166,11 +174,27 @@ impl Runtime {
+         Ok(())
+     }
+ 
++    /// Leaves out a `watch` or `async computed` in this round, because code whose value it needs would stop the program. The views may be about to
++    /// remove its instance. If they don't, it is looked at again, and when a round has had nothing else to do, the next one begins with it.
++    pub(super) fn put_off(&mut self, scope: &Rc<Scope>, flag: Flags, what: PutOff) {
++        scope.flag(flag);
++        self.is_put_off.get_or_insert(what);
++    }
++
+     /// Runs tasks, watches, `async computed` and views until nothing is out of date.
+     fn settle(&mut self) -> Result<(), Trap> {
+         self.rounds_left = ROUNDS;
++        self.is_put_off = None;
+         for _ in 0..IDLE_ROUNDS {
+-            self.has_worked = false;
++            let is_left = !std::mem::take(&mut self.has_worked);
++            match self.is_put_off.take() {
++                Some(PutOff::Watch(trap)) if is_left => {
++                    self.work()?;
++                    return Err(trap);
++                }
++                Some(PutOff::Load(scope, at)) if is_left => self.begin_load(&scope, at)?,
++                _ => {}
++            }
+             self.round()?;
+             if self.has_worked {
+                 self.rounds_left -= 1;
+diff --git a/crates/mosaic_ir/src/text.rs b/crates/mosaic_ir/src/text.rs
+index fb6d3644d..0d763c50d 100644
+--- a/crates/mosaic_ir/src/text.rs
++++ b/crates/mosaic_ir/src/text.rs
+@@ -8,27 +8,28 @@
+ //! [`LoadText`]. Everything after that reads them there. [`crate::opt`] leaves them as they are, and [`crate::validate`] checks that they cover
+ //! what is still there.
+ 
+-use std::collections::HashSet;
++use std::collections::{BTreeSet, HashSet};
+ 
+-use mosaic_base::{BitSet, Idx};
++use mosaic_base::{BitSet, Idx, Symbol};
+ 
+ use crate::{
+-    CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText, Place,
+-    PlaceRoot, Program, Sides, Stmt, StmtKind, StyleCond,
++    Cell, CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText,
++    Place, PlaceRoot, Program, ServiceId, Sides, Stmt, StmtKind, StyleCond,
+     visit::{Visitor, VisitorMut, read, write},
+ };
+ 
+ /// Whether an expression in `comp` names the size of its instance: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
+-/// computed values, defaults and functions that it names count, also if a function isn't called but given away. Those in lambdas and handlers don't.
++/// computed values, defaults, functions and lambdas that it names count, also if a function isn't called but given away. Those in handlers don't.
+ pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
+-    let mut names = Names::new(program, comp, false);
++    let mut names = Names::new(program, comp, Goal::Size);
+     names.expr(expr);
+     names.size
+ }
+ 
+ /// What the text of an `async computed` of `comp` says, from its call before anything is optimized.
+ fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
+-    let Named { read, written } = named(program, comp, call);
++    let written = writes(program, call);
++    let read = named(program, comp, call, &written).cells;
+     let (written, inputs): (Vec<usize>, Vec<usize>) =
+         read.iter().partition(|cell| written.contains(*cell));
+     LoadText {
+@@ -115,24 +116,64 @@ fn only_computes(program: &Program, call: &Expr) -> bool {
+     look.works && !look.others
+ }
+ 
+-/// The cells that a call names, and those that it can write.
++/// What the call of an `async computed` names.
+ pub(crate) struct Named {
+-    pub read: BitSet,
+-    pub written: BitSet,
++    /// The cells of its component. A computed value is one, and what it is made from isn't, unless the call can write something of that. Then
++    /// the cells that the computed value names are here in its place.
++    pub cells: BitSet,
++    /// Values of services that only functions outside of the component name, so that it has no cell for them.
++    pub others: BTreeSet<(ServiceId, u32)>,
+ }
+ 
+-pub(crate) fn named(program: &Program, comp: CompId, call: &Expr) -> Named {
+-    let mut names = Names::new(program, comp, true);
++/// What a call names that can write these cells.
++pub(crate) fn named(program: &Program, comp: CompId, call: &Expr, written: &BitSet) -> Named {
++    let mut names = Names::new(program, comp, Goal::Inputs(written));
+     names.expr(call);
++    Named {
++        cells: names.cells,
++        others: names.others,
++    }
++}
++
++/// The cells that a call can write.
++pub(crate) fn writes(program: &Program, call: &Expr) -> BitSet {
+     let mut writes = Writes {
+         program,
+         funcs: HashSet::new(),
+         found: BitSet::new(),
+     };
+     writes.expr(call);
+-    Named {
+-        read: names.cells,
+-        written: writes.found,
++    writes.found
++}
++
++/// These cells, and all that the computed ones among them are made from.
++pub(crate) fn with_sources(program: &Program, comp: CompId, cells: &BitSet) -> BitSet {
++    let mut names = Names::new(program, comp, Goal::Sources);
++    cells.iter().for_each(|cell| names.named(CellId::new(cell)));
++    names.cells
++}
++
++/// Gives a component cells for the values of services that its `async computed` read in functions outside of it. It has them for those that its
++/// own code names, and only what has a cell can be an input.
++fn connect(program: &mut Program, id: CompId) {
++    let mut others = BTreeSet::new();
++    for cell in &program.comps[id].cells {
++        if let CellKind::Async { call, .. } = &cell.kind {
++            others.append(&mut named(program, id, &call.expr, &BitSet::new()).others);
++        }
++    }
++    for (service, index) in others {
++        let of = &program.services[service];
++        let (name, ty) = of.cells[index as usize];
++        let name = Symbol::new(&format!("{}.{name}", of.name));
++        let comp = &mut program.comps[id];
++        comp.cells.push(Cell {
++            name,
++            ty,
++            kind: CellKind::Service(service, index),
++            block: None,
++            span: comp.span,
++        });
+     }
+ }
+ 
+@@ -159,10 +200,11 @@ pub(crate) fn uses_size(comp: &Component) -> Sides {
+ /// it for others.
+ pub fn record(program: &mut Program) {
+     for id in program.comps.indices() {
+-        let comp = &program.comps[id];
+-        if comp.uses_size.is_some() {
++        if program.comps[id].uses_size.is_some() {
+             continue;
+         }
++        connect(program, id);
++        let comp = &program.comps[id];
+         let uses = uses_size(comp);
+         let mut found = Found {
+             program,
+@@ -225,52 +267,89 @@ impl VisitorMut for Note {
+     }
+ }
+ 
++/// What names are looked for.
++#[derive(Clone, Copy)]
++enum Goal<'p> {
++    /// The size of the instance.
++    Size,
++    /// The inputs of a call that can write these cells.
++    Inputs(&'p BitSet),
++    /// Everything that values are made from.
++    Sources,
++}
++
+ /// Goes through what an expression names, with functions and computed values.
+ struct Names<'p> {
+     program: &'p Program,
+     comp: CompId,
+-    /// Whether the inputs of a call are wanted. Then lambdas count, and defaults of properties don't.
+-    for_inputs: bool,
++    goal: Goal<'p>,
+     cells: BitSet,
++    others: BTreeSet<(ServiceId, u32)>,
++    /// Cells and functions that were looked at.
++    seen: BitSet,
+     funcs: HashSet<FuncId>,
+     size: bool,
+ }
+ 
+ impl<'p> Names<'p> {
+-    fn new(program: &'p Program, comp: CompId, for_inputs: bool) -> Self {
++    fn new(program: &'p Program, comp: CompId, goal: Goal<'p>) -> Self {
+         Self {
+             program,
+             comp,
+-            for_inputs,
++            goal,
+             cells: BitSet::new(),
++            others: BTreeSet::new(),
++            seen: BitSet::new(),
+             funcs: HashSet::new(),
+             size: false,
+         }
+     }
+ 
+     fn named(&mut self, id: CellId) {
+-        if !self.cells.insert(id.index()) {
++        if !self.seen.insert(id.index()) {
+             return;
+         }
+         let comp = &self.program.comps[self.comp];
+-        match &comp.cells[id].kind {
+-            CellKind::SelfWidth | CellKind::SelfHeight => self.size = true,
+-            CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
+-            // The property is an input itself, which changes when its default does.
+-            CellKind::Prop if !self.for_inputs => {
++        let code = match &comp.cells[id].kind {
++            CellKind::SelfWidth | CellKind::SelfHeight => {
++                self.size = true;
++                None
++            }
++            CellKind::Computed(code) | CellKind::Let(code) => Some(code),
++            // Otherwise the property counts itself, which changes when its default does.
++            CellKind::Prop if matches!(self.goal, Goal::Size) => {
+                 let prop = comp.props.iter().find(|prop| prop.cell == id);
+-                if let Some(code) = prop.and_then(|prop| prop.default.as_ref()) {
+-                    self.expr(&code.expr);
+-                }
++                prop.and_then(|prop| prop.default.as_ref())
+             }
+-            _ => {}
++            _ => None,
++        };
++        let is_replaced = match (self.goal, code) {
++            (Goal::Inputs(written), Some(_)) => {
++                let only = BitSet::from_iter([id.index()]);
++                with_sources(self.program, self.comp, &only).intersects(written)
++            }
++            _ => false,
++        };
++        if !is_replaced {
++            self.cells.insert(id.index());
++        }
++        if let Some(code) = code
++            && (is_replaced || !matches!(self.goal, Goal::Inputs(_)))
++        {
++            self.expr(&code.expr);
+         }
+     }
+ 
+-    /// Whether the component declares this function. If not, it is a lambda where it is a value.
+-    fn is_declared(&self, id: FuncId) -> bool {
+-        let mut funcs = self.program.comps[self.comp].funcs.iter();
+-        funcs.any(|(_, func)| *func == id)
++    /// The value of a service, named in a function outside of the component. The cell that the component has for it stands for it.
++    fn of_service(&mut self, service: ServiceId, index: u32) {
++        let mut cells = self.program.comps[self.comp].cells.iter_enumerated();
++        let own = cells.find(|(_, cell)| {
++            matches!(cell.kind, CellKind::Service(of, at) if (of, at) == (service, index))
++        });
++        match own {
++            Some((id, _)) => self.named(id),
++            None => _ = self.others.insert((service, index)),
++        }
+     }
+ 
+     fn called(&mut self, id: FuncId) {
+@@ -289,11 +368,11 @@ impl Visitor for Names<'_> {
+     fn expr(&mut self, e: &Expr) {
+         match &e.kind {
+             ExprKind::Cell(cell) => self.named(*cell),
++            ExprKind::ServiceCell(service, index) => self.of_service(*service, *index),
+             // With an instance of a service in front of the arguments, the function names cells of that one.
+             ExprKind::Call(func, _, args)
+                 if args.len() > self.program.funcs[*func].params as usize => {}
+-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
+-            ExprKind::Closure(func, _) if self.for_inputs || self.is_declared(*func) => {
++            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
+                 self.called(*func);
+             }
+             // It reads everything at once.
+diff --git a/crates/mosaic_ir/src/validate/text.rs b/crates/mosaic_ir/src/validate/text.rs
+index 00d892b8c..886ce787f 100644
+--- a/crates/mosaic_ir/src/validate/text.rs
++++ b/crates/mosaic_ir/src/validate/text.rs
+@@ -48,21 +48,26 @@ impl Validator<'_> {
+             self.ensure(sorted, || {
+                 format!("the inputs of `{name}` aren't in the order of the cells")
+             });
+-            let now = text::named(program, id, &call.expr);
+             let inputs = text.inputs.iter().map(|cell| cell.index()).collect();
+             let mut both = text.written.clone();
+-            both.union_with(&now.written);
++            both.union_with(&text::writes(program, &call.expr));
+             self.ensure(!both.intersects(&inputs), || {
+                 let inputs = cell_names(program, Some(id), &inputs);
+                 format!("one of the inputs {inputs} of `{name}` is written by its call")
+             });
++            let now = text::named(program, id, &call.expr, &both);
+             let mut known = inputs;
+             known.union_with(&text.written);
+-            self.ensure(now.read.iter().all(|cell| known.contains(cell)), || {
+-                let now = cell_names(program, Some(id), &now.read);
++            // Where the call has the code of a computed value in it by now, it names what that is made from.
++            let known = text::with_sources(program, id, &known);
++            self.ensure(now.cells.iter().all(|cell| known.contains(cell)), || {
++                let now = cell_names(program, Some(id), &now.cells);
+                 let known = cell_names(program, Some(id), &known);
+                 format!("the call of `{name}` names {now} but only {known} are recorded")
+             });
++            self.ensure(now.others.is_empty(), || {
++                format!("the call of `{name}` reads a value of a service that has no cell")
++            });
+         }
+     }
+ }
+diff --git a/crates/mosaic_ir/tests/text.rs b/crates/mosaic_ir/tests/text.rs
+index ca288fabe..9c34c3ee1 100644
+--- a/crates/mosaic_ir/tests/text.rs
++++ b/crates/mosaic_ir/tests/text.rs
+@@ -165,31 +165,112 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
+     assert_eq!(load(&after), before);
+ }
+ 
++/// Gives a component an `async computed` that calls this function.
++fn load(b: &mut Builder, comp: CompId, func: FuncId, args: Vec<Expr>) {
++    b.program.funcs[func].is_async = true;
++    let task = b.ty(Ty::Task(T::INT));
++    let call = Code::constant(make(ExprKind::Call(func, vec![], args), task));
++    let kind = CellKind::Async {
++        call,
++        fallible: false,
++        text: None,
++    };
++    b.cell(comp, "loaded", T::INT, kind);
++}
++
++/// The names of the inputs of each `async computed` of a component, and of the cells that it names and can write.
++fn inputs(program: &Program, comp: CompId) -> Vec<(Vec<&str>, Vec<&str>)> {
++    let cells = &program.comps[comp].cells;
++    let texts = cells.iter().filter_map(|cell| match &cell.kind {
++        CellKind::Async { text, .. } => Some(text.as_ref().expect("it is written down")),
++        _ => None,
++    });
++    let name = |id: CellId| cells[id].name.as_str();
++    let names = texts.map(|text| {
++        let inputs = text.inputs.iter().map(|id| name(*id)).collect();
++        let written = text.written.iter().map(|id| name(CellId::new(id)));
++        (inputs, written.collect())
++    });
++    names.collect()
++}
++
+ /// `property b: int = a * 2` and `async computed loaded = load(b)`: `a` isn't an input, whether the caller gives a `b` or not.
+ #[test]
+ fn the_default_of_a_property_is_no_input() {
+     let mut b = Builder::new();
+-    let load = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
+-    b.program.funcs[load].is_async = true;
++    let func = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
+     let page = b.component("Page");
+     let a = b.prop(page, "a", T::INT, None);
+     let double = mul(cell(a, T::INT), int(2));
+     let given = b.prop(page, "b", T::INT, Some(double));
+-    let task = b.ty(Ty::Task(T::INT));
+-    let call = ExprKind::Call(load, vec![], vec![cell(given, T::INT)]);
+-    let call = Code::constant(make(call, task));
+-    let kind = CellKind::Async {
+-        call,
+-        fallible: false,
+-        text: None,
+-    };
+-    let loaded = b.cell(page, "loaded", T::INT, kind);
++    load(&mut b, page, func, vec![cell(given, T::INT)]);
+     let mut program = b.finish();
+     text::record(&mut program);
+-    let CellKind::Async { text, .. } = &program.comps[page].cells[loaded].kind else {
+-        panic!("it is one");
++    assert_eq!(inputs(&program, page), [(vec!["b"], vec![])]);
++}
++
++/// A computed value is an input itself. Only if the call can write something that it is made from, what it names counts in its place.
++#[test]
++fn a_computed_value_is_an_input_itself() {
++    let mut b = Builder::new();
++    let page = b.component("Page");
++    let state = |b: &mut Builder, name| cell(b.state(page, name, int(0)), T::INT);
++    let (text, tries) = (state(&mut b, "text"), state(&mut b, "tries"));
++    let computed = |b: &mut Builder, name, value| {
++        let kind = CellKind::Computed(Code::constant(value));
++        cell(b.cell(page, name, T::INT, kind), T::INT)
++    };
++    let query = computed(&mut b, "query", mul(text.clone(), int(2)));
++    let next = computed(&mut b, "next", add(tries.clone(), text));
++    let both = computed(&mut b, "both", add(next, query));
++    let ExprKind::Cell(tries) = tries.kind else {
++        panic!("it is a cell")
+     };
+-    assert_eq!(text.as_ref().expect("it is written down").inputs, [given]);
++    for is_counted in [false, true] {
++        let search = b.method(page, ROOT, "search", &[], T::INT, |_| {
++            let count = is_counted.then(|| assign_cell(tries, both.clone()));
++            block(count.into_iter().collect(), both.clone())
++        });
++        load(&mut b, page, search, vec![]);
++    }
++    let mut program = b.finish();
++    text::record(&mut program);
++    let found = [
++        (vec!["both"], vec![]),
++        // `next` is made from `tries`, and `query` isn't.
++        (vec!["text", "query"], vec!["tries"]),
++    ];
++    assert_eq!(inputs(&program, page), found);
++}
++
++/// `async func load() -> int needs { store } { return store.count }` is a function of a module, so the component has no cell for the value.
++#[test]
++fn what_a_function_of_a_module_reads_of_a_service_is_an_input() {
++    let mut b = Builder::new();
++    let store = b.program.services.push(Service {
++        name: "store".into(),
++        span: Span::default(),
++        methods: vec![],
++        cells: vec![("name".into(), T::STR), ("count".into(), T::INT)],
++        default: None,
++    });
++    let func = b.func("load", &[], T::INT, |_| {
++        make(ExprKind::ServiceCell(store, 1), T::INT)
++    });
++    let page = b.component("Page");
++    b.program.comps[page].consumes.push(store);
++    load(&mut b, page, func, vec![]);
++    let through = b.method(page, ROOT, "through", &[], T::INT, |f| f.call(func, vec![]));
++    load(&mut b, page, through, vec![]);
++    let mut program = b.finish();
++    text::record(&mut program);
++    let found = (vec!["store.count"], vec![]);
++    assert_eq!(inputs(&program, page), [found.clone(), found]);
++    let cells = &program.comps[page].cells;
++    let of_store = cells
++        .iter()
++        .filter(|cell| matches!(cell.kind, CellKind::Service(..)));
++    assert_eq!(of_store.count(), 1);
+ }
+ 
+ /// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
+@@ -310,7 +391,7 @@ fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
+     assert!(!views[1].waits());
+ }
+ 
+-/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. A lambda is code of its own.
++/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. With a lambda in its place, the name stands there itself.
+ #[test]
+ fn a_function_that_is_given_away_counts() {
+     let mut b = Builder::new();
+@@ -344,5 +425,5 @@ fn a_function_that_is_given_away_counts() {
+     let program = mono(b.finish()).expect("nothing is generic");
+     assert_valid(&program, Stage::Mono);
+     let views = &comp(&program, "Page").blocks[ROOT].views;
+-    assert_eq!([views[0].waits(), views[1].waits()], [true, false]);
++    assert_eq!([views[0].waits(), views[1].waits()], [true, true]);
+ }
+diff --git a/crates/mosaic_js/runtime/tests/scenarios.page.js b/crates/mosaic_js/runtime/tests/scenarios.page.js
+index ac430652f..0f03ad51b 100644
+--- a/crates/mosaic_js/runtime/tests/scenarios.page.js
++++ b/crates/mosaic_js/runtime/tests/scenarios.page.js
+@@ -3,7 +3,7 @@ import * as m from 'mosaic';
+ import { same, test } from './check.js';
+ import { frames, program, testClock, realClock } from './page.js';
+ 
+-const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, show, refresh, put, start, begin, all, join, call, sleep, watch, load, startLoads, loading, reload, kill, gone, mount, emit, follow, serve, service, changed, remember, unknown, watchSize } = m;
++const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, show, refresh, put, start, begin, all, join, call, sleep, watch, load, startLoads, loading, reload, kill, gone, mount, emit, follow, serve, service, changed, remember, unknown, watchSize, memo, share, sameList, item, div } = m;
+ let log = [], clock;
+ const print = text => { log.push(text) }, say = text => (print(text), 0);
+ const box = template('<div></div>'), button = template('<button> </button>'), line = template('<p> </p>');
+@@ -666,6 +666,99 @@ scenarios.tasks_of_a_service = () => {
+     print('-- the end'), click('call');
+   }];
+ };
++scenarios.a_lambda_that_names_the_width = () => {
++  const Part = (up, start) => {
++    const o = child(up), get = function* () { print('load the part from ' + start); return start };
++    load(o, 1, false, () => start, get), startLoads(o), o._n = text(line, 'from ' + start);
++    o._p = v => changed(o, start === (start = v) ? 0 : 1);
++    return o;
++  };
++  const Table = up => {
++    const o = child(up), n = o._n = box();
++    let known = 0, width = innerWidth;
++    n.style.width = '100%';
++    const r = spot(o, undefined, n, (b, start) => {
++      let c;
++      (b._u = (d, v) => { start === v || (start = v, d |= 4); if (d < 0) c = Part(b, start); else if (d & 4) c._p(start) })(-1, start);
++      b._n = c._n;
++    }, 0, start => start);
++    (o._u = d => { if (d & 2) eachKeyed(r, known ? [0, 200, 600].filter(start => start < width) : [], d) })(-1);
++    watchSize(o, n, w => { known = 1, width = w, mark(o, 2) }, 1);
++    return o;
++  };
++  return [up => column(up, (o, n) => { n.style.width = '300px', put(n, Table(o), null) })];
++};
++scenarios.gone_in_the_same_turn = () => {
++  const make_store = up => {
++    const o = child(up);
++    let items = ['a', 'b', 'c'];
++    o.$items = () => items, o.$drop_last = () => { items = items.slice(0, -1), mark(o, 1) };
++    return o;
++  };
++  const Line = (up, i) => {
++    const o = child(up), store = follow(o, service(o, 'store', make_store), 1, 8), own = memo(o, 9, () => item(store.$items(), i));
++    const measure = function* (item) { print('measure ' + item); return item.length };
++    const look = function* () { print('look at ' + own()); return own() };
++    const same = (a, b) => a[0] === b[0] && sameList(a[1], b[1], (a, b) => a === b);
++    const given = load(o, 2, false, () => [i, share(store.$items())], () => measure(item(store.$items(), i)), same);
++    const named = load(o, 4, false, () => own(), look);
++    startLoads(o);
++    const n = o._n = text(line, '');
++    mount(o, () => gone(o, () => print(`line ${i} goes`)), n);
++    o._p = v => changed(o, i === (i = v) ? 0 : 1);
++    (o._u = d => { if (d & 15) n.firstChild.data = `${item(store.$items(), i)} ${given._last ?? 0} ${named._last ?? '-'}` })(-1);
++    watch(o, () => item(store.$items(), i), () => print('another item in line ' + i));
++    return o;
++  };
++  let lines;
++  return [up => column(up, (o, n) => {
++    const store = follow(o, service(o, 'store', make_store), 1, 2);
++    let chosen = 2;
++    n.append(push('less', () => store.$drop_last())), lines = n.appendChild(box());
++    const r = spot(o, undefined, lines, (b, i) => {
++      let c;
++      (b._u = (d, v) => { i === v || (i = v, d |= 4); if (d < 0) c = Line(b, i); else if (d & 4) c._p(i) })(-1, i);
++      b._n = c._n;
++    }, 0);
++    (o._u = d => { if (d & 2) each(r, store.$items().map((_, i) => i), d) })(-1);
++    watch(o, () => item(store.$items(), chosen), () => print(item(store.$items(), chosen) + ' is chosen'));
++    watch(o, () => store.$items().length, () => { if (chosen >= store.$items().length && chosen > 0) chosen = store.$items().length - 1, mark(o, 1) });
++  }), () => {
++    for (let i = 0; i < 3; i++) click('less'), print([...lines.querySelectorAll('p')].map(n => n.textContent).join(', '));
++  }];
++};
++scenarios.inputs_that_are_computed = () => {
++  const make_session = up => {
++    const o = child(up);
++    let name = 'nobody';
++    o.$name = () => name, o.$sign_in = () => { name = 'Ana', mark(o, 1) };
++    return o;
++  };
++  return [up => column(up, (o, n) => {
++    const session = follow(o, service(o, 'session', make_session), 1, 64);
++    let words = 'a', searches = 0, marks = [4];
++    const query = memo(o, 1, () => words.trim()), next = () => searches + 1;
++    const average = memo(o, 4, () => div(marks.reduce((a, b) => a + b, 0), marks.length));
++    const search = function* () { searches = next(), mark(o, 2), print(`search ${searches}: ${query()}`); return query() };
++    const write_report = function* () {
++      if (!marks.length) { print('no marks'); return 'no marks' }
++      print('report ' + average());
++      return 'average ' + average();
++    };
++    const greet = function* () { print('hello ' + session.$name()); return session.$name() };
++    const same = (a, b) => sameList(a[0], b[0], (a, b) => a === b) && a[1] === b[1];
++    const found = load(o, 8, false, () => query(), search), report = load(o, 16, false, () => [share(marks), average()], write_report, same);
++    const greeting = load(o, 32, false, () => session.$name(), greet);
++    startLoads(o);
++    n.append(push('space', () => { words += ' ', mark(o, 1) }), push('letter', () => { words += 'b', mark(o, 1) }));
++    n.append(push('less', () => { marks = marks.slice(0, -1), mark(o, 4) }), push('more', () => { marks = [...marks, 2], mark(o, 4) }));
++    n.append(push('sign in', () => session.$sign_in()), push('ask', () => print(average() + ' on average')));
++    const shown = n.appendChild(text(line, ''));
++    (o._u = d => { if (d & 56) shown.firstChild.data = [found, report, greeting].map(of => of._last ?? '-').join(', ') })(-1);
++  }), () => {
++    for (const name of ['space', 'letter', 'space', 'less', 'sign in', 'more', 'less', 'ask']) print(name), click(name);
++  }];
++};
+ scenarios.the_time_between_two_frames = () => [up => {
+   const o = child(up), tell = time => print(`${time}, at ${m.clock._now()}`);
+   o._n = text(line, 'turning');
+diff --git a/spec/model/check_turns.py b/spec/model/check_turns.py
+index ef9048f06..9937a342b 100644
+--- a/spec/model/check_turns.py
++++ b/spec/model/check_turns.py
+@@ -705,6 +705,104 @@ def values_that_nobody_needs():
+     return m
+ 
+ 
++@scenario
++def gone_in_the_same_turn():
++    def items(x):
++        return x.use("store").items
++
++    def own(x):
++        return item(items(x), x.i)
++
++    def measure(x, word):
++        x.log(f"measure {word}")
++        return len(word)
++
++    def look(x):
++        x.log(f"look at {x.own}")
++        return x.own
++
++    def mend(x):
++        if x.chosen >= len(items(x)) and x.chosen > 0:
++            x.set(chosen=len(items(x)) - 1)
++
++    def shown(x):
++        return f"{item(items(x), x.i)} {getattr(x, 'given.value')} {getattr(x, 'named.value')}"
++
++    store = Comp("store", state={"items": ("a", "b", "c")}, funcs={"drop_last": lambda x: x.set(items=x.items[:-1])})
++    line = Comp(
++        "Line",
++        props={"i": 0},
++        uses=("store",),
++        computed={"own": own},
++        loads={"given": Load(("store.items", "i"), lambda x: measure(x, item(items(x), x.i)), own), "named": Load(("own",), look)},
++        watches=[(lambda x: item(x.use("store").items, x.i), lambda x: x.log(f"another item in line {x.i}"))],
++        view=[text(shown, disappear=lambda x: x.log(f"line {x.i} goes"))],
++    )
++    m = Machine({"store": store})
++    m.open(
++        Comp(
++            "App",
++            uses=("store",),
++            state={"chosen": 2},
++            watches=[
++                (lambda x: item(x.use("store").items, x.chosen), lambda x: x.log(f"{item(items(x), x.chosen)} is chosen")),
++                (lambda x: len(x.use("store").items), mend),
++            ],
++            view=[
++                text("less", click=lambda x: x.use("store").drop_last()),
++                For(lambda x: range(len(x.use("store").items)), "i", [Use(line, {"i": lambda x: x.i})]),
++            ],
++        )
++    )
++    m.run()
++    for _ in range(3):
++        m.click("less")
++        if not m.stopped:
++            m.trace.append(", ".join(n.values["text"] for n in m.all_nodes(m.windows[0]) if "click" not in n.decl.on))
++    return m
++
++
++@scenario
++def inputs_that_are_computed():
++    def search(x):
++        x.set(searches=x.next)
++        x.log(f"search {x.searches}: {x.query}")
++        return x.query
++
++    def write_report(x):
++        x.log(f"report {x.average}" if x.marks else "no marks")
++        return x.average if x.marks else 0
++
++    def greet(x):
++        x.log(f"hello {x.use('session').name}")
++        return x.use("session").name
++
++    clicks = {
++        "space": lambda x: x.set(words=x.words + " "),
++        "letter": lambda x: x.set(words=x.words + "b"),
++        "less": lambda x: x.set(marks=x.marks[:-1]),
++        "more": lambda x: x.set(marks=(*x.marks, 2)),
++        "sign in": lambda x: x.use("session").sign_in(),
++        "ask": lambda x: x.log(f"{x.average} on average"),
++    }
++    m = Machine({"session": Comp("session", state={"name": "nobody"}, funcs={"sign_in": lambda x: x.set(name="Ana")})})
++    m.open(
++        Comp(
++            "App",
++            uses=("session",),
++            state={"words": "a", "searches": 0, "marks": (4,)},
++            computed={"query": lambda x: x.words.strip(), "next": lambda x: x.searches + 1, "average": lambda x: divided(sum(x.marks), len(x.marks))},
++            loads={"found": Load(("query",), search), "report": Load(("marks", "average"), write_report), "greeting": Load(("session.name",), greet)},
++            view=[text(name, click=click) for name, click in clicks.items()],
++        )
++    )
++    m.run()
++    for name in ("space", "letter", "space", "less", "sign in", "more", "less", "ask"):
++        m.trace.append(name)
++        m.click(name)
++    return m
++
++
+ @scenario
+ def disappearing_changes_what_comes_later():
+     """What has to run is noted when the update of App starts, so `n` counts from the next round on."""
+@@ -867,6 +965,17 @@ def branches_that_depend_on_the_width():
+     return m
+ 
+ 
++@scenario
++def a_lambda_that_names_the_width():
++    part = Comp("Part", props={"start": 0}, loads={"content": Load(("start",), lambda x: x.log(f"load the part from {x.start}"))}, view=[text(lambda x: x.start)])
++    parts = For(lambda x: list(filter(lambda start: start < x.width, (0, 200, 600))), "start", [Use(part, {"start": lambda x: x.start})], key=lambda start: start)
++    m = Machine()
++    m.open(Comp("App", view=[Node("box", {"width": 300}, [Use(Comp("Table", view=[Node("box", children=[parts])]))])]))
++    m.run()
++    assert len(m.frames) == 1
++    return m
++
++
+ @scenario
+ def a_height_that_nobody_uses():
+     """The panel uses only its width, so it hears of the new one in the frame in which its height has changed too."""
+@@ -1304,8 +1413,8 @@ class Checked(Machine):
+ 
+ def random_programs(seeds):
+     """Programs made of random parts, with random input. The rules must have an answer to everything: a turn ends or stops, the
+-    same input gives the same result, and the views are right after every turn. Some computed values can't be worked out all the time,
+-    but nothing reads them then, so no program stops because of them."""
++    same input gives the same result, and the views are right after every turn. Some values can't be worked out all the time, but nothing
++    reads them then, or what does goes away in the same turn. So no program stops because of them."""
+ 
+     def build(rng, depth):
+         def act(x):
+@@ -1352,6 +1461,8 @@ def random_programs(seeds):
+                 text(lambda x: x.twice if x.b else "none"),
+                 For(lambda x: range(x.b), "i", [text(lambda x: f"{item(range(x.b), x.i)} {x.twice}")]),
+             ]
++        if rng.random() < 0.5:
++            parts.append(For(lambda x: range(x.use("shared").v), "i", [Use(mark, {"i": lambda x: x.i})]))
+         if rng.random() < 0.5:
+             parts.append(Slot(lambda x: x.children))
+         if rng.random() < 0.5:
+@@ -1370,6 +1481,22 @@ def random_programs(seeds):
+             view=[Node("box", {"pad": lambda x: x.a}, parts, {"disappear": act} if rng.random() < 0.3 else {})],
+         )
+ 
++    def own(x):
++        return item(range(x.use("shared").v), x.i)
++
++    # Whatever this one names is only there as long as it is itself, and anybody can take that away.
++    mark = Comp(
++        "Mark",
++        uses=("shared",),
++        props={"i": 0},
++        computed={"own": own},
++        loads={
++            "given": Load(("shared.v", "i"), lambda x: x.log(f"given {own(x)}"), own),
++            "named": Load(("own",), lambda x: x.log(f"named {x.own}")),
++        },
++        watches=[(own, lambda x: x.log(f"now {own(x)}"))],
++        view=[text(lambda x: x.i)],
++    )
+     leaf = Comp("Leaf", uses=("shared",), view=[text(lambda x: x.use("shared").v, disappear=lambda x: x.use("shared").put(1))])
+     shared = Comp("shared", state={"v": 0}, funcs={"put": lambda x, v: x.set(v=v)}, uses=())
+     ends = {}
+diff --git a/spec/model/scenarios/a_lambda_that_names_the_width.mos b/spec/model/scenarios/a_lambda_that_names_the_width.mos
+new file mode 100644
+index 000000000..9df3b603f
+--- /dev/null
++++ b/spec/model/scenarios/a_lambda_that_names_the_width.mos
+@@ -0,0 +1,30 @@
++/// A lambda that names the width decides which parts there are. So none is made until the first layout has found the width, and the wrong ones are never
++/// made. It would be the same with a function in place of the lambda.
++component App {
++  Box(width: 300px) { Table() }
++}
++
++component Table {
++  Row(width: 100%) {
++    for start in [0, 200, 600].filter(start => 1px * start < self.width) key start {
++      Part(start: start)
++    }
++  }
++}
++
++component Part {
++  property start: int
++  async computed content = load()
++  Text("from $start")
++  async func load() -> int {
++    print("load the part from $start")
++    return start
++  }
++}
++
++test "a lambda that names the width" { let view = render App() }
++
++/* log
++load the part from 0
++load the part from 200
++*/
+diff --git a/spec/model/scenarios/gone_in_the_same_turn.mos b/spec/model/scenarios/gone_in_the_same_turn.mos
+new file mode 100644
+index 000000000..3da8d2a8d
+--- /dev/null
++++ b/spec/model/scenarios/gone_in_the_same_turn.mos
+@@ -0,0 +1,71 @@
++/// The last line goes away in the same turn as its item. Its `watch` and its `async computed` are looked at before the views are updated, and what
++/// they name would stop the program. So they are put off, and then the line isn't there any more. The first `watch` of the app is put off too, until
++/// the second one has mended the choice. Without any item nothing can mend it, and the program stops.
++service store {
++  state items = ["a", "b", "c"]
++  func drop_last() { items.pop() }
++}
++
++component App {
++  consume store
++  state chosen = 2
++  Column {
++    Button(on click => store.drop_last()) { "less" }
++    Column(role: .group, label: "lines") {
++      for i in 0..<store.items.count { Line(i: i) }
++    }
++  }
++  watch store.items[chosen] { print("${store.items[chosen]} is chosen") }
++  watch store.items.count {
++    if chosen >= store.items.count && chosen > 0 { chosen = store.items.count - 1 }
++  }
++}
++
++component Line {
++  property i: int
++  consume store
++  computed own = store.items[i]
++  async computed given = measure(store.items[i])
++  async computed named = look()
++  Text(
++    "${store.items[i]} ${given.value ?? 0} ${named.value ?? "-"}",
++    on disappear => print("line $i goes"),
++  )
++  watch store.items[i] { print("another item in line $i") }
++  async func measure(item: string) -> int {
++    print("measure $item")
++    return item.count
++  }
++  async func look() -> string {
++    print("look at $own")
++    return own
++  }
++}
++
++test "what goes away in the same turn" {
++  let view = render App()
++  for _ in 1..3 {
++    view.find(.button, "less").click()
++    print(view.find(.group, "lines").text.replace("\n", ", "))
++  }
++}
++
++/* log
++measure a
++look at a
++measure b
++look at b
++measure c
++look at c
++measure a
++measure b
++b is chosen
++line 2 goes
++a 1 a, b 1 b
++measure a
++a is chosen
++line 1 goes
++a 1 a
++line 0 goes
++stops: list.index
++*/
+diff --git a/spec/model/scenarios/inputs_that_are_computed.mos b/spec/model/scenarios/inputs_that_are_computed.mos
+new file mode 100644
+index 000000000..1f82c9e8b
+--- /dev/null
++++ b/spec/model/scenarios/inputs_that_are_computed.mos
+@@ -0,0 +1,75 @@
++/// A computed value is an input itself: with another space nothing is searched again, because `query` stays the same. The count of the searches is no
++/// input, though `next` is made from it, because the call writes it. What a function of the module names of a service is one. And the average of no
++/// marks stops the program only where somebody reads it.
++service session {
++  state name = "nobody"
++  func sign_in() { name = "Ana" }
++}
++
++component App {
++  consume session
++  state words = "a"
++  state searches = 0
++  state marks = [4]
++  computed query = words.trim()
++  computed next = searches + 1
++  computed average = marks.sum() / marks.count
++  async computed found = search()
++  async computed report = write_report()
++  async computed greeting = greet()
++  Column {
++    Button(on click => words += " ") { "space" }
++    Button(on click => words += "b") { "letter" }
++    Button(on click => marks.pop()) { "less" }
++    Button(on click => marks.push(2)) { "more" }
++    Button(on click => session.sign_in()) { "sign in" }
++    Button(on click => print("$average on average")) { "ask" }
++    Text("${found.value ?? "-"}, ${report.value ?? "-"}, ${greeting.value ?? "-"}")
++  }
++  async func search() -> string {
++    searches = next
++    print("search $searches: $query")
++    return query
++  }
++  async func write_report() -> string {
++    if marks.is_empty {
++      print("no marks")
++      return "no marks"
++    }
++    print("report $average")
++    return "average $average"
++  }
++}
++
++async func greet() -> string needs { session } {
++  print("hello ${session.name}")
++  return session.name
++}
++
++test "inputs that are computed" {
++  let view = render App()
++  for name in ["space", "letter", "space", "less", "sign in", "more", "less", "ask"] {
++    print(name)
++    view.find(.button, name).click()
++  }
++}
++
++/* log
++search 1: a
++report 4
++hello nobody
++space
++letter
++search 2: a b
++space
++less
++no marks
++sign in
++hello Ana
++more
++report 2
++less
++no marks
++ask
++stops: int.divide_by_zero
++*/
+diff --git a/spec/model/turns.py b/spec/model/turns.py
+index a7af7817e..bc356021c 100644
+--- a/spec/model/turns.py
++++ b/spec/model/turns.py
+@@ -89,6 +89,7 @@ class Comp:
+ class Load:
+     inputs: tuple  # names of cells; "cart.items" is a cell of a service
+     call: object  # function of x that gives a generator, or a value when the function never waits
++    args: object = None  # function of x that evaluates the arguments and nothing else; only needed if they could stop the program
+ 
+ 
+ @dataclass
+@@ -829,7 +830,7 @@ class Machine:
+ 
+     def settle(self):
+         """Finishing a turn."""
+-        for _ in range(ROUNDS):
++        for n in range(1, ROUNDS + 1):
+             while self.ready:
+                 self.resume(self.ready.pop(0))
+             started = False
+@@ -847,7 +848,11 @@ class Machine:
+                 for top in self.services + self.windows:
+                     self.update(top)
+             if not self.unfinished():
+-                return
++                late = self.first_put_off()
++                if not late:
++                    return
++                if n < ROUNDS:
++                    late()
+         raise Stop("turn.endless")
+ 
+     def unfinished(self):
+@@ -858,15 +863,30 @@ class Machine:
+             for i in self.instances()
+         )
+ 
++    def first_put_off(self):
++        """What starts the first watch or async computed value that is put off. A watch stops the program then."""
++        for i in self.instances():
++            for w in i.watches:
++                if self.watch_is_due(w) is None:
++                    return lambda: self.start_watch(i, w)
++        for i in self.instances():
++            for name in i.comp.loads:
++                if self.load_is_due(i, name) is None:
++                    return lambda: self.start_load(i, name)
++
+     def watch_is_due(self, w):
+-        """The watched value differs from the one that it remembers."""
++        """The watched value differs from the one that it remembers. None if it can't be worked out: then the watch is put off."""
+         if w.waits or not self.stale(w):
+             return False
+-        reads, value = w.reads, self.evaluate(w)
+-        if identical(w.known, value):
+-            return False
++        reads = w.reads
++        try:
++            if identical(w.known, self.evaluate(w)):
++                return False
++            due = True
++        except Stop:
++            due = None
+         w.reads = reads
+-        return True
++        return due
+ 
+     def start_watch(self, i, w):
+         w.known = self.evaluate(w)
+@@ -880,13 +900,27 @@ class Machine:
+             service, _, member = cell.rpartition(".")
+             yield self.find(i.links[service] if service in i.links else i, member if service in i.links else cell)
+ 
++    def input_value(self, cell):
++        """The value of an input. If its code would stop the program, that stands in its place, and counts as another value than all others."""
++        try:
++            return self.read(cell)
++        except Stop as stop:
++            return stop
++
+     def load_is_due(self, i, name):
++        """It was asked to reload, or an input differs. None if an input has no value then, or an argument: then it is put off."""
++        now = {c: self.input_value(c) for c in self.input_cells(i, name)}
+         if name in i.late:
+-            return i.known
+-        if name in i.asked:
+-            return True
+-        seen = i.inputs[name]
+-        return any(not identical(v, self.read(c), functions=True) for c, v in seen.items())
++            due = i.known
++        else:
++            due = name in i.asked or any(not identical(v, now[c], functions=True) for c, v in i.inputs[name].items())
++        if not due:
++            return False
++        try:
++            self.no_tracking(i.comp.loads[name].args or (lambda x: None), X(self, i))
++        except Stop:
++            return None
++        return None if any(isinstance(v, Stop) for v in now.values()) else True
+ 
+     def start_load(self, i, name):
+         """Starts an async computed cell, in place of the run before."""
+@@ -895,7 +929,7 @@ class Machine:
+         if i.runs.get(name):
+             self.cancel(i.runs[name])
+         i.cells[name].set("loading")
+-        i.inputs[name] = {c: self.read(c) for c in self.input_cells(i, name)}
++        i.inputs[name] = {c: self.input_value(c) for c in self.input_cells(i, name)}
+ 
+         def told(result):
+             i.cells[name].set(result if isinstance(result, tuple) and result[0] == "failed" else ("ready", result))
+@@ -906,9 +940,10 @@ class Machine:
+ 
+     def no_tracking(self, code, x):
+         kept, self.tracking = self.tracking, []
+-        result = code(x)
+-        self.tracking = kept
+-        return result
++        try:
++            return code(x)
++        finally:
++            self.tracking = kept
+ 
+     def view_code(self, i):
+         """The view code of an instance, in all of its blocks, wherever they are shown."""
+diff --git a/spec/src/chapters/14-execution.typ b/spec/src/chapters/14-execution.typ
+index c06abfe21..c7f415151 100644
+--- a/spec/src/chapters/14-execution.typ
++++ b/spec/src/chapters/14-execution.typ
+@@ -56,13 +56,15 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
+     + Go through all watches: the instances in tree order, and in each its watches in the order of their declarations. Start each one that is due when its turn comes (#sec("execution-watches")).
+     + Go through all `async computed` in the same way. Start each one that is due (#sec("async-load")).
+     + If neither of the last two steps has started anything, update the views (#sec("execution-updates")).
+-    + If no task is ready, no watch or `async computed` is due and no view code is out of date, the turn is over.
++    + If no task is ready, no watch or `async computed` is due and no view code is out of date, nothing is left but what this round has #t[put off]. The turn is over if that is nothing. Otherwise start the first of it.
+ ]
+ 
+ #stop-rule("turn.endless")[After 100 rounds a turn isn't over, or a frame needs more than 100 turns in its step 3.]
+ 
+ #limit("Rounds in a turn", "100")[A turn that needs a round 101 stops the program. Each turn counts from zero.]
+ 
++*What is put off.* A watch is evaluated to find out whether it is due. If its code would stop the program, the watch is #term[put off]: it isn't due, and the round goes on. An `async computed` is put off if it would be due, but one of its inputs has no value (#sec("async-inputs")) or one of its arguments would stop the program. The views may be about to remove the instance, or a watch may change what is wrong, so the next round looks at it again. Only when nothing else is left to do, the first one starts all the same. A watch stops the program then. An `async computed` does so if its arguments or the code that it calls do.
++
+ As transitions, with $n$ for the number of the round, $L$ for the watches and `async computed` that this round hasn't looked at, and $s$ for whether the round has started one:
+ 
+ #step($conf(C, "idle")$, $conf(op("run")(c, C), 1, "tasks")$, name: "X-Cause", when: $c "is the next cause"$)
+@@ -72,11 +74,12 @@ As transitions, with $n$ for the number of the round, $L$ for the watches and `a
+ #step($conf(C, n, [r] dot.c L, s)$, $conf(C, n, L, s)$, name: "X-Skip", when: $not op("due")(r, C)$)
+ #step($conf(C, n, [], "no")$, $conf(op("update")(C), n, "end")$, name: "X-Update")
+ #step($conf(C, n, [], "yes")$, $conf(C, n, "end")$, name: "X-Started")
+-#step($conf(C, n, "end")$, $conf(C, "idle")$, name: "X-Done", when: $op("settled")(C)$)
++#step($conf(C, n, "end")$, $conf(C, "idle")$, name: "X-Done", when: $op("settled")(C) "and " op("late")(C) = []$)
++#step($conf(C, n, "end")$, $conf(op("start")(r, C), n + 1, "tasks")$, name: "X-Late", when: $op("settled")(C) "and " op("late")(C) "begins with" r "and" n < 100$)
+ #step($conf(C, n, "end")$, $conf(C, n + 1, "tasks")$, name: "X-Again", when: $not op("settled")(C) "and" n < 100$)
+-#step($conf(C, 100, "end")$, $conf(op("stop")(code("turn.endless")))$, name: "X-Endless", when: $not op("settled")(C)$)
++#step($conf(C, 100, "end")$, $conf(op("stop")(code("turn.endless")))$, name: "X-Endless", when: $not op("settled")(C) "or " op("late")(C) != []$)
+ 
+-In words: these are the steps of the algorithm, one at a time. $op("settled")(C)$ is the condition of its last step. Exactly one rule applies to every configuration that isn't idle or stopped, so a turn has only one possible result.
++In words: these are the steps of the algorithm, one at a time. $op("settled")(C)$ is the condition of its last step, and $op("late")(C)$ is what is put off, in the order in which a round goes through it. Exactly one rule applies to every configuration that isn't idle or stopped, so a turn has only one possible result.
+ 
+ *Order of causes.* The order in which causes arrive comes from outside, with these exceptions. Timers of one clock fire in the order of the times at which they are due, and those due at the same time in the order in which they were started. An operation finishes after the turn that started it.
+ What happens while a turn runs, such as a view that loses the focus because it is removed, is a cause for a later turn.
+@@ -153,7 +156,7 @@ component Names {
+ 
+ The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
+ 
+-Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. Bodies of handlers and lambdas count as code of their own.
++Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. A lambda in it counts too. The body of a handler is code of its own.
+ 
+ A component _uses_ `self.width` if the name stands anywhere in it, also in handlers, lambdas, conditions of `when` and code that never runs, and in the same way `self.height`. Only the sides that a component uses make a size new for its instances (#sec("execution-layout")).
+ 
+@@ -188,7 +191,7 @@ component Shell {
+ == Watches <execution-watches>
+ 
+ For each `watch e { … }`, an instance remembers a value. It is the value of $e$ when the instance was complete, and later the value with which the block was started last.
+-The watch is #term[due] if $e$ is out of date and its value now differs from the one remembered.
++The watch is #term[due] if $e$ is out of date and its value now differs from the one remembered. If $e$ has no value now, because its code would stop the program, the watch is #t[put off].
+ 
+ #algorithm("Start a watch", takes: [a watch that is due])[
+   + Remember the value that $e$ has now.
+diff --git a/spec/src/chapters/15-async.typ b/spec/src/chapters/15-async.typ
+index 979e44e77..474a4251e 100644
+--- a/spec/src/chapters/15-async.typ
++++ b/spec/src/chapters/15-async.typ
+@@ -281,10 +281,12 @@ Two more things can be written after the name. `x.value`, of the type `T?`, is t
+ The #term[inputs] of an `async computed` are the cells that its call can read, as far as this can be seen in the program:
+ 
+ + the cells that are named in the arguments;
+-+ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions, lambdas and computed values that these name;
+++ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions and lambdas that these name;
+ + but not the cells that are named in functions of other services;
+ + and not a cell that the call can write, in the same sense.
+ 
++A computed value is an input itself, and what it is made from isn't one. But if the call can write something that it is made from, the cells that the computed value names count in its place.
++
+ As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
+ 
+ A value of an input differs from another as in #sec("execution-cells"), except that functions and views in it never differ.
+@@ -293,13 +295,13 @@ A value of an input differs from another as in #sec("execution-cells"), except t
+ 
+ === Runs <async-runs>
+ 
+-An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
++An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then. But if the code of an input or of an argument would stop the program now, it is #t[put off] (#sec("execution-turns")).
+ 
+ #algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
+   + Forget that it was asked to reload.
+   + If the last run hasn't ended, cancel it. Its `defer`s run now.
+   + Set $x$ to `loading`. `x.value` stays.
+-  + Remember the values of the inputs.
++  + Remember the values of the inputs. If the code of one would stop the program, remember that in place of a value. It differs from every value, and the program stops only if the call reads this input.
+   + Evaluate the arguments, and start the call as a task of the instance, also if the function is one of a service.
+   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
+ ]

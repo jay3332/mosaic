@@ -1,10 +1,12 @@
 # Contents out of files, computed paths, and titles of pages
 
-Status: ready
-Updated: 2026-12-25 20:37 UTC
+Status: handed over
+Updated: 2026-12-25 20:39 UTC
 Paths: `crates/mosaic_check` for `asset` and for what is computed while a program is built, `mosaic_data`, `mosaic_tools`, `mosaic_lsp`, `std/core/{assets,test}.mos`, `std/markdown`, and `page` in `mosaic_js`, `mosaic_c`, `mosaic_interp`
 
 On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on `local/library-4-joined`, which is [`library-4`](library-4.md) with the shared branch of 20:20 (`004da028f`), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here. Its `local/pages-2-join` has this branch as it was at 20:13 (`a8c0a69ea`). What came after that are the corrections of tests that [`library-4`](library-4.md#with-the-shared-branch-of-2020) lists, and reports.
+
+**Where it stands:** everything under *Done* is finished, compiles, and can be joined. Not finished are the four steps under [*To go on*](#to-go-on). The next thing to do is to read the last run on GitHub, [51844074794](https://github.com/jay3332/mosaic/actions/runs/51844074794), which nobody waited for, and then to join the branch after `local/library-4-joined`.
 
 ## Done
 
@@ -57,7 +59,7 @@ The next steps, the first ones first:
 
 Then with the shared branch of 20:00 ([51841864941](https://github.com/jay3332/mosaic/actions/runs/51841864941) at `a8c0a69ea`, compared with [51840200222](https://github.com/jay3332/mosaic/actions/runs/51840200222)). Four tests fail there and not on the shared branch. `icons` (two) and `files_that_a_program_reads_are_watched` are corrected since, and `states_look_as_if_written_down` is a rule of the shared branch. [The report of `library-4`](library-4.md#with-the-shared-branch-of-2020) says what each was, and why nothing in `Native` ran: with a saved cache, no program in C finds its header.
 
-A last run looks at `25119d24b`, with the shared branch of 20:20 and all corrections: `Native`, `Web`, `Checker` and `Editor server` ([51844074794](https://github.com/jay3332/mosaic/actions/runs/51844074794)). It was still going when this was written.
+A last run looks at `25119d24b`, with the shared branch of 20:20 and all corrections: `Native`, `Web`, `Checker` and `Editor server` ([51844074794](https://github.com/jay3332/mosaic/actions/runs/51844074794)). `Editor server` and `Programs, guide and skills` pass. The other three were still going when all work on Mosaic was stopped, so **nobody has seen `Native` pass with the shared branch of 20:00 or newer**. Expect `states_look_as_if_written_down` in `Web`, and look at anything else.
 
 **On this machine**: `mosaic_tools --lib` (232), `mosaic_preview --lib`, `certain`, `random_packages`, `random` and `paths` on the shared branch of 18:49, the 102 tests of `mosaic_lsp --test session` on that of 20:00, and with `debug_assert` the random programs and `css`, `foreign`, `fuzz` and `golden` of `mosaic_js`.
 

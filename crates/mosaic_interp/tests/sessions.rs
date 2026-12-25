@@ -875,7 +875,7 @@ component App {
   property is_endless: bool = false
   state done = 0
   mount {
-    while is_endless || done < 11000 {
+    while is_endless || done < 25000 {
       done += 1
       await clock.sleep(0s)
     }
@@ -903,13 +903,13 @@ fn work_in_pieces_goes_on_while_somebody_uses_the_program() {
     assert_eq!(code, Some(Code::TurnEndless));
 
     let mut session = begin(PIECES, setup("App"), true);
-    for i in 0..11_000 {
+    for i in 0..25_000 {
         // As a window does it before each picture.
         session.runtime().wake(f64::from(i) / 100.0);
     }
     session.resize(Size::new(200.0, 200.0));
     assert_eq!(session.stopped(), None);
-    assert!(session.tree().contains("11000"), "{}", session.tree());
+    assert!(session.tree().contains("25000"), "{}", session.tree());
 }
 
 #[test]

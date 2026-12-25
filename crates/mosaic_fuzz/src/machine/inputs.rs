@@ -17,28 +17,12 @@ pub(crate) enum Input {
 struct Finds<'p> {
     program: &'p Program,
     part: usize,
-    /// What the call can write, once that is known. Before that, computed values are always looked into.
-    written: Option<&'p [Input]>,
     reads: Vec<Input>,
     writes: Vec<Input>,
     funcs: Vec<usize>,
-    /// Computed values that aren't inputs themselves.
-    replaced: Vec<Id>,
 }
 
-impl<'p> Finds<'p> {
-    fn new(program: &'p Program, part: usize, written: Option<&'p [Input]>) -> Self {
-        Self {
-            program,
-            part,
-            written,
-            reads: Vec::new(),
-            writes: Vec::new(),
-            funcs: Vec::new(),
-            replaced: Vec::new(),
-        }
-    }
-
+impl Finds<'_> {
     fn is_service(&self, part: usize) -> bool {
         matches!(self.program.parts[part].kind, PartKind::Service(_))
     }
@@ -76,29 +60,18 @@ impl<'p> Finds<'p> {
         }
     }
 
-    /// A computed value is an input itself, unless the call can write something that it is made from. Then what it names counts in its place.
     fn member(&mut self, id: Id) {
-        if self.reads.contains(&Input::Member(id)) || self.replaced.contains(&id) {
+        if self.reads.contains(&Input::Member(id)) {
             return;
         }
-        let program = self.program;
-        let mut members = program.parts[self.part].members.iter();
-        let value = members.find_map(|member| match member {
-            Member::Computed(of, _, value) if *of == id => Some(value),
-            _ => None,
-        });
-        let Some(value) = value else {
-            return self.read(Input::Member(id));
-        };
-        if let Some(written) = self.written {
-            let mut sources = Self::new(program, self.part, None);
-            sources.walk_expr(value);
-            if !sources.reads.iter().any(|input| written.contains(input)) {
-                return self.read(Input::Member(id));
+        self.read(Input::Member(id));
+        for member in &self.program.parts[self.part].members {
+            if let Member::Computed(of, _, value) = member
+                && *of == id
+            {
+                self.walk_expr(value);
             }
         }
-        self.replaced.push(id);
-        self.walk_expr(value);
     }
 }
 
@@ -141,11 +114,17 @@ impl Visit for Finds<'_> {
 
 /// The inputs of a call in a component.
 pub(crate) fn inputs(program: &Program, part: usize, call: &Expr) -> Vec<Input> {
-    let mut all = Finds::new(program, part, None);
-    all.walk_expr(call);
-    let mut finds = Finds::new(program, part, Some(&all.writes));
+    let mut finds = Finds {
+        program,
+        part,
+        reads: Vec::new(),
+        writes: Vec::new(),
+        funcs: Vec::new(),
+    };
     finds.walk_expr(call);
-    let mut reads = finds.reads;
-    reads.retain(|r| !all.writes.contains(r));
+    let Finds {
+        mut reads, writes, ..
+    } = finds;
+    reads.retain(|r| !writes.contains(r));
     reads
 }

@@ -8,28 +8,27 @@
 //! [`LoadText`]. Everything after that reads them there. [`crate::opt`] leaves them as they are, and [`crate::validate`] checks that they cover
 //! what is still there.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
-use mosaic_base::{BitSet, Idx, Symbol};
+use mosaic_base::{BitSet, Idx};
 
 use crate::{
-    Cell, CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText,
-    Place, PlaceRoot, Program, ServiceId, Sides, Stmt, StmtKind, StyleCond,
+    CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText, Place,
+    PlaceRoot, Program, Sides, Stmt, StmtKind, StyleCond,
     visit::{Visitor, VisitorMut, read, write},
 };
 
 /// Whether an expression in `comp` names the size of its instance: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
-/// computed values, defaults, functions and lambdas that it names count, also if a function isn't called but given away. Those in handlers don't.
+/// computed values, defaults and functions that it names count, also if a function isn't called but given away. Those in lambdas and handlers don't.
 pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
-    let mut names = Names::new(program, comp, Goal::Size);
+    let mut names = Names::new(program, comp, false);
     names.expr(expr);
     names.size
 }
 
 /// What the text of an `async computed` of `comp` says, from its call before anything is optimized.
 fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
-    let written = writes(program, call);
-    let read = named(program, comp, call, &written).cells;
+    let Named { read, written } = named(program, comp, call);
     let (written, inputs): (Vec<usize>, Vec<usize>) =
         read.iter().partition(|cell| written.contains(*cell));
     LoadText {
@@ -116,64 +115,24 @@ fn only_computes(program: &Program, call: &Expr) -> bool {
     look.works && !look.others
 }
 
-/// What the call of an `async computed` names.
+/// The cells that a call names, and those that it can write.
 pub(crate) struct Named {
-    /// The cells of its component. A computed value is one, and what it is made from isn't, unless the call can write something of that. Then
-    /// the cells that the computed value names are here in its place.
-    pub cells: BitSet,
-    /// Values of services that only functions outside of the component name, so that it has no cell for them.
-    pub others: BTreeSet<(ServiceId, u32)>,
+    pub read: BitSet,
+    pub written: BitSet,
 }
 
-/// What a call names that can write these cells.
-pub(crate) fn named(program: &Program, comp: CompId, call: &Expr, written: &BitSet) -> Named {
-    let mut names = Names::new(program, comp, Goal::Inputs(written));
+pub(crate) fn named(program: &Program, comp: CompId, call: &Expr) -> Named {
+    let mut names = Names::new(program, comp, true);
     names.expr(call);
-    Named {
-        cells: names.cells,
-        others: names.others,
-    }
-}
-
-/// The cells that a call can write.
-pub(crate) fn writes(program: &Program, call: &Expr) -> BitSet {
     let mut writes = Writes {
         program,
         funcs: HashSet::new(),
         found: BitSet::new(),
     };
     writes.expr(call);
-    writes.found
-}
-
-/// These cells, and all that the computed ones among them are made from.
-pub(crate) fn with_sources(program: &Program, comp: CompId, cells: &BitSet) -> BitSet {
-    let mut names = Names::new(program, comp, Goal::Sources);
-    cells.iter().for_each(|cell| names.named(CellId::new(cell)));
-    names.cells
-}
-
-/// Gives a component cells for the values of services that its `async computed` read in functions outside of it. It has them for those that its
-/// own code names, and only what has a cell can be an input.
-fn connect(program: &mut Program, id: CompId) {
-    let mut others = BTreeSet::new();
-    for cell in &program.comps[id].cells {
-        if let CellKind::Async { call, .. } = &cell.kind {
-            others.append(&mut named(program, id, &call.expr, &BitSet::new()).others);
-        }
-    }
-    for (service, index) in others {
-        let of = &program.services[service];
-        let (name, ty) = of.cells[index as usize];
-        let name = Symbol::new(&format!("{}.{name}", of.name));
-        let comp = &mut program.comps[id];
-        comp.cells.push(Cell {
-            name,
-            ty,
-            kind: CellKind::Service(service, index),
-            block: None,
-            span: comp.span,
-        });
+    Named {
+        read: names.cells,
+        written: writes.found,
     }
 }
 
@@ -200,11 +159,10 @@ pub(crate) fn uses_size(comp: &Component) -> Sides {
 /// it for others.
 pub fn record(program: &mut Program) {
     for id in program.comps.indices() {
-        if program.comps[id].uses_size.is_some() {
+        let comp = &program.comps[id];
+        if comp.uses_size.is_some() {
             continue;
         }
-        connect(program, id);
-        let comp = &program.comps[id];
         let uses = uses_size(comp);
         let mut found = Found {
             program,
@@ -267,89 +225,52 @@ impl VisitorMut for Note {
     }
 }
 
-/// What names are looked for.
-#[derive(Clone, Copy)]
-enum Goal<'p> {
-    /// The size of the instance.
-    Size,
-    /// The inputs of a call that can write these cells.
-    Inputs(&'p BitSet),
-    /// Everything that values are made from.
-    Sources,
-}
-
 /// Goes through what an expression names, with functions and computed values.
 struct Names<'p> {
     program: &'p Program,
     comp: CompId,
-    goal: Goal<'p>,
+    /// Whether the inputs of a call are wanted. Then lambdas count, and defaults of properties don't.
+    for_inputs: bool,
     cells: BitSet,
-    others: BTreeSet<(ServiceId, u32)>,
-    /// Cells and functions that were looked at.
-    seen: BitSet,
     funcs: HashSet<FuncId>,
     size: bool,
 }
 
 impl<'p> Names<'p> {
-    fn new(program: &'p Program, comp: CompId, goal: Goal<'p>) -> Self {
+    fn new(program: &'p Program, comp: CompId, for_inputs: bool) -> Self {
         Self {
             program,
             comp,
-            goal,
+            for_inputs,
             cells: BitSet::new(),
-            others: BTreeSet::new(),
-            seen: BitSet::new(),
             funcs: HashSet::new(),
             size: false,
         }
     }
 
     fn named(&mut self, id: CellId) {
-        if !self.seen.insert(id.index()) {
+        if !self.cells.insert(id.index()) {
             return;
         }
         let comp = &self.program.comps[self.comp];
-        let code = match &comp.cells[id].kind {
-            CellKind::SelfWidth | CellKind::SelfHeight => {
-                self.size = true;
-                None
-            }
-            CellKind::Computed(code) | CellKind::Let(code) => Some(code),
-            // Otherwise the property counts itself, which changes when its default does.
-            CellKind::Prop if matches!(self.goal, Goal::Size) => {
+        match &comp.cells[id].kind {
+            CellKind::SelfWidth | CellKind::SelfHeight => self.size = true,
+            CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
+            // The property is an input itself, which changes when its default does.
+            CellKind::Prop if !self.for_inputs => {
                 let prop = comp.props.iter().find(|prop| prop.cell == id);
-                prop.and_then(|prop| prop.default.as_ref())
+                if let Some(code) = prop.and_then(|prop| prop.default.as_ref()) {
+                    self.expr(&code.expr);
+                }
             }
-            _ => None,
-        };
-        let is_replaced = match (self.goal, code) {
-            (Goal::Inputs(written), Some(_)) => {
-                let only = BitSet::from_iter([id.index()]);
-                with_sources(self.program, self.comp, &only).intersects(written)
-            }
-            _ => false,
-        };
-        if !is_replaced {
-            self.cells.insert(id.index());
-        }
-        if let Some(code) = code
-            && (is_replaced || !matches!(self.goal, Goal::Inputs(_)))
-        {
-            self.expr(&code.expr);
+            _ => {}
         }
     }
 
-    /// The value of a service, named in a function outside of the component. The cell that the component has for it stands for it.
-    fn of_service(&mut self, service: ServiceId, index: u32) {
-        let mut cells = self.program.comps[self.comp].cells.iter_enumerated();
-        let own = cells.find(|(_, cell)| {
-            matches!(cell.kind, CellKind::Service(of, at) if (of, at) == (service, index))
-        });
-        match own {
-            Some((id, _)) => self.named(id),
-            None => _ = self.others.insert((service, index)),
-        }
+    /// Whether the component declares this function. If not, it is a lambda where it is a value.
+    fn is_declared(&self, id: FuncId) -> bool {
+        let mut funcs = self.program.comps[self.comp].funcs.iter();
+        funcs.any(|(_, func)| *func == id)
     }
 
     fn called(&mut self, id: FuncId) {
@@ -368,11 +289,11 @@ impl Visitor for Names<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Cell(cell) => self.named(*cell),
-            ExprKind::ServiceCell(service, index) => self.of_service(*service, *index),
             // With an instance of a service in front of the arguments, the function names cells of that one.
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize => {}
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) | ExprKind::Closure(func, _) => {
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
+            ExprKind::Closure(func, _) if self.for_inputs || self.is_declared(*func) => {
                 self.called(*func);
             }
             // It reads everything at once.

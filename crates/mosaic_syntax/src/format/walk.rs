@@ -500,11 +500,7 @@ impl<'a> Walker<'a> {
         } else {
             after
         };
-        self.doc.comment(
-            &self.src[span.start as usize..span.end as usize],
-            before,
-            after,
-        );
+        self.doc.comment(self.src, span, before, after);
         self.touching = false;
         self.soft = false;
         self.line_ended = after != After::Code;

@@ -3,6 +3,8 @@
 //! Every operation knows how much text and how many forced line breaks come before it. The printer can tell in
 //! constant time whether any part of the document fits on a line, so formatting takes linear time.
 
+use mosaic_base::Span;
+
 /// Lines are no longer than this if the code allows it.
 pub(super) const MAX_WIDTH: u32 = 110;
 
@@ -83,6 +85,8 @@ pub(super) enum Op<'a> {
     Comment {
         /// The text with its markers.
         text: &'a str,
+        /// The column where it began, if it has several lines.
+        column: u32,
         /// What precedes it.
         before: Before,
         /// What follows it.
@@ -385,11 +389,17 @@ impl<'a> Doc<'a> {
         false
     }
 
-    pub fn comment(&mut self, text: &'a str, before: Before, after: After) {
+    pub fn comment(&mut self, src: &'a str, span: Span, before: Before, after: After) {
+        let (start, end) = (span.start as usize, span.end as usize);
+        let text = &src[start..end];
         self.comments += 1;
         let own_line = u32::from(before == Before::Line);
         let ends_line = u32::from(after != After::Code);
         let inside = u32::from(text.contains('\n'));
+        let column = match inside {
+            0 => 0,
+            _ => columns(&src[src[..start].rfind('\n').map_or(0, |at| at + 1)..start]),
+        };
         // A comment at the end of a line doesn't make the code before it too long.
         let width = if own_line + ends_line + inside == 0 {
             let space = match self.gap {
@@ -409,6 +419,7 @@ impl<'a> Doc<'a> {
         self.push(
             Op::Comment {
                 text,
+                column,
                 before,
                 after,
             },

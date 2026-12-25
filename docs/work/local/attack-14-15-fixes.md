@@ -1,6 +1,6 @@
 # Corrections for chapters 14 and 15, execution and async
-Status: working
-Updated: 2026-12-25 19:15 UTC
+Status: ready
+Updated: 2026-12-25 20:55 UTC
 Paths: `spec/src/chapters/14-execution.typ`, `spec/src/chapters/15-async.typ`, `spec/model`, `docs/design/choices.md`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_ir/src/text.rs`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_check/src/body/async_.rs`, `std/core/services.mos`
 
 **Taken over by the seventh machine at 18:20 UTC**, and joined into `local/join`. It has both parts of the ninth machine, `attack-14-15-fixes` and `attack-14-15-fixes-2`. The findings are those of [`chapter-14-15.md`](../findings/chapter-14-15.md).
@@ -32,4 +32,12 @@ Paths: `spec/src/chapters/14-execution.typ`, `spec/src/chapters/15-async.typ`, `
 4. **View code depends on what its text names**, and not on what it has read last: `a_condition_names_more_than_it_reads.mos`.
 
 ## How it was tested
-On Linux, joined with the shared branch `88340004` and [chapters 18 to 20](attack-18-20-fixes.md):
+
+It is in the shared branch since 20:24 UTC.
+
+On Linux, joined with the shared branch `9cfcf4c7` of 20:00 and [chapters 18 to 20](attack-18-20-fixes.md), as `f585a5b0`:
+
+- **Passed:** Clippy of everything, the playground for browsers, `mosaic_check` with its golden files, `certain`, `shown` and `nesting`, `mosaic_tools`, `mosaic_c` (`programs`, `std`, `compilers`, `kernels`), `mosaic_js` (`views`), `mosaic_interp` (`blocks`), `mosaic_fuzz` (`parts`, `corpus`), `mosaic_cli` (`terminal`), `mosaic_tui` (`terminal`), and the server for coding agents.
+- **Failed, and not because of this:** `numbers` in `mosaic_js` and a test of the editor server, both corrected since. The prover on the library, and the browser's kernels without a graphics card, as [`whole`](whole.md) says.
+- **Not run in this state**, because the machine was stopped: most of `mosaic_interp`, with its model and its random programs. An earlier run showed failures in `values_that_stop`, `random_programs_do_what_the_model_does` (programs 22 and 30), `values_that_nobody_needs` and `a_load_has_the_inputs_that_its_text_names`. Parts of two branches were mixed in what it ran, so that says little, but **look at these four first**. `Whole` 51842728239 is of a commit that didn't have this branch yet.
+- Four scenarios are left out by name in pages and native programs, as *What isn't here* says.

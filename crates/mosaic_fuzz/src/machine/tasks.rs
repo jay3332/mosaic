@@ -415,16 +415,6 @@ impl<'p> Eval<'p> {
         }
     }
 
-    /// Evaluates the arguments of a call of an async function, and nothing else.
-    pub(super) fn try_arguments(&mut self, f: &mut Frame, e: &Expr) -> Result<(), Exit> {
-        match &e.kind {
-            Kind::Call { func, args, .. } | Kind::Method { func, args, .. } => {
-                self.arguments(f, args, *func).map(drop)
-            }
-            other => panic!("{other:?} isn't a call of an async function"),
-        }
-    }
-
     /// Evaluates the arguments of a call of an async function and starts it.
     fn start_async(
         &mut self,
