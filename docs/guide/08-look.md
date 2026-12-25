@@ -6,9 +6,9 @@ You have used `color.accent` and `space.lg` since the first chapter. These names
 
 | Group | Tokens |
 |---|---|
-| `color` | `surface`, `surface_raised`, `surface_sunken` for grounds; `text`, `text_muted`, `text_accent`, `text_danger` for texts; `line`; `accent`, `danger`, `success`, `warning`, each with `on_…` and `…_soft` |
+| `color` | `surface`, `surface_raised`, `surface_sunken` for grounds; `text`, `text_muted`, `text_accent`, `text_danger`, `text_success`, `text_warning` for texts; `line`; `fill` for quiet marks and tracks; `accent`, `danger`, `success`, `warning`, each with `on_…` and `…_soft` |
 | `space` | `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `group`, `section`: from 2 to 96 pixels |
-| `font` | `caption`, `small`, `body`, `label`, `lead`, `heading`, `title`, `display`, `code` |
+| `font` | `caption`, `small`, `body`, `label`, `lead`, `subheading`, `heading`, `title`, `display`, `code` |
 | `radius`, `shadow` | `sm`, `md`, `lg` and some more |
 | `motion` | `quick`, `settle`, `enter`, `exit`, `page` |
 

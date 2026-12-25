@@ -38,7 +38,7 @@ impl Checker<'_> {
     /// Everything of a component that nothing in it uses, and that nobody else can use.
     fn unused_members(&mut self, comp: CompId) {
         let info = &self.comps[comp];
-        if info.sort == Sort::Made {
+        if info.sort == Sort::Made || self.is_known_right(info.module) {
             return;
         }
         let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);

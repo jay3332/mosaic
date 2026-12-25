@@ -1,0 +1,31 @@
+//! paint 354 fit
+
+export component Preview {
+  Column(gap: space.lg) {
+    Row(gap: space.md) {
+      Avatar(name: "Ida Brandt")
+      Column(fill: true) {
+        Text("Ida Brandt", font: font.label)
+        Text(
+          "Along the river, then up to the chapel",
+          font: font.small,
+          color: color.text_muted,
+          overflow: .ellipsis,
+        )
+      }
+      Text("Sunday", font: font.caption, color: color.text_muted)
+    }
+    Row(gap: space.xs, align: .baseline) {
+      Text("8.4", font: font.display.numeric)
+      Text("km", font: font.lead, color: color.text_muted)
+    }
+    Row(justify: .between, pad_top: space.md, border_top: color.line) {
+      for (what, value) in [("Time", "46:12"), ("Pace", "5:30"), ("Climb", "124 m")] key what {
+        Column {
+          Text(value, font: font.heading.numeric)
+          Text(what, font: font.caption, color: color.text_muted)
+        }
+      }
+    }
+  }
+}

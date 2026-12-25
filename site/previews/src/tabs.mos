@@ -1,0 +1,18 @@
+//! paint 354 fit
+
+enum Part {
+  case hours
+  case tickets
+  case directions
+}
+
+export component Preview {
+  state part = Part.tickets
+  Tabs(label: "Your visit", options: Part.cases, name: p => p.name.capitalized(), value: bind part) {
+    match part {
+      case hours => Text("Tuesday to Sunday, from ten to six.")
+      case tickets => Text("Adults pay €9, and children nothing. On the first Sunday of the month, nobody pays.")
+      case directions => Text("Tram 4 to the old bridge, and then five minutes along the river.")
+    }
+  }
+}

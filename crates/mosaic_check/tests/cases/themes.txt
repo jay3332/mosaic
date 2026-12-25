@@ -216,6 +216,18 @@ app Mosaic {
 >>   9:46 `brand`: it is used here
 >>   fix (likely): give `color.brand` a value: 6:25 `` -> `  brand = #0a5f7a`
 
+## a theme of a package has the tokens that the project adds
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+component Logo { Text("Mosaic", color: color.brand) }
+
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") { Column(theme: Base) { Logo() } }
+}
+
 ## code of a token that goes wrong
 theme Sea {
   size {

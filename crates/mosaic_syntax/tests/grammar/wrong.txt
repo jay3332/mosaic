@@ -219,6 +219,10 @@ test "a"
 ---
 service A { event b() }
 ---
+service A { state b func c() }
+---
+service A { async computed b: C func c() }
+---
 component A { B(on click: c()) }
 ---
 component A { B(on click = c()) }

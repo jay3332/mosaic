@@ -377,7 +377,22 @@ impl<'a> Checker<'a> {
             }
             MemberKind::State(decl) => {
                 let kind = CellKind::State(no_code(decl.value.span));
-                self.declare_value(comp, decl, kind, Change::Assigned, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Assigned, of, parent, &scope)
+            }
+            // Only the code that a service has itself is checked with it.
+            MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } => {
+                let code = no_code(name.span);
+                let (kind, change) = match is_computed {
+                    true => (CellKind::Computed(code), Change::Derived),
+                    false => (CellKind::State(code), Change::Assigned),
+                };
+                let named = (*name, Some(ty), None);
+                self.declare_value(comp, named, kind, change, of, parent, &scope)
             }
             MemberKind::Computed { is_async, decl } => {
                 let kind = match is_async {
@@ -388,7 +403,8 @@ impl<'a> Checker<'a> {
                     },
                     false => CellKind::Computed(no_code(decl.value.span)),
                 };
-                self.declare_value(comp, decl, kind, Change::Derived, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Derived, of, parent, &scope)
             }
             MemberKind::Func(ast) => {
                 let docs = docs.or(ast.docs.as_deref());
@@ -461,14 +477,14 @@ impl<'a> Checker<'a> {
     fn declare_value(
         &mut self,
         comp: CompId,
-        decl: &'a ast::Const,
+        (name, written, value): (Ident, Option<&'a ast::Type>, Option<&'a ast::Expr>),
         kind: CellKind,
         change: Change,
         of: Written<'a>,
         parent: DefinitionId,
         scope: &TypeScope,
     ) -> (Ident, InstanceName) {
-        let ty = match &decl.ty {
+        let ty = match written {
             Some(written) => {
                 let ty = self.written(written, scope);
                 if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
@@ -481,11 +497,11 @@ impl<'a> Checker<'a> {
             None => TypeTable::ERROR,
         };
         let docs = of.member.docs.as_deref();
-        let def = self.define_member(decl.name, docs, parent, ty);
-        let cell = self.member_cell(comp, decl.name, ty, kind, Some(&decl.value), of, def);
-        self.comps[comp].cells[cell].typed = decl.ty.is_some();
+        let def = self.define_member(name, docs, parent, ty);
+        let cell = self.member_cell(comp, name, ty, kind, value, of, def);
+        self.comps[comp].cells[cell].typed = written.is_some();
         let kind = InstanceKind::Cell(cell, change);
-        (decl.name, InstanceName { def, kind })
+        (name, InstanceName { def, kind })
     }
 
     #[allow(clippy::too_many_arguments)]

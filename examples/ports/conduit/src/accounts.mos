@@ -17,7 +17,7 @@ export component SignInScreen {
     heading: "Sign in",
     fields: ["email", "password"],
     action: "Sign in",
-    aside: Link("Need an account?", to: Place.sign_up.path),
+    aside: Link("Need an account?", href: Place.sign_up.path),
     ask: () => form.check().map(sign_in),
     on done(viewer) {
       session.sign_in(viewer)
@@ -53,7 +53,7 @@ export component SignUpScreen {
     heading: "Sign up",
     fields: ["username", "email", "password"],
     action: "Sign up",
-    aside: Link("Have an account?", to: Place.sign_in.path),
+    aside: Link("Have an account?", href: Place.sign_in.path),
     ask: () => form.check().map(sign_up),
     on done(viewer) {
       session.sign_in(viewer)

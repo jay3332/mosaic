@@ -4,7 +4,7 @@ import api.{comments, delete_article, follow, like, load, outbox, story, submit}
 import article_list.{Tags}
 import buttons.{FollowButton, HeartButton}
 import comments.{Comments}
-import models.{Article, Author, Bond, Slug, Story}
+import models.{Article, Author, Slug, Story}
 import optimistic.{Optimistic}
 import page.{Page}
 import people.{Byline}

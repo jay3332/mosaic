@@ -1,0 +1,11 @@
+//! paint 200 76 --steps 'hover button:Send; wait 1s'
+
+export component Preview {
+  state sent = false
+  Row(justify: .center) {
+    Button(icon: .send, disabled: sent, on click => sent = true) {
+      if sent { "Sent" } else { "Send" }
+      Tooltip("Arrives on Friday", keys: "⌘↵")
+    }
+  }
+}

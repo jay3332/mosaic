@@ -79,10 +79,11 @@ fn formats(source: &str, parsed: &Parsed) -> Result<(), Finding> {
 /// `import a.B` names a module like a type, so it is wrong anyway. Children follow only the path of a
 /// component, which `self.B` isn't. `a...b` could be the range `a .. .b`, but `...` is an operator of
 /// other languages.
-const BY_WORDS: [&str; 10] = [
+const BY_WORDS: [&str; 11] = [
     "syntax.children",
     "syntax.modifier",
     "syntax.missing_body",
+    "syntax.missing_value",
     "syntax.duplicate",
     "syntax.reserved",
     "syntax.too_deep",

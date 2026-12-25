@@ -2,7 +2,7 @@
 
 import documents.{Document}
 import fakes.{FakeFiles, FakeWeb}
-import library.{Found, library}
+import library.{library}
 import main.{Main}
 
 service FakeClipboard for clipboard {

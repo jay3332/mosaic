@@ -57,7 +57,7 @@ impl Widest {
     /// `parts` are those of [`super::Font`].
     pub(super) fn new(cx: &mut Cx, parts: &[Term]) -> Self {
         let [size, _, tracking, ..] = parts else {
-            unreachable!("fonts have five numbers")
+            unreachable!("fonts have six numbers")
         };
         let more = cx.positive(tracking.clone());
         // In a terminal every character is 8 px wide.

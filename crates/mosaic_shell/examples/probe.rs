@@ -9,10 +9,14 @@
 //! - `PROBE_WINDOWS=2`: open that many windows.
 //! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
 //!   transparent, full screen, maximized.
+//! - `PROBE_TITLE=text`: what the windows are called.
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
+//! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_FOLDER=path`: where dialogs start.
+//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `title text`, `write text` into the text field, `choose title` for a dialog,
+//!   `limits 300x200 400x300`, or one of the letters below. `\0` stands for a zero byte.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -20,8 +24,10 @@
 //!
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
 //!
-//! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
-//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held. On macOS M minimizes, because the menu has that.
+//! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O, P, B and S open dialogs for several files, one file, a folder and
+//! saving, F and M switch full screen and maximized, W closes, Q ends, X copies and ends at once, U opens a web page, D moves the window with the
+//! pointer that is held, H minimizes, R and L change the size and its limits, G brings the first window to the front, K shows the next shape of the
+//! pointer. On macOS M minimizes, because the menu has that.
 
 #[cfg(feature = "gpu")]
 use mosaic_shell::gpu::{
@@ -29,8 +35,26 @@ use mosaic_shell::gpu::{
     mosaic_paint::{self, Pixmap},
 };
 use mosaic_shell::*;
+use std::sync::{Arc, Mutex};
 
 const TILE: u32 = 16;
+
+const SHAPES: [Cursor; 14] = [
+    Cursor::Arrow,
+    Cursor::Pointer,
+    Cursor::Text,
+    Cursor::Grab,
+    Cursor::Grabbing,
+    Cursor::Crosshair,
+    Cursor::Move,
+    Cursor::ResizeHorizontal,
+    Cursor::ResizeVertical,
+    Cursor::ResizeFalling,
+    Cursor::ResizeRising,
+    Cursor::NotAllowed,
+    Cursor::Wait,
+    Cursor::Hidden,
+];
 
 #[derive(Default)]
 struct Probe {
@@ -41,6 +65,10 @@ struct Probe {
     text: String,
     input: bool,
     save: bool,
+    /// Lines of standard input that nobody has acted on yet.
+    told: Arc<Mutex<Vec<String>>>,
+    /// Which of `SHAPES` the pointer has everywhere.
+    shape: Option<usize>,
     #[cfg(feature = "accessibility")]
     checked: bool,
     #[cfg(feature = "gpu")]
@@ -93,6 +121,12 @@ fn flag(name: &str) -> bool {
 
 fn number(name: &str) -> Option<f64> {
     variable(name)?.parse().ok()
+}
+
+/// `400x300`.
+fn size(text: &str) -> Option<Size> {
+    let (width, height) = text.split_once('x')?;
+    Some(Size::new(width.parse().ok()?, height.parse().ok()?))
 }
 
 macro_rules! log {
@@ -157,11 +191,10 @@ fn pack([r, g, b]: [u8; 3], alpha: u8, format: PixelFormat) -> u32 {
 
 impl Probe {
     fn open(&mut self, cx: &mut Shell) {
-        let size = variable("PROBE_SIZE");
-        let size = size.as_deref().and_then(|s| s.split_once('x'));
-        let size = size.and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
+        let size = variable("PROBE_SIZE").as_deref().and_then(size);
         let options = WindowOptions {
-            title: format!("Probe {}", self.windows.len() + 1),
+            title: variable("PROBE_TITLE")
+                .unwrap_or_else(|| format!("Probe {}", self.windows.len() + 1)),
             size: size.unwrap_or(Size::new(480.0, 320.0)),
             position: variable("PROBE_AT").and_then(|at| {
                 let (x, y) = at.split_once(',')?;
@@ -273,11 +306,23 @@ impl Probe {
         };
         match key {
             "c" => cx.write_clipboard(&format!("copied {}", self.text)),
+            "x" => {
+                cx.write_clipboard(&format!("last {}", self.text));
+                self.quit(cx);
+            }
             "v" => log!("paste {:?}", cx.read_clipboard()),
             "n" => self.open(cx),
             "o" => log!(
                 "dialog {:?}",
                 cx.open_dialog(Some(id), dialog(DialogKind::OpenMany))
+            ),
+            "p" => log!(
+                "dialog {:?}",
+                cx.open_dialog(Some(id), dialog(DialogKind::Open))
+            ),
+            "b" => log!(
+                "dialog {:?}",
+                cx.open_dialog(Some(id), dialog(DialogKind::Folder))
             ),
             "s" => log!(
                 "dialog {:?}",
@@ -291,6 +336,22 @@ impl Probe {
             "w" => self.close(cx, id),
             "u" => log!("url {}", cx.open_url("https://example.org/")),
             "d" => cx.start_move(id),
+            "g" => self
+                .windows
+                .first()
+                .iter()
+                .for_each(|w| cx.focus_window(w.id)),
+            "k" => {
+                let next = self.shape.map_or(0, |i| (i + 1) % SHAPES.len());
+                self.shape = Some(next);
+                log!("shape {:?}", SHAPES[next]);
+                cx.set_cursor(id, SHAPES[next]);
+            }
+            "l" => cx.set_limits(
+                id,
+                Some(Size::new(200.0, 150.0)),
+                Some(Size::new(600.0, 400.0)),
+            ),
             "e" => cx.start_resize(id, Edge::BottomRight),
             "i" => {
                 self.input = !self.input;
@@ -299,6 +360,40 @@ impl Probe {
             "q" => self.quit(cx),
             _ => {}
         }
+    }
+
+    /// Does what a line of standard input says.
+    fn obey(&mut self, cx: &mut Shell, line: &str) {
+        let Some(id) = self.windows.first().map(|w| w.id) else {
+            return;
+        };
+        let (word, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let text = rest.replace("\\0", "\0");
+        match word {
+            "copy" => cx.write_clipboard(&text),
+            "title" => cx.set_title(id, &text),
+            // Many of them at once.
+            "titles" => {
+                (0..rest.parse().unwrap()).for_each(|i: u32| cx.set_title(id, &format!("{i}")))
+            }
+            "write" => {
+                self.text = text;
+                self.field(cx, id);
+            }
+            "choose" => {
+                let dialog = Dialog {
+                    title: text,
+                    ..Dialog::default()
+                };
+                log!("dialog {:?}", cx.open_dialog(Some(id), dialog));
+            }
+            "limits" => {
+                let mut sizes = rest.split(' ').map(size);
+                cx.set_limits(id, sizes.next().flatten(), sizes.next().flatten());
+            }
+            letter => self.shortcut(cx, id, letter),
+        }
+        log!("done {line}");
     }
 
     fn close(&mut self, cx: &mut Shell, id: WindowId) {
@@ -419,6 +514,15 @@ impl App for Probe {
         if flag("PROBE_PASTE") {
             log!("paste {:?}", cx.read_clipboard());
         }
+        if flag("PROBE_TOLD") {
+            let (told, waker) = (self.told.clone(), cx.waker());
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    told.lock().unwrap().push(line);
+                    waker.wake();
+                }
+            });
+        }
         if let Some(ms) = number("PROBE_THREAD") {
             let waker = cx.waker();
             std::thread::spawn(move || {
@@ -448,7 +552,7 @@ impl App for Probe {
                     p if p.x < size.width / 2.0 => Cursor::Arrow,
                     _ => Cursor::Pointer,
                 };
-                if cursor != w.cursor {
+                if cursor != w.cursor && self.shape.is_none() {
                     w.cursor = cursor;
                     cx.set_cursor(id, cursor);
                 }
@@ -580,11 +684,35 @@ impl App for Probe {
         damage
     }
 
+    /// A block for each letter that fits, because the probe has no fonts.
+    fn title(&mut self, title: &str, dark: bool, mut target: Target<'_>) {
+        let s = target.scale;
+        let place = |v: f32| (v * s) as u32;
+        let color = if dark { 0xffff_ffff } else { 0xff00_0000 };
+        let top = target.height / 2 - place(5.0);
+        for (i, letter) in title.chars().enumerate() {
+            let left = place(8.0 * i as f32);
+            let right = left + place(6.0);
+            if right > target.width {
+                break;
+            }
+            if letter != ' ' {
+                for y in top..top + place(10.0) {
+                    target.row(y)[left as usize..right as usize].fill(color);
+                }
+            }
+        }
+    }
+
     fn wake(&mut self, cx: &mut Shell) {
         log!("wake {:.1}", cx.now() - self.start);
         #[cfg(feature = "gpu")]
         if let Some(graphics) = &mut self.graphics {
             graphics.wake(cx);
+        }
+        let told = std::mem::take(&mut *self.told.lock().unwrap());
+        for line in told {
+            self.obey(cx, &line);
         }
         if flag("PROBE_THREAD") {
             self.windows.iter().for_each(|w| cx.request_frame(w.id));
@@ -674,14 +802,33 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
     run.set_word_starts(starts.collect::<Vec<_>>());
     run.set_bounds(bounds(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
     run.set_text_direction(accesskit::TextDirection::LeftToRight);
+    let mut nodes = vec![
+        (NodeId(2), button),
+        (NodeId(3), check),
+        (NodeId(4), field),
+        (NodeId(5), run),
+    ];
+    if flag("PROBE_LIVE") {
+        let mut news = Node::new(Role::Label);
+        news.set_value(format!("{count} letters"));
+        news.set_live(accesskit::Live::Polite);
+        news.set_bounds(bounds(10.0, 120.0, 110.0, 140.0));
+        let mut slider = Node::new(Role::Slider);
+        slider.set_label("Letters");
+        slider.set_numeric_value(count as f64);
+        slider.set_min_numeric_value(0.0);
+        slider.set_max_numeric_value(10.0);
+        slider.set_numeric_value_step(1.0);
+        slider.set_bounds(bounds(10.0, 150.0, 110.0, 170.0));
+        slider.add_action(Action::SetValue);
+        slider.add_action(Action::Increment);
+        root.push_child(NodeId(6));
+        root.push_child(NodeId(7));
+        nodes.extend([(NodeId(6), news), (NodeId(7), slider)]);
+    }
+    nodes.push((NodeId(1), root));
     TreeUpdate {
-        nodes: vec![
-            (NodeId(1), root),
-            (NodeId(2), button),
-            (NodeId(3), check),
-            (NodeId(4), field),
-            (NodeId(5), run),
-        ],
+        nodes,
         tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
         focus: NodeId(if text.is_empty() { 2 } else { 4 }),

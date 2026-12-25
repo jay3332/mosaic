@@ -56,6 +56,8 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `useReducer` | functions, and an `enum` for the step |
 | `onChange={e => setX(e.target.value)}` | `value: bind x` |
 | render props | `property row: (T) -> View` |
+| `<path d="…">` | `Path.parse("…")` in a `draw`; an `IconData` for an icon |
+| `putImageData` | `image.pixels(bytes, width: …)`, in an `Image` or a `draw` |
 | portals, z-index | `Layer`, `Dialog`, `Popover` |
 | `Suspense`, error boundaries | `match` on what an `async computed` gives |
 | react-router | `route` in `app`, `Router()`, `router.push` |

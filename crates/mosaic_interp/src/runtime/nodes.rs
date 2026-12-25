@@ -8,7 +8,7 @@ use mosaic_ir::style as ir;
 use mosaic_scene::{Cond, NodeId, Scene, StyleDef, StyleId, StyleRule, StyleValue};
 
 use super::Runtime;
-use super::convert::{to_scene, wants_motion};
+use super::convert::{lasting, to_scene, wants_motion};
 use crate::instance::Scope;
 use crate::plan::{CompPlan, LayerPlan, NodePlan, SlotCode, SlotValue, UsePlan, ViewPlan};
 use crate::views::{NodeView, Place, Root};
@@ -101,12 +101,7 @@ impl Runtime {
                         };
                         match slot {
                             Some((slot, ..)) => StyleValue::Slot(slot),
-                            None => StyleValue::Const(to_scene(
-                                &value,
-                                prop.kind(),
-                                None,
-                                &mut rt.images,
-                            )),
+                            None => StyleValue::Const(lasting(&value, prop.kind(), &mut rt.images)),
                         }
                     }
                     ir::StyleValue::Token(token) => StyleValue::Token(token.index() as u32),

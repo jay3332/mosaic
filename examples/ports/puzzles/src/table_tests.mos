@@ -70,7 +70,8 @@ test "an ID with a fault says why, and the dialog stays" {
 }
 
 test "a small window has the rules behind the menu" {
-  let view = render GameTable<NetParams, Net, NetHand>() with { storage: Memory(start: left) } at (390, 800)
+  let view =
+    render GameTable<NetParams, Net, NetHand>() with { storage: Memory(start: left) } at (390px, 800px)
   expect !view.text.contains("mix the tiles that aren't locked")
   view.find(.button, "More").click()
   view.find(.menu_item, "How to play").click()
