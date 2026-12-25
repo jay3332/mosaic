@@ -1,14 +1,26 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 11:47 UTC
+Updated: 2026-12-25 12:21 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
-Nothing yet. The branch begins with `local/playground` and `local/seeing`.
+The branch begins with `local/playground` and `local/seeing`.
 
-Wanted from the first half: a `mosaic` (a development build is enough) beside `show.wasm`, to try the panel in a real editor with the real server. The panel hides `BaseDark` and `TerminalTheme` in `choices.themes`, which are the library's, so that a program without a theme of its own has nothing to choose.
+**The panel** (`editors/vscode`):
+
+- *Open Preview* shows the component at the cursor and follows it. *Open Another Preview for This Component* opens one that stays with its component. Both come back after the window was closed. Nothing is loaded before somebody opens one.
+- With errors the last picture stays, and one line at the lower edge says what is wrong. It leads to the place. A program that stops or never ends says so in the same line, and begins again with the next change.
+- Size, colors, theme, language, properties and what plays a service can be chosen above, with the keyboard too, and in 300 px. They stay chosen for the next time.
+- With Alt, the view under the pointer is marked, and a click leads to its line. Alt+Enter does the same for the view with the focus.
+- The panel says who plays the services, which questions nobody answers, and which files are left out.
+- An older `mosaic` without `mosaic/preview` gives one sentence.
+- The `Stage` is the one in `playground/compiler/`. New there: `module`, `thread`, `zoom`, `at`, and more that `show` takes.
+- The content policy allows only the files of the extension, scripts with a nonce, and a thread from the page's own text.
+- The package is 5.94 MB with `show.wasm` made with `--fast` (17.2 MB unpacked), and was 4.46 MB with the smaller one.
 
 Changed: paths of other packages begin with `widgets:/`, not `widgets:`, since a module could be called like that; `show` says `error` for a theme or a stand-in that isn't there; `frame` has `stand_ins` and `unanswered` together, whenever there is a new question.
+
+Changed by the second half: `has_app` in the answer of `show`; `at` without a place is the view with the focus; `version` lists `at`. The panel hides `BaseDark` and `TerminalTheme`, which are the library's, so a program without a theme of its own has no theme to choose.
 
 ## The interface
 
@@ -51,7 +63,7 @@ Three parts, and what they say to each other:
    | `choices.props` | `[{ name, type, kind, options, value, is_given, is_made_up }]`. `type` as in the language: `int`, `string?`. `kind` says what to choose it with: `bool`, `number`, `text`, `case` (one of `options`), or `json`. `value` is what it has, as `props` takes it, and isn't there if JSON can't say it, as for a function |
    | `choices.services` | `[{ name, by: ["FakeHttp"] }]`: services for which the program has something to play them |
    | `stand_ins` | `[{ service, by }]`: what is played. `by` is the name of the implementation, or `null` if there is only silence: nobody answers, and the program shows how it waits |
-   | `left_out` | Files with errors that the component doesn't need. It is shown without them |
+   | `left_out` | Files with errors that the component doesn't need. It is shown without them. Of files that it doesn't need, only what others can see is looked at, so an error inside of a function there isn't found, and the file isn't in the list |
    | `wrong` | `[{ name, why }]`: properties that couldn't have the chosen value |
 
    `frame` has `stand_ins`, too, when the program has asked for something that nobody answers and that it hasn't asked for before, and then also `unanswered` with all such questions: `["GET https://example.com/people"]`.
@@ -59,5 +71,37 @@ Three parts, and what they say to each other:
    `at` with `x` and `y` gives `{ ok, file, line, column, from, to, area }` of the view that is there. `file` is a path as in `files`, `from` and `to` are UTF-16 units in its text, and `area` is `[x, y, width, height]` in px, to show what would be clicked. Without a view there, it is only `{ ok: true }`. Without `x` and `y` it is the view that has the focus, for people who use the keyboard. `version` lists `at` among its `requests` as soon as all of this is there, so that a page also works with an older module.
 3. **The panel** is a page with a `Stage` out of `playground/compiler/`, in a webview, with `show.wasm` from the folder of the extension. Messages between the extension and the page: `files` (the answer of 1), `goto` (the answer of `at`), `choose` (what is chosen, which the extension keeps for the next time).
 
+## How the panel was tested
+Linux, 25 December. The machine did other work all the time, with a load of 20 to 45, so times are too long and spread widely.
+
+| Command | What came out |
+|---|---|
+| `npm run check` in `editors/vscode` | No errors |
+| `node --test test/panel.test.mjs`: the page in Chromium | 14 of 15 with the `--fast` module. The last one expected errors inside of functions of other files to be found, which the module doesn't look for any more. With a test that fits, it passed by itself |
+| `node --test test/feed.test.mjs test/panels.test.mjs test/sources.test.mjs`: what is asked when, and the panels with a stand-in for the editor | 14 of 14 |
+| `test/manifest.test.mjs` | Can't run here as it is: it needs the program `tree-sitter`. With the grammar taken out, the 10 tests that don't need it passed, with the 3 new ones. The snippets weren't tested |
+| `test/server.test.mjs` | **Not run.** It has a new test for `mosaic/preview` and needs a `mosaic` from this branch |
+| `node --test` for all of `playground/test`, with the changed `Stage` and the smaller `show.wasm` | 117 passed, none failed, and 1 was skipped in `colors`. Not repeated with the `--fast` module |
+
+**In a real editor**, OpenVSCode Server 1.109.5 in Chromium, **with a small stand-in for the language server**, not with the real one: the picture beside the source, following the cursor, Alt+click to line 63 of `todo.mos`, the line with errors, the second panel, coming back after loading the window again, high contrast, and the sentence for an older `mosaic`, which was a real one. Nobody has tried it in Visual Studio Code itself, on Windows or macOS, or with a screen reader.
+
+**From a change to its picture**, a package of 46 files with 230,000 characters, `--fast`, 25 changes with 250 ms between them, from the message with the changed file to the answer of `show`, in the page in Chromium at a load of 21 to 26:
+
+| | Best | Median |
+|---|---|---|
+| The app | 256 ms | 329 ms |
+| `sheet.main.Main` | 164 ms | 242 ms |
+| `single.counter.Counter` | 56 ms | 113 ms |
+
+**The goal of 100 ms isn't reached here.** The page itself takes less than 1 ms of it, all else is the module. `node playground/preview-speed.mjs 15` says 116, 88 and 40 ms of the processor at best for the same three, so the app would probably be just over it on a machine without other work, too. That wasn't measured. The time of the server and the editor comes on top: with the stand-in, `show` was asked 130 to 260 ms after the key, at a load of 40.
+
 ## To go on
-See *The interface*. The second half of the task, a window that follows the cursor for all other editors, waits for the door of `local/live`.
+- The panel with the real `mosaic lsp`: `MOSAIC_PROGRAM=<mosaic> node --test test/server.test.mjs`, then a package such as `examples/mail` in a real editor.
+- The time from a change to its picture, on a machine without other work.
+- Pictures and fonts from files of the package aren't shown in the panel yet, and a panel behind another tab goes on running its program.
+
+The second half of the task, a window that follows the cursor for all other editors, waits for the door of `local/live`.
+
+## For others
+- `docs/guide/01-first-program.md` and the root `README.md` have a sentence each about the preview.
+- `editors/vscode` packs `playground/show.wasm`. Whoever makes the package runs `node playground/build.mjs --show --fast` first, otherwise `npm run package` stops and says so.
