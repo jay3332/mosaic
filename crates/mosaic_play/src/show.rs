@@ -208,6 +208,8 @@ impl Play {
         }
         let keep = MonoOptions {
             roots: component.map(Symbol::new).into_iter().collect(),
+            // The state of the program before may lack what is new.
+            defaults: true,
             ..MonoOptions::app()
         };
         Ok(Rc::new(opt(

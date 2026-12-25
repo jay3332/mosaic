@@ -39,10 +39,11 @@ impl Gen<'_> {
         describe(self.program, of.cells[id].ty, &mut Vec::new(), &mut shape).then_some(shape)
     }
 
-    /// `keptState(o, 'count', 'int', () => 0, () => count)`
+    /// `keptState(o, 'count', 'int', 'int', () => 0, () => count)`, and for types that can change also how they are written and read by names.
     pub(super) fn kept_state(
         &mut self,
         name: &str,
+        ty: TyId,
         shape: &str,
         var: Var,
         mut make: Vec<Stmt>,
@@ -50,14 +51,57 @@ impl Gen<'_> {
     ) -> js::Expr {
         make.push(Stmt::new(Js::Return(Some(value))));
         let now = vec![Stmt::new(Js::Return(Some(var.into())))];
-        let args = vec![
+        let mut args = vec![
             self.owner(),
             js::Expr::str(name),
+            js::Expr::str(&mosaic_ir::print::ty(self.program, ty)),
             js::Expr::str(shape),
             js::Func::arrow(Vec::new(), make).into(),
             js::Func::arrow(Vec::new(), now).into(),
         ];
+        if shape.contains('{') && self.has_json(ty, &mut Vec::new()) {
+            let (stmts, text) =
+                self.apart(|g| g.encode(var.into(), ty, None, None, Span::default()));
+            let mut write = stmts;
+            write.push(Stmt::new(Js::Return(Some(text))));
+            args.push(js::Func::arrow(Vec::new(), write).into());
+            args.push(self.state_reader(ty));
+        }
         self.call("keptState", args, Span::default())
+    }
+}
+
+impl Gen<'_> {
+    /// Whether all of a type can be written as JSON. Everything else about it has been looked at by [`describe`].
+    fn has_json(&self, ty: TyId, around: &mut Vec<TyId>) -> bool {
+        let ty = self.types.base(ty);
+        if around.contains(&ty) {
+            return true;
+        }
+        around.push(ty);
+        let program = self.program;
+        let mut all = |ty: TyId| self.has_json(ty, around);
+        let is_fine = match program.types.get(ty) {
+            Ty::Optional(inner) => !self.types.is_wrapped(ty) && all(*inner),
+            Ty::List(item) | Ty::Set(item) => all(*item),
+            Ty::Tuple(parts) => parts.iter().all(|part| all(*part)),
+            Ty::Map(key, value) => {
+                let is_plain = match self.types.get(*key) {
+                    Ty::Str | Ty::Int(_) => true,
+                    Ty::Enum(id, _) => self.types.is_plain(*id),
+                    _ => false,
+                };
+                is_plain && all(*value)
+            }
+            Ty::Struct(id, _) => (program.structs[*id].fields.iter()).all(|field| all(field.ty)),
+            Ty::Enum(id, _) => (program.enums[*id].cases.iter())
+                .flat_map(|case| &case.payload)
+                .all(|(_, ty)| all(*ty)),
+            Ty::Void => false,
+            _ => true,
+        };
+        around.pop();
+        is_fine
     }
 }
 
@@ -140,7 +184,13 @@ fn named(program: &Program, ty: TyId, around: &mut Vec<TyId>, out: &mut String) 
         }),
         Ty::Refined(id) => {
             let of = &program.refined[*id];
-            out.push_str(&mosaic_ir::print::func(program, of.condition));
+            // Without the numbers of functions, which are others as soon as anything in the program is.
+            let text = mosaic_ir::print::func(program, of.condition);
+            let mut parts = text.split('#');
+            out.extend(parts.next());
+            for part in parts {
+                out.push_str(part.trim_start_matches(|c: char| c.is_ascii_digit()));
+            }
             describe(program, of.base, around, out)
         }
         _ => unreachable!("only declared types come here"),
