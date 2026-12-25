@@ -236,6 +236,8 @@ fn names_in_the_composed_form() {
         "export func f() {\n  let é: int = 1; g(é)\n}\n",
         "export func f(xs: List<int>) {\n  for é in xs { g(é) }\n  if let é = a { g(é) }\n}\n",
         "extend A {\n  func f() {\n    var é = 1\n    é = 2\n  }\n}\n",
+        "extend A {\n  func f() {\n    let é = a\n      .b(1) +\n      2\n    g(é)\n  }\n}\n",
+        "component A {\n  let é = b[1]\n  \"$é\"\n}\n",
     ];
     for text in own {
         let written = apart(text);
@@ -268,6 +270,10 @@ fn names_in_the_composed_form() {
         "const é = 1\nextend A { func f() -> int = é }\n",
         "func f() {\n  if a {\n    let é = 1\n  }\n  g(é)\n}\n",
         "func f() {\n  for é in a { }\n  g(é)\n}\n",
+        // The value of a variable can have a member with its name.
+        "extend A {\n  func f() {\n    let é = a\n      .b(é)\n  }\n}\n",
+        "extend A {\n  func f() {\n    let é = 1 +\n      é\n  }\n}\n",
+        "extend A {\n  func f() {\n    let é\n      = é\n  }\n}\n",
         "test \"a\" {\n  let é = 1\n  let b = render C() with { é }\n}\n",
         "extern c \"a.h\" { func é() }\n",
         "theme A { é { b = 1 } }\n",

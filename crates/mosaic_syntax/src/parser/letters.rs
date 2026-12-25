@@ -74,7 +74,7 @@ impl<'a> Names<'a, '_> {
         let Some(level) = self.levels.last_mut() else {
             return;
         };
-        if token.newline_before || before == T::Semi {
+        if before == T::Semi || token.newline_before && ends_statement(before, token.kind) {
             let names = std::mem::take(&mut level.next);
             self.bind(names);
         }
@@ -142,6 +142,26 @@ impl<'a> Names<'a, '_> {
         }
         true
     }
+}
+
+/// Whether a line break between these two ends a statement. Where that isn't sure it doesn't, and a fix asks once more.
+fn ends_statement(before: T, next: T) -> bool {
+    let is_value = |kind: T| {
+        kind.is_name()
+            || matches!(
+                kind,
+                T::Number | T::Char | T::Color | T::Str | T::True | T::False | T::None
+            )
+    };
+    let is_end = is_value(before)
+        || matches!(
+            before,
+            T::StrEnd | T::RParen | T::RBracket | T::RBrace | T::Question
+        );
+    let is_start = is_value(next)
+        || next == T::StrStart
+        || next.is_keyword() && !matches!(next, T::Is | T::In | T::Else);
+    is_end && is_start
 }
 
 /// Where the name is that an item gives to the other items of its file, for the usual kinds.
