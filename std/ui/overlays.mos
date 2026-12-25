@@ -408,6 +408,7 @@ export component MenuButton {
   state width = 0px
   /// Neither lower than a line of its words nor too large for a narrow window.
   computed high = height.clamp(control.small, 64px)
+  computed longest_word = label.split(" ").map(word => font.label.measure(word).width).max()
 
   func open_by_key(k: Key) -> bool {
     if open || !k.is(.down) { return false }
@@ -445,7 +446,14 @@ export component MenuButton {
       on key(k) => open_by_key(k),
       on resize(size) => width = size.width,
     ) {
-      if let view = shows { view } else { label }
+      if let view = shows {
+        view
+      } else if longest_word > 160px {
+        // The button would be wider than a phone if this didn't break.
+        Text(label, min_width: 160px, overflow: .ellipsis, max_lines: 3)
+      } else {
+        label
+      }
       if open {
         // What the menu keeps free at its end comes on top.
         Menu(label: label, min_width: min(width + space.sm, window.width), on close => open = false) {
