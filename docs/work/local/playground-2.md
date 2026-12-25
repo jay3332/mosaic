@@ -1,6 +1,6 @@
 # What the playground found in styles and proofs
 Status: working
-Updated: 2026-12-25 14:40 UTC
+Updated: 2026-12-25 14:48 UTC
 Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
@@ -42,16 +42,19 @@ Container with 4 cores, with ten other builds at the same time, so times are the
 - After taking in the shared branch: `cargo test -p mosaic_ir`, and `library` and `model` of `mosaic_interp` with `--features check`, pass. `blocks_of_the_library` of `mosaic_c` passes for `views` and `focus`; the other programs in it weren't tried again. `cargo clippy -p mosaic_ir -p mosaic_interp -p mosaic_c -p mosaic_js --all-targets` says nothing.
 - `tests/programs/sizes.mos` runs in Chromium in both kinds of builds, and its prints are compared with the interpreter. It has eleven empty texts and two empty fields one below the other, and more in a `Row` that is aligned to the first line; a rule about two components in eight pairs of widths; a view with 15 conditions about one width in 16 widths; one with 15 conditions about a value; and 60 states of a view with 15 independent conditions. With the generator from before, empty texts are 0 px high, and rules about two components and the 13th and later conditions give 0 px where 100 px and more are right.
 - All programs in `examples`, `playground/programs` and `std/ui` were built with the generator from before and with this one, both from the same state of the shared branch: without the rules for `e` and `es` the sheets are the same letter by letter. That was before the last step, which only changes something where there are too many sets of conditions. After it the shared branch had changed the sheets of all examples, so the comparison wasn't done again.
+- `cargo test -p mosaic_js` once as a whole: 123 pass, 4 fail, and 3 are left out as always. The four were two mistakes in new tests, two expected files that didn't have the class `e` yet, and the scenario above without a browser. After correcting these, `--lib --test css --test golden --test views` pass (55, 22, 1 and 9). `cargo clippy -p mosaic_js --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_js --check` say nothing.
 
 ## For others
 
 - **On the web, a rule in a view that a component gives to another one of its kind is still wrong.** Tried in the browser: `Card` is 600 px wide and shows a second `Card` of 300 px with a view of its own in it. There `when self.width < 500px` applies, and the `if` beside it doesn't. A container query takes the nearest container with the name, which is the inner `Card`. A class that the runtime sets would be right (`What::SelfWidth`). `queries` in `mosaic_js/src/css/setting.rs` would have to leave out components that use themselves, also through others: only there can another one of the same kind be between a view and the component in which it is written. Those files belong to the other half of this task, so it isn't done.
 - **`blocks_of_the_model` of `mosaic_c` fails for `sizes_that_never_settle` and `watch_never_settles`.** The interpreter got new words for `turn.endless` on the shared branch, and the runtime of C has the old ones. All other scenarios pass.
 - `docs/design/runtime.md` could say at `Cond::SelfWidth` that it is only for places where the nearest watched node is the root of the component that has the condition, and that a slot is used elsewhere. It is a contract, so it wasn't changed.
+- **`examples/ports/uptime` stops the generator** in a build with checks: "a condition that no selector can say" in `css/selector.rs`. So do `apps/player`, `ports/ray_weekend` and `ports/syncups` with `--dev`, and `std/ui/lists.mos` with `--tests`. `ports/piano_roll` and `ports/uptime` with `--dev` need more than 300 s. All of that was the same before, and wasn't looked into.
+- **Sheets for development are large**: 6.0 MB for `examples/dashboard.mos`, 1.6 MB for `ports/drawing_board`, 0.9 MB for `ports/fluid`. Rules with that many alternatives should ask something else, for example a class that the runtime sets.
 
 ## To go on
 
-- **Finished**: both parts of the engine, as above.
-- **Half done**: nothing in the engine.
+- **Finished**: both parts of the engine and the four about sheets, as above.
+- **Half done**: conditions with too many alternatives are only told in the sheet in builds for development.
 - **Next**: the web for components inside of their own kind (see "For others").
-- **Nobody tried**: the ports in C (`blocks_of_the_ports`), and the tests of the examples in C (`blocks_of_the_examples`). For these there is only the comparison of the generated C, which was made before the shared branch was taken in. The memory that the walk of `Styles::new` needs, and its time by itself, weren't measured.
+- **Nobody tried**: a text that ends in a line break, and empty texts in Firefox and Safari. the ports in C (`blocks_of_the_ports`), and the tests of the examples in C (`blocks_of_the_examples`). For these there is only the comparison of the generated C, which was made before the shared branch was taken in. The memory that the walk of `Styles::new` needs, and its time by itself, weren't measured.
