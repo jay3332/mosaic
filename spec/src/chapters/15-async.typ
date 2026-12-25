@@ -308,7 +308,7 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
 
 *If it only computes*, a change of its inputs doesn't end the run that is on its way. An `async computed` only computes if its call, in the sense of the inputs above, waits for works in the background and for nothing else, calls no function of a service, sends no event and writes no cell.
 
-- While its run is on its way and an input differs, the run is #term[out of date], and $x$ stays `loading`.
+- While its run is on its way and an input differs, the run is _out of date_, and $x$ stays `loading`.
 - If the run ends then with a value $v$, `x.value` becomes $v$ and nothing else changes. After it, whatever it gives, the next run starts with the inputs of that moment.
 - When a run has been out of date for 250ms without a break, it is cancelled, and the next one starts. The clock is that of the instance.
 - `reload()` cancels a run at once.
