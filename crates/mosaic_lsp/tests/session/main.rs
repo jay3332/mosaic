@@ -6,6 +6,7 @@ mod completion;
 mod constructs;
 mod documents;
 mod navigation;
+mod preview;
 mod protocol;
 mod random;
 mod reading;

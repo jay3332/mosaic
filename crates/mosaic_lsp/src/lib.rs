@@ -26,6 +26,7 @@ mod hover;
 mod library;
 mod packages;
 mod pictures;
+mod preview;
 mod protocol;
 mod question;
 mod references;

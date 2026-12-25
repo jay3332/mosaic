@@ -370,6 +370,10 @@ impl<'a> Checker<'a> {
         self.theme_values();
         self.used_code();
         self.component_bodies();
+        if self.is_for_show() {
+            // Then it is known whether somebody shows the routes of the app.
+            self.used_code();
+        }
         self.apps_and_tests();
         self.used_code();
         if self.is_stopped() {

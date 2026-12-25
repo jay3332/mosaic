@@ -70,4 +70,4 @@ pub use look::{
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use themes::list::{TokenEntry, TokenValue, token_values};
-pub use used::{check_for, diagnose};
+pub use used::{check_for, check_shown, diagnose};

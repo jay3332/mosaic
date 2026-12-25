@@ -1,8 +1,9 @@
-// Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--show] [--parts] [--out file]`.
+// Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--show] [--fast] [--parts] [--out file]`.
 //
 // --dev    Builds fast and keeps the names of functions. The module is large and slow.
 // --show   With all that a program needs to run here, and the generator for the web: `show.wasm`, which the page loads when somebody wants to see a
 //          program or what is made of it. The generator is there because it needs much that this module has already.
+// --fast   For a page that has the module on the disk, as in an editor: made for speed, and larger.
 // --web    With the generator for the web, and without the rest. To try it, and to see how large it is.
 // --parts  Also says where the bytes are.
 // --out    Where the module goes: `mosaic.wasm` or `show.wasm` next to this file, if nothing is said.
@@ -20,7 +21,7 @@ import { parts } from './parts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here);
 const { values: options } = parseArgs({
-  options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, show: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string' } },
+  options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, show: { type: 'boolean' }, fast: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string' } },
 });
 const out = resolve(options.out ?? join(here, options.show ? 'show.wasm' : 'mosaic.wasm'));
 const features = options.show ? ['show', 'web'] : options.web ? ['web'] : [];
@@ -38,7 +39,7 @@ const cargo = () => {
     'build', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'mosaic_play', '--message-format', 'json-render-diagnostics',
     ...(features.length ? ['--features', features.join()] : []),
     // What runs with every key is worth more bytes than the rest. And the parser needs a third less of the browser's stack this way.
-    ...(options.dev ? [] : ['mosaic_base', 'mosaic_check', 'mosaic_syntax'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
+    ...(options.dev || options.fast ? [] : ['mosaic_base', 'mosaic_check', 'mosaic_syntax'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
   ], {
     cwd: root,
     maxBuffer: 1 << 30,
@@ -49,7 +50,7 @@ const cargo = () => {
       // Nobody reads the library here, and only programs that run need the drawings of the icons.
       MOSAIC_STD_TEXT: features.length ? 'code' : 'names',
       // One piece of code, so that nothing is in it twice. The names are taken out after they were counted.
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : 'z',
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : options.fast ? '3' : 'z',
       CARGO_PROFILE_RELEASE_LTO: options.dev ? 'off' : 'fat',
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: options.dev ? '16' : '1',
       CARGO_PROFILE_RELEASE_STRIP: 'debuginfo',
