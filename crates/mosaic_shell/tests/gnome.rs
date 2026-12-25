@@ -295,8 +295,13 @@ fn preferences_come_without_a_portal() {
     let mut command = desk.command(service);
     desk.run(&mut command);
     let set = |desk: &Desk, group: &str, key: &str, value: &str| {
-        let mut command = with_dconf(desk.command("gsettings"));
-        output(command.args(["set", &format!("org.gnome.desktop.{group}"), key, value]));
+        let group = format!("org.gnome.desktop.{group}");
+        let ask = |words: &[&str]| output(with_dconf(desk.command("gsettings")).args(words));
+        // It says that all is well when the service isn't there yet, and nothing is set.
+        until("the setting is kept", || {
+            ask(&["set", &group, key, value]);
+            ask(&["get", &group, key]).trim().trim_matches('\'') == value
+        });
     };
     set(&desk, "interface", "color-scheme", "prefer-dark");
     set(&desk, "wm.preferences", "button-layout", "close:");
