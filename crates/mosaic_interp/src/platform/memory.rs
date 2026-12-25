@@ -7,7 +7,9 @@ use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::Str;
 
-use super::{Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request};
+use super::{
+    Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
+};
 use crate::foreign::{Name, Table};
 use crate::random::Random;
 use crate::{Code, Trap, Value};
@@ -52,6 +54,10 @@ pub struct Memory {
     decisions: VecDeque<bool>,
     random: Random,
     ready: VecDeque<(OperationId, Answer)>,
+    /// Operations that wait until somebody else changes something.
+    watching: Vec<(OperationId, Watched)>,
+    /// What was changed while nobody waited.
+    unseen: Vec<Watched>,
 }
 
 /// Answers for one kind of request.
@@ -60,6 +66,13 @@ struct Script {
     method: String,
     url: String,
     answers: VecDeque<Result<HttpResponse, HttpFailure>>,
+}
+
+/// What can be waited for.
+#[derive(Clone, PartialEq, Debug)]
+enum Watched {
+    File(Vec<String>),
+    Text(String),
 }
 
 impl Default for Memory {
@@ -86,6 +99,8 @@ impl Default for Memory {
             // The same as `TestRandom()`.
             random: Random::new(1),
             ready: VecDeque::new(),
+            watching: Vec::new(),
+            unseen: Vec::new(),
         }
     }
 }
@@ -121,6 +136,52 @@ impl Memory {
     /// Prepares the result of the next `save_as`, message of the system or sharing.
     pub fn decide(&mut self, agreed: bool) {
         self.decisions.push_back(agreed);
+    }
+
+    /// Writes a file as another program does, or removes it.
+    pub fn change_file(&mut self, path: &str, content: Option<Vec<u8>>) -> Result<(), FileFailure> {
+        match content {
+            Some(content) => self.files.write(path, content)?,
+            None => self.files.remove(path)?,
+        }
+        self.changed(Watched::File(Files::path(path)));
+        Ok(())
+    }
+
+    /// Changes a text that is kept as another window of the app does, or removes it.
+    pub fn change_stored(&mut self, key: &str, value: Option<&str>) {
+        self.store(key, value.map(Str::new).as_ref());
+        self.changed(Watched::Text(key.to_owned()));
+    }
+
+    /// Tells everybody who waits, or the next one who asks.
+    fn changed(&mut self, what: Watched) {
+        let before = self.watching.len();
+        self.watching.retain(|(id, waited)| {
+            if *waited == what {
+                self.ready.push_back((*id, Answer::Changed));
+            }
+            *waited != what
+        });
+        if self.watching.len() == before && !self.unseen.contains(&what) {
+            self.unseen.push(what);
+        }
+    }
+
+    fn watch(&mut self, id: OperationId, what: Watched) -> Result<(), Trap> {
+        match self.unseen.iter().position(|unseen| *unseen == what) {
+            Some(at) => {
+                self.unseen.swap_remove(at);
+                self.ready.push_back((id, Answer::Changed));
+            }
+            None => self.watching.push((id, what)),
+        }
+        Ok(())
+    }
+
+    /// The program knows of it now.
+    fn saw(&mut self, what: &Watched) {
+        self.unseen.retain(|unseen| unseen != what);
     }
 
     fn http(&mut self, method: &str, url: &str) -> Result<Answer, Trap> {
@@ -161,8 +222,26 @@ impl Platform for Memory {
         self.requests.push(request.clone());
         let answer = match request {
             Request::Http { method, url, .. } => self.http(method, &url)?,
-            Request::ReadFile(path) => Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec)),
-            Request::WriteFile(path, data) => Answer::Done(self.files.write(&path, data)),
+            Request::ReadFile(path) => {
+                self.saw(&Watched::File(Files::path(&path)));
+                Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec))
+            }
+            Request::WriteFile {
+                path,
+                data,
+                overwrite,
+            } => Answer::Done(if !overwrite && self.files.exists(&path) {
+                Err(FileFailure::AlreadyExists)
+            } else {
+                self.files.write(&path, data)
+            }),
+            Request::FileChanged(path) => {
+                let what = Watched::File(Files::path(&path));
+                return self.watch(id, what);
+            }
+            Request::StoredChanged(key) => {
+                return self.watch(id, Watched::Text(key.to_string()));
+            }
             Request::RemoveFile(path) => Answer::Done(self.files.remove(&path)),
             Request::ListFolder(path) => {
                 let names = self.files.list(&path);
@@ -175,9 +254,13 @@ impl Platform for Memory {
                 }
                 Answer::Files(files)
             }
-            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+            Request::SaveAs(..) | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
+            Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
+                Some(true) => Sharing::Shared,
+                _ => Sharing::Cancelled,
+            }),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::Foreign {
                 function,
@@ -203,9 +286,11 @@ impl Platform for Memory {
 
     fn cancel(&mut self, id: OperationId) {
         self.ready.retain(|(other, _)| *other != id);
+        self.watching.retain(|(other, _)| *other != id);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
+        self.saw(&Watched::Text(key.to_owned()));
         self.storage.get(key).cloned()
     }
 
@@ -341,6 +426,12 @@ impl Files {
         Ok(())
     }
 
+    /// Whether a file or a folder is there.
+    pub fn exists(&self, path: &str) -> bool {
+        let names = Self::path(path);
+        self.0.contains_key(&names) || self.is_folder(&names)
+    }
+
     /// Removes a file.
     pub fn remove(&mut self, path: &str) -> Result<(), FileFailure> {
         let names = Self::path(path);
@@ -378,6 +469,45 @@ impl Files {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn others_change_something() {
+        let mut memory = Memory::default();
+        let path = Str::new("notes/a.txt");
+        let ask = |memory: &mut Memory, id: u32, request: Request| {
+            memory.start(OperationId(id.into()), request).unwrap();
+            memory.finished().map(|(id, answer)| (id.0 as u32, answer))
+        };
+        let wait = || Request::FileChanged(path.clone());
+        assert_eq!(ask(&mut memory, 1, wait()), None);
+        let mine = Request::WriteFile {
+            path: path.clone(),
+            data: vec![1],
+            overwrite: true,
+        };
+        assert_eq!(ask(&mut memory, 2, mine), Some((2, Answer::Done(Ok(())))));
+        assert_eq!(memory.finished(), None, "what the program writes itself");
+        memory.change_file("/notes/./a.txt", Some(vec![2])).unwrap();
+        let told = memory.finished().map(|(id, answer)| (id.0 as u32, answer));
+        assert_eq!(told, Some((1, Answer::Changed)));
+        // Nobody waits, and the next one hears of it, unless the program has read the file since.
+        memory.change_file("notes/a.txt", None).unwrap();
+        assert_eq!(ask(&mut memory, 3, wait()), Some((3, Answer::Changed)));
+        memory.change_file("notes/a.txt", Some(vec![3])).unwrap();
+        let read = Some((4, Answer::Bytes(Ok(vec![3]))));
+        assert_eq!(ask(&mut memory, 4, Request::ReadFile(path.clone())), read);
+        assert_eq!(ask(&mut memory, 5, wait()), None);
+        memory.cancel(OperationId(5));
+        // The same for texts.
+        let wait = || Request::StoredChanged(Str::new("user"));
+        memory.store("user", Some(&Str::new("a")));
+        assert_eq!(ask(&mut memory, 6, wait()), None);
+        memory.change_stored("other", Some("x"));
+        assert_eq!(memory.finished(), None);
+        memory.change_stored("user", None);
+        assert_eq!(memory.finished().map(|(_, a)| a), Some(Answer::Changed));
+        assert_eq!(memory.stored("user"), None);
+    }
 
     #[test]
     fn files() {
@@ -428,7 +558,11 @@ mod tests {
         let path = Str::new("a.txt");
         let requests = vec![
             Request::ReadFile(path.clone()),
-            Request::WriteFile(path.clone(), vec![1, 2]),
+            Request::WriteFile {
+                path: path.clone(),
+                data: vec![1, 2],
+                overwrite: true,
+            },
             Request::ReadFile(path.clone()),
             Request::ListFolder(Str::new("")),
             Request::ChooseFiles {

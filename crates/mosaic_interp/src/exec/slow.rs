@@ -82,9 +82,14 @@ impl Runtime {
                 self.call_async(callee, to, scope, window(n, v), awaited, &[])
             }
             Op::CallValue { f, n, v, awaited } => {
-                let Value::Func(closure) = self.stack.values[vb + f as usize].clone() else {
-                    let kind = self.stack.values[vb + f as usize].kind();
-                    return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                let closure = match self.stack.values[vb + f as usize].clone() {
+                    Value::Func(closure) => closure,
+                    // A view block without parameters is already what a call of it gives.
+                    block @ Value::View(_) if n == 0 => return set(self, v, block),
+                    other => {
+                        let kind = other.kind();
+                        return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                    }
                 };
                 match closure.callee {
                     Callee::Func(func) => {
@@ -204,12 +209,14 @@ impl Runtime {
                     })),
                 )
             }
-            Op::Block { d, block, hops } => {
+            Op::Block {
+                d,
+                block,
+                hops,
+                is_view,
+            } => {
                 let home = here().out(hops).clone();
-                let value = if self.program.comps[home.plan.comp].blocks[block]
-                    .params
-                    .is_empty()
-                {
+                let value = if is_view {
                     Value::View(Rc::new(View::Block(Block {
                         block,
                         scope: home,
@@ -272,7 +279,9 @@ impl Runtime {
                     span,
                 };
                 let value = match what {
-                    JsonOp::Encode => crate::json::encode(&cx, ty, &value, false)?,
+                    JsonOp::Encode => {
+                        crate::json::encode(&cx, ty, &value, false, Default::default())?
+                    }
                     JsonOp::Decode => {
                         let mosaic_ir::Ty::Enum(id, _) = cx.ty(ty) else {
                             return Err(Trap::new(
@@ -281,7 +290,7 @@ impl Runtime {
                             ));
                         };
                         let ty = cx.program().enums[*id].cases[0].payload[0].1;
-                        crate::json::decode(&mut cx, ty, value.as_str())?
+                        crate::json::decode(&mut cx, ty, value.as_str(), Default::default())?
                     }
                 };
                 set(self, d, value)
@@ -437,7 +446,9 @@ impl Runtime {
         if self.stack.frames.len() >= self.most_calls {
             return Err(too_deep());
         }
-        // One that is awaited belongs to the task that waits, any other to the instance.
+        // One that is awaited belongs to the task that waits, any other to the instance whose function it is. What an `async computed`
+        // calls is awaited too, though by no task: it belongs to the instance that has the cell. A function outside of any instance runs
+        // for its caller.
         let caller = self
             .stack
             .frames
@@ -447,7 +458,8 @@ impl Runtime {
         let task = match &caller {
             Some(caller) => Task::call_of(caller),
             None => {
-                let task = Task::new(from.map(|scope| scope.instance().clone()));
+                let owner = if awaited { from } else { to.as_ref().or(from) };
+                let task = Task::new(owner.map(|scope| scope.instance().clone()));
                 self.give_owner(&task);
                 task
             }

@@ -36,6 +36,7 @@ symbols! {
     comparable = "Comparable",
     describable = "Describable",
     optional_map = "optional.map",
+    by = "string.by",
 }
 
 /// The names that the language gives a meaning.

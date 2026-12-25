@@ -919,6 +919,41 @@ fn nothing_inside_of_a_hidden_child_has_a_box() {
     assert_eq!(show(Program::Masonry, &mut arena), (all, shown));
 }
 
+/// A few items of a long list exist far away from the others. They have the width of the column, and no room in it.
+#[test]
+fn children_that_stand_alone() {
+    let style = LayoutStyle {
+        gap: 10.0,
+        ..plain()
+    };
+    let mut column = Scene::hugging(Column, 100.0, style);
+    let all = [20.0, 40.0, 60.0].map(|height| column.add(Row, sized(AUTO, px(height))));
+    let mut check = |apart: [Option<f32>; 3], expected: [[f32; 2]; 3], height| {
+        for (id, apart) in all.into_iter().zip(apart) {
+            column.arena.nodes[id as usize].apart = apart;
+        }
+        let boxes = column.run();
+        assert_eq!(along_y(&boxes)[..3], expected, "{apart:?}");
+        assert_eq!(boxes[0][3], height, "{apart:?}");
+        assert!(boxes[1..].iter().all(|b| b[2] == 100.0), "{boxes:?}");
+    };
+    check(
+        [Some(-500.0), None, None],
+        [[-500.0, 20.0], [0.0, 40.0], [50.0, 60.0]],
+        110.0,
+    );
+    check(
+        [None, Some(-3.0), Some(900.0)],
+        [[0.0, 20.0], [-3.0, 40.0], [900.0, 60.0]],
+        20.0,
+    );
+    check(
+        [Some(1.0), Some(2.0), Some(3.0)],
+        [[1.0, 20.0], [2.0, 40.0], [3.0, 60.0]],
+        0.0,
+    );
+}
+
 /// Views that come or go push their neighbors gradually, and what is in them doesn't notice.
 #[test]
 fn a_part_of_the_room() {

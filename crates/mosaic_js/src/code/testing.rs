@@ -9,7 +9,7 @@ use crate::js::Stmt;
 use crate::js::tree::{Prop, StmtKind};
 
 /// Contexts that stand for settings of the window.
-const SETTINGS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
+const SETTINGS: [&str; 5] = ["dark", "motion", "reduced_motion", "direction", "theme"];
 
 impl<'p> Gen<'p> {
     /// Exports the tests as a list of `[name, function, with]`, and what runs one: `runTest(test[1], test[2])`.
@@ -29,6 +29,13 @@ impl<'p> Gen<'p> {
         for (var, name) in [(var, "tests"), (run, "runTest")] {
             self.script.exports.push((var, Symbol::new(name)));
         }
+        // What the views need, which are known when everything is there.
+        self.finish();
+        let themes = self.start_themes();
+        self.finish();
+        let listeners = self.listeners();
+        self.script.start.extend(themes);
+        self.script.start.extend(listeners);
     }
 
     /// What stands after `with`: a function that puts it in the scope of the owner that it gets. All values are computed at once, but services

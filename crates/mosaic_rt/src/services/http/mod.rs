@@ -137,6 +137,14 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             format!("{}/{}", c_text(app.name), c_text(app.version)),
         )
     };
+    #[cfg(feature = "test")]
+    if crate::testing::is_running() {
+        crate::testing::outside(format!(
+            "{} {} needs the network, which isn't there. Give `http` a service that answers itself, for example with \
+             `with {{ http: FakeHttp() }}`",
+            call.method, call.url
+        ));
+    }
     if !call.has("user-agent") && agent.bytes().all(|c| c.is_ascii_graphic()) {
         call.headers.push(("User-Agent".to_owned(), agent));
     }

@@ -74,9 +74,13 @@ impl Geometry {
             return item.clone();
         }
         let item = Rc::new(if self.is_unknown(id) {
-            // Whatever it does, the others get the space that it leaves. So it may as well have a size of its own.
-            let why = self.cx.note("the size of something unknown");
-            let size = self.cx.loose_real(why, Range::from(0));
+            // Whatever it does, the others get the space that it leaves. So it may as well have a size of its own, the one that it has in the end.
+            let size = if !sideways && self.sets_its_height(id) {
+                self.own_height(id)
+            } else {
+                let why = self.cx.note("the size of something unknown");
+                self.cx.loose_real(why, Range::from(0))
+            };
             Item {
                 base: size.clone(),
                 inner: Term::zero(),
@@ -223,7 +227,9 @@ impl Geometry {
             _ => {
                 let natural = g.natural_if(id, &!&shrinks);
                 let whole = style.max_height.at_most(&mut g.cx, natural);
-                g.cx.ite(&shrinks, Term::zero(), whole)
+                let least = g.least_height(id);
+                let least = style.max_height.at_most(&mut g.cx, least);
+                g.cx.ite(&shrinks, least, whole)
             }
         });
         let least = style.min_height.or(&mut self.cx, otherwise);
@@ -242,6 +248,38 @@ impl Geometry {
             style.max_height.clone(),
             (grow, flexes),
         )
+    }
+
+    /// The least width that some children of `parent` need inside of it: together in a row, and each one elsewhere. In a row, that is either
+    /// what they shrink to (`shrunk`), or what they ask for in the least width of the row.
+    pub(crate) fn need_inside(&mut self, parent: NodeId, children: &[Child], shrunk: bool) -> Term {
+        if self.model(parent) != Model::Row {
+            return self.most_of(children, What::Least);
+        }
+        let what = if shrunk {
+            What::Floor(true)
+        } else {
+            What::Least
+        };
+        let gap = self.style(parent).gap.clone();
+        self.sum_of(children, what) + self.gaps(children, &gap)
+    }
+
+    /// What the others in a row need at least beside `id`, with the gaps. 0 outside of rows.
+    pub(crate) fn need_beside(&mut self, id: NodeId, shrunk: bool) -> Term {
+        let Some(parent) = self.node(id).parent else {
+            return Term::zero();
+        };
+        let children = self.inside(parent);
+        if self.model(parent) != Model::Row || children.len() < 2 {
+            return Term::zero();
+        }
+        let own = if shrunk {
+            self.item(id, true).floor.clone()
+        } else {
+            self.contribution(id, false)
+        };
+        self.need_inside(parent, &children, shrunk) - own
     }
 
     /// The height of the content, or 0 if it only matters in a case that can't be.

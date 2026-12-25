@@ -4,6 +4,7 @@ mod changes;
 mod comings;
 mod layers;
 mod lists;
+mod moments;
 mod places;
 mod random;
 mod scrolls;

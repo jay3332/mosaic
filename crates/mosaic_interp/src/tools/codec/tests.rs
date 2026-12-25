@@ -62,6 +62,7 @@ fn input_can_be_read_again() {
             key: Key {
                 named: mosaic_scene::NamedKey::F12,
                 text: name.clone(),
+                base: "x".into(),
                 modifiers: held,
                 repeated: true,
                 command: false,
@@ -119,10 +120,13 @@ fn answers_can_be_read_again() {
         Answer::Http(Err(HttpFailure::Other("x".into()))),
         Answer::Bytes(Ok(vec![0, 200])),
         Answer::Bytes(Err(FileFailure::NotFound)),
+        Answer::Done(Err(FileFailure::AlreadyExists)),
         Answer::Done(Ok(())),
         Answer::Names(Ok(vec![text("a")])),
         Answer::Files(vec![(text("a"), text("b"), vec![1])]),
         Answer::Agreed(true),
+        Answer::Shared(Sharing::Copied),
+        Answer::Changed,
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),
@@ -132,12 +136,15 @@ fn answers_can_be_read_again() {
         same(&Outside::Finished(7, 9, one), outside, read_outside);
     }
     let picture = outside::picture(1, 2, Size::new(0.5, 1.0), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let numbers = mosaic_paint::Numbers::new(2, vec![0.5, -3.0, f32::INFINITY, 1e-9]);
+    let numbers = numbers.map(mosaic_scene::Picture::of_numbers);
     let rest = [
         Outside::Epoch(1.7e12),
         Outside::Random(0.123_456_789),
         Outside::Started(Err(stop)),
         Outside::Stored(None),
         Outside::Picture(picture),
+        Outside::Picture(numbers),
         Outside::Matches(Ok(false)),
         Outside::Lost("why".into()),
     ];

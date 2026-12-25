@@ -5,6 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
 use mosaic_layout::LayoutStyle;
 
+use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
 use crate::sheet::{Group, Holding, Rule, Stack};
@@ -229,7 +230,7 @@ impl Scene {
     /// Finds out what changes the state of a node, and returns that.
     fn update_meaning(&mut self, ix: u32) -> u8 {
         let (mut disabled, mut selected, mut checked, mut animated) = (false, false, false, false);
-        let (mut autofocus, mut goes) = (false, false);
+        let (mut autofocus, mut goes, mut inert) = (false, false, false);
         self.each_value(ix, Group::Meaning, |prop, value| match prop {
             PropId::Disabled => disabled = yes(value),
             PropId::Selected => selected = yes(value),
@@ -241,6 +242,7 @@ impl Scene {
                     matches!(value, Value::Motion(motion) if !matches!(**motion, Motion::Instant));
             }
             PropId::Autofocus => autofocus = yes(value),
+            PropId::Inert => inert = yes(value),
             PropId::Enter | PropId::Exit | PropId::Shared => goes |= *value != Value::Unset,
             _ => {}
         });
@@ -253,6 +255,12 @@ impl Scene {
         let node = &mut self.nodes[ix];
         node.put(Flags::OWN_DISABLED, disabled);
         node.put(Flags::ANIMATED, animated);
+        if inert != node.is_inert() {
+            node.own().inert = inert;
+            // Other things may be under the pointer now.
+            self.mark_paint(ix, Flags::REPAINT);
+        }
+        let node = &mut self.nodes[ix];
         if goes != node.has(Flags::GOES) {
             motion::goes(self, ix, goes);
         }
@@ -363,6 +371,13 @@ impl Scene {
         if Rc::ptr_eq(before, &style) || same_layout(before, &style) {
             return;
         }
+        // Something in it can be seen now that couldn't be before, or the other way around, and may have a layer attached.
+        let cuts = before.clip != style.clip;
+        if cuts {
+            self.remember(ix);
+        }
+        let node = &mut self.nodes[ix];
+        let before = node.base_layout();
         if before.sticky != style.sticky {
             let sticks = style.sticky != Sticky::Off;
             node.put(Flags::STICKY, sticks);
@@ -381,12 +396,13 @@ impl Scene {
         if matches!(kind, NodeKind::Text | NodeKind::TextInput) {
             // Its letters can be somewhere else in a box that stays the same.
             access::changed(self, ix);
-        } else if self.nodes[ix].clips() {
+        } else if cuts || self.nodes[ix].clips() {
             // Less can be seen of what is inside if a border is wider.
             access::moved(self);
         }
         // Borders are part of it, but only painted.
-        self.mark_paint(ix, Flags::REPAINT);
+        self.mark_paint(ix, if cuts { Flags::MOVED } else { Flags::REPAINT });
+        self.layers_stale |= cuts && !self.layers.is_empty();
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
@@ -394,7 +410,9 @@ impl Scene {
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
-        let layer = node.layer().map(|layer| layer.limits);
+        let layer = node
+            .layer()
+            .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
         if pads == (0.0, 0.0) && layer.is_none() {
             if self.nodes[ix]
@@ -408,20 +426,7 @@ impl Scene {
             }
             return;
         }
-        let mut style = (*base).clone();
-        style.pad.top += pads.0;
-        style.pad.bottom += pads.1;
-        if let Some(limits) = layer {
-            let part = |e: Extent, of: f32| match e {
-                Extent::Ratio(part) => Extent::Px(part * of),
-                other => other,
-            };
-            style.width = part(style.width, limits.anchor.width);
-            style.height = part(style.height, limits.anchor.height);
-            // `min` ignores what isn't a number, which stands for no limit.
-            style.max_width = limits.room.width.min(style.max_width);
-            style.max_height = limits.room.height.min(style.max_height);
-        }
+        let style = adjusted(&base, pads, layer);
         let node = &mut self.nodes[ix];
         node.own().base = Some(base);
         if !same_layout(&node.layout, &style) {
@@ -454,7 +459,8 @@ impl Scene {
         if Rc::ptr_eq(&node.look, &look) || node.look == look {
             return;
         }
-        let moves = node.look.moves(&look);
+        // What is cut is cut at the corners, too.
+        let moves = node.look.moves(&look) || node.clips() && node.look.radii != look.radii;
         self.remember(ix);
         for fill in [&look.background, &look.scrim] {
             if let Fill::Paint(paint) = fill {
@@ -466,7 +472,12 @@ impl Scene {
         {
             self.nodes[parent].set(Flags::HAS_Z);
         }
-        self.nodes[ix].look = look;
+        let node = &mut self.nodes[ix];
+        let changes_order = node.is_layer() && node.look.z != look.z;
+        node.look = look;
+        if changes_order {
+            self.order_layers();
+        }
         self.find_backdrop(ix);
         self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
         // Something in it may have a layer attached.
@@ -496,7 +507,7 @@ impl Scene {
         let node = &self.nodes[ix];
         let from = match node.parent {
             NIL => Rc::default(),
-            parent => self.nodes[parent].inherited.clone(),
+            parent => self.nodes[parent].inherited.inside(),
         };
         let from = match node.own_theme() {
             Some(theme) if ix != self.root => Rc::new(self.start_again(theme, &from)),
@@ -684,6 +695,30 @@ impl Scene {
     }
 }
 
+/// A layout style with the room for items of a lazy container that don't exist, and the limits of a layer, with whether it is in the window.
+pub(crate) fn adjusted(
+    base: &LayoutStyle,
+    pads: (f32, f32),
+    layer: Option<(Limits, bool)>,
+) -> LayoutStyle {
+    let mut style = base.clone();
+    style.pad.top += pads.0;
+    style.pad.bottom += pads.1;
+    if let Some((limits, in_window)) = layer {
+        style.beside = !in_window;
+        let part = |e: Extent, of: f32| match e {
+            Extent::Ratio(part) => Extent::Px(part * of),
+            other => other,
+        };
+        style.width = part(style.width, limits.anchor.width);
+        style.height = part(style.height, limits.anchor.height);
+        // `min` ignores what isn't a number, which stands for no limit.
+        style.max_width = limits.room.width.min(style.max_width);
+        style.max_height = limits.room.height.min(style.max_height);
+    }
+    style
+}
+
 /// Whether two styles are the same, limits that aren't set (NaN) included.
 fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
     // Names every field, so that a new one isn't forgotten.
@@ -708,6 +743,8 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         justify,
         axis,
         sticky,
+        clip,
+        beside,
     } = a;
     let same = |a: &f32, b: &f32| a == b || (a.is_nan() && b.is_nan());
     (width, height) == (&b.width, &b.height)
@@ -723,6 +760,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && (column_span, row_span) == (&b.column_span, &b.row_span)
         && (align, align_self) == (&b.align, &b.align_self)
         && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
+        && (clip, beside) == (&b.clip, &b.beside)
         && columns == &b.columns
 }
 

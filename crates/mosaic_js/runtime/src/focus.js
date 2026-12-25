@@ -1,7 +1,7 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, nearest, outOf, reached, tell, isHere, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
-import { frontLayer, dismissTop } from './layer.js';
+import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
+import { frontLayer, dismissTop, isBehind, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
 export const focusing = { _nodes: [], _asked: undefined };
@@ -12,41 +12,57 @@ export const setFocused = target => {
   tell(nodes.filter(n => !old.includes(n)), n => n._focus);
 };
 /** Tab also goes to links in something that is disabled. */
-export const onFocusIn = e => isDisabled(e.target) ? e.target.blur() : setFocused(e.target);
+export const onFocusIn = e => {
+  if (placing._moves || isBehind(e.target)) return;                                                                 //?LAYER
+  isDisabled(e.target) ? e.target.blur() : setFocused(e.target);
+};
 /** When the window loses the keyboard, the view keeps it. */
-export const onFocusOut = e => { if (!e.relatedTarget && document.activeElement !== e.target) setFocused() };
+export const onFocusOut = e => {
+  if (placing._moves) return;                                                                                       //?LAYER
+  if (!e.relatedTarget && document.activeElement !== e.target) setFocused();
+};
 /** At the end of a turn: a view that is gone or disabled has no focus, though not every browser tells. */
 export const checkFocus = () => {
   const [el] = focusing._nodes;
-  if (el && (!isHere(el) || isDisabled(el))) el.blur(), setFocused();
+  if (el && (!isHere(el) || isDisabled(el)
+    || isBehind(el)                                                                                                 //?LAYER
+  )) el.blur(), setFocused();
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 /** What can have the focus in some elements, in order, if it can be seen. */
-export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]'));
+export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
+  && !isBehind(el)                                                                                                  //?LAYER
+);
+/** Where Tab stops in some elements, which may be inside of each other. */
+export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
 /** To an element, or the first one in it that takes it. Asking whether one can be seen would lay out the page once more. */
 export const giveFocus = el => focusables([el]).some(el => {
   el.focus();
   return document.activeElement === el && (focusing._asked = el);
 });
-/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`. */
+/** The component `o` uses another one, which has `n` as its root. */
+export const rootOf = (n, o) => { (n._of ||= []).push(o) };
+/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
 export const focusTo = (o, id) => {
   now._focus = () => {
-    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => el._by === o && isHere(el));
+    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => (el._by === o || el._of?.includes(o)) && isHere(el));
     if (el) giveFocus(el);
+    return el;
   };
 };
 /** The same where the generator can see which node it is. */
-export const focusOn = el => { now._focus = () => giveFocus(el) };
+export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
 /** `focus.clear()` */
 export const clearFocus = () => {
   now._focus = () => {
     focusing._asked = null;
     document.activeElement.blur();
+    return true;
   };
 };
 /** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
-export const autofocus = el => { now._focus ||= () => { if (el.isConnected) giveFocus(el) } };
+export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveFocus(el) } };
 
 /** `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. */
 export const onKeyDown = e => {
@@ -55,7 +71,7 @@ export const onKeyDown = e => {
   let at = document.activeElement;
   if (!at || at === document.body) {
     // Without a focus it is for the layer in front, or the root of the program.
-    at = top._in.find(o => o._n)?._n;
+    at = top._root?._n;
     at = frontLayer() || at;                                                                                        //?LAYER
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
@@ -75,11 +91,12 @@ export const defaultKey = (e, nodes) => {
     if (name === 'a' && key === 1) return e.repeat;             //?LINK
     if (name === 'button') return e.repeat;
     if (el._click && !/^(input|textarea)$/.test(name)
-      || name === 'a'                                           //?LINK
+      || isLink(el)                                             //?LINK
     ) return e.repeat || el.click(), true;
   }
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
+  if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
   if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
   return false;

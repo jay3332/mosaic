@@ -37,6 +37,8 @@ pub fn told(items: &[Item]) -> String {
         ];
         let mut out: String = held.iter().filter(|h| h.0).map(|h| h.1).collect();
         match key.named {
+            // What shortcuts are compared with, and what is typed.
+            Character if m.control || m.meta => out.push_str(&key.base),
             Character => out.push_str(&key.text),
             Other => out.push_str("other"),
             named => out.push_str(&format!("{named:?}").to_lowercase()),

@@ -62,13 +62,13 @@ app Small {
   window Main { Home() }
 }
 >> app.setting 3:3 `name`: an app has no setting `name`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
 >>   fix (likely): use `title`: 3:3 `name` -> `title`
 >> app.setting 4:3 `verison`: an app has no setting `verison`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
 >>   fix (likely): use `version`: 4:3 `verison` -> `version`
 >> app.setting 5:3 `colour`: an app has no setting `colour`
->>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `fidelity` and `optimize`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
 
 ## the same setting twice
 component Home { "Home" }
@@ -94,12 +94,13 @@ app Small {
 }
 >> app.setting 4:8 `"com.exa mple"`: an `id` has letters, digits and `-`, joined by dots, and no ' '
 >>   note: it is the name of the app for devices and stores, such as `com.example.notes`
+>>   fix (likely): use `com.exa-mple`: 4:8 `"com.exa mple"` -> `"com.exa-mple"`
 >> app.setting 5:11 `random_title`: `random_title` prints, so a setting can't use it
 >>   note: constants are evaluated while compiling
 >> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:13 `3` -> `"3"`
 >> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
->>   note: it has `.balanced`, `.cases`, `.exact` and `.native`
+>>   note: it has `.balanced`, `.exact` and `.native`
 >> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
 >> name.not_a_value 9:11 `Home`: `Home` is a component, not a value
 
@@ -189,6 +190,7 @@ app Small {
 >> route.pattern 6:9 `"/a?b"`: a pattern ends before the `?` of an address
 >>   fix (likely): write `/a`: 6:9 `"/a?b"` -> `"/a"`
 >> route.pattern 7:9 `"/a:b"`: `:` stands at the start of a part, for the whole of it, and not inside `a:b`
+>>   fix (likely): write `/a/:b`: 7:9 `"/a:b"` -> `"/a/:b"`
 >> route.pattern 8:9 `"/*all/b"`: `*all` takes everything that follows, so it can only be the last part
 >> route.pattern 9:9 `"/:a/:a"`: the pattern has the name `a` twice
 >> route.pattern 10:9 `""`: the pattern of a route starts with `/`

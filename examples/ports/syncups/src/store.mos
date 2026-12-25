@@ -95,4 +95,5 @@ func reason(error: FileError) -> string = match error {
   case not_found => "The folder isn't there."
   case denied => "No access to the folder."
   case failed(message) => "$message."
+  case already_exists => "${error.message}."
 }

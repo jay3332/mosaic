@@ -248,7 +248,7 @@ impl Look {
             .p(PropId::FocusRing, Value::Color(0))
             .when(
                 Cond::Interaction(Interaction::Focused),
-                &[(PropId::BorderColor, Value::Color(self.accent))],
+                &PropId::BORDER_COLORS.map(|p| (p, Value::Color(self.accent))),
             )
             .with([view(NodeKind::TextInput)
                 .grow()

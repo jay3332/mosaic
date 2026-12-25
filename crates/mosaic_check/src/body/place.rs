@@ -101,7 +101,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 if self.is_entry(&read)
                     && matches!(value.kind, ast::ExprKind::None)
-                    && !matches!(self.c.kind(ty), Ty::Optional(_))
+                    && !self.has_optional_entries(&read)
                 {
                     self.remove_entry(target, value.span, span);
                     return Vec::new();
@@ -201,6 +201,14 @@ impl<'a> Body<'_, 'a> {
     /// Whether a value is `map[key]`.
     pub(super) fn is_entry(&self, value: &Expr) -> bool {
         matches!(&value.kind, ExprKind::Call(func, ..) if Some(*func) == self.c.lang.map_get)
+    }
+
+    /// Whether the values of the map in `map[key]` are optionals themselves.
+    fn has_optional_entries(&self, entry: &Expr) -> bool {
+        match *self.c.kind(entry.ty) {
+            Ty::Optional(value) => matches!(self.c.kind(self.c.underlying(value)), Ty::Optional(_)),
+            _ => false,
+        }
     }
 
     /// Reports `map[key] = none`.
@@ -513,6 +521,21 @@ impl<'a> Body<'_, 'a> {
                 self.several_places(span);
                 None
             }
+            ExprKind::Token(token) => {
+                let name = self.c.program.tokens[token].name.as_str();
+                let (group, name) = name.split_once('.').unwrap_or(("color", name));
+                self.report(
+                    Diagnostic::error(
+                        "assign.target",
+                        whole,
+                        format!("`{group}.{name}` gets its value from the theme, and nothing else can change it"),
+                    )
+                    .note(format!(
+                        "another theme can have another value, `theme Mine {{ {group} {{ {name} = … }} }}`, and `theme: Mine` shows a view with it"
+                    )),
+                );
+                None
+            }
             _ => {
                 self.not_a_place(whole, how, "the result of an expression");
                 None
@@ -745,12 +768,35 @@ impl<'a> Body<'_, 'a> {
                     );
                 }
             }
+            _ if self.hides_state(name) && self.c.text(span).starts_with(name.as_str()) => {
+                diagnostic = diagnostic
+                    .note(format!(
+                        "the component has a state with this name, which is `self.{name}` where something else has it"
+                    ))
+                    .fix(
+                        FixStatus::Likely,
+                        format!("change the state `{name}`"),
+                        span.at_start(),
+                        "self.",
+                    );
+            }
             _ => {
                 diagnostic = diagnostic.note(copy_in_var(name));
             }
         }
         self.report(diagnostic);
         false
+    }
+
+    /// Whether the component around has a state with the name of a variable.
+    fn hides_state(&self, name: Symbol) -> bool {
+        let member = self
+            .comp()
+            .and_then(|comp| self.c.comps[comp].members.get(&name));
+        matches!(
+            member.map(|m| &m.kind),
+            Some(InstanceKind::Cell(_, Change::Assigned))
+        )
     }
 
     /// Notes what the names of a loop are copies of.

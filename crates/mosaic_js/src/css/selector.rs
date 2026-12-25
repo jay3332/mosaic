@@ -363,7 +363,7 @@ impl Selectors<'_, '_, '_> {
                 Fact::State(what) => self.state(*what, form, &meaning).text(),
                 Fact::Attribute(text) => (*text).to_string(),
                 Fact::Switch(s) => format!(".{}", self.symbols.mark(switch(s))),
-                Fact::Content(child, all) => {
+                Fact::Content(child, _, all) => {
                     let ways = self.inside(view, ViewId(*child), all, switch)?;
                     let ways: Vec<String> = ways.iter().map(Inside::text).collect();
                     match ways.as_slice() {
@@ -423,7 +423,7 @@ impl Selectors<'_, '_, '_> {
         let mut deeper: Vec<(ViewId, &All, bool)> = Vec::new();
         for term in all {
             match &term.fact {
-                Fact::Content(child, all) => deeper.push((ViewId(*child), all, term.holds)),
+                Fact::Content(child, _, all) => deeper.push((ViewId(*child), all, term.holds)),
                 Fact::State(what) => match (self.state(*what, form, &meaning), term.holds) {
                     (Said::Own(_), _) => simple.push(term.clone()),
                     (Said::Field(text, _), true) => field += &text,

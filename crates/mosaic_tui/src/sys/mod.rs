@@ -8,11 +8,11 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub(crate) use unix::{Terminal, Wake, nudge, restore};
+pub(crate) use unix::{Terminal, Wake, nudge, restore, utc_offset};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::{Terminal, Wake, nudge, restore};
+pub(crate) use windows::{Terminal, Wake, nudge, restore, utc_offset};
 
 /// Why waiting ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,6 +92,10 @@ fn clipboard_tools() -> Vec<Tool> {
 fn command(name: &str) -> Command {
     let mut command = Command::new(name);
     command.stderr(Stdio::null());
+    if cfg!(target_os = "macos") {
+        // Without any locale, `pbcopy` and `pbpaste` take text for that of a Mac from before 2001.
+        command.env("LC_ALL", "en_US.UTF-8");
+    }
     command
 }
 

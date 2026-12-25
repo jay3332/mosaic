@@ -9,7 +9,7 @@ use std::path::Path;
 use common::{check_all, project, sound};
 use mosaic_ir::{CompId, print};
 
-/// Without the numbers of functions, which change with every other function.
+/// Without the numbers of functions, which change with every other function, and with those of templates from 1 on.
 fn without_numbers(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -23,7 +23,46 @@ fn without_numbers(text: &str) -> String {
         out.push_str(if is_number { "" } else { "#" });
         rest = &after[skip..];
     }
-    out + rest
+    templates_from_one(&(out + rest))
+}
+
+/// `use.96` is the template that has that place among those of the program and the library.
+fn templates_from_one(text: &str) -> String {
+    let mut parts = text.split("use.");
+    let mut out = parts.next().unwrap_or("").to_string();
+    let mut known: Vec<&str> = Vec::new();
+    for part in parts {
+        let digits = part.bytes().take_while(u8::is_ascii_digit).count();
+        let (number, after) = part.split_at(digits);
+        out.push_str("use.");
+        if digits > 0 {
+            let place = known.iter().position(|n| *n == number);
+            let place = place.unwrap_or_else(|| {
+                known.push(number);
+                known.len() - 1
+            });
+            out.push_str(&(place + 1).to_string());
+        }
+        out.push_str(after);
+    }
+    out
+}
+
+/// Styles counted from 0 in the order in which a text names them. Their numbers change with every other style.
+fn count_styles(text: &str) -> String {
+    let mut parts = text.split("use.");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut seen: Vec<&str> = Vec::new();
+    for part in parts {
+        let end = part.find(|c: char| !c.is_ascii_digit());
+        let (number, rest) = part.split_at(end.unwrap_or(part.len()));
+        let at = seen.iter().position(|n| *n == number).unwrap_or_else(|| {
+            seen.push(number);
+            seen.len() - 1
+        });
+        out.push_str(&format!("use.{at}{rest}"));
+    }
+    out
 }
 
 /// The component `Page` of a program, and copies.
@@ -49,7 +88,7 @@ fn page(source: &str) -> String {
     }
     let problems = sound(checked.program);
     assert!(problems.is_empty(), "{problems:#?}\nin {source}");
-    shown
+    count_styles(&shown)
 }
 
 #[test]

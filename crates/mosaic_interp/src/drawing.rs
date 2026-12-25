@@ -10,7 +10,7 @@ use mosaic_paint::Point as PathPoint;
 use mosaic_scene::{Cap, Font, ImageRef, Paint, Path, Point, Rect, Stop, Stroke};
 
 use crate::Value;
-use crate::value::{Image, same_image};
+use crate::value::{Image, float_bits, same_image};
 
 /// The pictures of a running program, which the scene knows by number.
 #[derive(Default)]
@@ -51,16 +51,22 @@ impl Hash for Key {
             Image::Url(text) | Image::Asset(text) => text.hash(state),
             Image::Bytes(bytes) => bytes.to_bytes().hash(state),
             Image::Pixels(width, colors) => (width, colors.to_bytes()).hash(state),
+            Image::Values(width, values) => {
+                width.hash(state);
+                float_bits(values).for_each(|bits| bits.hash(state));
+            }
         }
     }
 }
 
 /// How much is freed when a picture is forgotten. Only those that a program makes are, because it can make a new one for every frame.
 fn size_of(image: &Image) -> Option<usize> {
-    let Image::Pixels(_, colors) = image else {
-        return None;
-    };
-    Some(colors.len() + 256)
+    match image {
+        Image::Pixels(_, colors) => Some(colors.len() + 256),
+        // Those here, and what is painted.
+        Image::Values(_, values) => Some(values.len() * (std::mem::size_of::<Value>() + 8) + 256),
+        Image::Url(_) | Image::Bytes(_) | Image::Asset(_) => None,
+    }
 }
 
 impl Images {

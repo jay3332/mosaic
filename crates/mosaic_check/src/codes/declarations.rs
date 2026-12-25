@@ -347,15 +347,15 @@ kernel double(n: int) -> int {
         "`verify exhaustive` runs both versions for every input, which works for up to 32 bits together. Give the parameters smaller types or conditions, let the solver decide with `verify solver`, or try some of them with `verify sampled(10000)`.",
         r#"
 kernel sum(a: int, b: int) -> int {
-  reference = wrapping_add(a, b)
-  impl portable = wrapping_add(b, a)
+  reference = a.wrapping_add(b)
+  impl portable = b.wrapping_add(a)
   verify exhaustive
 }
 "#,
         r#"
 kernel sum(a: int, b: int) -> int {
-  reference = wrapping_add(a, b)
-  impl portable = wrapping_add(b, a)
+  reference = a.wrapping_add(b)
+  impl portable = b.wrapping_add(a)
   verify solver
 }
 "#,
@@ -381,15 +381,15 @@ kernel apply(factor: int, n: int) -> int {
         "The solver found neither a proof that the versions agree nor an input for which they don't. Products of several inputs are often too hard. Give the inputs a smaller range, try them all with `verify exhaustive`, or some of them with `verify sampled(10000)`.",
         r#"
 kernel product(a: int, b: int, c: int) -> int {
-  reference = wrapping_mul(wrapping_mul(a, b), c)
-  impl portable = wrapping_mul(a, wrapping_mul(b, c))
+  reference = a.wrapping_mul(b).wrapping_mul(c)
+  impl portable = a.wrapping_mul(b.wrapping_mul(c))
   verify solver
 }
 "#,
         r#"
 kernel product(a: int, b: int, c: int) -> int {
-  reference = wrapping_mul(wrapping_mul(a, b), c)
-  impl portable = wrapping_mul(a, wrapping_mul(b, c))
+  reference = a.wrapping_mul(b).wrapping_mul(c)
+  impl portable = a.wrapping_mul(b.wrapping_mul(c))
   verify sampled(10000)
 }
 "#,

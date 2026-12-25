@@ -1,0 +1,463 @@
+//! Which element of HTML each view is, by the table "Elements" in `runtime/CSS.md`.
+
+use mosaic_abi::{EventId, NodeKind, PropId, Role};
+use mosaic_ir::style::{Events, Layer, Style, StyleValue};
+use mosaic_ir::{Const, Expr, ExprKind, Node, Program};
+
+use crate::css::Meaning;
+
+/// What a view says about itself, with everything that calls say about it.
+pub(super) struct Facts {
+    kind: NodeKind,
+    events: Events,
+    /// Its role, if that is always the same.
+    pub role: Option<Role>,
+    /// It can have others.
+    role_changes: bool,
+    level: Option<i64>,
+    has_href: bool,
+    /// It can always have the focus.
+    is_stop: bool,
+    /// Pressing it always does something.
+    clicks: bool,
+    pub can_be_disabled: bool,
+    is_modal: bool,
+    is_multiline: bool,
+    pub is_layer: bool,
+    /// People can get to it with a key.
+    pub takes_focus: bool,
+    pub has_exit: bool,
+    takes_text: bool,
+}
+
+/// What is in a view, whatever is between them.
+pub(super) struct Inside {
+    pub has_focus: bool,
+    pub has_layer: bool,
+    /// All that is directly in it are items of a list.
+    pub is_list: bool,
+}
+
+/// The value of a property, if it is always the same and there is one.
+pub(in crate::code) fn constant(style: &Style, prop: PropId) -> Option<&Expr> {
+    let value = style.base.iter().find(|(p, _)| *p == prop)?;
+    let is_changed = || {
+        let mut rules = style.rules.iter().flat_map(|rule| &rule.values);
+        rules.any(|(p, _)| *p == prop)
+    };
+    match &value.1 {
+        StyleValue::Const(value) if !is_changed() => Some(bare(value.expr())),
+        _ => None,
+    }
+}
+
+/// Whether a style says anything about a property.
+pub(in crate::code) fn has(style: &Style, prop: PropId) -> bool {
+    let mut all = (style.rules.iter())
+        .flat_map(|rule| &rule.values)
+        .chain(&style.base);
+    all.any(|(p, _)| *p == prop)
+}
+
+/// A value without what only its type is about.
+pub(in crate::code) fn bare(mut e: &Expr) -> &Expr {
+    while let ExprKind::Some(inner)
+    | ExprKind::Convert(
+        mosaic_ir::Conversion::Wrap | mosaic_ir::Conversion::Refine | mosaic_ir::Conversion::Retag,
+        inner,
+    ) = &e.kind
+    {
+        e = inner;
+    }
+    e
+}
+
+/// The number of a constant case.
+pub(in crate::code) fn case(e: &Expr) -> Option<u32> {
+    match &bare(e).kind {
+        ExprKind::Variant(case, _) => Some(*case),
+        ExprKind::Const(Const::Int(case)) => u32::try_from(*case).ok(),
+        _ => None,
+    }
+}
+
+pub(in crate::code) fn boolean(e: &Expr) -> Option<bool> {
+    match &bare(e).kind {
+        ExprKind::Const(Const::Bool(b)) => Some(*b),
+        _ => None,
+    }
+}
+
+pub(in crate::code) fn integer(e: &Expr) -> Option<i64> {
+    match &bare(e).kind {
+        ExprKind::Const(Const::Int(i)) => i64::try_from(*i).ok(),
+        _ => None,
+    }
+}
+
+pub(in crate::code) fn text(e: &Expr) -> Option<&'static str> {
+    match &bare(e).kind {
+        ExprKind::Const(Const::Str(text)) => Some(text.as_str()),
+        ExprKind::None => Some(""),
+        _ => None,
+    }
+}
+
+/// What a view has wherever its component is used, and not only where a call adds it.
+#[derive(Clone, Copy)]
+pub(in crate::code) struct Sure {
+    pub role: bool,
+    pub click: bool,
+    pub focusable: bool,
+}
+
+impl Facts {
+    pub fn new(
+        _: &Program,
+        node: &Node,
+        layer: &Layer<'_>,
+        style: &Style,
+        calls: &[(&Layer<'_>, &Style)],
+        sure: Sure,
+    ) -> Self {
+        let mut events = layer.events;
+        for (layer, _) in calls {
+            layer.events.iter().for_each(|event| events.insert(event));
+        }
+        let styles = || std::iter::once(style).chain(calls.iter().map(|(_, style)| *style));
+        let is_set = |prop| {
+            styles().any(|style| {
+                has(style, prop) && constant(style, prop).is_none_or(|e| boolean(e) != Some(false))
+            })
+        };
+        let given = styles().filter(|style| has(style, PropId::Role)).count();
+        let role = if given == 1 {
+            let mut found = styles().filter_map(|style| constant(style, PropId::Role));
+            found
+                .next()
+                .and_then(case)
+                .and_then(|case| Role::from_u8(case as u8))
+        } else {
+            None
+        };
+        let role_changes = given > 0 && (role.is_none() || !sure.role);
+        let level = || styles().find_map(|style| constant(style, PropId::Level));
+        let has_href = styles().any(|style| {
+            has(style, PropId::Href)
+                && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
+        });
+        let takes_text = node.kind == NodeKind::TextInput;
+        let is_focusable = is_set(PropId::Focusable);
+        Self {
+            kind: node.kind,
+            role: role.filter(|role| *role != Role::None && !role_changes),
+            role_changes,
+            level: level().and_then(integer),
+            has_href,
+            is_stop: is_focusable && sure.focusable,
+            clicks: sure.click,
+            can_be_disabled: is_set(PropId::Disabled),
+            is_modal: is_set(PropId::Modal),
+            is_multiline: is_set(PropId::Multiline),
+            is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
+            takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
+            has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
+            takes_text,
+            events,
+        }
+    }
+
+    fn is_pressed(&self) -> bool {
+        use EventId as E;
+        [
+            E::Click,
+            E::DoubleClick,
+            E::LongPress,
+            E::ContextMenu,
+            E::Drag,
+            E::PointerDown,
+            E::PointerMove,
+        ]
+        .iter()
+        .any(|event| self.events.contains(*event))
+    }
+}
+
+/// The element of a view.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::code) struct Element {
+    /// The name of the outermost one, or `""` for what the form of the view says.
+    pub tag: &'static str,
+    /// What `<div>` is called in it.
+    plain: &'static str,
+    /// The value of `role` in the HTML.
+    pub role: Option<&'static str>,
+    /// `aria-level`
+    pub level: Option<i64>,
+    /// It has `tabindex=0`, because it wouldn't take the focus by itself.
+    pub is_stop: bool,
+    /// The program sets the role.
+    pub sets_role: bool,
+    /// Only some calls of its component give it a handler for clicks, and those make it a button.
+    pub sets_click: bool,
+    /// `disabled` is an attribute.
+    pub has_disabled: bool,
+    pub is_multiline: bool,
+    pub can_be_item: bool,
+    pub disabled_around: bool,
+    pub focus_inside: bool,
+    pub has_leaving: bool,
+    takes_drops: bool,
+    is_pressed: bool,
+}
+
+/// The value of the attribute `role`, or nothing.
+pub(in crate::code) const fn aria(role: Role) -> &'static str {
+    match role {
+        Role::None | Role::Text => "",
+        Role::Image => "img",
+        Role::TextField => "textbox",
+        Role::SearchField => "searchbox",
+        Role::RadioGroup => "radiogroup",
+        Role::Stepper => "spinbutton",
+        Role::Progress => "progressbar",
+        Role::ComboBox => "combobox",
+        Role::ListBox => "listbox",
+        Role::ListItem => "listitem",
+        Role::TreeItem => "treeitem",
+        Role::TableRow => "row",
+        Role::ColumnHeader => "columnheader",
+        Role::TabList => "tablist",
+        Role::TabPanel => "tabpanel",
+        Role::MenuBar => "menubar",
+        Role::MenuItem => "menuitem",
+        Role::AlertDialog => "alertdialog",
+        Role::Footer => "contentinfo",
+        Role::Aside => "complementary",
+        other => other.name(),
+    }
+}
+
+/// The words of [`aria`] for all roles, by number, for roles that the program computes.
+pub(in crate::code) fn aria_words() -> Vec<&'static str> {
+    Role::ALL.iter().map(|role| aria(*role)).collect()
+}
+
+impl Element {
+    pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
+        use Role as R;
+        let has_click = facts.clicks;
+        let role = facts.role;
+        let mut out = Self {
+            plain: "div",
+            takes_drops: facts.events.contains(EventId::Drop),
+            is_pressed: facts.is_pressed(),
+            is_multiline: facts.is_multiline,
+            sets_role: facts.role_changes,
+            sets_click: facts.events.contains(EventId::Click) && !has_click,
+            ..Self::default()
+        };
+        let known = |role: Role| Some(aria(role)).filter(|word| !word.is_empty());
+        let other_stop = has_click || facts.is_stop;
+        if matches!(
+            facts.kind,
+            NodeKind::TextInput | NodeKind::Canvas | NodeKind::Custom | NodeKind::Platform
+        ) || matches!(facts.kind, NodeKind::Image | NodeKind::Icon)
+            && !facts.has_href
+            && !has_click
+        {
+            out.role = role
+                .and_then(known)
+                .filter(|_| !facts.takes_text || role != Some(R::TextField));
+            out.is_stop = other_stop && !facts.takes_text;
+            return out;
+        }
+        if facts.kind == NodeKind::Layer {
+            out.tag = if facts.is_modal { "dialog" } else { "div" };
+            out.role = role
+                .filter(|role| !(facts.is_modal && *role == R::Dialog))
+                .and_then(known);
+            out.is_stop = other_stop;
+            return out;
+        }
+        if facts.has_href {
+            if inside.has_focus || facts.role_changes {
+                (out.role, out.is_stop) = (Some("link"), true);
+            } else {
+                out.tag = "a";
+                out.plain = "span";
+                out.role = role.filter(|role| *role != R::Link).and_then(known);
+            }
+            return out;
+        }
+        let is_control = matches!(
+            role,
+            Some(
+                R::Checkbox
+                    | R::Switch
+                    | R::Radio
+                    | R::Tab
+                    | R::Option
+                    | R::MenuItem
+                    | R::ComboBox
+                    | R::TreeItem
+            )
+        );
+        let is_button = !facts.role_changes
+            && (role == Some(R::Button) || has_click && (role.is_none() || is_control));
+        if is_button {
+            let word = role.filter(|role| *role != R::Button).and_then(known);
+            if inside.has_focus || inside.has_layer || facts.kind == NodeKind::Span {
+                out.role = Some(word.unwrap_or("button"));
+                out.is_stop = other_stop;
+            } else {
+                out.tag = "button";
+                out.plain = "span";
+                out.role = word;
+                out.has_disabled = true;
+            }
+            return out;
+        }
+        out.is_stop = other_stop;
+        out.role = role.and_then(known);
+        if facts.role_changes && has_click && facts.role.is_none() {
+            out.role = Some("button");
+        }
+        let is_text = facts.kind == NodeKind::Text;
+        match role {
+            Some(R::Heading) => match facts.level.unwrap_or(2) {
+                level @ 1..=6 => {
+                    out.tag = ["h1", "h2", "h3", "h4", "h5", "h6"][level as usize - 1];
+                    out.plain = "span";
+                    out.role = None;
+                }
+                level => out.level = Some(level),
+            },
+            None if is_text && facts.level.is_some_and(|level| (1..=6).contains(&level)) => {
+                let level = facts.level.unwrap_or(2);
+                out.tag = ["h1", "h2", "h3", "h4", "h5", "h6"][level as usize - 1];
+            }
+            Some(R::List) if inside.is_list && !is_text => {
+                (out.tag, out.role) = ("ul", None);
+            }
+            Some(R::ListItem) => out.can_be_item = true,
+            Some(R::Main) => (out.tag, out.role) = ("main", None),
+            Some(R::Navigation) => (out.tag, out.role) = ("nav", None),
+            Some(R::Aside) => (out.tag, out.role) = ("aside", None),
+            Some(R::Article) => (out.tag, out.role) = ("article", None),
+            Some(R::Region) => (out.tag, out.role) = ("section", None),
+            Some(R::Search) => (out.tag, out.role) = ("search", None),
+            _ => {}
+        }
+        if facts.can_be_disabled && inside.has_focus && out.tag.is_empty() && !is_text {
+            out.tag = "fieldset";
+            out.has_disabled = true;
+        }
+        out
+    }
+
+    /// It is in a list, and nowhere else.
+    pub fn make_item(&mut self) {
+        (self.tag, self.role, self.can_be_item) = ("li", None, false);
+    }
+
+    /// Whether HTML has only text in it.
+    pub fn is_phrasing(&self) -> bool {
+        matches!(
+            self.tag,
+            "button" | "a" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
+        )
+    }
+
+    /// It is in a button, a link or a heading.
+    pub fn make_phrasing(&mut self) {
+        self.plain = "span";
+        if matches!(
+            self.tag,
+            "main" | "nav" | "aside" | "article" | "section" | "search" | "ul" | "li" | "fieldset"
+        ) {
+            // Their meaning doesn't count inside of a control.
+            self.tag = "";
+            self.has_disabled = false;
+        }
+    }
+
+    /// The names of the elements that the form of a view has.
+    pub fn names_in(&self, kind: NodeKind, form: crate::css::Form) -> Vec<&'static str> {
+        let mut names = form.elements(kind).to_vec();
+        for name in &mut names {
+            match *name {
+                "div" => *name = self.plain,
+                "p" if self.plain == "span" => *name = "span",
+                "input" if self.is_multiline => *name = "textarea",
+                _ => {}
+            }
+        }
+        if !self.tag.is_empty() {
+            names[0] = self.tag;
+        }
+        names
+    }
+
+    /// All names that the elements of a view may have.
+    pub fn names(&self, node: &Node) -> Vec<&'static str> {
+        let mut names = self.names_in(node.kind, crate::css::Form::One);
+        names.push(self.plain);
+        match node.kind {
+            NodeKind::TextInput => names.push(if self.is_multiline {
+                "textarea"
+            } else {
+                "input"
+            }),
+            NodeKind::Image => names.push("img"),
+            NodeKind::Icon => names.push("svg"),
+            NodeKind::Canvas => names.push("canvas"),
+            _ => {}
+        }
+        names
+    }
+
+    /// What the HTML says about the state of the view.
+    pub fn meaning(&self, node: &Node, layer: &Layer<'_>) -> Meaning {
+        let is_button = self.tag == "button" && self.role.is_none();
+        Meaning {
+            has_disabled: self.has_disabled,
+            disabled_around: self.disabled_around,
+            focus_inside: self.focus_inside || node.kind == NodeKind::TextInput,
+            takes_drops: self.takes_drops || layer.events.contains(EventId::Drop),
+            is_pressed: self.is_pressed && self.tag != "button",
+            has_theme: has_theme(node),
+            has_leaving: self.has_leaving,
+            checked: if is_button {
+                "[aria-pressed=true]"
+            } else {
+                "[aria-checked=true]"
+            },
+            selected: self.selected(),
+        }
+    }
+
+    /// How the element says that it is selected.
+    pub fn selected(&self) -> &'static str {
+        if self.tag == "a" {
+            "[aria-current=page]"
+        } else if has_selected(self.role) {
+            "[aria-selected=true]"
+        } else {
+            "[aria-current=true]"
+        }
+    }
+}
+
+/// Whether `aria-selected` means something for this role.
+fn has_selected(role: Option<&str>) -> bool {
+    matches!(
+        role,
+        Some("option" | "tab" | "row" | "gridcell" | "columnheader" | "treeitem" | "cell")
+    )
+}
+
+/// Whether a view has the argument `theme`.
+pub(in crate::code) fn has_theme(node: &Node) -> bool {
+    node.attrs.iter().any(|attr| attr.prop.name() == "theme")
+}

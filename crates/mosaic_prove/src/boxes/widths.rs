@@ -102,12 +102,12 @@ impl Geometry {
         let inside = match &content {
             Content::Text(text) if natural => text.natural.clone(),
             Content::Text(text) => text.least.clone(),
-            Content::Field(_) if natural => FIELD_WIDTH.into(),
+            Content::Field(..) if natural => FIELD_WIDTH.into(),
             Content::Image { loaded, width, .. } if natural => {
                 self.cx.only_if(loaded, width.clone())
             }
             Content::Icon(size) if natural => size.clone(),
-            Content::Field(_) | Content::Image { .. } | Content::Icon(_) => Term::zero(),
+            Content::Field(..) | Content::Image { .. } | Content::Icon(_) => Term::zero(),
             Content::Nothing | Content::Unknown => {
                 let model = self.model(id);
                 match model {
@@ -119,7 +119,12 @@ impl Geometry {
                 }
             }
         };
-        inside + style.inset_x()
+        let whole = inside + style.inset_x();
+        if natural || self.is_image(id) || self.is_icon(id) {
+            return whole;
+        }
+        let cut = self.frame_x(id);
+        self.cx.ite(&style.clip, cut, whole)
     }
 
     /// Content width of a container whose children lie on a line or in one place.
@@ -162,15 +167,20 @@ impl Geometry {
 
     /// What a child adds to the natural or least width of its parent.
     pub(crate) fn contribution(&mut self, id: NodeId, natural: bool) -> Term {
+        let around = self.node(id).parent.map(|parent| self.model(parent));
         if self.is_unknown(id) {
-            return if natural {
+            let adds = if natural {
                 self.natural_width(id)
             } else {
                 self.least_width(id)
             };
+            return if around == Some(Model::Box) {
+                self.beside_others(id, adds)
+            } else {
+                adds
+            };
         }
         let wants = self.wants(id);
-        let around = self.node(id).parent.map(|parent| self.model(parent));
         let limited = self.pick(&wants.x, |g, x| {
             let width = match x {
                 Ext::Px(v) => v.clone(),
@@ -184,9 +194,13 @@ impl Geometry {
             Some(Model::ScrollBoth) if natural => {
                 wants.x.is(|x| !matches!(x, Ext::Px(_) | Ext::Part(_)))
             }
-            Some(Model::Box) if !natural => {
-                let adds = limited;
-                return self.least_in_cell(id, adds);
+            Some(Model::Box) => {
+                let adds = if natural {
+                    limited
+                } else {
+                    self.least_in_cell(id, limited)
+                };
+                return self.beside_others(id, adds);
             }
             _ => return limited,
         };
@@ -196,6 +210,16 @@ impl Geometry {
         }
         let content = self.content_width(id, true);
         self.cx.ite(&whole, content, limited)
+    }
+
+    /// What a child adds to the width of its `Box`, if it adds this much where it doesn't fill the box or nothing else is in it.
+    fn beside_others(&mut self, id: NodeId, adds: Term) -> Term {
+        let fills = self.fills_beside_others(id, true);
+        if crate::math::is_false(&fills) {
+            return adds;
+        }
+        let least = self.limit_width(id, Term::zero());
+        self.cx.ite(&fills, least, adds)
     }
 
     /// What a child adds to the least width of a cell.
@@ -299,6 +323,10 @@ impl Geometry {
 
     fn hugging_width(&mut self, id: NodeId, space: &Term) -> Term {
         let natural = self.content_width(id, true);
+        if self.node(id).kind == NodeKind::Text {
+            // A word that is longer than its place breaks.
+            return self.cx.min([natural, space.clone()]);
+        }
         let least = self.content_width(id, false);
         let most = self.cx.max([space.clone(), least]);
         self.cx.min([natural, most])
@@ -313,11 +341,18 @@ impl Geometry {
 
     /// The width of a node.
     pub(crate) fn find_width(&mut self, id: NodeId) -> Term {
+        let kind = self.node(id).kind;
         if self.is_unknown(id) {
+            let parent = self.node(id).parent;
+            if kind != NodeKind::Layer
+                && let Some(parent) = parent
+                && self.model(parent) == Model::Row
+            {
+                return self.share(id, true);
+            }
             let why = self.cx.note("the width of something unknown");
             return self.cx.loose_real(why, Range::from(0));
         }
-        let kind = self.node(id).kind;
         if kind == NodeKind::Layer {
             return self.layer_width(id);
         }

@@ -4,6 +4,7 @@
 //! in `runtime`.
 
 mod analysis;
+mod circles;
 pub mod code;
 mod context;
 pub mod driver;
@@ -16,7 +17,12 @@ mod names;
 mod parallel;
 pub mod services;
 pub mod target;
+pub mod testing;
 pub mod types;
+pub mod views;
+pub mod whole;
+
+use std::borrow::Cow;
 
 use mosaic_base::SourceMap;
 use mosaic_ir::{FuncId, Program};
@@ -28,6 +34,8 @@ pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
 pub use target::Target;
+pub use views::Roots;
+pub use whole::{Whole, build};
 
 /// The C text of a program.
 #[derive(Clone, Debug, Default)]
@@ -44,6 +52,34 @@ pub struct Output {
 pub fn generate(program: &Program, sources: &SourceMap, options: &Options) -> Output {
     generate_with(program, sources, options, &NoHost, |_| {
         (options.exports.clone(), Vec::new())
+    })
+}
+
+/// Translates a whole program: the components and functions that `roots` names, everything that they need, and `main` if it is an app.
+pub fn generate_program(
+    program: &Program,
+    sources: &SourceMap,
+    options: &Options,
+    roots: Roots,
+) -> Output {
+    parallel::with_stack(|| {
+        // A `mount` with `defer`s of its own is a task that stays until its instance is removed, even if it never waits.
+        let stay: Vec<FuncId> = (program.comps.iter().flat_map(|comp| &comp.mounts).copied())
+            .filter(|func| !program.funcs[*func].is_async)
+            .filter(|func| !code::task::lasting(program, *func).is_empty())
+            .collect();
+        let mut program = Cow::Borrowed(program);
+        for func in stay {
+            program.to_mut().funcs[func].is_async = true;
+        }
+        let cx = Cx::new(&program, sources, options);
+        let mut funcs = options.exports.clone();
+        funcs.extend(&roots.funcs);
+        let items: Vec<Item> = roots.is_app.then_some(Item::App).into_iter().collect();
+        let views = views::Views::new(&cx, roots);
+        let mut output = file::assemble(&cx, &views, &funcs, &items);
+        code::locale::add_languages(&cx, &mut output);
+        output
     })
 }
 

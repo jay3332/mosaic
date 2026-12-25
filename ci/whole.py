@@ -60,26 +60,70 @@ OPTIMIZED = ["mosaic_paint", "mosaic_layout", "mosaic_text", "mosaic_solver", "m
 PATIENCE = 3600
 
 
+# The processes that run now. Each leads a group with all that it has started.
+RUNNING = set()
+
+# How much memory a command may take with all that it has started. Beyond it the system would end something, perhaps another part.
+MEMORY = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2 if os.path.exists("/proc/self/stat") else None
+
+
+def memory_of(group):
+    """What the processes of a group have in memory. Not what they have asked for: programs with AddressSanitizer reserve
+    terabytes that they never use, so a limit of the system doesn't do."""
+    pages = 0
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text("utf-8", "replace").rpartition(")")[2].split()
+        except OSError:
+            continue
+        if int(fields[2]) == group:
+            pages += int(fields[21])
+    return pages * os.sysconf("SC_PAGE_SIZE")
+
+
+def finish(process, patience):
+    """Waits for a process. Gives the number that it ends with, or none, and why it didn't come to its end."""
+    end = time.time() + patience
+    while time.time() < end:
+        try:
+            return process.wait(2), ""
+        except subprocess.TimeoutExpired:
+            if MEMORY and memory_of(process.pid) > MEMORY:
+                return None, f"\nstopped, because it took more than {MEMORY >> 30} GB of memory"
+    return None, f"\nstopped, because it took longer than {patience} s"
+
+
+def end_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
 def run(command, folder=ROOT, more=None, patience=PATIENCE):
-    """Runs a command to its end: the number that it ends with, or none if it took too long, and all that it said."""
+    """Runs a command to its end: the number that it ends with, or none if it was stopped, and all that it said."""
     with tempfile.TemporaryFile() as said:
         process = subprocess.Popen(
             [str(word) for word in command], cwd=folder, env={**ENVIRONMENT, **(more or {})}, stdin=subprocess.DEVNULL,
             stdout=said, stderr=subprocess.STDOUT, start_new_session=True,
         )
+        RUNNING.add(process)
         try:
-            code = process.wait(patience)
-        except subprocess.TimeoutExpired:
-            code = None
+            code, why = finish(process, patience)
         finally:
             # Programs that a test has started and forgotten would go on forever.
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            end_group(process)
             process.wait()
+            RUNNING.discard(process)
         said.seek(0)
-        return code, said.read().decode("utf-8", "replace")
+        return code, said.read().decode("utf-8", "replace") + why
+
+
+def stop(*_):
+    """Ends all that runs. The results so far are kept."""
+    for process in list(RUNNING):
+        end_group(process)
+    os._exit(1)
 
 
 def end_of(text, lines=30):
@@ -99,6 +143,10 @@ def fails(result):
     return not result.startswith(("ok", "left out", "unsteady"))
 
 
+def file_of(name):
+    return re.sub(r"[^\w.-]", "_", name)
+
+
 class Kept:
     """The results of a part for the last states of the files, in a file of its own."""
 
@@ -106,7 +154,7 @@ class Kept:
 
     def __init__(self, part):
         self.key = part.key
-        self.path = KEPT / (re.sub(r"[^\w.-]", "_", part.name) + ".json")
+        self.path = KEPT / (file_of(part.name) + ".json")
         self.all = json.loads(self.path.read_text("utf-8")) if self.path.exists() else {}
 
     def get(self):
@@ -255,7 +303,7 @@ def read_tests(code, text):
         if cases.get(name, "ok") == "ok" and summary and int(summary[-1][2]):
             cases[name] = "failed:\n" + "\n".join(words[name][:60]).strip()
     if code is None:
-        cases["(the program)"] = f"took more than {PATIENCE} s:\n{end_of(text)}"
+        cases["(the program)"] = f"didn't end:\n{end_of(text)}"
     elif not summary:
         if code:
             cases["(the program)"] = f"ended with {code}:\n{end_of(text)}"
@@ -280,8 +328,9 @@ def in_other_ways(binary):
         ("mosaic_compute", "lists"): older,
         ("mosaic_compute", "painting"): older,
         ("mosaic_js", "css"): ("in a browser", {"MOSAIC_BROWSER": "1"}, []),
-        ("mosaic_tui", "terminal"): ("in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]) if shutil.which("tmux") else None,
     }
+    if shutil.which("tmux"):
+        of["mosaic_tui", "terminal"] = "in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]
     if path := browser():
         of["mosaic_text", "chromium"] = "in a browser", {"CHROMIUM": path}, []
         alone = "in a browser", {"MOSAIC_CHROME": path, "MOSAIC_SOFTWARE": "1"}, ["--ignored", "--test-threads=1"]
@@ -290,14 +339,16 @@ def in_other_ways(binary):
 
 
 def rust(files, binaries):
-    folders = sorted({name.split("/")[0] for name in files.of if "/" in name} - {"crates", "docs"} | {"docs/guide", "docs/design"})
+    folders = {name.split("/")[0] for name in files.of if "/" in name} - {"crates", "docs"}
+    folders = sorted(folders | {"docs/guide", "docs/design"})
     for binary in binaries:
         # Many tests read programs of the library, examples or chapters. They run again when these have changed.
         code = "".join(path.read_text("utf-8", "replace") for path in sorted(binary.folder.rglob("*.rs")))
         reads = [folder for folder in folders if re.search(rf"\b{re.escape(folder)}[/\"]", code)]
         key = hashlib.sha1(binary.path.read_bytes()).hexdigest()[:16]
         key += files.key(f"crates/{binary.crate}/", *(f"{folder}/" for folder in reads))
-        about = {"CARGO_MANIFEST_DIR": str(binary.folder), "CARGO_PKG_NAME": binary.crate, "CARGO": shutil.which("cargo") or "cargo"}
+        about = {"CARGO_MANIFEST_DIR": str(binary.folder), "CARGO_PKG_NAME": binary.crate}
+        about["CARGO"] = shutil.which("cargo") or "cargo"
         if binary.out:
             about["OUT_DIR"] = binary.out
         for way, more, words in in_other_ways(binary):
@@ -322,7 +373,8 @@ def documentation(files):
     for folder in sorted((ROOT / "crates").iterdir()):
         if not (folder / "src/lib.rs").exists():
             continue
-        if not any(re.search(r"^\s*//[/!] *```", path.read_text("utf-8", "replace"), re.M) for path in folder.glob("src/**/*.rs")):
+        code = "".join(path.read_text("utf-8", "replace") for path in folder.glob("src/**/*.rs"))
+        if not re.search(r"^\s*//[/!] *```", code, re.M):
             continue
 
         def work(folder=folder):
@@ -339,7 +391,7 @@ def programs():
     found = {"std": [ROOT / "std"]}
     for path in sorted((ROOT / "examples").glob("*.mos")):
         found[f"examples/{path.name}"] = [path]
-    for manifest in sorted([*ROOT.glob("examples/**/mosaic.toml"), *ROOT.glob("site/**/mosaic.toml"), *ROOT.glob("bench/**/mosaic.toml")]):
+    for manifest in sorted(path for folder in ("examples", "site", "bench") for path in (ROOT / folder).rglob("mosaic.toml")):
         if "node_modules" not in manifest.parts and ".mosaic" not in manifest.parts:
             found[manifest.parent.relative_to(ROOT).as_posix()] = [manifest.parent]
     return found
@@ -349,7 +401,7 @@ def answer(*words):
     """What the command says with `--json`: its value, or what went wrong."""
     code, text = run([MOSAIC, *words], patience=600)
     if code is None:
-        return None, "took more than 600 s"
+        return None, f"didn't end:\n{end_of(text)}"
     try:
         return json.loads(text), None
     except ValueError:
@@ -357,7 +409,7 @@ def answer(*words):
 
 
 def describe(problem):
-    return f"{problem.get('file')}:{problem.get('line')}: {problem.get('severity')}[{problem.get('code')}]: {problem.get('message')}"
+    return "{file}:{line}: {severity}[{code}]: {message}".format_map(problem)
 
 
 def check_program(paths):
@@ -451,26 +503,70 @@ def pages(name, files, command, folder):
     return Part(name, files.key(), work)
 
 
-def node(name, files, folder, *commands, more=None):
-    """Programs of Node with what they need from npm, one after the other until one fails."""
+def read_tap(code, text):
+    """The results that tests of Node have printed with `--test-reporter=tap`. A test with tests in it is only their sum."""
+    cases, inner = {}, {}
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not (found := re.match(r"( *)(ok|not ok) \d+ - (.*?)(?: # (SKIP|TODO).*)?$", line)):
+            continue
+        depth = len(found[1])
+        is_sum = inner.pop(depth + 4, False)
+        inner[depth] = True
+        if is_sum:
+            continue
+        name = found[3].replace("`", "'")
+        if found[4]:
+            cases[name] = "left out: skipped"
+        elif found[2] == "ok":
+            cases.setdefault(name, "ok")
+        else:
+            end = next((k for k, line in enumerate(lines[i:i + 60]) if line.strip() == "..."), 40)
+            cases[name] = "failed:\n" + "\n".join(line[depth:] for line in lines[i + 1:i + end])
+    if code is None or code and not any(map(fails, cases.values())) or not cases:
+        cases["(all)"] = f"ended with {code}:\n{end_of(text)}"
+    return cases
+
+
+def node(name, files, folder, command, more=None, before=()):
+    """Tests of Node in a folder with what they need from npm. `before` are commands that come first."""
 
     def work():
         if wrong := packages_of_node(ROOT / folder):
             return {"(all)": f"left out: {wrong}"}
-        for command in commands:
-            code, text = run(command, ROOT / folder, more)
+        for first in before:
+            code, text = run(first, ROOT / folder, more)
             if code:
-                return {"(all)": f"`{' '.join(map(str, command))}` ended with {code}:\n{what_failed(text)}"}
-        return {"(all)": "ok"}
+                return {f"`{' '.join(map(str, first))}`".strip("`"): f"ended with {code}:\n{end_of(text)}"}
+        bin = ROOT / folder / "node_modules/.bin"
+        code, text = run(command, ROOT / folder, {"PATH": f"{bin}:{os.environ['PATH']}", **(more or {})})
+        if "--test" in command:
+            return read_tap(code, text)
+        return {"(all)": "ok" if code == 0 else f"ended with {code}:\n{what_failed(text)}"}
 
     return Part(name, files.key(), work)
 
 
 def what_failed(text):
-    """The part of what tests of Node say that is about what failed."""
+    """The lines about what failed, if they can be told from the others."""
     lines = text.splitlines()
-    first = next((i for i, line in enumerate(lines) if re.match(r"\s*(not ok|✖|FAIL|failing)", line)), None)
+    first = next((i for i, line in enumerate(lines) if re.match(r"\s*(FAILED|WRONG|failing)", line)), None)
     return end_of(text, 60) if first is None else "\n".join(lines[first:first + 60])
+
+
+def commands(name, files, folder, chosen, gap=None):
+    """Several commands that test something each. Each is a case."""
+
+    def does(case):
+        code, text = run(chosen[case], ROOT / folder)
+        return "ok" if code == 0 else f"ended with {code}:\n{end_of(text, 60)}"
+
+    def work():
+        if missing := gap and gap():
+            return {"(all)": f"left out: {missing}"}
+        return {case: does(case) for case in chosen}
+
+    return Part(name, files.key(), work, does)
 
 
 def format_of_rust(files):
@@ -489,12 +585,11 @@ def format_of_rust(files):
 
 
 def clippy(files):
-    """What Clippy says, for each crate. Without `-D warnings`, because crates that need one with a warning would be left out."""
+    """What Clippy says about each crate. Not with `-D warnings`, which would leave out all that need a crate with one."""
 
     def work():
-        code, text = run([
-            "cargo", "clippy", "--workspace", "--all-targets", "--keep-going", "--message-format=json", "--features", ",".join(FEATURES),
-        ])
+        chosen = ["--workspace", "--all-targets", "--features", ",".join(FEATURES)]
+        code, text = run(["cargo", "clippy", *chosen, "--keep-going", "--message-format=json"])
         said = {folder.name: [] for folder in sorted((ROOT / "crates").iterdir()) if folder.is_dir()}
         for line in text.splitlines():
             if not line.startswith("{"):
@@ -513,6 +608,27 @@ def clippy(files):
     return Part("clippy", files.key("crates/", "Cargo", "clippy"), work)
 
 
+def site():
+    """Builds the site, looks at its pages, and opens them in a browser."""
+    if not shutil.which("typst"):
+        return {"(all)": "left out: `typst` isn't installed"}
+    code, text = run(["node", "site/build.mjs", "--data", "--mosaic", MOSAIC])
+    if code != 0:
+        return {"build": f"ended with {code}:\n{end_of(text)}"}
+    cases = {"build": "ok"}
+    code, text = run(["node", "site/check.mjs"])
+    for line in text.splitlines():
+        if found := re.match(r"(\S+\.(?:html|css|js)): (.+)$", line):
+            # Sizes change with each state, so the number isn't part of the name.
+            cases[f"{found[1]}: {re.sub(r'[0-9]+ bytes', 'too much', found[2])}"] = found[2]
+    if code and len(cases) == 1:
+        cases["check"] = f"ended with {code}:\n{end_of(text)}"
+    if wrong := packages_of_node(ROOT / "site"):
+        return {**cases, "in a browser": f"left out: {wrong}"}
+    test = ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", "test/*.test.mjs"]
+    return {**cases, **read_tap(*run(test, ROOT / "site", {"BROWSERS": "chromium"}))}
+
+
 def others(files):
     python = sys.executable
     yield format_of_rust(files)
@@ -523,18 +639,45 @@ def others(files):
     yield pages("skills", files, [python, "skills/check.py", "--mosaic", MOSAIC], "skills")
 
     def typst():
-        return None if subprocess.run([python, "-c", "import typst"], capture_output=True).returncode == 0 else "`pip install typst`"
+        found = subprocess.run([python, "-c", "import typst"], capture_output=True).returncode == 0
+        return None if found else "the package `typst` of Python isn't installed"
 
-    yield script("specification", files, ["make", "-C", "spec", "check", f"PYTHON={python}"], gap=typst)
-    yield node("editors", files, "editors", ["npm", "run", "build"], ["npm", "test"])
+    grammar = [python, "check_grammar.py"]
+    yield commands("specification", files, "spec", {
+        "grammar": grammar,
+        "grammar of the scenarios": [*grammar, *sorted((ROOT / "spec/model/scenarios").glob("*.mos"))],
+        "turns": [python, "model/check_turns.py"],
+        "layout": [python, "model/check_layout.py"],
+        "properties": [python, "properties.py", "--check"],
+        "diagnostics": [python, "diagnostics.py", "--check"],
+    })
+    yield commands("text of the specification", files, "spec", {
+        "build": [python, "build.py", "--check", "--output", KEPT / "specification.pdf"],
+    }, typst)
+    # These come first, because `npm run build` would write anew what is out of date.
+    yield commands("files of the editors", files, "editors", {
+        name: ["node", name, "--check"]
+        for name in ("textmate/build.mjs", "sublime/build.mjs", "tree-sitter-mosaic/scripts/port-queries.mjs")
+    })
+    test = ["node", "--test", "--test-reporter=tap"]
+    server = {"MOSAIC_PROGRAM": str(MOSAIC), "MOSAIC": str(MOSAIC)}
+    yield node("editors: tree-sitter", files, "editors", ["npm", "test", "--workspace", "tree-sitter-mosaic"])
+    yield node(
+        "editors: vscode", files, "editors", [*test, "vscode/test/*.test.mjs"], server,
+        [["npm", "run", "check", "--workspace", "vscode"], ["npm", "run", "build", "--workspace", "vscode"]],
+    )
+    yield node("editors: others", files, "editors", [*test, "{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs"])
     yield script("runtime in C", files, [python, "crates/mosaic_c/runtime/tests/run.py"])
     yield script("notices", files, [python, "crates/mosaic_rt/tools/notices.py", "--check"])
     yield node("runtime in browsers", files, "bench/web", ["node", ROOT / "crates/mosaic_js/runtime/tests/run.mjs"])
-    yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", ["npm", "test"], more={"MOSAIC": str(MOSAIC)})
+    yield node(
+        "benchmark in browsers", files, "bench/web", ["node", "run.mjs", "--only", "size,check", "--out", KEPT / "benchmark"],
+        before=[["mkdir", "-p", KEPT / "benchmark"], ["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
+    )
+    yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", [*test, "client.test.mjs"], server)
     yield script("css", files, ["node", "tests/css/compare.js"])
     yield script("css of other views", files, ["node", "tests/css/other-views.js"])
-    site = ["node", "build.mjs", "--data", "--mosaic", MOSAIC], ["node", "check.mjs"], ["npm", "test"]
-    yield node("site", files, "site", *site, more={"BROWSERS": "chromium"})
+    yield Part("site", files.key(), site)
 
 
 # What comes out
@@ -573,6 +716,17 @@ def tell(parts, whole):
     return wrong.keys() - before.keys()
 
 
+def show(parts, wanted):
+    """Shows what the cases whose names have a text in them have said last, without running anything."""
+    names = [file_of(part) for part in parts] or [""]
+    for path in sorted(KEPT.glob("*.json")):
+        if path.name.startswith(tuple(names)):
+            result = list(json.loads(path.read_text("utf-8")).values())[-1]
+            for case, text in result["cases"].items():
+                if wanted in case or wanted in path.stem:
+                    print(f"{path.stem} {case}: {text}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("parts", nargs="*", help="only parts whose names begin so")
@@ -581,6 +735,10 @@ def main():
     parser.add_argument("--jobs", type=int, default=3, help="how many parts run beside each other (3)")
     parser.add_argument("--show", metavar="CASE", help="only show all that a case of the chosen parts said")
     arguments = parser.parse_args()
+    if arguments.show is not None:
+        return show(arguments.parts, arguments.show)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
 
     began = time.time()
     files = Files()
@@ -595,12 +753,6 @@ def main():
     parts = [part for part in parts if not arguments.parts or part.name.startswith(tuple(arguments.parts))]
     if not parts:
         sys.exit("There are no such parts")
-    if arguments.show:
-        for part in parts:
-            for case, text in (Kept(part).get() or {"cases": {}})["cases"].items():
-                if arguments.show in case:
-                    print(f"{part.name} {case}: {text}\n")
-        return
     left = [part for part in parts if arguments.again or not Kept(part).get()]
     # Those that took longest come first, so that one of them isn't alone at the end.
     left.sort(key=lambda part: -max([result["seconds"] for result in Kept(part).all.values()], default=1e9))

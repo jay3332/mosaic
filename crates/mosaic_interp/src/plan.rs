@@ -14,7 +14,7 @@ use mosaic_ir::{
 };
 
 use crate::cells::CellPlace;
-use crate::code::Chunk;
+use crate::code::{Chunk, Op, Text};
 use crate::compile::{self, Home, Source};
 use crate::{Trap, Value};
 
@@ -43,6 +43,8 @@ pub(crate) struct CompPlan {
     pub readers: IndexVec<CellId, Readers>,
     /// The cells of an instance and of its blocks, by place.
     pub cells: IndexVec<BlockId, Vec<CellId>>,
+    /// The cells whose values can have functions or views in them, so that they are never identical to anything.
+    pub opaque: BitSet,
     /// What depends on each service: on its cells or its functions.
     pub service_readers: Vec<(ServiceId, Readers)>,
     pub context_readers: Vec<(ContextId, Readers)>,
@@ -104,7 +106,34 @@ pub(crate) enum Quick {
     },
     /// One of the values that a function gave with a component: see [`crate::views::Made`].
     Given(u16),
+    /// The text of a number in a cell that is simply there, and code that does the same.
+    Text {
+        hops: u8,
+        index: u16,
+        how: Text,
+        chunk: Rc<Chunk>,
+    },
     Chunk(Rc<Chunk>),
+}
+
+impl Quick {
+    /// Writing a number is done without the loop, which has more to do before and after it than for it. That is only for code that calls nothing,
+    /// because calls are counted.
+    fn from_chunk(chunk: Rc<Chunk>) -> Self {
+        match chunk.ops[..] {
+            [
+                Op::CellN { d, hops, i },
+                Op::ToText { d: text, s, how },
+                Op::RetV { s: result },
+            ] if d == s && text == result => Self::Text {
+                hops,
+                index: i,
+                how,
+                chunk,
+            },
+            _ => Self::Chunk(chunk),
+        }
+    }
 }
 
 /// Something that code reads.
@@ -139,6 +168,8 @@ pub(crate) struct LoadPlan {
 
 pub(crate) struct WatchPlan {
     pub value: Piece,
+    /// There can be functions or views in it.
+    pub is_opaque: bool,
     pub func: FuncId,
 }
 
@@ -209,7 +240,12 @@ impl CompPlan {
                     loads.push(LoadPlan {
                         cell: index(id),
                         last: last.map(|(id, _)| index(id)),
-                        call: planner.quick(call, root),
+                        call: Quick::Chunk(Rc::new(compile::awaited(
+                            source,
+                            planner.home(root),
+                            &call.locals,
+                            &call.expr,
+                        ))),
                         fallible: *fallible,
                         inputs: text.inputs,
                         waits: call.needs_size,
@@ -228,6 +264,7 @@ impl CompPlan {
             .iter()
             .map(|watch| WatchPlan {
                 value: planner.piece(&watch.value, root),
+                is_opaque: planner.source.facts.opaque[watch.value.expr.ty],
                 func: watch.func,
             })
             .collect();
@@ -268,6 +305,12 @@ impl CompPlan {
             contexts,
             readers: decl.cells.iter().map(|_| Readers::default()).collect(),
             cells: decl.blocks.iter().map(|_| Vec::new()).collect(),
+            opaque: decl
+                .cells
+                .iter_enumerated()
+                .filter(|(_, cell)| source.facts.opaque[cell.ty])
+                .map(|(id, _)| id.index())
+                .collect(),
             service_readers: Vec::new(),
             context_readers: Vec::new(),
             theme_readers: Readers::default(),
@@ -441,7 +484,7 @@ impl<'p> Planner<'p> {
             let hops = crate::cells::hops(self.source.program, self.comp, block, to);
             return Quick::Cell { hops, index };
         }
-        Quick::Chunk(Rc::new(compile::expression(
+        Quick::from_chunk(Rc::new(compile::expression(
             self.source,
             self.home(block),
             locals,

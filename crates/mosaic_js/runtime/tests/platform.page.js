@@ -66,6 +66,28 @@ test('links inside the app do not load a page', async () => {
   m.setLink(a, 'https://a.b/'), same(a.href, 'https://a.b/'), m.setLink(a, 'javascript:x'), same(a.hasAttribute('href'), false);
   await input('click', ...(r => [r.x + 2, r.y + 5])(document.querySelector('#in').getBoundingClientRect())), await frames(), same(taken(), ['/notes/1']);
 });
+test('a program below the root of its site', async () => {
+  const from = m.currentPlace(), out = [];
+  m.site._path = '/shop';
+  try {
+    history.replaceState(null, '', '/shop'), same(m.currentPlace(), '/');
+    history.replaceState(null, '', '/shop/books/3?a=1#b'), same(m.currentPlace(), '/books/3?a=1#b');
+    const { list, go } = routed('/books/3?a=1#b');
+    go(['/books/3?a=1#b', '/']), same([location.pathname, history.state], ['/shop/', ['/books/3?a=1#b', '/']]);
+    go(['/books/3?a=1#b', '/']), history.back(), await until(() => list().length === 1), same([list(), location.pathname], [['/books/3?a=1#b'], '/shop/books/3']);
+    listen();
+    page('<div><a>in</a></div>', (o, find) => { find('a')._go = place => log.push(place) });
+    const a = document.querySelector('main a, body a'), stop = e => { out.push(e.defaultPrevented), e.preventDefault() };
+    addEventListener('click', stop);
+    m.setLink(a, ' /books/4 '), same(a.getAttribute('href'), '/shop/books/4'), a.click(), same(taken(), ['/books/4']);
+    // A link whose address changes can lead out of the program, too.
+    m.setLink(a, 'https://example.com/'), a.click(), same([taken(), out], [[], [true, false]]);
+    removeEventListener('click', stop);
+  } finally {
+    m.site._path = '';
+    history.replaceState(null, '', from);
+  }
+});
 
 const color = hex => m.parseColor(hex);
 /** A canvas of 100 by 100, and the color at a place in it. */
@@ -91,8 +113,10 @@ test('draw: paths, gradients, layers, clips', async () => {
     m.fillRect(c, box(50, 0, 50, 50), { _tag: 1, _0: 90, _1: stops }, 0);
     m.fillRect(c, box(0, 50, 50, 50), { _tag: 4, _0: [{ _tag: 1, _0: 180, _1: [{ $color: 0, $at: 0 }, { $color: 0, $at: 1 }] }, solid('#00ff00')] }, 0);
     c.save(), m.clipTo(c, box(50, 50, 20, 50), 0), m.fillRect(c, box(50, 50, 50, 50), { _tag: 3, _0: .5, _1: .5, _2: 0, _3: stops }, 0), c.restore();
+    const ring = { $commands: [[72, 72, 26], [80, 80, 10]].flatMap(([x, y, w]) => [{ _tag: 0, _0: p(x, y) }, { _tag: 1, _0: p(x + w, y) }, { _tag: 1, _0: p(x + w, y + w) }, { _tag: 1, _0: p(x, y + w) }, { _tag: 4 }]) };
+    c.save(), m.clipPath(c, ring, 1), m.fillRect(c, box(70, 70, 30, 30), solid('#0000ff'), 0), c.restore(), m.fillPath(c, { $commands: ring.$commands.slice(5).concat({ _tag: 0, _0: p(82, 82) }, { _tag: 1, _0: p(88, 82) }, { _tag: 1, _0: p(88, 88) }, { _tag: 1, _0: p(82, 88) }, { _tag: 4 }) }, solid('#ff00ff'), 1);
   });
-  same([at(10, 10), at(30, 30), at(25, 75), at(90, 90)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000']);
+  same([at(10, 10), at(30, 30), at(25, 75), at(98, 60), at(75, 75), at(81, 81), at(85, 85), at(99, 99)], ['#ff0000ff', '#00000000', '#00ff00ff', '#00000000', '#0000ffff', '#ff00ffff', '#00000000', '#00000000']);
   const grey = x => parseInt(at(x, 25).slice(1, 3), 16);
   if (!(grey(52) < 20 && grey(98) > 235 && Math.abs(grey(75) - 128) < 8)) throw Error('gradient ' + [grey(52), grey(75), grey(98)]);
 });
@@ -159,8 +183,14 @@ test('layout: how wide it is among others, and how high', () => {
   same([at('width:500px;align-items:start', '', rows), runs], [[200, 20], [[all, all], [200, all]]]);
   same([at('width:250px;align-items:start', '', rows), runs], [[150, 20], [[all, all], [150, all]]]);
   same(at('width:120px;align-items:start', '', rows), [60, 20]);
+  // But one that is cut can be.
+  same(at('width:120px;align-items:start', 'overflow:clip', rows), [20, 20]);
   // What takes all the room that there is: as wide as the widest child.
   same(at('width:500px;align-items:start', '', (children, l) => ({ $width: l.$width, $height: 20 })), [60, 20]);
+  // And all the height: as high as the highest child, which is told that height in a last run.
+  const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
+  const [, line] = at('width:500px;align-items:start', '', high);
+  same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });
@@ -227,10 +257,41 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich')), await result(() => m.writeFile('dir/b', [255, 0]));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  // Three at the same time: one of them makes the file.
+  const made = await new Promise(done => {
+    let o;
+    const all = [];
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
+  });
+  same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
   same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+});
+test('files and values that other pages change', async () => {
+  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  const wait = name => { go(function* () { yield* name.includes('/') ? m.fileChanged(name) : m.keptChanged(name), seen.push(name) }) };
+  // As another page writes: the file, and then the word about it.
+  const write = async (name, text) => {
+    const file = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
+    await file.write(text), await file.close(), told.postMessage('w/' + name);
+  };
+  await go(() => m.writeFile('w/a', 'mine', true)), wait('w/a'), await pause(100), await go(() => m.writeFile('/w/./a', 'mine again', true)), await go(() => m.readText('w/a')), await pause(100), same(seen, []);
+  await write('b', 'x'), await pause(100), same(seen, []), await write('a', 'others'), await pause(200), same(seen, ['w/a']);
+  // Between two calls, with and without a look at it.
+  await write('a', 'more'), await pause(100), wait('w/a'), await pause(200), same(seen, ['w/a', 'w/a']);
+  await write('a', 'most'), await pause(100), await go(() => m.readText('w/a')), wait('w/a'), await pause(200), same(seen.length, 2);
+  told.postMessage('w'), await pause(200), same(seen.length, 3);
+  m.setKept('k', 'mine'), wait('k'), await pause(50), m.setKept('k', 'mine again'), await pause(100), same(seen.length, 3);
+  other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
+  other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
+  wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
 test('the theme of a part, for code', async () => {
@@ -261,7 +322,7 @@ test('the theme of a part, for code', async () => {
   choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
 });
 test('small things of the system', () => {
-  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
+  same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
 test('pictures from numbers', async () => {
@@ -287,6 +348,18 @@ test('pictures from numbers', async () => {
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });
+test('another time zone', () => {
+  const { getTimezoneOffset } = Date.prototype;
+  let summer = 0, heard = 0;
+  // Two places with the same time in winter.
+  Date.prototype.getTimezoneOffset = function () { return this.getUTCMonth() > 3 && this.getUTCMonth() < 9 ? -60 - summer : -60 };
+  try {
+    m.followClocks(() => heard++);
+    dispatchEvent(new Event('focus')), same(heard, 0);
+    summer = 60, same(heard, 0);
+    dispatchEvent(new Event('focus')), document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), same(heard, 1);
+  } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
+});
 test('choosing files', async () => {
   const { click } = HTMLInputElement.prototype;
   let asked;
@@ -299,9 +372,9 @@ test('choosing files', async () => {
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
-  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [true, 'text\nhttps://a.b/']);
-  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [true, [{ title: 'title', text: 'text', url: undefined }]]);
-  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), false), as(real);
+  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [1, 'text\nhttps://a.b/']);
+  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [0, [{ title: 'title', text: 'text', url: undefined }]]);
+  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), 2), as(real);
 });
 test('notifications: without permission, or where the system has none', async () => {
   const real = globalThis.Notification;

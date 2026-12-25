@@ -19,7 +19,7 @@ const OF_COMPONENTS: &[&str] = &[
 /// Which functions can't run without a component around them, such as those that read tokens of a theme, or ask a service that something in the
 /// program replaces. Those of tests and specs are among them, and those that call one of the library functions in `more`.
 pub fn in_components(program: &Program, more: &[&str]) -> Vec<bool> {
-    let services = Services::of(program);
+    let services = Services::of(program, false);
     struct Found<'p> {
         program: &'p Program,
         services: &'p Services,

@@ -1,6 +1,6 @@
 //! Evaluating constants and themes of a checked program, to find what would stop it, and what tokens look like.
 
-use std::cell::RefCell;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{Idx, IndexVec, Span};
 
@@ -11,6 +11,9 @@ use crate::{
     CellKind, Code, CompId, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
     visit::each_expr,
 };
+
+/// How many calls and rounds of loops the specification asks an implementation to do for one constant (appendix D).
+pub const MOST_WORK: u64 = 10_000_000;
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +26,8 @@ pub enum Why {
     Overflow,
     /// An index isn't in its list.
     Outside,
+    /// More calls are inside each other than a running program may have.
+    TooDeep,
 }
 
 /// What came out of an evaluation.
@@ -42,17 +47,51 @@ pub enum Outcome {
 pub struct Evaluator<'a> {
     program: &'a Program,
     globals: Vec<Option<Value>>,
-    steps: u64,
+    most: u64,
+    language: Option<&'a str>,
 }
 
 impl<'a> Evaluator<'a> {
-    /// Evaluates nothing yet. `steps` limits the work for each constant and condition.
-    pub fn new(program: &'a Program, steps: u64) -> Self {
+    /// Evaluates nothing yet. `most` is the limit for the calls and rounds of loops of each constant and condition, for which [`MOST_WORK`]
+    /// is right wherever the answer counts.
+    pub fn new(program: &'a Program, most: u64) -> Self {
         Self {
             program,
             globals: vec![None; program.globals.len()],
-            steps,
+            most,
+            language: None,
         }
+    }
+
+    /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
+    pub fn in_language(mut self, tag: &'a str) -> Self {
+        self.language = Some(tag);
+        self
+    }
+
+    /// The value of some code, and what came out of evaluating it.
+    fn value(&self, code: &Code) -> (Outcome, Option<Value>) {
+        self.run(&|_| {}, &|eval| {
+            eval.run(&code.expr, &mut vec![None; code.locals.len()])
+        })
+    }
+
+    fn run(
+        &self,
+        prepare: &(dyn Fn(&mut Eval<'_>) + Sync),
+        run: &(dyn Fn(&mut Eval<'_>) -> super::eval::Result + Sync),
+    ) -> (Outcome, Option<Value>) {
+        let (eval, result) = Eval::constant(
+            self.program,
+            &self.globals,
+            self.most,
+            |eval| {
+                eval.language = self.language;
+                prepare(eval);
+            },
+            run,
+        );
+        outcome(eval, result)
     }
 
     /// Evaluates constants and those that they need, and gives what comes out for each, in an order in which every constant
@@ -63,10 +102,7 @@ impl<'a> Evaluator<'a> {
     ) -> Vec<(GlobalId, Outcome)> {
         let order = global_order(self.program, roots);
         let outcomes = order.into_iter().map(|id| {
-            let code = &self.program.globals[id].value;
-            let mut eval = Eval::new(self.program, &self.globals, self.steps);
-            let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
-            let (outcome, value) = outcome(eval, result);
+            let (outcome, value) = self.value(&self.program.globals[id].value);
             self.globals[id.index()] = value;
             (id, outcome)
         });
@@ -82,9 +118,7 @@ impl<'a> Evaluator<'a> {
             .filter(|id| self.globals[id.index()].is_none())
             .collect();
         self.globals(missing);
-        let mut eval = Eval::new(self.program, &self.globals, self.steps);
-        let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
-        let (outcome, value) = outcome(eval, result);
+        let (outcome, value) = self.value(code);
         let (ty, span) = (code.expr.ty, code.expr.span);
         let value = value.and_then(|value| to_expr(self.program, &value, ty, span));
         (outcome, value)
@@ -103,12 +137,12 @@ impl<'a> Evaluator<'a> {
         let theme = InTheme {
             evaluator: self,
             written: &written,
-            seen: RefCell::new(vec![None; written.len()]),
+            seen: Mutex::new(vec![None; written.len()]),
         };
         for id in self.program.tokens.indices() {
             theme.value(id);
         }
-        let found = theme.seen.into_inner().into_iter();
+        let found = theme.seen.into_inner().unwrap_or_default().into_iter();
         TokenValues(found.map(|seen| seen.unwrap_or(NOT_KNOWN)).collect())
     }
 
@@ -116,9 +150,16 @@ impl<'a> Evaluator<'a> {
     /// unknown, unless [`Self::globals`] or [`Self::tokens`] has evaluated them.
     pub fn in_theme(&self, theme: &TokenValues, e: &Expr) -> (Outcome, Option<Expr>) {
         let tokens = |id| theme.0.get(id).and_then(|(_, value)| value.clone());
-        let mut eval = Eval::new(self.program, &self.globals, self.steps);
-        eval.tokens = Some(&tokens);
-        let result = eval.run(e, &mut Vec::new());
+        let (eval, result) = Eval::constant(
+            self.program,
+            &self.globals,
+            self.most,
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = self.language;
+            },
+            |eval| eval.run(e, &mut Vec::new()),
+        );
         let (outcome, value) = outcome(eval, result);
         let value = value.and_then(|value| to_expr(self.program, &value, e.ty, e.span));
         (outcome, value)
@@ -132,9 +173,7 @@ impl<'a> Evaluator<'a> {
 
     /// Evaluates code that is made of constants, and gives its value if that is a whole number.
     pub fn whole(&mut self, code: &Code) -> (Outcome, Option<i128>) {
-        let mut eval = Eval::new(self.program, &self.globals, self.steps);
-        let result = eval.run(&code.expr, &mut vec![None; code.locals.len()]);
-        match outcome(eval, result) {
+        match self.value(code) {
             (Outcome::Done, Some(Value::Int(value))) => (Outcome::Done, Some(value)),
             (Outcome::Done, _) => (Outcome::Unknown, None),
             (outcome, _) => (outcome, None),
@@ -153,12 +192,10 @@ impl<'a> Evaluator<'a> {
                 }
             }
         });
-        let mut locals = vec![None; most];
-        let mut eval = Eval::new(self.program, &self.globals, self.steps);
-        let result = eval
-            .run(value, &mut locals)
-            .and_then(|value| eval.call(condition, vec![value]));
-        let (outcome, value) = outcome(eval, result);
+        let (outcome, value) = self.run(&|_| {}, &|eval| {
+            let value = eval.run(value, &mut vec![None; most])?;
+            eval.call(condition, vec![value])
+        });
         (outcome, matches!(value, Some(Value::Bool(true))))
     }
 
@@ -168,9 +205,14 @@ impl<'a> Evaluator<'a> {
         let comp = &self.program.comps[comp];
         let mut cells: Vec<Option<Value>> = vec![None; comp.cells.len()];
         let run = |e: &Expr, locals: usize, cells: &[Option<Value>]| {
-            let mut eval = Eval::new(self.program, &self.globals, self.steps);
-            eval.cells = cells;
-            eval.run(e, &mut vec![None; locals]).ok()
+            let (_, result) = Eval::constant(
+                self.program,
+                &self.globals,
+                self.most,
+                |eval| eval.cells = cells,
+                |eval| eval.run(e, &mut vec![None; locals]),
+            );
+            result.ok()
         };
         // The value of a cell can need one that comes later.
         loop {
@@ -233,26 +275,38 @@ impl TokenValues {
 struct InTheme<'t, 'a> {
     evaluator: &'t Evaluator<'a>,
     written: &'t [Option<&'t Expr>],
-    seen: RefCell<Vec<Option<Seen>>>,
+    seen: Mutex<Vec<Option<Seen>>>,
 }
 
 impl InTheme<'_, '_> {
     fn value(&self, id: TokenId) -> Option<Value> {
-        if let Some(seen) = &self.seen.borrow()[id.index()] {
+        if let Some(seen) = &self.seen()[id.index()] {
             return seen.1.clone();
         }
         // Until it has a value, it has none for those that it is made from.
-        self.seen.borrow_mut()[id.index()] = Some(NOT_KNOWN);
+        self.seen()[id.index()] = Some(NOT_KNOWN);
         let e = self.written[id.index()]?;
         let of = self.evaluator;
         let tokens = |id| self.value(id);
-        let mut eval = Eval::new(of.program, &of.globals, of.steps);
-        eval.tokens = Some(&tokens);
-        let result = eval.run(e, &mut Vec::new());
+        let (eval, result) = Eval::constant(
+            of.program,
+            &of.globals,
+            of.most,
+            |eval| {
+                eval.tokens = Some(&tokens);
+                eval.language = of.language;
+            },
+            |eval| eval.run(e, &mut Vec::new()),
+        );
         let seen = outcome(eval, result);
         let value = seen.1.clone();
-        self.seen.borrow_mut()[id.index()] = Some(seen);
+        self.seen()[id.index()] = Some(seen);
         value
+    }
+
+    /// Never held while something is evaluated.
+    fn seen(&self) -> MutexGuard<'_, Vec<Option<Seen>>> {
+        self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

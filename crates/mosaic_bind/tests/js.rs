@@ -8,21 +8,41 @@ use common::node::Verdict;
 use common::{args, golden, node, path, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
+/// The packages in `tests/js`: the folder of each one, and the name that its `package.json` gives it.
+fn packages_here() -> Vec<(PathBuf, String)> {
+    let folders = std::fs::read_dir(path("js")).unwrap();
+    let folders = folders.map(|entry| entry.unwrap().path());
+    let mut all: Vec<(PathBuf, String)> = folders
+        .filter(|folder| folder.is_dir())
+        .map(|folder| {
+            let about = std::fs::read_to_string(folder.join("package.json")).unwrap();
+            let (_, rest) = about.split_once("\"name\": \"").unwrap();
+            let name = rest.split('"').next().unwrap().to_owned();
+            (folder, name)
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for file in std::fs::read_dir(from).unwrap() {
+        let file = file.unwrap();
+        let to = to.join(file.file_name());
+        if file.path().is_dir() {
+            copy(&file.path(), &to);
+        } else {
+            std::fs::copy(file.path(), to).unwrap();
+        }
+    }
+}
+
 /// A project of its own for each test, with all packages in its `node_modules`.
 fn project(name: &str) -> PathBuf {
     let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bind-{name}"));
-    let modules = project.join("node_modules");
-    for package in std::fs::read_dir(path("js"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_dir())
-    {
-        let to = modules.join(package.file_name().unwrap());
-        std::fs::create_dir_all(&to).unwrap();
-        for file in std::fs::read_dir(&package).unwrap() {
-            let file = file.unwrap();
-            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
-        }
+    for (folder, name) in packages_here() {
+        copy(&folder, &project.join("node_modules").join(name));
     }
     project
 }
@@ -30,20 +50,17 @@ fn project(name: &str) -> PathBuf {
 #[test]
 fn packages() {
     let project = project("packages");
-    let mut count = 0;
-    for package in std::fs::read_dir(path("js")).unwrap() {
-        let package = package.unwrap().path();
-        if !package.is_dir() {
-            continue;
-        }
-        let name = package.file_name().unwrap().to_string_lossy();
-        let text = std::fs::read_to_string(package.join("index.d.ts")).unwrap();
+    let all = packages_here();
+    assert!(all.len() > 4);
+    for (folder, name) in all {
+        let text = std::fs::read_to_string(folder.join("index.d.ts")).unwrap_or_default();
         let mut args = args(&name, &text);
         args.js.project = project.clone();
         let bound = args
             .bind()
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
-        golden(&format!("js/{name}.mos"), &bound.text);
+        let file = folder.file_name().unwrap().to_string_lossy();
+        golden(&format!("js/{file}.mos"), &bound.text);
         sound(&bound);
         assert_eq!(
             args.bind().unwrap().text,
@@ -57,9 +74,7 @@ fn packages() {
         {
             panic!("{name}: Node says\n{said}");
         }
-        count += 1;
     }
-    assert!(count > 0);
 }
 
 /// A file of the project has no version.

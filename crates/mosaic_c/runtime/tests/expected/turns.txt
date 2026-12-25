@@ -19,7 +19,6 @@ the end of windows and services
   count 33
   sum 300
   service ends 1
-  sum 1300
   service ends 0
 rounds
   runs of the watch, with a view 99

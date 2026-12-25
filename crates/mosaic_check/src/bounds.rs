@@ -16,17 +16,22 @@ impl<'a> Checker<'a> {
         &mut self,
         diagnostic: Diagnostic,
         ty: TyId,
-        of: TraitId,
+        (of, args): (TraitId, &[TyId]),
         at: Span,
         env: &Env,
     ) -> Diagnostic {
-        let name = self.program.traits[of].name;
+        let name = self.show_trait(of, args);
         let structural = Structural::of(of);
         // `List<T>` is `Equatable` when `T` is.
         let part = structural.and_then(|what| self.culprit(ty, what, env));
         let part = part.unwrap_or(ty);
         if let Ty::Param(..) = self.kind(part) {
-            return self.with_bound(diagnostic, part, name.as_str(), at);
+            return self.with_bound(diagnostic, part, &name, at);
+        }
+        if structural == Some(Structural::Codable)
+            && let Some(diagnostic) = self.with_codable(diagnostic.clone(), part)
+        {
+            return diagnostic;
         }
         diagnostic.note(if structural.is_some() {
             format!("a type has `{name}` when all its parts do; functions, views and handles don't")

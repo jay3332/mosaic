@@ -45,7 +45,9 @@ mod pixmap;
 #[cfg(feature = "png")]
 pub mod png;
 mod raster;
+mod sampled;
 mod shadow;
+mod sides;
 mod stroke;
 mod svg;
 mod target;
@@ -63,11 +65,12 @@ pub use glyph::{GlyphMask, GlyphRasterizer, PlacedGlyph};
 pub use image::Image;
 pub use kernels::Blend;
 pub use paint::{
-    Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint, Shadow, Stop,
-    Stroke,
+    Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint, Shadow, Side,
+    Stop, Stroke,
 };
 pub use painter::Painter;
 pub use parallel::ParallelRenderer;
 pub use path::{FillRule, Path};
 pub use pixmap::Pixmap;
+pub use sampled::{Numbers, Sampled};
 pub use target::{Order, Target};

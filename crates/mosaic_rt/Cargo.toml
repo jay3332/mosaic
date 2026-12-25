@@ -47,9 +47,11 @@ webp = ["mosaic_image?/webp"]
 gif = ["mosaic_image?/gif"]
 svg = ["mosaic_image?/svg"]
 # Inter and JetBrains Mono inside of the program, so that it looks the same everywhere: about 1.6 MB.
-bundled-fonts = []
+bundled-fonts = ["mosaic_scene?/fonts"]
 # Running without a display: MOSAIC_PICTURE writes the first frame as a picture, and MOSAIC_SCRIPT plays a user.
 headless = ["runtime", "mosaic_scene?/fonts"]
+# Running the `test` blocks of a program: only for programs that were translated for it.
+test = ["headless", "bundled-fonts", "mosaic_image?/png"]
 # Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.
 test-host = ["headless"]
 
@@ -97,6 +99,7 @@ objc2-foundation = { version = "0.2", features = [
     "NSObject",
     "NSOperation",
     "NSString",
+    "NSThread",
     "NSURL",
     "NSURLCache",
     "NSURLRequest",

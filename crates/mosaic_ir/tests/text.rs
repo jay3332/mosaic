@@ -113,6 +113,38 @@ fn what_waits_for_a_size_is_the_same_on_every_level() {
     }
 }
 
+/// `let card = Card(unused: self.width > 100px)`: the value of `unused` has a code of its own inside of the code of `card`.
+#[test]
+fn a_view_in_a_value_waits_for_a_size() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let unused = b.prop(card, "unused", T::BOOL, None);
+    b.view(card, ROOT, text("card"));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let view = |value: Expr| {
+        let usage = instance(card, vec![(unused, value)]);
+        make(ExprKind::MakeView(Box::new(usage)), T::VIEW)
+    };
+    let wide = view(lt(px(100.0), cell(width, T::PX)));
+    for value in [wide, view(boolean(true))] {
+        let value = Code::constant(value);
+        let span = Span::default();
+        b.view(page, ROOT, View::Slot { value, span });
+    }
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    let inner = views.iter().map(|view| match view {
+        View::Slot { value, .. } => match &value.expr.kind {
+            ExprKind::MakeView(usage) => (value.needs_size, usage.props[0].1.needs_size),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(inner.collect::<Vec<_>>(), [(true, true), (false, false)]);
+}
+
 #[test]
 fn inputs_stay_when_nothing_reads_them_anymore() {
     let program = mono(sample().program).expect("the sample is right");
@@ -131,6 +163,42 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert!(!before.is_empty());
     let after = opt(program, &OptOptions::release(Optimize::Balanced));
     assert_eq!(load(&after), before);
+}
+
+/// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
+#[test]
+fn a_component_that_is_a_value_waits_as_a_whole() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let is_wide = b.prop(card, "is_wide", T::BOOL, None);
+    let shown = b.code(|_| convert(Conversion::ToString, cell(is_wide, T::BOOL), T::STR));
+    b.view(card, ROOT, View::Node(Box::new(text_node(shown))));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let usage = instance(card, vec![(is_wide, lt(px(100.0), cell(width, T::PX)))]);
+    let value = make(ExprKind::MakeView(Box::new(usage)), T::VIEW);
+    let slot = View::Slot {
+        value: Code::constant(value),
+        span: Span::default(),
+    };
+    b.view(page, ROOT, slot);
+    let program = mono(b.finish()).expect("nothing is generic");
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        let options = OptOptions {
+            level,
+            ..OptOptions::default()
+        };
+        let after = opt(program.clone(), &options);
+        assert_valid(&after, Stage::Mono);
+        let View::Slot { value, .. } = &comp(&after, "Page").blocks[ROOT].views[0] else {
+            panic!("no slot on {level:?}")
+        };
+        assert!(value.needs_size, "{level:?}");
+        let ExprKind::MakeView(usage) = &value.expr.kind else {
+            panic!("no component on {level:?}")
+        };
+        assert!(usage.waits(), "{level:?}");
+    }
 }
 
 /// Damages the sample after `mono` and expects a message.
@@ -181,4 +249,36 @@ fn the_validator_misses_what_is_not_written_down() {
         let text = text_of(c);
         text.inputs.push(CellId(0));
     });
+}
+
+#[test]
+fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let is_wide = b.prop(card, "is_wide", T::BOOL, None);
+    b.view(card, ROOT, text("card"));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let given = lt(px(100.0), cell(width, T::PX));
+    let usage = instance(card, vec![(is_wide, given)]);
+    let value = make(ExprKind::MakeView(Box::new(usage)), T::VIEW);
+    let slot = View::Slot {
+        value: Code::constant(value),
+        span: Span::default(),
+    };
+    b.view(page, ROOT, slot);
+    b.view(page, ROOT, text("after it"));
+
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    let View::Slot { value, .. } = &views[0] else {
+        panic!("another view");
+    };
+    let ExprKind::MakeView(usage) = &value.expr.kind else {
+        panic!("another value");
+    };
+    assert!(value.needs_size);
+    assert!(usage.props[0].1.needs_size);
+    assert!(!views[1].waits());
 }

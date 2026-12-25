@@ -2,6 +2,7 @@
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Diagnostic, Span};
+use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
     Handler, HandlerEvent, Node, Program, Rule, TypeTable, View,
@@ -83,8 +84,63 @@ fn is_control(kind: Option<NodeKind>, attrs: &[Attr], rules: &[Rule], on: &[Hand
 
 /// Whether people who only hear the program never hear of it.
 fn is_hidden(attrs: &[Attr]) -> bool {
-    let hidden = attrs.iter().find(|a| a.prop == PropId::Hidden);
-    hidden.is_some_and(|a| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true))))
+    let is_true = |a: &Attr| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(true)));
+    let mut out = attrs
+        .iter()
+        .filter(|a| matches!(a.prop, PropId::Hidden | PropId::Inert));
+    out.any(is_true)
+}
+
+/// What stands inside of views that are hidden from people who only hear the program.
+#[derive(Default)]
+struct Unheard {
+    /// How many such views are around what is looked at.
+    depth: usize,
+    blocks: Set<BlockId>,
+    nodes: Set<*const Node>,
+    comps: Set<*const CompUse>,
+}
+
+impl Unheard {
+    fn of(comp: &Component) -> Self {
+        let mut found = Self::default();
+        // A block comes after the one that it is in.
+        for (id, block) in comp.blocks.iter_enumerated() {
+            found.depth = usize::from(found.blocks.contains(&id));
+            for view in &block.views {
+                found.view(id, view);
+            }
+        }
+        found
+    }
+}
+
+impl Visitor for Unheard {
+    fn node(&mut self, block: BlockId, node: &Node) {
+        if self.depth > 0 {
+            self.nodes.insert(node);
+        }
+        let hides = usize::from(is_hidden(&node.attrs));
+        self.depth += hides;
+        read::walk_node(self, block, node);
+        self.depth -= hides;
+    }
+
+    fn comp_use(&mut self, usage: &CompUse) {
+        if self.depth > 0 {
+            self.comps.insert(usage);
+        }
+        let hides = usize::from(is_hidden(&usage.outer));
+        self.depth += hides;
+        read::walk_comp_use(self, usage);
+        self.depth -= hides;
+    }
+
+    fn block_id(&mut self, id: &BlockId) {
+        if self.depth > 0 {
+            self.blocks.insert(*id);
+        }
+    }
 }
 
 /// The views that can be the root of a component.
@@ -319,6 +375,7 @@ impl Checker<'_> {
             }
             let blocks: Vec<BlockId> = comp.blocks.indices().collect();
             let all = parts(comp, &blocks);
+            let unheard = Unheard::of(comp);
             // What is missing in a copy is missing in the component that it was made from.
             let copy_of = self.comps[id].copy_of;
             for node in all.nodes {
@@ -328,6 +385,7 @@ impl Checker<'_> {
                 if copy_of.is_some()
                     || !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
                     || is_hidden(&node.attrs)
+                    || unheard.nodes.contains(&std::ptr::from_ref(node))
                     || !names.node(comp, node).is_empty()
                 {
                     continue;
@@ -349,6 +407,7 @@ impl Checker<'_> {
                 if attr(&usage.outer, &usage.outer_rules, PropId::Label).is_some() {
                     labeled.insert(of);
                 } else if copy_of.is_none()
+                    && !unheard.comps.contains(&std::ptr::from_ref(usage))
                     && names.controls(comp, usage).iter().any(Name::is_empty)
                 {
                     bare.push(Bare {

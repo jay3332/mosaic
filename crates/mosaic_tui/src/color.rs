@@ -76,13 +76,18 @@ pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
 /// Whether a color has a hue that a surface doesn't have. That is how things are chosen or marked in most designs, often
 /// with a color that is nearly as bright.
 pub(crate) fn is_tinted(color: u32, surface: u32) -> bool {
+    hue_apart(color, surface) >= 12
+}
+
+/// How different the hues of two colors are, however bright they are.
+pub(crate) fn hue_apart(a: u32, b: u32) -> i32 {
     let hue = |color: u32| {
         let all = channels(color);
         let mean = all.iter().sum::<i32>() / 3;
         all.map(|v| v - mean)
     };
-    let (a, b) = (hue(color), hue(surface));
-    (0..3).any(|n| (a[n] - b[n]).abs() >= 14)
+    let (a, b) = (hue(a), hue(b));
+    (0..3).fold(0, |most, n| most.max((a[n] - b[n]).abs()))
 }
 
 fn is_within(a: u32, b: u32, most: i32) -> bool {
@@ -126,7 +131,8 @@ pub(crate) fn ansi(color: u32) -> u8 {
         return match bright {
             ..38 => 0,
             38..128 => 8,
-            128..216 => 7,
+            // A field on white is a little brighter than this gray, but as white as the page it would be lost.
+            128..230 => 7,
             _ => 15,
         };
     }
@@ -151,7 +157,7 @@ pub(crate) fn readable(letters: u8, behind: u8) -> u8 {
         (15, 9 | 10 | 12..=14) => letters - 8,
         (7, 9 | 12 | 13) => letters - 8,
         (15, 2 | 6) | (7 | 15, 0 | 1 | 4 | 5 | 8) => letters,
-        (7 | 15, 7 | 15) => 8,
+        (7 | 15, 7) => 8,
         (1 | 4 | 5 | 8, 7 | 10 | 11 | 14 | 15) => letters,
         (8, 8) => 7,
         (1 | 4 | 5 | 8 | 9 | 12 | 13, _) => 15,
@@ -210,7 +216,9 @@ mod tests {
             0x172b_4dff,
         ] {
             for surface in [0xffff_ffff, 0x1212_12ff, 0xfdf6_e3ff, 0x0f17_2aff] {
-                assert!(is_tinted(soft, surface), "{soft:08x} on {surface:08x}");
+                // Where it has the same hue, it must be told by how bright it is.
+                let is_told = is_tinted(soft, surface) || stands_out(soft, surface);
+                assert!(is_told, "{soft:08x} on {surface:08x}");
             }
         }
         // Another surface of the same design has the same hue.

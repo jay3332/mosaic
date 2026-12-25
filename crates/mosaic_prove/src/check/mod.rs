@@ -21,7 +21,7 @@ use mosaic_ir::{Code, CompId, KernelId, Spec};
 
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
-use crate::prove::{Assumed, Prover, Shared, SpecAnswer};
+use crate::prove::{Assumed, Met, Prover, Shared, SpecAnswer};
 use crate::spec::place_name;
 pub(crate) use place::Places;
 use strict::{Asked, WIDTHS, without};
@@ -29,7 +29,7 @@ use words::{Words, px};
 
 /// What `fits(self)` takes for granted where nobody wrote a `spec`.
 const TO_FIT: Assumed = Assumed {
-    passed_fits: true,
+    used_well: true,
     usual_window: true,
     usual_texts: false,
 };
@@ -234,8 +234,8 @@ impl<'p> Look<'_, '_, 'p> {
     }
 
     fn excludes_all(&self, givens: &[Code]) -> bool {
-        let mut case = self.checker.prover.case(self.comp, givens, 1);
-        case.machine.g.cx.solver.check().is_unsat()
+        let mut shared = Shared::new([]);
+        self.checker.prover.met(self.comp, givens, &mut shared) == Met::No
     }
 
     /// Every line or other view out of which something sticks, with an example for each. The second part is why it isn't known whether there

@@ -80,6 +80,33 @@ func tracks(text: string) -> List<Track> {
   }
 }
 
+## json with names that become one
+import json
+struct Address { line2: string, line_2: string }
+enum Way { case by_car case byCar case on_foot(from_a: int, fromA: int) }
+struct Order { id: int, to: List<Address?> }
+func a(o: Order) -> string = json.encode(o, names: .camel)
+func b(o: Order) -> string = json.encode(o, names: .kebab)
+func c(o: Order) -> string = json.encode(o, pretty: true)
+func d(text: string) -> Order? = json.decode<Order>(text, names: .pascal).value
+func e(o: Order, names: json.Names) -> string = json.encode(o, names: names)
+func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
+>> warning naming.case 3:29 `byCar`: case names are written in snake_case, unlike `byCar`
+>> warning naming.case 3:61 `fromA`: payload names are written in snake_case, unlike `fromA`
+>> json.same_name 5:52 `.camel`: `line2` and `line_2` of `Address` would both be `line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 8:66 `.pascal`: `line2` and `line_2` of `Address` would both be `Line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 9:71 `names`: `line2` and `line_2` of `Address` would both be `line2` in JSON
+>>   note: rename one of them, or leave out `names`
+>> json.same_name 10:69 `.camel`: `by_car` and `byCar` of `Way` would both be `byCar` in JSON
+>>   note: rename one of them, or leave out `names`
+
+## functions that are members
+func f(a: int, b: int) -> int = wrapping_add(a, b)
+>> name.unknown 1:33 `wrapping_add`: there is no name `wrapping_add` here
+>>   note: Whole numbers have it as a member: `a.wrapping_add(b)`.
+
 ## json of something that has none
 import json
 struct Button2 { title: string, action: () -> void }
@@ -112,6 +139,7 @@ func b(x: px, y: px) -> px = max(x, y, 3px)
 func c(x: int, y: px) -> px = max(x, y)
 >> call.arguments 2:40 `3px`: `max` takes 2 arguments, and is given 3
 >>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 2:30 `max(` -> `[`, 2:43 `)` -> `].max()`
 >> type.no_join 3:38 `y`: this is a `px`, and the values before it are an `int`
 >>   3:35 `x`: an `int`
 >>   note: if both fit one type, write that type where the value goes

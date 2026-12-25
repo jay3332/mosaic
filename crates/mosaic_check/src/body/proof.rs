@@ -59,6 +59,24 @@ impl Flow {
     }
 }
 
+/// The place that `n += 1` changes, and what it stores there: `n + 1`.
+fn compound(statement: &str) -> Option<(&str, String)> {
+    let at = statement.find("= ")?;
+    let (target, op) = statement[..at].split_at_checked(at.checked_sub(1)?)?;
+    let target = target.trim_end();
+    let is_place = |c: char| c.is_alphanumeric() || "_.?[]\"".contains(c);
+    if !matches!(op, "+" | "-" | "*" | "/" | "%") || !target.chars().all(is_place) {
+        return None;
+    }
+    let value = statement[at + 2..].trim();
+    let value = if value.contains(' ') {
+        format!("({value})")
+    } else {
+        value.to_string()
+    };
+    Some((target, format!("{target} {op} {value}")))
+}
+
 impl<'a> Body<'_, 'a> {
     fn reader(&mut self) -> Reader<'_, 'a> {
         let frame = self.frames.last_mut().expect("code is in a function");
@@ -438,7 +456,12 @@ impl<'a> Body<'_, 'a> {
         let name = refined.name;
         let condition = self.c.refined[id].ast.condition.as_ref();
         let condition = condition.map_or("", |c| self.c.text(c.span));
-        let text = self.c.text(span);
+        // `n += 1` stores `n + 1`.
+        let written = self.c.text(span);
+        let (into, text) = match compound(written) {
+            Some((target, sum)) => (format!("{target} = "), sum),
+            None => (String::new(), written.to_string()),
+        };
         let unit = self.unit_of(value.ty);
         let is_same = matches!(
             misfit.known,
@@ -515,9 +538,11 @@ impl<'a> Body<'_, 'a> {
                     continue;
                 }
             };
+            let new = format!("{into}{new}");
             diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
         }
         if can_check {
+            let text = if text.contains('\n') { "…" } else { &text };
             diagnostic = diagnostic.note(format!(
                 "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
             ));

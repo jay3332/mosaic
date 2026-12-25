@@ -1,5 +1,8 @@
 //! What a program hears from outside.
 
+use mosaic_paint::Numbers;
+use mosaic_scene::Picture;
+
 use super::*;
 
 fn trap(trap: &Trap) -> Json {
@@ -59,6 +62,14 @@ pub(in crate::tools) fn outside(outside: &Outside) -> Json {
         Outside::Language(language) => one("language", language.as_str().into()),
         Outside::Matches(done) => one("matches", result(done, |same| (*same).into(), trap)),
         Outside::Picture(None) => one("picture", Json::Null),
+        Outside::Picture(Some(Picture {
+            numbers: Some(numbers),
+            ..
+        })) => {
+            let bytes = numbers.values().iter().flat_map(|v| v.to_le_bytes());
+            let bytes = hex(&bytes.collect::<Vec<_>>());
+            one("picture", list([numbers.width().into(), bytes.into()]))
+        }
         Outside::Picture(Some(picture)) => {
             let pixels = picture.image.pixmap();
             let bytes = pixels.pixels().iter().flat_map(|p| p.to_ne_bytes());
@@ -101,6 +112,12 @@ pub(in crate::tools) fn read_outside(json: &Json) -> Option<Outside> {
                 read_size(size)?,
                 &from_hex(bytes.as_str()?)?,
             )?),
+            Some([width, bytes]) => {
+                let bytes = from_hex(bytes.as_str()?)?;
+                let values = bytes.as_chunks().0.iter().map(|v| f32::from_le_bytes(*v));
+                let numbers = Numbers::new(read_count(width)?, values.collect())?;
+                Some(Picture::of_numbers(numbers))
+            }
             _ => None,
         }),
         "foreign" => Outside::Foreign(read_result(first, read_value, read_trap)?),
@@ -126,6 +143,7 @@ fn file_failure(failure: &FileFailure) -> Json {
     match failure {
         FileFailure::NotFound => "not_found".into(),
         FileFailure::Denied => "denied".into(),
+        FileFailure::AlreadyExists => "already_exists".into(),
         FileFailure::Other(why) => list([why.as_str().into()]),
     }
 }
@@ -134,6 +152,7 @@ fn read_file_failure(json: &Json) -> Option<FileFailure> {
     Some(match json.as_str() {
         Some("not_found") => FileFailure::NotFound,
         Some("denied") => FileFailure::Denied,
+        Some("already_exists") => FileFailure::AlreadyExists,
         _ => FileFailure::Other(string(json.as_arr()?.first()?)?),
     })
 }
@@ -184,6 +203,16 @@ fn answer(answer: &Answer) -> Json {
             })),
         ),
         Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
+        Answer::Changed => one("changed", Json::Null),
+        Answer::Shared(how) => one(
+            "shared",
+            match how {
+                Sharing::Shared => "shared",
+                Sharing::Copied => "copied",
+                Sharing::Cancelled => "cancelled",
+            }
+            .into(),
+        ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
@@ -221,6 +250,13 @@ fn read_answer(json: &Json) -> Option<Answer> {
             _ => None,
         })?),
         "agreed" => Answer::Agreed(value.as_bool()?),
+        "changed" => Answer::Changed,
+        "shared" => Answer::Shared(match value.as_str()? {
+            "shared" => Sharing::Shared,
+            "copied" => Sharing::Copied,
+            "cancelled" => Sharing::Cancelled,
+            _ => return None,
+        }),
         "text" => Answer::Text(text(value)),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,

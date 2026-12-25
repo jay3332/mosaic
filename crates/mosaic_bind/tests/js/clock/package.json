@@ -1,0 +1,6 @@
+{
+  "name": "clock",
+  "version": "0.11.3",
+  "description": "Shapes of the time before modules: one function that is also a namespace, and names for everybody",
+  "main": "./clock.js"
+}

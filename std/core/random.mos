@@ -18,7 +18,7 @@ export struct Random {
 
   /// 0 up to but not including 1.
   mutating func float() -> float {
-    taken = wrapping_add(taken, 1)
+    taken = taken.wrapping_add(1)
     return seeded_number(seed, taken)
   }
   /// A whole number from `low` to `high`, both possible.
@@ -35,40 +35,16 @@ export struct Random {
   }
 }
 
-// SplitMix64, as chapter 19 of the specification gives it, with two numbers of 32 bits for each one of 64.
-
-struct Bits { high: int, low: int }
-
-/// The number at a place of the row that a seed begins. The first one is 1.
+/// The number at a place of the row that a seed begins, by SplitMix64 as chapter 19 of the specification has it. The first one is 1.
 func seeded_number(seed: int, place: int) -> float {
-  // The state is the seed and as many times the same step.
-  let steps = times(Bits(0, place), -1640531527, 2135587861)
-  let low = wrapping_add(steps.low, seed)
-  let carry = if (low ^ int.least) < (seed ^ int.least) { 1 } else { 0 }
-  var z = Bits(wrapping_add(steps.high, (seed >> 31) + carry), low)
-  z = times(mixed(z, 30), -1084733587, 484763065)
-  z = times(mixed(z, 27), -1798288965, 321982955)
-  z = mixed(z, 31)
+  // The factors of the specification, as the `int64` with the same bits.
+  let steps = (int64(place) & 0xffffffff).wrapping_mul(-7046029254386353131)
+  var z = steps.wrapping_add(int64(seed))
+  z = mixed(z, 30).wrapping_mul(-4658895280553007687)
+  z = mixed(z, 27).wrapping_mul(-7723592293110705685)
   // The 53 highest bits, divided by 2^53.
-  let high = float(z.high) + if z.high < 0 { 4294967296.0 } else { 0.0 }
-  return (high * 2097152.0 + float((z.low >> 11) & 2097151)) / 9007199254740992.0
+  return ((mixed(z, 31) >> 11) & 0x1fffffffffffff).to_float() / 9007199254740992.0
 }
 
-/// `a` times the number with these two halves, without what is over 64 bits.
-func times(a: Bits, high: int, low: int) -> Bits {
-  let (a0, a1) = (a.low & 65535, (a.low >> 16) & 65535)
-  let (b0, b1) = (low & 65535, (low >> 16) & 65535)
-  let p00 = wrapping_mul(a0, b0)
-  let p01 = wrapping_mul(a0, b1)
-  let p10 = wrapping_mul(a1, b0)
-  let middle = ((p00 >> 16) & 65535) + (p01 & 65535) + (p10 & 65535)
-  let rest = ((p01 >> 16) & 65535) + ((p10 >> 16) & 65535) + (middle >> 16)
-  let across = wrapping_add(wrapping_mul(a.low, high), wrapping_mul(a.high, low))
-  return Bits(wrapping_add(wrapping_add(wrapping_mul(a1, b1), rest), across), (p00 & 65535) | (middle << 16))
-}
-
-/// `a ^ a >> by`, where zeros come from the left.
-func mixed(a: Bits, by: int) -> Bits {
-  let mask = int.greatest >> (by - 1)
-  return Bits(a.high ^ ((a.high >> by) & mask), a.low ^ (((a.low >> by) & mask) | (a.high << (32 - by))))
-}
+/// `z ^ z >> by`, where zeros come from the left.
+func mixed(z: int64, by: int) -> int64 = z ^ ((z >> by) & (int64.greatest >> (by - 1)))

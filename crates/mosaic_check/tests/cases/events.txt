@@ -326,7 +326,8 @@ component Page {
 >>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
 >> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
->> statement.return 21:32 `return`: a handler gives a `bool`, so `return` needs a value
+>> function.missing_return 21:12 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
 
 ## the arguments of an event
 component Field {
@@ -462,7 +463,7 @@ component Page {
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
 >>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
->> view.key 27:5 `for n in [name]`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 27:5 `for n in [name]`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
 >>   note: go through the list instead: `for i in 0..<items.count { … bind items[i].name … }`
@@ -658,3 +659,63 @@ component Main {
 >>   fix (likely): let it run on its own: 9:13 `` -> `spawn `
 >> warning statement.lost_error 17:24 `store.save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+
+## a key handler that waits
+
+async func known(key: Key) -> bool needs {} = key.text == "a"
+component Page {
+  Box(on key(k) => await known(k)) { "" }
+}
+>> async.no_wait 4:20 `await `: a `key` handler answers at once whether it has used the key, so it can't wait
+>>   note: write what has to wait in an `async` function, call it here, and `return true`
+
+## events that are given like properties
+component Page {
+  state n = 0
+  Column {
+    Button("a", click: () => n += 1)
+    Button("a", click: () => { n += 1; n += 2 })
+    TextField("b", value: "a", change: text => n = text.count)
+    Text("$n")
+  }
+}
+>> component.unknown_argument 4:17 `click`: `Button` has no property `click`
+>>   note: `click` is an event, which is handled with `on click => …`
+>>   fix (certain): handle the event: 4:17 `click: () => ` -> `on click => `
+>> component.unknown_argument 5:17 `click`: `Button` has no property `click`
+>>   note: `click` is an event, which is handled with `on click => …`
+>>   fix (certain): handle the event: 5:17 `click: () => ` -> `on click `
+>> component.unknown_argument 6:32 `change`: `TextField` has no property `change`
+>>   note: `change` is an event, which is handled with `on change => …`
+>>   fix (likely): handle the event: 6:32 `change: text => ` -> `on change(text) => `
+
+## a state with a condition that is bound
+type Word = string where self.count >= 1
+
+component App {
+  state word: Word = "a"
+  TextField("word", value: bind word)
+}
+>> bind.type 5:33 `word`: this is a `string`, and `word` is a `Word`
+>>   note: a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it
+
+## an event whose value has the name of the state
+component Item {
+  event pick(id: int)
+  Button("a", on click => pick(1))
+}
+component Page {
+  state id = 0
+  state names: List<string> = []
+  Column {
+    Item(on pick(id) => id = id)
+    Item(on pick(id) => self.id = id)
+    for names in [["a"], ["b"]] { Item(on pick => names.push("c")) }
+    Text("$id ${names.count}")
+  }
+}
+>> assign.target 9:25 `id`: `id` is a parameter, so it can't be assigned to
+>>   note: the component has a state with this name, which is `self.id` where something else has it
+>>   fix (likely): change the state `id`: 9:25 `` -> `self.`
+>> assign.mutating 11:51 `names`: `names` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = names`

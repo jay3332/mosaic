@@ -16,6 +16,9 @@ use crate::value::{List, Value};
 
 type Changed = (Value, Option<Value>);
 
+/// A list of so many equal items at most is made for each number of them. So a number with zeros in front of it is exact.
+const MOST_FILLED: i64 = 8;
+
 impl Machine<'_> {
     /// Calls an intrinsic. Also gives the last value of the first argument, if that changes.
     pub(super) fn intrinsic(&mut self, name: &str, func: &Func, args: Vec<Value>) -> Changed {
@@ -29,7 +32,7 @@ impl Machine<'_> {
         if let Some(value) = self.on_numbers(&name, func, &args) {
             return (value, None);
         }
-        if let Some(value) = self.on_locale(&name, &args) {
+        if let Some(value) = self.on_locale(&name, &args, func.ret) {
             return (value, None);
         }
         let info = intrinsics::info(&name);
@@ -133,6 +136,11 @@ impl Machine<'_> {
 
     fn on_numbers(&mut self, name: &str, func: &Func, args: &[Value]) -> Option<Value> {
         let int32 = int_range(IntTy::I32);
+        // Of functions that every type of whole numbers has.
+        let int = match self.program.types.get(func.ret) {
+            Ty::Int(ty) => *ty,
+            _ => IntTy::I32,
+        };
         let narrow = |m: &mut Self, ty: IntTy| {
             let value = m.num(&args[0]);
             let (least, most) = ty.range();
@@ -157,9 +165,9 @@ impl Machine<'_> {
                     "wrapping_sub" => a - b,
                     _ => self.g.cx.mul_where(&a, &b, &self.path),
                 };
-                let half = Rational::from(1i64 << 31);
-                let all = Rational::from(1i64 << 32);
-                let moved = &exact + half;
+                let (least, most) = int.range();
+                let all = whole(most - least + 1);
+                let moved = &exact - whole(least);
                 let rounds = self.g.cx.floor(&(moved / all.clone()));
                 Value::Num(exact - rounds * all)
             }
@@ -170,7 +178,8 @@ impl Machine<'_> {
                 } else {
                     a - b
                 };
-                let (least, most) = (int32.lo.map(Term::from), int32.hi.map(Term::from));
+                let range = int_range(int);
+                let (least, most) = (range.lo.map(Term::from), range.hi.map(Term::from));
                 Value::Num(self.g.cx.clamp(exact, least, most))
             }
             "uint8.clamped" => {
@@ -421,6 +430,11 @@ impl Machine<'_> {
                     }
                     _ => {
                         let count = self.g.cx.positive(count);
+                        let most = self.g.cx.range(&count).hi;
+                        let most = most.and_then(|most| most.floor().to_i64());
+                        if let Some(most) = most.filter(|most| (0..=MOST_FILLED).contains(most)) {
+                            return Some((self.few_alike(&args[1], &count, most), None));
+                        }
                         (self.some_items(&Value::Void, func.ret, count), None)
                     }
                 }
@@ -470,9 +484,19 @@ impl Machine<'_> {
                     }
                     parts.push(self.text(item));
                 }
-                (Value::Str(Text::joined(parts)), None)
+                let text = self.one_of_few(Text::joined(parts));
+                (Value::Str(text), None)
             }
             _ => return None,
+        })
+    }
+
+    /// The same item `count` times, which is `most` times at most.
+    fn few_alike(&mut self, item: &Value, count: &Term, most: i64) -> Value {
+        let list = |count: i64| Value::list(vec![item.clone(); count as usize]);
+        (0..most).rev().fold(list(most), |more, fewer| {
+            let here = self.g.cx.eq(count, &fewer.into());
+            self.join(&here, list(fewer), more)
         })
     }
 

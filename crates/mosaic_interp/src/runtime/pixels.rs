@@ -16,7 +16,7 @@ use crate::code::Chunk;
 use crate::context::Outside;
 use crate::instance::{GIVEN, Inst, Level, Scope};
 use crate::platform::Memory;
-use crate::value::Handle;
+use crate::value::{Handle, Image};
 use crate::{Code, Trap, Value};
 
 /// What nobody takes for a part of a picture: the color of a pixel whose function stopped.
@@ -49,6 +49,7 @@ struct Drawn {
     scope: Rc<Scope>,
     tokens: Rc<[(TokenId, Value)]>,
     size: Value,
+    pictures: Rc<[Rc<Image>]>,
     is_effect: bool,
 }
 
@@ -63,6 +64,7 @@ impl Runtime {
         };
         scope.inst().looked.set(self.now.now());
         let (mut numbers, mut tokens) = (Some(Vec::new()), Vec::new());
+        let mut pictures = Vec::new();
         for input in &shader.pixel.inputs {
             let value = match input.source {
                 Source::Cell(_, cell) => self.read_cell(scope, cell)?,
@@ -72,10 +74,12 @@ impl Runtime {
                     value
                 }
             };
-            numbers = numbers.and_then(|mut all| put(&input.ty, &value, &mut all).map(|()| all));
+            numbers = numbers
+                .and_then(|mut all| put(&input.ty, &value, &mut all, &mut pictures).map(|()| all));
         }
         let values = numbers.and_then(|numbers| shader.pixel.values(&numbers));
 
+        let shown = pictures.iter().map(|image| self.images.of(image)).collect();
         let given = self.as_drawn(scope)?;
         let painter = self.painter();
         let side = |side: f32| Value::Float(f64::from(side));
@@ -84,6 +88,7 @@ impl Runtime {
             scope: given,
             tokens: tokens.into(),
             size: Value::structure([side(size.width), side(size.height)]),
+            pictures: pictures.into(),
             is_effect: func.behind,
         };
         let reference =
@@ -96,6 +101,7 @@ impl Runtime {
             },
             shader: shader.texts.clone().filter(|_| values.is_some()),
             values: values.unwrap_or_default().into(),
+            pictures: shown,
             reference: PixelFunction::Own(Rc::new(reference)),
             is_effect: func.behind,
         }))
@@ -201,29 +207,20 @@ impl Painter {
         runtime.given_tokens = drawn.tokens.clone();
         let side = |side: f32| Value::Float(f64::from(side));
         let at = Value::structure([side(at.x), side(at.y)]);
-        let result = if drawn.is_effect {
-            let mut args = [
-                at,
-                drawn.size.clone(),
-                Value::Handle(Rc::new(Handle::Behind)),
-            ];
-            let mut outside = Outside::Behind(behind);
-            runtime.call_chunk(
-                drawn.chunk.clone(),
-                Some(drawn.scope.clone()),
-                &[],
-                &mut args,
-                &mut outside,
-            )
-        } else {
-            runtime.call_chunk(
-                drawn.chunk.clone(),
-                Some(drawn.scope.clone()),
-                &[],
-                &mut [at, drawn.size.clone()],
-                &mut Outside::Nothing,
-            )
-        };
+        let mut args = [
+            at,
+            drawn.size.clone(),
+            Value::Handle(Rc::new(Handle::Behind)),
+        ];
+        // Only an effect has the last one.
+        let count = if drawn.is_effect { 3 } else { 2 };
+        let result = runtime.call_chunk(
+            drawn.chunk.clone(),
+            Some(drawn.scope.clone()),
+            &[],
+            &mut args[..count],
+            &mut Outside::Pixel(behind, &drawn.pictures),
+        );
         match result {
             Ok(color) => Color::hex(color.as_color()),
             Err(trap) => {
@@ -261,7 +258,12 @@ fn unlike_any() -> u64 {
 }
 
 /// Adds the parts of a value in the order in which a shader wants them.
-fn put(ty: &Type, value: &Value, all: &mut Vec<Number>) -> Option<()> {
+fn put(
+    ty: &Type,
+    value: &Value,
+    all: &mut Vec<Number>,
+    pictures: &mut Vec<Rc<Image>>,
+) -> Option<()> {
     all.push(match ty {
         Type::Void => return Some(()),
         Type::Bool => Number::Bool(value.as_bool()),
@@ -272,20 +274,29 @@ fn put(ty: &Type, value: &Value, all: &mut Vec<Number>) -> Option<()> {
         Type::Float => Number::Float(value.as_float() as f32),
         Type::Color => Number::Color(value.as_color()),
         Type::Case => Number::Case(value.as_case()),
-        Type::Layer => return None,
+        Type::Picture => {
+            let Value::Image(image) = value else {
+                return None;
+            };
+            pictures.push(image.clone());
+            return Some(());
+        }
+        Type::Layer | Type::Buffer { .. } => return None,
         Type::Struct { fields, .. } => {
             let parts = value.as_struct();
             return fields
                 .iter()
                 .enumerate()
-                .try_for_each(|(i, (_, ty))| put(ty, parts.get(i)?, all));
+                .try_for_each(|(i, (_, ty))| put(ty, parts.get(i)?, all, pictures));
         }
         Type::List { item, count, .. } => {
             let items = value.as_list();
             if items.len() != *count as usize {
                 return None;
             }
-            return items.iter().try_for_each(|value| put(item, &value, all));
+            return items
+                .iter()
+                .try_for_each(|value| put(item, &value, all, pictures));
         }
     });
     Some(())

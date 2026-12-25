@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Code, Const, Context, ContextId, Expr, ExprKind, ServiceId, Stmt, StmtKind, Test, Ty, TypeTable,
+    Code, Const, Context, ContextId, Expr, ExprKind, ServiceId, Stmt, StmtKind, Test, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -21,7 +22,7 @@ use crate::text::similar;
 use crate::types::Wanted;
 
 /// Names after `with` that stand for settings of the window.
-pub(crate) const SETTINGS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
+pub(crate) const SETTINGS: [&str; 5] = ["dark", "reduced_motion", "direction", "theme", "motion"];
 
 /// Services that have another implementation in tests.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
@@ -50,7 +51,15 @@ impl<'a> Checker<'a> {
         let names = || TypeParams::from([]);
         let mut body = Body::new(self, env(), names(), None);
         body.test = Some(Rc::from([]));
+        body.c.test_has_clock = false;
         let given = body.given_to_test(&ast.with);
+        let has_clock = (given.services.iter()).any(|(_, code)| body.is_test_clock(code.expr.ty));
+        let is_unclear = body.is_with_unclear;
+        body.c.test_has_clock = has_clock || is_unclear;
+        body.needs_clock(&ast.with);
+        if is_unclear {
+            self.unclear_with.insert(span);
+        }
         let info = FuncInfo::made(module, Owner::Made, names());
         let func = self.new_func(Symbol::new("test"), span, info);
         self.program.funcs[func].is_async = true;
@@ -76,7 +85,9 @@ impl<'a> Checker<'a> {
         }
         let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
         let (ty, value) = match name.as_str() {
-            "dark" | "reduced_motion" => (TypeTable::BOOL, ExprKind::Const(Const::Bool(false))),
+            "dark" | "reduced_motion" | "motion" => {
+                (TypeTable::BOOL, ExprKind::Const(Const::Bool(false)))
+            }
             "direction" => {
                 let id = *self.lang.enums.get(&Symbol::new("TextDirection"))?;
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
@@ -145,7 +156,45 @@ impl<'a> Body<'_, 'a> {
 
     /// The entries after the `with` of a `render`.
     pub(super) fn given_to_render(&mut self, entries: &'a [(Ident, Option<ast::Expr>)]) -> With {
-        self.given_by(entries, |b, f| f(b))
+        let given = self.given_by(entries, |b, f| f(b));
+        if !(given.services.iter()).any(|(_, value)| self.is_test_clock(value.ty)) {
+            self.needs_clock(entries);
+        }
+        given
+    }
+
+    fn is_test_clock(&self, ty: TyId) -> bool {
+        match *self.c.kind(ty) {
+            Ty::Service(_, comp) => self.c.program.comps[comp].name == "TestClock",
+            _ => false,
+        }
+    }
+
+    /// Reports `motion: true` where a test has no clock that it can move. `entries` have none.
+    fn needs_clock(&mut self, entries: &'a [(Ident, Option<ast::Expr>)]) {
+        let motion = entries.iter().find(|(name, _)| name.name == "motion");
+        let has_clock = self.c.test_has_clock || self.is_with_unclear;
+        let Some((name, value)) = motion.filter(|_| !has_clock) else {
+            return;
+        };
+        let is_off = |value: &ast::Expr| matches!(value.kind, ast::ExprKind::Bool(false));
+        if value.as_ref().is_some_and(is_off) {
+            return;
+        }
+        let mut diagnostic = Diagnostic::error(
+            "test.motion",
+            name.span,
+            "to look at a moment, the test has to move the time, and there is no `TestClock` here",
+        );
+        if !entries.iter().any(|(name, _)| name.name == "clock") {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                "give it a clock that the test can move",
+                name.span.at_start(),
+                "clock: TestClock(), ",
+            );
+        }
+        self.report(diagnostic);
     }
 
     fn given_by<S>(
@@ -192,19 +241,22 @@ impl<'a> Body<'_, 'a> {
     fn entry_of_with(&mut self, name: Ident) -> Option<Entry> {
         let found = self.c.lookup(self.env.module, name.name).map(|e| e.def);
         let entry = match found {
-            Some(Def::Service(id)) => {
-                self.c.index.refer(name.span, self.c.services[id].place.def);
-                return Some(Entry::Service(id));
+            Some(def @ (Def::Service(_) | Def::Context(_))) => return self.need_of(def, name.span),
+            Some(Def::Error) => {
+                self.is_with_unclear = true;
+                return None;
             }
-            Some(Def::Context(id)) => {
-                self.c.index.refer(name.span, self.c.contexts[id].def);
-                return Some(Entry::Context(id));
-            }
-            Some(Def::Error) => return None,
             _ => self.c.setting(name.name).map(Entry::Context),
         };
         if entry.is_some() || SETTINGS.contains(&name.name.as_str()) {
             return entry;
+        }
+        let module = self.env.module;
+        if found.is_none()
+            && let Some(def) = self.c.need_elsewhere(name.name, module)
+        {
+            self.c.unknown_name(name, module, Wanted::Need, &[]);
+            return self.need_of(def, name.span);
         }
         let message = match found {
             Some(def) => format!(
@@ -214,6 +266,7 @@ impl<'a> Body<'_, 'a> {
             ),
             None => format!("there is no service or context `{}`", name.name),
         };
+        let mut meant = None;
         let mut diagnostic = Diagnostic::error("test.with", name.span, message);
         // The service that something implements is most likely meant.
         let implemented = match found {
@@ -222,8 +275,9 @@ impl<'a> Body<'_, 'a> {
         };
         let implemented = implemented
             .and_then(|comp| self.c.program.comps[comp].implements.as_ref())
-            .map(|i| self.c.program.services[i.service].name);
+            .map(|i| i.service);
         if let Some(service) = implemented {
+            let service = self.c.program.services[service].name;
             diagnostic = diagnostic
                 .note(format!(
                     "it is the service `{service}` that gets another implementation: `{service}: {}()`",
@@ -236,13 +290,13 @@ impl<'a> Body<'_, 'a> {
                     service.as_str(),
                 );
         } else {
-            let module = self.env.module;
             let names = self.c.modules[module].names.iter().chain(&self.c.prelude);
             let names = names.filter(|(_, e)| matches!(e.def, Def::Service(_) | Def::Context(_)));
             let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
             names.extend(SETTINGS);
             names.sort_unstable();
             if let Some(better) = similar(name.name.as_str(), names) {
+                meant = Some(Symbol::new(better));
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     format!("use `{better}`"),
@@ -252,7 +306,26 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
-        None
+        // What is missing then isn't another mistake.
+        let meant = meant.and_then(|name| self.c.lookup(module, name));
+        let meant = meant.map(|e| e.def).or(implemented.map(Def::Service));
+        let meant = meant.and_then(|def| self.need_of(def, name.span));
+        self.is_with_unclear |= meant.is_none();
+        meant
+    }
+
+    fn need_of(&mut self, def: Def, at: Span) -> Option<Entry> {
+        match def {
+            Def::Service(id) => {
+                self.c.index.refer(at, self.c.services[id].place.def);
+                Some(Entry::Service(id))
+            }
+            Def::Context(id) => {
+                self.c.index.refer(at, self.c.contexts[id].def);
+                Some(Entry::Context(id))
+            }
+            _ => None,
+        }
     }
 
     /// The value of an entry after `with`. `name` alone is short for `name: name`.
@@ -380,8 +453,9 @@ impl<'a> Body<'_, 'a> {
             let of = self.c.comps[comp].name;
             let mut names: Vec<&str> = self.c.comps[comp]
                 .members
-                .keys()
-                .map(|n| n.as_str())
+                .iter()
+                .filter(|(_, m)| m.private_in.is_none_or(|m| m == self.env.module))
+                .map(|(n, _)| n.as_str())
                 .collect();
             names.sort_unstable();
             let mut diagnostic = Diagnostic::error(
@@ -400,6 +474,9 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return Target::Error;
         };
+        if self.is_private_elsewhere(&found, comp, name) {
+            return Target::Error;
+        }
         self.c.index.refer(name.span, found.def);
         let used = self.c.index.definitions[found.def].name;
         self.c.comps[comp].used.insert(used);

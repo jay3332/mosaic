@@ -594,10 +594,11 @@ impl Maker<'_> {
                 }
             }
             Ty::Enum(of, _) => self.enumeration(id, *of),
+            // These are only there in tests.
+            Ty::Service(..) => plain("mos_service", Repr::Case { wide: false }, 8),
+            Ty::Rendered(_) => plain("uint32_t", Repr::Int(IntTy::U32), 4),
             Ty::Error
             | Ty::Refined(_)
-            | Ty::Service(..)
-            | Ty::Rendered(_)
             | Ty::ViewRef
             | Ty::StateRef(_)
             | Ty::TransitionRef(_)
@@ -746,13 +747,36 @@ impl Maker<'_> {
                 align: 16,
             };
         }
-        match name {
+        match name.split('<').next().unwrap_or(name) {
+            // Numbers of the library: `mos_test_view` and `mos_found`.
+            "TestView" | "Found" => Layout {
+                name: "uint32_t".into(),
+                repr: Repr::Int(IntTy::U32),
+                counted: false,
+                size: 4,
+                align: 4,
+            },
             "image" => Layout {
                 name: "mos_image".into(),
                 repr: Repr::Image,
                 counted: true,
                 size: 8,
                 align: 8,
+            },
+            // What a `draw` paints on, and a child of a `layout`. They only live as long as the call.
+            "Canvas" => Layout {
+                name: "mos_canvas_at".into(),
+                repr: Repr::Case { wide: false },
+                counted: false,
+                size: 8,
+                align: 8,
+            },
+            "Child" => Layout {
+                name: "mos_child".into(),
+                repr: Repr::Case { wide: false },
+                counted: false,
+                size: 4,
+                align: 4,
             },
             "Theme" => Layout {
                 name: "uint8_t".into(),

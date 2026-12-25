@@ -17,7 +17,7 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, Sharing};
 use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
 use crate::services::{self, Wish};
@@ -260,7 +260,7 @@ impl Headless {
                     let parts = [title, text, url];
                     let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
                     done(format!("shares {}", parts.join(", ")));
-                    answer(ticket, Answer::Done(true));
+                    answer(ticket, Answer::Shared(Sharing::Shared));
                 }
             }
         }

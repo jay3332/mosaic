@@ -97,7 +97,10 @@ impl<'a> Checker<'a> {
             match funcs.iter().find(|(own, _)| *own == name) {
                 Some((_, func)) => {
                     self.has_shape(*func, ast, wanted);
-                    self.unused_helpers(comp, ast, wanted);
+                    // Code of the library that waits until something uses it hasn't said yet what it uses itself.
+                    if !self.is_known_right(self.comps[comp].module) {
+                        self.unused_helpers(comp, ast, wanted);
+                    }
                 }
                 None => self.no_function(comp, item, ast, wanted),
             }
@@ -164,8 +167,50 @@ impl<'a> Checker<'a> {
         if let Some(edits) = self.in_order(func, wanted) {
             let title = "put them in this order";
             diagnostic = diagnostic.fix_edits(FixStatus::Certain, title, edits);
+        } else if let Some(edits) = self.with_types(func, wanted) {
+            let title = "give it these parameters";
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
         }
         self.report(diagnostic);
+    }
+
+    /// The edits that correct the types of parameters and add those that are missing, if the rest of the head is right.
+    fn with_types(&self, func: FuncId, wanted: &Wanted) -> Option<Vec<Edit>> {
+        let ast = self.funcs[func].source.func()?;
+        let ret = ast.ret.as_ref().map(|ret| self.text(ret.span));
+        if ast.params.len() > wanted.params.len() || ret != wanted.ret {
+            return None;
+        }
+        let mut edits = Vec::new();
+        for (param, (_, ty)) in ast.params.iter().zip(wanted.params) {
+            let written = param.ty.as_ref()?.span;
+            if self.text(written) != *ty {
+                edits.push(Edit {
+                    span: written,
+                    text: ty.to_string(),
+                });
+            }
+        }
+        let missing = &wanted.params[ast.params.len()..];
+        if !missing.is_empty() {
+            let missing: Vec<String> = missing.iter().map(|(n, ty)| format!("{n}: {ty}")).collect();
+            let missing = missing.join(", ");
+            edits.push(match ast.params.last() {
+                Some(last) => Edit {
+                    span: last.ty.as_ref()?.span.at_end(),
+                    text: format!(", {missing}"),
+                },
+                // After the parenthesis.
+                None => {
+                    let end = ast.name.span.end + 1;
+                    Edit {
+                        span: Span::new(ast.name.span.file, end, end),
+                        text: missing,
+                    }
+                }
+            });
+        }
+        (!edits.is_empty()).then_some(edits)
     }
 
     /// How to put the parameters in order if that is all that is wrong.
@@ -242,14 +287,17 @@ impl<'a> Checker<'a> {
             _ => wanted,
         };
         let diagnostic = if let Some((name, func)) = meant
-            && (self.fits(func, wanted) || ast.funcs.len() == 1)
+            && self.fits(func, wanted)
         {
-            let status = match self.fits(func, wanted) {
-                true => FixStatus::Certain,
-                false => FixStatus::Likely,
-            };
             let span = self.program.funcs[func].span;
-            diagnostic.fix(status, format!("call `{name}` so"), span, wanted.name)
+            let title = format!("call `{name}` so");
+            diagnostic.fix(FixStatus::Certain, title, span, wanted.name)
+        } else if let Some((name, _)) = meant
+            && ast.funcs.len() == 1
+        {
+            diagnostic.note(format!(
+                "if `{name}` is meant, it needs this name and these parameters"
+            ))
         } else {
             let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
             let text = &self.project.sources.file(end.file).text[..end.start as usize];

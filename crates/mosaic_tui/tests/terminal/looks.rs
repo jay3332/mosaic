@@ -104,6 +104,12 @@ fn other_colors() {
             },
         });
         world.check();
+        let palette = if is_light {
+            &LIGHT_COLORS
+        } else {
+            &DARK_COLORS
+        };
+        world.save_with(&format!("controls_{name}"), palette);
         let (x, y) = world.terminal.find("Ana").expect("the name");
         // Blanks have no color of their own.
         let behind = |c: usize| {
@@ -111,7 +117,8 @@ fn other_colors() {
             (pen.bg, pen.reverse)
         };
         let selected: Vec<usize> = (0..12).filter(|c| behind(*c) != behind(0)).collect();
-        assert_eq!(selected, [4, 5, 6], "{name}");
+        let looks: Vec<_> = (0..12).map(behind).collect();
+        assert_eq!(selected, [4, 5, 6], "{name}: {looks:?}");
         // What is on is not the same as what is off.
         let (_, on) = world.terminal.find("Dark colors").expect("a switch");
         let (_, off) = world.terminal.find("Sounds").expect("another");
@@ -125,12 +132,6 @@ fn other_colors() {
             thumb(off).map(looks).collect::<Vec<_>>(),
             "{name}"
         );
-        let palette = if is_light {
-            &LIGHT_COLORS
-        } else {
-            &DARK_COLORS
-        };
-        world.save_with(&format!("controls_{name}"), palette);
     }
 }
 
@@ -256,14 +257,17 @@ fn borders() {
             .border(width, look.strong)
             .with([text(name)])
     };
-    let line = |style: LineStyle| Value::Enum(style as u8);
+    let styled = |name: &str, style: LineStyle| {
+        let edges = PropId::BORDER_STYLES.into_iter();
+        edges.fold(frame(name, 1.0), |s, p| s.p(p, Value::Enum(style as u8)))
+    };
     let side = |name: &str, side: PropId, width: f32| {
         boxed()
             .size(112.0, 48.0)
             .fill(look.raised)
             .align(Align::Center)
             .f(side, width)
-            .p(PropId::BorderColor, color(look.focus))
+            .lines(look.focus)
             .with([text(name)])
     };
     let cell = |n: i32| {
@@ -282,8 +286,8 @@ fn borders() {
             frame("blocks", 6.0),
         ]),
         row().gap(16.0).with([
-            frame("dashed", 1.0).p(PropId::BorderStyle, line(LineStyle::Dashed)),
-            frame("dotted", 1.0).p(PropId::BorderStyle, line(LineStyle::Dotted)),
+            styled("dashed", LineStyle::Dashed),
+            styled("dotted", LineStyle::Dotted),
             frame("filled", 1.0).radius(8.0).fill(look.soft),
             frame("filled", 6.0).fill(look.soft),
             boxed()
@@ -674,61 +678,81 @@ fn layers_and_opacity() {
 }
 
 /// A box of one line has no room for a border above and below. A hairline around a button becomes its color, and the
-/// strong one of a field stays at its ends.
+/// stronger one of a field a part of its color. Its ends are only there when they say something: that it has the focus.
 #[test]
 fn borders_of_one_line() {
     for look in [DARK, LIGHT] {
         let page = look
             .window()
             .with([look.button("Go"), look.field("name", "Name", "Ana", "")]);
-        let world = World::show(30, 6, &page);
+        let mut world = World::show(30, 6, &page);
         let screen = &world.terminal;
         let (x, y) = screen.find("Go").expect("the button");
         let (_, field) = screen.find("Ana").expect("the field");
-        let line = |y: usize| screen.line(y);
-        assert!(!line(y).contains(['▏', '▕']), "{}", line(y));
-        assert!(line(field).starts_with('▏'), "{}", line(field));
-        assert!(line(field).trim_end().ends_with('▕'), "{}", line(field));
-        let (button, input) = (screen.cell(x, y).pen.bg, screen.cell(1, field).pen.bg);
+        for y in [y, field] {
+            let line = screen.line(y);
+            assert!(!line.contains(['▏', '▕']), "{line}");
+        }
+        let behind = |x, y| screen.cell(x, y).pen.bg;
+        let (button, input, page) = (behind(x, y), behind(1, field), behind(29, 5));
         assert_ne!(button, input, "a button in the color of a field");
-        assert_ne!(
-            button,
-            screen.cell(29, 5).pen.bg,
-            "a button that nobody sees"
-        );
+        assert_ne!(button, page, "a button that nobody sees");
+        assert_ne!(input, page, "a field that nobody sees");
+        let input = world.names["name"];
+        world.scene.focus(Some(input), true);
+        world.check();
+        let line = world.terminal.line(field);
+        assert!(line.starts_with('▏'), "{line}");
+        assert!(line.trim_end().ends_with('▕'), "{line}");
     }
 }
 
-/// What fills a box goes up to its edges, and its frame is on that.
+/// With 16 colors nobody knows how well the color of a field is seen.
 #[test]
-fn frames_that_are_filled() {
-    let look = DARK;
-    let card = || look.card().size(80.0, 64.0);
-    let floating = view(NodeKind::Layer)
-        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
-        .with([card()]);
-    let red = 0xc020_20ff;
-    let page = column().fill(red).with([
-        card(),
-        row()
-            .height(16.0)
-            .with([boxed().size(16.0, 16.0).with([floating])]),
-        boxed().size(160.0, 96.0),
-    ]);
-    let world = World::show(20, 14, &page);
-    let screen = &world.terminal;
-    let frames: Vec<_> = (0..14)
-        .filter(|y| screen.line(*y).starts_with('╭'))
-        .collect();
-    let [inside, floats] = frames[..] else {
-        panic!("not two frames in\n{}", screen.text());
-    };
-    for y in [inside, floats] {
-        let fill = &screen.cell(2, y + 1).pen.bg;
-        assert_ne!(*fill, Color::Rgb(0xc0_2020));
-        for (x, y) in [(0, y), (9, y), (0, y + 1), (9, y + 3)] {
-            assert_eq!(screen.cell(x, y).pen.bg, *fill, "{x}, {y}");
-        }
+fn fields_in_few_colors() {
+    for (look, foreground, background) in [
+        (DARK, 0xd6d6_dcff, 0x1313_16ff),
+        (LIGHT, 0x2425_2aff, 0xfbfb_fcff),
+    ] {
+        let mut world = World::with(30, 6, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            foreground,
+            background,
+            ..c
+        });
+        world.add(&look.window().with([look.field("name", "Name", "Ana", "")]));
+        world.check();
+        let (_, field) = world.terminal.find("Ana").expect("the field");
+        let line = world.terminal.line(field);
+        assert!(line.starts_with('▏'), "{line}");
+        assert_ne!(world.terminal.cell(1, field).pen.bg, Color::Own);
+    }
+}
+
+/// Something disabled has the nearest of 16 colors in common with what is not, so it gets another one.
+#[test]
+fn disabled_in_few_colors() {
+    for (look, is_dark) in [(DARK, true), (LIGHT, false)] {
+        let mut world = World::with(30, 6, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            foreground: if is_dark { 0xd6d6_dcff } else { 0x2425_2aff },
+            background: if is_dark { 0x1313_16ff } else { 0xfbfb_fcff },
+            ..c
+        });
+        world.add(
+            &look
+                .window()
+                .with([look.main_button("Yes"), look.main_button("Off").off(true)]),
+        );
+        world.check();
+        let pen = |words: &str| {
+            let (x, y) = world.terminal.find(words).expect("a button");
+            world.terminal.cell(x, y).pen.clone()
+        };
+        let (yes, off) = (pen("Yes"), pen("Off"));
+        assert_ne!(yes.bg, off.bg);
+        assert_ne!(off.fg, off.bg);
+        assert_ne!(off.bg, Color::Own);
     }
 }
 
@@ -740,25 +764,101 @@ fn small_controls() {
             look.switch("On", true),
             look.switch("Off", false),
             look.checkbox("Sure", false),
+            look.checkbox("Done", true),
             look.slider(0.0),
             look.slider(0.5),
             look.slider(1.0),
+            look.slider_with(18.0, 0.0),
+            look.slider_with(18.0, 0.31),
+            look.slider_with(18.0, 1.0),
         ]);
-        let world = World::show(20, 12, &page);
+        let world = World::show(20, 14, &page);
         let line = |y: usize| world.terminal.line(y);
         let (_, on) = world.terminal.find("On").expect("a switch");
         let (_, off) = world.terminal.find("Off").expect("a switch");
         assert!(line(on).ends_with("  ▐▌"), "{}", line(on));
         assert!(line(off).ends_with("▐▌"), "{}", line(off));
         let (_, sure) = world.terminal.find("Sure").expect("a checkbox");
-        assert!(line(sure).starts_with("[]"), "{}", line(sure));
-        let sliders: Vec<_> = (sure + 1..12)
+        assert!(line(sure).starts_with("[ ] Sure"), "{}", line(sure));
+        assert!(line(sure + 1).starts_with("▐✓▌ Done"), "{}", line(sure + 1));
+        let sliders: Vec<_> = (sure + 2..14)
             .map(line)
             .filter(|line| line.contains('━'))
             .collect();
-        assert_eq!(sliders.len(), 3, "{}", world.terminal.text());
-        for line in sliders {
-            assert!(line.contains("▐▌"), "{line}");
+        assert_eq!(sliders.len(), 6, "{}", world.terminal.text());
+        for (n, line) in sliders.iter().enumerate() {
+            let thumb = if n < 3 { "●" } else { "▐▌" };
+            let rest = line.replace(thumb, "");
+            assert_ne!(rest, *line, "no {thumb} in {line}");
+            assert!(
+                rest.trim().chars().all(|c| matches!(c, '━' | '╸' | '╺')),
+                "{line}"
+            );
+        }
+    }
+}
+
+/// Icons with one character are in the middle of a button.
+#[test]
+fn icons_in_the_middle() {
+    let square = |width: f32| {
+        boxed()
+            .size(width, 16.0)
+            .align(Align::Center)
+            .with([icon("star", 18.0)])
+    };
+    let page = column().with([square(16.0), square(24.0), square(40.0), square(48.0)]);
+    let world = World::show(8, 4, &page);
+    let lines: Vec<_> = (0..4).map(|y| world.terminal.line(y)).collect();
+    assert_eq!(lines, ["★", " ★", "  ★", "  ★"]);
+}
+
+/// A border around something in one line, such as the chosen cell of a table, hides nothing of it.
+#[test]
+fn a_border_over_words() {
+    let look = DARK;
+    let chosen = |words: &str| {
+        boxed().size(80.0, 16.0).with([
+            text(words),
+            boxed().size(80.0, 16.0).border(2.0, look.accent),
+        ])
+    };
+    let page = look
+        .window()
+        .with([chosen("0123456789"), chosen("012"), text("0123456789")]);
+    let world = World::show(20, 4, &page);
+    let screen = &world.terminal;
+    assert_eq!(screen.line(0), "0123456789");
+    assert!(screen.line(1).starts_with("012 "), "{}", screen.line(1));
+    let behind = |y| screen.cell(1, y).pen.bg;
+    assert_eq!(behind(0), behind(1));
+    assert_ne!(behind(0), behind(2), "nothing says that it is chosen");
+}
+
+/// What the pointer is on is a little lighter, which few colors don't have.
+#[test]
+fn chosen_in_few_colors() {
+    for depth in [Depth::None, Depth::Ansi, Depth::Indexed, Depth::True] {
+        for (look, is_dark) in [(DARK, true), (LIGHT, false)] {
+            let mut world = World::with(30, 6, Abilities::default(), |c| Capabilities {
+                colors: depth,
+                foreground: if is_dark { 0xd6d6_dcff } else { 0x2425_2aff },
+                background: if is_dark { 0x1313_16ff } else { 0xfbfb_fcff },
+                ..c
+            });
+            let line = |words: &str| row().size(160.0, 16.0).with([text(words)]);
+            world.add(&look.window().with([
+                line("one"),
+                line("two").fill(look.hover),
+                line("three"),
+            ]));
+            world.check();
+            let pen = |y| {
+                let pen = &world.terminal.cell(10, y).pen;
+                (pen.bg, pen.reverse)
+            };
+            assert_eq!(pen(0), pen(2));
+            assert_ne!(pen(0), pen(1), "{depth:?}");
         }
     }
 }
