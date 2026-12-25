@@ -231,13 +231,15 @@ component Cells {
     .map(
       column => run(() => {
         let counts = [head].concat(rows).map(row => row[column.0].map(piece => width_of(piece.text)).sum())
-        return style.face.size * 0.56 * float(min(max(counts.max_by(count => count) ?? 0, 4), 40))
+        let letters = float(min(max(counts.max_by(count => count) ?? 0, 3), 40))
+        // A little more than the letters need, because a short word can be all wide ones and must not break.
+        return style.face.size * (0.56 * letters + 1.0)
       }),
     )
   /// A long text can have more lines instead. Where there is less room than this, the table scrolls sideways.
   computed least = around(widths.map(width => min(width, style.face.size * 12)))
   /// A small table isn't pulled apart in a wide window.
-  computed widest = around(widths) * 1.6
+  computed widest = around(widths) * 1.25
 
   func around(widths: List<px>) -> px =
     widths.fold(space.md * 2 - space.lg, (sum, width) => sum + width + space.lg)
@@ -248,7 +250,7 @@ component Cells {
         role: if is_head { .column_header } else { .cell },
         fill: 1fr * (widths[i] / 1px),
         min_width: min(widths[i], style.face.size * 12),
-        align: match columns[i] { case end => .end  case center => .center  case _ => .start },
+        // The words are as wide as the cell, so that one that is too long for it breaks.
         text_align: match columns[i] { case end => .end  case center => .center  case _ => .start },
       ) {
         Words(
