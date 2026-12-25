@@ -15,6 +15,8 @@ use crate::compare::c::{C, Way};
 #[cfg(feature = "js")]
 use crate::compare::js::JavaScript;
 use crate::compare::outside::Outside;
+#[cfg(feature = "js")]
+use crate::compare::page::Page;
 use crate::compare::parts::Parts;
 use crate::make::{self, Case, Features, Settings};
 
@@ -42,7 +44,8 @@ Kinds: pure      a function that uses all of the language without interfaces
   --only a,b --without c the features
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
-                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface
+                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface;
+                         page page-dev, built in with js, for programs with one
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
                          what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small
@@ -90,6 +93,9 @@ impl Options {
         for is_dev in [false, true] {
             if self.parts.iter().any(|p| p == JavaScript::name(is_dev)) {
                 parts = parts.with(JavaScript::new(is_dev)?);
+            }
+            if self.parts.iter().any(|p| p == Page::name(is_dev)) {
+                parts = parts.with(Page::new(is_dev)?);
             }
         }
         #[cfg(feature = "c")]

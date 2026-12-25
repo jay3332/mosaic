@@ -178,7 +178,7 @@ impl Batch for C {
         built.map(drop).map_err(|error| error.to_string().into())
     }
 
-    fn start(&mut self, from: usize) -> Result<process::Ran, String> {
+    fn start(&mut self, from: usize, _: usize) -> Result<process::Ran, String> {
         let mut program = Command::new(self.folder.path().join("program"));
         program
             .args([from.to_string(), self.count.to_string()])

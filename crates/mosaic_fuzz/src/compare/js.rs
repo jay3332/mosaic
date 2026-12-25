@@ -37,6 +37,7 @@ impl JavaScript {
     /// If there is no room for its files.
     pub fn new(is_dev: bool) -> Result<Self, String> {
         let folder = Folder::new(&Self::name(is_dev).replace('-', "_"))?;
+        folder.write("report.mjs", REPORT)?;
         folder.write("run.mjs", DRIVER)?;
         Ok(Self {
             folder,
@@ -46,18 +47,30 @@ impl JavaScript {
     }
 }
 
-/// Runs those of a module from a number on, and writes what each did as `report.rs` describes it.
-const DRIVER: &str = r#"
+/// Writes what a program did as `report.rs` describes it.
+pub(super) const REPORT: &str = r#"
 import { writeSync } from 'node:fs';
 const hidden = /["\\\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const hide = c => c === '\n' ? '\\n' : c === '"' || c === '\\' ? '\\' + c : `\\u{${c.charCodeAt(0).toString(16)}}`;
-const quoted = text => `"${String(text).replace(hidden, hide)}"`;
-const say = text => {
+export const quoted = text => `"${String(text).replace(hidden, hide)}"`;
+export const say = text => {
   const bytes = Buffer.from(text);
   for (let at = 0; at < bytes.length;) {
     try { at += writeSync(1, bytes, at) } catch (e) { if (e.code !== 'EAGAIN') throw e }
   }
 };
+/** How a program ended that threw this. */
+export const endOf = e => {
+  const code = /^[a-z_]+\.[a-z_]+(?=:|$)/.exec(e?.message);
+  return code ? `stops with ${code[0]}`
+    : /call stack/.test(e?.message) ? 'stops with program.too_deep'
+    : `breaks ${quoted(e?.stack ?? e)}`;
+};
+"#;
+
+/// Runs those of a module from a number on.
+const DRIVER: &str = r#"
+import { endOf, quoted, say } from './report.mjs';
 let printed;
 console.log = text => { printed.push(`prints ${quoted(text)}\n`) };
 const { runs, reset } = await import('./made.mjs');
@@ -68,12 +81,7 @@ for (let i = +process.argv[2]; i < runs.length; i++) {
   try {
     const value = runs[i]();
     if (value instanceof Promise) await value;
-  } catch (e) {
-    const code = /^[a-z_]+\.[a-z_]+(?=:|$)/.exec(e?.message);
-    end = code ? `stops with ${code[0]}`
-      : /call stack/.test(e?.message) ? 'stops with program.too_deep'
-      : `breaks ${quoted(e?.stack ?? e)}`;
-  }
+  } catch (e) { end = endOf(e) }
   reset();
   say(printed.join('') + end + '\n');
 }
@@ -124,7 +132,7 @@ impl Batch for JavaScript {
         Ok(self.folder.write("made.mjs", &text)?)
     }
 
-    fn start(&mut self, from: usize) -> Result<process::Ran, String> {
+    fn start(&mut self, from: usize, _: usize) -> Result<process::Ran, String> {
         let mut node = Command::new("node");
         node.current_dir(self.folder.path())
             .arg("run.mjs")

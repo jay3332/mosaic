@@ -21,6 +21,8 @@ pub mod levels;
 #[cfg(feature = "check")]
 pub mod mistakes;
 pub mod outside;
+#[cfg(feature = "js")]
+pub mod page;
 pub mod parts;
 pub mod process;
 pub mod report;
