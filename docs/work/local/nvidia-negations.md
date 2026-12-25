@@ -13,7 +13,7 @@ Shaders now compare in a way that stays right when it is turned around.
 
   | Language | A comparison is | Why |
   | --- | --- | --- |
-  | GLSL, NVIDIA's compiler, known by `GL_NV_gpu_shader5` | `uint(a < b) != 0u` | Right in every use, and free |
+  | GLSL, NVIDIA's compiler, known by `GL_NV_shader_thread_group` | `uint(a < b) != 0u` | Right in every use, and free |
   | GLSL, all others, and WebGL 2 | `!isnan(a) && !isnan(b) && a < b` | The standard promises that `isnan` finds NaN where there is one, and little else |
   | WGSL | The same with the bits of `a` and `b` | WGSL has no `isnan` |
   | Metal, HLSL, CUDA | `a < b` | With fast arithmetic off, `/Gis` and `-fmad=false`, their standards promise it |
@@ -58,6 +58,10 @@ One thing is still wrong with NVIDIA, however it is compared: `(a - a) / (b - b)
 | WebGL 2 in Chrome 159 on the card, over Vulkan | right | right |
 | WGSL on the card, by `tint` in Chrome and by `naga` for Vulkan | **wrong** in `1.0 - f32(a < b)`; `a != b` is false for NaN | right |
 | WGSL with lavapipe 23.2.1 and 26.2.4, by `naga` | `a != b` is false for NaN | right |
+
+The compiler is known by the macro `GL_NV_shader_thread_group` (`nvidia-negations/macros.py` shows which there are). All 4,148 reports with that name on opengl.gpuinfo.org are
+from drivers of NVIDIA. `GL_NV_gpu_shader5` would be wrong: an OpenGL over Metal on an Apple M3 Pro has it too. Mesa 23.2.1 and 26.2.4 have neither, in none of their drivers.
+A card of NVIDIA that lacks the name gets the form with `isnan`, which is right there and only slower.
 
 ## Cost
 `nvidia-negations/cost.py`, loops that do nothing but compare, on the card, milliseconds, the least of 40, on all 12 threads:

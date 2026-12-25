@@ -37,7 +37,7 @@ CURES = {
 
 # `mo_compared_glsl` in library.txt, and the same without NVIDIA's part.
 SURE = """bool sure(bool x, float a, float b) {
-  #ifdef GL_NV_gpu_shader5
+  #ifdef GL_NV_shader_thread_group
   return uint(x) != 0u;
   #else
   return (!isnan(a) && !isnan(b)) && x;
@@ -45,7 +45,7 @@ SURE = """bool sure(bool x, float a, float b) {
 }
 """
 CURES["library.txt"] = lambda op: (SURE + ("bool cmp(float a, float b) { return sure(a %s b, a, b); }\n" % op if op != "!=" else "bool cmp(float a, float b) { return !sure(a == b, a, b); }\n"), "cmp(a, b)")
-CURES["library.txt, isnan"] = lambda op: (SURE.replace("GL_NV_gpu_shader5", "NEVER") + CURES["library.txt"](op)[0][len(SURE):], "cmp(a, b)")
+CURES["library.txt, isnan"] = lambda op: (SURE.replace("GL_NV_shader_thread_group", "NEVER") + CURES["library.txt"](op)[0][len(SURE):], "cmp(a, b)")
 HELP = """bool early(bool x) { if (x) { return false; } return true; }
 bool branch(bool x) { if (x) { return false; } else { return true; } }
 bool negated(bool x) { return !x; }
