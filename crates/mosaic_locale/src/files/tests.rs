@@ -475,7 +475,8 @@ fn check_all(own: &str, texts: &[&str], files: &[(&str, &str)], expected: &[&str
         })
         .collect();
     let read: Vec<File> = files.iter().map(|(file, _)| file.clone()).collect();
-    let found = problems(&texts, &read, own);
+    let mut found = names(&read);
+    found.extend(problems(&texts, &read, own));
     let found = found.iter().map(|problem| {
         let text = problem
             .span
@@ -624,7 +625,7 @@ fn a_number_needs_its_forms_in_all_languages() {
 #[test]
 fn files_are_named_after_languages() {
     let check = |tag: &str, expected: &str| {
-        let problem = name_problem(tag, Span::new(DE, 0, 0));
+        let problem = tag_problem(tag).map(|problem| problem.diagnostic(Span::new(DE, 0, 0)));
         let shown = problem.map(|problem| shown(&problem, ""));
         let shown = shown
             .as_deref()
@@ -644,33 +645,27 @@ fn files_are_named_after_languages() {
     ] {
         check(tag, "");
     }
-    check("german", "`german` isn't a language (German is `de.toml`)");
+    check("german", "`german` isn't a language (German is `de`)");
+    check("Deutsch", "`Deutsch` isn't a language (German is `de`)");
+    check("germn", "`germn` isn't a language (German is `de`)");
+    check("gr", "`gr` isn't a language (Greek is `el`)");
+    check("jp", "`jp` isn't a language (Japanese is `ja`)");
+    check("xx", "`xx` isn't a language");
     check(
-        "Deutsch",
-        "`Deutsch` isn't a language (German is `de.toml`)",
+        "de_AT",
+        "the tag of this language isn't written `de_AT` (Austrian German is `de-AT`)",
     );
-    check("germn", "`germn` isn't a language (German is `de.toml`)");
-    check("gr", "`gr` isn't a language (Greek is `el.toml`)");
-    check("jp", "`jp` isn't a language (Japanese is `ja.toml`)");
-    check(
-        "xx",
-        "`xx` isn't a language (files are named after languages: `de.toml`, `pt-BR.toml`, `zh-Hant.toml`)",
-    );
-    check("de_AT", "`de_AT.toml` is written `de-AT.toml`");
     check(
         "ZH-hant-tw",
-        "`ZH-hant-tw.toml` is written `zh-Hant-TW.toml`",
+        "the tag of this language isn't written `ZH-hant-tw` (Traditional Chinese is `zh-Hant-TW`)",
     );
-    check(
-        "en-UK",
-        "`UK` isn't a region (British English is `en-GB.toml`)",
-    );
+    check("en-UK", "`UK` isn't a region (British English is `en-GB`)");
     check("de-XX", "`XX` isn't a region");
     check_all(
         "en",
         &["A: b"],
         &[("de", "\"b\" = \"c\""), ("de-DE", "")],
-        &["error[package.file] \"\": `de.toml` and `de-DE.toml` are the same language"],
+        &["error[package.file] \"\": `de` and `de-DE` are the same language"],
     );
 }
 

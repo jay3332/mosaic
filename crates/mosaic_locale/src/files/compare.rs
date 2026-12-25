@@ -227,50 +227,47 @@ fn renamed<'a>(old: &'a Message, new: &'a Message) -> Option<Vec<(&'a Hole, &'a 
     (!names.is_empty() && old.has_letters()).then_some(names)
 }
 
-/// What is wrong with the name of a file. `at` is where that can be shown.
-pub fn name_problem(tag: &str, at: Span) -> Option<Diagnostic> {
+/// What is wrong with a tag such as `de-AT`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagProblem {
+    /// What is wrong.
+    pub message: String,
+    /// What to write instead: the tag, and what language that is.
+    pub better: Option<(String, &'static str)>,
+}
+
+impl TagProblem {
+    /// The message of the checker. Whoever can change the tag adds a fix.
+    pub fn diagnostic(&self, at: Span) -> Diagnostic {
+        let error = Diagnostic::error(UNKNOWN, at, &self.message);
+        match &self.better {
+            Some((tag, name)) => error.note(format!("{name} is `{tag}`")),
+            None => error,
+        }
+    }
+}
+
+/// Looks whether a tag is that of a language, and written as it should be.
+pub fn tag_problem(tag: &str) -> Option<TagProblem> {
     let parts: Vec<&str> = tag.split(['-', '_']).collect();
-    let language = data::language_of(&parts.join("-"));
-    let region = parts[1..]
-        .iter()
-        .find(|part| part.len() == 2 || part.len() == 3);
+    let better = |tag: String| {
+        let name = data::english_name(&tag)?;
+        Some((tag, name))
+    };
+    let Some(language) = data::language_of(&parts.join("-")) else {
+        return Some(TagProblem {
+            message: format!("`{tag}` isn't a language"),
+            better: meant(&parts.join("-").to_lowercase()).and_then(|tag| better(tag.to_owned())),
+        });
+    };
+    let region = parts[1..].iter().find(|part| matches!(part.len(), 2 | 3));
     let region = region.map(|part| part.to_uppercase());
-    let error = |message: String| Diagnostic::error(UNKNOWN, at, message);
-    let is = |tag: &str| {
-        let name = data::english_name(tag).unwrap_or(tag);
-        format!("{name} is `{tag}.toml`")
-    };
-    let Some(language) = language else {
-        let wanted = parts.join("-").to_lowercase();
-        let named = data::languages().find(|language| {
-            let is = |name: Option<&str>| name.is_some_and(|name| name.to_lowercase() == wanted);
-            is(data::english_name(language)) || is(data::name(language))
-        });
-        // `gr` is Greece, and Greek is `el`.
-        let spoken = || data::language_of_region(&wanted.to_uppercase());
-        let near = || {
-            let names = data::languages().filter_map(data::english_name);
-            let lower: Vec<String> = names.map(str::to_lowercase).collect();
-            let near =
-                closest(&wanted, lower.iter().map(String::as_str)).filter(|_| wanted.len() > 3)?;
-            data::languages()
-                .find(|l| data::english_name(l).is_some_and(|n| n.to_lowercase() == near))
-        };
-        let error = error(format!("`{tag}` isn't a language"));
-        return Some(match named.or_else(spoken).or_else(near) {
-            Some(language) => error.note(is(language)),
-            None => error
-                .note("files are named after languages: `de.toml`, `pt-BR.toml`, `zh-Hant.toml`"),
-        });
-    };
-    if let Some(region) = &region
-        && !data::is_region(region)
-    {
-        let error = error(format!("`{region}` isn't a region"));
-        return Some(if region == "UK" {
-            error.note(is(&format!("{language}-GB")))
-        } else {
-            error
+    if let Some(region) = region.filter(|region| !data::is_region(region)) {
+        return Some(TagProblem {
+            message: format!("`{region}` isn't a region"),
+            better: (region == "UK")
+                .then(|| better(format!("{language}-GB")))
+                .flatten(),
         });
     }
     let well = parts.iter().enumerate().map(|(i, part)| match part.len() {
@@ -280,26 +277,55 @@ pub fn name_problem(tag: &str, at: Span) -> Option<Diagnostic> {
         _ => (*part).to_owned(),
     });
     let well = well.collect::<Vec<_>>().join("-");
-    (well != tag).then(|| error(format!("`{tag}.toml` is written `{well}.toml`")))
+    (well != tag).then(|| TagProblem {
+        message: format!("the tag of this language isn't written `{tag}`"),
+        better: better(well),
+    })
 }
 
-/// What is wrong with the languages of a program, besides the mistakes that [`File::read`] finds in each file. `own` is the language in
-/// which the program is written.
-pub fn problems(texts: &Texts, files: &[File], own: &str) -> Vec<Diagnostic> {
+/// The language that somebody means with a word in lower case: `german`, `deutsch`, or `gr`, which is Greece.
+fn meant(word: &str) -> Option<&'static str> {
+    let is = |name: Option<&str>| name.is_some_and(|name| name.to_lowercase() == word);
+    let named = data::languages().find(|tag| is(data::english_name(tag)) || is(data::name(tag)));
+    let spoken = || data::language_of_region(&word.to_uppercase());
+    let near = || {
+        let names: Vec<(String, &str)> = data::languages()
+            .filter_map(|tag| Some((data::english_name(tag)?.to_lowercase(), tag)))
+            .collect();
+        let near = closest(word, names.iter().map(|(name, _)| name.as_str()))?;
+        names
+            .iter()
+            .find(|(name, _)| name == near)
+            .map(|(_, tag)| *tag)
+    };
+    named
+        .or_else(spoken)
+        .or_else(|| near().filter(|_| word.len() > 3))
+}
+
+/// What is wrong with the names of files: languages that nobody knows, and those that are there twice.
+pub fn names(files: &[File]) -> Vec<Diagnostic> {
     let mut problems = Vec::new();
-    let start = |file: &File| Span::new(file.file, 0, 0);
     let mut seen: HashMap<Option<String>, &File> = HashMap::new();
     for file in files {
-        if let Some(problem) = name_problem(&file.tag, start(file)) {
-            problems.push(problem);
-            continue;
+        let start = Span::new(file.file, 0, 0);
+        if let Some(problem) = tag_problem(&file.tag) {
+            problems.push(problem.diagnostic(start));
+        } else if let Some(first) = seen.insert(data::plain(&file.tag), file) {
+            let message = format!("`{}` and `{}` are the same language", first.tag, file.tag);
+            problems.push(Diagnostic::error(FILE, start, message));
         }
-        if let Some(first) = seen.insert(data::plain(&file.tag), file) {
-            let message = format!(
-                "`{}.toml` and `{}.toml` are the same language",
-                first.tag, file.tag
-            );
-            problems.push(Diagnostic::error(FILE, start(file), message));
+    }
+    problems
+}
+
+/// What is missing in the languages of a program, and what they have without using it. [`File::read`] finds the mistakes in each file, and
+/// [`names`] those in their names. `own` is the language in which the program is written.
+pub fn problems(texts: &Texts, files: &[File], own: &str) -> Vec<Diagnostic> {
+    let mut problems = Vec::new();
+    let mut seen = HashSet::new();
+    for file in files {
+        if tag_problem(&file.tag).is_some() || !seen.insert(data::plain(&file.tag)) {
             continue;
         }
         let state = compare(texts, file, files);
