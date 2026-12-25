@@ -247,12 +247,16 @@ class WebGl {
     const gl = new OffscreenCanvas(1, 1).getContext('webgl2', { alpha: false, antialias: false, depth: false });
     if (!gl) throw new Error('there is no WebGL 2');
     const card = new WebGl(gl);
+    // Returns to the browser for a moment. With `setTimeout` that would take 4 ms, or a second in a page that nobody sees.
+    const { port1, port2 } = new MessageChannel();
+    const pause = () => new Promise((resolve) => ((port1.onmessage = resolve), port2.postMessage(0)));
     for (let i = 0; i < 3; i++) {
       const before = performance.now();
       const work = { sync: card.fence() };
-      while (card.look(work) === WAITING) await new Promise((resolve) => setTimeout(resolve));
+      while (card.look(work) === WAITING) await pause();
       card.latency = Math.min(card.latency, performance.now() - before);
     }
+    port1.close();
     return card;
   }
 

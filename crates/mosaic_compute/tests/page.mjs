@@ -192,3 +192,15 @@ await test('work that was refused, and is forgotten after other work began', asy
   assert.equal(await page.answer(other), DONE);
   assert.deepEqual(page.take(), [11, 22, 33]);
 });
+
+await test('how fast a card answers in a page that nobody sees', async () => {
+  // Browsers let the timers of such a page wait.
+  globalThis.setTimeout = (work) => later(work, 100);
+  const gl = webgl();
+  let looks = 0;
+  gl.clientWaitSync = () => (++looks % 3 ? 'TIMEOUT_EXPIRED' : 'ALREADY_SIGNALED');
+  const page = open({ gl });
+  assert.equal(await page.find(), WEBGL);
+  globalThis.setTimeout = later;
+  assert(page.mc_latency() < 100, `it is said to take ${page.mc_latency()} ms`);
+});
