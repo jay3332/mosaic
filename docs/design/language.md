@@ -34,7 +34,8 @@ Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A fil
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block.
+two places: a name starting with an upper-case letter may be followed by a children block, and may begin a
+second statement on a line.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
@@ -135,7 +136,7 @@ struct Track {
 }
 ```
 
-Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
+Fields on one line need nothing between them, and the formatter writes a comma: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
 idiomatic. `track.with(title: "Outro")` returns a changed copy.
 `private` in front of a field, constant, `computed` or function means that only the module of the declaration knows it (`export.private_member`); its tests and templates do, too. It stands before all other words: `private static func`.
 A struct with a private field that has no default is made only in its module, which has a function for others: `static func new(…)`. If all have one, others make it without them. It is `Codable` only if its module says so with `extend Token: Codable { }`, because JSON shows every field. `==` still compares all fields. An enum's cases and what belongs to a trait can't be private. In a method, fields and other methods can be used without `self.`.
@@ -780,7 +781,7 @@ explore InviteRow {
 }
 ```
 
-`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
+`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
 and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 

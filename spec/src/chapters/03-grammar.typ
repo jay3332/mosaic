@@ -235,7 +235,7 @@ Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
 Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
 Consume     = "consume" <same-line> name ("," name)*
-Watch       = "watch" <value-follows> <head> Guard Needs?
+Watch       = "watch" <value-follows> (<head> Guard) Needs?
                 (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
@@ -319,7 +319,7 @@ Verify      = "verify" Expr
 Keep        = "keep" "if" Expr
 ```
 
-A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name.
+A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name. An `explore` has at most one `judge`.
 
 #error-rule("syntax.duplicate")[A part that a declaration has at most once is given twice.]
 #error-rule("syntax.extern")[A foreign function has a body other than its foreign name in quotes, or a foreign constant has a value.]
@@ -374,7 +374,7 @@ func check(x: int, strict: bool) -> Result<void, string> = if strict {
 ```
 ]
 
-#note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
+#note[For the same reason, a statement that begins with `.` must be written differently after one that a `.` can continue, such as a call or an assignment: for example with `return`, or with the name of the type in front.]
 
 An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler, a match arm or `watch`; the formatter writes the second.
 A block after `=>` is never a children block or a map.
@@ -462,7 +462,8 @@ A `?` that is followed by another suffix stays inside, so `await a()?[0]` waits 
 Postfix     = Operand Suffix*
 Operand     = WithChildren | If | Match | Render | Literal | String | RawText
             | Collection | Grouped | Implied | name
-Suffix      = ("." | "?.") <same-line> (word | index)
+Suffix      = "." <same-line> "reaches" <same-line> "(" Pattern ")"
+            | ("." | "?.") <same-line> (word | index)
             | CallTypes? <same-line> Args
             | <same-line> "[" Expr "]"
             | <same-line> "?"
@@ -483,7 +484,7 @@ RawText     = "raw" <value-follows> String
 Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
-At          = <same-line> "at" "(" Expr "," Expr ")"
+At          = <same-line> "at" "(" Expr "," Expr ","? ")"
 ```
 
 `(e)` is `e`, and `(a, b)` is a tuple. There is no tuple with one part and none without parts.
@@ -550,7 +551,7 @@ At the start of a statement, `expect(a)` is an #nt("Expect") too, with or withou
 Args        = "(" (Arg ("," Arg)* ","?)? ")"
 Arg         = (name ":")? (Bind | Raw) | name ":" Expr | Handler | Use | ArgWhen | Expr
 Bind        = "bind" <value-follows> Postfix
-Raw         = "raw" <value-follows> Expr
+Raw         = "raw" <value-follows> !(string | string-start) Expr
 Handler     = "on" <same-line> name
                 (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
                 (Arrow | Block)
@@ -593,7 +594,7 @@ Where a file doesn't match the grammar and no other rule in this chapter applies
 #error-rule("syntax.unexpected")[A token has no place where it stands.]
 #error-rule("syntax.unclosed")[The file, or the bracket around it, ends before a `(`, `[` or `{` is closed.]
 
-#choice[A file with several mistakes gives at least one error. How many more are found, their messages, and which of the codes in this chapter is given where more than one fits, may differ. That the file is an error may not.]
+#choice[A file with several mistakes gives at least one error. How many more are found, their messages, and which of the codes in this chapter is given where more than one fits, may differ. In place of `syntax.expected`, `syntax.unexpected` and `syntax.unclosed`, an implementation may give the code of a rule that is about something similar, such as `syntax.number` for `.5`. That the file is an error may not differ.]
 
 == Limits <grammar-limits>
 

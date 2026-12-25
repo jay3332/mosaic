@@ -96,7 +96,7 @@ If two rendered components are given the same clock, its time passes in both, an
 
 - The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands.
 - The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
-- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `direction` and `motion` can be given too. `theme` sets the theme.
+- `with` lists services and contexts, and stands before `at`. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `direction` and `motion` can be given too. `theme` sets the theme.
 - An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.
 
 It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum with one case for each event of `C`, in the order of declaration, whose payload has the parameters of the event. If `C` has type parameters, the enum has the ones that the call infers.
