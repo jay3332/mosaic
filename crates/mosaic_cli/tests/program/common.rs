@@ -73,6 +73,8 @@ impl Folder {
         ] {
             command.env_remove(name);
         }
+        // Programs of a test wait for tools of the same test, or for none.
+        command.env("MOSAIC_LIVE", "off");
         command
     }
 

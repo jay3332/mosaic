@@ -55,9 +55,7 @@ component Opened {
 
   Frame(path: page.path, source: page.source, on scroll(position) => offset = position.offset.y) {
     if let section = section, is_listed && !is_large {
-      Sheet(title: section.title, on close => is_listed = false) {
-        SideBar(section: section, page: page)
-      }
+      Sheet(title: section.title, on close => is_listed = false) { SideBar(section: section, page: page) }
     }
     Floor(fill: true) {
       if let section = section, is_large {
