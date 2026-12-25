@@ -15,11 +15,11 @@ node run.mjs --toolkits qt,slint --programs rows
 node run.mjs --samples 10                            # more certainty
 node run.mjs --only start,scroll --samples 1 --add   # one more round of these two, for a computer that can only be quiet for minutes
 node run.mjs --jobs 2                                # leaves cores for others while it builds
-node compare.mjs results/linux-x64.json              # Mosaic against Slint, number by number
+node compare.mjs results/linux-x64.json              # Mosaic against Slint, number by number, with each thing counted once
 node run.mjs --help
 ```
 
-**There are no numbers here yet.** They count once they were taken three times on a computer that nobody uses, with a graphics card and a display.
+**[RESULTS.md](RESULTS.md) has Mosaic against Slint**, on a computer without a graphics card for these programs. For the other toolkits there are no numbers here yet. They count once they were taken three times on a computer that nobody uses, with a graphics card and a display.
 
 **`run.mjs` hasn't run on macOS yet.** The programs with SwiftUI and AppKit were built, checked and tried on a Mac with [their own scripts](apps/appkit/README.md), but before they were moved to this folder. `probe/mac.swift`, which is for the other toolkits, was never compiled. A parser found no wrong syntax in it, and that is all.
 
@@ -50,9 +50,9 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 Two of them can be made in other ways too, which are only measured when somebody names them:
 
 - **Mosaic** at the levels `speed` and `size`: `mosaic-speed`, `mosaic-size`. `mosaic` is `balanced`, which people get if they say nothing.
-- **Slint** as `slint-<renderer>[-<style>][-x11|-least][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program, and `least` leaves out support for screen readers too, which a program for people shouldn't. The level is `s` or `z`, as in `opt-level`. So `slint-software-least-z` is as small as it gets. Tried were `slint`, the four renderers alone, and `slint-software` with `-s`, `-z`, `-x11-z`, `-least` and `-least-z`. Of the styles, only `material` with the counter: it has the same size, start and memory as `fluent`. `cupertino` and `cosmic` were never built.
+- **Slint** as `slint-<renderer>[-<style>][-x11|-least][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program. `least` also leaves out support for screen readers, which a program for people shouldn't, and the tables for unwinding, which [Mosaic's programs](#whats-in-the-file) don't have either. The level is `s` or `z`, as in `opt-level`. So `slint-software-least-z` is the smallest that was tried, and `slint-software` has the same in it as Mosaic's programs. Tried were `slint`, the four renderers alone, and `slint-software` with `-s`, `-z`, `-x11-z`, `-least` and `-least-z`. Of the styles, only `material` with the counter: it has the same size, start and memory as `fluent`. `cupertino` and `cosmic` were never built.
 
-Versions are fixed: in `Cargo.toml`, `package.json` and `pubspec.yaml` and their lock files. GTK, Qt, WebKitGTK, Flutter and Xcode are the ones on the machine, and the report names them.
+Versions are fixed: in `Cargo.toml`, `package.json` and `pubspec.yaml` and their lock files. GTK, Qt, WebKitGTK, Flutter and Xcode are the ones on the machine, and the report names them. One crate isn't the newest: `blocking`, which Slint, egui and Iced use for messages to the desktop, is 1.6.2 and not 1.7.0. Since 1.7.0 [one of its threads never ends and wakes up twice a second](https://github.com/smol-rs/blocking/issues/83), which has nothing to do with these toolkits. That is corrected there, but not released yet. Then the newest one goes in again: `cargo update -p blocking`.
 
 Everything is a release build as its makers recommend it: link-time optimization, one codegen unit, `panic = "abort"` and no symbols for Rust; `-O3`, LTO and no symbols for C and C++; `flutter build --release`; whole-module `-O` for Swift. One thing isn't the default: Electron's spell checker is off, because Chromium loads a dictionary from the network for it at the first start.
 
@@ -101,6 +101,7 @@ Run `node run.mjs` three times, and compare the reports. If they don't agree, so
 - A first start after the computer was turned on.
 - Energy.
 - The time from a picture until light comes out of the display. It is the same for all.
+- Wayland. On Linux, all numbers are from X11. Toolkits have other code for Wayland, also for when they paint: Slint follows a timer under X11, and the compositor there.
 - How good something looks, how well it fits the system, and whether a screen reader can use it.
 
 ## What each toolkit gets for free
@@ -111,11 +112,18 @@ Numbers alone would be unfair in both directions, so keep this in mind.
 - **Qt** is a package on Linux, used by some desktops and not by others, so its programs are small there too. For macOS it is put into the program (`macdeployqt`), as for Windows.
 - **Tauri** uses the web view of the system. macOS always has it. On Linux it is a big package that few have without a reason. Its processes are counted as part of the program.
 - **Electron** and **Flutter** bring everything along: the engine, a language runtime, and for Electron a whole browser with codecs and translations. Flutter only takes GTK from the system for its window. They look the same everywhere, and don't break when the system changes.
-- **Mosaic**, **Slint**, **egui** and **Iced** are inside the executable file, with their renderer, and use nothing but fonts, the display and the graphics card. Mosaic's programs paint with the processor, as those of Slint do with `software` and `skia-software`. So these can be compared without a card too.
+- **Mosaic**, **Slint**, **egui** and **Iced** are inside the executable file, with their renderer, and use nothing but fonts, the display, the graphics card and what the desktop says about colors. Mosaic's programs paint with the processor, as those of Slint do with `software` and `skia-software`. So these can be compared without a card too.
 - **Accessibility** is part of every toolkit here but Iced: it has nothing that describes its windows to screen readers. Some only start it once a screen reader is there.
 - **Text**: all can show every script that has a font. How well they do it, and how well they work with input methods, isn't compared here.
+- **Fonts on Linux**: Slint asks fontconfig, so it takes the font and the folders that somebody has set. Mosaic doesn't yet: it looks for families that desktops usually have, in the usual folders. Asking costs Slint time and memory at each start, and more of both the more fonts there are. With 52 fonts instead of 453, the counter's first picture came after 43 ms instead of 46, with 37 ms of processor time instead of 47 and 0.8 MB less (`slint-software`, the middle of 12 starts each, taken in turns, and of 3 for the memory). Mosaic's was the same with both. What asking costs altogether can't be measured without changing Slint. The report says how many fonts there are.
 - **Lists**: GTK, Qt, AppKit, SwiftUI, Flutter, Mosaic, Slint and egui come with lists that only make what can be seen. In a browser and in Iced, the program has to do it.
 - **Waiting**: egui paints the whole window whenever something happens, and nothing in between. Others repaint what has changed.
+
+### What's in the file
+
+Programs of Mosaic have support for X11, Wayland and screen readers, and can't be made without. That of Slint with the same is `slint-software`. It can also read pictures in PNG, JPEG and SVG, which Slint's part for windows always asks for. Mosaic's programs only have what they use.
+
+The library of Mosaic's programs has no tables for unwinding, at every level: `mosaic build` leaves them out, and then nobody sees the functions around a crash. That is a stable option of Rust (`-Cforce-unwind-tables=no`), which `slint-…-least` has too. It also has a standard library of its own, built without the part that lists these functions, and at the level `size` without the messages of panics. That needs options of Rust that aren't stable, and no way of Slint here has them.
 
 ## Files
 
@@ -132,7 +140,7 @@ probe/x11.c         the probe for Linux
 probe/mac.swift     the probe for macOS
 probe/usage.c       memory and processor time, for both. It uses probe/processes.h on Linux
 screen.mjs          reads text out of pictures of windows, with Tesseract
-results/            what was measured, on which machine
+results/            what was measured, on which machine. It stays there: only RESULTS.md is in the repository
 ```
 
 After a check, `pictures/` has a picture of every program in use, and one at the end. Look at them: a program can be right and look wrong.

@@ -9,7 +9,7 @@ node measure.mjs /tmp/large build release --rounds 3       # builds take much lo
 node measure.mjs /tmp/large preview --only mosaic,slint --rounds 1 --pictures /tmp --out preview.json
 ```
 
-**There are no numbers here yet.** Somebody checks first whether the comparison is fair. What has to be beside a table is printed with it: the processor and how many of its threads could be used, the versions, the date and the command.
+**The numbers are in [bench/native/RESULTS.md](../native/RESULTS.md#large-projects)**, beside those of small programs. What has to be beside a table is printed with it: the processor and how many of its threads could be used, the versions, the date and the command.
 
 `measure.mjs` changes files in the folder and puts them back, also when it is stopped. So only one of it can work there at a time.
 
@@ -40,7 +40,7 @@ Each tool has one turn in every round, in another order each time. The turn befo
 
 ### Preview
 
-`mosaic run .` and `slint-viewer --auto-reload .`, which are the ways of both to see a program from a terminal while writing it. Slint is there twice, because it paints with OpenGL if nobody says anything else. On a display without a graphics card that is software, and its own software renderer may be faster. `mosaic run` paints with the processor.
+`mosaic run .` and `slint-viewer --auto-reload .`, which are the ways of both to see a program from a terminal while writing it. Slint also has a preview in editors, the first one that its guide names: it follows every key, also before somebody saves, and is about as fast after a key as the viewer after saving. Mosaic has none yet, so it isn't in the table. Slint is there twice, because it paints with OpenGL if nobody says anything else. On a display without a graphics card that is software, and its own software renderer may be faster. `mosaic run` paints with the processor.
 
 Neither has to say when it is done. The window is as large as a private display, `Xvfb`, which keeps its pixels in a file, and `measure.mjs` compares this file with the one before it every millisecond. A picture counts as complete when at least 99 % of the pixels that change in the end are there, and it is the end when nothing changes for a second. If nothing changes for two minutes, the tool is given up, and the numbers that it has by then stay in the table.
 
@@ -65,10 +65,10 @@ Neither has to say when it is done. The window is as large as a private display,
 
 ### Builds
 
-`mosaic build` checks the program, translates it to C, calls clang, and links with the library that all programs share. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
+`mosaic build` checks the program, translates it to C, calls clang, and links with the library that all programs share. It runs with `--offline`, so that it doesn't download what it needs to make an AppImage as well, because nothing makes a package of Slint's program here. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
 
 - `build`: for development, with the information for debuggers that both have by themselves. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do. Nobody has to build it again after such a change, because the program that runs reads the files again. So for this one it is the time from saving to the new picture, taken as in the preview.
-- `release`: the same from nothing for release, and the size of the program. Mosaic is there as `balanced`, which people get if they say nothing. Slint is there with the settings that Cargo has by itself, and with those of [the small programs](../native): link-time optimization, one codegen unit, `panic = "abort"` and no symbols. They make the program smaller and take much longer.
+- `release`: the same from nothing for release, and the size of the program. Mosaic is there as `balanced`, which people get if they say nothing. Slint is there twice: with the profile of [its template](https://github.com/slint-ui/slint-rust-template) (link-time optimization and one codegen unit) and all features that are on by themselves, and as small as it gets. That is the way of [the small programs](../native) that gives the smallest one: the software renderer, only X11, no support for screen readers, `opt-level = "z"`, no symbols and no tables for unwinding.
 - `libraries`: from nothing at all, for development. Mosaic's library comes with `mosaic`: name it in `MOSAIC_LIBRARY`. Where it isn't, it is built from its source once, and that is in the time.
 
 In the first turn each program is started in the private display. It has to show something, and something else after each change.

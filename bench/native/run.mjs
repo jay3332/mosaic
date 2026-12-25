@@ -2,7 +2,7 @@
 // See README.md.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { arch, cpus, release, totalmem } from 'node:os';
+import { arch, cpus, release } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -284,7 +284,9 @@ const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
-  memory: totalmem(), note: options.note ?? null, versions, skipped,
+  // Toolkits that ask for the fonts of the system at their start take longer where there are more.
+  fonts: (!mac && ask('fc-list')?.split('\n').length) || null,
+  note: options.note ?? null, versions, skipped,
   // Without what doesn't change a number. The folder for the results also belongs to whoever measures.
   commands: [['node run.mjs', ...Object.entries(options).filter(([name, value]) => value !== undefined && !['out', 'note', 'jobs'].includes(name)).map(([name, value]) => value === true ? `--${name}` : `--${name} ${value}`)].join(' ')],
 };
@@ -383,7 +385,7 @@ if (earlier) {
   results.skipped = { ...earlier.skipped, ...results.skipped };
   // Rounds with another version count too, but the report has to say so.
   for (const [name, all] of Object.entries(earlier.versions)) versions[name] = together([...all.split(', '), ...(versions[name] ?? '').split(', ')]);
-  for (const what of ['display', 'renderer', 'scale', 'note']) results[what] ??= earlier[what];
+  for (const what of ['display', 'renderer', 'scale', 'fonts', 'note']) results[what] ??= earlier[what];
   const others = [...earlier.others?.values ?? [], ...results.others?.values ?? []];
   if (others.length) results.others = summed(others);
 }

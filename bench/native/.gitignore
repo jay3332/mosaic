@@ -5,3 +5,4 @@
 /apps/mosaic/*
 !/apps/mosaic/README.md
 !/apps/mosaic/*.mos
+/results/
