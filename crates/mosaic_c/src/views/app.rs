@@ -14,7 +14,7 @@ use super::Views;
 use super::plan::Plan;
 use super::text::Text;
 use crate::code::quoted;
-use crate::context::Cx;
+use crate::context::{Cx, Renderer};
 use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
@@ -235,6 +235,10 @@ impl<'c, 'p> Views<'c, 'p> {
             Optimize::Size => 2,
             Optimize::Memory => 3,
         };
+        let renderer = match self.cx.options.renderer {
+            Renderer::Auto | Renderer::Gpu => 0,
+            Renderer::Software => 1,
+        };
         let numbers = [
             ("constant_count", self.sheet.constants.len().to_string()),
             ("theme_count", program.themes.len().to_string()),
@@ -246,6 +250,7 @@ impl<'c, 'p> Views<'c, 'p> {
             ("terminal_dark_theme", themes[3].to_string()),
             ("fidelity", fidelity.to_string()),
             ("optimize", optimize.to_string()),
+            ("renderer", renderer.to_string()),
             ("enter_motion", self.sheet.number_of(program, ENTER)),
             ("exit_motion", self.sheet.number_of(program, EXIT)),
             ("surface_token", self.sheet.number_of(program, SURFACE)),

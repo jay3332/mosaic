@@ -185,7 +185,7 @@ impl Default for Limits {
 }
 
 /// What isn't followed after [`Limits::steps`].
-const TOO_MANY_STEPS: &str = "code that takes too many steps to follow";
+const TOO_MANY_STEPS: &str = "code that takes too many steps";
 
 /// A fact costs later questions about as much as this many expressions cost now, and more if there are many already: the solver's table has a
 /// row for each fact and a column for each unknown value.
@@ -209,6 +209,8 @@ pub struct Environment {
     pub tokens: HashMap<u32, Value>,
     /// Themes that a window may have, each with when it has it: the two of the app, or any one of a program without an app.
     pub themes: Rc<Vec<(Formula, PileId)>>,
+    /// Each of the themes by itself, with the tokens that were looked at in it.
+    pub(super) alone: HashMap<PileId, Rc<PartTheme>>,
 }
 
 /// Runs code.
@@ -542,7 +544,7 @@ impl<'p> Machine<'p> {
         let (_, path) = same.next()?;
         let is_too_deep = same.count() + 1 >= limits.recursion as usize
             && !crate::value::same_formula(path, &self.path);
-        is_too_deep.then(|| format!("`{name}`, which calls itself too often to follow"))
+        is_too_deep.then(|| format!("`{name}`, which calls itself too often"))
     }
 
     fn param_ty(&self, func: &Func, index: usize) -> TyId {

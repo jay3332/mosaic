@@ -139,6 +139,35 @@ test "a view that is a value has its properties from the start" {
   expect view.text.contains("card 3")
 }
 
+/// The pointer in views that are turned and scaled. Nothing else here needs those parts of the runtime.
+component Hands {
+  state place = Point(0px, 0px)
+  state steps = 0
+
+  Column(pad: 200px) {
+    Row(rotate: 90deg) {
+      Box(id: "turned", width: 100px, height: 100px, on drag(d) => place = d.position)
+    }
+    Box(id: "large", width: 100px, height: 100px, scale: 2.0, on drag(d) => place = d.position)
+    Row(id: "steps", focusable: true, on increment => steps += 1, on decrement => steps -= 10) { Text("$steps") }
+    Text("${place.x.rounded()} ${place.y.rounded()}", id: "place")
+  }
+}
+
+test "the pointer in a view is where it is without what turns it, and arrows are steps" {
+  let view = render Hands() at (600px, 900px)
+  view.by_id("turned").drag(by: Point(30px, 0px))
+  expect view.by_id("place").text == "50px 20px"
+  view.by_id("large").drag(by: Point(30px, 20px))
+  expect view.by_id("place").text == "65px 60px"
+  let steps = view.by_id("steps")
+  steps.focus()
+  view.press(.up)
+  view.press(.right)
+  view.press(.left)
+  expect steps.text == "-8"
+}
+
 theme Day: Base {
   color { text = #101010 }
 }

@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::NodeKind;
-use mosaic_layout::{LayoutStyle, Rect};
+use mosaic_layout::Rect;
 use mosaic_paint::{Affine, IRect, Point as PxPoint, RRect};
 
 use crate::Point;
@@ -75,7 +75,6 @@ pub(crate) struct Geometry<'a> {
     /// Device pixels per px.
     pub scale: f32,
     pub grid: Grid,
-    pub rtl: bool,
 }
 
 /// A node on the screen.
@@ -157,7 +156,7 @@ impl<'a> Geometry<'a> {
         let look = self.look(ix, when);
         let mut pose = Pose {
             offset: Point {
-                x: if self.rtl {
+                x: if node.is_rtl() {
                     -look.offset.x
                 } else {
                     look.offset.x
@@ -239,13 +238,13 @@ impl<'a> Geometry<'a> {
     }
 
     /// The turn of a node with these edges around its origin.
-    pub fn turn(&self, look: &Look, pose: &Pose, edges: IRect) -> Option<Affine> {
+    pub fn turn(&self, look: &Look, rtl: bool, pose: &Pose, edges: IRect) -> Option<Affine> {
         if !pose.transforms() {
             return None;
         }
         let r = to_px(edges);
         let corner = PxPoint::new(r.left, r.top);
-        Some(pose.turn(look, self.rtl, corner, (r.width(), r.height())))
+        Some(pose.turn(look, rtl, corner, (r.width(), r.height())))
     }
 
     /// Where the children of a node are placed from.
@@ -312,7 +311,7 @@ impl<'a> Geometry<'a> {
         found.place = place;
         found.edges = edges;
         found.inner = self.inner(child, place, when);
-        found.turn = self.turn(look, &pose, edges);
+        found.turn = self.turn(look, self.nodes[child].is_rtl(), &pose, edges);
     }
 
     /// Limits `found.clip` to what can be seen inside the node it is about.
@@ -335,7 +334,7 @@ impl<'a> Geometry<'a> {
         let folded = self.extra(ix, when).is_some_and(|extra| extra.room < 1.0);
         let clip = self.old(ix, when).map_or(node.layout.clip, |old| old.clip);
         if clip || folded || node.kind == NodeKind::Scroll {
-            let inside = self.inside(&node.layout, found.edges);
+            let inside = self.inside(node, found.edges);
             let inside = match m {
                 Some(m) => m.bounds(&to_px(inside)).outer(),
                 None => inside,
@@ -382,9 +381,9 @@ impl<'a> Geometry<'a> {
     }
 
     /// Thickness of the borders in device pixels: top, right, bottom, left.
-    pub fn borders(&self, style: &LayoutStyle) -> [f32; 4] {
-        let b = &style.border;
-        let (left, right) = if self.rtl {
+    pub fn borders(&self, node: &Node) -> [f32; 4] {
+        let b = &node.layout.border;
+        let (left, right) = if node.is_rtl() {
             (b.end, b.start)
         } else {
             (b.start, b.end)
@@ -393,8 +392,8 @@ impl<'a> Geometry<'a> {
     }
 
     /// The box without its borders.
-    pub fn inside(&self, style: &LayoutStyle, edges: IRect) -> IRect {
-        let [top, right, bottom, left] = self.borders(style).map(|v| v as i32);
+    pub fn inside(&self, node: &Node, edges: IRect) -> IRect {
+        let [top, right, bottom, left] = self.borders(node).map(|v| v as i32);
         IRect {
             left: edges.left.saturating_add(left).min(edges.right),
             top: edges.top.saturating_add(top).min(edges.bottom),
@@ -404,20 +403,23 @@ impl<'a> Geometry<'a> {
     }
 
     /// Space between the box and its content in px: top, right, bottom, left.
-    pub fn insets(&self, style: &LayoutStyle) -> [f32; 4] {
-        let (b, p) = (&style.border, &style.pad);
+    pub fn insets(&self, node: &Node) -> [f32; 4] {
+        let (b, p) = (&node.layout.border, &node.layout.pad);
         let start = b.start.max(0.0) + p.start.max(0.0);
         let end = b.end.max(0.0) + p.end.max(0.0);
-        let (left, right) = if self.rtl { (end, start) } else { (start, end) };
+        let (left, right) = match node.is_rtl() {
+            true => (end, start),
+            false => (start, end),
+        };
         let top = b.top.max(0.0) + p.top.max(0.0);
         let bottom = b.bottom.max(0.0) + p.bottom.max(0.0);
         [top, right, bottom, left]
     }
 
     /// The box with its rounded corners.
-    pub fn shape(&self, look: &Look, edges: IRect) -> RRect {
+    pub fn shape(&self, look: &Look, rtl: bool, edges: IRect) -> RRect {
         let [ts, te, be, bs] = look.radii.map(|r| r * self.scale);
-        let radii = if self.rtl {
+        let radii = if rtl {
             [te, ts, bs, be]
         } else {
             [ts, te, be, bs]
@@ -433,7 +435,8 @@ impl<'a> Geometry<'a> {
         }
         let rect = self.rect(ix, when);
         let size = (rect.width, rect.height);
-        pose.turn(self.look(ix, when), self.rtl, PxPoint::default(), size)
+        let rtl = self.nodes[ix].is_rtl();
+        pose.turn(self.look(ix, when), rtl, PxPoint::default(), size)
     }
 
     /// From coordinates relative to a node's top left corner to those of the window, both in px.
