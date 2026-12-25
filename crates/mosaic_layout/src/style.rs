@@ -93,6 +93,8 @@ pub struct LayoutStyle {
     pub aspect: f32,
     /// Space inside the border.
     pub pad: Edges,
+    /// How much of [`Self::pad`] at the top and bottom stands for content that isn't there. As with content, the node can be less high than that.
+    pub loose: f32,
     /// Thickness of the border.
     pub border: Edges,
     /// Space between children. In a `Layer`, space between the layer and its anchor, which layout ignores.
@@ -134,6 +136,7 @@ impl Default for LayoutStyle {
             fill: 0.0,
             aspect: 0.0,
             pad: Edges::ZERO,
+            loose: 0.0,
             border: Edges::ZERO,
             gap: 0.0,
             line_gap: f32::NAN,
@@ -267,6 +270,7 @@ impl LayoutStyle {
             min_height: size_y(self.min_height),
             max_height: size_y(self.max_height),
             pad: self.pad.map(space_x, space_y),
+            loose: space_y(self.loose),
             border: self.border.map(size_x, size_y),
             gap: if gap_is_vertical {
                 space_y(self.gap)

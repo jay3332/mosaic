@@ -1,0 +1,63 @@
+//! Lazy columns, as a program sees them.
+
+component Up {
+  Scroll(height: 100px, id: "s") {
+    Column(lazy: true) { for i in 0..<100 { Text("$i", height: if i < 5 { 300px } else { 20px }) } }
+  }
+}
+
+test "scrolling upward goes up, however high the items are" {
+  let view = render Up()
+  let s = view.by_id("s")
+  let first = () => view.find_all(.text).filter(t => t.bounds.y >= 0px)[0].text
+  for _ in 0..<5 { s.scroll(by: Point(0px, 100000px)) }
+  expect first() == "95"
+  for i in 1..<40 {
+    s.scroll(by: Point(0px, -40px))
+    expect first() == "${95 - 2 * i}"
+  }
+}
+
+component Low {
+  property lazy: bool
+  property window: bool = false
+  if window {
+    Column(lazy: lazy, height: 100px, id: "column") { for i in 0..<20 { Text("$i", height: 30px) } }
+  } else {
+    Scroll(height: 60px) {
+      Column(lazy: lazy, height: 100px, id: "column") { for i in 0..<20 { Text("$i", height: 30px) } }
+    }
+  }
+}
+
+test "a lazy column is as high as it says" {
+  for lazy in [true, false] {
+    for window in [true, false] {
+      expect (render Low(lazy, window: window)).by_id("column").bounds.height == 100px
+    }
+  }
+}
+
+component Contacts {
+  Scroll(height: 100px, id: "s") {
+    Column {
+      Text("Contacts")
+      TextInput(value: "", label: "Search", on change { }, sticky: .top, z: 1)
+      for i in 0..<50 { Text("Person $i") }
+      TextInput(value: "", label: "Last", on change { })
+    }
+  }
+}
+
+test "a click on a field that sticks scrolls nothing" {
+  let view = render Contacts()
+  let first = () => view.find_all(.text).filter(t => t.bounds.y >= 24px)[0].text
+  view.by_id("s").scroll(by: Point(0px, 300px))
+  let before = first()
+  let field = view.find(.text_field, "Search")
+  expect before != "Person 0" && field.bounds.y == 0px
+  field.click()
+  expect first() == before
+  field.type("a")
+  expect first() == before && field.bounds.y == 0px
+}

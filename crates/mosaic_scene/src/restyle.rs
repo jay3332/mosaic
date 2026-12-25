@@ -793,6 +793,7 @@ pub(crate) fn adjusted(
     let mut style = base.clone();
     style.pad.top += pads.0;
     style.pad.bottom += pads.1;
+    style.loose = pads.0 + pads.1;
     if let Some((limits, in_window)) = layer {
         style.beside = !in_window;
         let part = |e: Extent, of: f32| match e {
@@ -821,6 +822,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         fill,
         aspect,
         pad,
+        loose,
         border,
         gap,
         line_gap,
@@ -844,6 +846,7 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
         && same(fill, &b.fill)
         && same(aspect, &b.aspect)
         && (pad, border) == (&b.pad, &b.border)
+        && same(loose, &b.loose)
         && same(gap, &b.gap)
         && same(line_gap, &b.line_gap)
         && (column_span, row_span) == (&b.column_span, &b.row_span)
