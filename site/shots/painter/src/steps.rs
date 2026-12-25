@@ -26,8 +26,7 @@ use mosaic_abi::{NodeKind, PropId, Role};
 use mosaic_interp::testing::Item;
 use mosaic_interp::tools::Action;
 use mosaic_scene::{
-    Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind, Size, Str,
-    Value,
+    Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind, Str, Value,
 };
 
 use crate::run::Window;
@@ -629,14 +628,6 @@ fn distance(at: f32, size: f32, room: f32) -> f32 {
         start.min(end)
     } else {
         0.0
-    }
-}
-
-/// The size of a window with this text: `1280x800`.
-pub fn size(text: &str) -> Result<Size> {
-    match pair(text, 'x') {
-        Some((width, height)) => Ok(Size::new(width, height)),
-        None => wrong(format!("{text} isn't a size like 1280x800")),
     }
 }
 

@@ -22,7 +22,7 @@ use crate::{Result, wrong};
 
 /// Widths from here on are marks. No window is as wide.
 const FIRST: f64 = 1_000_001.0;
-/// Widths from here on stand for `hovered`, `pressed` and so on in a template. As words, they could be names of the program where it is used.
+/// Widths from here on stand for `hovered`, `pressed` and so on of a template, where the program that uses it has something else of that name.
 const FACTS: f64 = 2_000_001.0;
 
 struct Template {
@@ -49,6 +49,8 @@ pub struct Templates {
     all: Vec<Template>,
     gestures: Vec<String>,
     marks: usize,
+    /// Names of states that the program has for something else. See [`taken`].
+    taken: Vec<(String, String)>,
 }
 
 impl Templates {
@@ -100,6 +102,7 @@ impl Templates {
         Ok(Self {
             all,
             gestures,
+            taken: Vec::new(),
             marks: 0,
         })
     }
@@ -147,13 +150,17 @@ impl Templates {
                 .collect();
             self.rules(used, of, &given, set, depth + 1, out)?;
         }
-        out.push(source::substituted(&write(&template.rules, set), &values));
+        let is_own = |name: &str| values.iter().any(|(param, _)| param == name);
+        let taken = self.taken.iter().filter(|(name, _)| !is_own(name));
+        let said = write(&template.rules, set, &taken.cloned().collect::<Vec<_>>());
+        out.push(source::substituted(&said, &values));
         Ok(())
     }
 
     /// Puts what templates say in the place of each `use` in a call.
     pub fn expand(&mut self, file: FileId, text: &str) -> Result<String> {
         let tokens = Tokens::of(file, text);
+        self.taken = taken(&tokens);
         let mut edits = Vec::new();
         // Words that open something that isn't closed yet
         let mut open: Vec<usize> = Vec::new();
@@ -261,6 +268,45 @@ fn on_one_line(project: &Project, span: Span) -> String {
         .join(" ")
 }
 
+/// The names among `hovered`, `pressed` and so on that a program has for something else, with the conditions that stand for the states.
+fn taken(tokens: &Tokens<'_>) -> Vec<(String, String)> {
+    let is_declared = |name: &str| {
+        let declares = |word| {
+            matches!(
+                word,
+                "func" | "state" | "property" | "computed" | "const" | "let" | "var"
+            )
+        };
+        (1..tokens.len()).any(|i| tokens.word(i) == name && declares(tokens.word(i - 1)))
+    };
+    let stand_in = |fact: &Interaction| format!("window.width < {}px", FACTS as u64 + *fact as u64);
+    let facts = Interaction::ALL
+        .iter()
+        .filter(|fact| is_declared(fact.name()));
+    facts
+        .map(|fact| (fact.name().to_string(), stand_in(fact)))
+        .collect()
+}
+
+/// What has to hold together: `a && (b || c)` are two parts.
+fn parts(cond: &str) -> Vec<&str> {
+    let (mut depth, mut from, mut out) = (0, 0, Vec::new());
+    for (at, c) in cond.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '|' if depth == 0 => return vec![cond],
+            '&' if depth == 0 && cond[from..at].ends_with('&') => {
+                out.push(cond[from..at - 1].trim());
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(cond[from..].trim());
+    out
+}
+
 /// Rules as their text. `use` counts only directly in a template.
 fn read(project: &Project, styles: &[Style], is_top: bool) -> Result<Vec<Said>> {
     let text = |span: Span| on_one_line(project, span);
@@ -275,11 +321,7 @@ fn read(project: &Project, styles: &[Style], is_top: bool) -> Result<Vec<Said>> 
                 ));
             }
             StyleKind::When { cond, rules } => {
-                let mut cond = text(cond.span);
-                if let Some(fact) = Interaction::from_name(&cond) {
-                    cond = format!("window.width < {}px", FACTS as u64 + fact as u64);
-                }
-                out.push(Said::When(cond, read(project, rules, false)?));
+                out.push(Said::When(text(cond.span), read(project, rules, false)?));
             }
             StyleKind::Use(_) if is_top => {}
             StyleKind::Use(_) => return wrong("`use` in a `when` can't be shown yet"),
@@ -288,14 +330,27 @@ fn read(project: &Project, styles: &[Style], is_top: bool) -> Result<Vec<Said>> 
     Ok(out)
 }
 
-fn write(rules: &[Said], given: &[String]) -> String {
+/// Rules as text again. `taken` has the names that mean something else where the text is put.
+///
+/// With such names, each part of a condition gets a `when` of its own. The checker makes one piece of code out of a stand-in and a
+/// parameter, and then nobody finds the stand-in again.
+fn write(rules: &[Said], given: &[String], taken: &[(String, String)]) -> String {
     let mut out = Vec::new();
     for rule in rules {
         match rule {
             Said::Set(name, _) if given.contains(name) => {}
             Said::Set(name, value) => out.push(format!("set {name} = {value}")),
             Said::When(cond, inner) => {
-                out.push(format!("when {cond} {{ {} }}", write(inner, given)))
+                let inner = write(inner, given, taken);
+                let parts = if taken.is_empty() {
+                    vec![cond.as_str()]
+                } else {
+                    parts(cond)
+                };
+                let nested = parts.iter().rev();
+                out.push(nested.fold(inner, |inner, part| {
+                    format!("when {} {{ {inner} }}", source::substituted(part, taken))
+                }));
             }
         }
     }
