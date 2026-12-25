@@ -22,8 +22,10 @@ const COMMON: &str = "struct Box {
 }
 enum Way { case left  case right  case around }
 const table: List<int> = [3, -1, 2147483647, 0]
+const no_byte: uint8 = 0
 const one: uint8 = 1
 const full: uint8 = 255
+const no_bits: uint32 = 0
 const bit: uint32 = 1
 const bits: uint32 = 4294967295
 const half: float32 = 0.5
@@ -282,7 +284,7 @@ impl Gen {
                     self.binary(kind, op, depth)
                 }
                 7 | 8 => format!("(!{})", self.value(kind, depth)),
-                9 => self.chosen(["0", "one", "full"], depth),
+                9 => self.chosen(["no_byte", "one", "full"], depth),
                 _ => format!("uint8.clamped({})", self.value(Kind::Int, depth)),
             },
             Kind::Bits => match choice {
@@ -295,7 +297,7 @@ impl Gen {
                     self.binary(kind, op, depth)
                 }
                 6 | 7 => format!("(!{})", self.value(kind, depth)),
-                8 => self.chosen(["0", "bit", "bits"], depth),
+                8 => self.chosen(["no_bits", "bit", "bits"], depth),
                 _ => {
                     let op = self.rng.pick(&["<<", ">>"]);
                     let by = self.value(Kind::Int, depth);
