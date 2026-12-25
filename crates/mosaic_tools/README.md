@@ -24,6 +24,7 @@ std::process::exit(report.exit().code().into());
 | `style` | Colors and widths of terminals, wrapping, tables |
 | `files` | Finding modules, writing files in one step without losing links or permissions |
 | `watch` | Waiting for changes |
+| `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
 | `fix` | Making the fixes that are certain, until none is left |
 | `format` | Formatting files and texts |
 | `declarations` | What a file declares, with signatures and doc comments |
@@ -48,6 +49,14 @@ change counts when nothing else has changed for a moment, so saving many files a
 
 **Docs.** Examples come from the programs in `examples/`, then from the package that is open, then from the library itself. Components have
 theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it.
+
+**Showing.** `stage::open` finds what is meant, `Surroundings` say what is around it, and a `Stage` runs it. Only the part of the library is
+checked that the program uses. The workspace keeps the checked program, so another component, size or theme takes only what it takes to start.
+Files with errors are left out if nothing that is shown needs them. Clocks, chance and made-up values are the same every time, and nothing
+reaches the network or files.
+
+**Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
+same views in a row are one line too. What the program makes itself is always there.
 
 **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
 

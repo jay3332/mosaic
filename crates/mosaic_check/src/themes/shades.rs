@@ -111,6 +111,9 @@ impl<'a> Checker<'a> {
         let Some(surface) = self.color_called("surface") else {
             return;
         };
+        // Of several with the same mistake, the first one says it, in whatever order they were checked.
+        let place = |shade: &Shade| (shade.behind.span.file, shade.behind.span.start);
+        self.themes.shades.sort_by_key(place);
         let mut reports = Vec::new();
         for shade in &self.themes.shades {
             let Some(from) = self.made_for(shade) else {
