@@ -85,7 +85,9 @@ struct Random(u64);
 
 impl Random {
     fn new(seed: u32, index: u64) -> Self {
-        Self((u64::from(seed) << 40 ^ index).wrapping_mul(0x9e6c_63d0_676a_9a99))
+        // The upper bits of the seed go where no index comes to.
+        let seed = u64::from(seed) << 40 ^ u64::from(seed >> 24) << 32;
+        Self((seed ^ index).wrapping_mul(0x9e6c_63d0_676a_9a99))
     }
 
     fn next(&mut self) -> f32 {
