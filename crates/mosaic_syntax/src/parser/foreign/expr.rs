@@ -357,10 +357,11 @@ impl Parser<'_> {
         let before = self.prev.kind;
         self.bump();
         let open = self.tok.span;
-        let closed = self.pair(self.pos).is_some();
+        let last = self.pair(self.pos);
         let mut inner = self
             .list("a value", |p| p.starts_operand().then(|| p.expr()))
             .into_iter();
+        let one = inner.len() == 1;
         let value = inner.next().unwrap_or_else(|| self.missing_expr());
         let close = self.prev.span;
         let atom = matches!(
@@ -387,7 +388,11 @@ impl Parser<'_> {
         ) && (self.tok.newline_before
             || is_closer(self.tok.kind)
             || matches!(self.tok.kind, T::Comma | T::Semi));
-        let edits = if closed && (atom || alone) {
+        let closed = last.is_some_and(|last| self.tokens[last].span == close);
+        let edits = if !one {
+            // Two values would become two elements of what is around.
+            Vec::new()
+        } else if closed && (atom || alone) {
             vec![
                 self.edit(name.start, open.end, ""),
                 self.edit(close.start, close.end, ""),
@@ -395,15 +400,22 @@ impl Parser<'_> {
         } else {
             vec![self.edit(name.start, name.end, "")]
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.none",
-                name,
-                "an optional holds its value directly, without `Some`",
-            )
-            .fix_edits(FixStatus::Certain, "remove `Some`", edits),
-        );
+        self.without_some(name, edits);
         value
+    }
+
+    /// Reports the `Some` at `name`, with the edits that remove it if it holds one value.
+    #[cold]
+    pub(in super::super) fn without_some(&mut self, name: Span, edits: Vec<Edit>) {
+        let mut diagnostic = Diagnostic::error(
+            "syntax.none",
+            name,
+            "an optional holds its value directly, without `Some`",
+        );
+        if !edits.is_empty() {
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "remove `Some`", edits);
+        }
+        self.report(diagnostic);
     }
 
     /// `f"…"`, `r"…"` and other prefixes, already consumed.

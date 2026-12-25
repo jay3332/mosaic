@@ -201,12 +201,14 @@ impl Parser<'_> {
         let name = self.tok.span;
         self.bump();
         let open = self.tok.span;
-        let closed = self.pair(self.pos).is_some();
+        let last = self.pair(self.pos);
         let mut inner = self
             .list("a pattern", |p| p.starts_pattern().then(|| p.pattern()))
             .into_iter();
         let close = self.prev.span;
-        let edits = if closed {
+        let edits = if inner.len() != 1 {
+            Vec::new()
+        } else if last.is_some_and(|last| self.tokens[last].span == close) {
             vec![
                 self.edit(name.start, open.end, ""),
                 self.edit(close.start, close.end, ""),
@@ -214,14 +216,7 @@ impl Parser<'_> {
         } else {
             vec![self.edit(name.start, name.end, "")]
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.none",
-                name,
-                "an optional holds its value directly, without `Some`",
-            )
-            .fix_edits(FixStatus::Certain, "remove `Some`", edits),
-        );
+        self.without_some(name, edits);
         inner.next().unwrap_or_else(|| self.missing_pattern())
     }
 

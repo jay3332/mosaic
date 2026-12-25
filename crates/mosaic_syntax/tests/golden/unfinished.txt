@@ -802,7 +802,6 @@ func f() { match x { case (Some(
 ---
 (module (func f (block (match x (case <error> block)))))
 1:28 error syntax.none at `Some`: an optional holds its value directly, without `Some`
-    fix (Likely): remove `Some`
 1:32 error syntax.unclosed at `(`: this `(` is never closed
     fix (Likely): add `)`
 

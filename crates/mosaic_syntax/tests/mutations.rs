@@ -7,7 +7,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
-use common::{Random, apply_fixes, check_invariants, mos_files, parse_text};
+use common::{Random, apply_fixes, check_invariants, mos_files, parse_text, programs};
 use mosaic_base::FileId;
 use mosaic_syntax::{lex, parse_expr, parse_type};
 
@@ -198,18 +198,31 @@ struct Source {
     tokens: Vec<(usize, usize)>,
 }
 
+impl Source {
+    fn new(text: String) -> Self {
+        let lexed = lex(FileId(0), &text);
+        let tokens = lexed.tokens.iter().map(|t| t.span);
+        let tokens = tokens.map(|s| (s.start as usize, s.end as usize)).collect();
+        Self { text, tokens }
+    }
+}
+
 fn sources() -> Vec<Source> {
     let mut files = mos_files("std");
     files.extend(mos_files("examples"));
-    files
-        .into_iter()
-        .map(|(_, text)| {
-            let lexed = lex(FileId(0), &text);
-            let tokens = lexed.tokens.iter().map(|t| t.span);
-            let tokens = tokens.map(|s| (s.start as usize, s.end as usize)).collect();
-            Source { text, tokens }
-        })
-        .collect()
+    let texts = files.into_iter().map(|(_, text)| text);
+    texts.map(Source::new).collect()
+}
+
+/// The mistakes that the parser knows.
+fn mistakes() -> Vec<Source> {
+    let names = ["mistakes", "certain", "unfinished"];
+    let files = names.map(|name| format!("tests/golden/{name}.txt"));
+    // The output of one and the source of the next are between two lines with `---`.
+    let parts = files.iter().flat_map(|file| programs(file));
+    let texts =
+        parts.filter_map(|part| Some(part.rsplit_once("=== ")?.1.split_once('\n')?.1.to_owned()));
+    texts.map(Source::new).collect()
 }
 
 /// Part of a source with some of its tokens deleted, repeated, swapped, replaced or cut off.
@@ -271,6 +284,25 @@ fn soup(random: &mut Random) -> String {
         if random.below(3) != 0 {
             text.push(' ');
         }
+    }
+    text
+}
+
+/// One mistake with parts of others in it.
+fn together(random: &mut Random, sources: &[Source]) -> String {
+    let mut text = random.pick(sources).text.clone();
+    for _ in 0..1 + random.below(3) {
+        let source = random.pick(sources);
+        let from = random.below(source.tokens.len());
+        let count = [2, 6, 20, 60][random.below(4)];
+        let to = (from + random.below(count)).min(source.tokens.len() - 1);
+        let part = &source.text[source.tokens[from].0..source.tokens[to].1];
+        let tokens = Source::new(text.clone()).tokens;
+        let (start, end) = *random.pick(&tokens);
+        // In front of a token, or in its place.
+        let end = if random.below(3) == 0 { end } else { start };
+        let space = *random.pick(&[" ", "\n", "\n    "]);
+        text.replace_range(start..end, &format!("{space}{part}{space}"));
     }
     text
 }
@@ -338,6 +370,13 @@ fn damaged_library() {
 #[test]
 fn nothing_but_mistakes() {
     run(cases(20_000), soup);
+}
+
+#[test]
+fn mistakes_together() {
+    let sources = mistakes();
+    assert!(sources.len() > 500, "{} sources", sources.len());
+    run(cases(20_000), move |random| together(random, &sources));
 }
 
 /// A single bracket or quote that is missing gives few messages: the rest of the file is still read as it was meant.

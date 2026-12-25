@@ -1068,3 +1068,58 @@ func f(x: int) {
 }
 5:20 error syntax.pattern at `[...d, ...e]`: a list can't be taken apart by a pattern
     note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(0)`.
+
+=== a bound without a type, on the next line
+func h<K, V>(a: T) -> int where K:
+    int }
+---
+1:27 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+1:35 error syntax.expected at ``: expected a type after `:`, but the line ends
+
+=== services before a result after a colon, with an arrow further on
+func f() needs { a }: int { 1 }
+func g() -> int { 2 }
+---
+1:10 error syntax.expected at `needs { a }`: `needs` follows the type of the result
+    fix (Certain): change the order
+1:21 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+---
+func f()  -> int needs { a } { 1 }
+func g() -> int { 2 }
+
+=== Some around one value and around two
+func f() {
+    let a = Some(1)
+    let b = [Some(1, 2), 3]
+    match a { case Some(x) => 1; case Some(x, y) => 2 }
+}
+---
+2:13 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+    fix (Certain): remove `Some`
+3:14 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+4:20 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+    fix (Certain): remove `Some`
+4:39 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+---
+func f() {
+    let a = 1
+    let b = [Some(1, 2), 3]
+    match a { case x => 1; case Some(x, y) => 2 }
+}
+3:14 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+4:33 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+
+=== Some that isn't closed
+func f() { let x = [Some(
+let
+a + b) ) { , Some(1)] }
+---
+1:10 error syntax.unclosed at `{`: this `{` is never closed
+    3:6 found this instead
+    fix (Likely): add the missing `}`
+1:21 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+1:25 error syntax.unclosed at `(`: this `(` is never closed
+    1:26 expected `)` here
+    fix (Likely): add `)`
+2:4 error syntax.expected at ``: expected a name after `let`, but the line ends
