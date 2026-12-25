@@ -2,17 +2,40 @@
 
 Status: working
 Updated: 2026-12-25 02:40 UTC
-Paths: this report, `crates/mosaic_syntax`, `examples/apps` (only the order in `render`), `crates/mosaic_fuzz`; in `mosaic_check` the seven corrections below and nothing else
+Paths: this report, `crates/mosaic_fuzz`, `crates/mosaic_syntax`, `examples/apps` and `examples/ports` (only the order in `render`), and single corrections in `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_scene`, `mosaic_c` and `std/core/numbers.mos`
 
 On [the third machine](machine-3.md). It uses numbers from 1,000,000 on.
 
 ## Done
 
-Rounds 1 to 4 took the numbers from 1,000,000 to 1,399,999, each on the shared branch of its hour. Rounds 5 to 7 took some of those up to 1,620,000. Round 8, from 1,700,000 on, is this branch as it is now, with the shared branch `9372352` in it. It is running.
+Ten rounds took the numbers from 1,000,000 to 2,039,999. Each used the shared branch of its hour with the corrections that were there. What the last ones found shows how far this is:
 
-How many kinds of findings a round has shows how far it is: 20,000 programs without components gave 33 kinds in round 6 and 11 in round 7. Of these, 8 are corrected here now, and the others are in `crates/mosaic_fuzz/corpus/open`.
+| | Round 6 or 7 | Round 9 or 10 | Of these, now corrected or explained |
+| --- | --- | --- | --- |
+| `pure`, 20,000 and 40,000 programs | 11 kinds | 7 kinds | 2. The other 5 are about optionals of optionals |
+| `ui`, 6,000 and 8,000 | not counted | 5 kinds | all |
+| `mistakes`, 5,000 | 430 kinds | 46 kinds | 31 of the 46 are `-x` of an unsigned number (question 2) |
+| `grammar`, 40,000 | not counted | 3 kinds | all |
+| `changed`, 4,000 | not counted | 9 kinds | all but `-x` and one about optionals of optionals |
 
-### Corrected here
+The tables of mistakes hold 470 rules. 461 of them are found as the chapters say, and 9 are marked `open` (question 3).
+
+Everything up to *Read an entry of a map that is null in JSON as none* and the first part of the list below is in the shared branch already. New since then are the 21 commits under *New*.
+
+### New
+
+- **An invalid program**: `if let a = …, let b = none` as a condition of a view. The first pattern still sets its name, but the empty block that the optimizer makes didn't list it. In `mosaic_ir`.
+- **In tests, what waits for no time went on before the first frame**, and so before each `mount`. The shared branch brought this with *let what waits for no time go on in tests*. It goes on after the frame now, as in a window. See also question 4. In `mosaic_interp`.
+- **C read a variable without a value**: `(void)x;`, which marks it as unread, is a read for the sanitizer. It is `(void)&x;` now. One of 4,000 programs showed it.
+- **`p? .0`**: behind a `?` that touches its value, `.0` is a step also after a space or a new line, as the grammar has it. The formatter writes such lines, and the lexer refused them.
+- **`provide` in an `app`** expects what it sets on its own line.
+- **A function whose body calls something with braces was taken for a component** and got that message.
+- **One message instead of two**: an `if` without `else` that has to have a value; `go`, `claim` and `break` where they can't stand.
+- **"`Point` isn't `Point`"** isn't said any more when two types of a module have the same name, which is reported already.
+- **`statement.lost_change`** also in code after a `defer`.
+- **The fuzzer**: it knows that `watch.never_starts` can be right, writes `float32` with the even digit, looks only for numbers of the right type in a list, skips constants that print, and compares no click while a view is on its way to its place.
+
+### Corrected before, and in the shared branch
 
 Each has a test that fails without the correction, or a program in `crates/mosaic_fuzz/corpus`.
 
@@ -32,6 +55,10 @@ Each has a test that fails without the correction, or a program in `crates/mosai
   - **The left side of `a ?? b`** is found without what is expected (T-Or-Else). In `let x: int? = first().map(_ => optional) ?? 5` the expected type had given it a wrong one.
   - **`m[key] = none`** is allowed where the values of the map are optionals.
   - **A function that gives `T` where a `U??` is expected** loses one `?` and not both.
+- **A dimension that is no number** (`0px / 0`) came first, not last, when a list was sorted. In `std/core/numbers.mos`.
+- **Tests waited for a scroll bar to go away**, and some without end. It goes away at once now where motion takes no time. In `mosaic_scene`.
+- **`x in list`**: `x` is checked against the type of the items.
+- **`provide` and `let`** counted wrongly among the parts of a component, `syntax.set` came for right code, a function value lost its parentheses in the formatter, and a tree in an `import` wasn't read as one.
 - **Mistakes of the random programs themselves**, which hid others or cost time:
   - The last digit of a `float` halfway between two numbers is the even one, and a heading says its level.
   - An implementation of a service assigned to a state where the function of the service has no effects (126 findings of `effect.not_pure` in 5,000 programs with components).
@@ -46,18 +73,16 @@ Each has a test that fails without the correction, or a program in `crates/mosai
 
 | Where | What | How to see it |
 | --- | --- | --- |
-| Checker | Two more examples for `contained_in` of [the other report](hunt-arm64.md): `same<int8>(0) in same<int>(2)..3` gives `type.no_join`, although `x` is checked against the type of the items, and in `items.compact_map(_ => -1) in [[1, 2]]` the lambda "doesn't fit", although the right side says what the result is | `pure` 1418557 and 1401368 |
 | Specification | Chapter 5 says that the text of a `float` has as few digits as possible, but not which digit is taken if two are equally near. JavaScript, the interpreter and both generators take the even one. Proposal: say so | 2^-25 is exactly 2.98023223876953125e-8, so 2.9802322387695312e-8 and 2.9802322387695313e-8 are equally near, and both read back as the same number |
 | Specification | The text of `syntax.children` should name `self.X { }` too: the productions accept it, because `self` is a name there | `grammar` 1018498 |
-| Fuzzer | `import render .{ on, on }`: the formatter leaves the second one out, and the comparison calls that a difference | `grammar` 1000674 |
+| Specification | "Infer a call" takes away one `?` of the expected type. So `let x: Answer<int>?? = Answer.wrong("a")` for an enum with `right(T)` and `wrong(string)` is `type.unknown`, and right with one `?`. Proposal: take away all of them if the result isn't an optional | `pure` 2003403 |
+| Checker | `a ?? (if … { none } else { b.map(_ => 0.5) })` where `a` is a `float??`: the branches are checked against `float??` first, and `map` makes one of its own. By T-Or-Else the result is a `float?`. It would have to try both types | `corpus/open/or_else_double.mos`, 5 of 40,000 programs |
 | Painter | With `MOSAIC_RANDOM=20000`, 8 of the 14 tests in `exact` find a pixel that is off by more than they allow: a dashed border by 94 (one pixel), dashes along curves by 15 (237 pixels above 5), a conic gradient at its center by 20, strokes of curves by 13, paths by 5.2, turned shadows by 4.2, shadows by 3.1, rectangles by 2.6 | `MOSAIC_RANDOM=20000 cargo test --release -p mosaic_paint --test exact` |
 | Optimizer | After four starts, the `Scale` of a `Column` is -1.0 instead of 0.0, with every level of `release` | `SEEDS=1 FIRST_SEED=1012762 cargo test --release -p mosaic_ir --test opt_random` |
 
-What is in `crates/mosaic_fuzz/corpus/open/` and changes what a program does: `min_nan`, `mutating_entry`, `load_default_input`. What refuses right programs: `infer_in`, `unsigned_minus` (question 2). In the others only the message differs from the chapter.
+What is in `crates/mosaic_fuzz/corpus/open/`: two change what a program does (`mutating_entry`, `load_default_input`), two refuse right programs (`or_else_double`, `unsigned_minus`), one is accepted (`intrinsic_type`). In the others only the message differs from the chapter (question 3).
 
 `local/corrections` has already corrected what rounds 1 to 4 found in these: invalid programs for a `for` over a range of another integer type (`ui` 1000048 and 1300357, `changed` 1000117), the panic at `opt/eval.rs:425` (`pure` 1108122 and 1213833), a block whose names nothing sets (`ui` 1304191 and 1202508), and programs that differ from the model because of sizes that are counted for each direction.
-
-Not a mistake: a program that stops with `list.index`, `int.divide_by_zero` or `int.overflow` in the interpreter, or prints other lines, when its script waits with `sleep(0ms)`. The checker doesn't put tests into programs yet, so the fuzzer shows `App` in a window with the platform's clock, and there the wait may end before the first step.
 
 ## How it was tested
 
@@ -79,7 +104,29 @@ Linux with x86-64, 4 cores, other work running at the same time.
    Proposal: without `self.`, an `extend` finds only the members of the type itself and those that its own module can see without the trait rule. Everything else takes `self.`, which says where it comes from. The error then names both, as `name.unknown` already does for `self.`.
 2. Chapter 5 (T-Neg) allows `-x` for every type of number, and the checker says "a `uint8` has no negative", which a test of it expects. By the rule, `-x` would stop with `int.overflow` for every `x` other than 0. Proposal: keep the checker and change the rule, because this mistake is better found while writing. `corpus/open/unsigned_minus.mos` waits for the answer.
 
+3. For nine mistakes, the checker says something else than the chapter that names the code. They are marked `open` in the fuzzer's tables, so nothing complains about them. Which side should change? Proposal in the last column:
+
+   | Code of the chapter | Program | The checker says | Proposal |
+   | --- | --- | --- | --- |
+   | `assign.target` | `text[0] = "x"` for a text | `type.operator`: `[ ]` gives an item of a list or map | the chapter |
+   | `assign.mutating` | `m[1].push(3)` for a map of lists | `assign.map_entry`, with how to do it | the chapter: this one says more |
+   | `function.modifier` | `mutating func a()` in a module | `syntax.modifier` | the chapter |
+   | `syntax.misplaced` | `let a = 1` in a module | `syntax.keyword`: `let` is written `const` | the chapter: it can be corrected at once |
+   | `async.forgotten` | `let x = load()` in an `async` function, without `await` | `async.task_value`: "a task can only be named, awaited or left alone, not used as a value", at the call | the checker: nothing uses `x` as a value, and `spawn` is missing among the corrections |
+   | `token.no_theme` | a constant calls a function that uses `space.md` | `const.not_pure` | the checker: it should name the token |
+   | `template.property` | `template A for Row { set width = "a" }` | `type.mismatch` | the chapter |
+   | `app.setting` | `title = 2` | `type.mismatch` | the chapter |
+   | `syntax.reserved` | `intrinsic type A` in a program | nothing | the checker |
+4. What waits for no time goes on in tests now without `advance` (*let what waits for no time go on in tests*). Chapter 19 says that only `advance` lets a timer of the test's clock go on, and the scenario `spec/model/scenarios/sleeping_for_no_time.mos` expects it. That is why `sleeping_for_no_time` and `random_programs_do_what_the_model_does` of `mosaic_interp` fail on the shared branch. Proposal: "Run until idle" also goes through the timers that are due at the time of the clock, when no frame is needed. Then the model of the specification, the scenario and `random_programs.txt` follow. The interpreter and the fuzzer's model do this already.
+
 ## For others
+
+- **Tests that fail on the shared branch `c4bad279` in the same way**, and what I know about them:
+  - `mosaic_scene`: `keys_without_a_focus`. Two branches changed where a key goes when nothing has the focus. The merge took `keys.rs` from one and the test from the other.
+  - `mosaic_interp`: the two of question 4, and `a_shader_is_painted_without_a_graphics_card` ("no entry found for key").
+  - `mosaic_syntax`: `standard_library`, only because `std/core/drawing.mos` isn't formatted.
+@FAILS@
+- `cargo fmt --check` finds `mosaic_interp/src/runtime/items.rs`, and clippy a needless `&` in `mosaic_c/src/driver/mod.rs:186`. Both came with the shared branch.
 
 - **Commits outside of my paths**, one correction each, with tests:
   - `crates/mosaic_ir/src/opt`: *End a function that a mount calls where it ends*, *Keep what could stop the program also when a service or the default of a context computes it*, *Give a view a new empty block where nothing sets the names of the old one*.
