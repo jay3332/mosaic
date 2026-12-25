@@ -72,7 +72,7 @@ component App {
 }
 test "0" { let _ = render App() }
 
-=== - a function of a local variable changes no state, also in a loop
+=== - a function of a type changes no state, whatever it is called on, also in a loop
 type Small = int where self < 10
 component App {
   state left: int = 5

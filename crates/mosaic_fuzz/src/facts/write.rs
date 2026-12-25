@@ -142,7 +142,7 @@ const BEHIND: char = '\u{F8FF}';
 
 pub(super) fn program(seed: u64, ways: Ways) -> Written {
     let mut rng = Rng::new(seed);
-    let home = match rng.weighted([4, 2, 6]) {
+    let home = match rng.weighted([3, 2, 7]) {
         0 => Home::Local,
         1 => Home::Field,
         _ => Home::State,
@@ -405,13 +405,12 @@ impl Writer {
     }
 
     /// A loop ends here. Its text and the values that are asked for in it began there. In a loop the checker of today takes the call of a
-    /// function value or of a function of a local variable for one that may change every state, and an assignment to a variable of the
-    /// body for one to a state or field. So it may refuse what the specification says is known (`tests/facts/refused.txt`).
+    /// function value, and of any function on something with a name, for one that may change every state. It takes an assignment to a
+    /// variable of the body for one to a state or field. So it may refuse what is known (`tests/facts/refused.txt`).
     pub fn may_refuse_in_loop(&mut self, line: usize, ask: usize) {
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
-        let is_local = |name: &str| {
-            let mut vars = self.vars.iter();
-            vars.any(|var| var.home == Home::Local && var.name == name)
+        let is_known = |name: &str| {
+            self.vars.iter().any(|var| var.name == name)
                 || self.foci.iter().any(|focus| focus.place.text == name)
                 || self.readers.iter().any(|(reader, _)| reader == name)
         };
@@ -423,7 +422,7 @@ impl Writer {
             let name = called[..start_of(called)].strip_suffix('.');
             let name = name.unwrap_or(called);
             let start = start_of(name);
-            !name[..start].ends_with('.') && is_local(&name[start..])
+            !name[..start].ends_with('.') && is_known(&name[start..])
         });
         let has_var = text.contains("var ");
         for home in [Home::State, Home::Field] {

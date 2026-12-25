@@ -77,7 +77,7 @@ impl Writer {
             8 * blocks,
             3 * blocks,
             3 * blocks,
-            2 * blocks,
+            4 * blocks * is_nested,
             2 * runs * blocks,
             blocks,
             if has_floats { 3 } else { 1 },
@@ -353,11 +353,11 @@ impl Writer {
 
     /// What a loop changes may have changed already when its body begins.
     fn looped(&mut self) {
-        let may = self.changeable().filter(|_| self.rng.chance(75));
+        let may = self.changeable().filter(|_| self.rng.chance(85));
         let is_state = may.is_some_and(|var| self.vars[var].home == Home::State);
         let route = match self.here.route {
             Some(route) => route,
-            None if is_state && self.rng.chance(60) => self.hidden_route(),
+            None if is_state && self.rng.chance(70) => self.hidden_route(),
             None => Route::Direct,
         };
         // The ends of a `for` are evaluated once, before its body.
@@ -404,7 +404,7 @@ impl Writer {
         let count = |w: &Self| may.map(|var| w.vars[var].changes);
         let before = count(self);
         // What may have changed is asked for before something tests it again.
-        let asks = !self.hidden().is_empty() && self.rng.chance(50);
+        let asks = !self.hidden().is_empty() && self.rng.chance(70);
         let leaves = asks && self.within(|w| w.apart(Self::ask_for_type));
         let leaves = leaves || self.block(1, 4);
         if !leaves && before.is_some() && before == count(self) {
@@ -460,7 +460,7 @@ impl Writer {
             return (*self.rng.pick(&changing)).clone();
         }
         if places.is_empty() || self.rng.chance(25) {
-            let number = self.rng.below(4).to_string();
+            let number = self.rng.range(1, 3).to_string();
             return Place::new(number, Base::Int, Vec::new());
         }
         (*self.rng.pick(&places)).clone()
@@ -637,7 +637,7 @@ impl Writer {
         self.here.is_async = false;
         let route = match here.route {
             Some(route) => route,
-            None if self.home == Home::State && self.rng.chance(60) => self.hidden_route(),
+            None if self.home == Home::State && self.rng.chance(70) => self.hidden_route(),
             None => Route::Direct,
         };
         self.here.route = Some(route);
