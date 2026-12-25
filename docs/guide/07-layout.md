@@ -101,7 +101,7 @@ export component App {
 
 ![The same row twice in a narrow place: first the title ends in dots, then it wraps onto three lines](short-of-space.png)
 
-`fill: true` makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
+`fill: true` alone makes nothing narrower than its longest word, so a long name or address can push the rest out of the row. With `min_width: 0px` it gets narrower, and the word breaks.
 
 If something doesn't fit at all, it sticks out at the end. It is never cut silently, and `mosaic tree` tells you about it.
 
@@ -179,9 +179,9 @@ export component App {
 
 `self.width` is the width of the component, and not that of the window. So the page also does the right thing in a narrow part of a large window. It can only be asked if it doesn't depend on what is inside: here the width is `.fill` in both cases.
 
-For a small difference a rule is enough: `Column(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+For a small difference a rule is enough: `Column(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 
-`self.height` is its height. A component that shows as many rows as fit into it needs a `Scroll` around them. Without one, the rows hold it as high as it was, and their number stays when the window gets lower.
+`self.height` is its height. A component that shows as many rows as fit into it has to put them into a `Scroll` itself. Otherwise the rows hold it as high as it was, and their number stays when the window gets lower.
 
 ## One component decides
 
@@ -246,7 +246,7 @@ export component App {
 When something isn't where you expected it, don't guess:
 
 - `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
-- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step.
+- `mosaic why src/main.mos:12:5 width` will explain how one width came about, step by step. It is being written.
 
 | What you see | Usual reason |
 |---|---|
