@@ -265,3 +265,46 @@ trait Scaled { func times(factor: float) -> Self  func plus(a: float, b: float) 
 extend float: Scaled { func times(factor: float) -> float = self * factor  func plus(a: float, b: float) -> string = "" }
 const power = 3.0.pow(2.5)
 const own = 3.0.times(2.5)
+
+## an implementation with other `needs` than its trait
+context first: int = 1
+context second: int = 2
+trait Asks {
+  func one() -> int needs { first }
+  func nothing() -> int needs { }
+  func both() -> int needs { first, second }
+}
+extend int: Asks {
+  func one() -> int needs { second } = second
+  func nothing() -> int needs { first } = first
+  func both() -> int needs { second, first } = first + second
+}
+
+## an implementation that asks more of its type parameters than its trait
+trait Named { func name() -> string }
+trait Paired<T> { func with(other: T) -> string }
+trait Shows {
+  func show<T>(x: T) -> string
+  func two<A: Named, B>(a: A, b: B) -> string
+  func pairs<A, B: Paired<A>>(a: A, b: B) -> string
+}
+extend int: Shows {
+  func show<T: Named>(x: T) -> string = x.name()
+  func two<C: Named, D>(a: C, b: D) -> string = a.name()
+  func pairs<C, D: Paired<C>>(a: C, b: D) -> string = b.with(a)
+}
+extend string: Shows {
+  func show<T>(x: T) -> string = "a"
+  func two<A: Named, B: Named>(a: A, b: B) -> string = b.name()
+  func pairs<A, B: Paired<B>>(a: A, b: B) -> string = b.with(b)
+}
+struct Of<N: Named> { value: N }
+extend<N: Named> Of<N>: Shows {
+  func show<T>(x: T) -> string = value.name()
+  func two<A: Named, B>(a: A, b: B) -> string = a.name() + value.name()
+  func pairs<A, B: Paired<A>>(a: A, b: B) -> string = b.with(a)
+}
+
+## another member in an implementation of a trait without functions
+trait Marker { }
+extend int: Marker { func half() -> int = self / 2 }

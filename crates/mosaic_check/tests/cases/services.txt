@@ -498,3 +498,28 @@ test "with a store" { let _ = render Tree() with { store: Kept() } }
 >>   3:27 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `Kept` in the app: 10:11 `` -> `\n  provide store = Kept()\n `
+
+## a service has no tokens, so groups of them hide nothing there
+const space = 5
+service store {
+  state font = 1
+  func all() -> int = space + font
+  func larger() { font = space }
+}
+component Shown { consume store; Text("${store.all()}", on click => store.larger()) }
+
+## what an implementation adds isn't there for the code of the service
+func helper() -> string = "module"
+service greeter {
+  state count = 0
+  computed all: string = helper()
+  func hello() -> string = helper()
+  func other() -> string = "${extra()}"
+  mount { print(helper()) }
+}
+service Loud for greeter {
+  consume clock
+  func helper() -> int = 1 + count
+  func extra() -> int = helper() + clock.now().since(clock.now()).seconds.rounded()
+}
+component Shown { consume greeter; Text(greeter.hello() + greeter.other() + greeter.all) }

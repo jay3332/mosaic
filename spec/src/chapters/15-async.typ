@@ -338,7 +338,7 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
   If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
 - `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
   A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
-  What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
+  What it has besides isn't visible to those who use $s$, nor to the code of $s$: a name there means what it means in $s$ alone. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
 - #Sec("declarations-private") says who can use and implement members with `private`.
 
@@ -463,7 +463,7 @@ These services are part of every target. Their functions without a body are call
   [call a foreign function that has effects], [`needs { … }` with what the foreign function declares],
 )
 
-The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
+The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
 
 == Determinism <async-determinism>
 

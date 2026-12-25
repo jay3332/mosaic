@@ -184,10 +184,10 @@ A name that doesn't stand after a `.` is looked up in these places, in this orde
 
 + *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
 + *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
-+ *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")). A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
++ *Groups of tokens*, such as `color`, in components, templates, themes, layouts, drawings and gestures (#sec("style-tokens")). In a function of a module or a type, they come after all other places. A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
 + *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
 + *Names of the module*: its items and what it imports, with equal rank.
-+ *The prelude.*
++ *The prelude.* In components, templates, layouts, drawings and gestures, `dark`, `reduced_motion`, `direction` and `window` come before it (#sec("async-builtin")).
 
 `self` is the value that a function of a type is called on, with the type that is declared or extended. In a component or service it stands for the instance, and is followed by a member.
 `Self` is the type in a trait or an `extend`.
@@ -241,7 +241,7 @@ A #term[translation] is a string with holes and marks of its key, or a table of 
 + in the files of the languages above that one in the same way (`es-MX`, `es-419`, `es`).
 Without one, the text is shown as the program has it.
 
-*Forms.* The keys of a table of forms are whole numbers, categories of CLDR's plural rules (`zero`, `one`, `two`, `few`, `many`, `other`), and names of the cases of what `by` gives, or `true` and `false`. The number that chooses is the only hole with a number, or the one that the table names: `{ "$done" = { one = …, other = … } }`. A hole has a number if it is an `int`, or an `int` or `float` with `text()` or `compact()`. Forms can stand in forms.
+*Forms.* The keys of a table of forms are whole numbers, categories of CLDR's plural rules (`zero`, `one`, `two`, `few`, `many`, `other`), and names of the cases of what `by` gives, or `true` and `false`. The number that chooses is the only hole with a number, or the one that the table names: `{ "$done" = { one = …, other = … } }`. A hole has a number if it is an `int`, an `int` with `text()`, a `float` with `text(digits: …)` or `fixed(…)` where the number of digits is written out, or either with `compact()`. Forms can stand in forms.
 
 The entry for exactly this number is taken, if there is one. Otherwise it is the one for its category in $l$, by the digits that the text shows: "1.0" isn't "1". Otherwise it is `other`. Of the cases of an enum, `other` is taken for those that have no entry.
 

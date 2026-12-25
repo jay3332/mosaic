@@ -706,3 +706,15 @@ func main() {
   print("${d.next?.text ?? ""}")
 }
 >> syntax.expected 1:46 `+`: expected a field, a function or `}`, but found `+`
+
+## names of the module that are called like what a component can ask for
+// file: way.mos
+export func direction() -> string = "north"
+// file: main.mos
+import way.{direction}
+const dark = 5
+const window = "$dark"
+export component App {
+  func turned() -> string = "$dark ${direction()}"
+  Text("${turned()} $dark ${direction()} $window", hidden: reduced_motion)
+}

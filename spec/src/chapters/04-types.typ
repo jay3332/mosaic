@@ -598,7 +598,7 @@ extend Square: Shape { func area() -> float = side * side }
 ```
 
 - `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels and result, and nothing else.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
 - A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
 - A trait isn't a type. It can stand only after `:` in a bound or an `extend`.

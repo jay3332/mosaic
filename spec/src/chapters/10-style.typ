@@ -10,7 +10,7 @@ Nothing styles a view from elsewhere: everything that can decide a property of a
 A #term[token] is a named value in a group, written as `color.accent`. A token stands for the value that it has in the #t[theme in force] at the place where the code is shown (#sec("style-parts")). When the theme changes there, everything that uses the token follows.
 
 - The groups `look`, `color`, `space`, `control`, `font`, `radius`, `shadow` and `motion` are in the standard theme `Base`. A theme can add tokens to them, and add other groups.
-- A name that is a group in any theme of the program or its dependencies is a group everywhere in the program. In a component it wins over a member and a name of the module, but not over a parameter or a `let` (#sec("components-instances")).
+- A name that is a group in any theme of the program or its dependencies is a group everywhere in the program. In a component it wins over a member and a name of the module, but not over a parameter or a `let` (#sec("components-instances")). In a service, and in a function of a module or a type, their own names win.
 - The first declaration of a token, in the theme from which the others are extended, gives its type: the written one, or that of the value.
 
 Tokens can be used in components, templates, themes, layouts and drawings, and in functions. A function sees the tokens of the place whose code calls it. There is no such place for a constant of a module, and none for a service.

@@ -147,6 +147,23 @@ fn nothing_makes_it_fail() {
     );
 }
 
+/// While somebody writes, a file ends anywhere: also after a letter that takes several bytes.
+#[test]
+fn a_file_can_end_after_any_letter() {
+    let text = r#"layout 列(間: int = 1) { func arrange(children: Children, limits: Limits) -> Size { return 大(1) } }
+draw 点(色: Color = 赤) { func paint(canvas: Canvas, size: Size) { canvas.fill(色) } }
+func 数(値: int?) -> int { let 名 = 値 else { print(名); return 名 }; return min(名, 名) }
+service 店 { state 品: int = 数(名); func 売() { 品 += 数(品) } }
+component 窓 { property 題: string = 名; consume 店; Text("$題${店.品}", on click => 店.売()) }
+test "名" { expect 数(名) == 名 }
+"#;
+    let ends = text.char_indices().filter(|(_, c)| !c.is_ascii());
+    for (at, c) in ends {
+        let text = &text[..at + c.len_utf8()];
+        assert_eq!(examine(text, true), None, "{text}");
+    }
+}
+
 /// What the checker does wrong with a text. Most texts have mistakes, and these are found much faster without the library
 /// and the rules for whole programs. `whole` asks for them anyway.
 fn examine(text: &str, whole: bool) -> Option<String> {

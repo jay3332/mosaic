@@ -427,6 +427,65 @@ fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }
 
+/// What an app shows for somebody with a language. As when a program is built, only what it uses of the library has code.
+fn shown(project: &Project, language: &str) -> String {
+    let checked = mosaic_check::check_for(project, &[]);
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        panic!("{shown}");
+    }
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let mut platform = Memory::default();
+    platform.language = language.to_owned();
+    let session = Session::start(
+        Rc::new(program),
+        Box::new(platform),
+        Setup::default(),
+        Options::default(),
+    );
+    let session = session.expect("an app that starts");
+    assert_eq!(session.stopped().map(ToString::to_string), None);
+    session.tree()
+}
+
+/// Nothing in this program names the router, which the window has that it doesn't write.
+#[test]
+fn an_app_with_routes_and_no_window() {
+    let source = "app Demo { route \"/\" => Home() }\ncomponent Home { Text(\"at home\") }\n";
+    let tree = shown(&Project::single("main.mos", source), "en");
+    assert!(tree.contains("at home"), "{tree}");
+}
+
+/// Only the forms of the translations call these functions of the library.
+#[test]
+fn forms_that_depend_on_a_real_number() {
+    let source = r#"
+app Stars { window Main { Sky() } }
+component Sky {
+  state size = 1.0
+  Column {
+    "${size.text(digits: 0)} stars"
+    "${size.compact()} moons"
+  }
+}
+"#;
+    let german = r#"
+"${size.text(digits: 0)} stars" = { one = "${size.text(digits: 0)} Stern", other = "${size.text(digits: 0)} Sterne" }
+"${size.compact()} moons" = { one = "${size.compact()} Mond", other = "${size.compact()} Monde" }
+"#;
+    let mut project = Project::new();
+    let package = project.add_package("example", "example/");
+    project.add_file(package, "main.mos", source);
+    project.add_translations(package, "de", "languages/de.toml", german);
+    for (language, wanted) in [
+        ("en", ["1 stars", "1 moons"]),
+        ("de-AT", ["1 Stern", "1 Mond"]),
+    ] {
+        let tree = shown(&project, language);
+        assert!(wanted.iter().all(|text| tree.contains(text)), "{tree}");
+    }
+}
+
 /// A function of a real number, as `math.mos` and as the compiler has it.
 type One = (&'static str, &'static str, fn(f64) -> f64);
 type Two = (&'static str, &'static str, fn(f64, f64) -> f64);

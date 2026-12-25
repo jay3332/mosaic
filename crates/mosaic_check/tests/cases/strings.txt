@@ -135,3 +135,15 @@ func main() {
 >>   fix (likely): put its items in a row: 7:17 `` -> `.join(", ")`
 >> type.not_describable 8:11 `points`: a `List<Point>` has no text
 >>   note: `.map(item => …).join(", ")` puts something of each item in a row
+
+## a fix for a name in a text writes `{ }`, because more than a name needs them there
+struct Money {
+  cents: int
+  const least = 1
+  func shown() -> string = "$cents of $least, not $most()"
+  static func most() -> int = 99
+}
+component Sized { Text("$width x $height") }
+component Spaced { property space: string; Text("$space and ${space}") }
+enum Mood { calm, busy }
+func shown(mood: Mood, name: string?) -> string = "$mood$name"
