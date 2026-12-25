@@ -4,7 +4,9 @@ import { turn } from './tree.js';
 import { watch } from './watch.js';
 import { viewWith } from './block.js';
 
-export const currentPlace = () => location.pathname + location.search + location.hash;
+/** Where the program lives on its site, without the last slash, such as `/shop`. Places in the program don't have it, and addresses in the page do. */
+export const site = { _path: '' };
+export const currentPlace = () => (location.pathname.slice(site._path.length) || '/') + location.search + location.hash;
 /** The first value of `router.history`. */
 export const visited = () => Array.isArray(history.state) ? history.state : [currentPlace()];
 /** `o` is the instance of the service, `read` and `write` give and set its `history`. */
@@ -12,7 +14,7 @@ export const followHistory = (o, read, write) => {
   // Without any, the place is "/".
   const wanted = () => read().length ? read().slice() : ['/'], visit = (how, list) => {
     // A place that is no address of this site is only in the list.
-    try { history[how](list, '', list.at(-1)) } catch { history[how](list, '') }
+    try { history[how](list, '', site._path + list.at(-1)) } catch { history[how](list, '') }
   };
   let known = wanted(), waiting;
   visit('replaceState', known);
@@ -55,7 +57,13 @@ export const followHistory = (o, read, write) => {
 export const isInternal = href => /^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/.test(href);
 export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
 /** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
-export const setLink = (n, href) => isInternal(href) || isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
+export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', site._path + href.trim())
+  : isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
+/** The place in the program that a link leads to, if it stays there. */
+export const insideOf = link => {
+  const href = link.getAttribute('href');
+  if (isInternal(href)) return href.slice(site._path.length);
+};
 /**
  * The first of some patterns such as `/notes/:id` and `/files/*rest` that matches a place, as `[number, values of its names]`. A rest that is empty may come
  * without its slash.

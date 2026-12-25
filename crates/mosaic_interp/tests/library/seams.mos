@@ -6,7 +6,7 @@ component Links {
     Box(id: "next", href: "/next", height: 20px) { "next" }
     Box(id: "home", href: " / ", height: 20px) { "home" }
     Box(id: "away", href: "javascript:alert(1)", height: 20px) { "away" }
-    NavItem("Books", href: "/books")
+    NavItem("Books", to: "/books")
     Text("at ${router.path} after ${router.history.count}")
   }
 }
@@ -61,11 +61,12 @@ test "nobody can use what is inert" {
   let switch_it = view.find(.button, "in or out")
   switch_it.click()
   expect !view.has(.button, "inside")
-  for _ in 0..<3 {
-    view.press(.tab)
-    view.press(.space)
-  }
-  expect view.text.contains("1 clicks")
+  // Tab only finds the other button, again and again.
+  view.press(.tab)
+  view.press(.tab)
+  expect switch_it.focused && view.text.contains("1 clicks")
+  view.press(.space)
+  expect view.has(.button, "inside")
 }
 
 component Asking {
@@ -82,8 +83,7 @@ component Asking {
 }
 
 test "a message in front of a dialog" {
-  let clock = TestClock()
-  let view = render Asking() with { clock }
+  let view = render Asking() with { clock: TestClock() }
   view.find(.button, "Delete").click()
   view.find(.button, "Undo").click()
   expect !view.has(.status) && view.has(.dialog)
@@ -91,11 +91,11 @@ test "a message in front of a dialog" {
 
 component Hours {
   consume clock
-  Text("${clock.utc_offset(clock.now()) == 0ms}")
+  Text("${clock.utc_offset(Instant(0.0)) == 0ms}")
 }
 
 test "clocks of a test are those of UTC" {
-  expect (render Hours() with { TestClock() }).text.contains("true")
+  expect (render Hours() with { clock: TestClock() }).text.contains("true")
 }
 
 component Sided {
@@ -199,4 +199,40 @@ test "a drag tells when it is no click any longer" {
   view.by_id("knob").drag(Point(30px, 0px))
   expect view.text.contains("press drag")
   expect !view.text.contains("drag press")
+}
+
+component Sheet {
+  property save: async (string) -> void
+  property close: () -> void
+  Button(on click {
+    save("the note")
+    close()
+  }) { "save" }
+}
+
+component Saving {
+  consume clock
+  state is_open = true
+  state saved = ""
+  Column {
+    if is_open {
+      Sheet(
+        save: async name => {
+          await clock.sleep(100ms)
+          saved = name
+        },
+        close: () => is_open = false,
+      )
+    }
+    Text("saved: $saved")
+  }
+}
+
+test "a function value runs for its own instance" {
+  let clock = TestClock()
+  let view = render Saving() with { clock }
+  view.find(.button, "save").click()
+  expect !view.has(.button, "save")
+  clock.advance(100ms)
+  expect view.text.contains("saved: the note")
 }

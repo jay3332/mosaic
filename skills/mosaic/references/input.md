@@ -65,7 +65,7 @@ component TaskCard {
 - `focusable: true` on a `Section` and `focus.to` bring its beginning into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
 - A page that scrolls and listens to keys: `on key` on the `Column`, and `focusable: true, autofocus: true` on the `Scroll` in it. Keys don't scroll what is inside of the view with the focus.
 - A button that turns itself off or goes away with its own press loses the focus, and then no handler of the page hears a key. Say where it goes, with `focus.to`. When a row is deleted, that is the next row, or the one before if it was the last, or what stands there instead when the list is empty.
-- `focus_ring: .clear` also takes the ring from everything inside. Set `focus_ring: color.focus` again there.
+- `focus_ring: .clear` takes the ring from this view only. What is inside keeps its own, so set it on the `TextInput`, not on the box around it.
 - In a grid or a calendar with one stop for Tab, the cell with `tab_index: 0` must be there and not disabled. Clamp its position at the start, with each key and when the page turns, and try it with Tab.
 
 ## Words

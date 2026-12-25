@@ -1,7 +1,7 @@
 # The library of additions 18
 
 Status: ready
-Updated: 2026-12-25 05:50 UTC
+Updated: 2026-12-25 06:01 UTC
 Paths: `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_rt` and `mosaic_text`; the chapters 4, 15, 19 and 20; `language.md`, the guide and the skills; this report
 
 ## Done
@@ -16,7 +16,7 @@ Everything of *The library* but `Regex`, pictures and fonts, and what belongs to
 - **Texts and lists**: `trim_start`, `trim_end` (139), `text.cells` (45), `list.swap` (100).
 - **Tests**: `found.find(…)` and `found.find_all(…)` look inside of a view (98). The message lists what is in it.
 
-`MOS_INTERFACE` is 6 here; the shared branch has 5.
+`MOS_INTERFACE` is 6, as on the shared branch: `mosaic.h` is the same there since `b5afeb9`, so this branch needs no number of its own.
 
 ## How it was tested
 
@@ -41,12 +41,12 @@ After joining the shared branch at `145ef2eb`:
 
 ## To go on
 
-Nothing is half done. What fails on the shared branch `cbee095` and was left: `each_service_ends_in_a_turn_of_its_own` in `mosaic_interp` (the last line of the log is missing); the end of `seams.mos` there (`clock.now()` in the text of a view is refused; its first two mistakes are corrected here); 26 cases in `mosaic_check` whose messages have changed, which somebody has to read before `UPDATE=1`; programs of `examples` with warnings about `export`, which the board has decided; five tests of `mosaic_fuzz`; `services` in `tests/tests.rs` of `mosaic_js`: with "a watch that is still busy", JavaScript prints `done with a` once more at the end than the interpreter.
+Nothing is half done. What fails on the shared branch `cbee095` and was left: `each_service_ends_in_a_turn_of_its_own` in `mosaic_interp` (the last line of the log is missing); 26 cases in `mosaic_check` whose messages have changed, which somebody has to read before `UPDATE=1`; programs of `examples` with warnings about `export`, which the board has decided; five tests of `mosaic_fuzz`; `services` in `tests/tests.rs` of `mosaic_js`: with "a watch that is still busy", JavaScript prints `done with a` once more at the end than the interpreter.
 
 ## For others
 
 - All tests of the library in `mosaic_js` failed because of `zone_offset`: Node used the time zone of the computer, and for a moment that no calendar has, such as infinity, `utcOffset` gave NaN and not 0. The tests run in UTC now, and `utcOffset` gives 0. All pass.
-- `local/pictures` changes `mosaic.h` too and still has `MOS_INTERFACE` 5. Whoever joins both takes 7.
+- `local/pictures` changes `mosaic.h` and still has `MOS_INTERFACE` 5. It takes 7.
 - `mosaic_preview` and `mosaic_play` know the new requests. In a preview, `files.changed` looks at the file four times a second, `storage.changed` never comes, because nobody else has the texts of a preview, and `share.send` gives `.cancelled`. The page of the playground has no files.
 - **The owner wants hot reload and a live preview in editors for certain** (25 December). Both are in the design and on the board. `mosaic-preview` (`local/preview`) reloads on each save already, and `mosaic/preview` of the language server is still unanswered while the editors have a command for it.
 - Commits outside of my paths, each by itself: float literals beside a `float32` (`mosaic_check`); comparisons in C and JavaScript leave out functions that need a component; `tests/json.mjs` asks a fresh process when V8 misreads keys; the routers in the ports `compass` and `conduit` have `back(to:)`, and the stand-ins of `files` and `share` in the examples the new parameters; `fill_rule` in the icons of the C examples, which an earlier commit of mine in `core` had broken.

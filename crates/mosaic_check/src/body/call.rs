@@ -780,7 +780,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// How the unit of a dimension is written, with the number 1.
-pub(super) fn unit_word(ty: TyId) -> &'static str {
+pub(crate) fn unit_word(ty: TyId) -> &'static str {
     match ty {
         TypeTable::PX => "1px",
         TypeTable::FR => "1fr",

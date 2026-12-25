@@ -377,6 +377,12 @@ async func store(text: string) {
 func start(text: string) {
   save(text)
 }
+>> async.forgotten 4:3 `save(text)`: `save` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 4:3 `` -> `await `, 3:31 `` -> ` needs { }`
+>>   fix (likely): let it run on its own: 4:3 `` -> `spawn `, 3:31 `` -> ` needs { }`
+>> effect.not_pure 7:3 `save(text)`: this starts a task, which pure code can't do
+>>   note: functions are pure unless they say otherwise, and `start` doesn't
+>>   fix (likely): let `start` have effects: 6:25 `` -> ` needs { }`
 
 ## an implementation doesn't use what its service consumes
 

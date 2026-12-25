@@ -16,6 +16,7 @@ use crate::place::{Grid, Place, thickness, to_px};
 #[derive(Clone, Debug)]
 pub(crate) struct Old {
     pub look: Rc<Look>,
+    pub clip: bool,
     pub extra: Option<Extra>,
     pub stuck: Point,
     /// How far it was scrolled, in device pixels.
@@ -326,7 +327,8 @@ impl<'a> Geometry<'a> {
             found.clip = found.clip.grow(by);
         }
         let folded = self.extra(ix, when).is_some_and(|extra| extra.room < 1.0);
-        if look.clip || folded || node.kind == NodeKind::Scroll {
+        let clip = self.old(ix, when).map_or(node.layout.clip, |old| old.clip);
+        if clip || folded || node.kind == NodeKind::Scroll {
             let inside = self.inside(&node.layout, found.edges);
             let inside = match m {
                 Some(m) => m.bounds(&to_px(inside)).outer(),

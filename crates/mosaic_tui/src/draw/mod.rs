@@ -54,6 +54,8 @@ pub(crate) struct Drawer<'a> {
     layer: u8,
     /// Nothing of the layer has been filled, so what is behind it belongs to others.
     is_new: bool,
+    /// The box that was filled last.
+    filled: IRect,
     groups: Vec<Group>,
     letters: String,
 }
@@ -77,6 +79,7 @@ impl<'a> Drawer<'a> {
             focus,
             layer: WINDOW,
             is_new: false,
+            filled: IRect::default(),
             groups: Vec::new(),
             letters: String::new(),
         }
@@ -164,18 +167,22 @@ impl CellPainter for Drawer<'_> {
     }
 
     fn text(&mut self, line: &CellsText<'_>) {
+        self.is_new = false;
         self.draw_text(line);
     }
 
     fn icon(&mut self, icon: &CellsIcon<'_>) {
+        self.is_new = false;
         self.draw_icon(icon);
     }
 
     fn picture(&mut self, picture: &CellsPicture<'_>) {
+        self.is_new = false;
         self.draw_picture(picture);
     }
 
     fn drawing(&mut self, drawing: &mut CellsDrawing<'_>) {
+        self.is_new = false;
         self.draw_drawing(drawing);
     }
 
