@@ -82,7 +82,12 @@ pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
     let key = Hash::new()
         .all((FILES.iter().chain(WEB)).flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]));
     let folder = cache.path(key, "core");
-    if folder.exists() {
+    // Whoever tidies up caches can take files and leave the folder, so this asks for each of them.
+    let missing = || {
+        let names = FILES.iter().chain(WEB).map(|(name, _)| *name);
+        names.filter(|name| !folder.join(name).is_file())
+    };
+    if missing().next().is_none() {
         return Ok(folder);
     }
     let made = cache.temporary("core");
@@ -94,9 +99,14 @@ pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
         std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
     }
     if let Err(error) = std::fs::rename(&made, &folder) {
+        // The folder is there: another program made it just now, or it lacks files.
+        for name in missing() {
+            let path = folder.join(name);
+            _ = path.parent().map(std::fs::create_dir_all);
+            _ = std::fs::rename(made.join(name), path);
+        }
         _ = std::fs::remove_dir_all(&made);
-        // Another program may have done the same just now.
-        if !folder.exists() {
+        if missing().next().is_some() {
             return Err(Error::file(&folder, &error));
         }
     }

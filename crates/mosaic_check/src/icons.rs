@@ -20,6 +20,10 @@ pub(crate) fn used_icons(project: &Project) -> Vec<(FileId, Parsed)> {
     let text = |file| &*project.sources.file(file).text;
     let mut words: Set<&str> = OF_STD.iter().copied().collect();
     for file in project.files().filter(|file| !project.is_std(*file)) {
+        // The list of all icons names each of them.
+        if text(file).contains("std.icons.all") {
+            return Vec::new();
+        }
         let is_other = |c: char| !c.is_ascii_alphanumeric() && c != '_';
         words.extend(text(file).split(is_other));
     }
@@ -175,6 +179,15 @@ mod tests {
             let said = format!("{less:?}");
             assert!(said.contains(better), "{icon}: {said}");
         }
+    }
+
+    #[test]
+    fn a_program_with_the_list_has_all() {
+        let code =
+            "import std.icons.all.{icons}\n\ncomponent Page { Text(icons.count.format()) }\n";
+        let project = Project::single("page.mos", code);
+        assert!(used_icons(&project).is_empty());
+        assert_eq!(diagnose(&project).diagnostics, []);
     }
 
     #[test]
