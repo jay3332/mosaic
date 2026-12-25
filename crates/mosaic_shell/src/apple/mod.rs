@@ -35,12 +35,10 @@ pub(crate) fn now() -> f64 {
 }
 
 /// The user's first language.
-fn language() -> String {
+pub(crate) fn language() -> Option<String> {
     // SAFETY: a plain query.
     let languages = unsafe { NSLocale::preferredLanguages() };
-    languages
-        .first()
-        .map_or_else(|| "en".into(), |l| l.to_string())
+    languages.first().map(|l| l.to_string())
 }
 
 /// A range that exists.

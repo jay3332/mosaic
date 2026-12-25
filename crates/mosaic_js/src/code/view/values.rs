@@ -745,6 +745,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",
         "found.type" => "typeInto",
+        "found.find" => "findWithin",
+        "found.find_all" => "findAllWithin",
         "found.focus" => "focusHere",
         "found.drag" => "dragBy",
         "found.scroll" => "scrollBy",

@@ -542,7 +542,8 @@ impl Solver {
                     Some(outer) => {
                         let before = outer.engine.work();
                         outer.engine.settle(before + *budget);
-                        *budget = budget.saturating_sub(outer.engine.work() - before);
+                        let work = outer.engine.work() - before + outer.engine.copy_work();
+                        *budget = budget.saturating_sub(work);
                         outer.clone()
                     }
                     None => Layer {

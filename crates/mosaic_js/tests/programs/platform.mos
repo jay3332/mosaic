@@ -1,0 +1,36 @@
+//! A view that a JavaScript class shows: when it is made, what it hears, what it sends and when it goes.
+
+struct Mark { at: int, name: string? = none }
+
+platform Meter {
+  property amount: int
+  property marks: List<Mark> = []
+  property tint: Color = #ff0000
+  event move(amount: int)
+  event leave()
+  impl web "./meter.mjs"
+}
+
+component App {
+  state level = 10
+  state marks: List<Mark> = [Mark(at: 1, name: "one")]
+  state is_there = true
+  state log = ""
+
+  Column(gap: 10px, align: .start, width: .fill) {
+    Text("level ${level}")
+    Text("log ${log}", id: "log")
+    if is_there {
+      Meter(amount: level, marks: marks, label: "How much", id: "meter", on move(to) => {
+        level = to
+        log += "m${to} "
+      }, on leave => is_there = false)
+    }
+    Box(role: .button, on click => { level += 1; marks.push(Mark(at: level)) }) { Text("Both") }
+    Box(role: .button, on click => log += "c ") { Text("Other") }
+    Box(role: .button, on click => is_there = !is_there) { Text("Toggle") }
+    Row(width: .fill, max_width: 300px) { Meter(amount: 5, fill: true, height: 40px, label: "Wide", id: "wide", on move(to) { log += "w${to} " }, on leave { }) }
+  }
+}
+
+app Platform { window Main { App() } }
