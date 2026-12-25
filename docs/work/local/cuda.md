@@ -130,11 +130,12 @@ None. What I would like somebody to decide is under *For others*.
   arguments in a billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects
   all three.
 - **`docs/design/gpu.md`, line 45** says that `sin`, `pow` and the like are the graphics card's. With CUDA that isn't so any more for `float32`.
-- **Counting rounds costs up to half of a tight loop.** `local/nvidia-rounds` is changing how that is done. `repeat` in `lower/stmt.rs` counts each round
-  by itself. Results are the same if an innermost loop takes all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left, and stops with `TooLong` after that if `last` isn't the end.
-  At `break` and `return` it gives back what it didn't run. A loop around others has to go on counting each round, or a `return` in it could come too late for
-  them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6,
-  the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as long as before.
+- **Counting rounds costs up to half of a tight loop.** `local/nvidia-rounds` is changing how that is done. `repeat` in `lower/stmt.rs` counts each round by
+  itself. Results are the same if an innermost loop takes all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left,
+  and stops with `TooLong` after that if `last` isn't the end. At `break` and `return` it gives back what it didn't run. A loop around others has to go on
+  counting each round, or a `return` in it could come too late for them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another
+  loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6, the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as
+  long as before.
 - **A sum that is checked by one comparison**, `(r < a) != (b < 0)`, and `/` and `%` without the ways around Metal's compiler may be faster in the other languages
   as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
 - **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
