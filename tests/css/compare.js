@@ -48,11 +48,12 @@ function check(tolerance) {
     return `${'  '.repeat(depth)}<${view.getAttribute('class')}> ${picture} ${view.getAttribute('style')}${inner}${text}`;
   };
   // Chromium counts in steps of 1/64 px, so a line that exactly fits can become a few steps too long, for example where a width is divided
-  // among columns, and then it wraps. True for a text or flow with other lines than expected because of less than 1/10 px.
+  // among columns, and then it wraps. The same goes for a column of a grid with as many as fit. True for a text, flow or grid with other lines or
+  // columns than expected because of less than 1/10 px.
   const wrappedByRounding = (view, { got, want }, resultOf) => {
     const lost = Math.abs(want[2] - got[2]);
     if (!(lost > 1 / 256 && lost < 0.1)) return false;
-    if (view.classList.contains('flow')) {
+    if (view.classList.contains('flow') || view.classList.contains('fit')) {
       const boxes = [...view.children].map(resultOf);
       const step = (i, which, axis) => boxes[i][which][axis] - boxes[i - 1][which][axis];
       return boxes.some((_, i) => i > 0 && [0, 1].some(axis => Math.abs(step(i, 'got', axis) - step(i, 'want', axis)) > 1));
