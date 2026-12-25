@@ -7,6 +7,7 @@ mod bus;
 mod dl;
 mod locale;
 mod memory;
+mod notes;
 mod portal;
 mod session;
 mod settings;
@@ -30,11 +31,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::app::{App, PixelFormat, Target};
-use crate::event::{Appearance, Event, Notice};
+use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
-use crate::options::{Options, WindowId};
+use crate::options::{Notification, Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
 use memory::Memory;
+use notes::Notes;
 use portal::Portal;
 use session::Session;
 use settings::Settings;
@@ -93,6 +95,60 @@ pub(crate) enum Item {
     Tree(WindowId),
 }
 
+/// Something that has connections of its own to a message bus, because the program uses it. The loop only knows it by this, so that its code isn't even
+/// there in programs that never ask for it.
+trait Service {
+    /// What to wait for. Negative descriptors are nothing.
+    fn descriptors(&self) -> [libc::pollfd; 2];
+
+    /// Whether something has arrived already, so that nobody may sleep now.
+    fn has_waiting(&self) -> bool;
+
+    /// When to look again, even if nothing arrives.
+    fn deadline(&self) -> Option<f64> {
+        None
+    }
+
+    /// Handles what arrived.
+    fn pump(&mut self, queue: &mut VecDeque<Item>);
+}
+
+/// Hears of sleep and of the end of the session.
+trait Watching: Service {
+    /// Whether the program doesn't know yet that this is the end.
+    fn ends(&mut self) -> bool;
+
+    /// The program has heard of sleep or of the end, and has done what it wanted to do.
+    fn heard(&mut self, end: bool);
+
+    /// Whether the program is to end now.
+    fn is_over(&self) -> bool;
+}
+
+/// Shows notifications.
+trait Showing: Service {
+    fn show(&mut self, request: RequestId, notification: Notification, queue: &mut VecDeque<Item>);
+
+    fn withdraw(&mut self, request: RequestId);
+
+    /// What lets a window have the focus after a click.
+    fn take_token(&mut self) -> Option<String>;
+
+    /// Sends what is still to be sent before the program ends.
+    fn finish(&mut self);
+}
+
+fn poll_for(bus: Option<&bus::Bus>) -> libc::pollfd {
+    libc::pollfd {
+        fd: bus.map_or(-1, bus::Bus::descriptor),
+        events: match bus {
+            Some(bus) if bus.wants_to_write() => libc::POLLIN | libc::POLLOUT,
+            _ => libc::POLLIN,
+        },
+        revents: 0,
+    }
+}
+
 /// What X11 and Wayland share.
 pub(crate) struct Common {
     options: Options,
@@ -104,7 +160,11 @@ pub(crate) struct Common {
     appearance: Appearance,
     portal: Portal,
     /// Hears of sleep and of the end of the session, if the program wants that.
-    session: Option<Session>,
+    session: Option<Box<dyn Watching>>,
+    /// The program's notifications, from the first one on.
+    notes: Option<Box<dyn Showing>>,
+    /// Lets one of our windows have the focus, because the user has clicked something of ours that isn't a window.
+    token: Option<String>,
     #[cfg(feature = "accessibility")]
     access: access::Access,
 }
@@ -121,9 +181,9 @@ impl Common {
         Ok(Self {
             #[cfg(feature = "accessibility")]
             access: access::Access::new(&options),
-            session: options
-                .session
-                .then(|| Session::new(&options, wake.clone())),
+            session: None,
+            notes: None,
+            token: None,
             options,
             queue: VecDeque::new(),
             wake,
@@ -165,7 +225,42 @@ impl Common {
         }
         if let Some(session) = &mut self.session {
             session.pump(&mut self.queue);
-            self.quit |= session.over;
+            self.quit |= session.is_over();
+        }
+        if let Some(notes) = &mut self.notes {
+            notes.pump(&mut self.queue);
+            if let Some(token) = notes.take_token() {
+                self.token = Some(token);
+            }
+        }
+    }
+
+    /// What listens to more than the portal does.
+    fn services(&self) -> impl Iterator<Item = &dyn Service> {
+        let session = self.session.as_deref().map(|s| s as &dyn Service);
+        session
+            .into_iter()
+            .chain(self.notes.as_deref().map(|n| n as &dyn Service))
+    }
+
+    fn watch_session(&mut self) {
+        if self.session.is_none() {
+            let session = Session::new(&self.options, self.wake.clone());
+            self.session = Some(Box::new(session));
+        }
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        let options = &self.options;
+        let notes = self
+            .notes
+            .get_or_insert_with(|| Box::new(Notes::new(options)));
+        notes.show(request, notification, &mut self.queue);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        if let Some(notes) = &mut self.notes {
+            notes.withdraw(request);
         }
     }
 
@@ -292,6 +387,9 @@ pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> 
     // While there are still windows, which a GPU library may have to let go of.
     drop(app);
     if result.is_ok() {
+        if let Some(notes) = &mut shell.backend.common().notes {
+            notes.finish();
+        }
         shell.backend.finish();
     }
     result
@@ -402,8 +500,9 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
     };
     soonest(common.wake_at);
     soonest(common.portal.deadline());
-    if let Some(session) = &common.session {
-        fds.extend(session.descriptors());
+    for service in common.services() {
+        fds.extend(service.descriptors());
+        soonest(service.deadline());
     }
     let ours = [
         display,
@@ -431,7 +530,7 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
     }
     let busy = !common.queue.is_empty()
         || common.portal.has_waiting()
-        || common.session.as_ref().is_some_and(Session::has_waiting);
+        || common.services().any(Service::has_waiting);
     #[cfg(feature = "accessibility")]
     let busy = busy || common.access.has_waiting();
     // Last, because everything above may have sent something, and waiting for answers may have read events.

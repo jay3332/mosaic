@@ -19,7 +19,8 @@
 //! - `PROBE_FOLDER=path`: where dialogs start.
 //! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
 //!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
-//!   `limits 300x200 400x300`, or one of the letters below. `\0` stands for a zero byte.
+//!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
+//!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -124,6 +125,16 @@ fn flag(name: &str) -> bool {
 
 fn number(name: &str) -> Option<f64> {
     variable(name)?.parse().ok()
+}
+
+/// `title|text|a button|…`
+fn notification(text: &str) -> Notification {
+    let mut parts = text.split('|').map(|part| part.replace("\\n", "\n"));
+    Notification {
+        title: parts.next().unwrap_or_default(),
+        text: parts.next().unwrap_or_default(),
+        actions: parts.collect(),
+    }
 }
 
 /// `400x300`.
@@ -377,6 +388,17 @@ impl Probe {
             "select" => cx.write_primary_selection(&text),
             "selected" => log!("paste {:?}", cx.read_primary_selection()),
             "title" => cx.set_title(id, &text),
+            // `notify title|text|a button|…`
+            "notify" => {
+                log!("notify {:?}", cx.show_notification(notification(&text)));
+            }
+            // The same behind its number.
+            "renotify" => {
+                let (request, text) = text.split_once(' ').unwrap();
+                let request = RequestId(request.parse().unwrap());
+                cx.replace_notification(request, notification(text));
+            }
+            "withdraw" => cx.withdraw_notification(RequestId(rest.parse().unwrap())),
             // Many of them at once.
             "titles" => {
                 (0..rest.parse().unwrap()).for_each(|i: u32| cx.set_title(id, &format!("{i}")))
@@ -505,6 +527,9 @@ impl App for Probe {
         self.input = flag("PROBE_TEXT");
         self.save = variable("PROBE_SAVE").is_some();
         log!("start {:?}", cx.appearance());
+        if flag("PROBE_SESSION") {
+            cx.watch_session();
+        }
         for _ in 0..number("PROBE_WINDOWS").unwrap_or(1.0) as u32 {
             self.open(cx);
         }
@@ -751,6 +776,12 @@ impl App for Probe {
                     .for_each(|w| cx.set_title(w.id, "Saved"));
                 log!("saved");
             }
+            Notice::Notification(_, NotificationEvent::Clicked | NotificationEvent::Action(_)) => {
+                self.windows
+                    .first()
+                    .iter()
+                    .for_each(|w| cx.focus_window(w.id));
+            }
             _ => {}
         }
     }
@@ -930,7 +961,6 @@ fn main() {
         id: "org.mosaic.Probe".into(),
         name: "Probe".into(),
         primary_selection: flag("PROBE_PRIMARY"),
-        session: flag("PROBE_SESSION"),
         ..Options::default()
     };
     if let Err(error) = run(options, Probe::default()) {

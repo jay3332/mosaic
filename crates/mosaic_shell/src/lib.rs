@@ -69,14 +69,14 @@ mod platform;
 
 pub use app::{App, PixelFormat, Shift, Target};
 pub use event::{
-    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, Pointer, PointerKind, PointerPhase,
-    RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
+    Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, NotificationEvent, Pointer,
+    PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,
 };
 pub use geometry::{Damage, Insets, Metrics, Point, PxRect, Rect, Size};
 pub use key::{Modifiers, NamedKey, Physical};
 pub use options::{
-    Cursor, Dialog, DialogKind, Edge, Icon, Options, Presentation, Purpose, TextInput, WindowId,
-    WindowOptions,
+    Cursor, Dialog, DialogKind, Edge, Icon, Notification, Options, Presentation, Purpose,
+    TextInput, WindowId, WindowOptions,
 };
 pub use shell::{Error, RawWindow, Shell, Waker};
 

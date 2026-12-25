@@ -9,7 +9,9 @@ use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 use crate::event::Notice;
 use crate::event::{Appearance, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
-use crate::options::{Cursor, Dialog, Edge, Presentation, TextInput, WindowId, WindowOptions};
+use crate::options::{
+    Cursor, Dialog, Edge, Notification, Presentation, TextInput, WindowId, WindowOptions,
+};
 use crate::platform;
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 use crate::reactor::{self, Item};
@@ -97,6 +99,11 @@ pub(crate) trait Backend {
     fn write_primary(&mut self, _text: &str) {}
     fn open_url(&mut self, url: &str) -> bool;
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog);
+    /// Shows it, or shows it instead of the one that has the number already.
+    fn show_notification(&mut self, request: RequestId, notification: Notification);
+    fn withdraw_notification(&mut self, request: RequestId);
+    /// Phones have nothing like it.
+    fn watch_session(&mut self) {}
     fn appearance(&self) -> Appearance;
     #[cfg(feature = "accessibility")]
     fn accessibility_active(&self, window: WindowId) -> bool;
@@ -294,6 +301,35 @@ impl Shell {
         let request = self.request();
         self.backend.open_dialog(window, request, dialog);
         request
+    }
+
+    /// Shows a message of the system, and returns its number. What happens to it arrives as [`Notice::Notification`](crate::Notice::Notification) with
+    /// that number, as long as the program runs.
+    ///
+    /// The first one makes the system ask the user for the permission, where it wants one (macOS, iOS, Android from 13 on). It waits for the answer.
+    pub fn show_notification(&mut self, notification: Notification) -> RequestId {
+        let request = self.request();
+        self.backend.show_notification(request, notification);
+        request
+    }
+
+    /// Shows another message in the place of this one. If that is gone already, it comes back with the new content and the same number.
+    pub fn replace_notification(&mut self, request: RequestId, notification: Notification) {
+        self.backend.show_notification(request, notification);
+    }
+
+    /// Takes a notification away. Nothing more comes for its number.
+    pub fn withdraw_notification(&mut self, request: RequestId) {
+        self.backend.withdraw_notification(request);
+    }
+
+    /// From now on, tells the program with [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake) before the computer sleeps
+    /// and when it is awake again, and with [`Notice::Ending`](crate::Notice::Ending) before the user's session ends. The system waits a moment for the
+    /// program then. Without this, nothing listens and nobody waits.
+    ///
+    /// It does nothing on phones, which say [`Notice::Suspended`](crate::Notice::Suspended).
+    pub fn watch_session(&mut self) {
+        self.backend.watch_session();
     }
 
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.

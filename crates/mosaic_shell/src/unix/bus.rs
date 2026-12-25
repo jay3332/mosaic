@@ -328,7 +328,7 @@ impl Bus {
     }
 
     /// Waits until something arrives. False after the deadline.
-    fn wait(&self, deadline: f64) -> bool {
+    pub(super) fn wait(&self, deadline: f64) -> bool {
         let left = (deadline - now()).ceil();
         if left <= 0.0 {
             return false;

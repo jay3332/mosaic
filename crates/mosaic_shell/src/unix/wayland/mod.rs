@@ -28,7 +28,7 @@ use crate::app::App;
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use ffi::{Arg, Connection, Incoming, Interface, Proxy};
@@ -763,7 +763,9 @@ impl Backend for Wayland {
         else {
             return;
         };
-        if let Some(token) = self.activation_token() {
+        // The desktop gives one with a click on a notification.
+        let given = self.common.token.take();
+        if let Some(token) = given.or_else(|| self.activation_token()) {
             let args = [Arg::Text(&window::text(&token)), Arg::Object(surface)];
             self.c.call(activation, xdg_activation_v1::ACTIVATE, &args);
         }
@@ -868,6 +870,18 @@ impl Backend for Wayland {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let parent = self.parent_name(window);
         self.common.portal.open_dialog(&parent, request, dialog);
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        self.common.show_notification(request, notification);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        self.common.withdraw_notification(request);
+    }
+
+    fn watch_session(&mut self) {
+        self.common.watch_session();
     }
 
     fn appearance(&self) -> Appearance {

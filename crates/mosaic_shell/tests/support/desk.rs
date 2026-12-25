@@ -367,6 +367,20 @@ impl Desk {
         portal
     }
 
+    /// GNOME's service for notifications, which the message bus starts in a real session. False when it isn't installed.
+    pub fn show_notifications(&mut self) -> bool {
+        let shell = which(&program("MOSAIC_GNOME_SHELL", "gnome-shell"));
+        let service = "share/gnome-shell/org.gnome.Shell.Notifications";
+        let service = shell.ancestors().nth(2).unwrap().join(service);
+        if !installed(&["gjs"]) || !exists(&service) {
+            return false;
+        }
+        let mut command = self.command("gjs");
+        command.arg("-m").arg(service);
+        self.run(&mut command);
+        true
+    }
+
     /// A program of X11.
     pub fn x11_command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut said = String::new();

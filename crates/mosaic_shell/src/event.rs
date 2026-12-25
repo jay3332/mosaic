@@ -266,6 +266,8 @@ pub enum Notice {
     Clipboard(RequestId, Option<String>),
     /// The answer to [`Shell::open_dialog`](crate::Shell::open_dialog): empty when it was cancelled.
     Dialog(RequestId, Vec<PathBuf>),
+    /// Something happened to the notification with this number, from [`Shell::show_notification`](crate::Shell::show_notification).
+    Notification(RequestId, NotificationEvent),
     /// Files or addresses the system wants opened with this program (macOS, iOS, Android).
     Open(Vec<String>),
     /// The program went to the background and may be ended without another word: save what matters. Windows have no surface
@@ -277,13 +279,29 @@ pub enum Notice {
     LowMemory,
     /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
     /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
-    /// [`Options::session`](crate::Options::session), and never on phones, which say `Suspended`.
+    /// [`Shell::watch_session`](crate::Shell::watch_session), and never on phones, which say `Suspended`.
     Sleep,
     /// It is awake again. On Linux and macOS the clock of [`Shell::now`](crate::Shell::now) stood still meanwhile.
     Wake,
     /// The user logs out or the computer is switched off, and the program will be ended: save what matters, now and in this call. The system waits a
-    /// few seconds for it. This comes once. Only for programs with [`Options::session`](crate::Options::session), and never on phones.
+    /// few seconds for it. This comes once. Only for programs with [`Shell::watch_session`](crate::Shell::watch_session), and never on phones.
     Ending,
+}
+
+/// What happened to a notification. After any of these but `Shown` it is gone, and nothing more comes for its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationEvent {
+    /// The system has it. Whether people see it at once, later or only in a list is up to them.
+    Shown,
+    /// Nobody will see it: there is no service for it, or the user doesn't allow it.
+    Refused,
+    /// The user clicked it, and expects to see what it is about: [`Shell::focus_window`](crate::Shell::focus_window) may bring a window to the front
+    /// now. macOS and phones do that themselves.
+    Clicked,
+    /// The user clicked the button at this place in [`Notification::actions`](crate::Notification::actions).
+    Action(usize),
+    /// The user put it away, or its time was over. Not every system tells: a Flatpak doesn't hear of it.
+    Closed,
 }
 
 /// Connects a request to its answer.

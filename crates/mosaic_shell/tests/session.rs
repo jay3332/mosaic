@@ -182,7 +182,7 @@ fn the_end_of_the_display_server_is_the_end_of_the_session() {
 
 /// Nobody is asked, and nobody waits for the program.
 #[test]
-fn nothing_happens_without_the_option() {
+fn nothing_happens_when_nobody_asks() {
     let _alone = alone();
     let Some((x, mut services, _bus)) = with_services("no-session", &["logind", "gnome"]) else {
         return;

@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use super::bus::{Bus, DAEMON, Kind, Message};
 use super::portal::{self, PORTAL, PORTAL_PATH};
-use super::{Item, Wake};
+use super::{Item, Service, Wake, Watching, poll_for};
 use crate::event::Notice;
 use crate::options::Options;
 
@@ -74,7 +74,7 @@ pub(super) struct Session {
     /// The program has heard of the end.
     ending: bool,
     /// It is to end now, without being asked.
-    pub(super) over: bool,
+    over: bool,
     signals: Option<Signals>,
 }
 
@@ -172,50 +172,6 @@ impl Session {
                 )
             }
         };
-    }
-
-    /// What to wait for. Negative numbers are nothing.
-    pub(super) fn descriptors(&self) -> [libc::pollfd; 2] {
-        [&self.system, &self.desktop].map(|bus| libc::pollfd {
-            fd: bus.as_ref().map_or(-1, Bus::descriptor),
-            events: match bus {
-                Some(bus) if bus.wants_to_write() => libc::POLLIN | libc::POLLOUT,
-                _ => libc::POLLIN,
-            },
-            revents: 0,
-        })
-    }
-
-    pub(super) fn has_waiting(&self) -> bool {
-        [&self.system, &self.desktop]
-            .iter()
-            .any(|bus| bus.as_ref().is_some_and(Bus::has_waiting))
-    }
-
-    /// Handles what arrived.
-    pub(super) fn pump(&mut self, queue: &mut VecDeque<Item>) {
-        if let Some(bus) = &mut self.system {
-            let alive = bus.exchange();
-            while let Some(message) = self.system.as_mut().and_then(Bus::next) {
-                self.system_said(&message, queue);
-            }
-            if !alive {
-                self.system = None;
-            }
-        }
-        if let Some(bus) = &mut self.desktop {
-            let alive = bus.exchange();
-            while let Some(message) = self.desktop.as_mut().and_then(Bus::next) {
-                self.desktop_said(&message, queue);
-            }
-            if !alive {
-                self.desktop = None;
-            }
-        }
-        if self.signals.as_ref().is_some_and(Signals::take) {
-            self.end(queue);
-            self.over = true;
-        }
     }
 
     fn system_said(&mut self, message: &Message, queue: &mut VecDeque<Item>) {
@@ -345,23 +301,64 @@ impl Session {
         }
     }
 
-    /// Whether the program doesn't know yet that this is the end.
-    pub(super) fn ends(&mut self) -> bool {
+    /// The end was called off.
+    fn goes_on(&mut self) {
+        self.ending = false;
+        self.ask_for_a_delay();
+    }
+}
+
+impl Service for Session {
+    fn descriptors(&self) -> [libc::pollfd; 2] {
+        [&self.system, &self.desktop].map(|bus| poll_for(bus.as_ref()))
+    }
+
+    fn has_waiting(&self) -> bool {
+        [&self.system, &self.desktop]
+            .iter()
+            .any(|bus| bus.as_ref().is_some_and(Bus::has_waiting))
+    }
+
+    fn pump(&mut self, queue: &mut VecDeque<Item>) {
+        if let Some(bus) = &mut self.system {
+            let alive = bus.exchange();
+            while let Some(message) = self.system.as_mut().and_then(Bus::next) {
+                self.system_said(&message, queue);
+            }
+            if !alive {
+                self.system = None;
+            }
+        }
+        if let Some(bus) = &mut self.desktop {
+            let alive = bus.exchange();
+            while let Some(message) = self.desktop.as_mut().and_then(Bus::next) {
+                self.desktop_said(&message, queue);
+            }
+            if !alive {
+                self.desktop = None;
+            }
+        }
+        if self.signals.as_ref().is_some_and(Signals::take) {
+            self.end(queue);
+            self.over = true;
+        }
+    }
+}
+
+impl Watching for Session {
+    fn ends(&mut self) -> bool {
         !std::mem::replace(&mut self.ending, true)
     }
 
-    /// The program has heard of sleep or of the end, and has done what it wanted to do.
-    pub(super) fn heard(&mut self, end: bool) {
+    fn heard(&mut self, end: bool) {
         self.delay = None;
         if end && self.teller != Teller::Portal {
             self.agree();
         }
     }
 
-    /// The end was called off.
-    fn goes_on(&mut self) {
-        self.ending = false;
-        self.ask_for_a_delay();
+    fn is_over(&self) -> bool {
+        self.over
     }
 }
 

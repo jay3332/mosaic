@@ -21,7 +21,7 @@ use super::{Canvas, Common, Desktop, Place, Settings};
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use connection::Connection;
@@ -768,8 +768,11 @@ impl Backend for X11 {
     }
 
     fn focus(&mut self, id: WindowId) {
+        // After a click on a notification, the desktop says when it was: at the end of a name for what the user has started.
+        let given = self.common.token.take();
+        let clicked = given.and_then(|t| t.rsplit_once("_TIME")?.1.parse::<u32>().ok());
         if let Some(w) = self.window(id) {
-            let data = [1, self.time as c_long, 0, 0, 0];
+            let data = [1, clicked.unwrap_or(self.time as u32) as c_long, 0, 0, 0];
             self.c
                 .ask_manager(w.window, self.c.atoms.NET_ACTIVE_WINDOW, data);
         }
@@ -890,6 +893,18 @@ impl Backend for X11 {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let parent = self.parent_name(window);
         self.common.portal.open_dialog(&parent, request, dialog);
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        self.common.show_notification(request, notification);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        self.common.withdraw_notification(request);
+    }
+
+    fn watch_session(&mut self) {
+        self.common.watch_session();
     }
 
     fn appearance(&self) -> Appearance {

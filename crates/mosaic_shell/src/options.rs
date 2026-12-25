@@ -20,10 +20,6 @@ pub struct Options {
     /// [`Shell::write_primary_selection`](crate::Shell::write_primary_selection) does nothing, and the program doesn't talk with the desktop about it.
     /// Windows, macOS, iOS and Android don't have it.
     pub primary_selection: bool,
-    /// Hear of [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake), and of
-    /// [`Notice::Ending`](crate::Notice::Ending) when the session ends. The system then waits a moment for the program. Without this, the program
-    /// doesn't listen for it, and nobody waits. Phones don't have it: they say [`Notice::Suspended`](crate::Notice::Suspended).
-    pub session: bool,
 }
 
 /// How a window's pixels get onto the screen.
@@ -239,6 +235,17 @@ impl TextInput {
         let (a, b) = (floor(self.selection.0), floor(self.selection.1));
         a.min(b)..a.max(b)
     }
+}
+
+/// A message that the system shows for the program, also while its windows are out of sight.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Notification {
+    /// The first line.
+    pub title: String,
+    /// What is under it. Signs such as `<b>` have no meaning here: people see them as they are.
+    pub text: String,
+    /// The words on its buttons. More than two or three have no room on most systems. Some servers on Linux show none.
+    pub actions: Vec<String>,
 }
 
 /// What a file dialog is for.
