@@ -36,8 +36,6 @@ struct Load {
     cell: CellId,
     /// Its inputs, with the values that they had when it was started last.
     inputs: Vec<(CellId, Value)>,
-    /// A run can arrive after its inputs have changed, and somebody can see that in the last value.
-    may_go_on: bool,
 }
 
 impl Turns<'_> {
@@ -55,13 +53,9 @@ impl Turns<'_> {
             let value = self.m().code(&watch.value, Some(&scope));
             due.watched.push((value.clone(), value));
         }
-        for (cell, inputs, may_go_on) in self.loads_of(comp) {
+        for (cell, inputs) in self.loads_of(comp) {
             let inputs = self.values_of(&inputs);
-            due.loads.push(Load {
-                cell,
-                inputs,
-                may_go_on,
-            });
+            due.loads.push(Load { cell, inputs });
         }
         due
     }
@@ -85,7 +79,7 @@ impl Turns<'_> {
     }
 
     /// The `async computed` of a component with their inputs.
-    fn loads_of(&mut self, comp: &Component) -> Vec<(CellId, Vec<CellId>, bool)> {
+    fn loads_of(&mut self, comp: &Component) -> Vec<(CellId, Vec<CellId>)> {
         let mut loads = Vec::new();
         for (cell, decl) in comp.cells.iter_enumerated() {
             let CellKind::Async { call, text, .. } = &decl.kind else {
@@ -96,9 +90,7 @@ impl Turns<'_> {
                 let what = "an `async computed` that needs the size of the component";
                 self.outside_if(Formula::TRUE, what);
             }
-            let mut cells = comp.cells.iter();
-            let has_last = cells.any(|c| matches!(c.kind, CellKind::LastValue(of) if of == cell));
-            loads.push((cell, text.inputs, text.only_computes && has_last));
+            loads.push((cell, text.inputs));
         }
         loads
     }
@@ -299,14 +291,11 @@ impl Turns<'_> {
             if only_look {
                 continue;
             }
-            if due.loads[index].may_go_on {
-                // The run before can still arrive, and then only the last value changes.
-                let what = "the last value of an `async computed` whose work goes on for a while after a change";
-                self.outside_if(when.clone(), what);
-            }
             let inputs = inputs.into_iter();
             let inputs = inputs.map(|(id, now, before)| (id, self.m().join(&when, now, before)));
             due.loads[index].inputs = inputs.collect();
+            // If it only computes, the run before may go on for a while. Nothing tells that from a new one until it arrives: see
+            // [`Follow::loaded`](super::follow::Follow).
             self.only_if(&when, |t| {
                 t.cancel(RootCode::Load(cell), &scope);
                 t.m().set_cell(&scope, cell, Value::case(0, Vec::new()));

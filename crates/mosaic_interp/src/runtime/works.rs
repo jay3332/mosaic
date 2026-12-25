@@ -114,7 +114,20 @@ impl Runtime {
 
     /// Whether a work could run now.
     pub(super) fn has_work(&self) -> bool {
-        self.works.values().any(|work| !work.is_timed)
+        !self.holds_works && self.works.values().any(|work| !work.is_timed)
+    }
+
+    /// From now on, works in the background run only with [`Self::finish_work`]. For tools that decide themselves what happens next.
+    #[doc(hidden)]
+    pub fn hold_works(&mut self) {
+        self.holds_works = true;
+    }
+
+    /// Lets the work that was started first arrive. False if there is none.
+    #[doc(hidden)]
+    pub fn finish_work(&mut self) -> bool {
+        self.enter();
+        self.go_on_with_work(None)
     }
 
     /// Goes on with the first work, and lets it arrive if it ends in this slice. Without a slice, it runs to its end. False if none has

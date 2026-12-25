@@ -37,6 +37,20 @@ async func bravo() needs { } { «‹¦spawn ›print("a")» }
 === async.task_value
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = spawn alpha(); let b = [«‹await a¦a›»]; ‹¦let c = await a; ›return 1 }
+=== background.effect
+component Bravo { state n = 0; Button("$n", on click { ‹n = ¦›await in_background(() => { ‹let a = 1; return a¦«n» = 1› }) }) }
+=== background.effect
+component Bravo { event alpha(n: int); state n = 0; Button("$n", on click { n = await in_background(() => { ‹¦«alpha»(1); ›return 1 })‹; alpha(1)¦› }) }
+=== background.effect
+async func alpha() -> int needs { } { return 1 }
+component Bravo { state n = 0; Button("$n", on click { ‹let a = await alpha(); ¦›n = await in_background(() => { ‹¦let a = «await» alpha(); ›return a }) }) }
+=== background.lambda
+async func alpha(‹n: int¦work: () -> int›) -> int needs { } = await in_background(‹() => n + 1¦«work»›)
+component Bravo { state n = 0; Button("$n", on click { n = await alpha(‹1¦() => 1›) }) }
+=== background.type
+struct Alpha { n: int, name: ‹string¦(int) -> string› }
+async func bravo(a: Alpha) -> int needs { } = await in_background(() => «a».n)
+component Charlie { state n = 0; Button("$n", on click { n = await bravo(Alpha(n: 1, name: ‹"a"¦n => "$n"›)) }) }
 === load.call
 async func alpha(n: int) -> int { return n }
 component Bravo { async computed a = «‹alpha(1)¦1›»; if a.value is none { "a" } else { "b" } }

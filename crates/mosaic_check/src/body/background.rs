@@ -167,12 +167,14 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
-    /// Whether a value comes from a call that could run in the background, as far as the head of the function says.
+    /// Whether a value comes from a call that could run in the background, as far as the heads say of the function and of the one around.
     pub(super) fn only_computes(&self, value: &Expr) -> bool {
         let ExprKind::Call(func, ..) = &value.kind else {
             return false;
         };
-        value.ty != TypeTable::VOID && self.c.funcs[*func].needs.is_none()
+        // Pure code can't wait.
+        let may_wait = !self.func.is_some_and(|around| self.c.must_be_pure(around));
+        may_wait && value.ty != TypeTable::VOID && self.c.funcs[*func].needs.is_none()
     }
 
     /// Adds that a call can be made in the background, so that there is something to wait for.

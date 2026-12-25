@@ -168,6 +168,8 @@ pub struct Runtime {
     printed: Option<Vec<String>>,
     /// The time at which they last had their part of a picture.
     sliced_at: f64,
+    /// Works wait until somebody says so: see [`Runtime::hold_works`].
+    holds_works: bool,
 
     // Frames
     /// Which window's scene is outside, while it calls.
@@ -364,6 +366,7 @@ impl Runtime {
             slice: None,
             printed: None,
             sliced_at: f64::NEG_INFINITY,
+            holds_works: false,
             lent: None,
             spare: None,
             frame_rounds: 0,

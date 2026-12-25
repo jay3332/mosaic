@@ -9,6 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::Formula;
 
+use super::ends::endless;
 use crate::exec::{Effects, IssueKind, Machine, Moment, Started, Waits};
 use crate::math::is_false;
 use crate::scope::Scope;
@@ -49,6 +50,8 @@ pub(super) struct Point {
     pub what: String,
     /// The functions of services whose answers it waits for.
     pub methods: Vec<FuncId>,
+    /// Where the work that it waits for may go on forever.
+    pub endless: Option<Span>,
 }
 
 /// Something that code does.
@@ -121,6 +124,10 @@ pub(super) struct Log {
     phase: Option<Phase>,
     /// When the task had come to the point, and how much had gone wrong until then.
     arrived: Option<(Formula, usize)>,
+    /// A task goes on that has waited.
+    is_later: bool,
+    /// When a value came in this turn that is out of date: see [`super::turns::Turn::late`].
+    pub late: Option<Formula>,
     /// Names for what comes from outside in this turn.
     names: u32,
     /// Such as `~4`: which turn it is.
@@ -244,9 +251,11 @@ impl Follow {
             RootCode::Load(_) => (Vec::new(), Vec::new()),
         };
         // Until it arrives, nothing that it does counts. Afterwards it runs as any other task.
+        let outer = std::mem::replace(&mut self.0.borrow_mut().is_later, true);
         self.run(m, root, &captures, args);
         let arrived = {
             let mut log = self.0.borrow_mut();
+            log.is_later = outer;
             log.phase = Some(Phase::Now);
             log.arrived.take()
         };
@@ -303,6 +312,22 @@ impl Follow {
         (what, methods)
     }
 
+    /// Where a work that some code starts may go on forever.
+    fn endless(&self, program: &Program, root: RootId) -> Option<Span> {
+        let Root { code, scope, .. } = self.0.borrow().roots[root].clone();
+        let code = match code {
+            RootCode::Func(func) => Code::Func(func),
+            RootCode::Load(cell) => {
+                let scope = scope.as_ref().expect("a cell is in a component");
+                match &program.comps[scope.instance().comp].cells[cell].kind {
+                    CellKind::Async { call, .. } => Code::Expr(&call.expr),
+                    _ => return None,
+                }
+            }
+        };
+        endless(program, code)
+    }
+
     /// Points are told apart by where they are written. Code that was made by something else than a person could have several at one place.
     fn look_at_positions(
         &self,
@@ -352,7 +377,7 @@ impl Follow {
             return;
         }
         let comp = &m.program.comps[scope.instance().comp];
-        let CellKind::Async { fallible, .. } = &comp.cells[cell].kind else {
+        let CellKind::Async { fallible, text, .. } = &comp.cells[cell].kind else {
             unreachable!("only these load");
         };
         let ready = |value: Value| Value::case(2, vec![value]);
@@ -370,9 +395,24 @@ impl Follow {
         } else {
             (ready(value.clone()), Some((Formula::TRUE, value.clone())))
         };
-        m.set_cell(scope, cell, state);
         let mut lasts = comp.cells.iter_enumerated();
         let of_this = lasts.find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == cell));
+        let only_computes = text.as_ref().is_some_and(|text| text.only_computes);
+        let state = if only_computes && of_this.is_some() && self.0.borrow().is_later {
+            // Its inputs may have changed since it was started. Then only the last value is new, and the next run begins.
+            let why =
+                m.g.cx
+                    .note("whether a value from the background is out of date");
+            let is_late = m.g.cx.loose_truth(why);
+            let when = m.path.clone() & &is_late;
+            let mut log = self.0.borrow_mut();
+            log.reloads.push((when, scope.clone(), cell));
+            log.late = Some(is_late.clone());
+            m.join(&is_late, Value::case(0, Vec::new()), state)
+        } else {
+            state
+        };
+        m.set_cell(scope, cell, state);
         if let (Some((id, _)), Some((when, value))) = (of_this, last) {
             let before = m.cell(scope, id);
             let after = m.join(&when, Value::some(value), before);
@@ -511,6 +551,10 @@ impl Effects for Follow {
                 let home = chain.last().map(|(func, _)| *func);
                 self.look_at_positions(m, root, &chain, home, span);
                 let (what, methods) = self.awaited(m, waits);
+                let endless = match waits {
+                    Waits::Work => self.endless(m.program, root),
+                    _ => None,
+                };
                 let mut log = self.0.borrow_mut();
                 log.points.push(Point {
                     root,
@@ -519,6 +563,7 @@ impl Effects for Follow {
                     waits,
                     what,
                     methods,
+                    endless,
                 });
                 log.points.len() - 1
             })

@@ -306,13 +306,13 @@ impl Walk<'_, '_> {
             Cause::GoOn(point) => {
                 let log = self.explored.turns.follow.0.borrow();
                 match log.points[point].waits {
-                    Waits::Time => true,
+                    Waits::Time | Waits::Work => true,
                     Waits::Service => {
                         let program = self.explored.turns.case.machine.program;
                         let methods = &log.points[point].methods;
                         !methods.is_empty() && !methods.iter().any(|f| is_clock(program, *f))
                     }
-                    Waits::Outside | Waits::Work | Waits::Tasks => false,
+                    Waits::Outside | Waits::Tasks => false,
                 }
             }
             Cause::Answer | Cause::Outside => false,
@@ -324,12 +324,13 @@ impl Walk<'_, '_> {
         let types: Vec<TyId> = self.cells.iter().map(|cell| cell.ty).collect();
         let all = &self.explored.turns.all[turn];
         let (cause, inputs, acts) = (all.cause, all.inputs.clone(), all.acts.clone());
-        let methods = match cause {
+        let (methods, is_work) = match cause {
             Cause::GoOn(point) => {
                 let log = self.explored.turns.follow.0.borrow();
-                log.points[point].methods.clone()
+                let point = &log.points[point];
+                (point.methods.clone(), point.waits == Waits::Work)
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
         let m = self.explored.m();
         let program = m.program;
@@ -357,6 +358,7 @@ impl Walk<'_, '_> {
                     _ => Vec::new(),
                 })
             }
+            Cause::GoOn(_) if is_work => Does::Work,
             Cause::GoOn(_) => Does::Time,
             _ => Does::Frame,
         };
