@@ -107,6 +107,7 @@ export struct Environment {
   /// The same light from everywhere.
   static func even(color: Color) -> Environment = Environment(.even(color))
 }
+
 /// Where the light of an [Environment] comes from.
 export enum Surroundings {
   /// [Environment.studio]
@@ -188,6 +189,7 @@ export struct Material {
   /// Light takes the color on its way through, and reflections stay.
   static func glass(color: Color = .white) -> Material = Material(color, roughness: 0.05, cover: .glass)
 }
+
 /// How a [Material] covers what is behind it.
 export enum Cover {
   /// Its color says how much one sees through it.

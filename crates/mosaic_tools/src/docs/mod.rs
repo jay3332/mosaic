@@ -10,7 +10,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::Project;
+use mosaic_check::{Project, Reach, reach};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -41,6 +41,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
+    /// The module of the library that has to be imported for it: `scene3d`.
+    pub import: Option<&'static str>,
     /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
     pub is_built_in: bool,
     /// What has this name.
@@ -123,6 +125,11 @@ impl<'a> Library<'a> {
                 continue;
             }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
+            let name_in_std = path.trim_start_matches("std/").trim_end_matches(".mos");
+            let import = match reach(&name_in_std.replace('/', ".")) {
+                Reach::Import(name) if package.is_none() => Some(name),
+                _ => None,
+            };
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
             // What is added to a type that nobody else sees.
@@ -161,23 +168,29 @@ impl<'a> Library<'a> {
                 }
                 let is_built_in = package.is_none() && path == "std/ui/views.mos";
                 let package = package.as_ref().map(|(_, name)| name.as_str());
-                library.add(found, package, is_built_in);
+                library.add(found, package, import, is_built_in);
             }
         }
         library.describe();
         library
     }
 
-    fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
-        let same = self
-            .pages
-            .iter_mut()
-            .find(|page| page.name == found.name && page.package.as_deref() == package);
+    fn add(
+        &mut self,
+        found: Declaration,
+        package: Option<&str>,
+        import: Option<&'static str>,
+        is_built_in: bool,
+    ) {
+        let same = self.pages.iter_mut().find(|page| {
+            page.name == found.name && page.package.as_deref() == package && page.import == import
+        });
         match same {
             Some(page) => page.declarations.push(found),
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
+                import,
                 is_built_in,
                 declarations: vec![found],
             }),
@@ -499,6 +512,11 @@ impl<'a> Library<'a> {
 }
 
 impl Page {
+    /// What has to be imported for it.
+    fn origin(&self) -> Option<&str> {
+        self.package.as_deref().or(self.import)
+    }
+
     /// Whether it has the arguments and events of every view.
     fn is_view(&self) -> bool {
         self.is_built_in && self.name == "View"

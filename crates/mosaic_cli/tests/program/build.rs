@@ -274,3 +274,29 @@ fn takes_packages_along() {
     assert_eq!(first, "export { twice } from \"./more.js\";\n");
     assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
 }
+
+/// Nothing is built that would show an empty box in the place of a scene.
+#[test]
+fn says_what_cant_show_things_in_space() {
+    let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
+    let app = APP.replace("\"Hello\"\n", &format!("{scene}\n"));
+    let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
+    for (target, what) in [
+        ("web", "programs for the web"),
+        ("terminal", "programs in a terminal"),
+    ] {
+        let ran = folder.run(&["build", "-t", target]);
+        assert_eq!(ran.code, Some(1), "{}", ran.err);
+        let message = format!("error[program.unsupported]: {what} can't show things in space yet");
+        assert!(ran.out.contains(&message), "{}", ran.out);
+        assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
+        assert!(!folder.path().join("dist").join(target).exists());
+    }
+    // Where nobody shows the scene, nothing is wrong.
+    folder.write(
+        "src/main.mos",
+        format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}

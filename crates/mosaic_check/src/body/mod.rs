@@ -852,10 +852,7 @@ impl<'a> Body<'_, 'a> {
     /// The body of a function that is written with `=` or as a block.
     fn function_code(&mut self, code: &'a ast::FuncBody, ret: TyId, ast: &'a ast::Func) -> Expr {
         if let Some(kind) = ViewKind::of(ret) {
-            let holds = view::Holds {
-                written: ast.ret.as_ref().map(|ty| ty.span),
-                ..view::Holds::of(kind)
-            };
+            let holds = view::Holds::result(kind, ast.ret.as_ref().map(|ty| ty.span));
             return match code {
                 ast::FuncBody::Expr(e) => self.view_value(e.span, holds, |b, out| b.view(e, out)),
                 ast::FuncBody::Block(block) => {

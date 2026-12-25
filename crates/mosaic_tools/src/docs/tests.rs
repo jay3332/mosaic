@@ -579,6 +579,29 @@ fn a_component_has_everything_about_it() {
     assert_eq!(text(&library, "text field"), text(&library, "TextField"));
 }
 
+/// Nobody finds them without an import, and they don't take what flat views do.
+#[test]
+fn things_in_space_say_what_to_import_and_what_all_of_them_take() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "Mesh");
+    assert!(page.starts_with("component Mesh in scene3d\n"), "{page}");
+    assert!(page.contains("mosaic docs ScenePart"), "{page}");
+    assert!(!page.contains("mosaic docs View"), "{page}");
+    let all = text(&library, "ScenePart");
+    assert!(
+        all.contains("at: float3 = .zero") && !all.contains("mosaic docs"),
+        "{all}"
+    );
+    // The scene itself has a box in the window.
+    let scene = text(&library, "Scene3D");
+    assert!(
+        scene.starts_with("component Scene3D in scene3d\n"),
+        "{scene}"
+    );
+    assert!(scene.contains("mosaic docs View"), "{scene}");
+}
+
 #[test]
 fn a_word_of_the_language_has_an_explanation_and_an_example() {
     let project = Project::new();
@@ -767,7 +790,8 @@ fn every_component_can_be_shown() {
             text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
             "{text}"
         );
-        if page.declarations[0].kind == Kind::Component && page.name != "View" {
+        let is_for_all = ["View", "ScenePart"].contains(&page.name.as_str());
+        if page.declarations[0].kind == Kind::Component && !is_for_all {
             match library.example(topic) {
                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
                 // Some have one in their description.

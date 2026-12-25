@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{find, sample};
+use common::{ROOT, column, find, sample};
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,

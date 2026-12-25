@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, obj};
-use mosaic_ir::TypeTable;
-use mosaic_syntax::ast::{Call, Expr, ExprKind, ItemKind, MemberKind, StmtKind};
+use mosaic_ir::ViewKind;
+use mosaic_syntax::ast::{Block, Call, Expr, ExprKind, ItemKind, MemberKind, StmtKind};
 use mosaic_syntax::format::format_range;
 
 use crate::analysis::Analysis;
+use crate::completion::imports;
 use crate::formatting::edits;
 use crate::hints::can_be_written;
 use crate::protocol::{Problem, Reply, read_range, text_edit};
@@ -26,6 +27,8 @@ pub const KINDS: &[&str] = &[
 
 /// Containers that a view can be put into.
 const CONTAINERS: &[&str] = &["Row", "Column", "Box"];
+/// The one for things in space, and the module of the library that it is from.
+const GROUP: (&str, &str) = ("scene3d", "Group");
 
 /// Answers `textDocument/codeAction`.
 pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
@@ -276,10 +279,22 @@ impl Actions<'_> {
     /// Puts a view into a container, or takes one away.
     fn views(&mut self, within: Span) {
         let question = self.question;
-        let Some((view, call)) = view_at(question, self.analysis, within) else {
+        let Some((view, call, kind)) = view_at(question, self.analysis, within) else {
             return;
         };
         let file = self.question.source();
+        let (path, group) = GROUP;
+        let (containers, import) = match kind {
+            ViewKind::Flat => (CONTAINERS, None),
+            ViewKind::Thing => {
+                let own = question.parsed();
+                let text = question.text();
+                (
+                    &[group][..],
+                    imports::missing(own, text, path, group, question.file()),
+                )
+            }
+        };
         let text = self.analysis.text(view.span);
         let start = file.line_start(file.line_index(view.span.start));
         let before = &self.question.text()[start as usize..view.span.start as usize];
@@ -287,7 +302,7 @@ impl Actions<'_> {
         let indent: String = before.chars().take_while(|c| c.is_whitespace()).collect();
         let is_alone = before.trim().is_empty();
         let more = self.deeper(view.span);
-        for container in CONTAINERS {
+        for container in containers {
             let new = match is_alone && !more.is_empty_in(text) {
                 true => {
                     let inside = more.shift(text, 2);
@@ -295,15 +310,20 @@ impl Actions<'_> {
                 }
                 false => format!("{container} {{ {text} }}"),
             };
-            let edit = self.here(vec![text_edit(file, view.span, &new)]);
+            let mut edits = vec![text_edit(file, view.span, &new)];
+            edits.extend(import.iter().map(|(at, line)| text_edit(file, *at, line)));
+            let edit = self.here(edits);
             let title = format!("Put `{}` into a `{container}`", callee(call));
             self.add(&title, "refactor.rewrite", edit, Vec::new());
         }
         let Some(children) = &call.children else {
             return;
         };
+        // What is in a scene can't stand where the scene does.
+        let is_like_them = kind_in(self.analysis, children).is_none_or(|inside| inside == kind);
         if let (Some(first), Some(last)) = (children.stmts.first(), children.stmts.last())
             && (children.stmts.len() == 1 || has_room(question, view, call))
+            && is_like_them
         {
             let inside = first.span.to(last.span);
             let old = self.analysis.text(inside);
@@ -335,12 +355,31 @@ impl Actions<'_> {
     }
 }
 
+/// Which kind of view an expression is, if it is one.
+fn kind_of(analysis: &Analysis, expr: &Expr) -> Option<ViewKind> {
+    analysis.index().type_of(expr.span).and_then(ViewKind::of)
+}
+
+/// Which kind of views a block holds: that of the first one in it.
+fn kind_in(analysis: &Analysis, block: &Block) -> Option<ViewKind> {
+    let mut todo = vec![Node::Block(block)];
+    while let Some(node) = todo.pop() {
+        if let Node::Expr(expr) = node
+            && let Some(kind) = kind_of(analysis, expr)
+        {
+            return Some(kind);
+        }
+        parts(node, &mut |part| todo.push(part));
+    }
+    None
+}
+
 /// The innermost view whose name is at a place, or that is selected.
 fn view_at<'a>(
     question: &'a Question,
     analysis: &Analysis,
     within: Span,
-) -> Option<(&'a Expr, &'a Call)> {
+) -> Option<(&'a Expr, &'a Call, ViewKind)> {
     let mut found = None;
     let mut todo: Vec<Node> = Vec::new();
     todo.extend(question.parsed().module.items.iter().map(Node::Item));
@@ -350,9 +389,10 @@ fn view_at<'a>(
         {
             let name = call.callee.span;
             let is_named = name.start <= within.start && within.end <= name.end;
-            let is_view = analysis.index().type_of(expr.span) == Some(TypeTable::VIEW);
-            if (is_named || expr.span == within) && is_view {
-                found = Some((expr, &**call));
+            if (is_named || expr.span == within)
+                && let Some(kind) = kind_of(analysis, expr)
+            {
+                found = Some((expr, &**call, kind));
             }
         }
         parts(node, &mut |part| {

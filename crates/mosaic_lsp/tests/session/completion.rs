@@ -436,6 +436,8 @@ fn imports_know_modules_and_names() {
         ("import ga‸", "garden"),
         ("import garden.{Mo‸}", "Mood"),
         ("import garden.{Plant, ‸}", "Mood"),
+        ("import sce‸", "scene3d"),
+        ("import scene3d.{Me‸}", "Mesh"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");
@@ -443,6 +445,24 @@ fn imports_know_modules_and_names() {
     let mood = list.item("Mood");
     let docs = mood.at("documentation.value").and_then(Json::as_str);
     assert!(docs.is_some_and(|docs| docs.contains("How a plant feels")));
+}
+
+/// They are in the library, and need an import all the same.
+#[test]
+fn things_in_space_are_offered_with_their_import() {
+    let mut editor = Editor::new();
+    let list = editor.complete("component A { Scene3‸ }");
+    let new = list.accept("Scene3D");
+    assert!(new.starts_with("import scene3d.{Scene3D}\n\n"), "{new}");
+    let scene =
+        "import scene3d.{Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mes‸\n  }\n}\n";
+    let list = editor.complete(scene);
+    let new = list.accept("Mesh");
+    assert!(new.starts_with("import scene3d.{Scene3D, Mesh}\n"), "{new}");
+    let own = "import scene3d.{Mesh, Scene3D}\n\ncomponent A {\n  Scene3D(\"Boxes\") {\n    Mesh(sha‸)\n  }\n}\n";
+    assert_eq!(editor.complete(own).first(), "shape");
+    let every = own.replace("sha‸", ".sphere(1), til‸");
+    assert_eq!(editor.complete(&every).first(), "tilt");
 }
 
 #[test]

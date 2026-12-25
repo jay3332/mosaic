@@ -16,7 +16,7 @@ use crate::text::{list_of_names, similar};
 pub(in crate::body) struct Holds<'a> {
     pub kind: ViewKind,
     /// The type that says so, if it is written in this program: that of the result of a function.
-    pub written: Option<Span>,
+    written: Option<Span>,
     /// The call of the scene, if it is the block of one.
     scene: Option<(Span, &'a ast::Block)>,
 }
@@ -26,6 +26,14 @@ impl<'a> Holds<'a> {
         Self {
             kind,
             ..Self::default()
+        }
+    }
+
+    /// The code of a function, with the type of its result.
+    pub fn result(kind: ViewKind, written: Option<Span>) -> Self {
+        Self {
+            written,
+            ..Self::of(kind)
         }
     }
 
