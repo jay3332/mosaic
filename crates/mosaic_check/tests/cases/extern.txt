@@ -412,6 +412,8 @@ extern wasm "./a.wasm" {
   func q(pair: (int, int))
   func r(run: () -> void)
   func s(text: string, all: Bytes) -> Bytes
+  type Handle = "Handle"
+  func t(handle: Handle) -> Handle
 }
 >> extern.type 18:17 `Shape`: JavaScript can't be given a `Shape`
 >>   note: JavaScript gets the names of cases, but not what they hold
@@ -447,6 +449,10 @@ extern wasm "./a.wasm" {
 >>   note: WebAssembly has no tuples; a struct in this block gives the parts names
 >> extern.type 45:15 `() -> void`: WebAssembly can't be given a `() -> void`
 >>   note: WebAssembly can't call functions of a Mosaic program
+>> extern.type 48:18 `Handle`: WebAssembly can't be given a `Handle`
+>>   note: functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`
+>> extern.type 48:29 `Handle`: WebAssembly can't give a `Handle` to a program
+>>   note: functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`
 
 ## functions that JavaScript gives
 

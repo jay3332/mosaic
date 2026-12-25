@@ -29,8 +29,9 @@ use crate::workspace::Workspace;
 
 /// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
 const STEPS: u64 = 500_000_000;
-/// The same in time, for what isn't counted in steps.
-const TIME: Duration = Duration::from_secs(60);
+/// The end for a test that takes few steps and very long, such as one that sorts a long list again and again. Also on a slow machine, all
+/// steps take far less than this, so the time never decides about a test that only has much to do.
+const TIME: Duration = Duration::from_secs(600);
 /// What every test has in place of `clock` and `random`, whether the program names them or not.
 const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 /// As many lines of a window as a text shows.

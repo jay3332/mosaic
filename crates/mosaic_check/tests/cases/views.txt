@@ -502,6 +502,47 @@ func f(xs: List<int>, best: int?) -> int {
 >> type.mismatch 19:9 `rest`: a condition is a `bool`, and this is an `int?`
 >>   fix (likely): test whether there is a value: 19:13 `` -> ` != none`
 
+## something is open or closed, and not in between
+const half: Tristate = .mixed
+template Half for View { set expanded = .mixed }
+component Own {
+  property expanded: Tristate = .mixed
+  Text(if expanded == .mixed { "half" } else { "whole" })
+}
+component Said {
+  semantics(role: .group, label: "said", expanded: .mixed)
+  Column { "a" }
+}
+component Menu {
+  state is_open = false
+  Column {
+    Box(role: .group, label: "a", expanded: .mixed)
+    Box(role: .group, label: "b", expanded: if is_open { true } else { .mixed })
+    Box(
+      role: .group,
+      label: "c",
+      expanded: match is_open { case true => Tristate.mixed case false => .off },
+    )
+    Box(role: .group, label: "d", when is_open { set expanded = .mixed })
+    Box(role: .group, label: "e", expanded: if is_open { true } else { .unset })
+    Box(role: .group, label: "f", expanded: half)
+    Box(role: .checkbox, label: "g", checked: .mixed, on click => is_open = !is_open)
+    Own(expanded: .mixed)
+  }
+}
+>> type.mismatch 2:41 `.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+>> type.mismatch 8:52 `.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+>> type.mismatch 14:45 `.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+>> type.mismatch 15:72 `.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+>> type.mismatch 19:46 `Tristate.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+>> type.mismatch 21:65 `.mixed`: something is open or closed, so `expanded` can't be `.mixed`
+>>   note: `.mixed` is for `checked`, when only some of several things are chosen
+
 ## views that are told whether they are open
 component A {
   state is_open = false

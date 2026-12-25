@@ -1,6 +1,6 @@
 //! Arguments about the look of a view, and `when`.
 
-use mosaic_abi::{Interaction, PropId};
+use mosaic_abi::{Interaction, PropId, Tristate};
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
@@ -73,6 +73,10 @@ impl<'a> Body<'_, 'a> {
             "size" => {
                 set(0, P::Width, whole.clone());
                 set(0, P::Height, whole.clone());
+            }
+            "expanded" => {
+                self.open_or_closed(whole);
+                set(1, P::Expanded, whole.clone());
             }
             "width" => set(1, P::Width, whole.clone()),
             "height" => set(1, P::Height, whole.clone()),
@@ -210,6 +214,29 @@ impl<'a> Body<'_, 'a> {
             (PropId::Label, with(locals, text)),
             (PropId::Hidden, with(value.locals.clone(), is_hidden)),
         ]
+    }
+
+    /// Something is open or closed. Only a check mark can be in between.
+    fn open_or_closed(&mut self, value: &Expr) {
+        match &value.kind {
+            ExprKind::Variant(case, _) if *case == Tristate::Mixed as u32 => self.report(
+                Diagnostic::error(
+                    "type.mismatch",
+                    value.span,
+                    "something is open or closed, so `expanded` can't be `.mixed`",
+                )
+                .note("`.mixed` is for `checked`, when only some of several things are chosen"),
+            ),
+            ExprKind::If(_, then, or_else) => {
+                self.open_or_closed(then);
+                or_else.iter().for_each(|e| self.open_or_closed(e));
+            }
+            ExprKind::Match(_, arms) => {
+                arms.iter().for_each(|arm| self.open_or_closed(&arm.body));
+            }
+            ExprKind::Block(_, Some(e)) => self.open_or_closed(e),
+            _ => {}
+        }
     }
 
     // Rules
