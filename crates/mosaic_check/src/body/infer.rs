@@ -180,14 +180,20 @@ impl<'a> Body<'_, 'a> {
 
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
-        if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
+        let mut without_none = None;
+        if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
             if slot.is_none() {
-                *slot = Some(want);
+                *slot = Some(below);
+                without_none = want.filter(|want| *want != below);
             }
         }
         self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        let marks = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        if let Some(want) = without_none {
+            self.result_without_none(&sig, want, given, marks);
+        }
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));

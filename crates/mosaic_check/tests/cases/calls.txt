@@ -446,3 +446,27 @@ func dropped(text: string) -> int {
 >>   note: the result of a block is what stands after `return`
 >>   fix (likely): return it: 29:3 `` -> `return `
 >> type.unknown_member 29:8 `lenght`: `string` has no member `lenght`
+
+## a result that can be none, of a function that takes its type from what is expected
+struct Pair {
+  a: int? = none
+  b: int? = none
+  computed sum: int? = run(() => {
+    let x = a else { return none }
+    let y = b else { return none }
+    return x + y
+  })
+  computed either: int? = run(() => a)
+  computed right: int? = run<int?>(() => a)
+  computed fine: int? = run(() => 3)
+}
+func f(xs: List<int?>) -> int? = run(() => { return xs[0] + 1 })
+>> type.mismatch 5:29 `none`: `run` gives an `int` here, which can't be `none`
+>>   note: `run<int?>(…)` can give `none`, too
+>>   fix (likely): write `run<int?>`: 4:27 `` -> `<int?>`
+>> type.mismatch 9:37 `a`: `run` gives an `int` here, which can't be `none`
+>>   note: `run<int?>(…)` can give `none`, too
+>>   fix (likely): write `run<int?>`: 9:30 `` -> `<int?>`
+>> type.operator 13:53 `xs[0] + 1`: `+` doesn't work between an `int?` and a number
+>>   13:53 `xs[0]`: this can be `none`
+>>   note: `??` gives another value in that case, and `if let` tests it
