@@ -1,0 +1,34 @@
+## expect with a matcher
+component Counter { state n = 0; Button("$n", on click => n += 1) }
+test "a" { let v = render Counter(); expect(v.text).to_be("0") }
+test "b" { let v = render Counter(); expect(v.text).toBe("0") }
+test "c" { let v = render Counter(); assert(v.text == "0") }
+test "d" { let v = render Counter(); assert_eq(v.text, "0") }
+test "e" { let v = render Counter(); expect(v.text, "0") }
+test "f" { let v = render Counter(); expect(v.text).toEqual("0"); expect(1).to_equal(1) }
+test "h" { let v = render Counter(); expect(v.find(.button)).to_be_visible(); expect v.find(.button).is_visible() }
+
+## finding by other things
+component Page { state name = ""; Column { TextField(label: "Name", value: bind name); Button("Save", on click => name = ""); Text("Hello") } }
+test "a" { let v = render Page(); v.get_by_text("Save").click(); v.getByRole("button").click(); v.find_by_label("Name").type("x"); v.query("button"); v.find("button", "Save").click() }
+test "b" { let v = render Page(); v.find(.button, name: "Save").click(); v.find(.button, label: "Save").tap(); v.find(.text_field, "Name").fill("x"); v.find(.text_field).input("x"); v.find(.text_field).value; v.find(.text_field).set_value("x") }
+test "c" { let v = render Page(); v.find(.input, "Name").type("x"); v.find(.link).press(); v.find(.button).text(); v.find_all(.button).length; v.find_all(.button)[0].click(); v.wait(300ms); v.snapshot() }
+
+## time in tests
+component Page { consume clock; state n = 0; mount { while true { await clock.sleep(1s); n += 1 } }; Text("$n") }
+test "a" { let clock = TestClock(); let v = render Page() with { clock }; clock.advance(3s); expect v.text == "3" }
+test "b" { let v = render Page(); clock.advance(3s); expect v.text == "3" }
+test "c" { let v = render Page() with { clock: TestClock() }; v.advance(3s); expect v.text == "3" }
+test "d" { let clock = FakeClock(); let v = render Page() with { clock }; await clock.sleep(3s); sleep(3s) }
+
+## render with other things
+component Card2 { property title: string; event close(); Button(title, on click => close()) }
+test "a" { let v = render Card2(title: "a"); v.find(.button).click(); expect v.events == [.close] }
+test "b" { let v = render Card2; }
+test "c" { let v = render Card2("a") at (300px, 200px); }
+test "d" { let v = render Card2(title: "a", on close => print("x")); }
+test "e" { let v = Card2(title: "a"); v.find(.button).click() }
+test "g" { let v = render(Card2(title: "a")); expect v.events.count == 0 }
+test "h" { let v = render Button("a"); v.find(.button).click(); expect v.events == [.click] }
+test "i" { let v = mount(Card2(title: "a")); screen.find(.button) }
+test "j" { expect render Card2(title: "a").text == "a" }

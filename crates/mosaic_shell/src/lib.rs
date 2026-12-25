@@ -94,6 +94,19 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), Error> {
     platform::run(options, Box::new(app))
 }
 
+/// The time now, in ms, on the clock of [`Shell::now`]: for programs that aren't always in windows.
+pub fn now() -> f64 {
+    platform::now()
+}
+
+/// The language that the person has chosen, as a BCP 47 tag, also for programs without windows. On Android only those know it.
+pub fn language() -> Option<String> {
+    #[cfg(target_os = "android")]
+    return None;
+    #[cfg(not(target_os = "android"))]
+    platform::language()
+}
+
 #[cfg(target_os = "android")]
 #[doc(hidden)]
 pub use platform::android_start;

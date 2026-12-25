@@ -205,7 +205,7 @@ fn keeps_nothing(program: &Program, comp: &Component) -> bool {
 }
 
 /// Library functions that work on the component that calls them.
-const OF_INSTANCES: &[&str] = &["claim", "focus.to"];
+const OF_INSTANCES: &[&str] = &["claim", "focus.to", "window.close", "window.set_title"];
 
 fn works_on_instance(name: &str) -> bool {
     OF_INSTANCES.contains(&&*mosaic_ir::intrinsics::normalized(name)) || is_test_service(name)
@@ -327,9 +327,10 @@ impl Visitor for Scan<'_> {
                     Some(func) => self.call(func),
                     None => {
                         self.uses = true;
-                        // `focus.to` looks for views of the component that calls.
-                        let is_focus = self.program.services[*service].name == "focus";
-                        self.needs_user |= is_focus || self.split.has(*service);
+                        // `focus.to` looks for views of the component that calls, and `window.close` closes the window that it is in.
+                        let name = self.program.services[*service].name;
+                        let is_there = name == "focus" || name == "window";
+                        self.needs_user |= is_there || self.split.has(*service);
                     }
                 }
             }
