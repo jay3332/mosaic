@@ -375,7 +375,7 @@ impl Stage {
 
 fn start(play: &Play) -> Result<Session, Failure> {
     let mut platform = Box::new(Offstage::new(&play.around));
-    platform.assets = play.places.clone();
+    platform.memory.assets = play.places.clone();
     let options = Options {
         step_limit: Some(STEPS),
         ..Options::default()

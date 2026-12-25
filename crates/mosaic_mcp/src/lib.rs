@@ -24,6 +24,7 @@ mod tools;
 use std::io::{self, Write};
 use std::panic;
 use std::sync::Mutex;
+use std::thread;
 
 pub use edited::edited;
 pub use http::{Key, serve as serve_http};
@@ -41,7 +42,10 @@ static CURRENT: Mutex<Option<String>> = Mutex::new(None);
 pub fn run(project: Project) -> io::Result<()> {
     let usual = panic::take_hook();
     panic::set_hook(Box::new(move |problem| {
-        apologize();
+        // Of a run of tests, only one test has failed, and the answer says so.
+        if thread::current().name() != Some(mosaic_tools::test::THREADS) {
+            apologize();
+        }
         usual(problem);
     }));
     serve(io::BufReader::new(io::stdin()), io::stdout(), project)

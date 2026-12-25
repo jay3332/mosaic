@@ -16,6 +16,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 pub use memory::{Files, Memory};
 pub use pictures::{compare_picture, decode_picture, picture_from, picture_of_values};
 
+use self::pictures::picture_in_memory;
 use crate::foreign::Name;
 use crate::value::Image;
 use crate::{Code, Trap, Value};
@@ -109,12 +110,7 @@ pub trait Platform: Any {
     /// program has in memory.
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         let _ = image;
-        match source {
-            Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
-            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
-            Image::Values(width, values) => picture_of_values(*width, values),
-            Image::Url(_) | Image::Asset(_) => None,
-        }
+        picture_in_memory(source)
     }
 
     /// Calls a foreign function that isn't `async`. [`crate::foreign`] says what it gets and gives, and has a table for this.

@@ -55,6 +55,25 @@ fn tests_that_pass_are_one_line() {
 }
 
 #[test]
+fn pictures_of_the_package_have_their_shape() {
+    let folder = Folder::package(
+        "\
+export component App { Image(asset(\"wide.svg\"), label: \"wide\", id: \"wide\") }
+
+test \"as wide as the window\" {
+  let view = render App() at (200px, 400px)
+  let place = view.by_id(\"wide\").bounds
+  expect (place.width, place.height) == (200px, 140px)
+}
+",
+    );
+    let picture = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"14\"/>";
+    folder.write("wide.svg", picture);
+    let text = folder.run(&["test"]).ended(0);
+    assert!(text.starts_with("1 test passed"), "{text}");
+}
+
+#[test]
 fn a_failure_says_what_was_seen() {
     let folder = Folder::package(&format!("{COUNTER}{WRONG}"));
     let out = folder.run(&["test"]).ended(1);
