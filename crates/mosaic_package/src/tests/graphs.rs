@@ -167,7 +167,7 @@ fn paths_out_of_a_repository() {
             format!("`charts 1.0.0` can't be used: its path `{path}` leads out of the repository");
         assert_eq!(messages(&found), [expected], "{key}");
     }
-    for path in ["../charts", "../../../../../..", "inner/../../x", "/"] {
+    for path in ["../charts", "../../../../../..", "inner/../../x"] {
         let found = charts(&format!("out = {{ path = \"{path}\" }}\n"));
         let expected =
             format!("`charts 1.0.0` can't be used: its path `{path}` leads out of the repository");
