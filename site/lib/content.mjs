@@ -91,7 +91,7 @@ export async function content({ root, command, cache }) {
     all.forEach((page, i) => Object.assign(page, { section, before: all[i - 1], after: all[i + 1] }));
   }
   const { commands } = site.pages.get('reference/command');
-  for (const page of site.pages.values()) if (/^(guide|tutorials|agents)\//.test(page.path)) admit(page.blocks, commands.map(c => c.name));
+  for (const page of site.pages.values()) if (/^(guide|tutorials|agents)\/./.test(page.path)) admit(page.blocks, commands.map(c => c.name));
   return site;
 
   /** The table with the state of each part, which its second cell begins with in bold, as one part of the page for each state. */
