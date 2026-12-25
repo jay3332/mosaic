@@ -70,7 +70,7 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 | the same and `terminal` | + 320 kB |
 | the same and `shaping,picture-emoji` | + 489 kB |
 
-The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
+The second one needs 8.1 MB of memory at most on X11 and 7.6 MB on Wayland, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
 
 On macOS for ARM 64, with `desktop,accessibility`, the same program has 1,045 kB, and 1,145 kB with `gpu`. `todo.c` has 1,112 kB. Most of the time and
 memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an M1 Max with macOS 26.3 that did other work too:
