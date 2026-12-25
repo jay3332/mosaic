@@ -54,26 +54,7 @@ draw Aurora(time: Duration, low: Color, high: Color) {
 
 ## 3 3D
 
-`Scene3D` is a view. Its children are 3D objects, which take part in state, `for`, `if`, animation, events and accessibility like other views.
-
-```mosaic
-component ProductViewer {
-  property product: Product
-  state turn = 0deg
-
-  Scene3D(label: product.name, height: 360px, on drag(d) => turn += 0.5deg * (d.delta.x / 1px)) {
-    Camera(position: .at(0.0, 1.2, 3.0), look_at: .zero, field_of_view: 40deg)
-    Light(.sun(direction: .at(-1.0, -2.0, -1.0)), strength: 3.0)
-    Environment(.studio)
-    Model(asset("chair.glb"), turn: .y(turn))
-    Mesh(.plane(width: 4.0, depth: 4.0), material: Material(color: color.surface_sunken, roughness: 0.9))
-  }
-}
-```
-
-- Objects: `Mesh`, `Model` (glTF 2.0), `Light`, `Camera`, `Environment`, `Group`, `Particles`. Materials are physically based, or a shader.
-- Meshes accept `on click`, `on hover` and `on drag`; the hit position is part of the event.
-- A CPU rasterizer renders the same scene for tests, previews, terminals and machines without a GPU, at lower quality settings.
+`Scene3D` is a view that holds things in space, such as `Mesh`, `Model` and `Light`. They take part in state, `for`, `if`, animation, events and accessibility like other views, and a renderer for the processor paints the same picture in tests, terminals and on machines without a GPU. **[Things in space](space.md)** has the design with six programs, and [`mosaic_3d`](../../crates/mosaic_3d/README.md) is the renderer.
 
 ## 4 Compute
 

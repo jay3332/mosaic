@@ -1,6 +1,6 @@
 //! paint 354 fit
 
-struct Dish { name: string, text: string, photo: image }
+export struct Dish { name: string, text: string, photo: image }
 
 export component Preview {
   property dish: Load<Dish, string> = .loading

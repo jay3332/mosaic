@@ -59,6 +59,7 @@ One cell is 8 × 16 px. The scene lays out in whole cells; what would be in the 
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
+| `blend` | Combined cell by cell, letters with what lies over them: a title with a gradient in front of it that only shows where it is darker has letters of its colors. |
 | Opacity, tints, disabled | Mixed with the colors below. Of 16 colors the nearest would often be the same as without it, so what is mostly transparent is gray, and a line that is chosen or under the pointer the gray next to that of the page. |
 | Chosen text | A tint. Where the few colors of a terminal make that the same as what is around it, as in a blue field, black on white or the other way round, and without colors the opposite of an inverse field. |
 | Focus | No ring, which would need cells of others. A frame changes its color; other boxes get `▌ ▐` inside, only the first if they are wide; if there is no room, a tint. |
