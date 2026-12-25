@@ -389,14 +389,11 @@ impl<'a> Body<'_, 'a> {
                 format!("{object}.value"),
             );
         }
-        let diagnostic = if base == TypeTable::STR {
-            match self.with_css(diagnostic, target, span) {
-                Ok(diagnostic) => return diagnostic,
-                Err(diagnostic) => *diagnostic,
-            }
-        } else {
-            diagnostic
-        };
+        if base == TypeTable::STR
+            && let Some(css) = self.css_at(target, span)
+        {
+            return css.say(diagnostic, &text, span);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }

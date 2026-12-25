@@ -20,7 +20,11 @@
   const changes = new EventSource('/.mosaic/changes');
   changes.onmessage = event => {
     const now = JSON.parse(event.data);
-    if (now.run !== own.run || now.script > seen) return location.reload();
+    if (now.run !== own.run || now.script > seen) {
+      // The program writes down its state, and the changed one goes on with it.
+      dispatchEvent(new Event('mosaic:leave'));
+      return location.reload();
+    }
     show(now.wrong);
     if (now.version > seen) {
       seen = now.version;

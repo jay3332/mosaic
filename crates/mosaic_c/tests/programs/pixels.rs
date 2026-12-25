@@ -26,10 +26,13 @@ fn try_one(name: &str, kind: Kind, stops: &[&str]) {
         panic!("{name}, {kind:?}: {why}");
     }
     // Where the file is depends on where the test runs.
-    let end = end.replace("../mosaic_js/tests/pixels/", "");
-    let mut said: Vec<&str> = end
+    let mut said: Vec<String> = end
         .lines()
         .filter(|line| line.contains("`pixel`"))
+        .map(|line| {
+            let (what, place) = line.rsplit_once(", at ").unwrap_or((line, ""));
+            format!("{what}, at {}", place.rsplit('/').next().unwrap_or(""))
+        })
         .collect();
     said.sort_unstable();
     assert_eq!(said, stops, "{end}");
