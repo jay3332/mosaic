@@ -9,14 +9,15 @@ mod checked;
 #[allow(dead_code)]
 mod common;
 
-use calls::{Manner, Random, play};
+use calls::{Call, Manner, Random, play, shrink};
 use checked::checked;
 use common::compare;
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Canvas, Gpu, Load, Lost, Stats, Target};
 use mosaic_paint::{
     Affine, Blend, Border, Color, FillRule, GlyphMask, Gradient, IRect, Image, ImagePaint, Layer,
-    Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stop, Stroke,
+    LineStyle, Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow,
+    Stop, Stroke,
 };
 
 const WHITE: Color = Color::WHITE;
@@ -563,6 +564,21 @@ fn far_away_and_huge() {
             });
         }
     }
+    // Dots around something of which hardly anything can be seen, in a view that is turned a little.
+    let turned = Affine::new(-1.1174469, 0.19010925, -0.036392212, 0.27474976, 62.0, 26.0);
+    for m in [Affine::IDENTITY, Affine::rotate(20.0), turned] {
+        for size in [1e3, 1e5, 3e6, 1e9, 1e20, 1e30] {
+            same(&gpu, 110, 90, &|p| {
+                p.transform(&m);
+                let shape = RRect::from(side(-10.087585, -size, 28.0, 103.0));
+                let border = Border {
+                    style: LineStyle::Dotted,
+                    ..Border::solid(1.0)
+                };
+                p.border(&shape, &border, &RED.into());
+            });
+        }
+    }
     // Images and gradients seen from very near and very far.
     let image = &calls::THINGS.images[2];
     for scale in [1e-3_f32, 0.02, 30.0, 4000.0] {
@@ -664,6 +680,122 @@ fn frames_that_are_not_finished() {
     assert!(d.mean < 0.4 && d.flat <= 5, "{d:?}");
 }
 
+/// A picture that isn't finished must not leave anything behind that stays forever, even if none is for a long time.
+#[test]
+fn many_frames_that_are_not_finished() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    let small = target(&gpu, 400, 300);
+    let all = IRect::new(0, 0, 400, 300);
+    let mut marks = Vec::new();
+    for round in 0..3 {
+        for i in 0..100 {
+            let color = 0xff00_0000 | (round * 100 + i) as u32;
+            let image = Image::new(Pixmap::from_pixels(500, 500, vec![color; 250_000]).unwrap());
+            gpu.with_renderer(|r| {
+                let mut p = r.paint(400, 300, all);
+                p.image(&image, Rect::new(5.0, 5.0, 500.0, 500.0), 1.0);
+                let blob = blob(round * 100 + i, 300.0);
+                p.fill_path(&blob, FillRule::NonZero, &RED.into());
+                drop(p);
+                // Or one of which nothing is wanted.
+                if round == 1 {
+                    r.finish(small, &[], Load::Keep);
+                }
+            })
+            .unwrap();
+        }
+        #[cfg(target_os = "linux")]
+        let memory = resident();
+        #[cfg(not(target_os = "linux"))]
+        let memory = 0;
+        marks.push((seen.borrow().bytes() >> 20, memory >> 10));
+    }
+    println!("megabytes of textures and of the process: {marks:?}");
+    let most = marks.iter().map(|m| m.0).max();
+    // 64 for pictures that may come back, and the masks.
+    assert!(most < Some(100), "{marks:?}");
+    assert!(marks[2].1 < marks[0].1 + 50, "{marks:?}");
+    same(&gpu, 100, 80, &|p| everything(100.0, 80.0, p));
+}
+
+/// What is there, what is painted instead, and in which parts.
+type Change = (Vec<Call>, Vec<Call>, Vec<IRect>);
+
+/// The size of the pictures in which something changes.
+const CHANGING: (u32, u32) = (110, 90);
+
+fn random_change(seed: u64) -> Change {
+    let r = &mut Random::seed(seed);
+    let manner = Manner {
+        size: 110.0,
+        wild: r.below(4) == 0,
+        whole: r.below(2) == 0,
+        calls: 2 + r.below(25),
+    };
+    let old = r.calls(&manner);
+    let mut new = old.clone();
+    let at = r.below(new.len());
+    new[at] = r.call(&manner);
+    let parts = (0..1 + r.below(4))
+        .map(|_| {
+            let (x, y) = (r.below(120) as i32 - 10, r.below(100) as i32 - 10);
+            IRect::new(x, y, 1 + r.below(50) as i32, 1 + r.below(40) as i32)
+        })
+        .collect();
+    (old, new, parts)
+}
+
+/// How far a picture of parts is off, and where: from the new picture inside of them, and from the old one elsewhere.
+fn far_in_parts(now: &Pixmap, right: &Pixmap, before: &Pixmap, parts: &[IRect]) -> (u8, i32, i32) {
+    let mut far = (0, 0, 0);
+    for y in 0..now.height() as i32 {
+        for x in 0..now.width() as i32 {
+            let is_inside = parts.iter().any(|r| r.contains(&IRect::new(x, y, 1, 1)));
+            let expected = if is_inside { right } else { before };
+            let pairs = now.get(x, y).to_le_bytes().into_iter();
+            let pairs = pairs.zip(expected.get(x, y).to_le_bytes());
+            let d = pairs.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
+            far = far.max((d, x, y));
+        }
+    }
+    far
+}
+
+/// Paints a change in its parts, or as many as they need. Returns how far that is off, and the parts.
+fn change(gpu: &Gpu, place: Target, (old, new, parts): &Change) -> ((u8, i32, i32), Vec<IRect>) {
+    let (width, height) = CHANGING;
+    let all = IRect::new(0, 0, width as i32, height as i32);
+    let whole = |calls: &[Call]| {
+        let draw = &mut |p: &mut Canvas| play(calls, p);
+        paint(gpu, (place, width, height), &mut vec![all], draw);
+        read(gpu, place, width, height)
+    };
+    let (right, before) = (whole(new), whole(old));
+    let mut parts = parts.clone();
+    paint(gpu, (place, width, height), &mut parts, &mut |p| {
+        play(new, p)
+    });
+    let now = read(gpu, place, width, height);
+    (far_in_parts(&now, &right, &before, &parts), parts)
+}
+
+/// Whether the software renderer paints parts of a picture like the whole. It doesn't if something is so large that its numbers can't tell where
+/// a pixel is.
+fn has_parts(renderer: &mut Renderer, calls: &[Call], parts: &[IRect]) -> bool {
+    let mut whole = Pixmap::new(CHANGING.0, CHANGING.1);
+    let mut now = whole.clone();
+    let all = whole.bounds();
+    play(calls, &mut renderer.paint(&mut whole, all));
+    for part in parts {
+        play(calls, &mut renderer.paint(&mut now, *part));
+    }
+    let before = Pixmap::new(CHANGING.0, CHANGING.1);
+    far_in_parts(&now, &whole, &before, parts).0 <= 3
+}
+
 #[test]
 fn random_parts_of_random_pictures() {
     let Some((gpu, _)) = checked(16384) else {
@@ -671,56 +803,33 @@ fn random_parts_of_random_pictures() {
     };
     let count = std::env::var("MOSAIC_RANDOM").map_or(300, |n| n.parse().unwrap());
     let first: u64 = std::env::var("MOSAIC_FIRST").map_or(0, |n| n.parse().unwrap());
-    let (width, height) = (110, 90);
-    let place = target(&gpu, width, height);
+    let place = target(&gpu, CHANGING.0, CHANGING.1);
+    let mut renderer = Renderer::new();
+    let mut is_wrong = |c: &Change| {
+        let (far, parts) = change(&gpu, place, c);
+        (far.0 > 3 && has_parts(&mut renderer, &c.1, &parts)).then_some((far, parts))
+    };
+    let mut problems = Vec::new();
     for seed in first..first + count {
-        let r = &mut Random::seed(seed);
-        let manner = Manner {
-            size: 110.0,
-            wild: r.below(4) == 0,
-            whole: r.below(2) == 0,
-            calls: 2 + r.below(25),
-        };
-        let old = r.calls(&manner);
-        let mut new = old.clone();
-        let at = r.below(new.len());
-        new[at] = r.call(&manner);
-        let all = IRect::new(0, 0, width as i32, height as i32);
-        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
-            play(&new, p)
-        });
-        let right = read(&gpu, place, width, height);
-        paint(&gpu, (place, width, height), &mut vec![all], &mut |p| {
-            play(&old, p)
-        });
-        let before = read(&gpu, place, width, height);
-        let mut parts: Vec<IRect> = (0..1 + r.below(4))
-            .map(|_| {
-                let (x, y) = (r.below(120) as i32 - 10, r.below(100) as i32 - 10);
-                IRect::new(x, y, 1 + r.below(50) as i32, 1 + r.below(40) as i32)
-            })
-            .collect();
-        paint(&gpu, (place, width, height), &mut parts, &mut |p| {
-            play(&new, p)
-        });
-        let now = read(&gpu, place, width, height);
-        let mut far = (0, (0, 0));
-        for y in 0..height as i32 {
-            for x in 0..width as i32 {
-                let inside = |r: &IRect| r.contains(&IRect::new(x, y, 1, 1));
-                let expected = if parts.iter().any(inside) {
-                    &right
-                } else {
-                    &before
-                };
-                let pairs = now.get(x, y).to_le_bytes().into_iter();
-                let pairs = pairs.zip(expected.get(x, y).to_le_bytes());
-                let d = pairs.map(|(a, b)| a.abs_diff(b)).max().unwrap_or(0);
-                far = far.max((d, (x, y)));
-            }
+        let (old, new, parts) = random_change(seed);
+        if is_wrong(&(old.clone(), new.clone(), parts.clone())).is_none() {
+            continue;
         }
-        assert!(far.0 <= 3, "{seed}: {far:?} in {parts:?}\n{new:#?}");
+        problems.push(seed);
+        if problems.len() > 5 {
+            continue;
+        }
+        // The same calls are left out of both pictures.
+        let pairs: Vec<(Call, Call)> = old.into_iter().zip(new).collect();
+        let fewer = |pairs: &[(Call, Call)]| {
+            let (old, new) = pairs.iter().cloned().unzip();
+            (old, new, parts.clone())
+        };
+        let pairs = shrink(&pairs, &mut |pairs| is_wrong(&fewer(pairs)).is_some());
+        let c = fewer(&pairs);
+        println!("{seed}: {:?} of {parts:?}\n{:?}", is_wrong(&c), c.1);
     }
+    assert!(problems.is_empty(), "{problems:?}");
 }
 
 #[test]
