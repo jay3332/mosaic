@@ -29,6 +29,7 @@ node playground/page.mjs --out site          # puts what a server needs into the
 | `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
 | `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
 | `typing.mjs` | Says how long a key takes until it is painted, in Chromium |
+| `asking.mjs` | Says how long hover, completion and signatures take in the module after a letter, in programs with 50, 500 and 5,000 lines |
 | `test/` | Tests of the module, of `compiler/` and of the page, in Node and in Chromium |
 
 Everything here is served as it is, from any folder: there are no packages. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.

@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 16:00 UTC
+Updated: 2026-12-25 16:03 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -50,12 +50,11 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 
 ## For others
 
-- **The server**: `playground/test/lsp.test.mjs:46` expects `mosaic-std:/ui/button.mos`, and the file is `ui/buttons.mos`. So this test fails.
 - **The server**: files of the library that are opened for reading have `path: ""` in `icons/lucide.mos`, which looks like a mistake to whoever reads it.
 - **The server**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it.
 
 ## To go on
 
-**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`, since 15:31: hover, definitions, completion, `completionItem/resolve`, signatures, and files of the library with their documentation. It is made with `node playground/build.mjs`, as always.
+**The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`. The newest one is of 15:59: names are offered in texts without an end (`"${it`), in handlers and children of components that don't exist yet, and nothing offers itself for its own value. It is made with `node playground/build.mjs`, as always.
 
 **The page**: build `mosaic.wasm` from the newest state, run `node --test playground/test/ask.test.mjs` with it, and measure `typing.mjs 5000` once while nothing else compiles.
