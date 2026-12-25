@@ -1133,7 +1133,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - **Parts** begin at the headings of the text itself, and not at those in a quote or a list.
 - **The head of a file** isn't read by `parse`. `ui.markdown_head` splits it off and reads it, for `markdown.files`. A comment in it is a mistake with its line, as is all of YAML that isn't in [section 3](#3-contents).
 
-**How it looks** follows from the theme and from `font`: more room in front of a heading than behind it, close lists close, points and numbers in a margin of their own, and small texts in tables and notes. Links are underlined, because color alone doesn't tell them from the words around them. The columns of a table are as wide as a guess from their longest text says, since rows can't share widths yet. A table or code that is too wide scrolls by itself. All text can be selected.
+**How it looks** follows from the theme and from `font`: more room in front of a heading than behind it, close lists close, points and numbers in a margin of their own, and small texts in tables and notes. Links are underlined, because color alone doesn't tell them from the words around them. The columns of a table are as wide as a guess from their longest text says, since rows can't share widths yet, and a small table isn't pulled apart in a wide window. A word that is longer than its column breaks. A table or code that is too wide scrolls by itself. With `color`, boxes and lines have that color, too, only weaker. In a column a `Markdown` fills the width, and in a bubble of a chat it is only as wide as its words. All text can be selected.
 
 **Components in the text.** `::name{a="1" b="two words"}` is a block of its own. `:::name{…}` until `:::` has blocks in it, and more colons go around fewer: a tag ends at a line with exactly as many as it began with, or with the text. Several tools for documentation read this form.
 
@@ -1141,7 +1141,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - If `show` gives the usual view of a tag back as it is, nobody knows this name. On a page of the build that is the error `markdown.unknown`, with its line in the file. While a program runs, what stands in the tag is shown, without the name.
 - Values are texts. A component that needs a number reads it with `int.parse`.
 
-**HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere. So the text of a stranger can do no harm, on any target.
+**HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere, and if `link` gives `""`, the words are no link. So the text of a stranger runs nothing, on any target. Its pictures are loaded from where it says, and that place learns that somebody reads it: a program that doesn't want that leaves them out with `show`.
 
 **While building**, all of it is computed, and the parser isn't in the script. If a live component shows Markdown, the parser is in the script. That may be some 10 kB, compressed: the source of the one in `glow` has 12.
 
