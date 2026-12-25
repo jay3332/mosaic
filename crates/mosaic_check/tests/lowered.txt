@@ -325,6 +325,7 @@ component Page {
     TextInput(value: bind x, label: "c", input: kind)
     TextInput(value: bind x, label: "d", input: kind, secure: false)
     TextInput(value: bind x, label: "e", input: .new_password, when shown { set input = .text }, when hovered { set secure = false })
+    TextInput(value: bind x, label: "f", input: if shown { .number } else { .decimal })
   }
 }
 =>
@@ -378,6 +379,12 @@ component main.Page {
         when hovered {
           secure = false
         }
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "f"
+        value = @x deps {@x}
+        input = if @shown then .number else .decimal deps {@shown}
         on change => Page.on_change
       }
     }

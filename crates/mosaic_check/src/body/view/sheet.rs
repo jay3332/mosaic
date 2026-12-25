@@ -107,13 +107,18 @@ impl Sheet {
 
     /// Lets a field for passwords hide them. This is weaker than everything that is said about `secure` itself.
     pub fn hide_passwords(&mut self, types: &TypeTable) {
+        let kind = |attr: &&Attr| attr.prop == PropId::Input;
+        let in_rules = self.rules.iter().flat_map(|rule| &rule.attrs);
+        let mut kinds = self.attrs.iter().chain(in_rules).filter(kind);
+        if !kinds.any(|attr| can_be_password(&attr.value.expr)) {
+            return;
+        }
         let secure = |attrs: &[Attr]| -> Vec<Attr> {
-            let input = attrs.iter().filter(|a| a.prop == PropId::Input);
-            let hides = input.map(|a| Attr {
+            let secure = attrs.iter().filter(kind).map(|attr| Attr {
                 prop: PropId::Secure,
-                value: is_password(&a.value),
+                value: is_password(&attr.value),
             });
-            hides.collect()
+            secure.collect()
         };
         let rules = self.rules.iter().map(|rule| Rule {
             cond: rule.cond.clone(),
@@ -123,11 +128,6 @@ impl Sheet {
             attrs: secure(&self.attrs),
             rules: rules.filter(|rule| !rule.attrs.is_empty()).collect(),
         };
-        let shows = |a: &Attr| matches!(a.value.expr.kind, ExprKind::Const(Const::Bool(false)));
-        let mut in_rules = hidden.rules.iter().flat_map(|rule| &rule.attrs);
-        if hidden.attrs.iter().all(shows) && in_rules.all(shows) {
-            return;
-        }
         hidden.over(std::mem::take(self), types);
         *self = hidden;
     }
@@ -165,9 +165,22 @@ impl Sheet {
     }
 }
 
-/// Whether an [`InputKind`] is one of those for passwords.
+/// The kinds of text that a field hides.
+const PASSWORDS: [u32; 2] = [InputKind::Password as u32, InputKind::NewPassword as u32];
+
+/// Whether an [`InputKind`] can be one of [`PASSWORDS`], as far as it is written there.
+fn can_be_password(input: &Expr) -> bool {
+    match &input.kind {
+        ExprKind::Variant(case, _) => PASSWORDS.contains(case),
+        ExprKind::Block(_, Some(last)) => can_be_password(last),
+        ExprKind::If(_, then, Some(or_else)) => can_be_password(then) || can_be_password(or_else),
+        ExprKind::Match(_, arms) => arms.iter().any(|arm| can_be_password(&arm.body)),
+        _ => true,
+    }
+}
+
+/// Whether an [`InputKind`] is one of [`PASSWORDS`].
 fn is_password(input: &Code) -> Code {
-    const PASSWORDS: [u32; 2] = [InputKind::Password as u32, InputKind::NewPassword as u32];
     let span = input.expr.span;
     let fixed = |is| Expr::new(ExprKind::Const(Const::Bool(is)), TypeTable::BOOL, span);
     let arm = |pattern, is| Arm {
