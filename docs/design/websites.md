@@ -718,7 +718,7 @@ guide = "../docs/guide"
 
 **What the build doesn't do.** It runs no commands and asks no network. If contents come out of another program, that program writes them into a file first, in a line before `mosaic build`: `mosaic docs --all --json > reference.json`. So a build gives the same site each time, and a package can't run anything on somebody's computer.
 
-**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps, and the optimizer keeps none that is larger than 50,000 parts. Such a constant is no mistake. It is computed when the program needs it for the first time, once, on every target. The interpreter has no limit for that. (`mosaic test` and `mosaic render` stop a program after 500 and 100 million steps. A megabyte of Markdown needs fewer than 5 million of them.) So a site can read some megabytes of text, and what its routes need is computed by the interpreter in the build. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover.
+**How large it may get.** The checker and the optimizer give up on a constant after 2 million steps, and the optimizer keeps none that is larger than 50,000 parts. Such a constant is no mistake. It is computed when the program needs it for the first time, once, on every target. The interpreter has no limit for that. (`mosaic test` and `mosaic render` stop a program after 500 and 100 million steps. A megabyte of Markdown needs fewer than 5 million of them.) So a site can read some megabytes of text, and what its routes need is computed by the interpreter in the build. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover.
 
 Measured with the Markdown files of this repository, in a build for development, in seconds of one processor:
 
@@ -731,7 +731,7 @@ This is far below the 10 seconds of [step 1](#21-in-which-order), so Markdown ne
 
 - **Constants as data.** The interpreter turns what it has computed into an expression, as the evaluator does with `to_expr`, and the generators for JavaScript and C write that. Until then a program for the browser has the texts in it and parses them there.
 - **The files that belong to a value.** `Checked.seen` has all files of a program. The hash needs those of one constant.
-- **No work that leads nowhere.** Checker and optimizer both try 10 million steps with each large constant, and the editor does so after each change: that is most of the 4 seconds above. A mark at the constant, "this is much work", would save the second attempt, and a hash of its code and files the next ones.
+- **No work that leads nowhere.** Checker and optimizer both try 2 million steps with each large constant, and the editor does so after each change. When the limit was 10 million, that was most of the 4 seconds above. A mark at the constant, "this is much work", would save the second attempt, and a hash of its code and files the next ones.
 
 **Why not like others.** Astro's [content collections](https://docs.astro.build/en/guides/content-collections/) are the best of their kind: a schema for each folder, checked when the site is built. They need a file of their own, a library for schemas and a query language. Here the schema is a `struct`, and the query is `filter` and `sorted`.
 

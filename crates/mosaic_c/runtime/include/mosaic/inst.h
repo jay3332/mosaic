@@ -38,7 +38,7 @@ typedef struct mos_kind {
   void (*disappear)(mos_frame *f);  // `on disappear` of its nodes, last to first, after the tasks were cancelled. Not before the first layout
   // Only for instances.
   bool (*watch)(mos_inst *i);  // calls mos_due and starts, for each `watch` whose value differs; true when one started
-  bool (*fetch)(mos_inst *i);  // the same for each `async computed` whose inputs differ or that has to reload
+  bool (*fetch)(mos_inst *i);  // the same with mos_due_load for each `async computed` whose inputs differ or that has to reload
   bool (*spread)(mos_inst *i); // tells the followers of its sources which cells changed: gives what mos_source_changed gives
   void (*tell)(mos_inst *i, uint32_t cells); // these may have changed: mos_source_stale
   void (*resized)(mos_inst *i, mos_size size);
@@ -142,6 +142,7 @@ void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index); // the same for 
 
 // Before a `watch` or `async computed` starts, `at` its place: stops the program when the turn has had its 100 rounds.
 void mos_due(mos_at at);
+void mos_due_load(mos_at at); // the same for an `async computed`, which says something else if it never ends
 
 // The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
 void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);
@@ -354,8 +355,8 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
   mos_around_drop(*a), *a = NULL;
 }
 enum {
-  MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_FONTS,
-  MOS_AROUND_STORAGE_PROBLEM
+  MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM
 };
 
 #endif

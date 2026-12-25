@@ -3723,6 +3723,10 @@
                   {
                     "type": "SYMBOL",
                     "name": "app_window"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "event_handler"
                   }
                 ]
               },
@@ -4309,8 +4313,17 @@
               "type": "SEQ",
               "members": [
                 {
-                  "type": "SYMBOL",
-                  "name": "type"
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "SYMBOL",
+                      "name": "type"
+                    },
+                    {
+                      "type": "SYMBOL",
+                      "name": "named_type"
+                    }
+                  ]
                 },
                 {
                   "type": "REPEAT",
@@ -4322,8 +4335,17 @@
                         "value": ","
                       },
                       {
-                        "type": "SYMBOL",
-                        "name": "type"
+                        "type": "CHOICE",
+                        "members": [
+                          {
+                            "type": "SYMBOL",
+                            "name": "type"
+                          },
+                          {
+                            "type": "SYMBOL",
+                            "name": "named_type"
+                          }
+                        ]
                       }
                     ]
                   }
@@ -4350,6 +4372,31 @@
         {
           "type": "STRING",
           "value": ")"
+        }
+      ]
+    },
+    "named_type": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_name"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": ":"
+        },
+        {
+          "type": "FIELD",
+          "name": "type",
+          "content": {
+            "type": "SYMBOL",
+            "name": "type"
+          }
         }
       ]
     },
@@ -7966,6 +8013,10 @@
     [
       "_plain_expression",
       "lambda_parameter"
+    ],
+    [
+      "tuple_type",
+      "_function_type_parameters"
     ]
   ],
   "precedences": [],

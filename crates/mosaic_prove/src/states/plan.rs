@@ -172,7 +172,7 @@ impl Walk<'_, '_> {
                     continue;
                 }
                 for whole in [is.ceil(), is.floor()] {
-                    let whole = size.eq(Rational::from(whole));
+                    let whole = size.eq(whole);
                     solver.push();
                     solver.assert(whole.clone());
                     let outcome = solver.check();
@@ -198,7 +198,10 @@ impl Walk<'_, '_> {
         let m = self.explored.m();
         let program = m.program;
         m.reset_steps();
-        let mut given = Given::default();
+        let mut given = Given {
+            can_hover: true,
+            ..Given::default()
+        };
         let mut pins = Vec::new();
         for prop in &program.comps[comp].props {
             let ty = program.comps[comp].cells[prop.cell].ty;
@@ -255,6 +258,7 @@ impl Walk<'_, '_> {
         pins.push(if given.dark { dark } else { !dark });
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
+            ("can_hover", &mut given.can_hover),
             ("direction", &mut given.rtl),
         ] {
             match seen(m, name).map(|value| m.settle(&value)) {
@@ -325,7 +329,7 @@ impl Walk<'_, '_> {
             Cause::GoOn(point) => {
                 let log = self.explored.turns.follow.0.borrow();
                 match log.points[point].waits {
-                    Waits::Time => true,
+                    Waits::Time | Waits::Work => true,
                     Waits::Service => {
                         let program = self.explored.turns.case.machine.program;
                         let methods = &log.points[point].methods;
@@ -343,12 +347,13 @@ impl Walk<'_, '_> {
         let types: Vec<TyId> = self.cells.iter().map(|cell| cell.ty).collect();
         let all = &self.explored.turns.all[turn];
         let (cause, inputs, acts) = (all.cause, all.inputs.clone(), all.acts.clone());
-        let methods = match cause {
+        let (methods, is_work) = match cause {
             Cause::GoOn(point) => {
                 let log = self.explored.turns.follow.0.borrow();
-                log.points[point].methods.clone()
+                let point = &log.points[point];
+                (point.methods.clone(), point.waits == Waits::Work)
             }
-            _ => Vec::new(),
+            _ => (Vec::new(), false),
         };
         let m = self.explored.m();
         let program = m.program;
@@ -376,6 +381,7 @@ impl Walk<'_, '_> {
                     _ => Vec::new(),
                 })
             }
+            Cause::GoOn(_) if is_work => Does::Work,
             Cause::GoOn(_) => Does::Time,
             _ => Does::Frame,
         };
@@ -440,14 +446,15 @@ impl Walk<'_, '_> {
                 value: Shown::Text(world.given.language.clone()),
             });
         }
-        for (name, is_set) in [
-            ("dark", world.given.dark),
-            ("reduced_motion", world.given.reduced_motion),
+        for (name, is_set, usual) in [
+            ("dark", world.given.dark, false),
+            ("reduced_motion", world.given.reduced_motion, false),
+            ("can_hover", world.given.can_hover, true),
         ] {
-            if is_set {
+            if is_set != usual {
                 inputs.push(Input {
                     path: name.into(),
-                    value: Shown::Truth(true),
+                    value: Shown::Truth(is_set),
                 });
             }
         }

@@ -1421,6 +1421,24 @@ service s {
     (async-computed c (call d ()) private)
     (func private e)))
 
+=== defaults of what a case holds
+enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
+---
+(module
+  (enum
+    Block
+    (case
+      heading
+      (param words string)
+      (param number string (= ""))
+      (param int (= 2)))
+    (case line)))
+
+=== names in a function type
+type G = (a: int, string) -> (b: int) -> void
+---
+(module (type G (-> (name a int) string (-> (name b int) void))))
+
 === a try at the end of a key
 func f() {
   let a = [b?: 1, c.d()?: 2]
@@ -1435,16 +1453,3 @@ func f() {
     (block
       (let a (map [:] (: (try b) 1) (: (try (call (. c d) ())) 2)))
       (let e (map [:] (: (?? g (try h)) 3))))))
-
-=== defaults of what a case holds
-enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
----
-(module
-  (enum
-    Block
-    (case
-      heading
-      (param words string)
-      (param number string (= ""))
-      (param int (= 2)))
-    (case line)))

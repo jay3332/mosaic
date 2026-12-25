@@ -60,7 +60,7 @@ fn tokens_know_the_direction_of_text() {
         ..Options::default()
     };
     let text = sheet(&points, options, &[(NodeKind::Box, Style { base, rules })]);
-    for part in ["var(--dir,1)", "[dir=rtl]{--dir:-1}"] {
+    for part in ["var(--dir,1)", "[dir=rtl]{--dir:-1;"] {
         assert!(own(&text).contains(part), "{part} in {}", own(&text));
     }
 }

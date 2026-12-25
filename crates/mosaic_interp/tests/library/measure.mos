@@ -138,3 +138,14 @@ draw Measured(text: string) {
 }
 
 test "the same as in a drawing" { let _ = render Measured(text: "Rounded words", size: 200px) }
+
+test "the longest word" {
+  let font = Font()
+  let width = (word: string) => font.measure(word).width
+  expect font.longest_word("") == 0px && font.longest_word("a") == width("a")
+  expect font.longest_word("in unbelievably small places") == width("unbelievably")
+  // Lines break after a hyphen and beside each sign, but not in a number below zero.
+  expect font.longest_word("well-known") == max(width("known"), width("well-"))
+  expect font.longest_word("字型漢") == [width("字"), width("型"), width("漢")].max()
+  expect font.longest_word("a -1200 b") == width("-1200")
+}

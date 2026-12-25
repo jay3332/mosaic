@@ -13,7 +13,7 @@ typedef uint32_t mos_found;     // a number of the library for a window and a no
 
 // Facts about a window after `with`. Those that nobody gives are -1.
 typedef struct mos_test_look {
-  int8_t dark, reduced_motion, right_to_left;
+  int8_t dark, reduced_motion, right_to_left, can_hover;
   int8_t motion; // motion takes time, by the clock that the test moves
   int16_t theme;
 } mos_test_look;

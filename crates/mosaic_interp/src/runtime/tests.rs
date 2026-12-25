@@ -120,6 +120,7 @@ impl Runtime {
         match (self.program.contexts[context].name.as_str(), &value) {
             ("dark", Value::Bool(dark)) => look.dark = *dark,
             ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
+            ("can_hover", Value::Bool(can)) => look.can_hover = *can,
             ("direction", Value::Enum(direction, _)) => look.rtl = Some(*direction == 1),
             ("theme", Value::Theme(given)) => *theme = Some(*given),
             ("motion", Value::Bool(motion)) => *is_still = !motion,
@@ -177,13 +178,16 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.notice_storage() || self.go_on_with_known() || {
-                let finished = self.platform.finished();
-                finished.is_some_and(|(id, answer)| {
-                    self.finished(id, answer);
-                    true
-                })
-            };
+            let answered = self.notice_storage()
+                || self.go_on_with_known()
+                || {
+                    let finished = self.platform.finished();
+                    finished.is_some_and(|(id, answer)| {
+                        self.finished(id, answer);
+                        true
+                    })
+                }
+                || self.go_on_with_work(None);
             if answered {
                 answers += 1;
                 frames = 0;

@@ -78,6 +78,7 @@ static STATE: Main<RefCell<State>> = Main::new(RefCell::new(State {
         dark: false,
         reduced_motion: false,
         right_to_left: false,
+        can_hover: !cfg!(any(target_os = "ios", target_os = "android")),
     },
     language: None,
     clipboard: String::new(),
@@ -166,6 +167,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
         }
@@ -431,12 +433,23 @@ extern "C" fn mosaic_set_time(ms: f64) {
 
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_set_appearance(dark: bool, reduced_motion: bool, right_to_left: bool) {
-    let new = Appearance {
-        dark,
-        reduced_motion,
-        right_to_left,
-    };
-    state(|state| state.appearance = new);
+    change_appearance(|appearance| {
+        appearance.dark = dark;
+        appearance.reduced_motion = reduced_motion;
+        appearance.right_to_left = right_to_left;
+    });
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_set_can_hover(can_hover: bool) {
+    change_appearance(|appearance| appearance.can_hover = can_hover);
+}
+
+fn change_appearance(change: impl FnOnce(&mut Appearance)) {
+    let new = state(|state| {
+        change(&mut state.appearance);
+        state.appearance
+    });
     if go_on() {
         turns::appearance(new);
         after();

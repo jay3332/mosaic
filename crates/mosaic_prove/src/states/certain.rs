@@ -105,8 +105,19 @@ impl Explored<'_> {
             return Tried::Never;
         };
         let is_in = self.is_in(&self.classes[class].options);
+        let is_late = match goal {
+            Goal::Classes(good) => self.turns.all[turn].late.clone().filter(|late| {
+                // Then the next value does it.
+                self.only_postpones(class, turn, late, good)
+            }),
+            // It asks for the very next turn.
+            Goal::Next(_) => None,
+        };
         let all = &self.turns.all[turn];
-        let given = all.given.clone();
+        let mut given = all.given.clone();
+        if let Some(late) = is_late {
+            given = given & !late;
+        }
         let outside = Formula::or(all.outside.iter().map(|issue| issue.when.clone()));
         let does = does & &all.when & &all.usable & !&all.stops & !outside;
         let mut first = None;
@@ -132,6 +143,27 @@ impl Explored<'_> {
             });
         }
         first.map_or(Tried::Never, Tried::Sometimes)
+    }
+
+    /// Whether a turn that brings a value that is out of date leaves the component where the next value does the same as here, or where it is
+    /// good anyway. The next one isn't out of date, unless somebody wants that.
+    fn only_postpones(&mut self, class: usize, turn: usize, late: &Formula, good: &[bool]) -> bool {
+        let is_in = self.is_in(&self.classes[class].options);
+        let all = &self.turns.all[turn];
+        let outside = Formula::or(all.outside.iter().map(|issue| issue.when.clone()));
+        let goes_on = all.when.clone() & !&all.stops & !outside;
+        let known = vec![is_in, all.given.clone(), late.clone()];
+        if !self.always(known.clone(), &goes_on) {
+            return false;
+        }
+        let away: Vec<usize> = (self.out[class].iter().map(|edge| &self.edges[*edge]))
+            .filter(|edge| edge.turn == turn && edge.to != class && !good[edge.to])
+            .map(|edge| edge.outcome)
+            .collect();
+        away.into_iter().all(|outcome| {
+            let leads_away = self.has_outcome(turn, &self.outcomes[outcome]);
+            self.always(known.clone(), &!leads_away)
+        })
     }
 
     /// Whether a turn happens in every state of a class in which it is possible, if whoever has a say in it wants that.

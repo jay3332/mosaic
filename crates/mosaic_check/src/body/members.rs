@@ -199,11 +199,20 @@ impl<'a> Body<'_, 'a> {
                         let fact = match name.name.as_str() {
                             "width" => Some("self.width"),
                             "height" => Some("self.height"),
+                            "hovered" => Some("self.hovered"),
+                            "pressed" => Some("self.pressed"),
+                            "focused" => Some("self.focused"),
                             _ => None,
                         };
+                        let is_size = matches!(name.name.as_str(), "width" | "height");
+                        if !is_size && fact.is_some() && self.is_template() {
+                            // The view that a template is for is all that there is of `self`.
+                            self.unknown_of_instance(name);
+                            return Target::Error;
+                        }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if let Some(of) = self.template_without_size() {
+                            if is_size && let Some(of) = self.template_without_size() {
                                 self.no_own_size(of, fact, whole);
                                 return Target::Error;
                             }
@@ -302,7 +311,7 @@ impl<'a> Body<'_, 'a> {
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
         if self.has_facts() {
-            names.extend(["width", "height"]);
+            names.extend(["width", "height", "hovered", "pressed", "focused"]);
         }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {

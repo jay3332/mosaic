@@ -107,6 +107,8 @@ pub struct Pieces<'a> {
     homes: Option<(&'a Homes, u32)>,
     /// Functions that were started, and whether all of their text is there.
     funcs: HashMap<FuncId, bool>,
+    /// The same for functions as values.
+    values: HashMap<FuncId, bool>,
     declared: HashSet<Item>,
     /// Pieces of components that were started, and whether they are complete.
     views: HashMap<Item, bool>,
@@ -129,6 +131,7 @@ impl<'a> Pieces<'a> {
             lowered,
             homes,
             funcs: HashMap::default(),
+            values: HashMap::default(),
             declared: HashSet::default(),
             views: HashMap::default(),
             wires: Vec::new(),
@@ -187,6 +190,7 @@ impl<'a> Pieces<'a> {
     pub fn need(&mut self, cx: &Cx, item: Item) {
         match item {
             Item::Func(func) => return self.need_function(cx, func),
+            Item::FuncValue(func) => return self.need_func_value(cx, func),
             Item::Global(id) if self.is_elsewhere(cx, id) => return self.declare_global(cx, id),
             Item::InstName(_)
             | Item::Inst(_)
@@ -208,12 +212,6 @@ impl<'a> Pieces<'a> {
             | Item::Context(_)
             | Item::Style(_)
             | Item::Token(_) => return self.need_view(item),
-            // The function comes first. One that passes itself on needs this value inside of itself, and that only needs the function to be declared.
-            Item::FuncValue(func) if !self.done.contains(&item) => {
-                if let Some(func) = cx.behind_value(func) {
-                    self.need_function(cx, func);
-                }
-            }
             _ => {}
         }
         if !self.done.insert(item) {
@@ -247,7 +245,6 @@ impl<'a> Pieces<'a> {
             }
             Item::Languages => self.push(crate::code::locale::PLACE),
             Item::LocaleHere(ty) => cx.define_locale_here(self, ty),
-            Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),
             Item::Global(id) => cx.define_global(self, id),
@@ -279,6 +276,22 @@ impl<'a> Pieces<'a> {
                 self.views.insert(item, false);
                 host.define(self, item);
                 self.views.insert(item, true);
+            }
+        }
+    }
+
+    fn need_func_value(&mut self, cx: &Cx, func: FuncId) {
+        match self.values.get(&func) {
+            Some(true) => {}
+            Some(false) => {
+                if self.declared.insert(Item::FuncValue(func)) {
+                    cx.declare_func_value(self, func);
+                }
+            }
+            None => {
+                self.values.insert(func, false);
+                cx.define_func_value(self, func);
+                self.values.insert(func, true);
             }
         }
     }

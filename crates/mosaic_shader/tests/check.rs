@@ -2,8 +2,14 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use common::{compile, find};
-use mosaic_shader::{Language, OnStop, Pixel, Stop, check, translate};
+use mosaic_ir::Optimize;
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_shader::{
+    Language, OnStop, Pixel, Stop, check, is_exact_with_cuda, translate, translate_pixel,
+};
 
 #[test]
 fn all_cases_can_be_translated() {
@@ -279,5 +285,189 @@ fn whole_lists_are_only_read() {
         let problems = mosaic_shader::Kernel::new(&program, func, &each).expect_err(source);
         assert_eq!(problems[0].code, "gpu.unsupported");
         assert!(problems[0].message.contains(what), "{problems:?}");
+    }
+}
+
+/// Tests with CUDA compare the bits of what is said to be exact there.
+#[test]
+fn what_is_exact_with_cuda() {
+    let (_, cases) = common::cases();
+    for case in &cases {
+        if case.name.ends_with("_f32") {
+            assert!(case.exact_with_cuda, "{} isn't", case.name);
+        }
+    }
+    let source = "export struct Light { red: float32, green: float32 }
+export struct Place { at: px, light: Light }
+const gamma: float = 2.4
+func twice(a: float) -> float = a * 2.0
+func half(a: float32) -> float32 = a * 0.5
+";
+    for (is_exact, func) in [
+        (true, "it(a: int, b: uint8) -> int = a * int(b)"),
+        (true, "it(a: Color, b: Color) -> bool = a == b"),
+        (
+            true,
+            "it(a: Light, by: float32) -> Light = Light(half(a.red), a.green * by)",
+        ),
+        (
+            true,
+            "it(a: List<float32>, at: int) -> float32 = a[at] + a[at + 1]",
+        ),
+        (
+            true,
+            "it(a: float32, b: float32) -> float32 = a.pow(float(b)) + a.pow(1.0 / gamma)",
+        ),
+        (
+            true,
+            "it(a: float32, b: uint8) -> float32 = a.pow(-float(b)) + float(b).to_float32()",
+        ),
+        (
+            true,
+            "it(a: int) -> float32 = float(a).to_float32() * 0.1.to_float32()",
+        ),
+        (
+            true,
+            "it(a: float32) -> int = if float(a) < 0.5 { float(a).floor() } else { 1 }",
+        ),
+        // 0.1 is another number with 32 bits, and so are most of these.
+        (false, "it(a: float32) -> bool = float(a) <= 0.1"),
+        (false, "it(a: float32, b: int) -> float32 = a.pow(float(b))"),
+        (
+            false,
+            "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()",
+        ),
+        // The processor computes this constant with 64 bits.
+        (
+            false,
+            "it(a: float32) -> float32 = a + (1.1 - 0.7).to_float32()",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 = twice(float(a)).to_float32()",
+        ),
+        // The first is the same number with 32 bits, and the others aren't.
+        (
+            true,
+            "it(a: float32) -> float32 {\n  let b = float(a)\n  return b.to_float32()\n}",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 {\n  let b = float(a) * 3.0\n  return b.to_float32()\n}",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 {\n  var b = float(a)\n  b *= 3.0\n  return b.to_float32()\n}",
+        ),
+        // Rounding once more changes nothing, but only after one step.
+        (
+            true,
+            "it(a: float32) -> float32 = (float(a) * 3.0).to_float32()",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 = (float(a) * 3.0 + 1.0).to_float32()",
+        ),
+        (false, "it(a: float32) -> int = (float(a) * 3.0).round()"),
+        (false, "it(a: float) -> int = 1"),
+        (false, "it(a: Place) -> float32 = a.light.red"),
+        (
+            false,
+            "it(a: float32) -> float32 = a.pow(2.4) + float(a).sin().to_float32()",
+        ),
+        (false, "it(a: Color, b: Color) -> Color = a.covered(b)"),
+        (false, "it(a: Color, b: Color) -> Color = a.mix(b)"),
+    ] {
+        let program = compile(&format!("{source}export func {func}"));
+        let it = find(&program, "it");
+        assert_eq!(is_exact_with_cuda(&program, it), is_exact, "{func}");
+    }
+}
+
+/// Release builds make shaders of what the optimizer leaves, and it puts small functions in the place of their calls.
+#[test]
+fn what_is_exact_with_cuda_stays_so_when_optimized() {
+    let source =
+        "export func it(a: float32, b: float32) -> (float32, float32, float32, bool, bool) =
+  (a.sqrt(), a.floored(), a.abs(), a.is_nan(), a.compare(b) == .less)";
+    let mut calls = Vec::new();
+    for favor in [Optimize::Speed, Optimize::Balanced, Optimize::Size] {
+        let options = OptOptions {
+            keep_unused: true,
+            ..OptOptions::release(favor)
+        };
+        let program = opt(compile(source), &options);
+        let it = find(&program, "it");
+        let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
+        assert!(
+            is_exact_with_cuda(&program, it),
+            "{favor:?}\n{}",
+            module.text
+        );
+        calls.push(module.text.matches("_sqrt(").count());
+    }
+    assert!(calls.contains(&0), "`sqrt` is a call everywhere: {calls:?}");
+    let (program, mut cases) = common::cases();
+    let before: Vec<_> = cases.iter().map(|case| case.exact_with_cuda).collect();
+    common::optimized(program, &mut cases);
+    for (case, was_exact) in cases.iter().zip(before) {
+        assert!(case.exact_with_cuda || !was_exact, "{} isn't", case.name);
+    }
+}
+
+/// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.
+#[test]
+fn cuda_has_some_functions_of_its_own() {
+    let source = "const gamma: float = 2.4
+export func it(a: float32) -> (float32, float32, float32) = (a.pow(1.0 / gamma), a.pow(-0.1), a.pow(0.5))
+export func angle(a: float) -> deg = a.asin()";
+    let program = compile(source);
+    let funcs = ["it", "angle"].map(|name| find(&program, name));
+    let text = |language| {
+        let module = translate(&program, &funcs, language);
+        module.expect("both only compute").text
+    };
+    let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
+    for exponent in ["0.4166666666666667", "(-0.1)", "0.5f"] {
+        let call = format!("mo_pow_float32(a_l0, {exponent})");
+        assert!(cuda.contains(&call), "{call} isn't in\n{cuda}");
+    }
+    assert!(cuda.contains("return mo_asin(a_l0);"), "{cuda}");
+    assert!(metal.contains("mo_pow(a_l0, 0.5f)"), "{metal}");
+    assert!(
+        !metal.contains("_float32") && !metal.contains("mo_asin"),
+        "{metal}"
+    );
+}
+
+/// `mosaic_c` makes C of the text for CUDA of a pixel. It knows these words, and none else that C doesn't have.
+#[test]
+fn text_of_a_pixel_for_cuda_is_almost_c() {
+    const KNOWN: &[&str] = &[
+        "__device__",
+        "__float_as_uint",
+        "__fsqrt_rn",
+        "__mulhi",
+        "__uint_as_float",
+    ];
+    let (program, cases) = common::cases();
+    for case in &cases {
+        let module = translate_pixel(&program, case.func, Language::Cuda);
+        let text = module.expect("every one could be").text;
+        for word in text.split(|c: char| !c.is_ascii_alphanumeric() && !"_.".contains(c)) {
+            let is_known = !word.starts_with("__") || KNOWN.contains(&word);
+            assert!(is_known && word != "double", "`{word}` is in\n{text}");
+            let has_point = word.starts_with(|c: char| c.is_ascii_digit()) && word.contains('.');
+            assert!(
+                !has_point || word.ends_with(['f', 'e']),
+                "{word} in\n{text}"
+            );
+        }
+        let mut names = BTreeSet::new();
+        for line in text.lines().filter(|line| line.starts_with("__device__")) {
+            let head = line.strip_prefix("__device__ static inline ");
+            let name = head.and_then(|head| head.split('(').next());
+            assert!(name.is_some() && names.insert(name), "{line}");
+        }
     }
 }

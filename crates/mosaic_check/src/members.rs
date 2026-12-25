@@ -546,6 +546,13 @@ impl<'a> Checker<'a> {
             )));
             return;
         }
+        if values
+            && self.is_key(ty)
+            && let Some(meant) = self.meant_of_key(&diagnostic, object, name)
+        {
+            self.report(meant);
+            return;
+        }
         if values && let Some(meant) = self.meant_elsewhere(&diagnostic, ty, name, object, env) {
             self.report(meant);
             return;

@@ -210,17 +210,19 @@ Fields, cases and members need nothing between them. A `,` can follow a field, b
 
 ```grammar
 Type        = (FuncType | TupleType | NamedType) (<same-line> ("?" | "??"))*
-FuncType    = "async"? "(" (Type ("," Type)* ","?)? ")" "->" <joined> Type
+FuncType    = "async"? "(" (FuncPart ("," FuncPart)* ","?)? ")" "->" <joined> Type
+FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
 TypeArgs    = <same-line> "<" Type ("," Type)* ">"
 ```
 
+The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.
 `(T)` is the type `T`; parentheses only group. `()` is not a type.
 A function type takes everything to its right, so `(int) -> int?` returns an optional, and `((int) -> int)?` is an optional function.
 `T??` is an optional of an optional, though it is written with the token `??`.
 
-#error-rule("syntax.type")[A type is needed, and what is there isn't one: `[int]`, `int | none`, `()`, or a function type with named parameters.]
+#error-rule("syntax.type")[A type is needed, and what is there isn't one: `[int]`, `int | none`, `()`, or a tuple type with names for its parts.]
 
 == Components and services <grammar-components>
 
@@ -334,7 +336,7 @@ Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Setting | Targets | Route | AppProvide | Window)* "}"
+                (";" | Setting | Targets | Route | AppProvide | Window | Handler)* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
 Route       = "route" string "=>" Expr

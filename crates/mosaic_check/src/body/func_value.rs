@@ -54,6 +54,9 @@ impl<'a> Body<'_, 'a> {
             self.report(super::asset::not_called(wanted, span));
             return self.error(span);
         }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background_as_value(span);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);
@@ -82,6 +85,10 @@ impl<'a> Body<'_, 'a> {
         }
         let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
         self.follow(&sig.generics, &unknowns, &mut known, &fixed);
+        let is_wrong = function.is_some_and(|f| self.c.has_error(f));
+        if known.contains(&None) && (is_wrong || self.quiet_implied || self.has_wrong_head(&sig)) {
+            return self.error(span);
+        }
         if let Some(missing) = known.iter().position(Option::is_none) {
             let name = sig.generics[missing].name;
             self.report(

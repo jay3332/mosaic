@@ -65,7 +65,8 @@ static bool removed(const mos_frame *f);
 typedef struct {
   mos_frame **items;
   uint32_t count, room;
-  bool mixed; // not in order
+  uint32_t done; // so many at the start had their turn in this pass, and may be gone
+  bool mixed;    // the others aren't in order
 } row;
 
 static void row_add(row *r, mos_frame *f) {
@@ -75,21 +76,21 @@ static void row_add(row *r, mos_frame *f) {
     r->items = r->items ? mos_realloc(r->items, r->room * sizeof *r->items, size) : mos_alloc(size);
     r->room = room;
   }
-  if (r->count && !r->mixed) r->mixed = removed(r->items[r->count - 1]) || order(r->items[r->count - 1], f) > 0;
+  if (r->count > r->done && !r->mixed) r->mixed = removed(r->items[r->count - 1]) || order(r->items[r->count - 1], f) > 0;
   mos_keep(f);
   r->items[r->count++] = f;
 }
 
 static void row_free(row *r) {
   if (r->items) mos_free(r->items, r->room * sizeof *r->items);
-  *r = (row){NULL, 0, 0, false};
+  *r = (row){NULL, 0, 0, 0, false};
 }
 
-static void row_sort(row *r, uint32_t from) {
+static void row_sort(row *r) {
   if (!r->mixed) return;
   r->mixed = false;
   // What was removed has no place any more: the frames around it may be gone.
-  uint32_t kept = from;
+  uint32_t kept = r->done, from = kept;
   for (uint32_t i = from; i < r->count; i++) {
     if (removed(r->items[i])) mos_frame_drop(r->items[i]);
     else r->items[kept++] = r->items[i];
@@ -117,7 +118,6 @@ static void row_sort(row *r, uint32_t from) {
 // Making and removing -------------------------------------------------------------------------------------------------
 
 static row queue, later, unseen; // to update in this pass and in the next, and frames that wait for their first layout
-static uint32_t queue_at;        // how many of `queue` this pass has updated
 static mos_frame place;          // not a frame, but where the pass is: at view `pos`, or item `index` of it, of the frame `up`. Null between passes
 static struct {
   mos_inst *inst;
@@ -283,7 +283,7 @@ static void spread(void) {
 
 static bool start(bool fetch) {
   bool started = false;
-  row_sort(&queue, 0);
+  row_sort(&queue);
   for (uint32_t i = 0; i < queue.count; i++) {
     mos_frame *f = queue.items[i];
     bool (*start_changed)(mos_inst *) = fetch ? f->kind->fetch : f->kind->watch;
@@ -292,7 +292,7 @@ static bool start(bool fetch) {
     // It may have changed more, which counts from here on.
     spread();
     if (!queue.mixed) continue;
-    row_sort(&queue, 0);
+    row_sort(&queue);
     for (i = 0; queue.items[i] != f;) i++;
   }
   return started;
@@ -338,11 +338,11 @@ static bool is_around_place(const mos_frame *f) {
 // Updates what is waiting, in the order of the tree, as far as the place where the pass is, or everything.
 static void walk(bool all) {
   for (;;) {
-    row_sort(&queue, queue_at);
-    if (queue_at == queue.count) return;
-    mos_frame *f = queue.items[queue_at];
+    row_sort(&queue);
+    if (queue.done == queue.count) return;
+    mos_frame *f = queue.items[queue.done];
     if (!removed(f) && !all && order(&place, f) < 0) return;
-    queue_at++;
+    queue.done++;
     if (!removed(f) && !all && is_around_place(f)) {
       // It has changed while it was made, and its views aren't all there yet.
       row_add(&later, f);
@@ -362,23 +362,39 @@ static void walk(bool all) {
 void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index) {
   if (!place.up) return;
   place.up = f, place.pos = (uint16_t)pos, place.index = index;
-  if (queue_at < queue.count) walk(false);
+  if (queue.done < queue.count) walk(false);
 }
 void mos_walk(mos_frame *f, uint32_t pos) { mos_walk_item(f, pos, 0); }
 
 static void update_views(void) {
   walk(true);
-  queue.count = 0, queue.mixed = false, queue_at = 0;
+  queue.count = queue.done = 0, queue.mixed = false;
   row all = queue;
   queue = later, later = all;
 }
 
 enum { MOST_ROUNDS = 100 };
 static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
-static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "what the program does in this turn leads to more of the same, without an end", at); }
-void mos_due(mos_at at) {
-  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless(at);
+
+// What the program began last by itself in this turn. If it never comes to an end, that is most likely why.
+static const char *begun;
+static mos_at begun_at;
+static bool handled; // in the turn that `mos_settle` will end
+
+static MOS_NORETURN MOS_COLD void endless(void) {
+  mos_stop_text("turn.endless", begun ? begun : "what the program does in this turn leads to more of the same, without an end", begun ? begun_at : 0);
 }
+static void begins(const char *what, mos_at at) {
+  begun = what, begun_at = at;
+  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
+}
+void mos_due(mos_at at) { begins("this `watch` starts again and again, because what it changes leads back to what it watches", at); }
+void mos_due_load(mos_at at) { begins("this `async computed` starts again and again, because what it leads to changes what it uses", at); }
+void mos_handles(void) {
+  begun = "this runs again and again, because what it changes leads to the same event", begun_at = 0;
+  handled = true;
+}
+const char *mos_begun(void) { return begun; }
 
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
@@ -393,14 +409,16 @@ void mos_settle(void) {
 #endif
     return;
   }
+  if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
+  handled = false;
   for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
-    if (over && mos_tasks_ready()) endless(0);
+    if (over && mos_tasks_ready()) endless();
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
-    if (over && (watched || fetched || views_wait())) endless(0);
+    if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
   rounds = 0;
@@ -415,10 +433,10 @@ bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || la
 bool mos_mounted(void) {
   if (!unseen.count) return false;
   row now = unseen;
-  unseen = (row){NULL, 0, 0, false};
+  unseen = (row){NULL, 0, 0, 0, false};
   // Frames got their place in the tree after they were noted.
   now.mixed = true;
-  row_sort(&now, 0);
+  row_sort(&now);
   bool ran = false;
   for (uint32_t i = 0; i < now.count; i++) {
     mos_frame *f = now.items[i];
@@ -486,6 +504,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
   if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
   if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
@@ -681,9 +700,11 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
   for (mos_link *link = source->links; link; link = link->next) {
     mos_frame *f = &link->who->frame;
     uint32_t dirty = follow(link, cells).dirty;
-    if (f->flags & MOS_FRAME_REMOVED || !(dirty & ~f->dirty)) continue;
-    news = true;
+    if (f->flags & MOS_FRAME_REMOVED || !dirty) continue;
+    // A computed cell that code reads early notes its bits in `dirty` too, but queues nothing.
     if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
+    else if (!(dirty & ~f->dirty)) continue;
+    news = true;
     f->dirty |= dirty;
   }
   return news;

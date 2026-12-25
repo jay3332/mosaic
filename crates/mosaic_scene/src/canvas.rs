@@ -168,6 +168,12 @@ impl<'a> Canvas<'a> {
         self.drawing
     }
 
+    /// Calls a function with every picture that has been painted so far. A host that counts who shows them asks this at the end of
+    /// [`Host::draw`](crate::Host::draw).
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        self.drawing.each_image(f);
+    }
+
     /// Notes that the next step covers this at most.
     fn covers(&mut self, area: PxRect) {
         let area = both(&self.now.m.bounds(&area), &self.now.clip);
@@ -611,6 +617,38 @@ impl Drawing {
                 Step::Pixels(pixels) => pixels.pictures.iter().for_each(|image| f(*image)),
                 _ => {}
             }
+        }
+    }
+
+    /// Calls a function with every picture that it paints somewhere, and the size it has there in px.
+    pub fn each_place(&self, f: &mut dyn FnMut(ImageRef, Size)) {
+        let mut now = Affine::IDENTITY;
+        let mut saved = Vec::new();
+        for step in &self.steps {
+            let (paint, area) = match step {
+                Step::Save => {
+                    saved.push(now);
+                    continue;
+                }
+                Step::Restore => {
+                    now = saved.pop().unwrap_or(now);
+                    continue;
+                }
+                Step::Transform(m) => {
+                    now = now.then_inner(m);
+                    continue;
+                }
+                Step::Image(image, rect) => (&Paint::Picture(*image), rect.px()),
+                Step::FillRect(rect, paint, _) => (paint, rect.px()),
+                Step::FillCircle(_, radius, paint) => {
+                    (paint, PxRect::new(0.0, 0.0, radius * 2.0, radius * 2.0))
+                }
+                Step::FillPath(path, _, paint) => (paint, path.bounds()),
+                _ => continue,
+            };
+            let by = now.max_scale();
+            let size = Size::new(area.width() * by, area.height() * by);
+            fill::each_image(paint, &mut |image| f(image, size));
         }
     }
 

@@ -624,11 +624,13 @@ impl Tracer<'_> {
 /// Names what isn't followed.
 fn name_of(kind: &ExprKind) -> &'static str {
     match kind {
-        ExprKind::Cell(_) | ExprKind::ServiceCell(..) => "a value of a component",
+        ExprKind::Cell(_) | ExprKind::Known(_) | ExprKind::ServiceCell(..) => {
+            "a value of a component"
+        }
         ExprKind::Token(_) => "a value of the theme",
         ExprKind::CallService(..) => "a call of a service",
         ExprKind::Emit(..) => "an event",
-        ExprKind::Await(_) | ExprKind::Spawn(_) => "a task",
+        ExprKind::Await(_) | ExprKind::Spawn(_) | ExprKind::Background(..) => "a task",
         ExprKind::Json(..) => "JSON",
         _ => "an expression of this kind",
     }

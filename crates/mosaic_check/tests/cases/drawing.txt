@@ -41,10 +41,28 @@ layout Steps(by: px) {
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
 
-## the own size of a drawing and of a layout
-draw Dot { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, self.width / 4, #ff0000) } }
+## the own size of a drawing, of a layout and of a gesture
+draw Dot {
+  func paint(canvas: Canvas, area: Size) { canvas.fill_circle(area.center, self.width / 4, #ff0000); more(canvas) }
+  func more(canvas: Canvas) { canvas.fill_circle(Point(1px, 1px), self.height, #ff0000) }
+}
 layout Wide { func arrange(children: List<Child>, limits: Limits) -> Size { return Size(self.width / 2, self.height / 2) } }
+gesture Edge {
+  event reached()
+  when idle { on pointer_down(p) { if p.position.x > self.width - 8px { reached() } } }
+}
 component Page { Column { Dot(size: 20px); Wide { "a" } } }
+>> layout.no_component 2:76 `self.width`: a drawing has no `self.width`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.width`, and can give it to other functions
+>>   fix (likely): use `area.width`: 2:76 `self.width` -> `area.width`
+>> layout.no_component 3:67 `self.height`: a drawing has no `self.height`
+>>   note: `paint(canvas, size)` and `pixel(at, size)` get the size, as in `size.height`, and can give it to other functions
+>> layout.no_component 5:89 `self.width`: a layout has no `self.width`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.width`, and gives the size
+>> layout.no_component 5:105 `self.height`: a layout has no `self.height`
+>>   note: a `layout` decides its size itself: `arrange(children, limits)` gets what there is room for, as in `limits.height`, and gives the size
+>> layout.no_component 8:54 `self.width`: a gesture has no `self.width`
+>>   note: the pointer brings the size of the view: `p.view_size.width` in `on pointer_down(p) { … }`
 
 ## a shader
 draw Aurora(time: Duration, low: Color, high: Color) {
@@ -315,10 +333,53 @@ test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
 >> gpu.unsupported 4:102 `of.at(0.0, 0.0)`: pictures can only be read in `pixel`
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 9:20 `twice(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 12:55 `light(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 16:27 `light(image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## pictures through a trait
+trait Bright {
+  func bright() -> float
+  func twice() -> float = self.bright() * 2.0
+}
+extend image: Bright { func bright() -> float = float(self.value(0.1, 0.2)) }
+extend int: Bright { func bright() -> float = float(self) }
+func any<T: Bright>(x: T) -> float = x.bright()
+func all<T: Bright>(xs: List<T>) -> List<float> = xs.map(x => x.bright())
+struct Named { of: image  name: string }
+extend Named: Comparable { func compare(other: Named) -> Order = any(self.of).compare(any(other.of)) }
+component Show<T: Bright> { property x: T; Text("${x.bright()}") }
+draw Lit(of: image) { func pixel(at: Point, size: Size) -> Color = #ffffff.mix(#000000, 100% * (any(of) + of.twice())) }
+component Page {
+  property sky: image
+  property named: List<Named>
+  Column {
+    Text("${any(3)} ${any(sky)} ${sky.twice()} ${all([sky]).count} ${all([1, 2]).count}")
+    for one in named.sorted() { Text(one.name) }
+    Show(3)
+    Show(sky)
+    Lit(sky, size: 10px)
+  }
+}
+>> gpu.unsupported 11:52 `x.bright()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:23 `any(sky)`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:35 `sky.twice()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 17:50 `all([sky])`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 18:16 `named.sorted()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## what pictures can't do in a shader
@@ -497,6 +558,7 @@ draw Glow(center: Point = Point(0px, 0px), light: float3 = float3(0.0, 1.0, 0.0)
 >>   fix (likely): use `normalized`: 4:20 `normalize()` -> `normalized`
 >> name.unknown 5:18 `length`: there is no name `length` here
 >>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
+>>   fix (likely): call it on the `float3`: 5:18 `length(light)` -> `light.length`
 >> name.unknown 5:34 `dot`: there is no name `dot` here
 >>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
 >> name.unknown 5:51 `mix`: there is no name `mix` here

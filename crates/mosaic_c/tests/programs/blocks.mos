@@ -350,3 +350,124 @@ test "a view of a program that was opened again" {
   view.find(.button, "file a").click()
   button.click()
 }
+
+/// Services that others follow, with computed cells that code reads before the change has gone around.
+service songs {
+  state opened = 0
+  state names: List<string> = []
+  computed count = names.count
+  func open(name: string) {
+    opened += 1
+    names = names.concat([name])
+  }
+}
+
+service desk_of_songs {
+  consume songs
+  state log: List<string> = []
+  computed title = "${songs.opened} songs"
+  computed last = songs.names.last ?? "nothing"
+  watch songs.opened { log = log.concat(["opened ${songs.opened}"]) }
+  watch title { log = log.concat(["title $title"]) }
+}
+
+component Titles {
+  consume desk_of_songs
+  Column { Text(desk_of_songs.title)  Text(desk_of_songs.last) }
+}
+
+component Songs {
+  consume songs
+  consume desk_of_songs
+  state seen: List<string> = []
+  computed words = desk_of_songs.log.join(", ")
+  Column {
+    Button(on click => {
+      songs.open("a")
+      seen = [desk_of_songs.title, desk_of_songs.last, words]
+    }) { "Open" }
+    Text(seen.join(" / "))
+    Titles()
+    Text(words)
+    Text("${songs.opened} opened")
+  }
+}
+
+test "a value that is computed before others hear of it" {
+  let view = render Songs()
+  expect view.text == "Open\n0 songs\nnothing\n0 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n1 songs / a / \n1 songs\na\nopened 1, title 1 songs\n1 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n2 songs / a / opened 1, title 1 songs\n2 songs\na\nopened 1, title 1 songs, opened 2, title 2 songs\n2 opened"
+}
+
+
+async func letters_of(name: string) -> int = name.count
+
+component Letter {
+  property name: string
+  async computed count = letters_of(name)
+  Text("$name ${count.value ?? 0}")
+}
+
+component Freshly {
+  property name: string
+  property view: (string) -> View
+  Box { for one in [name] key one { view(one) } }
+}
+
+/// The view that waits for its update goes away before its turn, and the new one loads something at once.
+component Letters {
+  state name = "ana"
+  Column {
+    Button(on click => name += "s") { "Next" }
+    Freshly(name, view: name => Letter(name: name))
+  }
+}
+
+test "a view that goes away while it waits for its update" {
+  let view = render Letters()
+  expect view.text == "Next\nana 3"
+  view.find(.button, "Next").click()
+  expect view.text == "Next\nanas 4"
+}
+
+enum Part { case text(string)  case quote(List<Part>)  case list(List<List<Part>>) }
+
+/// Only a value everywhere, and the first use is one.
+func sketch(part: Part) -> string = match part {
+  case text(t) => t
+  case quote(parts) => "> " + parts.map(sketch).join(" ")
+  case list(items) => items.map(i => i.map(sketch).join("+")).join(", ")
+}
+
+func sketched(parts: List<Part>) -> string = parts.map(sketch).join("; ")
+
+service sketches {
+  state mark = 1
+  func next() { mark += 1 }
+  func draw(part: Part) -> string = match part {
+    case text(t) => "$t$mark"
+    case quote(parts) => "> " + parts.map(draw).join(" ")
+    case list(items) => items.map(i => i.map(draw).join("+")).join(", ")
+  }
+  func drawn(parts: List<Part>) -> string = parts.map(draw).join("; ")
+}
+
+component Sketches {
+  consume sketches
+  property parts: List<Part>
+  Column {
+    Text(sketched(parts))
+    Text(sketches.drawn(parts))
+    Button(on click => sketches.next()) { "Mark" }
+  }
+}
+
+test "functions that give themselves to others" {
+  let parts: List<Part> = [.list([[.text("a"), .quote([.text("b"), .text("c")])], [.text("d")]]), .text("e")]
+  let view = render Sketches(parts: parts)
+  view.find(.button, "Mark").click()
+  expect view.text == "a+> b c, d; e\na2+> b2 c2, d2; e2\nMark"
+}

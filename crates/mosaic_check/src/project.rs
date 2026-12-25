@@ -301,8 +301,8 @@ impl Project {
     }
 
     /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, for what needs no import, as most of the standard library, and for
-    /// files with data.
+    /// under the name `charts`. `None` if it can't be imported there, for what needs no import, as nearly all of the standard library,
+    /// and for files with data.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
         if SourceMap::is_found(file) || SourceMap::is_found(from) {
             return None;

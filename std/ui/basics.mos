@@ -402,7 +402,7 @@ export component Avatar {
         Text(
           letters,
           hidden: true,
-          overflow: .clip,
+          overflow: .ellipsis,
           font: font.label.with(
             size: diameter * if diameter < 24px { 0.5 } else { 0.38 },
             line: diameter * 0.5,
@@ -676,7 +676,7 @@ export component Stat {
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
   /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
-  computed longest = value.split(" ").map(word => font.title.numeric.measure(word).width).max()
+  computed longest = font.title.numeric.longest_word(value)
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
     Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
@@ -684,7 +684,7 @@ export component Stat {
       if change != "" {
         Text(
           change,
-          min_width: 0px,
+          min_width: min(font.label.numeric.longest_word(change), 120px),
           font: font.label.numeric,
           color: match tone {
             case neutral => color.text_muted
@@ -699,6 +699,14 @@ export component Stat {
     if note != "" {
       Text(note, font: font.small.numeric, color: color.text_muted)
     }
+  }
+}
+
+test "a value with a hyphen or in Chinese wraps before it sticks out" {
+  for value in ["2026-Kubernetes-Production", "一百二十三万四千五百六十七"] {
+    let view = render Stat(id: "stat", label: "Name", value: value)
+    view.resize(width: 150px, height: 200px)
+    expect view.by_id("stat").bounds.height > 2 * font.title.line
   }
 }
 

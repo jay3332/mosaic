@@ -2,11 +2,9 @@
 
 ---
 
-
 === nothing but space
 ⏎⏎  ⏎
 ---
-
 
 === spaces between tokens
 const a:int=1+2 *3
@@ -1064,3 +1062,10 @@ enum Block { case heading(words:string,number:string="",int=2)
   case line(int  =  3,) }
 ---
 enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }
+
+=== names in a function type
+type G=async(a:int,(string),rest:List<int>,)->void
+struct A { cell:((left:int , right  :  int)->int)? }
+---
+type G = async (a: int, (string), rest: List<int>) -> void
+struct A { cell: ((left: int, right: int) -> int)? }

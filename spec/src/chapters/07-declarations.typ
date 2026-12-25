@@ -123,8 +123,7 @@ So a new version of a dependency or of the library never changes which module an
 === The prelude <declarations-prelude>
 
 The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except for those of the standard modules with a name:
-- `json` is `core/json.mos`. Its functions are `json.encode` and `json.decode`. Its name belongs to the prelude, so they work everywhere; `import json` is allowed and changes nothing. Its other items are in the prelude.
-- `url` is `core/url.mos`. Its functions are `url.encode` and `url.decode`. For its name and its other items, the same holds as for `json`.
+- `json` is `core/json.mos`, and `url` is `core/url.mos`. Their names belong to the prelude, so `json.encode(x)` and `url.encode(s)` work everywhere; `import json` and `import url` are allowed and change nothing. The other items of `core/json.mos` and `core/url.mos` are in the prelude.
 - `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.

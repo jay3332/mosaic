@@ -1,7 +1,7 @@
 //! Clocks and timers.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use super::Runtime;
 use crate::Value;
@@ -17,16 +17,26 @@ pub(crate) struct TestTime {
     pub now: Option<f64>,
 }
 
-/// A task that waits for a time.
+/// Something that waits for a time.
 pub(super) struct Timer {
     pub due: f64,
     /// Those that are due at the same time go on in this order.
     pub number: u64,
     /// The `TestClock` that has to come to this time, or the clock of the platform.
     pub clock: Option<Rc<Scope>>,
-    pub task: Rc<Task>,
-    /// It waits for the next frame, and gets the time that has passed.
-    pub is_frame: bool,
+    pub wakes: Wakes,
+}
+
+/// What happens when the time has come.
+pub(super) enum Wakes {
+    /// A task goes on, and gets this.
+    Task(Rc<Task>, Value),
+    /// A task goes on that waits for the next frame, and gets the time that has passed.
+    Frame(Rc<Task>),
+    /// The work in the background with the number of the timer arrives.
+    Work,
+    /// The run of the `async computed` at this place of an instance has been out of date for too long.
+    Load(Weak<Scope>, usize),
 }
 
 /// Everything that waits for a time, in order.
@@ -119,14 +129,30 @@ impl Runtime {
             if self.stopped.is_some() {
                 return;
             }
-            if let Some(timer) = self.timers.take(number) {
-                timer.task.pending.take();
-                let gives = if timer.is_frame {
-                    Value::Float(now - timer.due + TEST_FRAME)
-                } else {
-                    Value::Void
-                };
-                self.go_on("a timer", &timer.task, gives);
+            let Some(timer) = self.timers.take(number) else {
+                continue;
+            };
+            match timer.wakes {
+                Wakes::Task(task, gives) => {
+                    task.pending.take();
+                    self.go_on("a timer", &task, gives);
+                }
+                Wakes::Frame(task) => {
+                    task.pending.take();
+                    let gives = Value::Float(now - timer.due + TEST_FRAME);
+                    self.go_on("a timer", &task, gives);
+                }
+                Wakes::Work => {
+                    self.go_on_with(number, None);
+                }
+                Wakes::Load(scope, at) => {
+                    if let Some(scope) = scope.upgrade() {
+                        self.turn("a timer", |rt| {
+                            rt.load_is_late(&scope, at);
+                            Ok(())
+                        });
+                    }
+                }
             }
         }
     }
@@ -144,8 +170,7 @@ mod tests {
                 due,
                 number,
                 clock: None,
-                task: Task::new(None),
-                is_frame: false,
+                wakes: Wakes::Task(Task::new(None), Value::Void),
             });
         }
         assert_eq!(timers.first(None), Some(-1.0));

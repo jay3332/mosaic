@@ -432,7 +432,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The event of the component around that reports changes of one of its properties.
-    fn event_of_property(&self, cell: CellId) -> Option<usize> {
+    pub(in crate::body) fn event_of_property(&self, cell: CellId) -> Option<usize> {
         let (comp, _) = self.here();
         let of = &self.c.program.comps[comp];
         let events = of.events.iter();
@@ -484,14 +484,21 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
+        let inside = self.value_inside(has).filter(|inside| *inside == needs);
         let (has, needs) = (self.show(has), self.show(needs));
+        let diagnostic = Diagnostic::error(
+            "bind.type",
+            at,
+            format!("this is a `{has}`, and `{name}` is a `{needs}`"),
+        );
+        if inside.is_some() {
+            // `bind text` for a `History<string>`
+            let title = "bind its `value`";
+            self.report(diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".value"));
+            return;
+        }
         self.report(
-            Diagnostic::error(
-                "bind.type",
-                at,
-                format!("this is a `{has}`, and `{name}` is a `{needs}`"),
-            )
-            .note("a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it"),
+            diagnostic.note("a value that is bound goes both ways, so both have the same type; pass the value and handle the event to convert it"),
         );
     }
 

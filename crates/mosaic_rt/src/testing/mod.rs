@@ -33,7 +33,7 @@ use mosaic_scene::NodeId;
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
-use crate::core::{mos_end, mos_mounted, mos_settle, turn};
+use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, Sharing};
 use crate::runtime::{Main, at_work, with};
@@ -75,6 +75,7 @@ pub(crate) struct Look {
     dark: i8,
     reduced_motion: i8,
     right_to_left: i8,
+    can_hover: i8,
     motion: i8,
     theme: i16,
 }
@@ -281,7 +282,12 @@ fn do_what_is_left() -> Result<bool, Trap> {
         }
         frames += 1;
         if frames > FRAMES {
-            return endless("the program needs one frame after the other, without an end");
+            // SAFETY: it is a text that stays, or null.
+            let begun = unsafe { mos_begun().as_ref().map(|text| CStr::from_ptr(text)) };
+            let begun = begun.and_then(|text| text.to_str().ok());
+            return endless(
+                begun.unwrap_or("the program needs one frame after the other, without an end"),
+            );
         }
         for window in open {
             let mut next = busy(|| turns::layout(window, time::of_window(window))).next;
@@ -331,7 +337,7 @@ fn give_answer() -> bool {
         match came {
             Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, &answer),
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
-            Some(Arrival::Picture(number, pixels)) => crate::images::came(number, pixels),
+            Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             Some(Arrival::StorageProblem) => turns::storage_problem(),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..)) => {}
@@ -400,6 +406,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             dark: -1,
             reduced_motion: -1,
             right_to_left: -1,
+            can_hover: -1,
             motion: -1,
             theme: -1,
         },

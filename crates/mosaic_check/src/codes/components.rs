@@ -614,6 +614,25 @@ draw Bar(part: Ratio, tint: Color) {
 }
 "#,
     ),
+    error(
+        "layout.no_component",
+        "Only a component knows its own size",
+        "`self.width` and `self.height` are the size of a component. A `draw` gets its size as a parameter of `paint` and `pixel`, a `layout` gets the limits and says how large it is, and the handlers of a `gesture` find the size of the view in `view_size` of the pointer.",
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, self.width / 4, tint)
+  }
+}
+"#,
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, size.width / 4, tint)
+  }
+}
+"#,
+    ),
     warning(
         "layout.no_size",
         "The line has no length",

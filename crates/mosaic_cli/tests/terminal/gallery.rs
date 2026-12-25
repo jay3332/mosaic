@@ -90,6 +90,9 @@ fn pages() {
         ("T", "charts", "This week"),
         ("D", "dates", "Departure"),
         ("Y", "layers", "Said: nothing"),
+        ("R", "rows", "Also at night"),
+        // Last, because the details beside it take the keys.
+        ("E", "events", "About Kyoto"),
     ];
     let show = |kind: Kind| {
         let mut play = Play::new(&gallery(), kind, SIZE);
@@ -173,18 +176,18 @@ fn text_fields() {
 fn choices() {
     let mut play = open(DARK, SIZE, "O", "Remember me");
     tab_to(&mut play, "Send news");
-    assert!(from(&play, "[]").ends_with("Send news") || from(&play, "[]").contains("Send news"));
+    assert!(from(&play, "[ ]").starts_with("[ ] Send news"));
     play.press("Space");
-    play.wait_for("✓  Send news");
+    play.wait_for("▐✓▌ Send news");
     play.click("Send news", 2);
-    play.wait_for("[] Send news");
+    play.wait_for("[ ] Send news");
     // Arrows move within a group, and Enter or Space choose.
-    tab_to(&mut play, "● Medium");
+    tab_to(&mut play, "◉ Medium");
     play.press("Down Space");
-    play.wait_for("● Large");
+    play.wait_for("◉ Large");
     play.sees("○ Medium");
     play.press("Up Up Space");
-    play.wait_for("● Small");
+    play.wait_for("◉ Small");
     // A slider by keys and with the mouse.
     let volume = |play: &Play| {
         let (_, y) = at(play.screen(), "Volume");
@@ -193,7 +196,7 @@ fn choices() {
     assert!(volume(&play).contains("30"), "{}", volume(&play));
     let (left, y) = at(play.screen(), "Volume");
     let start = (left..120)
-        .find(|x| play.screen().cell(*x, y + 1).text == "▌")
+        .find(|x| play.screen().cell(*x, y + 1).text == "●")
         .expect("a thumb");
     play.drag((start, y + 1), (start + 20, y + 1));
     play.rest(200);
@@ -276,6 +279,83 @@ fn lists_and_panes() {
     assert_eq!(at(play.screen(), "What plan").0, inside + 10);
     play.click("More about this trip", 1);
     play.wait_for("The train leaves at nine.");
+    assert_eq!(play.quit(), "");
+}
+
+/// Rows that are chosen, rows with something in them, and tiles.
+#[test]
+fn rows() {
+    let mut play = open(DARK, SIZE, "R", "1 selected");
+    // The boxes in front of rows look like any other.
+    play.sees("▐✓▌  Ben Okafor");
+    play.sees("[ ]  Ana de Vries");
+    play.click("[ ]  Ana de Vries", 1);
+    play.wait_for("2 selected");
+    play.sees("▐✓▌  Ana de Vries");
+    play.click("All 4", 1);
+    play.wait_for("4 selected");
+    // Archive is a button that does something, and the cross in front of the words chooses nothing.
+    play.click("Archive", 1);
+    play.wait_for("Opened: archive");
+    let (x, y) = at(play.screen(), "4 selected");
+    let crossed = (0..x).rfind(|&x| play.screen().cell(x, y).text == "×");
+    play.click_at((crossed.expect("a cross"), y));
+    play.wait_for("0 selected");
+    // The whole row is the switch, and what is below it shows the same.
+    play.sees("▐✓▌ Also at night");
+    play.click("Only while the app", 1);
+    play.wait_for("[ ] Also at night");
+    play.click("Also at night", 1);
+    play.wait_for("▐✓▌ Also at night");
+    play.click("Noon", 1);
+    play.wait_for("Opened: Noon");
+    assert_eq!(play.quit(), "");
+}
+
+/// A list that is always open, and details beside the content or over it.
+#[test]
+fn events() {
+    let mut play = open(LIGHT, SIZE, "E", "About Kyoto");
+    play.sees("Tue 07:45 ●  On its way");
+    play.sees("minutes");
+    // Beside the content, both can be used.
+    play.click("Lisbon", 1);
+    play.wait_for("About Lisbon");
+    play.press("Down");
+    play.wait_for("About Oslo");
+    play.sees("Content for Oslo");
+    // A narrow window has the details over it.
+    play.resize((80, 40));
+    play.rest(500);
+    play.sees("About Oslo");
+    play.press("Escape");
+    play.wait_without("About Oslo");
+    play.sees("Content for Oslo");
+    assert_eq!(play.quit(), "");
+}
+
+/// Pictures over the whole window.
+#[test]
+fn photos() {
+    let mut play = open(DARK, SIZE, "Y", "Said: nothing");
+    play.click("Photos", 1);
+    play.wait_for("Noon in Lisbon");
+    play.press("Right");
+    play.wait_for("Evening in Lisbon");
+    play.press("End");
+    play.wait_for("Night in Lisbon");
+    // There is a sun in it.
+    play.rest(500);
+    let screen = play.screen();
+    let is_yellow = |color: Color| matches!(color, Color::Rgb(c) if c >> 16 > 220 && (c >> 8 & 255) > 180 && c & 255 < 160);
+    let cells = (0..screen.height).flat_map(|y| (0..screen.width).map(move |x| (x, y)));
+    let yellow = cells.filter(|&(x, y)| {
+        let pen = &screen.cell(x, y).pen;
+        is_yellow(pen.fg) || is_yellow(pen.bg)
+    });
+    assert!(yellow.count() > 20, "{}", screen.text());
+    play.press("Escape");
+    play.wait_for("Said: nothing");
     assert_eq!(play.quit(), "");
 }
 

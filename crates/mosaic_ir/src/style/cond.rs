@@ -13,6 +13,8 @@ pub enum Cond {
     Dark,
     /// The person asked for less motion.
     ReducedMotion,
+    /// The main pointer can hover: it is no finger.
+    CanHover,
     /// The width given to the root node of the component is in this range.
     SelfWidth(Widths),
     /// The width of the window is in this range.

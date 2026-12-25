@@ -270,6 +270,7 @@ explore Card {
   across dark in [false, true]
   across direction in [.left_to_right, .right_to_left]
   across reduced_motion in [true]
+  across can_hover in [true, false]
   across theme in [Base]
   judge contrast && balance
 }
@@ -288,9 +289,9 @@ explore Card {
 explore Text { vary dark in [true] }
 explore Unknown { vary dark in [true] }
 >> explore.target 4:15 `depth`: `self.depth` can't be set from outside
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >> explore.target 5:8 `titel`: `Card` has no property `titel`
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >>   fix (likely): use `title`: 5:8 `titel` -> `title`
 >> const.not_pure 6:32 `wide`: `wide` prints, so a list of values to try can't use it
 >>   note: constants are evaluated while compiling
@@ -595,6 +596,62 @@ component Card { Column { Image(asset("notes.md"), label: "Notes"); Image(asset(
 ## something else with the name `asset`
 struct Asset { text: string, names: List<string> }
 component Card { property asset: Asset; Column { Text(asset.text); for name in asset.names { Text(name) } } }
+
+## the last moment of an app
+service drafts {
+  state text = ""
+  func write(new: string) { text = new }
+}
+func note(problem: Problem) -> string = "${problem.code} ${problem.place} ${problem.message}"
+component App { consume drafts; Button(on click => drafts.write("a")) { drafts.text } }
+app Notes {
+  window Main { App() }
+  on stop(problem) {
+    storage.set("draft", drafts.text)
+    let _ = files.write("log.txt", note(problem))
+    print(problem.code)
+  }
+}
+
+## another word for the last moment
+component App { "a" }
+app Notes {
+  window Main { App() }
+  on crash(problem) { print(problem.code) }
+}
+>> event.unknown 4:6 `crash`: an app has the event `stop`, and no `crash`
+>>   fix (likely): write `stop`: 4:6 `crash` -> `stop`
+
+## what isn't a last moment
+service cloud { func save(text: string) }
+component App { "a" }
+app Notes {
+  window Main { App() }
+  on start { print("a") }
+  on stop(problem, more) {
+    await files.write("log.txt", problem.reason)
+    expect problem.code == "a"
+    let view = render App()
+    cloud.save("a")
+  }
+  on stop => print("b")
+}
+>> event.unknown 5:6 `start`: an app has the event `stop`, and no `start`
+>>   note: what is to happen at the start belongs into a `mount` of the component in the window, or of a service
+>> event.parameters 6:20 `more`: `stop` brings one value, the problem
+>> async.no_wait 7:5 `await`: `await` can only stand in code that can wait, such as an `async` function
+>> type.unknown_member 7:42 `reason`: `Problem` has no member `reason`
+>> test.outside_test 8:5 `expect`: `expect` can only stand in the block of a `test`
+>>   note: a program that can't go on calls `panic("…")`
+>> warning name.unused 9:9 `view`: nothing uses the name `view`
+>>   fix (likely): use `_` where a value isn't needed: 9:9 `view` -> `_`
+>> test.outside_test 9:16 `render`: `render` can only stand in the block of a `test`
+>>   note: a component is shown by writing it among the views of another one
+>> service.missing 10:5 `cloud.save("a")`: this needs the service `cloud`, and nothing provides it
+>>   1:9 `cloud`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { cloud: FakeCloud() }`
+>> event.duplicate 12:6 `stop`: this app already has `on stop`
+>>   6:6 `stop`: the first one is here
 
 ## a line of a terminal is high enough where there is nothing else
 app Lines {

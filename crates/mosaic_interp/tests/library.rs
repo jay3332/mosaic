@@ -7,7 +7,7 @@ use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::{Memory, StorageProblem};
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Look, Options, Runtime, Trap, Value};
+use mosaic_interp::{Code, Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
@@ -24,7 +24,7 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
 }
 
 /// A program as it is, and optimized.
-fn levels(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
+fn optimized(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -47,7 +47,7 @@ fn runtime(program: Rc<Program>) -> Runtime {
 
 /// Runs a program as it is, and optimized.
 fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
-    levels(program).map(|(level, program)| (level, runtime(program)))
+    optimized(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -76,11 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, optimized) in levels(&program) {
-        let mut all = Vec::new();
+    for (level, program) in optimized(&program) {
+        let mut found = Vec::new();
         for i in &tests {
-            // Each test is a program of its own.
-            let mut runtime = runtime(optimized.clone());
+            // Each is a program of its own, as in `mosaic test`: with a test, its services end.
+            let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -88,10 +88,10 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
-            all.push(all_printed(&mut runtime));
+            found.push(all_printed(&mut runtime));
         }
-        all.retain(|printed| !printed.is_empty());
-        assert_eq!(all.join("\n"), printed, "{level:?}");
+        found.retain(|printed| !printed.is_empty());
+        assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -391,6 +391,33 @@ export component App {
     assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
 }
 
+/// An SVG has as many pixels as it needs where it is shown, already in the first picture.
+#[test]
+fn drawings_are_sharp_in_every_size() {
+    let mut session = session(
+        r#"
+export component App {
+  // 8 px large, and its left half is red.
+  computed half = image.bytes("<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><path fill='red' d='M0 0h4v8H0z'/></svg>".to_bytes())
+  Row(size: .hug, background: #ffffff) {
+    Image(half, label: .decorative, size: 80px)
+    Box(size: 80px, background: .picture(half)) {}
+    Image(half, label: .decorative, size: 8px)
+  }
+}
+"#,
+        200.0,
+        80.0,
+    );
+    let picture = session.picture();
+    for (left, half) in [(0, 40), (80, 40), (160, 4)] {
+        let row = (0..2 * half).map(|x| picture.get(left + x, 40));
+        let red = row.take_while(|color| *color == 0xff00_00ff).count();
+        let next = picture.get(left + half, 40);
+        assert_eq!((red as i32, next), (half, 0xffff_ffff), "at {left}");
+    }
+}
+
 /// A video: each frame is a new picture, and what nobody shows any more is forgotten.
 #[test]
 fn a_new_picture_in_every_frame() {
@@ -491,6 +518,96 @@ fn services() {
     );
 }
 
+const BACKGROUND: &str = "got 13, now 310
+started
+a works
+a gave 27
+b works
+b gave 6
+42
+6 27 6 27
+not yet
+works for 10
+10 gave 27";
+
+#[test]
+fn background() {
+    let source = include_str!("library/background.mos");
+    check("background.mos", source, BACKGROUND);
+}
+
+/// A window keeps its pictures while a work runs that takes longer than one of them.
+#[test]
+fn a_long_work_leaves_time_for_pictures() {
+    let source = r#"
+app Long { window Main() { Page() } }
+component Page {
+  state sum = 0
+  mount {
+    sum = await in_background(() => {
+      print("begins")
+      return count_to(10000000)
+    })
+    print("$sum")
+  }
+  Text("$sum")
+}
+func count_to(most: int) -> int {
+  var sum = 0
+  for i in 1..most { sum += i % 7 }
+  return sum
+}
+"#;
+    let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(Rc::new(program), platform, Options::default());
+    runtime.start(None, 0.0);
+    let mut pictures = 0;
+    while pictures == 0 || runtime.wake_at().is_some() {
+        pictures += 1;
+        assert!(all_printed(&mut runtime).is_empty(), "it hasn't arrived");
+        assert!(pictures < 100_000, "it goes on");
+        runtime.frame(0, f64::from(pictures) * 16.0);
+        assert_eq!(runtime.stopped(), None);
+    }
+    assert!(pictures > 3, "{pictures}");
+    assert_eq!(all_printed(&mut runtime), "begins\n29999997");
+}
+
+/// What a work has printed comes with its value, and so does its stop.
+#[test]
+fn a_work_that_stops() {
+    let source = r#"
+component Page {
+  async func start() {
+    let work = spawn in_background(() => fail(1))
+    print("started")
+    print("${await work}")
+  }
+  Button("start", on click => start())
+}
+func fail(n: int) -> int {
+  print("works")
+  if n > 0 { panic("too much") }
+  return n
+}
+test "it stops" {
+  let view = render Page()
+  view.find(.button, "start").click()
+}
+"#;
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = compile(&Project::single("app.mos", source), &options);
+    for (level, mut runtime) in runtimes(&program) {
+        let trap = runtime.run_test(0).expect_err("it stops");
+        assert_eq!(trap.code().name(), "program.panic", "{level:?}");
+        assert_eq!(all_printed(&mut runtime), "started\nworks", "{level:?}");
+    }
+}
+
 /// What a service says when the program is over, whether it is opened again or not.
 const TESTS: &str = "\
 over after 2
@@ -526,6 +643,15 @@ fn result_of_test(source: &str) -> Result<(), Trap> {
     let platform = Box::new(Memory::default());
     let mut runtime = Runtime::new(program, platform, Options::default());
     runtime.run_test(test.expect("a test with this name"))
+}
+
+#[test]
+fn components_in_other_themes() {
+    check(
+        "other_themes.mos",
+        include_str!("library/other_themes.mos"),
+        "",
+    );
 }
 
 #[test]
@@ -759,6 +885,44 @@ fn optional_views() {
 #[test]
 fn handled_events() {
     check("handled.mos", include_str!("library/handled.mos"), "");
+}
+
+#[test]
+fn pointers_that_can_hover() {
+    check("can_hover.mos", include_str!("library/can_hover.mos"), "");
+}
+
+#[test]
+fn states_that_may_not_be() {
+    check("tristate.mos", include_str!("library/tristate.mos"), "");
+}
+
+#[test]
+fn written_beside_equals() {
+    check("written.mos", include_str!("library/written.mos"), "");
+}
+
+#[test]
+fn names_behind_none() {
+    check("arms.mos", include_str!("library/arms.mos"), "");
+}
+
+#[test]
+fn the_pointer_in_a_component() {
+    check(
+        "self_hovered.mos",
+        include_str!("library/self_hovered.mos"),
+        "",
+    );
+}
+
+#[test]
+fn components_in_the_background() {
+    check(
+        "without_a_view.mos",
+        include_str!("library/without_a_view.mos"),
+        "",
+    );
 }
 
 #[test]
@@ -1186,4 +1350,65 @@ export component App {
     }
     // Only the ends of lines and corners may differ, as icons have round ones.
     assert!(dark > 1500 && other < 60, "{dark} px, {other} differ");
+}
+
+const LAST_MOMENT: &str = r#"
+service drafts {
+  state text = ""
+  state count = 0
+  func write(new: string) {
+    text = new
+    let last = [1][new.count]
+    count = last
+  }
+}
+component App {
+  consume drafts, storage
+  state later = ""
+  watch drafts.text { later = drafts.text; storage.set("watched", later) }
+  Column {
+    Button(on click => drafts.write("a")) { "one" }
+    Button(on click => drafts.write("ab")) { "two" }
+  }
+}
+app Notes {
+  window Main { App() }
+  on stop(problem) {
+    storage.set("draft", "${drafts.text} ${drafts.count}")
+    storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}")
+    files.write("log.txt", problem.code)
+    drafts.write("abc")
+    storage.set("after", "never")
+  }
+}
+"#;
+
+#[test]
+fn a_program_that_stops_can_still_save_something() {
+    let project = Project::single("app.mos", LAST_MOMENT);
+    let program = Rc::new(compile(&project, &MonoOptions::app()));
+    let options = Options {
+        places: Some(Rc::new(|span| format!("app.mos:{}", span.start))),
+        ..Options::default()
+    };
+    let setup = Setup::default();
+    let platform = Box::new(Memory::default());
+    let mut session =
+        Session::start(program, platform, setup, options).expect("the setup is right");
+    let click: Action = r#"click "one""#.parse().expect("an action");
+    let trap = session.act(&click).expect_err("the program stops");
+    assert_eq!(trap.code(), Code::ListIndex);
+    let memory = session.platform::<Memory>().expect("it is this one");
+    let kept = |key: &str| memory.storage.get(key).map(|text| text.to_string());
+    let log = memory.files.read("log.txt").expect("it was written");
+    assert_eq!(log, b"list.index");
+    assert_eq!(kept("draft").as_deref(), Some("a 0"));
+    let place = LAST_MOMENT.find("[1][new.count]").expect("it is there");
+    let problem =
+        format!("list.index at app.mos:{place}: position 1 is outside of a list with 1 item");
+    assert_eq!(kept("problem"), Some(problem));
+    assert_eq!(kept("after"), None);
+    assert_eq!(kept("watched"), None);
+    // The first reason counts.
+    assert_eq!(session.stopped(), Some(&trap));
 }

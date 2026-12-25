@@ -59,8 +59,8 @@ pub(crate) struct InputState {
     last: Option<press::Last>,
     focus: focus::Focus,
     bars: bars::Shown,
-    /// Keys were used after the last press, so what gets the focus shows it.
-    by_key: bool,
+    /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
+    by_press: bool,
 }
 
 /// A pointer at a time.
@@ -360,6 +360,10 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
     ] {
         scene.nodes[ix].state &= !bit(what);
     }
+    if scene.nodes[ix].has(Flags::ASKED) {
+        let id = scene.nodes.id(ix);
+        scene.unsure.push(id);
+    }
 }
 
 /// Called in every frame once everything is laid out: other things may be under the pointer now, new layers take the
@@ -372,6 +376,11 @@ pub(crate) fn after_layout(scene: &mut Scene) {
         scene.update_hover(now);
     }
     scene.update_pressed();
+    for id in std::mem::take(&mut scene.unsure) {
+        if let Some(ix) = scene.there(id) {
+            scene.tell_state(ix);
+        }
+    }
     scene.update_hints(now);
     scene.update_cursor();
 }

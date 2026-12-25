@@ -267,6 +267,31 @@ func main() {
 >>   fix (likely): use `name`: 6:68 `nam` -> `name`
 >> name.unknown 7:18 `lost`: there is no name `lost` here
 
+## functions of components and services with type parameters of their own
+component Pair<K: Describable> {
+  property key: K
+  func show<T: Describable>(x: T) -> string = "$key$x"
+  func both<T: Describable>(x: T) -> string = show(x) + show("s") + self.show(key)
+  func two<A: Describable, B: Describable>(a: A, b: B) -> string = "$key $a $b"
+  func turned<A: Describable, B: Describable>(a: A, b: B) -> string = two(b, a)
+  func empty<T>() -> List<T> = []
+  Text(both(1) + turned(1, "s") + "${empty<K>().count + empty<int>().count}")
+}
+component Page { Pair(true) }
+
+## functions of components and services that are given the wrong type parameter
+service words {
+  func show<T: Describable>(x: T) -> string = "<$x>"
+  func both<T: Describable>(x: T) -> string = show(x) + show("s")
+}
+component Pair<K> {
+  property key: K
+  func only(key: K) -> int = 1
+  func wrong<T>(x: T) -> int = only(x)
+  Text("${only(key) + wrong(1)}")
+}
+>> type.mismatch 8:37 `x`: this is a `T`, and a `K` is expected
+
 ## a function with a type that does not exist
 func pick<A, B>(a: Missing9, make: (A) -> B, use: (B) -> int) -> int = use(make(a))
 func one() -> int = pick(1, make: x => "$x", use: s => s.count)

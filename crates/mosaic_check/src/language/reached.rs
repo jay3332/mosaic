@@ -46,6 +46,9 @@ impl Reached {
         } else {
             reached.all_of(program, project);
         }
+        if let Some(func) = &app.on_stop {
+            reached.func_id(func, None);
+        }
         for title in &notes.titles {
             reached.code(&title.code);
         }

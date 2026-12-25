@@ -21,6 +21,8 @@ pub(crate) struct Tokens<'a> {
     /// A module of each package that has a theme with the group.
     origins: Map<Symbol, Vec<ModuleId>>,
     pub infos: IndexVec<TokenId, TokenInfo<'a>>,
+    /// The one whose value is being checked. It can't be made from itself, so nothing suggests it there.
+    pub made: Option<TokenId>,
 }
 
 /// The first declaration of a token, next to [`mosaic_ir::Token`].
@@ -191,7 +193,7 @@ impl<'a> Checker<'a> {
         let (theme, def) = (info.theme, info.def);
         // What is wrong with the value is reported with the theme.
         let before = self.before();
-        let ty = self.token_code(theme, &ast.value, None).0.expr.ty;
+        let ty = self.token_code(theme, id, &ast.value, None).0.expr.ty;
         self.take_back(before, ast.value.span);
         self.program.tokens[id].ty = ty;
         self.index.definitions[def].meaning = Meaning::Type(ty);
@@ -201,7 +203,10 @@ impl<'a> Checker<'a> {
     /// The names in a group. The ones that are used most are declared first.
     fn names_in(&self, group: Symbol) -> Vec<&'static str> {
         let tokens = self.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (*id, name.as_str())).collect();
+        let mut tokens: Vec<_> = (tokens.map(|(name, id)| (*id, name.as_str())))
+            .filter(|(id, _)| Some(*id) != self.tokens.made)
+            .collect();
+        // The ones that are used most are declared first.
         tokens.sort_unstable();
         tokens.into_iter().map(|(_, name)| name).collect()
     }

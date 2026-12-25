@@ -1,7 +1,9 @@
 //! Texts whose words look different: sentences with links and code, and programs.
 
 import content.{Kind, Words, plain}
+import floor.{laptop}
 import sizes.{sizes}
+import theme.{ink}
 
 /// The color of a word in a program.
 func shade(kind: Kind) -> Color = match kind {
@@ -19,8 +21,6 @@ export component Sentence {
   property words: List<Words>
   property font: Font = sizes.body_font
   property color: Color = color.text_body
-  /// The color of code. A tile that can be pressed as a whole gives it that of its words.
-  property accent: Color = color.text_accent
   consume sizes
   // Code is wider than the words around it, so it is a little smaller. Letters of another font stand higher or lower in their line: with a
   // lower line of their own they don't push the lines of the words apart.
@@ -39,12 +39,12 @@ export component Sentence {
         case code | strong_code | title => Span(
           if words.get(i - 1)?.text.ends_with(" ") ?? true { breakable(word.text) } else { word.text },
           font: if word.kind == .declared || word.style == .strong_code { self.code.bold } else { self.code },
-          color: if word.style == .title {
+          color: if word.style == .title || word.to == "" && word.kind != .wrong {
             color.text
-          } else if word.to != "" || word.kind == .plain {
-            accent
+          } else if word.to != "" {
+            color.text_accent
           } else {
-            shade(word.kind)
+            color.text_wrong
           },
           href: word.to,
           underline: word.to != "" && word.style != .title,
@@ -98,8 +98,56 @@ export component Program {
           case _ => self.font
         },
         href: word.to,
-        when hovered { set underline = word.to != "" },
+        underline: word.to != "",
       )
+    }
+  }
+}
+
+/// A line of a program. It knows how far it is from the edge, so that what doesn't fit goes on below its own beginning.
+export struct CodeLine {
+  indent: string = ""
+  words: List<Words> = []
+}
+
+/// The lines of a program.
+func lines_of(code: List<Words>) -> List<CodeLine> {
+  var all = [CodeLine()]
+  for word in code {
+    for (i, text) in word.text.split("\n").enumerated() {
+      if i > 0 { all.push(CodeLine()) }
+      let last = all.count - 1
+      if all[last].words.is_empty {
+        let rest = text.trim_start()
+        all[last].indent += " ".repeated(text.count - rest.count)
+        if rest != "" { all[last].words.push(word.with(text: rest)) }
+      } else if text != "" {
+        all[last].words.push(word.with(text: text))
+      }
+    }
+  }
+  return all
+}
+
+test "lines of a program" {
+  let all = lines_of([Words("  a "), Words("b", kind: .name), Words("\n\n    c")])
+  expect all.map(l => l.indent) == ["  ", "", "    "]
+  expect all.map(l => plain(l.words)) == ["a b", "", "c"]
+}
+
+/// Lines of a program that go on in the next one where there isn't enough room.
+export component Lines {
+  property lines: List<CodeLine>
+  consume sizes
+  Column {
+    for line in lines {
+      Row(align: .start, min_height: sizes.code_font.line) {
+        // Spaces at the end of a line take no room, unless a line can't end there.
+        if line.indent != "" {
+          Text(line.indent.replace(" ", "\u{a0}"), font: sizes.code_font)
+        }
+        Program(code: line.words, fill: true)
+      }
     }
   }
 }
@@ -108,41 +156,44 @@ export component Program {
 export component Listing {
   property name: string = ""
   property code: List<Words>
-  /// How much of the space at its start is taken by the band of a note.
-  property band: px = 0px
+  /// Whether lines without enough room go on in the next one. The others scroll.
+  property goes_on: bool
   consume sizes, clipboard, clock
+  computed is_wide = window.width >= laptop
   state inside = false
   state is_copied = false
 
-  Column(background: color.line, gap: sizes.joint) {
+  Column(gap: raw 12px) {
     if name != "" {
       Text(
         name,
         font: font.caption,
         color: color.text_muted,
-        background: color.surface,
-        pad_x: sizes.tile,
-        pad_start: sizes.tile - band,
-        pad_y: space.text,
+        pad_x: if is_wide { 0px } else { sizes.tile },
+        pad_top: raw 12px,
       )
     }
-    Box(background: color.surface_sunken, align: .top_end, on hover(now) => inside = now) {
-      Scroll(
-        axis: .horizontal,
-        width: .fill,
-        pad_x: sizes.tile,
-        pad_start: sizes.tile - band,
-        pad_y: raw 20px,
-      ) { Program(code: self.code, overflow: .clip) }
-      Button(
-        use OnCode,
-        when !inside && !is_copied && !focus_visible { set opacity = 0% },
-        on click => copy(),
-      ) {
-        if is_copied { "Copied" } else { "Copy" }
+    Box(theme: ink(look.dark), background: color.surface, align: .top_end, on hover(now) => inside = now) {
+      if goes_on {
+        Lines(lines: lines_of(self.code), width: .fill, pad_x: room, pad_y: raw 20px)
+      } else {
+        Scroll(axis: .horizontal, width: .fill, pad_x: room, pad_y: raw 20px) {
+          Program(code: self.code, overflow: .clip)
+        }
+      }
+      if is_wide {
+        Button(
+          use OnCode,
+          when !inside && !is_copied && !focus_visible { set opacity = 0% },
+          on click => copy(),
+        ) {
+          if is_copied { "Copied" } else { "Copy" }
+        }
       }
     }
   }
+
+  computed room = if is_wide { 22px } else { sizes.tile }
 
   async func copy() {
     if !await clipboard.write_text(plain(self.code)) { return }
@@ -154,9 +205,12 @@ export component Listing {
 
 /// A button that lies on a program and gets out of its way.
 template OnCode for Button {
-  set background = color.surface_sunken
-  set color = color.text_muted
+  set offset_x = -10px
+  set offset_y = 10px
+  set radius = radius.full
+  set background = color.surface
+  set color = color.text
   set font = font.caption
-  set border = .off
+  set border = Border(color.line_strong, 1.5px)
   when hovered { set color = color.text_accent }
 }

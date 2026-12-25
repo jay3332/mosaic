@@ -84,6 +84,8 @@ pub(super) struct Eval<'a> {
     pub why: Option<Why>,
     /// Something was left because it depends on type arguments.
     pub generic: bool,
+    /// Something was left because it needs more calls and rounds of loops than it may do.
+    pub too_much: bool,
     /// How many calls are running, and how many may be.
     calls: u32,
     most_calls: u32,
@@ -132,6 +134,7 @@ impl<'a> Eval<'a> {
             trap: Vec::new(),
             why: None,
             generic: false,
+            too_much: false,
             calls: 0,
             most_calls: FEW_CALLS,
             is_too_deep: false,
@@ -195,15 +198,22 @@ impl<'a> Eval<'a> {
 
     /// Counts a call or a round of a loop.
     fn round(&mut self) -> Result<()> {
-        self.rounds = self.rounds.checked_sub(1).ok_or(Stop::Unknown)?;
+        self.rounds_of(1)
+    }
+
+    fn rounds_of(&mut self, count: u64) -> Result<()> {
+        let Some(left) = self.rounds.checked_sub(count) else {
+            self.too_much = true;
+            return Err(Stop::Unknown);
+        };
+        self.rounds = left;
         Ok(())
     }
 
     /// Counts what a function of the library does with each of so many items.
     pub fn go_through(&mut self, items: usize) -> Result<()> {
         // A round of a loop takes much longer than copying an item.
-        let rounds = self.rounds.checked_sub(items as u64 / 4);
-        self.rounds = rounds.ok_or(Stop::Unknown)?;
+        self.rounds_of(items as u64 / 4)?;
         self.work(items)
     }
 

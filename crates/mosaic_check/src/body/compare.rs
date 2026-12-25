@@ -5,9 +5,10 @@ use mosaic_ir::{BinaryOp, Expr, ExprKind, Pattern, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
-use super::flexible::is_float_literal;
+use super::flexible::{is_float_literal, is_written};
 use super::operands::PERCENT;
 use super::ops::not;
+use crate::checker::Checker;
 use crate::decl::Structural;
 
 impl<'a> Body<'_, 'a> {
@@ -26,7 +27,9 @@ impl<'a> Body<'_, 'a> {
             }
             (false, true) => {
                 let left = self.value(a, None);
+                let reported = self.c.diagnostics.len();
                 let right = self.beside(b, left.ty);
+                self.is_named_key(op, (left.ty, a), b, reported);
                 (left, right)
             }
             (true, true) => {
@@ -36,6 +39,18 @@ impl<'a> Body<'_, 'a> {
                 }
                 let right = values.pop()?;
                 return Some((values.pop()?, right));
+            }
+            // `(x, y) == point` and `["a"] == names`
+            (false, false) if is_written(a) && !is_written(b) => {
+                let right = self.value(b, None);
+                let want = self.c.shape_of(a, right.ty).then_some(right.ty);
+                (self.value(a, want), right)
+            }
+            (false, false) if is_written(b) => {
+                let left = self.value(a, None);
+                let want = self.c.shape_of(b, left.ty).then_some(left.ty);
+                let right = self.value(b, want);
+                (left, right)
             }
             (false, false) => {
                 let left = self.value(a, None);
@@ -113,6 +128,17 @@ impl<'a> Body<'_, 'a> {
         if let Some((at, new)) = self.compares_case_with_text((left, a), (right, b)) {
             let title = format!("use `{new}`");
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
+            return;
+        }
+        if let Some(meant) = self.key_beside_text(op, (left.ty, a.span), b, &diagnostic) {
+            self.report(meant);
+            return;
+        }
+        if let Some(side) =
+            self.value_beside([(left.ty, a.span, right.ty), (right.ty, b.span, left.ty)])
+        {
+            let new = format!("{}.value", self.as_object(side));
+            self.report(diagnostic.fix(FixStatus::Likely, "use its `value`", side, new));
             return;
         }
         // `system.platform == "web"`
@@ -356,5 +382,20 @@ fn is_none(e: &ast::Expr) -> bool {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
         _ => false,
+    }
+}
+
+impl Checker<'_> {
+    /// Whether a list, a map or a tuple that is written out can be of this type, whatever its parts are. Only then the type is asked of it, since
+    /// otherwise the message is about the two sides and not about their parts.
+    fn shape_of(&self, e: &ast::Expr, ty: TyId) -> bool {
+        let ty = self.underlying(self.below_optionals(ty));
+        match (&e.kind, self.kind(ty)) {
+            (ast::ExprKind::Paren(e), _) => self.shape_of(e, ty),
+            (ast::ExprKind::List(_), Ty::List(_) | Ty::Set(_)) => true,
+            (ast::ExprKind::Map(_), Ty::Map(..)) => true,
+            (ast::ExprKind::Tuple(parts), Ty::Tuple(types)) => parts.len() == types.len(),
+            _ => false,
+        }
     }
 }

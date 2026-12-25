@@ -9,7 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, Machine, State, TOO_MANY_STEPS, Waits};
+use super::{Frame, IssueKind, Machine, State, TOO_MANY_STEPS, Waits};
 use crate::math::{is_false, is_true};
 use crate::text::Text;
 use crate::value::{Fragment, Function, Made, Time, Value};
@@ -240,6 +240,27 @@ impl Machine<'_> {
                     frame.scope.clone(),
                 )))
             }
+            ExprKind::Background(func, captures) => {
+                let captures = self.all(captures, frame);
+                if is_false(&self.path) {
+                    return Value::Void;
+                }
+                // It has the values of now, so it gives the same as if it ran here. It stops for the same values, too, but only on arrival.
+                let (path, issues) = (self.path.clone(), self.issues.len());
+                let value = self.call_with(*func, &captures, Vec::new(), None).0;
+                if self.follows {
+                    self.path = path;
+                    let all = self.issues.split_off(issues).into_iter();
+                    let (stops, others): (Vec<_>, Vec<_>) =
+                        all.partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+                    self.issues.extend(others);
+                    self.wrong_works.extend(stops);
+                }
+                self.waits = Some(Waits::Work);
+                value
+            }
+            // It is always right that nothing is known: the work computes the same itself.
+            ExprKind::Known(_) => Value::none(),
             ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), frame),
             ExprKind::If(cond, then, otherwise) => {
                 let when = self.on_side(None, |m| m.condition(cond, frame));

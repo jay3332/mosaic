@@ -20,9 +20,6 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
-/// Its root views have different widths, and the width decides which one is shown. The checker doesn't take that (`layout.cyclic`).
-const REFUSED: &str = "a_root_that_is_replaced.mos";
-
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
@@ -47,7 +44,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos") && name != REFUSED)
+        .filter(|name| name.ends_with(".mos"))
         .collect();
     names.sort();
     assert!(!names.is_empty());
@@ -439,28 +436,6 @@ fn shows_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// The page around a program can turn icons that mean back or on, also those of the library, though the program never asks for a direction. A program
-/// without one has no rules for it.
-#[test]
-fn icons_that_follow_the_line() {
-    for is_dev in [true, false] {
-        let sheet = |path: &str| {
-            let app = build(path, &Entry::App, is_dev);
-            let files = std::fs::read_dir(&app.folder).expect("a folder");
-            let paths = files.map(|file| file.expect("a file").path());
-            paths
-                .filter(|path| path.extension().is_some_and(|end| end == "css"))
-                .map(|path| std::fs::read_to_string(path).expect("a text"))
-                .collect::<String>()
-                .replace([' ', '\n'], "")
-        };
-        let found = sheet("crates/mosaic_js/tests/programs/back.mos");
-        assert!(found.contains("[data-m]{transform:scaleX(var(--dir,1))"));
-        assert!(found.contains("[dir=rtl]{--dir:-1"), "{found}");
-        assert!(!sheet("examples/hello.mos").contains("--dir"));
-    }
 }
 
 /// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.

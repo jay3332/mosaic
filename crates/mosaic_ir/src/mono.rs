@@ -30,7 +30,7 @@ use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
     Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
     Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, effects, locale, text, visit::write,
+    Struct, StructId, Test, Token, TyId, background, effects, locale, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -87,7 +87,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
     mono_with(program, &MonoOptions::default())
 }
 
-/// Specializes a program.
+/// Specializes a program. What runs in the background gets everything that it reads handed over: see [`crate::background`].
 ///
 /// Components in the result are [`Component::exported`] when they are there for someone outside of the program: exported ones when
 /// `options.exported` is set, and `options.roots`. A program without an `app` keeps its component called `App` too.
@@ -109,6 +109,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     let mut new = m.finish();
     locale::resolve(&mut new, options.keep_all);
     text::record(&mut new);
+    background::lift(&mut new);
     effects::compute(&mut new);
     Ok(new)
 }

@@ -760,6 +760,41 @@ fn disabled_in_few_colors() {
     }
 }
 
+/// The ends of a square that is chosen are half cells, and not in another of the 16 colors than its middle.
+#[test]
+fn squares_in_few_colors() {
+    for (look, is_dark) in [(DARK, true), (LIGHT, false)] {
+        let mut world = World::with(30, 6, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            foreground: if is_dark { 0xd6d6_dcff } else { 0x2425_2aff },
+            background: if is_dark { 0x1313_16ff } else { 0xfbfb_fcff },
+            ..c
+        });
+        let square = boxed()
+            .size(24.0, 18.0)
+            .fill(look.accent)
+            .border(1.0, look.accent)
+            .with([text("x").color(0xffff_ffff)]);
+        let faded = square.clone().f(PropId::Opacity, 0.5);
+        let page = look.window().with([square, faded]);
+        world.add(&page);
+        world.check();
+        for y in 0..2 {
+            let cell = |x| world.terminal.cell(x, y);
+            let ends = [cell(0), cell(2)].map(|c| (c.text.as_str(), c.pen.fg));
+            let middle = cell(1).pen.bg;
+            assert_eq!(
+                ends,
+                [("▐", middle), ("▌", middle)],
+                "{}",
+                world.terminal.text()
+            );
+        }
+        let behind = |y| world.terminal.cell(1, y).pen.bg;
+        assert_ne!(behind(0), behind(1), "one that is faded");
+    }
+}
+
 /// Small things that can be moved or chosen are told from what they are on in dark and light.
 #[test]
 fn small_controls() {

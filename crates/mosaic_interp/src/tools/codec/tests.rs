@@ -143,6 +143,8 @@ fn answers_can_be_read_again() {
         same(&Outside::Finished(7, 9, one), outside, read_outside);
     }
     let picture = outside::picture(1, 2, Size::new(0.5, 1.0), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    let mut drawing = picture.clone();
+    drawing.as_mut().unwrap().drawing = Some([60, 0, 255].into());
     let numbers = mosaic_paint::Numbers::new(2, vec![0.5, -3.0, f32::INFINITY, 1e-9]);
     let numbers = numbers.map(mosaic_scene::Picture::of_numbers);
     let rest = [
@@ -151,6 +153,7 @@ fn answers_can_be_read_again() {
         Outside::Started(Err(stop)),
         Outside::Stored(None),
         Outside::Picture(picture),
+        Outside::Picture(drawing),
         Outside::Picture(numbers),
         Outside::Matches(Ok(false)),
         Outside::Lost("why".into()),

@@ -72,6 +72,13 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::CallMut(func, _, place, args) => self.call_mut(*func, place, args, e),
             ExprKind::CallValue(callee, args) => self.call_value(callee, args, e),
             ExprKind::Closure(func, captures) => self.closure(*func, captures, e),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                self.problem(
+                    e.span,
+                    "`in_background` isn't supported in compiled programs yet",
+                );
+                Val::constant("0", Own::Plain)
+            }
             ExprKind::Block(..) | ExprKind::If(..) | ExprKind::Match(..) => self.branching(e),
             ExprKind::Try { value, wrap } => self.try_(value, *wrap, e),
             ExprKind::Await(of) => self.await_(of, e),

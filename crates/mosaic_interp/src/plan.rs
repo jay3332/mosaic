@@ -53,12 +53,16 @@ pub(crate) struct CompPlan {
     /// What depends on the tokens.
     pub theme_readers: Readers,
     pub size_readers: Readers,
+    /// What depends on `self.hovered` and its like.
+    pub state_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
     /// It has cells that are such facts. Who uses a service with some hears of them too.
     pub has_facts: bool,
     /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
     pub uses_size: Sides,
+    /// It hears when the pointer, a press or the focus comes to its root or leaves it.
+    pub uses_state: bool,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -155,6 +159,8 @@ pub(crate) enum Dep {
     Theme,
     /// The size of the instance.
     Size,
+    /// What `self.hovered` and its like say.
+    State,
 }
 
 pub(crate) struct LoadPlan {
@@ -165,6 +171,8 @@ pub(crate) struct LoadPlan {
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
+    /// A run may go on for a while though its inputs have changed.
+    pub only_computes: bool,
     pub waits: bool,
     pub id: CellId,
     pub span: mosaic_base::Span,
@@ -254,6 +262,7 @@ impl CompPlan {
                         ))),
                         fallible: *fallible,
                         inputs: text.inputs,
+                        only_computes: text.only_computes,
                         waits: call.needs_size,
                         id,
                         span: call.expr.span,
@@ -329,10 +338,12 @@ impl CompPlan {
             context_readers: Vec::new(),
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
+            state_readers: Readers::default(),
             environment_readers: Readers::default(),
             has_facts: (decl.cells.iter())
                 .any(|cell| matches!(cell.kind, CellKind::Environment(_))),
             uses_size: decl.uses_size.unwrap_or_default(),
+            uses_state: (decl.cells.iter()).any(|cell| matches!(cell.kind, CellKind::SelfIs(_))),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
@@ -430,6 +441,7 @@ impl CompPlan {
                     // Until it is known, it is that of the window.
                     f(&mut self.environment_readers);
                 }
+                CellKind::SelfIs(_) => f(&mut self.state_readers),
                 _ => {}
             }
         }
@@ -538,11 +550,13 @@ impl<'p> Planner<'p> {
         let mut deps = Vec::new();
         let decl = &program.comps[self.comp];
         for cell in &reads.direct {
-            if matches!(
-                decl.cells[*cell].kind,
-                CellKind::SelfWidth | CellKind::SelfHeight
-            ) {
-                deps.push(Dep::Size);
+            let own = match decl.cells[*cell].kind {
+                CellKind::SelfWidth | CellKind::SelfHeight => Some(Dep::Size),
+                CellKind::SelfIs(_) => Some(Dep::State),
+                _ => None,
+            };
+            if let Some(own) = own {
+                deps.push(own);
                 continue;
             }
             let place = facts.places[self.comp][*cell];
@@ -595,6 +609,7 @@ pub(crate) enum Environment {
     Height,
     Dark,
     ReducedMotion,
+    CanHover,
     Direction,
     Locale,
     Fonts,
@@ -608,6 +623,7 @@ impl Environment {
             "window.height" => Self::Height,
             "dark" => Self::Dark,
             "reduced_motion" => Self::ReducedMotion,
+            "can_hover" => Self::CanHover,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
             "fonts" => Self::Fonts,

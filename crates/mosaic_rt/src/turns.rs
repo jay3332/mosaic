@@ -68,11 +68,23 @@ pub(crate) fn is_rtl() -> bool {
 }
 
 /// What the user wants from all programs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Appearance {
     pub dark: bool,
     pub reduced_motion: bool,
     pub right_to_left: bool,
+    pub can_hover: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            right_to_left: false,
+            can_hover: true,
+        }
+    }
 }
 
 /// Opens the first window of the app, whose content has this size.
@@ -118,6 +130,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
         }
@@ -196,6 +209,7 @@ impl crate::runtime::Runtime {
         let around = window.around;
         if let Some((scene, known)) = window.both() {
             scene.set_reduced_motion(around.reduced_motion);
+            scene.set_can_hover(around.can_hover);
             scene.set_rtl(around.right_to_left);
             self.sheet.use_theme(around.theme, known, scene);
         }
@@ -224,6 +238,7 @@ pub(crate) fn appearance(new: Appearance) {
                 reduced_motion: new.reduced_motion,
                 right_to_left: new.right_to_left,
                 theme,
+                can_hover: new.can_hover,
                 ..before
             };
             if this.around == before || !this.is_open() {
@@ -396,10 +411,13 @@ pub(crate) fn layout(window: usize, now: f64) -> Frame {
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
+        rt.told.clear();
         rt.tidy();
     });
     let frame = at_work(window, |scene| scene.frame(now, &mut Program { window }));
     let is_endless = with(|rt| {
+        // What nodes showed before this frame may be free now.
+        rt.forget_pictures();
         let goes_on = rt.goes_on || frame.next.is_some_and(|next| next <= now);
         rt.rounds >= ROUNDS && goes_on
     });
@@ -429,7 +447,7 @@ pub(crate) fn arrivals() {
         match arrival {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
-            Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            Arrival::Picture(number, made) => crate::images::came(number, made),
             Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(window, position, files, text) => {

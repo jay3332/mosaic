@@ -178,11 +178,67 @@ Each letter changes `query`, so `search` is called again, and the call for the l
 
 `mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
 
+## What comes from outside
+
+A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:
+
+```mosaic
+struct Sheet {
+  rows: int
+  columns: int
+  cells: List<string>
+
+  func cell(row: int, column: int) -> string? = cells.get(row * columns + column)
+}
+
+/// Reads `rows columns` in the first line, and a cell in each line after it.
+func sheet(text: string) -> Sheet? {
+  let lines = text.split("\n")
+  let sizes = lines[0].split(" ").compact_map(size => int.parse(size))
+  if sizes.count != 2 { return none }
+  let rows = sizes[0]
+  let columns = max(sizes[1], 1)
+  if rows < 0 || rows > 1000 || columns > 1000 { return none }
+  return Sheet(rows: rows, columns: columns, cells: lines.drop(1))
+}
+
+test "a good file and three broken ones" {
+  expect sheet("1 2\na\nb")?.cell(0, 1) == "b"
+  expect sheet("") == none
+  expect sheet("1000000000 1000000000") == none
+  expect sheet("9 9\na")?.cell(8, 8) == none
+}
+```
+
+- `int.parse(text)` and `int.from(number)` give `none` for what isn't a whole number, and `cells.get(i)` for a position that isn't there. `cells[i]` would stop the program.
+- `max(n, 1)` in front of a division, and limits in front of a multiplication, are enough for the rest.
+- The test with broken files is the important one. `random` with a seed can make hundreds of them.
+
+If the program stops all the same, nothing goes on, and nobody can catch it. But the `app` has a last moment in which it can save what would be lost: `on stop(problem) { storage.set("draft", drafts.text) }`.
+
 ## Several at once
 
 - `await (load_book(a), load_book(b))` waits for both, which takes as long as the slower one.
 - `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
 - `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
+
+## Compute for a long time
+
+While your code computes, the window can't move. For a sum of ten numbers nobody notices. For a file with a million lines, everything stands still. Then let the work happen in the background:
+
+```mosaic
+component Words {
+  property text: string
+  async computed count = in_background(() => count_words(text))
+  Text("${count.value ?? 0} words")
+}
+
+func count_words(text: string) -> int = text.split(" ").filter(word => word != "").count
+```
+
+- The part in the brackets runs beside the window, and `await` gives you its value when it is ready, just like an answer from a server.
+- It works with the values from the moment of the call. If `text` changes meanwhile, it doesn't notice, and `count` begins again by itself.
+- It can only compute. It can't change a `state` or ask a server. Do that before or after it.
 
 > **If you know React:** there is no `useEffect`. What was fetched is `async computed`, what follows is `computed`, and what happens because of a click is in the handler. `watch` and `mount` are left for the few other cases.
 
