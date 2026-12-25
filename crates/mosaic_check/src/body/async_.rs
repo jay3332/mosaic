@@ -74,8 +74,22 @@ impl<'a> Body<'_, 'a> {
     /// Something that starts a task has no use without waiting for it. `start` is the call, or the `spawn` in front of it.
     pub(super) fn no_pause(&self, start: Span, message: &str) -> Diagnostic {
         let diagnostic = Diagnostic::warning("async.no_pause", start, message);
+        let before = &self.c.project.sources.file(start.file).text[..start.start as usize];
         let (span, text) = match self.c.text(start) {
-            "spawn" => (start, "await"),
+            "spawn" => match before.trim_end().strip_suffix('=').map(str::trim_end) {
+                // What gets the task would get its result now, which may be nothing at all.
+                Some(before) => match before.strip_suffix("let _") {
+                    Some(before) => (
+                        Span {
+                            start: before.len() as u32,
+                            ..start
+                        },
+                        "await",
+                    ),
+                    None => return diagnostic,
+                },
+                None => (start, "await"),
+            },
             _ => (start.at_start(), "await "),
         };
         let mut edits = vec![Edit {

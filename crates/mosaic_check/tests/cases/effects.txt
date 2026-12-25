@@ -550,6 +550,10 @@ component Main {
     await tick()
     while true { let _ = spawn tick() }
   }
+  async func more() {
+    await tick()
+    while true { let task = spawn tick() }
+  }
   func busy() { while true { tick() } }
   async func tick() { await clock.sleep(1s) }
 }
@@ -599,7 +603,9 @@ struct Work {
 }
 component Main {
   consume clock
-  Button(on click { let t = spawn clock.sleep(1s); await clock.sleep(10ms); t.cancel() }) { "a" }
-  Button(on click { let t = spawn work(); await clock.sleep(10ms); print(t.cancel()) }) { "b" }
+  Column {
+    Button(on click { let t = spawn clock.sleep(1s); await clock.sleep(10ms); t.cancel() }) { "a" }
+    Button(on click { let t = spawn work(); await clock.sleep(10ms); print(t.cancel()) }) { "b" }
+  }
   async func work() -> Work { await clock.sleep(1s); return Work(name: "x") }
 }
