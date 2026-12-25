@@ -862,6 +862,9 @@ component Page {
 >>   fix (likely): bind `value`: 13:27 `checked` -> `value`
 >> call.order 14:25 `bind on`: an argument without a name can only be the first one
 >>   fix (likely): name it `value`: 14:25 `` -> `value: `
+>> bind.property 15:10 `bind`: `Flag` never says that `name` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 15:10 `` -> `value: `
 
 ## a component that is written as in React
 

@@ -461,6 +461,7 @@ app Small {
 >>   note: it shows what a route shows; say it there, or put `Router()` into a `Column`
 >> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
 >>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`
+
 ## a line of a terminal is high enough
 app Lines {
   id = "com.example.lines"
