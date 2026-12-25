@@ -484,6 +484,7 @@ macro_rules! visitor {
                     | CellKind::SlotParam
                     | CellKind::SelfWidth
                     | CellKind::SelfHeight
+                    | CellKind::SelfIs(_)
                     | CellKind::Environment(_) => {}
                 }
             }

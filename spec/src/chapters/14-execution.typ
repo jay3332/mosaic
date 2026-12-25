@@ -113,6 +113,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [`consume` of a context], [What the provider's expression gives now],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
+  [`self.hovered`, `self.pressed`, `self.focused`], [What holds for the root view (#sec("style-conditions")). They are set in a turn of their own, before the events that belong to it],
   [`window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
 )
 

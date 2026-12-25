@@ -111,6 +111,10 @@ pub struct Scene {
     pub(crate) widest_blur: f32,
     /// Events for the program that wait for the next moment when it can run.
     pub(crate) raised: Vec<(NodeId, EventId, EventData)>,
+    /// Nodes with [`Flags::ASKED`] for which something else holds than when the program heard of them last.
+    pub(crate) changed: Vec<NodeId>,
+    /// Such nodes whose states are only right again after the next look at what is under the pointer.
+    pub(crate) unsure: Vec<NodeId>,
     pub(crate) asks: Vec<Ask>,
 
     pub(crate) input: InputState,
@@ -178,6 +182,8 @@ impl Scene {
             damage: Damage::everything(),
             widest_blur: 0.0,
             raised: Vec::new(),
+            changed: Vec::new(),
+            unsure: Vec::new(),
             asks: Vec::new(),
             input: InputState::default(),
             edit: EditState::default(),
@@ -833,6 +839,8 @@ impl Scene {
             return;
         }
         node.state ^= bit(what);
+        self.tell_state(ix);
+        let node = &self.nodes[ix];
         self.access.stale |= what == Interaction::Focused;
         let ring = what == Interaction::FocusVisible && node.inherited.focus_ring & 0xff != 0;
         let asks = self.sheets.stack(node.stack).asks.state;
@@ -841,6 +849,32 @@ impl Scene {
         }
         if ring {
             self.mark_paint(ix, Flags::REPAINT);
+        }
+    }
+
+    /// Calls [`crate::Host::state_changed`] whenever the pointer, a press or the focus comes to this node or leaves it. If something `held`
+    /// for a node that this one stands in for, also once after the next layout, when it is known what is under the pointer now.
+    pub fn watch_state(&mut self, node: NodeId, held: bool) {
+        if let Some(ix) = self.nodes.find(node) {
+            self.nodes[ix].set(Flags::ASKED);
+            if held {
+                self.unsure.push(node);
+            }
+        }
+    }
+
+    /// Whether this holds for a node: `hovered`, `focused` and so on.
+    pub fn is(&self, node: NodeId, what: Interaction) -> bool {
+        self.nodes
+            .find(node)
+            .is_some_and(|ix| self.nodes[ix].is(what))
+    }
+
+    /// Lets the program know at the next moment it can run, if it wants to know.
+    pub(crate) fn tell_state(&mut self, ix: u32) {
+        let id = self.nodes.id(ix);
+        if self.nodes[ix].has(Flags::ASKED) && !self.changed.contains(&id) {
+            self.changed.push(id);
         }
     }
 

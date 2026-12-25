@@ -366,11 +366,15 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         };
         if self.role == Some(CodeRole::Default) && name.starts_with("self.") {
-            self.not_in_default(Symbol::new(name), "the size", span);
+            let what = match name {
+                "self.width" | "self.height" => "the size",
+                _ => "what people do with it,",
+            };
+            self.not_in_default(Symbol::new(name), what, span);
             return self.error(span);
         }
         let cell = self.c.fact_cell(comp, name);
-        if name.starts_with("self.") {
+        if matches!(name, "self.width" | "self.height") {
             self.c.comps[comp].sizes.push((Symbol::new(name), span));
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);

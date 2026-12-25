@@ -926,6 +926,20 @@ component Shelf {
 }
 ```
 
+## self.hovered, self.pressed, self.focused
+
+Whether the pointer, a press or the focus is somewhere in this component, for something inside that changes with it. For the look of one view itself, `when hovered { … }` is enough.
+
+```mosaic
+component Card {
+  property title: string
+  Column(pad: space.md, background: color.surface) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if self.hovered || self.focused { Text("Open") }
+  }
+}
+```
+
 ## self.width, self.height
 
 The size that a component has right now, to show something else where there is less room. It can be read when it doesn't depend on what is inside, so the outermost view fills or has a length. To change only an argument, `when self.width < 480px { … }` is enough.

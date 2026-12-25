@@ -100,6 +100,9 @@ pub(crate) struct Inst {
     /// They are known.
     pub is_sized: Cell<bool>,
     pub size_changed: Cell<u64>,
+    /// Whether the pointer, a press or the focus is somewhere in it: a bit for each [`mosaic_abi::Interaction`].
+    pub state: Cell<u8>,
+    pub state_changed: Cell<u64>,
     /// The number of the frame in which it heard of another size than its first last. See [`crate::Runtime`]'s `frame_count`.
     pub resized_in: Cell<u64>,
     /// When the code that draws or places ran last.
@@ -130,6 +133,8 @@ impl Inst {
             size: Cell::default(),
             is_sized: Cell::default(),
             size_changed: Cell::default(),
+            state: Cell::default(),
+            state_changed: Cell::default(),
             resized_in: Cell::default(),
             looked: Cell::default(),
             dirty: RefCell::default(),

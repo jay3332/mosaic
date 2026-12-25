@@ -180,6 +180,7 @@ impl Runtime {
                     .any(|(s, at)| *s == service && self.service_since(at, seen))
             }
             Dep::Theme => self.theme_changed(scope) > seen,
+            Dep::State => scope.inst().state_changed.get() > seen,
             Dep::Size => {
                 let inst = scope.inst();
                 inst.size_changed.get() > seen
@@ -234,6 +235,7 @@ impl Runtime {
                         && self.theme_changed(scope) > seen
             }
             CellKind::SelfWidth | CellKind::SelfHeight => self.since(scope, Dep::Size, seen),
+            CellKind::SelfIs(_) => self.since(scope, Dep::State, seen),
             _ => {
                 let place = self.facts.places[plan.comp][cell];
                 let home = scope.at_block(place.block.unwrap_or(BlockId(0)));

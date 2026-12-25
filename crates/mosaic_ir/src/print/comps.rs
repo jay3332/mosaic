@@ -167,6 +167,7 @@ impl<'a> Printer<'a> {
             CellKind::SlotParam => ("slot", None),
             CellKind::SelfWidth => ("self.width", None),
             CellKind::SelfHeight => ("self.height", None),
+            CellKind::SelfIs(_) => ("interaction", None),
             CellKind::Environment(_) => ("environment", None),
         };
         put!(self, "{kind} ");

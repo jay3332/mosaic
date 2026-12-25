@@ -393,6 +393,15 @@ fn names_behind_none() {
 }
 
 #[test]
+fn the_pointer_in_a_component() {
+    check(
+        "self_hovered.mos",
+        include_str!("library/self_hovered.mos"),
+        "",
+    );
+}
+
+#[test]
 fn components_in_the_background() {
     check("background.mos", include_str!("library/background.mos"), "");
 }

@@ -149,6 +149,9 @@ pub enum CellKind {
     SelfWidth,
     /// Height the root view was last given.
     SelfHeight,
+    /// Whether the pointer, a press or the focus is somewhere in the component: what this is for its root view. `self.hovered`,
+    /// `self.pressed` and `self.focused`, and none of the others.
+    SelfIs(Interaction),
     /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`.
     Environment(Symbol),
 }

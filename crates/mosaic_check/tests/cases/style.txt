@@ -694,3 +694,27 @@ component A {
 >> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
 >> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
+
+## whether the pointer is somewhere in the component
+component Card {
+  property title: string
+  computed is_near = self.hovered || self.focused
+  Column(pad: space.md, when self.pressed { set opacity = 80% }, when self.hovered && !hovered { set gap = 2px }) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if is_near { Text("Open") }
+    Button(on click => print("${self.focused}")) { "a" }
+  }
+}
+
+## `self.hovered` where there is no such thing
+service looks { func a() -> bool = self.hovered }
+template Near for Column { set gap = if self.hovered { 1px } else { 2px }  when self.hovered { set pad = 1px } }
+component A {
+  property is_near: bool = self.hovered
+  Column(use Near(), when self.focus_visible { set gap = 1px }, when self.hoverd { set pad = 2px }) {
+    "a"
+    if hovered { "b" }
+    Button(on click => { self.hovered = true }) { "c" }
+  }
+}
+func outside() -> bool = self.hovered

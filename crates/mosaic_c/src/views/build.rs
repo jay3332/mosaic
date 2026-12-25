@@ -118,7 +118,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        problems,
+        mut problems,
         spots,
         spot_of,
         ..
@@ -157,6 +157,11 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
+    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
+    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
+        span: cell.span,
+        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
+    }));
     let mut plan = Plan {
         id,
         comp,
