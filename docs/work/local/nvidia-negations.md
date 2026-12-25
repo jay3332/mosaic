@@ -1,7 +1,9 @@
 # Comparisons with NaN, on cards of NVIDIA and in Mesa
-Status: working
-Updated: 2026-12-25 13:09 UTC
+Status: ready
+Updated: 2026-12-25 13:43 UTC
 Paths: `crates/mosaic_shader`
+
+**This branch contains `local/nvidia` up to 74892b6af. Join it after `nvidia`, or with it.**
 
 `!(a < b)` is true if one of both is NaN, and `a >= b` isn't. Two compilers for OpenGL make the second of the first, also where nobody wrote a negation: Mesa 26.2.4 of
 `if a < b { 0 } else { 1 }`, and NVIDIA's of `if a < b { } else { … }`, which is wrong on the shared branch today.
@@ -68,10 +70,10 @@ One thing is still wrong with NVIDIA, however it is compared: `(a - a) / (b - b)
 | --- | --- | --- |
 | NVIDIA 580.159.04 | right | right in 124 of 124 seeds |
 | Mesa 26.2.4 | right | right in 60 of 60 |
-| Mesa 23.2.1 | `too_many_rounds` and `too_many_masked` are wrong, and are without the cure too | right in MESA23 |
+| Mesa 23.2.1 | `too_many_rounds` and `too_many_masked` are wrong, without the cure too | right in 12 of 20. Four of the others were looked at: the same functions are wrong however shaders compare, see *For others* |
 | WebGL 2 over OpenGL, WebGPU | right | right in 9 of 9 |
 | WebGL 2 over Vulkan | right | right in 1 of 1 |
-| GitHub's Mac: pixels and kernels in Metal, pixels in Apple's OpenGL | MAC | MAC |
+| GitHub's Mac: pixels and kernels in Metal, pixels in Apple's OpenGL | right | right in 1 of 1 |
 
 **Would the tests have found it?** The same tests, with the library written the old ways:
 
@@ -98,12 +100,19 @@ neither name. A card of NVIDIA that lacks the name gets the form with `isnan`, w
 So `precise` would have cost as much as looking at the bits. It also reaches back into what was computed before, where it keeps the compiler from joining a multiplication and an
 addition: three of the five loops gave other numbers with it.
 
-`cargo run --release -p mosaic_gpu --example effect 1`, the middle by the clock of the card, milliseconds:
+The example `effect` of `mosaic_gpu` on the card, `--profile quick`, the middle by the card's clock, milliseconds, the whole window and the round glass. A program that
+can switch between the forms took all of these; what NVIDIA's compiler gets from it is the text of the library:
 
-| | Shared branch | `uint`, chosen for NVIDIA | `isnan` | Both bits | `precise` |
-| --- | --- | --- | --- | --- | --- |
-| The whole window | 0.0787 | 0.0786 | 0.0811 | 0.0798 | 0.0836 |
-| The round glass | 0.0092 | 0.0095 | 0.0093 | 0.0092 | 0.0094 |
+| | Shared branch | With the cure | Plain `a < b` and `!x` |
+| --- | --- | --- | --- |
+| `effect 1`, one after the other | 0.0787, 0.0092 | 0.0786, 0.0095 | 0.0790, 0.0091 |
+| `effect 10` | 0.0791, 0.0093 | 0.0793, 0.0092 | not tried |
+| `effect 1` while the card was slow | not tried | 0.165, 0.0177 | 0.165, 0.0176 |
+
+So the cure costs nothing that can be seen. For some minutes at a time the card needed almost twice as long for everything, whatever the shaders looked like. I didn't note its clock, so why is
+only a guess. A pair with `effect 10` fell into that with one half (0.131 with the cure, 0.0809 without) and says nothing. During the 0.0791 above, tests of mine used the card as well.
+
+In the first of these rows, `isnan` for NVIDIA too took 0.0811 and 0.0093, both bits 0.0798 and 0.0092, `precise` 0.0836 and 0.0094.
 
 Cards of AMD can only be estimated here: the driver of Mesa 23.2.1 also compiles for cards that aren't there, and says how long a program keeps the card (`vulkan.py loops`, `glslang`,
 `RADV_FORCE_FAMILY=navi21 vulkan stats`, *Inverse Throughput*, less is better). `uint` and `precise` are as `a < b` there:
@@ -135,7 +144,7 @@ What the standards say:
 
 ## What nobody has tried
 - Other versions of NVIDIA's driver. `uint(a < b) != 0u` rests on what the compiler of 580.159.04 does, and on no standard. `forms.py es 310_es compute` says within seconds whether it
-  is right with another one.
+  is right with another one, and so do `chosen_otherwise` and `negated_less` in `cases.mos`. If it isn't, the `#ifdef` in `mo_compared_glsl` goes, and NVIDIA gets `isnan` as well.
 - Cards of Intel, real cards of AMD, phones, Windows. HLSL only went through Vulkan.
 - What browsers do on Windows and on Macs is only read in their source. ANGLE, which WebGL goes through there, compiles with fast arithmetic unless a shader has `isnan` in it
   (`OutputHLSL.cpp`, `ProgramExecutableMtl.mm`). So looking at the bits would not have been enough there, and `isnan` is. Dawn, which is WebGPU in Chrome, keeps NaN on Direct3D 12 and
@@ -145,6 +154,18 @@ What the standards say:
 None.
 
 ## For others
+- **Mesa 23.2.1, which Ubuntu 22.04 has, gets some loops over lists wrong.** The random functions found it, with every way to compare. Three of them, cut
+  down, all have a loop over a list that is changed inside of the loop. The smallest that is still wrong:
+  ```
+  export func small_list(a: int, b: uint8) -> int {
+    var xs = [a & 1023, 2, 5]
+    for i in 0..<int(b) & 3 { for j in xs { xs[1] += j } }
+    return xs[int(b) % 3]
+  }
+  ```
+  For 26 and 1 it gives 61 and not 35: the loop inside goes through a copy of `xs`, and Mesa reads `xs` itself, which has changed. Mesa 26.2.4 and NVIDIA are right. I only saw it with
+  its software renderer, and don't know whether its drivers for AMD and Intel do the same. This is a task of its own.
+- `too_many_rounds` and `too_many_masked` are wrong with Mesa 23.2.1 too, before and after this change. Both have loops with more rounds than others in `cases.mos`. Not examined.
 - The question in `nvidia.md` whether `!plain` and `!glass` in `mosaic_3d/src/gpu/shade.glsl` are turned around: no. Both are bits of a whole number.
 - `crates/mosaic_gpu/tests/programs.glsl` is made from this library and has to be written again whenever it changes: `MOSAIC_BLESS=1 cargo test -p mosaic_gpu --test programs browsers`.
 - `local/vulkan` and `local/cuda` change `crates/mosaic_shader` too, and will get conflicts with this: in `lower/expr.rs`, `library.rs`, `cases.mos` and `tests/common/mod.rs`.
