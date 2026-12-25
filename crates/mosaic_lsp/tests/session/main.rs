@@ -3,6 +3,7 @@
 mod actions;
 mod client;
 mod completion;
+mod constructs;
 mod documents;
 mod navigation;
 mod protocol;

@@ -1,24 +1,26 @@
 //! A running program that is replaced when it is saved, without anything of the window around it.
 
 use std::rc::Rc;
+use std::time::Duration;
 
+use mosaic_abi::Cursor;
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::tools::{Given, Session, Setup, Wrong};
 use mosaic_interp::{Look, Options, Value};
-use mosaic_ir::Program;
 use mosaic_paint::{IRect, Painter};
-#[cfg(test)]
-use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::report::count;
+use mosaic_tools::run::system::{Desk, Wish};
+use mosaic_tools::run::watchdog::Watchdog;
 
-use crate::source::{self, Loaded, Trouble};
-use crate::world::{Wish, World};
+use crate::source::{self, Loaded};
+use crate::trouble::Trouble;
+use crate::world::{self, Place};
 use crate::{keys, tell};
 
 /// What is around a program when it starts.
@@ -31,13 +33,21 @@ pub struct Around {
     pub props: Vec<(String, Json)>,
     /// Of the window, instead of what the program says.
     pub size: Option<Size>,
-    /// Motion takes no time.
-    pub still: bool,
+    pub place: Place,
+    /// Stops a program that is busy for too long. What this command itself lays over a program has none, and prints for [`Preview::heard`].
+    pub dog: Option<Rc<Watchdog>>,
+    /// How much of the stack of this thread the program may use.
+    pub stack: usize,
 }
+
+/// How long a program may be busy with one thing. Nothing else could stop it, and nobody could close its window.
+pub const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A program with its window's content. All times are those of the caller's clock, in ms.
 pub struct Preview {
-    session: Session,
+    pub session: Session,
+    /// What the program wants from here, and what it gets.
+    desk: Desk,
     sources: SourceMap,
     around: Around,
     /// When the program started.
@@ -49,24 +59,24 @@ pub struct Preview {
     /// Why the program has stopped, until somebody has asked, and whether it was told.
     stop: Option<Trouble>,
     is_told: bool,
+    /// How many warnings were told.
+    warned: usize,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
     /// When the scene wants its next frame.
     next: Option<f64>,
-    /// The text of the field that has the focus, as input methods were told.
-    field: String,
+    /// The pointer and the field that has the focus, as the window was told last.
+    cursor: Cursor,
+    field: Option<TextInputState>,
 }
 
 impl Preview {
     /// Starts a program at the time `now`.
-    pub fn start(
-        loaded: Loaded,
-        around: Around,
-        world: &dyn Fn() -> World,
-        now: f64,
-    ) -> Result<Self, Wrong> {
-        let mut here = world();
-        (here.assets, here.folder) = (loaded.assets, loaded.folder);
+    pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        let desk = Desk::new(loaded.assets);
+        let system = around
+            .place
+            .system(&loaded.program, loaded.data, desk.clone());
         let setup = Setup {
             component: loaded.component,
             props: around
@@ -77,16 +87,25 @@ impl Preview {
             services: loaded.services,
             size: around.size.unwrap_or(usual_size()),
             look: around.look,
-            still: around.still,
+            still: false,
             ..Setup::default()
         };
         let options = Options {
             fonts: around.fonts.clone(),
+            cancel: around
+                .dog
+                .as_ref()
+                .map(|dog| dog.leash())
+                .unwrap_or_default(),
+            stack_limit: around.stack,
             ..Options::default()
         };
-        let session = Session::start(Rc::new(loaded.program), Box::new(here), setup, options)?;
+        let program = Rc::new(loaded.program);
+        let begin = || Session::start(program, Box::new(system), setup, options);
+        let session = during(around.dog.as_deref(), begin)?;
         let mut preview = Self {
             session,
+            desk,
             sources: loaded.sources,
             around,
             start: now,
@@ -94,30 +113,30 @@ impl Preview {
             is_new: true,
             stop: None,
             is_told: false,
+            warned: 0,
             is_clear: false,
             next: None,
-            field: String::new(),
+            cursor: Cursor::Auto,
+            field: None,
         };
         if preview.around.size.is_none() {
             let size = preview.window().size;
-            preview.session.resize(Size::new(size.width, size.height));
+            preview.run(|session| session.resize(Size::new(size.width, size.height)));
+        }
+        if let Some(address) = &loaded.address {
+            preview.run(|session| session.open_place(address));
         }
         preview.settle();
         Ok(preview)
     }
 
     /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
-    pub fn load(
-        &mut self,
-        loaded: Loaded,
-        world: &dyn Fn() -> World,
-        now: f64,
-    ) -> Result<(), Wrong> {
+    pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
         let is_same = self.session.setup().component == loaded.component;
         if !is_same || self.session.stopped().is_some() {
-            self.session.runtime().end();
+            self.end();
             let resize = self.resize.take();
-            *self = Self::start(loaded, self.around.clone(), world, now)?;
+            *self = Self::start(loaded, self.around.clone(), now)?;
             tell::event("loaded", obj! { "again" => true }, |style| {
                 format!("{}\n", style.dim("Started anew."))
             });
@@ -130,11 +149,11 @@ impl Preview {
             // The changed program is laid out for this size from the start.
             self.session.resize(*size);
         }
-        let world = self.world();
-        (world.assets, world.folder) = (loaded.assets, loaded.folder);
-        let restored = self.session.reload(Rc::new(loaded.program))?;
+        self.desk.go_on(loaded.assets);
+        let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
+        self.warned = 0;
         self.is_new = true;
         match self.resize.clone() {
             Some(resize) => drop(self.input(resize)),
@@ -145,8 +164,13 @@ impl Preview {
 
     /// Ends the program, as when its window is closed.
     pub fn end(&mut self) {
-        self.session.runtime().end();
+        self.run(|session| session.runtime().end());
         self.settle();
+    }
+
+    /// Does something with the program, which has to end.
+    fn run<R>(&mut self, work: impl FnOnce(&mut Session) -> R) -> R {
+        during(self.around.dog.as_deref(), || work(&mut self.session))
     }
 
     /// The window that the program wants.
@@ -194,7 +218,10 @@ impl Preview {
                 }
                 typed.into_iter().collect()
             }
-            Event::Ime(event) => keys::ime(&event, &self.field),
+            Event::Ime(event) => {
+                let text = self.field.as_ref().map_or("", |field| &*field.text);
+                keys::ime(&event, text)
+            }
             Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
             Event::Drop(Drop::Left) => vec![Input::DragOver(None)],
             Event::Drop(Drop::Dropped {
@@ -202,7 +229,7 @@ impl Preview {
                 files,
                 text,
             }) => {
-                let files = World::read_all(&files).into_iter();
+                let files = world::read_all(&files).into_iter();
                 let mut items: Vec<_> = files
                     .map(|(name, _, data)| DropItem::File {
                         name,
@@ -231,7 +258,7 @@ impl Preview {
             Input::Resize { .. } => self.resize = Some(input.clone()),
             _ => {}
         }
-        let is_used = self.session.runtime().input(0, input);
+        let is_used = self.run(|session| session.runtime().input(0, input));
         self.settle();
         is_used
     }
@@ -239,7 +266,7 @@ impl Preview {
     /// The person prefers something else now.
     pub fn set_look(&mut self, look: Look) {
         self.around.look = look;
-        self.session.set_look(look);
+        self.run(|session| session.set_look(look));
         // The session has made a frame that nobody has painted.
         self.is_new = true;
         self.settle();
@@ -247,26 +274,41 @@ impl Preview {
 
     /// What the program has asked for is there.
     pub fn answer(&mut self, id: OperationId, answer: Answer) {
-        self.session.runtime().finished(id, answer);
+        self.run(|session| session.runtime().finished(id, answer));
         self.settle();
     }
 
     /// Lets the program go on that has waited until now.
     pub fn pass(&mut self, now: f64) {
         let now = now - self.start;
-        self.session.runtime().wake(now);
+        self.run(|session| session.runtime().wake(now));
         self.settle();
     }
 
-    /// Gives the program what is there already, and says why it has stopped, if it has.
+    /// Gives the program what is there already, tells what it has printed, and says why it has stopped, if it has.
     fn settle(&mut self) {
-        let runtime = self.session.runtime();
-        while let Some((id, answer)) = runtime.platform().finished() {
-            runtime.finished(id, answer);
+        self.run(|session| {
+            let runtime = session.runtime();
+            while let Some((id, answer)) = runtime.platform().finished() {
+                runtime.finished(id, answer);
+            }
+        });
+        for (image, picture) in self.desk.pictures() {
+            self.session.runtime().set_picture(image, picture);
         }
-        for (image, picture) in std::mem::take(&mut self.world().pictures) {
-            self.session.runtime().set_picture(image, Some(picture));
+        if self.around.dog.is_none() {
+            return;
         }
+        self.desk
+            .printed()
+            .iter()
+            .for_each(|line| tell::printed(line));
+        let warnings = self.session.runtime().warnings();
+        for warning in &warnings[self.warned.min(warnings.len())..] {
+            let at = self.sources.locate(warning.span);
+            tell::note(&format!("{at}: {}", warning.message));
+        }
+        self.warned = warnings.len();
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
@@ -280,57 +322,37 @@ impl Preview {
         self.stop.take()
     }
 
-    /// Starts the same program anew.
-    pub fn again(&mut self, world: &dyn Fn() -> World, now: f64) -> Result<(), Wrong> {
-        let setup = self.session.setup();
-        let (component, services) = (setup.component.clone(), setup.services.clone());
-        let program = Program::clone(self.session.program());
-        let world_now = self.world();
-        let (assets, folder) = (world_now.assets.clone(), world_now.folder.clone());
-        let loaded = Loaded {
-            program,
-            component,
-            services,
-            sources: self.sources.clone(),
-            assets,
-            folder,
-        };
-        let resize = self.resize.take();
-        *self = Self::start(loaded, self.around.clone(), world, now)?;
-        if let Some(resize) = resize {
-            self.input(resize);
-        }
-        Ok(())
-    }
-
     /// This lies over another one, which shows through where nothing is.
     pub fn is_over_another(&mut self) {
         self.is_clear = true;
     }
 
     /// What was printed, by something that isn't a program of the person.
-    pub fn heard(&mut self) -> Vec<String> {
-        self.world().heard()
-    }
-
-    fn world(&mut self) -> &mut World {
-        self.session.platform().expect("it was started with one")
+    pub fn heard(&self) -> Vec<String> {
+        self.desk.printed()
     }
 
     /// What the program wants from the window since the last call.
-    pub fn wishes(&mut self) -> Vec<Wish> {
-        std::mem::take(&mut self.world().wishes)
+    pub fn wishes(&self) -> Vec<Wish> {
+        self.desk.wishes()
     }
 
     /// What its scene wants from the window since the last call.
     pub fn asks(&mut self) -> Vec<Ask> {
         let asks = self.session.scene().take_asks();
         for ask in &asks {
-            if let Ask::TextInput(state) = ask {
-                self.field = state.as_ref().map_or(String::new(), |s| s.text.to_string());
+            match ask {
+                Ask::TextInput(field) => self.field.clone_from(field),
+                Ask::Cursor(cursor) => self.cursor = *cursor,
+                _ => {}
             }
         }
         asks
+    }
+
+    /// The pointer that it wants, and where text goes.
+    pub fn pointed(&self) -> (Cursor, Option<TextInputState>) {
+        (self.cursor, self.field.clone())
     }
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
@@ -353,7 +375,8 @@ impl Preview {
             // A change of the theme brings it back.
             self.session.scene().remove_backdrop();
         }
-        let mut frame = self.session.runtime().frame(0, time - self.start);
+        let time = time - self.start;
+        let mut frame = self.run(|session| session.runtime().frame(0, time));
         self.settle();
         self.next = frame.next;
         if std::mem::take(&mut self.is_new) {
@@ -404,41 +427,13 @@ impl Preview {
         let side = |side: f32| (side * scale).round().max(0.0) as u32;
         (side(width), side(height))
     }
+}
 
-    /// Lets `ms` pass at once, without a window, and waits for what is still on its way from elsewhere.
-    #[cfg(test)]
-    pub fn advance(&mut self, ms: f64) {
-        const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
-        // Pictures and answers from the network come within ten seconds, or they aren't in the picture.
-        for _ in 0..1000 {
-            let _ = self.session.advance(0.0);
-            self.settle();
-            if self.world().at_work == 0 {
-                break;
-            }
-            std::thread::sleep(PAUSE);
-        }
-        let _ = self.session.advance(ms);
-        self.settle();
-    }
-
-    /// What is in the window now.
-    #[cfg(test)]
-    pub fn picture(&mut self) -> Pixmap {
-        self.is_new = true;
-        let now = self.start + self.session.now();
-        self.frame(now);
-        let (width, height) = self.pixels();
-        let mut picture = Pixmap::new(width, height);
-        let all = picture.bounds();
-        self.paint(&mut Renderer::new().paint(&mut picture, all), all);
-        picture
-    }
-
-    /// Whether the program has stopped by a mistake.
-    #[cfg(test)]
-    pub fn has_stopped(&self) -> bool {
-        self.session.stopped().is_some()
+/// Does something that a watchdog looks at, if there is one.
+fn during<R>(dog: Option<&Watchdog>, work: impl FnOnce() -> R) -> R {
+    match dog {
+        Some(dog) => dog.during(work),
+        None => work(),
     }
 }
 
@@ -463,6 +458,3 @@ fn usual_size() -> Size {
     let size = WindowOptions::default().size;
     Size::new(size.width, size.height)
 }
-
-#[cfg(test)]
-mod tests;

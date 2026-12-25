@@ -16,6 +16,7 @@ mod declared;
 mod definition;
 mod diagnostics;
 mod documents;
+mod facts;
 mod folding;
 mod formatting;
 mod fuzzy;

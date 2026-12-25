@@ -59,6 +59,18 @@ impl Geometry {
         })
     }
 
+    /// What a node adds to the height of the `Box` that it is in. If it fills that, and something else doesn't, the box is as high as the
+    /// others make it.
+    pub(crate) fn height_in_box(&mut self, id: NodeId) -> Term {
+        let own = self.own_height(id);
+        let fills = self.fills_beside_others(id, false);
+        if is_false(&fills) {
+            return own;
+        }
+        let least = self.limit_height(id, Term::zero());
+        self.cx.ite(&fills, least, own)
+    }
+
     pub(crate) fn find_natural_height(&mut self, id: NodeId) -> Term {
         let node = self.node(id);
         let (content, style) = (node.content.clone(), node.style.clone());
@@ -67,7 +79,7 @@ impl Geometry {
             return self.cx.loose_real(why, Range::from(0));
         }
         let inside = match &content {
-            Content::Text(text) | Content::Field(text) => {
+            Content::Text(text) | Content::Field(text, _) => {
                 let width = self.room_x(id);
                 text.height(&mut self.cx, &width)
             }
@@ -99,7 +111,7 @@ impl Geometry {
                         self.sum_of(&children, What::OwnHeight) + self.gaps(&children, &style.gap)
                     }
                     Model::Layer => self.sum_of(&children, What::OwnHeight),
-                    Model::Box => self.most_of(&children, What::OwnHeight),
+                    Model::Box => self.most_of(&children, What::HeightInBox),
                     Model::Grid => self.grid_height(id),
                     Model::Free => {
                         let why = self.cx.note("how a `layout` places its children");

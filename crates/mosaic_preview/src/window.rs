@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 
-use mosaic_interp::platform::{Answer, OperationId};
+use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
@@ -15,12 +15,14 @@ use mosaic_shell::{
 };
 
 use mosaic_text::FontDb;
+use mosaic_tools::run::system::Wish;
+use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
-use crate::preview::Around;
+use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
-use crate::world::{self, Wish, World};
+use crate::world::{self, Place};
 use crate::{Show, fonts, keys, tell};
 
 /// What the answer of the system is for.
@@ -32,6 +34,9 @@ enum Waiting {
     Files(OperationId),
     Save(OperationId, Vec<u8>),
 }
+
+/// How much of the stack of the main thread a program may use. The system says how large that is: 1 MB on Windows, and 8 MB elsewhere.
+const STACK: usize = if cfg!(windows) { 600 << 10 } else { 5 << 20 };
 
 /// Whether there is a display for windows here.
 pub fn is_possible() -> bool {
@@ -104,14 +109,15 @@ impl Window {
             }),
             props: self.show.run.around.props.clone(),
             size: size.map(|size| Size::new(size.width, size.height.unwrap_or(size.width))),
-            still: false,
+            place: Place {
+                name: std::env::consts::OS,
+                language,
+                bell: self.bell.clone(),
+            },
+            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            stack: STACK,
         };
-        let (data, bell) = (self.show.data.clone(), self.bell.clone());
-        let world = move || {
-            let name = std::env::consts::OS;
-            World::new(name, language.clone(), data.clone(), bell.clone())
-        };
-        Shown::new(around, Rc::new(world), self.orders.clone(), false)
+        Shown::new(around, self.orders.clone(), false)
     }
 
     /// Shows what has come of the files since the last time.
@@ -134,8 +140,6 @@ impl Window {
                     // What the system was asked for was for the scene before.
                     self.waiting.clear();
                 }
-                cx.set_text_input(window, None);
-                cx.set_cursor(window, mosaic_shell::Cursor::Arrow);
                 cx.set_title(window, &shown.window(&self.show.what).title);
                 cx.request_frame(window);
                 if let Err(failure) = &result {
@@ -203,12 +207,14 @@ impl Window {
 
     fn fulfill(&mut self, cx: &mut Shell, window: WindowId, wish: Wish) {
         match wish {
-            Wish::Title(title) => cx.set_title(window, &title),
-            Wish::Close => self.close(cx),
+            Wish::Title(0, title) => cx.set_title(window, &title),
+            Wish::Close(0) => self.close(cx),
+            // Only the first window is shown.
+            Wish::Title(..) | Wish::Close(_) => {}
             Wish::Open(url) => drop(cx.open_url(&url)),
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.waiting.push((cx.read_clipboard(), Waiting::Text(id))),
-            Wish::Choose { id, types, many } => {
+            Wish::Ask(id, Request::ChooseFiles { types, many }) => {
                 let types = types
                     .iter()
                     .map(|name| name.trim_start_matches('.').to_owned());
@@ -230,14 +236,23 @@ impl Window {
                 let request = cx.open_dialog(Some(window), dialog);
                 self.waiting.push((request, Waiting::Files(id)));
             }
-            Wish::SaveAs { id, name, data } => {
+            Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
-                    name,
+                    name: name.to_string(),
                     ..Dialog::default()
                 };
                 let request = cx.open_dialog(Some(window), dialog);
                 self.waiting.push((request, Waiting::Save(id, data)));
+            }
+            Wish::Ask(id, request) => {
+                if let Request::Share { text, url, .. } = &request {
+                    cx.write_clipboard(&world::shared_text(text, url));
+                }
+                let now = cx.now();
+                if let Some(shown) = &mut self.shown {
+                    shown.answer(id, world::refused(&request), now);
+                }
             }
         }
     }
@@ -257,7 +272,7 @@ impl Window {
                 }
             }
             Waiting::Files(id) => {
-                shown.answer(id, Answer::Files(World::read_all(paths)), now);
+                shown.answer(id, Answer::Files(world::read_all(paths)), now);
             }
             Waiting::Save(id, data) => {
                 let is_saved = paths.first().is_some_and(|path| {

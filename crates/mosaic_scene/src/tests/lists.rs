@@ -29,14 +29,10 @@ fn item(name: u32, height: f32) -> Spec {
 fn follow(world: &mut World, items: &Items) {
     let items = Rc::clone(items);
     let mut made: Vec<(u32, NodeId)> = Vec::new();
-    world.host.items = Some(Box::new(move |scene, node, range: Range<u32>| {
+    world.host.items = Some(Box::new(move |scene, node, ranges: &[Range<u32>]| {
         let items = items.borrow();
-        assert!(
-            range.end as usize <= items.len(),
-            "{range:?} of {}",
-            items.len()
-        );
-        let wanted = &items[range.start as usize..range.end as usize];
+        let wanted = ranges.iter().cloned().flatten();
+        let wanted: Vec<_> = wanted.map(|item| items[item as usize]).collect();
         made.retain(|&(name, child)| {
             let stays = wanted.iter().any(|&(n, _)| n == name);
             if !stays {
@@ -45,7 +41,7 @@ fn follow(world: &mut World, items: &Items) {
             stays
         });
         let mut new = Vec::new();
-        for &(name, height) in wanted {
+        for &(name, height) in &wanted {
             let child = match made.iter().find(|&&(n, _)| n == name) {
                 Some(&(_, child)) => child,
                 None => item(name, height).build(scene),

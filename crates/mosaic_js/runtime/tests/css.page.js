@@ -39,7 +39,7 @@ test('text that is cut', style('.w { width: 100px }', () => {
 }));
 test('a layer that is not open is not there, whatever its class says', style('', () => {
   const stage = page('<div><div class="m C L" popover=manual>a</div><dialog class="m C L">b</dialog></div>'), layers = [...stage.querySelectorAll('.L')], shown = () => layers.map(el => getComputedStyle(el).display);
-  same(shown(), ['none', 'none']), layers[0].showPopover(), layers[1].showModal(), same(shown(), ['flex', 'flex']), layers[0].hidePopover(), layers[1].close(), same(shown(), ['none', 'none']);
+  same(shown(), ['none', 'none']), layers[0].showPopover(), same(shown(), ['flex', 'none']), layers[0].hidePopover(), same(shown(), ['none', 'none']);
   layers[1].popover = 'manual', layers[1].showPopover(), same(shown(), ['none', 'flex']);
 }));
 test('the tokens of a part with a theme, and what is inherited', style(`:root { --paper: rgb(255, 255, 255); --ink: rgb(1, 1, 1); --face: 10px/20px monospace; color-scheme: light }

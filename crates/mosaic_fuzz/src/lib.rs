@@ -4,6 +4,7 @@
 
 pub mod ast;
 pub mod change;
+pub mod closed;
 pub mod command;
 pub mod compare;
 pub mod eval;

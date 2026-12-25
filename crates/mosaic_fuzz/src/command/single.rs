@@ -9,32 +9,18 @@ use crate::shrink::{Limits, text};
 /// Runs a file in all parts, and shows what they say: `try <file> [function]`.
 #[cfg(feature = "interp")]
 pub(super) fn try_file(o: &Options) -> Result<bool, String> {
-    use crate::compare::check::Checker;
-    use crate::compare::interp::Interpreter;
-    use crate::compare::{Job, compare, syntax};
+    use crate::compare::Job;
 
     let path = o.words.get(1).ok_or("which file?")?;
     let source = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let mut found: Vec<_> = syntax::accepts(&source).err().into_iter().collect();
     let mut job = Job::of_file(source);
     job.main = o.words.get(2).cloned().or(job.main);
-    match Checker::default().accepts(&[&job.source]).remove(0) {
-        Ok(accepted) => {
-            let plain = Interpreter::run_program(&accepted.program, accepted.file, &job);
-            for line in &plain.lines {
-                println!("{line}");
-            }
-            println!("// it {}", plain.end);
-            found.extend(
-                compare(
-                    &plain,
-                    "opt",
-                    &Interpreter::run_program(&accepted.fast, accepted.file, &job),
-                )
-                .err(),
-            );
+    let (right, found) = o.parts()?.look_at_file(job, None);
+    if let Some(right) = right {
+        for line in &right.lines {
+            println!("{line}");
         }
-        Err(finding) => found.push(finding),
+        println!("// it {}", right.end);
     }
     for finding in &found {
         println!("{}\n{}", finding.kind, finding.detail);
@@ -52,9 +38,10 @@ pub(super) fn corpus(o: &Options) -> Result<bool, String> {
         .words
         .get(1)
         .map_or_else(corpus::folder, std::path::PathBuf::from);
+    let mut parts = o.parts()?;
     let mut is_right = true;
     for (path, entry) in corpus::programs(&folder)? {
-        let found = entry.findings();
+        let found = entry.findings(&mut parts);
         is_right &= found.is_empty();
         println!(
             "{}: {}",

@@ -38,7 +38,8 @@ struct Rules {
     comp: Option<CompId>,
 }
 
-/// What may stop the program when it is read, because it is computed then: `computed` cells and constants whose code can fail.
+/// What may stop the program when it is read, because it is computed then: `computed` cells and constants whose code can fail, and
+/// the cells through which a component reads those of a service.
 #[derive(Default, PartialEq, Eq)]
 struct Failing {
     globals: BitSet,

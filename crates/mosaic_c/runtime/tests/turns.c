@@ -121,7 +121,8 @@ static void removed_before_the_first_layout(void) {
 //   service counter { consume last  state count = 0  func add(n: int) { count += n }  watch count { print("count $count"); last.add(100) } }
 //   service last { state sum = 0  func add(n: int) { sum += n }  watch sum { print("sum $sum") }  … }
 //
-// Closing a window is a turn, so the watches see both changes at its end, and the services are still there. Then each service is removed in a turn.
+// Closing a window is a turn, so the watches see both changes at its end, and the services are still there. Then the services
+// are removed in one turn, `counter` first: `last` is gone too when watches could hear what `counter` has added to it.
 
 typedef struct Counter { mos_inst inst; int32_t count, watched, number; struct Counter *next; } Counter;
 static Counter *counters[2]; // `last`, `counter`

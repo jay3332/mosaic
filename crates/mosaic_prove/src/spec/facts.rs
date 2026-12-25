@@ -129,7 +129,7 @@ impl Machine<'_> {
                     return Some(Formula::FALSE);
                 }
                 let listens = seen.handlers.iter().any(|h| h.0.name() == event);
-                Formula::from(listens) & !&seen.disabled
+                Formula::from(listens) & !seen.is_off()
             }
             _ => return None,
         })

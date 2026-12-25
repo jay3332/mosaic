@@ -22,6 +22,8 @@
 #pragma GCC diagnostic ignored "-Wtype-limits"
 #endif
 
+typedef mos_canvas *mos_canvas_at; // what the program passes on while it paints
+
 #if defined(MOS_COUNT_BLOCKS)
 extern int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
 #endif

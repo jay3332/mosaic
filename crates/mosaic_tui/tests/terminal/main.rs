@@ -26,3 +26,6 @@ mod rough;
 mod session;
 mod widths;
 mod world;
+
+/// Whether pictures can be made.
+const HAS_LETTERS: bool = cfg!(feature = "pictures");

@@ -103,7 +103,7 @@ impl<'a> Body<'_, 'a> {
     // `keep if`
 
     /// Whether the code is the condition after `keep if`.
-    fn is_keep(&self) -> bool {
+    pub(super) fn is_keep(&self) -> bool {
         let source = self.func.map(|func| self.c.funcs[func].source);
         matches!(source, Some(Source::Keep(_)))
     }

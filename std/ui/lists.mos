@@ -55,7 +55,7 @@ export component RowList<T> {
   property items: List<T>
   property key: (T) -> string
   /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
-  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`.
+  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`. Rows that lead to a page are `ListRow`s with an `href`, without `selectable`.
   property row: (T) -> View
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none

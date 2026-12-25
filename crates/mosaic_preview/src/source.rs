@@ -12,19 +12,19 @@ use mosaic_interp::Trap;
 use mosaic_ir::Program;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
+use mosaic_tools::run::system::folder_for;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
-use mosaic_tools::{Answer, Failure, Style, Workspace};
+use mosaic_tools::{Answer, Failure, Workspace};
 
 use crate::tell;
+use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
-/// How many letters are next to each other in the window.
-const WIDTH: usize = 88;
 
 /// What to run, and what somebody has said about what is around it.
 pub struct Source {
@@ -45,8 +45,10 @@ pub struct Loaded {
     pub sources: SourceMap,
     /// Where the files are that `asset` names.
     pub assets: HashMap<String, PathBuf>,
-    /// The folder of the package.
-    pub folder: PathBuf,
+    /// Where the program is opened, if not where it starts: `/message/1`.
+    pub address: Option<String>,
+    /// The folder with what the program keeps.
+    pub data: PathBuf,
 }
 
 /// What has come of the files.
@@ -57,28 +59,6 @@ pub enum News {
     Trouble(Trouble),
     /// What shows trouble in the window: `problems.mos`. It comes once.
     Problems(Box<Loaded>),
-}
-
-/// Why there is no program, or why it has stopped.
-#[derive(Clone, Debug, Default)]
-pub struct Trouble {
-    pub problems: Vec<Problem>,
-    /// How many there are besides.
-    pub others: usize,
-    /// How many can be fixed with certainty.
-    pub fixable: usize,
-    /// The program has stopped.
-    pub is_stop: bool,
-}
-
-/// One mistake, in words for the window.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Problem {
-    pub text: String,
-    /// `src/main.mos:12:9`, or nothing.
-    pub place: String,
-    /// The lines around it.
-    pub code: String,
 }
 
 /// What somebody wants done with the files.
@@ -173,67 +153,28 @@ fn problems(terminal: bool) -> Option<Loaded> {
     Some(loaded(&workspace, play, HashMap::new()))
 }
 
-/// Tells why there is no program, and gives it in words for the window.
+/// Tells why there is no program, and gives what the window shows of it.
 fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
     match refusal {
         Refusal::Failure(failure) => {
             tell::failed(failure);
-            Trouble {
-                problems: vec![Problem {
-                    text: sentence(&failure.message),
-                    place: String::new(),
-                    code: failure.hints.join("\n"),
-                }],
-                ..Trouble::default()
-            }
+            Trouble::failure(failure)
         }
         Refusal::Errors(view) => {
             let report = workspace.report(*view);
             tell::event("problems", report.json(), |style| report.text(style));
             let errors = report.problems.iter().filter(|problem| problem.is_error());
-            let shown: Vec<Problem> = errors
-                .take(SHOWN)
-                .map(|error| problem(workspace.sources(), error))
-                .collect();
+            let problems: Vec<Diagnostic> =
+                errors.take(SHOWN).map(|error| (*error).clone()).collect();
             Trouble {
-                others: report.errors - shown.len(),
-                problems: shown,
+                others: report.errors - problems.len(),
+                problems,
+                sources: workspace.sources().clone(),
                 fixable: report.fixable,
                 is_stop: false,
             }
         }
     }
-}
-
-/// Puts a problem into words for the window.
-fn problem(sources: &SourceMap, problem: &Diagnostic) -> Problem {
-    let style = Style {
-        width: Some(WIDTH),
-        ..Style::default()
-    };
-    let text = mosaic_tools::report::text(sources, problem, style);
-    // The first line is the message and the second the place, which are shown by themselves.
-    let lines: Vec<&str> = text.lines().skip(2).collect();
-    let has_place = problem.span != Span::default();
-    Problem {
-        text: sentence(&problem.message),
-        place: match has_place {
-            true => sources.locate(problem.span),
-            false => String::new(),
-        },
-        code: match has_place {
-            true => lines.join("\n"),
-            false => problem.notes.join("\n"),
-        },
-    }
-}
-
-/// With a capital letter at the start, unless it begins with something from the program.
-fn sentence(text: &str) -> String {
-    let mut letters = text.chars();
-    letters.next().map_or(String::new(), |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
 }
 
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
@@ -270,14 +211,37 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     fn own<T: Clone>(shared: std::rc::Rc<T>) -> T {
         std::rc::Rc::unwrap_or_clone(shared)
     }
+    let address = match play.subject {
+        Subject::App(address) => address,
+        Subject::Component { .. } => None,
+    };
+    let id = play.program.app.as_ref().map(|app| app.id.clone());
+    let id = id
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| own_id(workspace));
     Loaded {
         program: own(play.program),
         component: play.setup.component,
         services: play.setup.services,
         sources: own(play.sources),
         assets,
-        folder: workspace.package().folder.clone(),
+        address,
+        data: folder_for(&id),
     }
+}
+
+/// A name for a program that has none, because it isn't an app. Two files with the same name in two folders are two programs.
+fn own_id(workspace: &Workspace) -> String {
+    let folder = workspace.package().folder.as_path();
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    // FNV: it is the same with each version of the command.
+    let hash = folder
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{}-{:08x}", workspace.name(), hash as u32)
 }
 
 /// Where the files are that the program names with `asset`.
@@ -312,7 +276,7 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     }
 }
 
-/// Tells why a program stopped, and gives it in words for the window.
+/// Tells why a program stopped, and gives what the window shows of it.
 pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
     let mut found = Diagnostic::error(
         trap.code().name(),
@@ -334,7 +298,8 @@ pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
         });
     }
     Trouble {
-        problems: vec![problem(sources, &found)],
+        problems: vec![found],
+        sources: sources.clone(),
         is_stop: true,
         ..Trouble::default()
     }

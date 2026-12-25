@@ -98,9 +98,11 @@ fn request_of(request: &Request) -> (&'static str, String) {
     match request {
         Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
         Request::ReadFile(path) => ("read", format!("the file {path:?}")),
-        Request::WriteFile(path, data) => {
+        Request::WriteFile { path, data, .. } => {
             ("wrote", format!("the file {path:?}, {} bytes", data.len()))
         }
+        Request::FileChanged(path) => ("waits for", format!("changes of the file {path:?}")),
+        Request::StoredChanged(key) => ("waits for", format!("changes of {key:?}")),
         Request::RemoveFile(path) => ("removed", format!("the file {path:?}")),
         Request::ListFolder(path) => (asked, format!("the files in {path:?}")),
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
