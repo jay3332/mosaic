@@ -9,6 +9,7 @@ mod graph;
 mod judge;
 mod output;
 mod plan;
+mod shortcut;
 mod stage;
 #[cfg(test)]
 mod tests;

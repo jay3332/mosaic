@@ -53,6 +53,7 @@ pub fn attach(program: &mut Program, lang: &str, source: &str, all: &[(&str, &st
             func,
             foreign: (!foreign.is_empty()).then(|| (*foreign).to_owned()),
             outs: Vec::new(),
+            is_const: false,
         });
     }
     program.externs.push(Extern {

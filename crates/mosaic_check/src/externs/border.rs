@@ -1,0 +1,201 @@
+//! Which types can cross the border to which language.
+
+use mosaic_ir::{IntTy, StructId, Ty, TyId, TypeTable};
+
+use super::Lang;
+use crate::checker::Checker;
+use crate::hash::Set;
+
+/// Where a value crosses the border.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum At {
+    /// The type of a parameter, or a parameter of an event.
+    Argument,
+    Result,
+    /// A field of a struct in an `extern` block.
+    Field,
+    /// A property of a platform view.
+    Property,
+    /// Inside of something else, such as a list.
+    Inside,
+}
+
+/// The structs that a language knows: those of a block, or `None` for all.
+type Known<'k> = Option<&'k [StructId]>;
+
+/// Why a type can't cross the border.
+pub(crate) struct Refused {
+    /// The part that can't, which can be the type itself.
+    pub part: TyId,
+    pub why: String,
+}
+
+impl Checker<'_> {
+    /// Whether values of a type can cross the border to a language, and if not, why.
+    pub fn crosses(&self, lang: Lang, ty: TyId, at: At, known: Known) -> Result<(), Refused> {
+        self.crosses_inside(lang, ty, at, known, &mut Set::default())
+    }
+
+    fn crosses_inside(
+        &self,
+        lang: Lang,
+        ty: TyId,
+        at: At,
+        known: Known,
+        seen: &mut Set<TyId>,
+    ) -> Result<(), Refused> {
+        let ty = self.underlying(ty);
+        let refused = |why: String| Err(Refused { part: ty, why });
+        let name = lang.name();
+        let has_more = matches!(lang, Lang::Js | Lang::Rust | Lang::Swift | Lang::Kotlin);
+        let mut inside = |part: TyId| self.crosses_inside(lang, part, At::Inside, known, seen);
+        match self.kind(ty) {
+            Ty::Error | Ty::Bool | Ty::Str | Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) => {
+                Ok(())
+            }
+            Ty::Void if at == At::Result => Ok(()),
+            Ty::Char | Ty::Color if lang != Lang::Wasm => Ok(()),
+            Ty::Char | Ty::Color => refused(
+                "functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`".into(),
+            ),
+            Ty::List(item) => {
+                let item = *item;
+                if lang == Lang::Wasm {
+                    let is_bytes = *self.kind(item) == Ty::Int(IntTy::U8);
+                    return match is_bytes {
+                        true => Ok(()),
+                        false => refused("the only lists that WebAssembly gets are `Bytes`".into()),
+                    };
+                }
+                if lang != Lang::C {
+                    return inside(item);
+                }
+                let is_number = matches!(
+                    self.kind(self.underlying(item)),
+                    Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Error
+                );
+                if !is_number {
+                    return refused(
+                        "C gets lists of numbers only, as an address and a count".into(),
+                    );
+                }
+                match at {
+                    At::Argument => Ok(()),
+                    _ => refused(
+                        "C sees a list as an address and a count, so only a parameter can be one"
+                            .into(),
+                    ),
+                }
+            }
+            Ty::Map(key, value) if lang == Lang::Js => {
+                let (key, value) = (*key, *value);
+                inside(key)?;
+                inside(value)
+            }
+            Ty::Set(item) if lang == Lang::Js => inside(*item),
+            Ty::Tuple(parts) if has_more => parts.clone().into_iter().try_for_each(inside),
+            Ty::Optional(inner) => {
+                let inner = *inner;
+                match lang {
+                    Lang::C => match self.kind(self.underlying(inner)) {
+                        Ty::Str | Ty::Error => Ok(()),
+                        Ty::Opaque(_) => inside(inner),
+                        _ => refused("in C, only a handle and a `string` can be missing".into()),
+                    },
+                    Lang::Wasm => refused("WebAssembly has no value for `none`".into()),
+                    _ => inside(inner),
+                }
+            }
+            Ty::Struct(id, args) => {
+                let id = *id;
+                if lang == Lang::Wasm {
+                    return refused("WebAssembly has no structs".into());
+                }
+                let is_known = known.is_none_or(|known| known.contains(&id));
+                if !is_known && lang != Lang::Js {
+                    return refused(format!(
+                        "{name} only knows the structs that are declared in this `extern` block"
+                    ));
+                }
+                if !seen.insert(ty) {
+                    return Ok(());
+                }
+                // Those of a block are looked at where they are declared.
+                if known.is_some_and(|known| known.contains(&id)) {
+                    return Ok(());
+                }
+                if !args.is_empty() {
+                    return refused(
+                        "a struct with type arguments isn't one type for others".into(),
+                    );
+                }
+                let fields = &self.program.structs[id].fields;
+                fields.iter().try_for_each(|field| {
+                    self.crosses_inside(lang, field.ty, At::Inside, known, seen)
+                })
+            }
+            Ty::Enum(id, args) => {
+                let is_result = self.lang.result == Some(*id);
+                if let ([ok, error], true, true) = (&args[..], is_result, has_more) {
+                    let (ok, error) = (*ok, *error);
+                    if *self.kind(self.underlying(error)) != Ty::Str {
+                        return refused(format!(
+                            "an error from {name} is a text, so this has to be a `Result<…, string>`"
+                        ));
+                    }
+                    if at != At::Result {
+                        return refused("a `Result` is only for what a function gives back".into());
+                    }
+                    if ok == TypeTable::VOID {
+                        return Ok(());
+                    }
+                    return inside(ok);
+                }
+                let cases = &self.program.enums[*id].cases;
+                let has_payload = cases.iter().any(|case| !case.payload.is_empty());
+                match lang {
+                    Lang::Js if !has_payload => Ok(()),
+                    Lang::Js => {
+                        refused("JavaScript gets the names of cases, but not what they hold".into())
+                    }
+                    _ => refused(format!(
+                        "{name} has nothing that corresponds to an enum of Mosaic"
+                    )),
+                }
+            }
+            Ty::Func { params, ret, .. } => {
+                if !has_more {
+                    return refused(format!("{name} can't call functions of a Mosaic program"));
+                }
+                if at != At::Argument {
+                    return refused("a function can only be given as an argument".into());
+                }
+                let (params, ret) = (params.clone(), *ret);
+                params.into_iter().try_for_each(&mut inside)?;
+                match ret {
+                    TypeTable::VOID => Ok(()),
+                    ret => inside(ret),
+                }
+            }
+            Ty::Opaque(id) => {
+                let decl = self.opaques[*id].0;
+                match self.opaque_decls[decl].library {
+                    Some(library) if self.externs[library].lang == Some(lang) => Ok(()),
+                    Some(library) => {
+                        let other = self.externs[library].lang.map_or("", Lang::name);
+                        refused(format!("it is a handle of a library for {other}"))
+                    }
+                    None => refused(format!("{name} has nothing that corresponds to it")),
+                }
+            }
+            Ty::Void | Ty::Never => refused("it has no values".into()),
+            Ty::Map(..) => refused(format!("{name} has no map that is the same as this one")),
+            Ty::Set(_) => refused(format!("{name} has no set that is the same as this one")),
+            Ty::Tuple(_) => refused(format!(
+                "{name} has no tuples; a struct in this block gives the parts names"
+            )),
+            Ty::View => refused("views only exist in the program itself".into()),
+            _ => refused(format!("{name} has nothing that corresponds to it")),
+        }
+    }
+}

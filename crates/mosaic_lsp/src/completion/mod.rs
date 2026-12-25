@@ -12,7 +12,7 @@ use std::sync::Arc;
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
 use mosaic_check::{DefinitionId, Here};
-use mosaic_syntax::ast::ItemKind;
+use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
@@ -24,7 +24,7 @@ use crate::question::Question;
 use crate::theme::Look;
 use entry::{Entry, Kind};
 use imports::Wanted;
-use place::{Inside, Place, Probe};
+use place::{Fixed, Inside, Place, Probe};
 
 /// The longest list. More letters find the rest.
 const MOST: usize = 250;
@@ -90,7 +90,7 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::ImportName(_)
             | Place::Group
             | Place::Token(_)
-            | Place::Setting
+            | Place::Fixed(_)
             | Place::Nothing
             | Place::Next(_)
             | Place::Clause
@@ -252,7 +252,7 @@ impl List<'_> {
             Place::Template { of } => self.templates(*of),
             Place::Group => self.groups(),
             Place::Token(group) => self.tokens(*group),
-            Place::Setting => self.settings(),
+            Place::Fixed(of) => self.fixed(*of),
         }
     }
 
@@ -307,6 +307,49 @@ impl List<'_> {
                 entry.detail = (*ty).to_owned();
                 self.entries.push(entry);
             }
+        }
+    }
+
+    /// Names that only mean something here, without those that are there already.
+    fn fixed(&mut self, of: Fixed) {
+        let name = self.probe.name;
+        let items = &self.probe.project.parsed(name.file).module.items;
+        let app = items.iter().find_map(|item| match &item.kind {
+            ItemKind::App(app) if item.span.touches(name.start) => Some(app),
+            _ => None,
+        });
+        let given: Vec<Symbol> = match (of, app) {
+            (Fixed::Target, Some(app)) => app.targets.iter().map(|target| target.name).collect(),
+            (Fixed::WindowArgument, Some(app)) => {
+                let mut windows = app.windows.iter().rev();
+                let window = windows.find(|window| window.name.span.start <= name.start);
+                let args = window.iter().flat_map(|window| &window.args);
+                let names = args.filter_map(|arg| match &arg.kind {
+                    ArgKind::Value { name, .. } => *name,
+                    _ => None,
+                });
+                names.map(|name| name.name).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (i, (name, about)) in words::fixed(of).iter().enumerate() {
+            if given.iter().any(|given| given.as_str() == *name) {
+                continue;
+            }
+            let kind = match of {
+                Fixed::Target | Fixed::Measure | Fixed::Version | Fixed::Proof => Kind::EnumMember,
+                Fixed::WindowArgument | Fixed::Dimension => Kind::Property,
+            };
+            let mut entry = Entry::new(*name, kind, i as i32);
+            let has_colon = self.probe.around.after.map(|t| t.kind) == Some(TokenKind::Colon);
+            if of == Fixed::WindowArgument && !has_colon {
+                entry.insert = format!("{name}: ");
+            }
+            if *name == "sampled" {
+                entry.insert = "sampled($0)".into();
+            }
+            entry.detail = (*about).to_owned();
+            self.entries.push(entry);
         }
     }
 

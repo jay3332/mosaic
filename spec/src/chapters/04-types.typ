@@ -215,6 +215,10 @@ A share of two whole numbers needs a `float` first, `float(done) / float(count) 
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
+*Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
+`a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
+Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
+
 == Text and colors <types-text>
 
 A `char` is one Unicode scalar value, as #sec("lexical") says for "#t[character]".
@@ -282,7 +286,7 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
   [`oklch(l, c, h, alpha)`], [the color with $L = "clamp"(l)$, $a = "clamp"(c) cos h$, $b = "clamp"(c) sin h$ and the opacity $alpha$, moved into sRGB as below. NaN or an infinity for $h$ counts as 0. $cos h$ is `deg(h).cos()`, and $sin h$ is `deg(h).sin()`],
   [`Color.from_channels(r, g, b, a)`], [these channels, each moved to the nearest end of 0 to 255],
   [`c.red` `c.green` `c.blue` `c.alpha`], [the channels],
-  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a)` times 57.29577951308232, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
+  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a) / 1deg`, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
   [`c.mix(d, t)`], [let $u = "clamp"(t)$. $c$ if $u = 0$, $d$ if $u = 1$. Otherwise let $p = (alpha_c \/ 255) (1 - u)$ and $q = (alpha_d \/ 255) u$. The opacity is $p + q$, and each of $L$, $a$, $b$ is $(x_c p + x_d q) \/ (p + q)$, moved into sRGB as below. If $p + q = 0$, the color is `#00000000`],
   [`c.covered(d)`], [$d$ painted over $c$. Let $q = alpha_d \/ 255$ and $p = (alpha_c \/ 255) (1 - q)$. The opacity is $p + q$, and each other channel, without decoding, $floor((x_d q + x_c p) \/ (p + q) + 0.5)$. If $p + q = 0$, the color is `#00000000`],
   [`c.contrast(d)`], [$(Y_1 + 0.05) \/ (Y_2 + 0.05)$, where $Y = 0.2126 R + 0.7152 G + 0.0722 B$ of the linear channels and $Y_1$ is the larger one. Opacity is ignored],
@@ -359,6 +363,9 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.to_list()`], [the items as a list, in order],
 )
 
+*Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
+A number that no `int` holds is outside of every list, like any other that is too large or negative. A message about it may name the nearest `int`. All other counts and positions of the library are `int`s.
+
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
 The other functions of these types are written in Mosaic.
@@ -387,6 +394,7 @@ Names and defaults of parameters aren't part of the type. A function value is ca
 Function types are equal only if all their parts are. There is no conversion from `(A) -> R` to `(B) -> S`, whatever converts between the parts; `x => f(x)` does it.
 
 A function type with the result `void`, and every `async` one, is a type of #term("action")[actions]: calling a value of it may have effects. Calling a value of any other function type has none (#sec("statements-purity")).
+A type that isn't `async` and has a parameter of the type `Canvas` isn't a type of actions, also with the result `void`: such a function paints, and does nothing else.
 
 == Structs <types-structs>
 

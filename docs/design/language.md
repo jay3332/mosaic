@@ -98,6 +98,9 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 **Dimension arithmetic.** `d + d`, `d - d`, `-d`, `d * number`, `number * d`, `d / number`, `d / d` (gives
 `float`), `d % d`, comparisons, `min`, `max`, `abs`, `clamp`. `Ratio` also multiplies any dimension and acts as a `float` in
 arithmetic. Everything else (`44px + 2`) is an error.
+Angles are `deg`: `sin`, `cos` and `tan` take one, and `atan2`, `atan`, `asin` and `acos` give one, as in `dy.atan2(dx)`.
+`angle.radians()` is the number of radians, and `deg.radians(x)` the way back. On a `float`, `sin`, `cos` and `tan` take
+it as a number of radians.
 
 **Implicit conversions** (the complete list, applied only where a type is expected):
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
@@ -128,7 +131,7 @@ struct Track {
 Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
 idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fields and other methods can be used without `self.`.
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
-(or a path into one); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
+(or a path into one, also through `?.`); it means "compute the new value and store it back", so other copies are unaffected. Arguments are evaluated first, then the current value is taken. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
 
 **Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
 Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
@@ -199,9 +202,10 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values: of a `var` its value at that moment (`lambda.stale` warns when it is assigned later and the lambda can be kept, so not for `xs.map(x => x * n)`: a pure function gets it for a parameter with a function type, and nothing that is left after the call contains a function or `View`), and they can't assign it.
   A function value of a type that gives nothing (`() -> void`) or is `async` counts as an effect when called; one that gives a value must be pure (`effect.hidden`).
+  One that takes a `Canvas` must be pure too, also if it gives nothing: `(Canvas) -> void` only paints.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
-- `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing.
+- `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `i` can have any whole number type, such as `uint32`, and so can the positions of `slice`, `insert` and `remove`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing. `map[key]?.n += 1` changes a part of an entry that is there.
 - `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic.
 
 ## 5 Statements and functions
@@ -222,12 +226,15 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 - `let` binds, `var` makes a slot. A type is optional when there is an initializer. `let (a, b) = pair` destructures.
   `let user = session.user else { return }` leaves early when an optional is `none`.
 - Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %=`. Indexes are evaluated once, from left to right, then the right side; the rest of the slot keeps what that changed.
+- `page?.count = 3`, `page?.count += 1` and `page?.press()` change what is in an optional, and do nothing if it is `none`: then the right side and the arguments aren't evaluated either. The same goes for an entry of a map, `pages["a"]?.count = 3`.
+  If the value is gone when the right side or the arguments are there, nothing changes. `page?.pop()` gives an optional, as `page?.count` does. `bind page?.title` isn't possible, since a new value could have nowhere to go.
 - `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.
 - `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
 - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
 - Parameters may have defaults, which can use names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
+- Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.
 - The parameters and result type of a `func` are always written.
 
 ## 6 Items
@@ -394,7 +401,7 @@ A component that declares a property or event with one of these names gets it in
 ```mosaic
 theme Studio {
   color {
-    accent = oklch(0.56, 0.19, 259)
+    accent = oklch(0.5, 0.19, 259)
     on_accent = #ffffff
   }
   space { md = 16px }
@@ -421,7 +428,7 @@ template Tinted(tint: Color) for Button {
 
 component SaveBar {
   event save()
-  Row(pad: space.md, when self.width < 480px { set pad = space.sm }) {
+  Row(width: .fill, pad: space.md, when self.width < 480px { set pad = space.sm }) {
     Button(use Primary, on click => save()) { "Save" }
     Button(use Tinted(raw oklch(0.7, 0.2, 30)), on click => save()) { "Save a copy" }
   }
@@ -569,7 +576,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.
-- `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component.
+- `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component. `SearchField(id: "search")` is one too, but not what is inside of it.
 
 **Gestures** are state machines the compiler can analyze, attached with `use`:
 
@@ -712,7 +719,9 @@ extern c "sqlite3.h" link "sqlite3" {
 }
 
 extern rust "image" version "0.25" {
-  pure func decode(bytes: Bytes) -> Result<Bitmap, string> = "|b| image::load_from_memory(b)…"
+  type Picture = "DynamicImage"
+  pure func decode(bytes: Bytes) -> Result<Picture, string> = "load_from_memory"
+  pure func width(picture: Picture) -> uint32 = "|p| p.width()"
 }
 
 extern js "marked" version "18" {
@@ -768,7 +777,7 @@ app Notes {
 A file with no `app` runs its only exported component, or the one called `App`.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
-`system.platform()` is known when compiling, so code for other platforms isn't part of a build.
+`system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build.
 
 **Fidelity** says how alike the targets must be:
 

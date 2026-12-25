@@ -1,0 +1,1265 @@
+//! Patterns for texts: `Regex.of("\\d+").find("room 12")?.text` is `"12"`.
+//!
+//! Looking for a pattern takes time in proportion to the length of the text, however the pattern is written. So it may come from somebody else.
+//!
+//! | Written | Means |
+//! | --- | --- |
+//! | `.` | Any character but a line break |
+//! | `[a-z_]` `[^a-z]` | One of these characters, or one that isn't among them |
+//! | `\d` `\w` `\s` | A digit from 0 to 9; a letter, mark or digit of any language, or `_`; a space, tab or line break. `\D` `\W` `\S` are all others |
+//! | `a*` `a+` `a?` `a{3}` `a{2,5}` `a{2,}` | Any number of `a`, at least one, at most one, 3, 2 to 5, at least 2: as many as possible, or with a `?` behind it as few as possible |
+//! | `cat\|dog` | One of both. The first one that leads to a match is taken |
+//! | `(…)` `(?<year>…)` `(?:…)` | A group, whose part of the text is kept by its number or also by its name. The last kind only holds together |
+//! | `^` `$` | The start and the end of the text |
+//! | `\b` `\B` | The edge of a word, and every other place |
+//! | `\n` `\t` `\r` `\u{e9}` `\.` | A line break, a tab, a carriage return, a character by its number, and a sign that would mean something else |
+//! | `(?i)` `(?m)` `(?s)` | From here to the end of the group: `ignore_case`, `by_line` and `dot_all`, as in [Regex.parse]. `(?-i)` ends it, and `(?i:…)` is only for what is inside |
+
+/// A pattern for texts.
+///
+/// ```mosaic
+/// const day: Regex = Regex.of("(?<year>\\d{4})-(?<month>\\d\\d)")
+///
+/// func year(text: string) -> string? = day.find(text)?.named("year")
+/// ```
+///
+/// Best as a constant: a mistake in it is found while the program is checked, and it is prepared only once. In a function, it is read again at every call.
+export struct Regex {
+  /// The pattern as it was written.
+  pattern: string
+  /// The names of the groups in the order of their `(`, with `""` for one without a name. The first stands for the whole match.
+  names: List<string>
+  /// How it is looked for. Only for this module.
+  plan: RegexPlan
+
+  /// A pattern that is written in the program. Stops when it has a mistake: what somebody types is for [Regex.parse], which also explains the rest.
+  static func of(
+    pattern: string,
+    ignore_case: bool = false,
+    by_line: bool = false,
+    dot_all: bool = false,
+  ) -> Regex = match Regex.parse(pattern, ignore_case, by_line, dot_all) {
+    case ok(regex) => regex
+    case error(e) => panic("the pattern “$pattern” is wrong at character ${e.start + 1}: ${e.message}")
+  }
+
+  /// Reads a pattern, or says what is wrong with it and where.
+  ///
+  /// With `ignore_case`, upper and lower case are the same. With `by_line`, `^` and `$` are also the start and the end of every line. With `dot_all`,
+  /// `.` is also a line break.
+  static func parse(
+    pattern: string,
+    ignore_case: bool = false,
+    by_line: bool = false,
+    dot_all: bool = false,
+  ) -> Result<Regex, RegexError> {
+    var reader = Reader(pattern.chars(), Flags(ignore_case, by_line, dot_all))
+    let part = reader.choice()?
+    if reader.at < reader.chars.count {
+      return reader.wrong(reader.at, "There is no “(” for this “)”. For the character itself, write “\\)”.")
+    }
+    return .ok(Regex(pattern, reader.names, planned(part, reader.sets, reader.names)))
+  }
+
+  /// The pattern that fits only this text: `Regex.escape("1+1")` is `"1\\+1"`.
+  static func escape(text: string) -> string {
+    var out = ""
+    for c in text {
+      out += if "\\.+*?()|[]{}^$-&".contains("$c") { "\\" + "$c" } else { "$c" }
+    }
+    return out
+  }
+
+  /// Whether the whole text fits: `Regex.of("\\d{4}").matches("12345")` is `false`. Whether a part of it does is `find(text) != none`.
+  func matches(text: string) -> bool {
+    var scan = plan.forward
+    var state = scan.enter(plan, once, plan.sides[0])
+    for c in text {
+      state = scan.step(plan, state, plan.kind(c)) >> 2
+      if state == 0 { return false }
+    }
+    return scan.step(plan, state, 0) & 1 == 1
+  }
+
+  /// The first match that begins at the position `from` or after it.
+  func find(text: string, from: int = 0) -> RegexMatch? {
+    // Reads on until nothing that comes later can change the match, which begins at `low` or after it.
+    var scan = plan.forward
+    var state = scan.enter(plan, until_found, plan.sides[0])
+    var kinds: List<int> = []
+    var low = max(from, 0)
+    var is_found = false
+    for c in text {
+      let kind = plan.kind(c)
+      kinds.push(kind)
+      if kinds.count > from {
+        let next = scan.step(plan, state, kind)
+        state = next >> 2
+        if next & 1 == 1 { is_found = true }
+        if state == 0 { break }
+        if next & 2 == 2 { low = kinds.count }
+      } else if kinds.count == from {
+        state = scan.enter(plan, until_found, plan.sides[kind])
+      }
+    }
+    if kinds.count < from { return none }
+    if state != 0 && scan.step(plan, state, 0) & 1 == 1 { is_found = true }
+    if !is_found { return none }
+    let slots =
+      search(plan, kinds, low, if state == 0 { kinds.count - 1 } else { kinds.count }, only_first: true)[0]
+    return found(slots, text.slice(slots[0], slots[1]).chars(), slots[0], names)
+  }
+
+  /// All matches, one after the other. `Regex.of("a*").find_all("baac")` finds `""`, `"aa"` and `""`: one without characters is never directly behind another match.
+  func find_all(text: string) -> List<RegexMatch> {
+    let chars = text.chars()
+    return all(chars).map(slots => found(slots, chars, 0, names))
+  }
+
+  /// The text with `with` in the place of every match. Nothing in `with` has a meaning, not even `$1`: to use a part of the match, there is [Regex.replace_each].
+  func replace(text: string, with: string) -> string {
+    let chars = text.chars()
+    return put(chars, all(chars), _ => with)
+  }
+
+  /// The text with `change(match)` in the place of every match.
+  ///
+  /// ```mosaic
+  /// const name: Regex = Regex.of("(\\w+), (\\w+)")
+  ///
+  /// func turned(text: string) -> string = name.replace_each(text, m => "${m.group(2)} ${m.group(1)}")
+  /// ```
+  func replace_each(text: string, change: (RegexMatch) -> string) -> string {
+    let chars = text.chars()
+    return put(chars, all(chars), slots => change(found(slots, chars, 0, names)))
+  }
+
+  /// The pieces between the matches: `Regex.of("\\s*,\\s*").split("a , b,c")` is `["a", "b", "c"]`. A match without characters separates two characters, and nothing at the ends.
+  func split(text: string) -> List<string> {
+    let chars = text.chars()
+    var out: List<string> = []
+    var start = 0
+    for slots in all(chars) {
+      if slots[1] > 0 && slots[0] < chars.count {
+        out.push(string.from_chars(chars.slice(start, slots[0])))
+        start = slots[1]
+      }
+    }
+    out.push(string.from_chars(chars.slice(start)))
+    return out
+  }
+
+  func all(chars: List<char>) -> List<List<int>> =
+    search(plan, chars.map(c => plan.kind(c)), 0, chars.count, only_first: false)
+}
+
+/// Where a pattern fits.
+export struct RegexMatch {
+  /// What is there.
+  text: string
+  /// The position of its first character.
+  start: int
+  /// The position behind its last character.
+  end: int
+  /// What each group has caught, in the order of [Regex.names], so that the first is the whole match. `none` for a group that wasn't needed.
+  groups: List<RegexGroup?>
+  names: List<string>
+
+  /// What a group has caught, by its number from 1 on. Stops when the pattern has fewer groups.
+  ///
+  /// A group that wasn't needed gives `""`, such as that of `a|(b)` for `"a"`. Whether it was is `groups[1] != none`.
+  func group(number: int) -> string = groups[number]?.text ?? ""
+  /// What the group `(?<name>…)` has caught, like [RegexMatch.group]. Stops when the pattern has no group with this name.
+  func named(name: string) -> string =
+    group(names.index_of(name) ?? panic("the pattern has no group with this name"))
+}
+
+/// What a group has caught: the last time, if it was repeated.
+export struct RegexGroup {
+  text: string
+  start: int
+  end: int
+}
+
+/// Why a text is no pattern.
+export struct RegexError {
+  /// For people: what is wrong, and often what to write instead.
+  message: string
+  /// The position of the first character that is wrong.
+  start: int
+  /// The position behind the last one.
+  end: int
+}
+
+/// How a pattern is looked for. Only for this module.
+///
+/// A pattern is a net of steps that lead from its start to its goal. While a text is read, a [RegexScan] keeps the set of steps where a match can be, and
+/// a table remembers which set follows which, so that most characters cost one look into it. For matches, the text is read backward first, which says for
+/// each position which steps lead to the goal from there. Then every match is one way forward that never has to turn back.
+export struct RegexPlan {
+  steps: List<RegexStep>
+  /// The step where a pattern starts. The goal is step 0.
+  start: int
+  /// The positions that a match keeps before any is known, two for each group: -1.
+  nowhere: List<int>
+  /// Characters are divided into kinds, so that all of a kind are the same for the pattern. Kind 0 is what is outside of the text.
+  width: int
+  /// The kinds of the first 128 characters.
+  ascii: List<int>
+  /// The numbers of characters where other kinds begin, and the kinds from there on: first for what isn't part of a word, then for what is.
+  borders: List<int>
+  others: List<int>
+  /// Whether it matters what is part of a word.
+  has_words: bool
+  /// Whether a set has a kind, for each kind of each set.
+  accepts: List<bool>
+  /// What each kind is for `^`, `$` and `\b`: 1 outside of the text, 2 a line break, 3 part of a word, or 0.
+  sides: List<int>
+  forward: RegexScan
+  backward: RegexScan
+
+  func kind(c: char) -> int {
+    let code = c.code
+    if code < 128 { return ascii[code] }
+    return others[last_below(borders, code) * 2 + if has_words && is_word(c) { 1 } else { 0 }]
+  }
+}
+
+/// A step of a [RegexPlan].
+export enum RegexStep {
+  /// Leads on.
+  case passes
+  /// Leads on behind a character of the set with this number.
+  case takes(int)
+  /// Leads on in such a place.
+  case needs(RegexPlace)
+  /// Leads on, and keeps the position.
+  case keeps(int)
+}
+
+/// A place between two characters.
+export enum RegexPlace {
+  case text_start
+  case text_end
+  case line_start
+  case line_end
+  case word_edge
+  case no_word_edge
+
+  /// Whether it is between these two sides.
+  func fits(before: int, after: int) -> bool = match self {
+    case text_start => before == 1
+    case text_end => after == 1
+    case line_start => before == 1 || before == 2
+    case line_end => after == 1 || after == 2
+    case word_edge => (before == 3) != (after == 3)
+    case no_word_edge => (before == 3) == (after == 3)
+  }
+}
+
+// When a scan begins at the start of the pattern: never again, only at the first position, at each one until a match has ended, or at each one.
+const once: int = 1
+const until_found: int = 2
+const always: int = 3
+
+/// Reads a text in one direction and knows the steps where a match can be.
+///
+/// Each state is a list of numbers: 4 times when it begins, plus the side of the last character, and then 31 steps in the bits of each number. State 0 is the one
+/// that never finds anything.
+export struct RegexScan {
+  is_backward: bool
+  /// Where each step leads.
+  ways: List<List<int>>
+  states: List<List<int>>
+  /// The number of each state by its numbers as a text.
+  numbers: Map<string, int>
+  /// For each state and each kind, 4 times the next state. 1 is added when the goal was reached before the character, and 2 when nothing has begun
+  /// that isn't over. -1 as long as nobody has asked.
+  table: List<int>
+
+  /// The number of a state.
+  mutating func number(state: List<int>, width: int) -> int {
+    let key = key_of(state)
+    if let known = numbers[key] { return known }
+    let new = states.count
+    states.push(state)
+    numbers[key] = new
+    for _ in 0..<width { table.push(-1) }
+    return new
+  }
+
+  /// The state in which a text begins, behind a character with this side.
+  mutating func enter(plan: RegexPlan, begins: int, side: int) -> int {
+    var state = List.filled(states[0].count, 0)
+    state[0] = begins * 4 + side
+    return number(state, plan.width)
+  }
+
+  /// Works out an entry of the table.
+  mutating func grow(plan: RegexPlan, state: int, kind: int) -> int {
+    let from = states[state]
+    let (begins, side) = (from[0] >> 2, plan.sides[kind])
+    let (before, after) = if is_backward { (side, from[0] & 3) } else { (from[0] & 3, side) }
+    let goal = if is_backward { plan.start } else { 0 }
+    var next = List.filled(from.count, 0)
+    var seen = List.filled(ways.count, false)
+    var open = if begins > 0 {
+      [if is_backward { 0 } else { plan.start }]
+    } else {
+      []
+    }
+    for i in 1..<from.count {
+      var bits = from[i]
+      var step = i * 31 - 31
+      while bits != 0 {
+        if bits & 1 == 1 {
+          for way in ways[step] { open.push(way) }
+        }
+        bits = bits >> 1
+        step += 1
+      }
+    }
+    var is_over = true
+    while let step = open.pop() {
+      if seen[step] { continue }
+      seen[step] = true
+      match plan.steps[step] {
+        case takes(set) if plan.accepts[set * plan.width + kind] {
+          next[step / 31 + 1] = next[step / 31 + 1] | 1 << step % 31
+          is_over = false
+        }
+        case takes(_) {}
+        case needs(place) if !place.fits(before, after) {}
+        case _ {
+          for way in ways[step] { open.push(way) }
+        }
+      }
+    }
+    let is_there = seen[goal]
+    let goes_on = begins == always || begins == until_found && !is_there
+    if goes_on || !is_over {
+      next[0] = if goes_on { begins * 4 + side } else { side }
+    }
+    let entry =
+      number(next, plan.width) * 4 + (if is_there { 1 } else { 0 }) + if is_over && goes_on { 2 } else { 0 }
+    table[state * plan.width + kind] = entry
+    return entry
+  }
+
+  /// Goes over one character, or over the end of the text.
+  mutating func step(plan: RegexPlan, state: int, kind: int) -> int {
+    let known = table[state * plan.width + kind]
+    if known >= 0 { return known }
+    let entry = grow(plan, state, kind)
+    return if is_full() { restart(plan, plan.forward, entry) } else { entry }
+  }
+
+  /// Whether so many states are known that they take too much memory.
+  func is_full() -> bool = table.count + states.count * states[0].count > 1000000
+
+  /// With the first entries of the table, so that most searches find all that they need. More would make the program larger.
+  func prepared(plan: RegexPlan, begins: List<int>) -> RegexScan {
+    var scan = self
+    for b in begins { scan.enter(plan, b, plan.sides[0]) }
+    var state = 1
+    while state < scan.states.count && scan.table.count * plan.steps.count < most_prepared {
+      for kind in 0..<plan.width { scan.grow(plan, state, kind) }
+      state += 1
+    }
+    return scan
+  }
+
+  /// Forgets all states but the one of this entry.
+  mutating func restart(plan: RegexPlan, new: RegexScan, entry: int) -> int {
+    let state = states[entry >> 2]
+    self = new
+    return number(state, plan.width) * 4 + (entry & 3)
+  }
+}
+
+/// A text that was read backward, to follow matches.
+struct Trail {
+  plan: RegexPlan
+  kinds: List<int>
+  scan: RegexScan
+  /// The highest position that is known, and an entry of the table for it and for every one below it: the state there, and whether a match begins one position above.
+  top: int = 0
+  entries: List<int> = []
+  /// Where the scan had to start again because it was full, and the states there. The last one is that of `top`.
+  marks: List<(int, List<int>)>
+  /// To find the way through the steps at one position: when each was seen, and from where.
+  time: int = 0
+  seen: List<int>
+  origin: List<int>
+
+  /// Reads from the last mark down to the position `low`.
+  mutating func read(low: int) {
+    let (from, first) = marks[marks.count - 1]
+    scan = plan.backward
+    top = from
+    var state = scan.number(first, plan.width)
+    entries = [state * 4]
+    var at = top
+    while at >= low {
+      let kind = if at > 0 { kinds[at - 1] } else { 0 }
+      var entry = scan.table[state * plan.width + kind]
+      if entry < 0 {
+        entry = scan.grow(plan, state, kind)
+        if at > low && scan.is_full() {
+          entry = scan.restart(plan, plan.backward, entry)
+          top = at - 1
+          entries = []
+          marks.push((top, scan.states[entry >> 2]))
+        }
+      }
+      entries.push(entry)
+      state = entry >> 2
+      at -= 1
+    }
+  }
+
+  /// Makes sure that the position is known.
+  mutating func reach(at: int) {
+    while at > top {
+      let low = top + 1
+      marks.pop()
+      read(low)
+    }
+  }
+
+  /// Whether a match begins at the position.
+  mutating func begins(at: int) -> bool {
+    reach(at)
+    return entries[top - at + 1] & 1 == 1
+  }
+
+  /// The positions of the groups of the match that begins at `start`.
+  mutating func follow(start: int) -> List<int> {
+    var slots = plan.nowhere
+    slots[0] = start
+    var at = start
+    var step = plan.start
+    while true {
+      reach(at)
+      step = first_way(step, scan.states[entries[top - at] >> 2], at)
+      if slots.count > 2 {
+        var back = step
+        while back >= 0 {
+          if let .keeps(slot) = plan.steps[back] { slots[slot] = at }
+          back = origin[back]
+        }
+      }
+      if step == 0 {
+        slots[1] = at
+        return slots
+      }
+      step = plan.forward.ways[step][0]
+      at += 1
+    }
+  }
+
+  /// The first step behind this one that takes the next character and leads to the goal, or the goal itself.
+  mutating func first_way(from: int, living: List<int>, at: int) -> int {
+    time += 1
+    origin[from] = -1
+    var open = [from]
+    while let step = open.pop() {
+      if seen[step] == time { continue }
+      seen[step] = time
+      if step == 0 { return 0 }
+      match plan.steps[step] {
+        case takes(_) {
+          if living[step / 31 + 1] >> step % 31 & 1 == 1 { return step }
+        }
+        case needs(place) if !place.fits(side(at - 1), side(at)) {}
+        case _ {
+          let ways = plan.forward.ways[step]
+          for i in 1..ways.count {
+            let way = ways[ways.count - i]
+            if seen[way] != time {
+              origin[way] = step
+              open.push(way)
+            }
+          }
+        }
+      }
+    }
+    return panic("a match has no end")
+  }
+
+  func side(at: int) -> int = plan.sides[kinds.get(at) ?? 0]
+}
+
+/// The positions of the groups of all matches, or of the first one, that begin at `low` or after it and end at `high` or before it.
+func search(plan: RegexPlan, kinds: List<int>, low: int, high: int, only_first: bool) -> List<List<int>> {
+  var scan = plan.backward
+  let first = scan.enter(plan, always, plan.sides[kinds.get(high) ?? 0])
+  let count = plan.steps.count
+  var trail = Trail(
+    plan,
+    kinds,
+    scan,
+    marks: [(high, scan.states[first])],
+    seen: List.filled(count, 0),
+    origin: List.filled(count, -1),
+  )
+  trail.read(low)
+  var out: List<List<int>> = []
+  var at = low
+  var last = -1
+  while at <= high {
+    if !trail.begins(at) {
+      at += 1
+      continue
+    }
+    let slots = trail.follow(at)
+    let end = slots[1]
+    if end > at || at != last {
+      out.push(slots)
+      if only_first { break }
+      last = end
+    }
+    at = max(end, at + if end == at { 1 } else { 0 })
+  }
+  return out
+}
+
+/// A match for the program. `chars` are the characters of the text from the position `offset` on.
+func found(slots: List<int>, chars: List<char>, offset: int, names: List<string>) -> RegexMatch {
+  var groups: List<RegexGroup?> = []
+  for i in names.indices {
+    let (start, end) = (slots[2 * i], slots[2 * i + 1])
+    groups.push(if start < 0 {
+      none
+    } else {
+      RegexGroup(string.from_chars(chars.slice(start - offset, end - offset)), start, end)
+    })
+  }
+  return RegexMatch(groups[0]?.text ?? "", slots[0], slots[1], groups, names)
+}
+
+/// The text with something else in the place of each match.
+func put(chars: List<char>, matches: List<List<int>>, change: (List<int>) -> string) -> string {
+  var out: List<string> = []
+  var start = 0
+  for slots in matches {
+    out.push(string.from_chars(chars.slice(start, slots[0])))
+    out.push(change(slots))
+    start = slots[1]
+  }
+  out.push(string.from_chars(chars.slice(start)))
+  return out.join()
+}
+
+/// Settings of a pattern, as in [Regex.parse].
+struct Flags { ignore_case: bool, by_line: bool, dot_all: bool }
+
+/// A set of characters: pairs of the numbers of the first and the last one. With 1 in `words` also all that is part of a word, with 2 all that isn't.
+struct CharSet { ranges: List<int>, words: int = 0, is_negated: bool = false }
+
+const digits: CharSet = CharSet([0x30, 0x39])
+const spaces: CharSet = CharSet([
+  9, 13, 0x20, 0x20, 0x85, 0x85, 0xa0, 0xa0, 0x1680, 0x1680, 0x2000, 0x200a, 0x2028, 0x2029, 0x202f, 0x202f,
+  0x205f, 0x205f, 0x3000, 0x3000,
+])
+const last_code: int = 0x10ffff
+
+/// A part of a pattern.
+struct Part {
+  what: What
+  /// About how many steps it becomes.
+  size: int
+  /// Whether it fits where there is no character.
+  can_be_empty: bool = false
+}
+
+enum What {
+  case one(int)
+  case place(RegexPlace)
+  case row(List<Part>)
+  case either(List<Part>)
+  case group(int, Part)
+  case many(Part, least: int, most: int?, is_greedy: bool)
+}
+
+/// What a `\` or a character in `[…]` is.
+enum Sign {
+  case char(char)
+  case set(CharSet)
+  case place(RegexPlace)
+}
+
+/// The most steps of a pattern.
+const most_steps: int = 20000
+/// How much is prepared: the product of the steps of a pattern and the entries of a table.
+const most_prepared: int = 500
+/// The most brackets inside of each other.
+const most_depth: int = 200
+
+/// Reads a pattern.
+struct Reader {
+  chars: List<char>
+  flags: Flags
+  at: int = 0
+  depth: int = 0
+  names: List<string> = [""]
+  sets: List<CharSet> = []
+  /// The number of each set by its numbers as a text.
+  known: Map<string, int> = [:]
+
+  func wrong<T>(start: int, message: string, end: int? = none) -> Result<T, RegexError> =
+    .error(RegexError(message, start, end ?? min(start + 1, chars.count)))
+
+  mutating func takes(c: char) -> bool {
+    let is_there = chars.get(at) == c
+    if is_there { at += 1 }
+    return is_there
+  }
+
+  /// What stands from `start` to here.
+  func written(start: int) -> string = string.from_chars(chars.slice(start, at))
+
+  /// A character of this set.
+  mutating func one(set: CharSet) -> Part {
+    let key = "${key_of(set.ranges)} ${set.words} ${set.is_negated}"
+    if let number = known[key] { return Part(.one(number), 1) }
+    known[key] = sets.count
+    sets.push(set)
+    return Part(.one(sets.count - 1), 1)
+  }
+
+  /// Parts with `|` between them, up to a `)` or the end.
+  mutating func choice() -> Result<Part, RegexError> {
+    let before = flags
+    var parts = [row()?]
+    while takes('|') { parts.push(row()?) }
+    flags = before
+    if parts.count == 1 { return .ok(parts[0]) }
+    return .ok(Part(.either(parts), size_of(parts)?, parts.any(p => p.can_be_empty)))
+  }
+
+  /// Parts one after the other.
+  mutating func row() -> Result<Part, RegexError> {
+    var parts: List<Part> = []
+    while let c = chars.get(at), c != '|', c != ')' {
+      let start = at
+      if let part = single()? { parts.push(repeated(part, start)?) }
+    }
+    return .ok(if parts.count == 1 {
+      parts[0]
+    } else {
+      Part(.row(parts), size_of(parts)?, parts.all(p => p.can_be_empty))
+    })
+  }
+
+  func size_of(parts: List<Part>) -> Result<int, RegexError> {
+    let size = parts.fold(1, (sum, part) => sum + part.size)
+    return if size > most_steps {
+      wrong(0, "This pattern is too large: it has more than 20,000 steps.", at)
+    } else {
+      .ok(size)
+    }
+  }
+
+  /// One part without what repeats it, or `none` for settings such as `(?i)`.
+  mutating func single() -> Result<Part?, RegexError> {
+    let start = at
+    let c = chars[at]
+    at += 1
+    match c {
+      case '(' => return group(start)
+      case '[' => return .ok(one(set(start)?))
+      case '.' => return .ok(one(CharSet(if flags.dot_all { [0, last_code] } else { [0, 9, 11, last_code] })))
+      case '^' => return .ok(Part(.place(if flags.by_line { .line_start } else { .text_start }), 1, true))
+      case '$' => return .ok(Part(.place(if flags.by_line { .line_end } else { .text_end }), 1, true))
+      case '*' | '+' | '?' | '{' {
+        let itself = "\\" + "$c"
+        return wrong(
+          start,
+          "There is nothing in front of “$c” that it could repeat. For the character itself, write “$itself”.",
+        )
+      }
+      case '\\' {
+        match escaped(start)? {
+          case char(c) => return .ok(one(this(c, c)))
+          case set(set) => return .ok(one(set))
+          case place(place) => return .ok(Part(.place(place), 1, true))
+        }
+      }
+      case _ => return .ok(one(this(c, c)))
+    }
+  }
+
+  /// The characters from `low` to `high`, in both cases if that is set.
+  func this(low: char, high: char) -> CharSet {
+    let range = [low.code, high.code]
+    return CharSet(if flags.ignore_case { range.concat(other_cases(low.code, high.code)) } else { range })
+  }
+
+  /// A part with the `*`, `+`, `?` or `{…}` behind it.
+  mutating func repeated(part: Part, start: int) -> Result<Part, RegexError> {
+    let sign = at
+    let (least, most): (int, int?) = match chars.get(at) {
+      case '*' => (0, none)
+      case '+' => (1, none)
+      case '?' => (0, 1)
+      case '{' => counts()?
+      case _ => return .ok(part)
+    }
+    if chars[sign] != '{' { at += 1 }
+    let is_greedy = !takes('?')
+    if let next = chars.get(at), "*+?{".contains("$next") {
+      return wrong(
+        at,
+        "This is repeated already. To repeat all of it once more, write “(?:${written(start)})” in front of the “$next”.",
+      )
+    }
+    if part.what is .place && chars[start] != '(' {
+      return wrong(
+        sign,
+        "“${string.from_chars(chars.slice(start, sign))}” is a place and not a character, so it can't be repeated.",
+        at,
+      )
+    }
+    if most == 0 { return .ok(Part(.row([]), 1, true)) }
+    let times = most ?? max(least, 1)
+    if part.size + 1 > most_steps / times {
+      return wrong(
+        sign,
+        "This makes the pattern too large: it is like writing what stands in front of it $times times.",
+        at,
+      )
+    }
+    return .ok(Part(
+      .many(part, least, most, is_greedy),
+      times * (part.size + 1),
+      least == 0 || part.can_be_empty,
+    ))
+  }
+
+  /// The numbers in `{2,5}`.
+  mutating func counts() -> Result<(int, int?), RegexError> {
+    let start = at
+    at += 1
+    let least = number()
+    let most = if takes(',') { number() } else { least }
+    let is_open = at > 0 && chars[at - 1] == ','
+    if least == none || !takes('}') || most == none && !is_open {
+      return wrong(
+        start,
+        "“{” needs numbers behind it, as in “{3}”, “{2,5}” or “{2,}”. For the character itself, write “\\{”.",
+      )
+    }
+    if let a = least, let b = most, a > b {
+      return wrong(start, "The first number is larger than the second one.", at)
+    }
+    return .ok((least ?? 0, most))
+  }
+
+  /// Digits, as a number that is at most a million.
+  mutating func number() -> int? {
+    var value: int? = none
+    while let c = chars.get(at), c.is_digit() {
+      value = min((value ?? 0) * 10 + c.code - 48, 1000000)
+      at += 1
+    }
+    return value
+  }
+
+  /// What a `(` begins.
+  mutating func group(start: int) -> Result<Part?, RegexError> {
+    let before = flags
+    var number = 0
+    if takes('?') {
+      let sign = at
+      let is_named = takes('P')
+      if takes('<') && !"=!".contains("${chars.get(at) ?? ' '}") {
+        number = names.count
+        names.push(name()?)
+      } else if is_named || at > sign || "=!>#|".contains("${chars.get(at) ?? ' '}") {
+        at += 1
+        return wrong(start, cannot(chars.get(at - 1)), min(at, chars.count))
+      } else if settings(start)? {
+        return .ok(none)
+      }
+    } else {
+      number = names.count
+      names.push("")
+    }
+    depth += 1
+    if depth > most_depth {
+      return wrong(start, "There are too many brackets inside of each other.")
+    }
+    let part = choice()?
+    depth -= 1
+    if !takes(')') {
+      return wrong(start, "This “(” is never closed. For the character itself, write “\\(”.")
+    }
+    flags = before
+    if number == 0 { return .ok(part) }
+    return .ok(Part(.group(number, part), part.size + 2, part.can_be_empty))
+  }
+
+  /// The settings behind `(?`. True when they are for the rest of the group around them, because a `)` follows.
+  mutating func settings(start: int) -> Result<bool, RegexError> {
+    var is_on = true
+    while true {
+      let c = chars.get(at) else {
+        return wrong(start, "This “(” is never closed. For the character itself, write “\\(”.")
+      }
+      at += 1
+      match c {
+        case ')' if at > start + 3 => return .ok(true)
+        case ':' => return .ok(false)
+        case '-' if is_on && "ims".contains("${chars.get(at) ?? ' '}") { is_on = false }
+        case 'i' { flags.ignore_case = is_on }
+        case 'm' { flags.by_line = is_on }
+        case 's' { flags.dot_all = is_on }
+        case _ {
+          return wrong(
+            at - 1,
+            "“$c” means nothing behind “(?”. There are “(?:…)” for a group that isn't kept, “(?<name>…)” for one with a name, and “(?i)”, “(?m)” and “(?s)” for settings.",
+          )
+        }
+      }
+    }
+  }
+
+  /// A name up to the `>`.
+  mutating func name() -> Result<string, RegexError> {
+    let start = at
+    while let c = chars.get(at), is_word(c) { at += 1 }
+    let name = written(start)
+    if name == "" || chars[start].is_digit() || !takes('>') {
+      return wrong(
+        start,
+        "The name of a group is made of letters, digits and “_”, begins with no digit and ends with “>”, as in “(?<year>…)”.",
+      )
+    }
+    if names.contains(name) {
+      return wrong(start, "There are two groups with the name “$name”.", at - 1)
+    }
+    return .ok(name)
+  }
+
+  /// Reads what follows a `\`.
+  mutating func escaped(start: int) -> Result<Sign, RegexError> {
+    let c = chars.get(at) else {
+      return wrong(start, "There is nothing behind “\\”. For the character itself, write “\\\\”.")
+    }
+    at += 1
+    let all = written(start)
+    match c {
+      case 'd' => return .ok(.set(digits))
+      case 'D' => return .ok(.set(CharSet(outside(digits.ranges))))
+      case 's' => return .ok(.set(spaces))
+      case 'S' => return .ok(.set(CharSet(outside(spaces.ranges))))
+      case 'w' => return .ok(.set(CharSet([], words: 1)))
+      case 'W' => return .ok(.set(CharSet([], words: 2)))
+      case 'b' => return .ok(.place(.word_edge))
+      case 'B' => return .ok(.place(.no_word_edge))
+      case 'A' => return .ok(.place(.text_start))
+      case 'z' => return .ok(.place(.text_end))
+      case 'n' => return .ok(.char('\n'))
+      case 'r' => return .ok(.char('\r'))
+      case 't' => return .ok(.char('\t'))
+      case 'f' => return .ok(.char('\u{c}'))
+      case 'v' => return .ok(.char('\u{b}'))
+      case 'x' => return numbered(start, 2)
+      case 'u' => return numbered(start, 4)
+      case _ if c >= '1' && c <= '9' || c == 'k' {
+        return wrong(
+          start,
+          "A group can't be used again inside of the pattern with “$all”: the time for that isn't in proportion to the text. Compare the groups of the match instead.",
+          at,
+        )
+      }
+      case 'p' | 'P' => return wrong(
+        start,
+        "“$all” isn't there. “\\w” has the letters, marks and digits of all languages.",
+        at,
+      )
+      case '<' | '>' {
+        return wrong(
+          start,
+          "“$all” isn't there. The edge of a word is “\\b”, and the character itself is “$c”.",
+          at,
+        )
+      }
+      case _ if c.is_letter() || c.is_digit() =>
+        return wrong(start, "“$all” means nothing. For the character itself, write “$c”.", at)
+      case _ => return .ok(.char(c))
+    }
+  }
+
+  /// A character by its number, in so many digits or in `{…}`.
+  mutating func numbered(start: int, count: int) -> Result<Sign, RegexError> {
+    let is_long = takes('{')
+    var code = 0
+    var read = 0
+    while let c = chars.get(at),
+        let digit = "0123456789abcdef".index_of("${c.lower()}"),
+        is_long || read < count {
+      code = min(code * 16 + digit, last_code + 1)
+      read += 1
+      at += 1
+    }
+    let is_complete = if is_long { read > 0 && takes('}') } else { read == count }
+    if is_complete, let c = char.from_code(code) { return .ok(.char(c)) }
+    return wrong(
+      start,
+      if is_complete {
+        "There is no character with this number."
+      } else {
+        "The number of a character is written as in “\\x41”, “\\u00e9” or “\\u{1f600}”."
+      },
+      at,
+    )
+  }
+
+  /// What is between `[` and `]`.
+  mutating func set(start: int) -> Result<CharSet, RegexError> {
+    let is_negated = takes('^')
+    let first = at
+    var ranges: List<int> = []
+    var words = 0
+    while at == first || !takes(']') {
+      let from = at
+      match sign(start)? {
+        case set(set) {
+          ranges.append(set.ranges)
+          words = words | set.words
+        }
+        case char(low) {
+          var high = low
+          if chars.get(at) == '-' && (chars.get(at + 1) ?? ']') != ']' {
+            at += 1
+            let end = sign(start)?
+            if let .char(c) = end {
+              high = c
+            } else {
+              return wrong(
+                from,
+                "A range goes from one character to another. For the character “-” itself, write “\\-”.",
+                at,
+              )
+            }
+            if high < low {
+              return wrong(from, "This range goes backward. Write “$high-$low”.", at)
+            }
+          }
+          ranges.append(this(low, high).ranges)
+        }
+        case place(_) => return wrong(
+          from,
+          "“${written(from)}” is a place between characters, so it can't be inside of “[…]”.",
+          at,
+        )
+      }
+    }
+    return .ok(CharSet(ranges, words, is_negated))
+  }
+
+  /// One character inside of `[…]`, or a `\` with what follows it.
+  mutating func sign(start: int) -> Result<Sign, RegexError> {
+    let from = at
+    let c = chars.get(at) else {
+      return wrong(start, "This “[” is never closed. For the character itself, write “\\[”.")
+    }
+    at += 1
+    if c == '[' && chars.get(at) == ':' {
+      return wrong(
+        from,
+        "Names such as “[:alpha:]” aren't there. Write “a-zA-Z”, or “\\w” for all languages. For the character itself, write “\\[”.",
+        at + 1,
+      )
+    }
+    if c == '&' && chars.get(at) == '&' {
+      return wrong(from, "“&&” isn't there to combine sets. For the character itself, write “\\&”.", at + 1)
+    }
+    return if c == '\\' { escaped(from) } else { .ok(.char(c)) }
+  }
+}
+
+/// Why there is nothing for this sign behind `(?`, `(?<` or `(?P`.
+func cannot(sign: char?) -> string = match sign {
+  case '=' | '!' | '<' =>
+    "A pattern can't look ahead or back with “(?=”, “(?!”, “(?<=” or “(?<!”: the time for that isn't in proportion to the text. Keep the part that you want in a group instead."
+  case '>' => "“(?>” isn't needed: a pattern never tries a way twice. Write “(?:”."
+  case _ => "This kind of group isn't there. There are “(…)”, “(?:…)” and “(?<name>…)”."
+}
+
+/// All characters that aren't in these ranges, which are in order.
+func outside(ranges: List<int>) -> List<int> {
+  var out: List<int> = [0]
+  for (i, code) in ranges.enumerated() {
+    out.push(if i % 2 == 0 { code - 1 } else { code + 1 })
+  }
+  out.push(last_code)
+  return out
+}
+
+/// Builds the steps of a pattern, from the goal to the start.
+struct Builder {
+  steps: List<RegexStep> = [.passes]
+  ways: List<List<int>> = [[]]
+  /// Steps that take a character, by their set and where they lead.
+  known: Map<string, int> = [:]
+
+  mutating func add(step: RegexStep, to: List<int>) -> int {
+    steps.push(step)
+    ways.push(to)
+    return steps.count - 1
+  }
+
+  /// Adds a part that leads to the step `next`, and gives its first step.
+  mutating func build(part: Part, next: int) -> int {
+    match part.what {
+      case one(set) {
+        // What ends in the same way is there only once: many words are fast.
+        let key = "$set,$next"
+        if let step = known[key] { return step }
+        let step = add(.takes(set), [next])
+        known[key] = step
+        return step
+      }
+      case place(place) => return add(.needs(place), [next])
+      case row(parts) {
+        var first = next
+        for i in 1..parts.count { first = build(parts[parts.count - i], first) }
+        return first
+      }
+      case either(parts) {
+        var firsts: List<int> = []
+        for part in parts { firsts.push(build(part, next)) }
+        return add(.passes, firsts)
+      }
+      case group(number, inner) {
+        let end = add(.keeps(number * 2 + 1), [next])
+        return add(.keeps(number * 2), [build(inner, end)])
+      }
+      case many(inner, least, most, is_greedy) {
+        var first = next
+        if let most = most {
+          for _ in least..<most { first = fork(build(inner, first), next, is_greedy) }
+        } else {
+          let again = add(.passes, [])
+          first = build(inner, again)
+          ways[again] = if is_greedy { [first, next] } else { [next, first] }
+          // What can be empty is tried once before it is left out, as if it were written `(…+)?`.
+          if least == 0 {
+            first = if inner.can_be_empty { fork(first, next, is_greedy) } else { again }
+          }
+        }
+        for _ in (if most == none { 1 } else { 0 })..<least { first = build(inner, first) }
+        return first
+      }
+    }
+  }
+
+  mutating func fork(first: int, next: int, is_greedy: bool) -> int =
+    add(.passes, if is_greedy { [first, next] } else { [next, first] })
+}
+
+/// Numbers as a text, to find them in a map. 0 is left out, because most of a large state is that.
+func key_of(numbers: List<int>) -> string {
+  var out = ""
+  for (i, n) in numbers.enumerated() {
+    if n != 0 { out += "$i:$n " }
+  }
+  return out
+}
+
+/// Prepares everything for looking.
+func planned(part: Part, sets: List<CharSet>, names: List<string>) -> RegexPlan {
+  var builder = Builder()
+  let first = builder.build(part, 0)
+  let start = builder.add(.passes, [first])
+  let (steps, ways) = (builder.steps, builder.ways)
+  var back: List<List<int>> = List.filled(steps.count, [])
+  for (from, to) in ways.enumerated() {
+    for step in to { back[step].push(from) }
+  }
+
+  let has_places = steps.any(s => s is .needs)
+  var kinds = Kinds(
+    sets,
+    has_edges: steps.any(s => s == .needs(.word_edge) || s == .needs(.no_word_edge)),
+    has_lines: steps.any(s => s == .needs(.line_start) || s == .needs(.line_end)),
+    known: [[if has_places { 1 } else { 0 }]],
+  )
+  let has_words = kinds.has_edges || sets.any(s => s.words != 0)
+  var borders = [0, 10, 11]
+  for set in sets {
+    for (i, code) in set.ranges.enumerated() { borders.push(code + i % 2) }
+  }
+  borders = borders.sorted()
+  borders = borders.indices.filter(i => i == 0 || borders[i] != borders[i - 1]).map(i => borders[i])
+  var ascii: List<int> = []
+  var border = 0
+  var last = (-1, false)
+  for code in 0..127 {
+    while border + 1 < borders.count && borders[border + 1] <= code { border += 1 }
+    let here = (border, has_words && is_word(char.from_code(code) ?? ' '))
+    ascii.push(if here == last { ascii[code - 1] } else { kinds.number(code, here.1) })
+    last = here
+  }
+  var others: List<int> = []
+  for (i, code) in borders.enumerated() {
+    let is_ascii = i + 1 < borders.count && borders[i + 1] <= 128
+    for is_word in [false, true] {
+      others.push(if is_ascii || is_word && !has_words { 0 } else { kinds.number(code, is_word) })
+    }
+  }
+
+  let width = kinds.known.count
+  var accepts = List.filled(sets.count * width, false)
+  for (kind, signature) in kinds.known.enumerated() {
+    for set in signature.drop(1) { accepts[(set - 1) * width + kind] = true }
+  }
+  let dead = List.filled((steps.count + 30) / 31 + 1, 0)
+  let forward =
+    RegexScan(false, ways, states: [dead], numbers: [key_of(dead): 0], table: List.filled(width, 0))
+  let plan = RegexPlan(
+    steps,
+    start,
+    List.filled(2 * names.count, -1),
+    width,
+    ascii: ascii,
+    borders: borders,
+    others: others,
+    has_words: has_words,
+    accepts: accepts,
+    sides: kinds.known.map(s => s[0]),
+    forward: forward,
+    backward: forward.with(is_backward: true, ways: back),
+  )
+  return plan.with(
+    forward: plan.forward.prepared(plan, [once, until_found]),
+    backward: plan.backward.prepared(plan, [always]),
+  )
+}
+
+/// Divides characters into kinds: those that are in the same sets and are the same for `\b` and lines.
+struct Kinds {
+  sets: List<CharSet>
+  has_edges: bool
+  has_lines: bool
+  /// The side of each kind, and the numbers of its sets plus 1.
+  known: List<List<int>>
+  /// The number of each kind by these as a text.
+  numbers: Map<string, int> = [:]
+
+  mutating func number(code: int, is_word: bool) -> int {
+    var signature = [if has_lines && code == 10 { 2 } else if has_edges && is_word { 3 } else { 0 }]
+    for (i, set) in sets.enumerated() {
+      var is_in = set.words & (if is_word { 1 } else { 2 }) != 0
+      for r in 0..<set.ranges.count / 2 {
+        if is_in { break }
+        is_in = code >= set.ranges[2 * r] && code <= set.ranges[2 * r + 1]
+      }
+      if is_in != set.is_negated { signature.push(i + 1) }
+    }
+    let key = key_of(signature)
+    if let number = numbers[key] { return number }
+    numbers[key] = known.count
+    known.push(signature)
+    return known.count - 1
+  }
+}
+
+/// The position of the last number that isn't above `code`. `numbers` are in order, and the first one isn't above it.
+func last_below(numbers: List<int>, code: int) -> int {
+  var low = 0
+  var high = numbers.count
+  while high - low > 1 {
+    let middle = (low + high) / 2
+    if numbers[middle] <= code { low = middle } else { high = middle }
+  }
+  return low
+}
+
+/// Whether a character is part of a word: letters, marks, digits, and signs such as `_` that join words.
+func is_word(c: char) -> bool = c.is_letter() || c.code >= 0x30 && last_below(word_borders, c.code) % 2 == 0
+
+/// The other cases of the characters from `low` to `high`.
+func other_cases(low: int, high: int) -> List<int> {
+  var out: List<int> = []
+  // All together have no others.
+  if low <= 0x41 && high >= 0x1e943 { return out }
+  for i in 0..<cased.count / 2 {
+    let (first, last) = (max(low, cased[2 * i]), min(high, cased[2 * i + 1]))
+    if cased[2 * i] > high { break }
+    for way in 0..2 {
+      for code in first..last {
+        let c = char.from_code(code) ?? ' '
+        let other = if way == 0 { c.upper() } else if way == 1 { c.lower() } else { c.upper().lower() }
+        // The small ı without a dot is another letter than i.
+        if other == c || code == 0x131 { continue }
+        if out.last == other.code - 1 {
+          out[out.count - 1] = other.code
+        } else {
+          out.append([other.code, other.code])
+        }
+      }
+    }
+  }
+  for (i, same) in same_letters.split(" ").enumerated() {
+    // The first two are all that have letters of ASCII.
+    if i == 2 && high < 128 { break }
+    if same.chars().any(c => c.code >= low && c.code <= high) {
+      for c in same { out.append([c.code, c.code]) }
+    }
+  }
+  return out
+}
+
+/// Where letters with two cases are: the first and the last one of each part.
+const cased: List<int> = [
+  0x41, 0x7a, 0xb5, 0x29e, 0x345, 0x345, 0x370, 0x586, 0x10a0, 0x10ff, 0x13a0, 0x13fd, 0x1c80, 0x1cbf, 0x1d79,
+  0x1d8e, 0x1e00, 0x1ffc, 0x2126, 0x2184, 0x24b6, 0x24e9, 0x2c00, 0x2d2d, 0xa640, 0xa69b, 0xa722, 0xa7f6,
+  0xab53, 0xabbf, 0xff21, 0xff5a, 0x10400, 0x1044f, 0x104b0, 0x104fb, 0x10570, 0x105bc, 0x10c80, 0x10cf2,
+  0x10d50, 0x10d85, 0x118a0, 0x118df, 0x16e40, 0x16e7f, 0x16ea0, 0x16ed3, 0x1e900, 0x1e943,
+]
+
+/// Letters that are the same in other cases, although `upper` and `lower` don't lead from each to all others.
+const same_letters: string =
+  "Kk\u{212a} Ssſ Åå\u{212b} ß\u{1e9e} Ǆǅǆ Ǉǈǉ Ǌǋǌ Ǳǲǳ Ιι\u{345}\u{1fbe} \u{390}\u{1fd3} Ββϐ Εεϵ Θθϑϴ Κκϰ Μμ\u{b5} Ππϖ Ρρϱ Σσς Φφϕ Ωω\u{2126} \u{3b0}\u{1fe3} Вв\u{1c80} Дд\u{1c81} Оо\u{1c82} Сс\u{1c83} Тт\u{1c84}\u{1c85} Ъъ\u{1c86} Ѣѣ\u{1c87} \u{a64a}\u{a64b}\u{1c88} \u{1e60}\u{1e61}\u{1e9b} \u{fb05}\u{fb06} \u{1f80}\u{1f88} \u{1f81}\u{1f89} \u{1f82}\u{1f8a} \u{1f83}\u{1f8b} \u{1f84}\u{1f8c} \u{1f85}\u{1f8d} \u{1f86}\u{1f8e} \u{1f87}\u{1f8f} \u{1f90}\u{1f98} \u{1f91}\u{1f99} \u{1f92}\u{1f9a} \u{1f93}\u{1f9b} \u{1f94}\u{1f9c} \u{1f95}\u{1f9d} \u{1f96}\u{1f9e} \u{1f97}\u{1f9f} \u{1fa0}\u{1fa8} \u{1fa1}\u{1fa9} \u{1fa2}\u{1faa} \u{1fa3}\u{1fab} \u{1fa4}\u{1fac} \u{1fa5}\u{1fad} \u{1fa6}\u{1fae} \u{1fa7}\u{1faf} \u{1fb3}\u{1fbc} \u{1fc3}\u{1fcc} \u{1ff3}\u{1ffc}"
+
+/// Characters that are part of a word although they are no letters: where each row of them begins, and where it is over.
+const word_borders: List<int> = [
+  0x30, 0x3a, 0x5f, 0x60, 0x300, 0x363, 0x483, 0x48a, 0x591, 0x5b0, 0x658, 0x66a, 0x6df, 0x6e1, 0x6ea, 0x6fa,
+  0x740, 0x74b, 0x7c0, 0x7f4, 0x7fd, 0x7fe, 0x818, 0x82e, 0x859, 0x85c, 0x898, 0x8e2, 0x8ea, 0x955, 0x966,
+  0x970, 0x9bc, 0x9bd, 0x9cd, 0x9ce, 0x9e6, 0x9f0, 0x9fe, 0x9ff, 0xa3c, 0xa3d, 0xa4d, 0xa4e, 0xa66, 0xa70,
+  0xabc, 0xabd, 0xacd, 0xace, 0xae6, 0xaf0, 0xafd, 0xb00, 0xb3c, 0xb3d, 0xb4d, 0xb4e, 0xb55, 0xb56, 0xb66,
+  0xb70, 0xbcd, 0xbce, 0xbe6, 0xbf0, 0xc3c, 0xc3d, 0xc4d, 0xc4e, 0xc66, 0xc70, 0xcbc, 0xcbd, 0xccd, 0xcce,
+  0xce6, 0xcf0, 0xd3b, 0xd3d, 0xd4d, 0xd4e, 0xd66, 0xd70, 0xdca, 0xdcb, 0xde6, 0xdf0, 0xe47, 0xe4f, 0xe50,
+  0xe5a, 0xeba, 0xebb, 0xec8, 0xecf, 0xed0, 0xeda, 0xf18, 0xf1a, 0xf20, 0xf2a, 0xf35, 0xf36, 0xf37, 0xf38,
+  0xf39, 0xf3a, 0xf3e, 0xf40, 0xf84, 0xf85, 0xf86, 0xf88, 0xfc6, 0xfc7, 0x1037, 0x104a, 0x1090, 0x109a,
+  0x135d, 0x1360, 0x1714, 0x1716, 0x1734, 0x1735, 0x17b4, 0x17d4, 0x17dd, 0x17de, 0x17e0, 0x17ea, 0x180b,
+  0x180e, 0x180f, 0x181a, 0x1939, 0x193c, 0x1946, 0x1950, 0x19d0, 0x19da, 0x1a60, 0x1a7d, 0x1a7f, 0x1a8a,
+  0x1a90, 0x1a9a, 0x1ab0, 0x1acc, 0x1b34, 0x1b45, 0x1b50, 0x1b5a, 0x1b6b, 0x1b74, 0x1baa, 0x1bf4, 0x1c37,
+  0x1c38, 0x1c40, 0x1c4a, 0x1c50, 0x1c5a, 0x1cd0, 0x1cd3, 0x1cd4, 0x1cfa, 0x1dc0, 0x1e00, 0x200c, 0x200e,
+  0x203f, 0x2041, 0x2054, 0x2055, 0x20d0, 0x20f1, 0x2cef, 0x2cf2, 0x2d7f, 0x2d80, 0x302a, 0x3030, 0x3099,
+  0x309b, 0xa620, 0xa62a, 0xa66f, 0xa673, 0xa67c, 0xa67e, 0xa6f0, 0xa6f2, 0xa806, 0xa807, 0xa82c, 0xa82d,
+  0xa8c4, 0xa8c5, 0xa8d0, 0xa8da, 0xa8e0, 0xa8f2, 0xa900, 0xa92e, 0xa953, 0xa954, 0xa9b3, 0xa9c1, 0xa9d0,
+  0xa9da, 0xa9f0, 0xa9fa, 0xaa50, 0xaa5a, 0xaabf, 0xaac2, 0xaaf6, 0xaaf7, 0xabec, 0xabee, 0xabf0, 0xabfa,
+  0xfe00, 0xfe10, 0xfe20, 0xfe30, 0xfe33, 0xfe35, 0xfe4d, 0xfe50, 0xff10, 0xff1a, 0xff3f, 0xff40, 0x101fd,
+  0x101fe, 0x102e0, 0x102e1, 0x104a0, 0x104aa, 0x10a38, 0x10a3b, 0x10a3f, 0x10a40, 0x10ae5, 0x10ae7, 0x10d30,
+  0x10d3a, 0x10d40, 0x10d4a, 0x10d6a, 0x10d6e, 0x10efd, 0x10f00, 0x10f46, 0x10f51, 0x10f82, 0x10f86, 0x11046,
+  0x11047, 0x11066, 0x11071, 0x1107f, 0x110bb, 0x110f0, 0x110fa, 0x11133, 0x11135, 0x11136, 0x11140, 0x11173,
+  0x11174, 0x111c0, 0x111c1, 0x111c9, 0x111cd, 0x111d0, 0x111da, 0x11235, 0x11237, 0x112e9, 0x112eb, 0x112f0,
+  0x112fa, 0x1133b, 0x1133d, 0x1134d, 0x1134e, 0x11366, 0x1136d, 0x11370, 0x11375, 0x113ce, 0x113d3, 0x113e1,
+  0x113e3, 0x11442, 0x11447, 0x11450, 0x1145a, 0x1145e, 0x1145f, 0x114c2, 0x114c4, 0x114d0, 0x114da, 0x115bf,
+  0x115c1, 0x1163f, 0x11640, 0x11650, 0x1165a, 0x116b6, 0x116b8, 0x116c0, 0x116ca, 0x116d0, 0x116e4, 0x1172b,
+  0x1172c, 0x11730, 0x1173a, 0x11839, 0x1183b, 0x118e0, 0x118ea, 0x1193d, 0x11944, 0x11950, 0x1195a, 0x119e0,
+  0x119e1, 0x11a33, 0x11a35, 0x11a47, 0x11a48, 0x11a98, 0x11a9a, 0x11bf0, 0x11bfa, 0x11c3f, 0x11c40, 0x11c50,
+  0x11c5a, 0x11d42, 0x11d46, 0x11d50, 0x11d5a, 0x11d97, 0x11d98, 0x11da0, 0x11daa, 0x11f41, 0x11f43, 0x11f50,
+  0x11f5b, 0x13440, 0x13456, 0x1612f, 0x1613a, 0x16a60, 0x16a6a, 0x16ac0, 0x16aca, 0x16af0, 0x16af5, 0x16b30,
+  0x16b37, 0x16b50, 0x16b5a, 0x16d70, 0x16d7a, 0x16fe4, 0x16fe5, 0x1bc9d, 0x1bc9e, 0x1ccf0, 0x1ccfa, 0x1cf00,
+  0x1cf2e, 0x1cf30, 0x1cf47, 0x1d165, 0x1d16a, 0x1d16d, 0x1d173, 0x1d17b, 0x1d183, 0x1d185, 0x1d18c, 0x1d1aa,
+  0x1d1ae, 0x1d242, 0x1d245, 0x1d7ce, 0x1d800, 0x1da00, 0x1da37, 0x1da3b, 0x1da6d, 0x1da75, 0x1da76, 0x1da84,
+  0x1da85, 0x1da9b, 0x1daa0, 0x1daa1, 0x1dab0, 0x1e130, 0x1e137, 0x1e140, 0x1e14a, 0x1e2ae, 0x1e2af, 0x1e2ec,
+  0x1e2fa, 0x1e4ec, 0x1e4fa, 0x1e5ee, 0x1e5fb, 0x1e8d0, 0x1e8d7, 0x1e944, 0x1e94b, 0x1e950, 0x1e95a, 0x1fbf0,
+  0x1fbfa, 0xe0100, 0xe01f0,
+]

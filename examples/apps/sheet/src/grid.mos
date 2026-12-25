@@ -50,8 +50,10 @@ export component CellGrid {
   func go(to: Place, keep: bool) {
     let next = inside(to)
     area_change(Area(from: if keep { area.from } else { next }, to: next))
-    focus.to(next.name)
   }
+
+  // Also when something else has moved it, such as the end of typing.
+  watch area.to { focus.to(area.to.name) }
 
   Scroll(
     axis: .both,

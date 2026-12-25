@@ -79,7 +79,7 @@ fn questions_find_what_they_mean() {
         ("resizable panels", "SplitPane"),
         ("file tree", "Tree"),
         ("keyboard shortcut", "Keys"),
-        ("infinite scroll lazy", "Column"),
+        ("infinite scroll lazy", "Column.lazy"),
         ("accent color", "color.accent"),
         ("relative time", "ago"),
         ("save settings", "storage"),
@@ -178,9 +178,9 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("Container", &["Box", "Card"]),
     ("Stack", &["Box", "Column"]),
     ("Expanded", &["View.fill"]),
-    ("SizedBox", &["View.width", "pad"]),
-    ("Padding", &["pad"]),
-    ("Center", &["align"]),
+    ("SizedBox", &["View.width", "Row.gap"]),
+    ("Padding", &["View.pad"]),
+    ("Center", &["Box.align"]),
     ("Scaffold", &["Page", "SidebarLayout"]),
     ("AppBar", &["SidebarLayout"]),
     ("ListView", &["Column", "RowList"]),
@@ -209,7 +209,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("LaunchedEffect", &["mount", "watch"]),
     ("DisposableEffect", &["mount", "defer"]),
     ("Modifier", &["View"]),
-    ("Modifier.padding", &["pad"]),
+    ("Modifier.padding", &["View.pad"]),
     ("LazyColumn", &["Column"]),
     ("CompositionLocalProvider", &["context"]),
     ("MaterialTheme", &["theme"]),
@@ -260,13 +260,13 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("display", &["Row", "Grid"]),
     ("flex", &["Row", "Column"]),
     ("grid-template-columns", &["Grid"]),
-    ("justify-content", &["align"]),
-    ("align-items", &["align"]),
+    ("justify-content", &["Row.justify"]),
+    ("align-items", &["Row.align"]),
     ("flex-grow", &["View.fill"]),
     ("flex-wrap", &["Flow"]),
-    ("padding", &["pad"]),
-    ("margin", &["pad"]),
-    ("gap", &["pad"]),
+    ("padding", &["View.pad"]),
+    ("margin", &["View.pad"]),
+    ("gap", &["Row.gap"]),
     ("max-width", &["View.max_width"]),
     ("border-radius", &["View.radius"]),
     ("box-shadow", &["View.shadow"]),
@@ -275,7 +275,10 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("opacity", &["View.opacity"]),
     ("z-index", &["View.z"]),
     ("position", &["View.align_self", "View.offset_x"]),
-    ("overflow", &["Scroll", "Overflow"]),
+    (
+        "overflow",
+        &["Scroll", "Overflow", "Text.overflow", "View.clip"],
+    ),
     ("text-overflow", &["Text.overflow"]),
     ("transition", &["View.animate", "Transition"]),
     ("transform", &["View.scale", "View.rotate"]),
@@ -297,7 +300,11 @@ fn names_from_elsewhere_lead_to_what_they_are_here() {
     for (name, expected) in NAMES_FROM_ELSEWHERE {
         let found = library.answer(name).map(|_| names(&library, name));
         let found = found.unwrap_or_default();
-        let first = &found[..found.len().min(if expected.len() == 1 { 1 } else { 3 })];
+        let first = &found[..found.len().min(if expected.len() == 1 {
+            1
+        } else {
+            expected.len().max(3)
+        })];
         if !expected.iter().all(|name| first.iter().any(|f| f == name)) {
             wrong.push(format!(
                 "{name} should lead to {expected:?}, but leads to {found:?}"
@@ -333,9 +340,58 @@ fn what_every_view_takes_is_found_by_its_name() {
             "{name}: {example}"
         );
     }
-    // Without a description, it says what type it has.
-    let page = text(&library, "AnimatePresence");
-    assert!(page.contains("enter: Transition = Transition()"), "{page}");
+}
+
+/// The editor shows them while somebody types, and most people never read more.
+#[test]
+fn everything_that_built_in_views_take_is_described() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let views = library.pages.iter().filter(|page| page.is_built_in);
+    let parts = views.flat_map(|page| {
+        page.declarations[0]
+            .parts
+            .iter()
+            .map(|part| (&page.name, part))
+    });
+    let undescribed: Vec<_> = parts
+        .filter(|(_, part)| part.docs.is_empty())
+        .map(|(name, part)| format!("{name}.{}", part.name))
+        .collect();
+    assert!(undescribed.is_empty(), "{undescribed:?}");
+}
+
+#[test]
+fn what_containers_take_is_found_by_its_name() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    // The first shows what it is, and the others say how they differ.
+    let page = text(&library, "gap");
+    assert!(
+        page.starts_with("gap: px = 0px in component Row\nSpace between the children."),
+        "{page}"
+    );
+    assert_eq!(page.matches(" in component ").count(), 1, "{page}");
+    assert!(
+        page.contains("\n  Layer.gap property      Space to the view it is next to"),
+        "{page}"
+    );
+    // `.between` is what one needs next.
+    for name in ["justify", "justify-content"] {
+        let page = text(&library, name);
+        assert!(
+            page.starts_with("justify: Justify = .start in component Row\n"),
+            "{page}"
+        );
+    }
+    assert!(text(&library, "justify").contains("\nenum Justify\n  start\n"));
+    assert!(text(&library, "Justify").starts_with("enum Justify\n"));
+    // A component is meant before an argument.
+    assert!(text(&library, "text").starts_with("component Text\n"));
+    // `View` has words for everything, and is the answer to nothing.
+    for question in ["center a view", "open a link", "grid with three columns"] {
+        assert_ne!(names(&library, question)[0], "View", "{question}");
+    }
 }
 
 #[test]
@@ -448,7 +504,7 @@ fn every_word_of_the_language_is_explained() {
 fn examples_of_the_language_are_right() {
     for entry in language::ENTRIES.iter() {
         let name = entry.names[0];
-        assert!(["word", "type", "trait", "member", "argument"].contains(&entry.kind));
+        assert!(["word", "type", "trait", "member"].contains(&entry.kind));
         // Somebody who asks for a word wants an answer, not a chapter.
         let length = entry.docs.chars().count();
         assert!((20..=360).contains(&length), "{name} has {length}");

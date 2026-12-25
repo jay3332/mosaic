@@ -197,7 +197,8 @@ func g() -> int {
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = x`
 >> assign.map_entry 16:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   16:10 `add`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 16:9 `.` -> `?.`
 
 ## mutating functions of one name
 extend<T> List<T> {
@@ -316,10 +317,11 @@ func c() -> Map<string, string> {
 >>   fix (certain): remove the entry: 4:3 `m["a"] = none` -> `m.remove("a")`
 >> assign.map_entry 9:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   9:10 `push`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 9:9 `.` -> `?.`
 >> assign.map_entry 10:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   10:10 `0`: this would change it
->>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
 >> assign.map_entry 15:3 `m["a"]`: an entry of a map can't be changed with an operator, because it may be missing
 >>   fix (likely): start with `""` when there is no entry: 15:3 `m["a"] += "b"` -> `m["a"] = (m["a"] ?? "") + "b"`
 

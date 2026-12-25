@@ -252,6 +252,12 @@ impl Ids<'_, '_> {
         let program = self.v.program;
         self.v.place = "types".into();
         for (_, ty) in program.types.iter() {
+            // Heads of functions about any component, which `mono` leaves out.
+            let is_any =
+                matches!(ty, Ty::StateRef(id) | Ty::TransitionRef(id) if *id == CompId::ANY);
+            if is_any && self.v.stage == Stage::Checked {
+                continue;
+            }
             read::walk_ty(self, ty);
             if self.v.stage == Stage::Mono {
                 let generic = match ty {

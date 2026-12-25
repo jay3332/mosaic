@@ -379,8 +379,7 @@ test "writes a note and saves it a moment later" {
   let clock = TestClock()
   let files = FakeFiles()
   let view = render Main() with { clock, files } at (1200px, 800px)
-  // The other one is where the note would be.
-  view.find_all(.button)[0].click()
+  view.shortcut("n")
   view.find(.text_field, "Text of the note").type("Milk #shop")
   expect view.text.contains("Saving")
   clock.advance(1s)
@@ -392,14 +391,16 @@ test "writes a note and saves it a moment later" {
 test "says when it can't save" {
   let clock = TestClock()
   let view = render Main() with { clock, files: FakeFiles(broken: true) } at (1200px, 800px)
-  view.find_all(.button)[0].click()
+  view.shortcut("n")
   clock.advance(1s)
   expect view.text.contains("no permission")
 }
 
 test "searches and brings a note back" {
   let view = render Main() with { clock: TestClock(), files: FakeFiles() } at (1200px, 800px)
-  view.find(.search_field, "Search notes").type("bridge")
+  view.shortcut("f")
+  expect view.find(.search_field, "Search notes").focused
+  view.type("bridge")
   view.find(.option, "Porto in May").click()
   view.find(.button, "Delete note").click()
   expect view.text.contains("Nothing found")

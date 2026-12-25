@@ -2,7 +2,9 @@
 
 mod common;
 
-use common::{Arena, Choices, Rng, random_node, random_style, random_tree, random_words};
+use std::ops::Range;
+
+use common::{Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree, random_words};
 use mosaic_abi::{Extent, NodeKind};
 use mosaic_layout::{Layout, LayoutStyle, Rect, Size};
 
@@ -162,9 +164,24 @@ fn boxes(arena: &Arena) -> Vec<Option<Rect>> {
 
 #[test]
 fn edits_give_the_boxes_of_a_full_layout() {
+    compare_edits(0..2500, |_| {});
+}
+
+#[test]
+fn edits_around_programs_that_look_at_heights() {
+    compare_edits(0..4000, |arena| {
+        for (id, node) in arena.nodes.iter_mut().enumerate() {
+            node.program = CURIOUS[id % CURIOUS.len()];
+        }
+    });
+}
+
+/// Compares after random edits. `prepare` gets the tree before anything looks at it, and again after each edit.
+fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
     let (mut reported, mut changed) = (0usize, 0usize);
-    for seed in 0..2500 {
+    for seed in seeds {
         let mut arena = random_tree(seed, CHOICES);
+        prepare(&mut arena);
         let mut rng = Rng(seed ^ 0xED17);
         let mut layout = Layout::new();
         let mut window = Size::new(400.0, 300.0);
@@ -177,6 +194,7 @@ fn edits_give_the_boxes_of_a_full_layout() {
             for _ in 0..1 + rng.below(3) {
                 done.push(edit(&mut arena, &mut layout, &mut rng, &mut detached));
             }
+            prepare(&mut arena);
             if rng.chance(15) {
                 window = Size::new(rng.from(0, 900), rng.from(0, 700));
                 done.push(format!("window {window:?}"));

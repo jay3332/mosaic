@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
                 }
                 let template = match self.used(&of.name, module, on) {
                     Some(Used::Template(template)) => template,
-                    Some(Used::Gesture(_)) => {
+                    Some(Used::Gesture) => {
                         self.report(Diagnostic::error(
                             "template.unknown",
                             target.span,

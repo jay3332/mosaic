@@ -77,12 +77,15 @@ pub struct Choice {
     pub joined: OnceCell<Option<Value>>,
     /// How often such a choice is inside of another one.
     depth: u32,
+    /// How many values it can be, if none of them are the same.
+    leaves: u32,
 }
 
 impl Choice {
     /// One of two values, which are only made one when someone looks, or never.
     pub fn new(when: Formula, then: Value, otherwise: Value, can_join: bool) -> Self {
         let depth = 1 + then.depth().max(otherwise.depth());
+        let leaves = then.leaves().saturating_add(otherwise.leaves());
         Self {
             when,
             then,
@@ -93,6 +96,7 @@ impl Choice {
                 OnceCell::from(None)
             },
             depth,
+            leaves,
         }
     }
 }
@@ -266,6 +270,14 @@ impl Value {
             Self::Either(both) => both.depth,
             Self::Str(text) => text.depth(),
             _ => 0,
+        }
+    }
+
+    /// How many values it can be, see [`Value::Either`].
+    pub(crate) fn leaves(&self) -> u32 {
+        match self {
+            Self::Either(both) => both.leaves,
+            _ => 1,
         }
     }
 

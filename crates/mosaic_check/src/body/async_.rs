@@ -256,6 +256,10 @@ impl<'a> Body<'_, 'a> {
     /// Whether code can wait here, reported if it can't.
     fn waits_here(&mut self, word: Span, operand: &ast::Expr, name: &str) -> bool {
         let is_statement = self.statement.take() == Some(word.start);
+        if name == "await" && self.in_phase() {
+            self.no_wait_in_phase(word);
+            return false;
+        }
         if self.can_wait() {
             return true;
         }
@@ -319,7 +323,7 @@ impl<'a> Body<'_, 'a> {
         if self.default_of.is_some() || self.frames.len() > 1 {
             return None;
         }
-        let func = self.func?;
+        let func = self.func.filter(|func| !self.c.is_in_drawing(*func))?;
         let ast = self.c.funcs[func].source.func()?;
         if ast.is_mutating {
             return None;

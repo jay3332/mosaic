@@ -11,7 +11,7 @@ func demo() -> string {
   names.push("Cleo")
   for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
   let age = ages["Ana"] ?? 0             // a map gives an optional
-  let first = names.get(9) ?? "nobody"   // names[9] would stop the program
+  let first = names.get(9) ?? "nobody"   // names[9] would stop the program. Any whole number type is an index
   let point = (3, "three")               // tuple: point.0, point.1
   return "$first is not ${age + 1}, and ${point.1} costs \$5"
 }
@@ -69,7 +69,8 @@ func first_even(numbers: List<int>) -> int? {
 - `1..5` includes 5, `0..<n` doesn't include `n`. `for (i, x) in xs.enumerated()`, `for (key, value) in map`.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
-- `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
+- Angles are `deg`: `angle.sin()`, `dy.atan2(dx)`. `angle.radians()` and `deg.radians(x)` are for numbers of radians.
+- `text?.count` is `none` when `text` is. `page?.count += 1` and `page?.lines.push(x)` change what is in an optional, or in an entry of a map as in `pages[id]?.count += 1`, and do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `.value` of a `Result` is what is in `ok`, or `none`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.

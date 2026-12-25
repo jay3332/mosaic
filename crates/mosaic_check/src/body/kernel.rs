@@ -138,9 +138,9 @@ impl<'a> Body<'_, 'a> {
         self.report(
             Diagnostic::error("kernel.keep", span, "`self` has no value by itself here").fix(
                 FixStatus::Likely,
-                "use the speedup",
-                span.at_end(),
-                ".speedup",
+                "ask for the speedup",
+                span,
+                "self.speedup >= 1.2x",
             ),
         );
         true

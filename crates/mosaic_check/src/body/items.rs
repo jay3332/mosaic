@@ -150,6 +150,7 @@ impl<'a> Checker<'a> {
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
                 body.func = Some(id);
+                body.stating = body.c.stating_of(id);
                 body.enter(Ret::Known(ret), ast.is_async);
                 for (i, need) in needs.iter().enumerate() {
                     body.names.push((need.name.name, LocalName::Need(i)));

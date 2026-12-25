@@ -435,6 +435,14 @@ impl<'p> Page<'p> {
             .iter()
             .map(|worn| &sheet.views[worn.view])
             .collect();
+        // The one that a call makes knows where the view is.
+        let around = shown
+            .worn
+            .last()
+            .and_then(|worn| sheet.views[worn.view].around.as_ref());
+        if let Some(classes) = around {
+            let _ = write!(out, "<div class=\"{classes}\">");
+        }
         let names = all[0].form.elements(shown.node.kind);
         let content = content(shown.node.kind);
         let last = names.len() - 1;
@@ -472,6 +480,9 @@ impl<'p> Page<'p> {
             .filter(|name| !matches!(**name, "img" | "input"))
         {
             let _ = write!(out, "</{name}>");
+        }
+        if around.is_some() {
+            out.push_str("</div>");
         }
     }
 
