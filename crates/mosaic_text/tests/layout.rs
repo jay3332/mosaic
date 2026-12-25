@@ -451,6 +451,21 @@ fn texts_without_letters() {
     assert_eq!(glyphs(&p, 0)[0].0, mark);
 }
 
+/// A word that is cut after a space ends where its last letter does, as a line does that is broken there.
+#[test]
+fn spaces_at_the_end_of_a_cut_word() {
+    let mut db = FontDb::bundled();
+    // There is no break before an exclamation mark, not even after a space.
+    let text = "Bonjour !";
+    let word = plain("Bonjour").layout(&mut db, 200.0).width;
+    let mut p = with(text, |s| s.align = Align::End);
+    p.layout(&mut db, word + 6.0);
+    assert_eq!(p.lines()[0].range(), 0..8);
+    assert_near(p.lines()[0].width(), word);
+    assert_near(p.lines()[0].x(), 6.0);
+    assert_near(p.size().width, word);
+}
+
 /// Spaces at the end count as long as nothing is broken there.
 #[test]
 fn spaces_have_a_width() {
@@ -719,6 +734,83 @@ fn line_breaks_in_the_text() {
     }
 }
 
+/// How a text is divided into parts doesn't change its lines.
+#[test]
+fn line_breaks_between_parts() {
+    let mut db = FontDb::bundled();
+    let text = "a\r\nb\r\r\n\n\rc\r\n";
+    let style = TextStyle::default();
+    let whole = with(text, |s| s.editable = true);
+    let ranges = |p: &Paragraph| p.lines().iter().map(|l| l.range()).collect::<Vec<_>>();
+    for first in 0..=text.len() {
+        for second in first..=text.len() {
+            let spans = [&text[..first], &text[first..second], &text[second..]];
+            let spans = spans.map(|text| Span { text, style });
+            let mut p = Paragraph::new(&spans, *whole.style());
+            p.layout(&mut db, 100.0);
+            assert_eq!(
+                ranges(&p),
+                [0..1, 3..4, 5..5, 7..7, 8..8, 9..10, 12..12],
+                "{spans:?}"
+            );
+            assert_eq!((p.len(), p.next(1), p.previous(3)), (12, 3, 1));
+        }
+    }
+}
+
+/// A line break is on the line that it ends, so its font counts there.
+#[test]
+fn line_breaks_in_a_higher_font() {
+    let mut db = FontDb::bundled();
+    let style = TextStyle::default();
+    let high = TextStyle {
+        line: 40.0,
+        ..style
+    };
+    let mut heights = |parts: &[(&str, TextStyle)]| {
+        let spans: Vec<_> = parts
+            .iter()
+            .map(|(text, style)| Span {
+                text,
+                style: *style,
+            })
+            .collect();
+        let mut p = Paragraph::new(&spans, ParagraphStyle::default());
+        p.layout(&mut db, 100.0);
+        p.lines().iter().map(|l| l.height()).collect::<Vec<_>>()
+    };
+    assert_eq!(heights(&[("one\ntwo", style)]), [24.0, 24.0]);
+    // As with a character that has no width.
+    assert_eq!(
+        heights(&[("one", style), ("\u{200B}", high), ("\ntwo", style)]),
+        [40.0, 24.0]
+    );
+    assert_eq!(
+        heights(&[("one", style), ("\n", high), ("two", style)]),
+        [40.0, 24.0]
+    );
+    // On an empty line, too, and with the higher half of a line break that is divided.
+    assert_eq!(
+        heights(&[("one\n", style), ("\n", high), ("two", style)]),
+        [24.0, 40.0, 24.0]
+    );
+    for (a, b) in [(style, high), (high, style)] {
+        assert_eq!(
+            heights(&[("one", style), ("\r", a), ("\n", b), ("two", style)]),
+            [40.0, 24.0]
+        );
+    }
+    // A lower one changes nothing.
+    let low = TextStyle {
+        line: 10.0,
+        ..style
+    };
+    assert_eq!(
+        heights(&[("one", style), ("\n", low), ("two", style)]),
+        [24.0, 24.0]
+    );
+}
+
 #[test]
 fn sizes_and_baselines() {
     let mut db = FontDb::bundled();
@@ -950,4 +1042,14 @@ fn sizes_that_make_no_sense() {
             assert!(size.width.is_finite() && size.height.is_finite() && size.width >= 0.0);
         }
     }
+    // What has no end is as large as sizes can be, not 0.
+    let mut height = |line| {
+        let style = TextStyle {
+            line,
+            ..TextStyle::default()
+        };
+        styled(&mut db, "a", style).size().height
+    };
+    assert_eq!(height(f32::INFINITY), height(1e30));
+    assert_eq!((height(f32::NEG_INFINITY), height(f32::NAN)), (0.0, 0.0));
 }
