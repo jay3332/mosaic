@@ -242,7 +242,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 - `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.
 - `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
 - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
-- Parameters may have defaults, which can use names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
+- Parameters may have defaults, which can use tokens and names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
 - Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.
@@ -405,7 +405,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
-`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value.
+`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves.
 A component that declares a property or event with one of these names gets it instead of its root view.
 
 ## 9 Style

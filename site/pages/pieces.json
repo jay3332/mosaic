@@ -1,7 +1,7 @@
 [
   { "name": "Language", "says": "Designed and specified", "done": true },
   { "name": "Checking", "says": "Mistakes come with their fix", "done": true },
-  { "name": "Formatting", "says": "One form for every program", "done": true },
+  { "name": "Formatting, tests", "says": "One form for all, and tests with a clock of their own", "done": true },
   { "name": "Terminal", "says": "Programs run, and change while they do", "done": true },
   { "name": "Layout", "says": "As Chromium does it, for 60,000 random trees", "done": true },
   { "name": "Text, painting", "says": "On the processor and with Metal", "done": true },
@@ -11,5 +11,5 @@
   { "name": "Windows", "says": "Being tested on three systems" },
   { "name": "Web", "says": "Being compared with the interpreter" },
   { "name": "Native programs", "says": "The same by way of C" },
-  { "name": "Tests, proofs", "says": "Being tested" }
+  { "name": "Proofs", "says": "Being tested" }
 ]

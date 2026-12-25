@@ -66,6 +66,23 @@ fn templates() {
 }
 
 #[test]
+fn types() {
+    let chain = many(3000, |i| {
+        let next = i + 1;
+        format!("struct S{i} {{ a: S{next}, b: S{next}, c: Two<S{next}, S{next}> }}\n")
+    });
+    let end = "struct S3000 { a: int }\nstruct Two<A, B> { a: A, b: B }\n";
+    soon("types that contain each other", &(chain + end));
+
+    let ring = many(3000, |i| {
+        format!("struct S{i} {{ a: S{0}, b: S{0} }}\n", (i + 1) % 3000)
+    });
+    let checked = check_all(&project(&ring));
+    let codes: Vec<_> = checked.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["type.infinite"], "one circle is one mistake");
+}
+
+#[test]
 fn themes() {
     let tokens = many(2000, |i| {
         format!("  c{} = color.c{i}.lighter(0.0001)\n", i + 1)

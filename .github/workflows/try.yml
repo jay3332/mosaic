@@ -58,7 +58,13 @@ jobs:
             if [ -d "crates/$name" ]; then parts="$parts -p $name"; else echo "::warning::there is no crate $name"; fi
           done
           [ -n "$parts" ] || { echo "::error::no crate is named"; exit 1; }
+          # Without these, cargo leaves some of the tests out and says nothing. `whole.yml` has the same.
+          features=
+          for feature in mosaic_interp/check mosaic_prove/check mosaic_rt/test-host mosaic_tui/pictures; do
+            case "$parts " in *" ${feature%/*} "*) features="$features --features $feature" ;; esac
+          done
           echo "PARTS=$parts" >> "$GITHUB_ENV"
-      - run: cargo test $PARTS --no-fail-fast
+          echo "FEATURES=$features" >> "$GITHUB_ENV"
+      - run: cargo test $PARTS $FEATURES --no-fail-fast
       - if: always() && runner.os == 'Linux'
-        run: cargo fmt $PARTS --check && cargo clippy $PARTS --all-targets --no-deps -- -D warnings
+        run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings

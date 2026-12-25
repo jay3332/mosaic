@@ -27,7 +27,7 @@ component InviteRow {
 Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to native programs. It is made for people, and for coding agents that work with them: whatever a program promises is code that the compiler can check, and everything on the screen can be asked for as text.
 
 > [!IMPORTANT]
-> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open. Its command checks, corrects and formats programs, and runs them in a terminal. Windows and browsers come next: see [Where things stand](#where-things-stand).
+> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open. Its command checks, corrects, formats and tests programs, and runs them in a terminal. Windows and browsers come next: see [Where things stand](#where-things-stand).
 
 ## Why another one
 
@@ -49,6 +49,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | --- | --- |
 | Checking and formatting | **Works.** `mosaic check` finds mistakes, `mosaic fix` corrects what is certain, `mosaic fmt` formats. The whole library and all examples pass |
 | Running in a terminal | **Works.** `mosaic run --target terminal`, with every change of the files shown at once. Nearly all examples run |
+| Tests | **Works.** `mosaic test` runs the tests of a program, on a screen that nobody sees and with a clock that waits for nothing |
 | Looking things up | **Works.** `mosaic docs`, `outline`, `icons` and `explain` |
 | Editors | **Works.** Colors for VS Code, Neovim, Helix, Zed and Sublime Text, and a language server, `mosaic lsp` |
 | Coding agents | **Works.** A server, `mosaic mcp`, [skills](skills), and `mosaic tree`, which shows a screen as text |
@@ -58,7 +59,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Windows | **Being tested**, on Linux, macOS and Windows. There is no command for them yet |
 | Web | **Being tested.** The compiler makes HTML, CSS and JavaScript, which are compared with the interpreter. `mosaic build` isn't there yet |
 | Native programs | **Being tested.** The same by way of C |
-| Tests, proofs | **Being tested.** `mosaic test` and `mosaic prove` aren't there yet |
+| Proofs | **Being tested.** `mosaic prove` isn't there yet |
 | iPhone, Android | **Being written** |
 
 ## Finding your way
