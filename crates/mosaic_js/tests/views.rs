@@ -323,19 +323,11 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
-        // Chromium lists `aria-selected`, but neither `aria-current`, which links and buttons have for it, nor `aria-sort`.
-        let role = item.role.name();
-        let is_current = matches!(role, "link" | "button" | "list_item");
-        states.extend((item.selected && !is_current).then(|| "selected: true".to_owned()));
-        let is_sort = role == "column_header";
+        states.extend(item.selected.then(|| "selected: true".to_owned()));
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: if is_sort {
-                String::new()
-            } else {
-                words(&item.value)
-            },
+            value: words(&item.value),
             states,
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
