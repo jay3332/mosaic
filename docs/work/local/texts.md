@@ -1,6 +1,6 @@
 # From right to left, and how lines break
-Status: working
-Updated: 2026-12-25 11:29 UTC
+Status: ready
+Updated: 2026-12-25 12:16 UTC
 Paths: this report; `crates/mosaic_text`, `crates/mosaic_layout`, `crates/mosaic_scene` where it lays out texts, `std/icons`, `tools/icons.py`; the CSS of texts and icons in `crates/mosaic_js`; the texts in `crates/mosaic_prove`; chapters 11, 12 and one sentence of 13 of the specification, and `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md). It begins at `local/words`, which is ready, because both change `std/ui`.
@@ -33,9 +33,15 @@ All of this is the same in the interpreter, natively, in terminals where it make
 | The prover's proofs against random real layouts: `mosaic_prove --test agree` | Three new components in `tests/cases/text.mos`: long words, held lines, icons beside a field |
 | Unicode's own tests for directions and line breaks, in `mosaic_text` | Pass. Left out are the places beside a sign that begins a word, where our lines break on purpose and Unicode's don't |
 | The tests in `std/ui` for charts, dates, panes, pickers and lists | 1, 12, 22, 6 and 23 pass |
-| All tests of the 16 crates that I changed, on this machine (Linux container, 4 cores, gcc and clang), and of `mosaic_c`, `mosaic_cli`, `mosaic_lsp`, `mosaic_mcp`, `mosaic_fuzz` and `mosaic_bind` on GitHub (`Try`, run 51773562381) | What is red is red on the shared branch at `dcc1c2a2`, too (`Whole`, run 51771277357) |
+| All tests of the crates that I changed, on this machine (Linux container, 4 cores, gcc and clang), also of `mosaic_tui`, `mosaic_rt`, `mosaic_play` and `mosaic_preview`, and of `mosaic_c`, `mosaic_cli`, `mosaic_rt`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_bind` on GitHub (`Try`, run 51777982115) | What is red is red on the shared branch at `6cefacd0`, too (`Whole`, run 51777532051, and `CI`, run 51777531998), but for five, which are named below |
 
-Two of the red ones can't be seen in `Whole`, because its job `Web` has no browser. I looked at the first with the shared branch on this machine, and the second says it by itself: `mosaic_js --test seams`, where `self.width` of a component isn't followed if its root is another component, and `mosaic_js --test views scenarios`, where `a_root_that_is_replaced.mos` has the error `layout.cyclic`.
+Three of the five can't be seen on GitHub, because the job `Web` has no browser. None of them comes from this branch:
+
+- `mosaic_js --test seams rules_between_the_parts`: `self.width` of a component isn't followed if its root is another component. It is red with the shared branch on this machine, too.
+- `mosaic_js --test seams keys_scroll_in_tests`: `tests/programs/keys.mos` says `on key(k) if …`, which is designed and not built.
+- `mosaic_js --test views scenarios`: `a_root_that_is_replaced.mos` has the error `layout.cyclic`.
+- `mosaic_cli --test terminal every_example_runs`: chance decides whether a frame of `ports/fluid` takes more than ten seconds. On this machine it was red in 5 of 11 runs with this branch and in 4 of 11 with the shared one at `dcc1c2a2`. `8d16ae58b` on another branch corrects it.
+- `mosaic_c --test programs examples`: two programs are called `chat`, and two tests that ran at the same time used one folder for both. Each test has a folder of its own now.
 
 **What pages cost**, release builds with this branch and with `c5450fdd`, compressed with `gzip -9`:
 
@@ -51,7 +57,7 @@ The 40 to 50 bytes are the reason that a text from a user in another direction i
 
 ## Questions
 
-1. **A name that says `left` or `right` shows that side**: you decided it for `arrow_` and `chevron_`. I did it for all 110 icons with such a name, so that there is one rule. `.panel_left` for a sidebar is then on the wrong side in Arabic, unless a program chooses it by `direction`. Do you want `.panel_start` and `.panel_end` as well? I would wait until somebody asks.
+1. **A name that says `left` or `right` shows that side**: you decided it for `arrow_` and `chevron_`. I did it for all 124 icons with such a name, so that there is one rule. `.panel_left` for a sidebar is then on the wrong side in Arabic, unless a program chooses it by `direction`. Do you want `.panel_start` and `.panel_end` as well? I would wait until somebody asks.
 2. **`hyphens`**, which [additions 21](../../design/additions.md#21-what-the-third-round-of-the-look-asked-for) names beside long words, isn't there: nothing in the language has this name yet, and it needs a list of patterns for each language. A long word breaks between any two letters. Is that enough for now?
 
 ## For others
