@@ -143,8 +143,9 @@ async func g() needs { } { spawn 3 }
 >>   fix (likely): wait for its result, an `int`: 10:10 `` -> `await `
 >> async.task_value 14:10 `x`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): wait for its result, an `int`: 14:10 `` -> `await `
->> async.no_wait 17:22 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
->>   fix (likely): make the function `async`: 17:1 `` -> `async `
+>> async.no_wait 17:22 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: a call of an `async` function by itself starts a task
+>>   fix (certain): remove `spawn`: 17:22 `spawn ` -> ``
 >> async.operand 18:41 `3`: this is an `int`, not a task, so there is nothing to wait for
 >>   fix (certain): remove `await`: 18:35 `await ` -> ``
 >> async.operand 19:34 `3`: `spawn` starts a task by calling an `async` function, and this isn't such a call
@@ -223,6 +224,8 @@ async func all(texts: List<string>) needs { store } {
 >> warning statement.lost_error 17:50 `store.check(1)`: this gives a `Result<int, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 17:50 `` -> `if let .error(e) = `, 17:64 `` -> ` { … }`
+>> warning statement.lost_error 18:24 `store.save(k.text)`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
 >> warning statement.lost_error 20:27 `await store.save("")`: this gives a `Result<void, string>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter
 >>   fix (likely): say what happens then: 20:27 `` -> `if let .error(e) = `, 20:47 `` -> ` { … }`
@@ -404,3 +407,38 @@ export service store { func load(id: int) -> string }
 >>   fix (certain): add `store` to `needs`: 3:19 `` -> ` needs { store }`
 >> type.mismatch 3:33 `"1"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("1")` reads a number, and gives `none` for other texts
+
+## spawn in code that can't wait
+async func tick() { }
+func pure() { spawn tick() }
+func later() needs { } {
+  defer spawn tick()
+  spawn tick()
+}
+func named() needs { } { let _ = spawn tick() }
+struct Counter {
+  count: int = 0
+  mutating func up() {
+    count += 1
+    spawn tick()
+  }
+}
+component Main {
+  func go() { spawn tick() }
+  Button(on click => go()) { "Go" }
+}
+>> async.no_wait 2:15 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: a call of an `async` function by itself starts a task
+>>   fix (likely): remove `spawn`, and let `pure` have effects: 2:12 `` -> ` needs { }`, 2:15 `spawn ` -> ``
+>> async.no_wait 4:9 `spawn`: code after `defer` can't wait, so it has no use for `spawn`
+>>   note: a call of an `async` function by itself starts a task
+>>   fix (certain): remove `spawn`: 4:9 `spawn ` -> ``
+>> async.no_wait 5:3 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: a call of an `async` function by itself starts a task
+>>   fix (certain): remove `spawn`: 5:3 `spawn ` -> ``
+>> async.no_wait 7:34 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 7:1 `` -> `async `
+>> async.no_wait 12:5 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>> async.no_wait 16:15 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: a call of an `async` function by itself starts a task
+>>   fix (certain): remove `spawn`: 16:15 `spawn ` -> ``

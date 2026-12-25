@@ -2,7 +2,7 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::infer::Given;
@@ -253,6 +253,40 @@ impl<'a> Body<'_, 'a> {
         diagnostic.fix(status, title, before, "")
     }
 
+    /// `spawn tick()` in code that can't wait, where `tick()` does the same.
+    fn without_spawn(
+        &self,
+        word: Span,
+        operand: &ast::Expr,
+        message: &str,
+        is_statement: bool,
+    ) -> Diagnostic {
+        let before = Span::new(word.file, word.start, operand.span.start);
+        let diagnostic = Diagnostic::error("async.no_wait", word, message)
+            .note("a call of an `async` function by itself starts a task");
+        if !is_statement {
+            return diagnostic;
+        }
+        let is_pure =
+            |func: &FuncId| self.c.funcs[*func].needs.is_none() && !self.c.is_of_instance(*func);
+        let Some(func) = self.func.filter(is_pure) else {
+            return diagnostic.fix(FixStatus::Certain, "remove `spawn`", before, "");
+        };
+        let Some(needs) = self.c.needs_edit(func, &[]) else {
+            return diagnostic;
+        };
+        let name = self.c.func_name(func);
+        let without = Edit {
+            span: before,
+            text: String::new(),
+        };
+        diagnostic.fix_edits(
+            FixStatus::Likely,
+            format!("remove `spawn`, and let `{name}` have effects"),
+            vec![needs, without],
+        )
+    }
+
     /// Whether code can wait here, reported if it can't.
     fn waits_here(&mut self, word: Span, operand: &ast::Expr, name: &str) -> bool {
         let is_statement = self.statement.take() == Some(word.start);
@@ -268,14 +302,8 @@ impl<'a> Body<'_, 'a> {
                 ));
                 return false;
             }
-            self.report(
-                Diagnostic::error(
-                    "async.no_wait",
-                    word,
-                    "code after `defer` can't wait, so it has no use for `spawn`",
-                )
-                .note("a call of an `async` function by itself starts a task"),
-            );
+            let message = "code after `defer` can't wait, so it has no use for `spawn`";
+            self.report(self.without_spawn(word, operand, message, is_statement));
             return false;
         }
         // Whoever waits has effects, which would only repeat this.
@@ -283,6 +311,15 @@ impl<'a> Body<'_, 'a> {
         if self.frame().handler.is_some() {
             let diagnostic = self.key_waits(word, operand, name, is_statement);
             self.report(diagnostic);
+            return false;
+        }
+        // A `mutating func` has no effects at all.
+        let is_mutating = self
+            .func
+            .is_some_and(|f| self.c.program.funcs[f].inout_self);
+        if name == "spawn" && is_statement && self.frame().lambda.is_none() && !is_mutating {
+            let message = "`spawn` is for code that can wait, and this function isn't `async`";
+            self.report(self.without_spawn(word, operand, message, true));
             return false;
         }
         let mut diagnostic = Diagnostic::error(
