@@ -106,11 +106,4 @@ export class Desk {
     void this.server.sendNotification('textDocument/didChange', { textDocument: { uri: this.uri(this.path), version: file.version }, contentChanges: [{ range, text: words }] });
     this.move(this.path, this.offset + words.length);
   }
-
-  /** Everything is answered, and the page has shown what there is to show. */
-  async settled() {
-    await this.server.sendRequest('mosaic/preview', { textDocument: { uri: this.spot.uri }, position: this.spot }).catch(() => {});
-    await new Promise(done => setTimeout(done, 30));
-    await this.page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  }
 }
