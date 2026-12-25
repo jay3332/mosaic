@@ -26,6 +26,7 @@ impl<'a> Body<'a, '_> {
         let Some(shape) = self.shapes[local] else {
             return Val::error();
         };
+        self.cx.lists_change |= self.cx.shapes.has_list(shape);
         let mut at = Val {
             varies: true,
             ..Val::new(self.name(local), shape)
@@ -71,7 +72,10 @@ impl<'a> Body<'a, '_> {
             let item = self.cx.shapes.buffers[number as usize];
             let site = self.site(None);
             let text = format!("mo_item_{number}(RUN, {}, {site})", position.text);
-            return self.pin(Val::new(text, item));
+            return self.pin(Val {
+                is_data: true,
+                ..Val::new(text, item)
+            });
         }
         let Some((item, count)) = self.cx.shapes.as_list(list.shape) else {
             return Val::error();
@@ -89,6 +93,7 @@ impl<'a> Body<'a, '_> {
             text: format!("{}.at[{at}]", list.text),
             varies: list.varies,
             known: None,
+            is_data: list.is_data,
         }
     }
 
@@ -96,7 +101,9 @@ impl<'a> Body<'a, '_> {
         if to.is_there() && value.is_there() {
             let shape = self.same(to.shape, value.shape);
             if !matches!(shape, Shape::Error | Shape::Void) {
-                self.emit(&format!("{} = {};", to.text, value.text));
+                // In the next round of a loop, there is something else in the same variables.
+                let text = self.copied(value, true);
+                self.emit(&format!("{} = {text};", to.text));
             }
         }
     }

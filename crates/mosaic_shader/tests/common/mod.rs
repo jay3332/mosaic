@@ -10,6 +10,7 @@ pub mod entries;
 pub mod kernels;
 pub mod pictures;
 pub mod random;
+pub mod rounds;
 
 use std::rc::Rc;
 
@@ -20,7 +21,9 @@ use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Optimize, Program, Verify};
-use mosaic_shader::{Language, Module, Stop, Type, is_exact_with_cuda, translate};
+use mosaic_shader::{
+    Language, MOST_ROUNDS, Module, Stop, Stopped, Type, is_exact_with_cuda, translate,
+};
 
 /// xorshift64*
 pub struct Rng {
@@ -112,6 +115,32 @@ pub struct Case {
     /// Words of each set of arguments.
     pub inputs: Vec<Vec<u32>>,
     pub expected: Vec<End>,
+    /// After how many rounds of its loops it stops in a shader.
+    pub most: u32,
+}
+
+/// The same text with another limit for the rounds of loops, so that short runs get there too.
+pub fn limited(text: &str, most: u32) -> String {
+    const LIMIT: &str = "run.rounds >";
+    let mut parts = text.split(LIMIT);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let is_digit = |c: char| c.is_ascii_digit();
+        let (before, after) = part.split_at(part.find(is_digit).expect("a number"));
+        out += &format!(
+            "{LIMIT}{before}{most}{}",
+            after.trim_start_matches(is_digit)
+        );
+    }
+    out
+}
+
+/// Some functions in a language. All have the same limit.
+pub fn translated(program: &Program, cases: &[Case], language: Language) -> Module {
+    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
+    let mut module = translate(program, &funcs, language).expect("every one could be");
+    module.text = limited(&module.text, cases[0].most);
+    module
 }
 
 /// How many words the arguments take.
@@ -411,7 +440,7 @@ fn source() -> (Program, Vec<String>) {
 pub fn cases() -> (Program, Vec<Case>) {
     let (program, names) = source();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(program, &names)
+    with_arguments(program, &names, MOST_ROUNDS)
 }
 
 /// What the optimizer leaves of a program with these functions, which is what release builds make shaders of. What they give stays the same.
@@ -431,11 +460,11 @@ pub fn optimized(program: Program, cases: &mut [Case]) -> Program {
 /// Chooses arguments, as words and as values, for parameters of these types. It is told whether numbers have to be small.
 type Choose<'a> = &'a mut dyn FnMut(&[Type], bool) -> Vec<(Vec<u32>, Vec<Value>)>;
 
-/// Functions with random arguments.
-pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) {
+/// Functions with random arguments. In a shader, those that have more than `most` rounds have to stop.
+pub fn with_arguments(program: Program, names: &[&str], most: u32) -> (Program, Vec<Case>) {
     let count = setting("MOSAIC_CASES", 400);
     let mut rng = Rng::new(setting("MOSAIC_SEED", 1) as u64);
-    run_with(program, names, &mut |params, small| {
+    run_with(program, names, most, &mut |params, small| {
         let one = |_| {
             let mut input = Vec::new();
             let types = params.iter();
@@ -453,7 +482,7 @@ pub fn cases_at_the_edges() -> (Program, Vec<Case>) {
     let (program, names) = source();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     let mut rng = Rng::new(setting("MOSAIC_SEED", 1) as u64);
-    run_with(program, &names, &mut |params, small| {
+    run_with(program, &names, MOST_ROUNDS, &mut |params, small| {
         let all: Vec<_> = params
             .iter()
             .flat_map(kinds)
@@ -478,7 +507,9 @@ pub fn cases_at_the_edges() -> (Program, Vec<Case>) {
     })
 }
 
-fn run_with(program: Program, names: &[&str], choose: Choose) -> (Program, Vec<Case>) {
+/// Runs functions in the interpreter. It has no limit for loops, so functions with `rounds` in their name count for themselves: the first word
+/// that they give says how many rounds there were.
+fn run_with(program: Program, names: &[&str], most: u32, choose: Choose) -> (Program, Vec<Case>) {
     let only = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     let program = Rc::new(program);
     let mut runtime = interpreter(&program);
@@ -504,9 +535,14 @@ fn run_with(program: Program, names: &[&str], choose: Choose) -> (Program, Vec<C
             kinds: function.params.iter().flat_map(kinds).collect(),
             inputs: Vec::new(),
             expected: Vec::new(),
+            most,
         };
         for (input, mut args) in choose(&function.params, small) {
-            case.expected.push(run(&mut runtime, func, &mut args));
+            let mut end = run(&mut runtime, func, &mut args);
+            if matches!(&end, End::Words(words) if name.contains("rounds") && words[0] > most) {
+                end = End::Stop(Stop::TooLong.name(), Span::default());
+            }
+            case.expected.push(end);
             case.inputs.push(input);
         }
         all.push(case);
@@ -598,11 +634,17 @@ fn put(
 /// How far floating-point results were off, in units in the last place, by function.
 pub struct Judge {
     pub language: &'static str,
-    /// Whether `+ - *` have to be exact and give NaN where they should, and the other functions nearly exact. GLSL and WGSL allow the compiler to
-    /// compute `a * b + c` at once, to divide by multiplying, and to assume that arithmetic never gives NaN.
+    /// Whether `+ - *` have to be exact and give NaN where they should. GLSL, WGSL and HLSL allow the compiler to compute `a * b + c` at once, to
+    /// divide by multiplying, and to assume that arithmetic never gives NaN.
     pub strict: bool,
+    /// Whether the other functions have to be nearly exact, which Vulkan and Direct3D don't promise either.
+    pub near: bool,
     /// Whether quotients, roots and numbers near zero have to be exact, too, which few graphics cards promise.
     pub exact: bool,
+    /// Whether numbers near zero may count as zero, in arithmetic and in comparisons.
+    pub flushes: bool,
+    /// Whether zeros keep their sign.
+    pub signs: bool,
     pub problems: Vec<String>,
     pub runs: usize,
     pub stops: usize,
@@ -616,12 +658,23 @@ impl Judge {
         Self {
             language,
             strict,
+            near: strict,
             exact: false,
+            flushes: false,
+            signs: true,
             problems: Vec::new(),
             runs: 0,
             stops: 0,
             unpromised: 0,
             worst: Vec::new(),
+        }
+    }
+
+    /// For what has to follow the standard for numbers with a point everywhere.
+    pub fn exact(language: &'static str) -> Self {
+        Self {
+            exact: true,
+            ..Self::new(language, true)
         }
     }
 
@@ -636,16 +689,14 @@ impl Judge {
             self.runs += 1;
             let parts = size_of_parts(case, input);
             let right = match (expected, module.stop(words[0])) {
-                (_, Some(stopped)) if stopped.reason == Stop::TooLong => {
-                    // The interpreter has no such limit.
-                    case.name.starts_with("too_many")
-                }
                 (End::Stop(code, span), stopped) => {
                     self.stops += 1;
-                    stopped.is_some_and(|s| s.reason.name() == *code && s.span == *span)
+                    // Which loop had the last round isn't noted.
+                    let is_there = |s: &Stopped| s.reason == Stop::TooLong || s.span == *span;
+                    stopped.is_some_and(|s| s.reason.name() == *code && is_there(&s))
                 }
                 (End::Words(_), Some(_)) => false,
-                (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {
+                (End::Words(_), None) if self.is_unpromised(case, input, &kinds) => {
                     self.unpromised += 1;
                     true
                 }
@@ -698,12 +749,13 @@ impl Judge {
     pub fn compare_words(&mut self, case: &Case, runs: &[usize], result: &Type, words: &[u32]) {
         let kinds = kinds(result);
         assert_eq!(words.len(), kinds.len() * runs.len(), "{}", case.name);
+        let mut worst = 0f64;
         for (words, run) in words.chunks(kinds.len()).zip(runs) {
             self.runs += 1;
             let End::Words(expected) = &case.expected[*run] else {
                 panic!("it stops");
             };
-            if !self.strict && unpromised(case, &case.inputs[*run], &kinds) {
+            if self.is_unpromised(case, &case.inputs[*run], &kinds) {
                 self.unpromised += 1;
                 continue;
             }
@@ -711,6 +763,7 @@ impl Judge {
             let parts = expected.iter().zip(words).zip(&kinds);
             for ((expected, found), kind) in parts {
                 let off = self.off(*expected, *found, kind, case, size);
+                worst = worst.max(off);
                 if off != 0.0 && off > self.limit(*expected, kind, case) {
                     self.problems.push(format!(
                         "{}: {:x?} gives {found:#x} and not {expected:#x}",
@@ -719,6 +772,9 @@ impl Judge {
                     return;
                 }
             }
+        }
+        if worst > 0.0 {
+            self.worst.push((case.name.clone(), worst));
         }
     }
 
@@ -738,8 +794,8 @@ impl Judge {
     fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
         match (kind, self.alike(case)) {
             // An exponent with 32 bits is off by half a unit, which counts up to 88 times: that is the logarithm of the largest number.
-            (Type::Float, Alike::Near) if self.strict && case.name == "near_gamma_f32" => 50.0,
-            (Type::Float, Alike::Near) if self.strict => 6.0,
+            (Type::Float, Alike::Near) if self.near && case.name == "near_gamma_f32" => 50.0,
+            (Type::Float, Alike::Near) if self.near => 6.0,
             (Type::Float, Alike::Near) => match case.name.as_str() {
                 // WGSL only promises 2^-11, and the tangent is their quotient. `exp` may be off by 3 + 2 * |x|.
                 "small_near_sin" | "small_near_cos" | "small_near_sin_f32" => 4096.0,
@@ -776,6 +832,10 @@ impl Judge {
                 if a.is_nan() && (b.is_nan() || !self.strict && !only_chooses(&case.name)) {
                     return 0.0;
                 }
+                // It was too small before it was rounded.
+                if self.flushes && a.abs() == f32::MIN_POSITIVE && b == 0.0 {
+                    return 0.0;
+                }
                 // Too small for what every graphics card can tell from zero.
                 if !self.exact
                     && a.abs() < f32::MIN_POSITIVE
@@ -786,6 +846,7 @@ impl Judge {
                         && a.is_sign_negative() != b.is_sign_negative()
                         && alike == Alike::Exactly
                         && self.strict
+                        && self.signs
                     {
                         f64::INFINITY
                     } else {
@@ -809,6 +870,26 @@ impl Judge {
             }
             _ => f64::INFINITY,
         }
+    }
+
+    /// Whether the language leaves open what a function gives for these arguments.
+    fn is_unpromised(&self, case: &Case, input: &[u32], results: &[Type]) -> bool {
+        let has = |what: &dyn Fn(f32) -> bool| {
+            let floats = input.iter().zip(&case.kinds);
+            let mut floats = floats.filter(|(_, kind)| **kind == Type::Float);
+            floats.any(|(word, _)| what(f32::from_bits(*word)))
+        };
+        // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
+        let near = case.alike == Alike::Near
+            && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
+        // It may be as far off as `exp2(y * log2(x))`. The logarithm of a number around 1 may be off by 2^-21, whatever it is, and `y` multiplies that.
+        let is_steep = matches!(case.name.as_str(), "near_pow" | "near_pow_f32")
+            && (0.5..=2.0).contains(&f32::from_bits(input[0]).abs())
+            && f32::from_bits(input[1]).abs() > 256.0;
+        // Infinity becomes NaN on the way to these colors, and then anything.
+        let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
+        let is_tiny = self.flushes && has(&f32::is_subnormal);
+        (near || is_steep) && !self.near || mixes && !self.strict || is_tiny
     }
 
     pub fn finish(mut self) {
@@ -847,21 +928,6 @@ fn size_of_parts(case: &Case, input: &[u32]) -> f64 {
 /// Whether a function computes nothing with numbers that have a point, or only what every language does exactly.
 fn only_chooses(name: &str) -> bool {
     name.starts_with("chosen_") || name.starts_with("small_random")
-}
-
-/// Whether GLSL and WGSL leave open what a function gives for these arguments.
-fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
-    let has = |what: &dyn Fn(f32) -> bool| {
-        let floats = input.iter().zip(&case.kinds);
-        let mut floats = floats.filter(|(_, kind)| **kind == Type::Float);
-        floats.any(|(word, _)| what(f32::from_bits(*word)))
-    };
-    // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
-    let near = case.alike == Alike::Near
-        && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
-    // Infinity becomes NaN on the way to these colors, and then anything.
-    let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
-    near || mixes
 }
 
 /// The types of the words of a value.

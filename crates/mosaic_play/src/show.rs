@@ -208,6 +208,8 @@ impl Play {
         }
         let keep = MonoOptions {
             roots: component.map(Symbol::new).into_iter().collect(),
+            // The state of the program before may lack what is new.
+            defaults: true,
             ..MonoOptions::app()
         };
         Ok(Rc::new(opt(
@@ -243,6 +245,7 @@ fn themes_of_an_app(program: &Program) -> Option<App> {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     })
 }
@@ -278,6 +281,7 @@ impl Shown {
             // `pixel` of a drawing runs in the interpreter.
             shaders: None,
             checks_proofs: false,
+            spirv: None,
             places: Some(Rc::new(move |span| places.locate(span))),
         };
         let outside = Box::new(Outside::new(wanted));

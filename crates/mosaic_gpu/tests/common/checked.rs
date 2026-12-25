@@ -1,10 +1,5 @@
 //! A device that looks over the renderer's shoulder.
 
-#[path = "../../../../ci/left_out.rs"]
-#[allow(clippy::duplicate_mod)] // Tests include this file beside others that have it.
-mod left_out;
-
-use left_out::left_out;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
@@ -16,6 +11,8 @@ use mosaic_gpu::device::{
 };
 use mosaic_gpu::{Device, Gpu, Info, Load, Target};
 use mosaic_paint::IRect;
+
+use super::common::through;
 
 /// What was seen so far.
 #[derive(Default, Debug)]
@@ -376,8 +373,6 @@ impl Device for Checked {
 /// A graphics processor whose every call is checked, and whose textures have at most `limit` pixels on a side.
 pub fn checked(limit: u32) -> Option<(Gpu, Rc<RefCell<Seen>>)> {
     let seen = Rc::new(RefCell::new(Seen::default()));
-    let gpu = Gpu::offscreen_through(|device| Box::new(Checked::new(device, limit, seen.clone())))
-        .inspect_err(|reason| left_out(reason))
-        .ok()?;
+    let gpu = through(|device| Box::new(Checked::new(device, limit, seen.clone())))?;
     Some((gpu, seen))
 }

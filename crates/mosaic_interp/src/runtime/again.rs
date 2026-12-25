@@ -34,6 +34,7 @@ impl Runtime {
             look: self.look,
             shaders: self.shader_runner,
             checks_proofs: self.facts.checks_proofs,
+            spirv: self.spirv,
             places: self.places.clone(),
         };
         let mut next = Self::new(program, self.take_platform(), options);

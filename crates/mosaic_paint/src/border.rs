@@ -198,11 +198,14 @@ pub(crate) fn outline_dashes(
             let at = gap.map_or(length * 0.5, |gap| f64::from(width) * 0.5 + i * gap);
             from + (to - from) * (at / length) as f32
         };
+        let (from, to) = (along(first), along(end));
         let mut path = Path::new();
-        path.move_to(along(first));
-        path.line_to(along(end));
-        // A little less, so that rounding doesn't lose the last dot.
-        let gap = gap.map(|gap| gap * 0.99999);
+        path.move_to(from);
+        path.line_to(to);
+        // Of the line between the first and the last dot, whose ends are rounded, the more the farther away they are. A little less, so that
+        // rounding doesn't lose the last dot.
+        let gap = (end > first)
+            .then(|| (Pos::from(to) - Pos::from(from)).length() / (end - first) * 0.99999);
         dashed(&path, width, width, style, gap, m, area, buf, out);
     }
 }
@@ -298,12 +301,19 @@ fn straight(
     // end where the other sides do.
     let snap = m.is_upright() && dash * scale >= 0.999;
     // Where the gaps between tiny dots have to be adjusted, that is less visible in a corner than in the middle.
-    // Dashes also end exactly in the middle of a pixel, and all of them get it. A little more than a half, because otherwise the way in which numbers
-    // are rounded would decide, and a border would change when it is moved by whole pixels.
-    let half = if dash * scale < 1.5 { 0.01 } else { 0.500_001 };
+    // Dashes also end exactly in the middle of a pixel, and all of them get it.
+    // A border has to look the same after it was moved by whole pixels, but how the numbers are rounded depends on where it is. So this counts from
+    // a whole pixel nearby, forgets what is lost in transforms, and nothing that is common is exactly on the border between two pixels.
+    let half = if dash * scale < 1.5 {
+        0.010_001
+    } else {
+        0.500_001
+    };
+    let near = (start * 256.0).round() / 256.0;
+    let whole = near.floor();
     let edge = |at: f64| {
         if snap && at > 0.0 && at < length {
-            ((start + at * scale + half).floor() - start) / scale
+            ((near - whole + at * scale + half).floor() + whole - start) / scale
         } else {
             at
         }
