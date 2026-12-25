@@ -31,11 +31,19 @@ pub struct Computed<'a> {
     /// Whether it is an effect. Its colors take the place of what is behind it, and it sees that in its [`Backdrop`], as
     /// [`backdrop_blur`](crate::Painter::backdrop_blur) does.
     pub is_effect: bool,
+    /// How much of it can be seen, up to 1. An effect takes the place of what is behind it only that much.
+    pub opacity: f32,
     code: &'static Code,
 }
 
 /// Gives the color for a position.
-pub type Reference<'a> = &'a (dyn Fn(Point, &Backdrop) -> Color + Sync);
+#[derive(Clone, Copy)]
+pub enum Reference<'a> {
+    /// Several threads can ask it at the same time.
+    Shared(&'a (dyn Fn(Point, &Backdrop) -> Color + Sync)),
+    /// Only the thread that paints can ask it.
+    Own(&'a dyn Fn(Point, &Backdrop) -> Color),
+}
 
 /// What only programs with a [`Computed`] need.
 struct Code {
@@ -127,11 +135,21 @@ impl<'a> Computed<'a> {
             values: &[],
             reference,
             is_effect: false,
+            opacity: 1.0,
             code: &Code {
                 paint: |canvas, computed| canvas.paint_computed(computed),
                 as_image: |computed, p| computed.paint_as_image(p),
             },
         }
+    }
+
+    /// The opacity as a byte. 0 if there is nothing to see, also because the rectangle has no size in numbers.
+    pub fn visible(&self) -> u8 {
+        let (width, height) = (self.rect.width(), self.rect.height());
+        if !width.is_finite() || !height.is_finite() {
+            return 0;
+        }
+        (self.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
     }
 
     /// Paints it with the software renderer.
@@ -147,7 +165,8 @@ impl<'a> Computed<'a> {
     fn paint_as_image(&self, p: &mut dyn Painter) {
         let m = p.current_transform();
         let area = m.pixels(&self.rect).intersect(&p.clip_bounds());
-        let Some(back) = m.invert().filter(|_| !self.is_effect && !area.is_empty()) else {
+        let shown = !self.is_effect && !area.is_empty() && self.visible() > 0;
+        let Some(back) = m.invert().filter(|_| shown) else {
             return;
         };
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -160,7 +179,7 @@ impl<'a> Computed<'a> {
         p.save();
         p.clip_rrect(&self.rect.into());
         p.transform(&back);
-        p.image(&Image::new(pixmap), area.into(), 1.0);
+        p.image(&Image::new(pixmap), area.into(), self.opacity);
         p.restore();
     }
 
@@ -189,18 +208,26 @@ impl<'a> Computed<'a> {
             m: Affine::translate(-bounds.left as f32, -bounds.top as f32).then_inner(&to_picture),
         });
         let (most_x, most_y) = (self.rect.width(), self.rect.height());
-        let row = |y: i32, out: &mut [u32]| {
-            for (x, out) in (area.left..).zip(out) {
-                let p = to_view.apply(Point::new(x as f32 + 0.5, y as f32 + 0.5));
-                // Pixels at an edge can have their middle outside.
-                let p = Point::new(p.x.max(0.0).min(most_x), p.y.max(0.0).min(most_y));
-                *out = (self.reference)(p, &behind).premultiplied();
-            }
+        let place = |x: i32, y: i32| {
+            let p = to_view.apply(Point::new(x as f32 + 0.5, y as f32 + 0.5));
+            // Pixels at an edge can have their middle outside.
+            Point::new(p.x.max(0.0).min(most_x), p.y.max(0.0).min(most_y))
         };
         out.resize(width * area.height(), 0);
         if width == 0 {
             return;
         }
+        let reference = match self.reference {
+            Reference::Shared(reference) => reference,
+            Reference::Own(reference) => {
+                for (y, row) in (area.top..).zip(out.chunks_mut(width)) {
+                    for (x, out) in (area.left..).zip(row) {
+                        *out = reference(place(x, y), &behind).premultiplied();
+                    }
+                }
+                return;
+            }
+        };
         let threads = threads.min(out.len() / MIN_PIXELS).max(1);
         // More bands than threads, because some have more to do than others.
         let height = area.height().div_ceil(threads * 4).max(1);
@@ -208,8 +235,10 @@ impl<'a> Computed<'a> {
             .chunks_mut(height * width)
             .zip((area.top..).step_by(height));
         let work = |(band, top): (&mut [u32], i32)| {
-            for (y, out) in (top..).zip(band.chunks_mut(width)) {
-                row(y, out);
+            for (y, row) in (top..).zip(band.chunks_mut(width)) {
+                for (x, out) in (area.left..).zip(row) {
+                    *out = reference(place(x, y), &behind).premultiplied();
+                }
             }
         };
         if threads == 1 {

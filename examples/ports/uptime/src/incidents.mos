@@ -1,0 +1,230 @@
+//! What people write about something that happened: on top of a page while it matters, and below it later.
+
+import config.{config}
+import pieces.{Confirm, Panel}
+import public_page.{Incident, IncidentStyle, incidents_at_once, past_incidents}
+import texts
+import wall.{wall}
+
+/// The background and the text of a style.
+func colors_of(style: IncidentStyle) -> (Color, Color) = match style {
+  case info => (color.info_soft, color.on_info_soft)
+  case warning => (color.warning_soft, color.on_warning_soft)
+  case danger => (color.danger_soft, color.on_danger_soft)
+  case primary => (color.accent_soft, color.on_accent_soft)
+  case light => (color.surface_raised, color.text)
+  case dark => (color.text, color.surface)
+}
+
+/// What goes on, and the form of a new one.
+export component OpenIncidents {
+  property page: int
+  property incidents: List<Incident>
+  property is_editing: bool
+  /// The one that is being written, with the number 0 if it is new.
+  property draft: Incident? = none
+  event draft_change(draft: Incident?)
+
+  Column(gap: space.lg) {
+    if let new = draft, new.id == 0 {
+      Panel {
+        IncidentForm(page, start: new, on close => draft_change(none))
+      }
+    }
+    for incident in incidents key incident.id {
+      if draft?.id == incident.id {
+        Panel {
+          IncidentForm(page, start: incident, on close => draft_change(none))
+        }
+      } else {
+        IncidentCard(incident, page: page, is_editing: is_editing, on edit => draft_change(incident))
+      }
+    }
+  }
+}
+
+component IncidentCard {
+  property incident: Incident
+  property page: int
+  property is_editing: bool
+  event edit()
+  computed look_of = colors_of(incident.style)
+
+  Column(
+    role: .group,
+    label: incident.title,
+    pad: space.lg,
+    gap: space.sm,
+    radius: radius.lg,
+    background: look_of.0,
+    border: look_of.1.faded(20%),
+    color: look_of.1,
+  ) {
+    Text(incident.title, font: font.heading, role: .heading, level: 2)
+    Text(incident.content)
+    Dates(incident, tint: look_of.1.faded(85%))
+    if is_editing { IncidentButtons(incident, page: page, on edit => edit()) }
+  }
+}
+
+component Dates {
+  property incident: Incident
+  property tint: Color
+  consume wall
+  computed offset = wall.offset(wall.now)
+  Column(font: font.small, color: tint) {
+    Text("${texts.date_created(wall.text(incident.created))} (${ago(incident.created, wall.now, offset)})")
+    if let updated = incident.updated {
+      Text("${texts.last_updated(wall.text(updated))} (${ago(updated, wall.now, offset)})")
+    }
+  }
+}
+
+component IncidentButtons {
+  property incident: Incident
+  property page: int
+  event edit()
+  consume config, toasts
+  state is_resolving = false
+  state is_deleting = false
+
+  Flow(gap: space.xs) {
+    if incident.is_active {
+      Button(use Small, icon: .check, on click => is_resolving = true) { texts.resolve }
+    }
+    Button(use Small, icon: .square_pen, on click => edit()) { texts.edit }
+    Button(use Small, icon: .trash, color: color.text_danger, on click => is_deleting = true) { texts.delete }
+    if is_resolving {
+      Confirm(
+        title: texts.resolve,
+        text: texts.ask_resolve,
+        action: texts.resolve,
+        danger: false,
+        on answer {
+          config.resolve_incident(page, incident.id)
+          toasts.show(texts.resolved, tone: .success)
+        },
+        on close => is_resolving = false,
+      )
+    }
+    if is_deleting {
+      Confirm(
+        title: texts.ask_delete_incident,
+        text: incident.title,
+        action: texts.delete,
+        on answer {
+          config.delete_incident(page, incident.id)
+          toasts.show(texts.deleted_done, tone: .success)
+        },
+        on close => is_deleting = false,
+      )
+    }
+  }
+}
+
+/// It is saved at once, and not with the rest of the page: when something is down there is no time.
+component IncidentForm {
+  property page: int
+  property start: Incident
+  event close()
+  consume config, toasts
+  state draft: Incident = start
+
+  func finish() {
+    match config.save_incident(page, draft) {
+      case ok {
+        toasts.show(if draft.id == 0 { texts.added_done } else { texts.saved }, tone: .success)
+        close()
+      }
+      case error(message) => toasts.show(message, tone: .danger)
+    }
+  }
+
+  // A dialog has muted text
+  Column(gap: space.lg, color: color.text) {
+    TextField(label: texts.incident_title, value: bind draft.title, autofocus: true)
+    TextArea(label: texts.incident_content, value: bind draft.content, rows: 4)
+    Field(label: texts.incident_style) {
+      Flow(gap: space.xs, role: .radio_group, label: texts.incident_style, focus_group: .horizontal) {
+        for style in IncidentStyle.cases key style.name {
+          let look_of = colors_of(style)
+          Row(
+            role: .radio,
+            label: texts.style_name(style),
+            checked: draft.style == style,
+            height: control.height,
+            pad_x: space.md,
+            gap: space.xs,
+            radius: radius.full,
+            background: look_of.0,
+            border: look_of.1.faded(25%),
+            color: look_of.1,
+            font: font.label,
+            cursor: .pointer,
+            on click => draft.style = style,
+          ) {
+            if draft.style == style { Icon(.check, size: 16px) }
+            texts.style_name(style)
+          }
+        }
+      }
+    }
+    Row(gap: space.sm, justify: .end) {
+      Button(on click => close()) { texts.cancel }
+      Button(use Primary, icon: if draft.id == 0 { .megaphone } else { .check }, on click => finish()) {
+        if draft.id == 0 { texts.post } else { texts.save }
+      }
+    }
+  }
+}
+
+/// What was resolved, by day.
+export component PastIncidents {
+  property page: int
+  property incidents: List<Incident>
+  property is_editing: bool
+  consume wall
+  state count = incidents_at_once
+  state editing: Incident? = none
+
+  computed past = past_incidents(incidents, count, wall.offset(wall.now))
+
+  Column(gap: space.lg) {
+    Heading(texts.past_incidents)
+    for (day, some) in past.days key day.iso {
+      Column(gap: space.sm) {
+        Text(day.text(.long), font: font.label, color: color.text_muted)
+        Column(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.sm) {
+          for (i, incident) in some.enumerated() key incident.id {
+            Row(
+              pad: space.lg,
+              gap: space.md,
+              align: .start,
+              border_top: if i > 0 { Border(color.line) } else { .off },
+            ) {
+              Box(size: 10px, radius: radius.full, background: colors_of(incident.style).1, offset_y: 5px)
+              Column(fill: true, min_width: 0px, gap: space.xs) {
+                Text(incident.title, font: font.label)
+                Text(incident.content, font: font.small)
+                Dates(incident, tint: color.text_muted)
+                if is_editing {
+                  IncidentButtons(incident, page: page, on edit => editing = incident)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    if past.has_more {
+      Row(justify: .center) {
+        Button(on click => count += incidents_at_once) { texts.load_more }
+      }
+    }
+    if let incident = editing {
+      Dialog(title: texts.edit_incident, on close => editing = none) {
+        IncidentForm(page, start: incident, on close => editing = none)
+      }
+    }
+  }
+}

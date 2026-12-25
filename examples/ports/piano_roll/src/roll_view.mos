@@ -1,0 +1,137 @@
+//! The page with the roll: keys, ruler, notes, the lanes below, and the bars to scroll.
+
+import desk.{desk}
+import editor.{editor}
+import keyboard.{Keyboard, drums_width, keys_width}
+import lane_pane.{LanePane}
+import patch_marks.{PatchMark, programs}
+import roll_menu.{KeyMenu, NotesMenu}
+import ruler.{Ruler, ruler_height}
+import scroll_bars.{ScaleBar, bar_width}
+import stage.{Stage}
+
+export component RollView {
+  consume desk
+  consume editor
+
+  state room = 700px
+  /// The part of the height for the lanes. The roll has the rest.
+  state share = 0.36
+  state before = 0.0
+  /// Wheel events don't say where the pointer is.
+  state over: Point = Point(0px, 0px)
+  state notes_menu: Point? = none
+  state keys_menu: Point? = none
+
+  computed side: px = keys_width + (if editor.is_rhythm { drums_width } else { 0px })
+
+  func resize(to: float) { share = to.clamp(0.1, 0.8) }
+
+  Column(width: .fill, height: .fill, on resize(size) => room = max(size.height, 1px)) {
+    Row(fill: true, width: .fill) {
+      Column(width: side, height: .fill) {
+        Box(width: .fill, height: ruler_height, border_bottom: color.line, border_end: color.line)
+        Box(
+          fill: true,
+          width: .fill,
+          clip: true,
+          on pointer_move(p) => over = p.position,
+          on wheel(w) => desk.wheel(w, over),
+        ) {
+          Keyboard(height: .fill, on menu(at) => keys_menu = at)
+          if let at = keys_menu { KeyMenu(at: at, on close => keys_menu = none) }
+        }
+      }
+      Column(fill: true, height: .fill, clip: true) {
+        Ruler()
+        Box(
+          fill: true,
+          width: .fill,
+          on pointer_move(p) => over = p.position,
+          on wheel(w) => desk.wheel(w, over),
+        ) {
+          Stage(width: .fill, height: .fill, on menu(at) => notes_menu = at)
+          for event in programs(editor.track, desk.time.to) key event.id { PatchMark(event: event) }
+          if let at = notes_menu { NotesMenu(at: at, on close => notes_menu = none) }
+        }
+      }
+      ScaleBar(
+        axis: .vertical,
+        label: "Scroll the keys",
+        view: desk.keys.height,
+        content: desk.keys.content,
+        offset: float(desk.keys.offset),
+        on scroll(to) => desk.scroll_keys_to(to),
+        on zoom(change) => desk.zoom_keys(change),
+        on reset => desk.reset_key_zoom(),
+      )
+    }
+    PaneLine(
+      share: share,
+      on start => before = share,
+      on move(by) => resize(before - by / room),
+      on step(by) => resize(share - by / room),
+    )
+    LanePane(axis_width: side, width: .fill, height: room * share, pad_end: bar_width)
+    TimeBar()
+  }
+}
+
+/// The bar for the time, below the roll and below the tempo.
+export component TimeBar {
+  consume desk
+
+  ScaleBar(
+    axis: .horizontal,
+    label: "Scroll the time",
+    view: desk.time.width,
+    content: desk.time.content,
+    offset: float(desk.time.offset),
+    on scroll(to) {
+      desk.scroll_to(to)
+      desk.set_follows(false)
+    },
+    on zoom(change) => desk.zoom_time(change),
+    on reset => desk.reset_time_zoom(),
+  )
+}
+
+/// Between the roll and the lanes. `SplitPane` keeps the height of its first part, and here it is the second one
+/// that should stay when the window gets lower.
+component PaneLine {
+  property share: float
+  event start()
+  event move(by: px)
+  event step(by: px)
+
+  Box(
+    width: .fill,
+    height: 7px,
+    align: .center,
+    role: .separator,
+    label: "Height of the lanes",
+    value_now: share * 100.0,
+    value_min: 10.0,
+    value_max: 80.0,
+    focusable: true,
+    cursor: .resize_vertical,
+    background: color.surface,
+    on drag(d) => match d.phase {
+      case started => start()
+      case moved => move(d.offset.y)
+      case _ {}
+    },
+    on key(k) {
+      if k.is(.up) {
+        step(-16px)
+      } else if k.is(.down) {
+        step(16px)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Box(width: .fill, height: 1px, background: color.line, when hovered { set background = color.accent })
+  }
+}

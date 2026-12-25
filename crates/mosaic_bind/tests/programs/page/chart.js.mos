@@ -1,0 +1,28 @@
+import chart_js.{
+  chart_destroy, chart_get_dataset_meta, chart_get_visible_dataset_count, chart_register, chart_set_dataset_visibility,
+  chart_to_base64_image, chart_update, chart_width, js_value, new_chart, registerables, ChartConfiguration, ChartData,
+  ChartOptions, DeepPartialAnimation,
+}
+
+func run_chart() -> string {
+  chart_register(registerables)
+  let bars = js_value("""{"label": "a", "data": [1, 3, 2]}""")
+  let line = js_value("""{"type": "line", "label": "b", "data": [2, 2, 2]}""")
+  let labels = [js_value("1"), js_value("2"), js_value("3")]
+  let data = ChartData(labels: labels, datasets: [bars, line])
+  let options = ChartOptions(
+    responsive: false,
+    animation: DeepPartialAnimation(duration: 0.0),
+    scales: ["y": js_value("""{"beginAtZero": true}""")],
+  )
+  let chart = new_chart("canvas", ChartConfiguration(type: "bar", data: data, options: options))
+  let before = chart_get_visible_dataset_count(chart)
+  chart_set_dataset_visibility(chart, 1, false)
+  chart_update(chart, "none")
+  let after = chart_get_visible_dataset_count(chart)
+  let is_image = chart_to_base64_image(chart).starts_with("data:image/png;base64,")
+  chart_destroy(chart)
+  return "$before $after $is_image"
+}
+
+// run_chart: 2 1 true

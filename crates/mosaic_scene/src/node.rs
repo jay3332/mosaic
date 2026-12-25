@@ -82,7 +82,7 @@ impl Flags {
     pub const STICKY: Self = Self(1 << 12);
     /// `disabled` is set on the node itself.
     pub const OWN_DISABLED: Self = Self(1 << 13);
-    /// Blurs what is behind it, and is in `Scene::backdrops`.
+    /// Looks at what is behind it, for a blur or an effect, and is in `Scene::backdrops`.
     pub const BACKDROP: Self = Self(1 << 14);
     /// `animate` is set, so changes of its values go through `motion`.
     pub const ANIMATED: Self = Self(1 << 15);
@@ -166,8 +166,10 @@ pub(crate) struct Own {
     pub base: Option<Rc<LayoutStyle>>,
     /// How far it is moved to stay at an edge of its scroll.
     pub stuck: Point,
-    /// Size the program last heard of, if it has.
+    /// Size that everybody who watches it knows, if they do.
     pub reported: Option<Size>,
+    /// Size that was sent with the last `resize`.
+    pub sent: Option<Size>,
     /// Whether the program uses the width and the height of a component whose root this is.
     pub used: (bool, bool),
     /// Width that conditions inside it go by.
@@ -502,6 +504,11 @@ impl Node {
             Content::Layer(layer) => Some(layer),
             _ => None,
         }
+    }
+
+    /// Whether it shows a drawing that sees what is behind it.
+    pub fn is_effect(&self) -> bool {
+        matches!(&self.content, Content::Canvas(drawing) if drawing.sees_behind())
     }
 
     pub fn lazy(&self) -> Option<&LazyNode> {

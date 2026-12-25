@@ -1,0 +1,114 @@
+//! The bar at the top: files, edits, and the two pages.
+
+import commands.{commands}
+import desk.{Page, desk}
+import editor.{editor}
+import popup.{BarMenu}
+import song_files.{song_files}
+
+export component TopBar {
+  consume desk
+  consume editor
+  consume song_files
+
+  Row(
+    width: .fill,
+    height: 48px,
+    pad_x: space.sm,
+    gap: space.xs,
+    align: .center,
+    background: color.surface_sunken,
+    border_bottom: color.line,
+  ) {
+    BarMenu(label: "File") {
+      MenuItem(text: "New", keys: "Alt+N", on click => song_files.new_song())
+      MenuLine()
+      MenuItem(text: "Open…", keys: "Ctrl+O", on click => song_files.open_song())
+      MenuItem(text: "Save", keys: "Ctrl+S", on click => song_files.save())
+    }
+    BarMenu(label: "Edit") { EditItems() }
+    if desk.page == .roll && !desk.is_narrow {
+      BarMenu(label: "Notes") { NoteItems() }
+    }
+    Segments(
+      label: "Page",
+      options: Page.cases,
+      name: p => p.title,
+      value: desk.page,
+      width: 200px,
+      on change(to) => desk.show_page(to),
+    )
+    if desk.is_narrow { Spacer() } else { FileTitle() }
+    if !desk.is_narrow {
+      IconButton(icon: .undo_2, label: "Undo", disabled: !editor.can_undo, on click => editor.undo())
+      IconButton(icon: .redo_2, label: "Redo", disabled: !editor.can_redo, on click => editor.redo())
+    }
+    IconButton(icon: .circle_question_mark, label: "Help", on click => desk.ask(.help))
+  }
+}
+
+component FileTitle {
+  consume editor
+
+  Text(
+    "${title_of(editor.song.name)}${if editor.is_saved { "" } else { " •" }}",
+    label: if editor.is_saved {
+      title_of(editor.song.name)
+    } else {
+      "${title_of(editor.song.name)}, not saved"
+    },
+    fill: true,
+    text_align: .center,
+    font: font.small,
+    color: color.text_muted,
+    max_lines: 1,
+    overflow: .ellipsis,
+  )
+}
+
+export func title_of(name: string) -> string = if name == "" { "New Song" } else { name }
+
+component EditItems {
+  consume commands
+  consume editor
+
+  computed is_empty: bool = !commands.has_choice
+
+  Column {
+    MenuItem(text: "Undo", keys: "Ctrl+Z", disabled: !editor.can_undo, on click => editor.undo())
+    MenuItem(text: "Redo", keys: "Ctrl+Shift+Z", disabled: !editor.can_redo, on click => editor.redo())
+    MenuLine()
+    MenuItem(text: "Cut", keys: "Ctrl+X", disabled: is_empty, on click => commands.cut())
+    MenuItem(text: "Copy", keys: "Ctrl+C", disabled: is_empty, on click => commands.copy())
+    MenuItem(text: "Paste", keys: "Ctrl+V", on click => commands.paste())
+    MenuItem(text: "Duplicate", keys: "Ctrl+D", disabled: is_empty, on click => commands.duplicate())
+    MenuItem(text: "Delete", keys: "Del", disabled: is_empty, on click => commands.delete())
+    MenuLine()
+    MenuItem(text: "Select All", keys: "Ctrl+A", on click => commands.select_all())
+  }
+}
+
+/// What only notes can do.
+component NoteItems {
+  consume commands
+  consume desk
+
+  computed is_empty: bool = commands.lane != none || !commands.has_choice
+
+  Column {
+    MenuItem(text: "Select Next Note", keys: "→", disabled: is_empty, on click => commands.select_neighbor(1))
+    MenuItem(
+      text: "Select Previous Note",
+      keys: "←",
+      disabled: is_empty,
+      on click => commands.select_neighbor(-1),
+    )
+    MenuLine()
+    MenuItem(text: "+1 Oct", keys: "Shift+↑", disabled: is_empty, on click => commands.transpose(12))
+    MenuItem(text: "-1 Oct", keys: "Shift+↓", disabled: is_empty, on click => commands.transpose(-12))
+    MenuItem(text: "Transpose…", keys: "T", disabled: is_empty, on click => desk.ask(.transpose))
+    MenuLine()
+    MenuItem(text: "Quantize", keys: "Q", disabled: is_empty, on click => commands.quantize())
+    MenuItem(text: "Velocity…", disabled: is_empty, on click => desk.ask(.velocity))
+  }
+}

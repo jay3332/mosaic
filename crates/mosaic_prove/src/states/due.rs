@@ -1,7 +1,7 @@
 //! What runs by itself in a turn after its first code: watches, loads, tasks that waited for others, what appears and disappears.
 
 use mosaic_abi::EventId;
-use mosaic_ir::{CellId, CellKind, Component, Expr, FuncBody, FuncId, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, Component, Expr, FuncId, Ty, TyId};
 use mosaic_solver::Formula;
 
 use super::follow::{Act, Code as Any, Done, RootCode, finds, is_outside, is_quiet};
@@ -80,16 +80,13 @@ impl Turns<'_> {
 
     /// The `async computed` of a component with their inputs.
     fn loads_of(&mut self, comp: &Component) -> Vec<(CellId, Vec<CellId>)> {
-        let program = self.case.machine.program;
-        let id = self.case.scope.instance().comp;
         let mut loads = Vec::new();
         for (cell, decl) in comp.cells.iter_enumerated() {
             let CellKind::Async { call, text, .. } = &decl.kind else {
                 continue;
             };
-            let text = text.as_deref().cloned();
-            let text = text.unwrap_or_else(|| mosaic_ir::text::load(program, id, &call.expr));
-            if text.waits {
+            let text = text.as_deref().cloned().unwrap_or_default();
+            if call.needs_size {
                 let what = "an `async computed` that needs the size of the component";
                 self.outside_if(Formula::TRUE, what);
             }
@@ -197,7 +194,7 @@ impl Turns<'_> {
             due.watched[index].1 = now.clone();
             let path = self.m().path.clone();
             let mut differs = self.differs(&now, &before, watch.value.expr.ty);
-            if self.needs_size(&watch.value.expr) {
+            if watch.value.needs_size {
                 // It remembers nothing before the size is known.
                 differs = differs & self.perhaps("whether the size is known");
             }
@@ -222,18 +219,12 @@ impl Turns<'_> {
         Formula::or(any)
     }
 
-    /// Whether code reads the size of the component. Before the first layout that is the size of the window.
-    pub fn needs_size(&self, code: &Expr) -> bool {
-        let program = self.case.machine.program;
-        let comp = self.case.scope.instance().comp;
-        mosaic_ir::text::needs_size(program, comp, code).is_some()
-    }
-
+    /// Whether a function reads the size of the component. Before the first layout that is the size of the window.
     fn reads_size(&self, func: FuncId) -> bool {
-        match &self.case.machine.program.funcs[func].body {
-            FuncBody::Expr(body) => self.needs_size(body),
-            _ => false,
-        }
+        let func = &self.case.machine.program.funcs[func];
+        let is_size = |kind: &CellKind| matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight);
+        let mut cells = self.component().cells.iter().enumerate();
+        cells.any(|(index, cell)| is_size(&cell.kind) && func.reads.contains(index))
     }
 
     /// Whether the turn can come before the first layout. Events and tasks that they start come later.

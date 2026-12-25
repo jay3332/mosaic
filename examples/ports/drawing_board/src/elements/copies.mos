@@ -1,0 +1,128 @@
+//! Copies of elements. A copy trembles in its own way, and belongs only to what was copied with it.
+
+import elements.board.{Board}
+import elements.element.{Binding, Element}
+import elements.selection.{Selection}
+import sloppy.random.{Random}
+
+/// Gives new names and new seeds.
+export struct Dice {
+  random: Random = Random(1)
+
+  mutating func seed() -> int = (random.next() * 2147483648.0).floor()
+
+  mutating func id() -> string {
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    var out = ""
+    for _ in 0..<21 {
+      let at = (random.next() * 64.0).floor()
+      out += letters.slice(at, at + 1)
+    }
+    return out
+  }
+}
+
+/// What copying gives: the new elements, the new name of each old one, and the dice for the next time.
+export struct Copies {
+  elements: List<Element> = []
+  names: Map<string, string> = [:]
+  dice: Dice = Dice()
+}
+
+/// Copies elements together. Groups outside of the open one stay the same.
+export func copies_of(elements: List<Element>, open: string?, dice: Dice) -> Copies {
+  var dice = dice
+  var names: Map<string, string> = [:]
+  var groups: Map<string, string> = [:]
+  var seeds: Map<string, int> = [:]
+  for e in elements {
+    names[e.id] = dice.id()
+    seeds[e.id] = dice.seed()
+    for group in e.groups.take(e.groups.index_of(open ?? "") ?? e.groups.count) {
+      if !groups.contains(group) { groups[group] = dice.id() }
+    }
+  }
+  let renamed = (binding: Binding?) => {
+    let old = binding else { return none }
+    let to = names[old.to] else { return none }
+    return old.with(to: to)
+  }
+  let find = (id: string?) => if let old = id { names[old] } else { none }
+  let made = elements.map(
+    e => e.with(
+      id: names[e.id] ?? e.id,
+      seed: seeds[e.id] ?? e.seed,
+      version: e.version + 1,
+      groups: e.groups.map(g => groups[g] ?? g),
+      arrows: e.arrows.compact_map(a => names[a]),
+      label: find(e.label),
+      start: renamed(e.start),
+      end: renamed(e.end),
+      words: e.words.with(container: find(e.words.container)),
+    ),
+  )
+  return Copies(made, names, dice)
+}
+
+export extend Board {
+  /// Puts a copy of the selection above what was copied. The board has both then.
+  func duplicated(selection: Selection, dice: Dice) -> (Board, Copies) {
+    var whole = with_labels(selection.ids)
+    for e in all {
+      if selection.is_by_group(e) { whole.insert(e.id) }
+    }
+    let made = copies_of(some(whole), selection.open, dice)
+    let copy_of = (e: Element) => made.elements.find(c => c.id == made.names[e.id])
+    // What belongs together is copied together: a group, or a shape with its text.
+    let key = (e: Element) => selection.group_of(e) ?? e.words.container ?? e.id
+    var last: Map<string, string> = [:]
+    for e in all {
+      if whole.contains(e.id) { last[key(e)] = e.id }
+    }
+    var out: List<Element> = []
+    for e in all {
+      out.push(e)
+      if last[key(e)] == e.id {
+        out.append(some(whole).filter(o => key(o) == key(e)).compact_map(copy_of))
+      }
+    }
+    return (ordered(out), made)
+  }
+}
+
+const a = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0, groups: ["g"])
+const b = a.with(id: "b", x: 200.0)
+const c = a.with(id: "c", x: 400.0, groups: [])
+
+test "duplicating a single element" {
+  let (board, made) = Board.of([a.with(groups: []), c]).duplicated(.of(["a"]), Dice())
+  expect board.all.count == 3
+  let copy = board.all[1]
+  expect made.names["a"] == copy.id && copy.id.count == 21
+  expect copy.x == 0.0 && copy.seed != a.seed
+}
+
+test "a copied group gets its own name, and comes after the group" {
+  let start = Board.of([a, b, c])
+  let selection = start.grown_to_groups(.of(["a"]))
+  let (board, made) = start.duplicated(selection, Dice())
+  expect board.all.map(e => made.names.keys.contains(e.id) || e.id == "c") == [true, true, false, false, true]
+  let copies = made.elements
+  expect copies[0].groups == copies[1].groups && copies[0].groups != ["g"]
+}
+
+test "inside of an open group, a copy stays in the group" {
+  let start = Board.of([a, b])
+  let (board, _) = start.duplicated(start.opened(a), Dice())
+  expect board.all.all(e => e.groups == ["g"]) && board.all.count == 3
+}
+
+test "arrows are bound to the copies" {
+  let arrow = Element(id: "x", kind: .arrow, x: 0.0, y: 0.0, points: [.zero, a.at])
+  var start = Board.of([a, b, arrow])
+  start.bind("x", at_start: true, target: "a", focus: a.box.center, meeting: .orbit)
+  start.bind("x", at_start: false, target: "b", focus: b.box.center, meeting: .orbit)
+  let made = copies_of([start.get("a") ?? a, start.get("x") ?? arrow], open: none, dice: Dice())
+  expect made.elements[1].start?.to == made.names["a"] && made.elements[1].end == none
+  expect made.elements[0].arrows == [made.names["x"] ?? ""]
+}

@@ -47,7 +47,9 @@ impl<'a> Checker<'a> {
         }
         let mut params = Vec::with_capacity(ast.params.len());
         for (i, param) in ast.params.iter().enumerate() {
+            self.behind_at = self.may_be_behind(id, ast, param);
             let sig = self.param(&ast.params[..i], &ast.generics, param, &scope);
+            self.behind_at = None;
             if param.is_out {
                 self.no_out(param);
             }

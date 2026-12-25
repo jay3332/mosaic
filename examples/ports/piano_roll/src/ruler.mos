@@ -1,0 +1,209 @@
+//! The ruler over the roll: measures, time signatures and the loop. A press on it moves the player.
+
+import desk.{desk}
+import editor.{editor}
+import playback.{playback}
+import popup.{PointMenu}
+import press.{has_command}
+import roll_space.{BeatLine}
+
+export const ruler_height: px = 32px
+
+/// How far to the right of its line a time signature can be pressed.
+const flag_reach: px = 20px
+
+/// A time signature as it is seen.
+export struct SignatureFlag {
+  id: int
+  x: px
+  text: string
+}
+
+/// The flag that is pressed at `x`. When they are close, it is the last one.
+export func flag_at(flags: List<SignatureFlag>, x: px) -> SignatureFlag? =
+  flags.filter(f => f.x < x && f.x + flag_reach >= x).last
+
+struct RulerInk {
+  line: Color
+  text: Color
+  accent: Color
+  on_accent: Color
+  flag: Color
+  flag_text: Color
+  font: Font
+  bold: Font
+}
+
+draw RulerPaint(
+  beats: List<BeatLine>,
+  flags: List<SignatureFlag>,
+  chosen: int?,
+  begin: px?,
+  end: px?,
+  loops: bool,
+  ink: RulerInk,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    if let from = begin, let to = end {
+      let band = Rect(from, 0px, to - from, size.height)
+      canvas.fill_rect(band, (if loops { ink.accent } else { ink.text }).faded(12%))
+    }
+    for beat in beats {
+      let x = beat.x + 0.5px
+      let top = if beat.is_measure { size.height * 0.5 } else { size.height * 0.8 }
+      canvas.line(Point(x, top), Point(x, size.height), Stroke(1px, ink.line))
+      if let label = beat.label {
+        canvas.text(label, Point(beat.x + 4px, 2px + ink.font.size), ink.font, ink.text)
+      }
+    }
+    let tint = if loops { ink.accent } else { ink.text }
+    for (place, side) in [(begin, 8px), (end, -8px)] {
+      if let x = place {
+        canvas.line(Point(x + 0.5px, 0px), Point(x + 0.5px, size.height), Stroke(1px, tint))
+        var corner = Path()
+        corner.move_to(Point(x + 0.5px, 0px))
+        corner.line_to(Point(x + 0.5px + side, 0px))
+        corner.line_to(Point(x + 0.5px, 8px))
+        corner.close()
+        canvas.fill_path(corner, tint)
+      }
+    }
+    for flag in flags {
+      let is_chosen = flag.id == chosen
+      let wide = canvas.measure(flag.text, ink.bold) + 10px
+      let body = Rect(flag.x + 1px, size.height - 15px, wide, 14px)
+      canvas.fill_rect(body, if is_chosen { ink.accent } else { ink.flag }, 3px)
+      canvas.text(
+        flag.text,
+        Point(body.x + 5px, body.bottom - 3.5px),
+        ink.bold,
+        if is_chosen { ink.on_accent } else { ink.flag_text },
+      )
+    }
+  }
+}
+
+export component Ruler {
+  consume desk
+  consume editor
+  consume playback
+
+  state chosen: int? = none
+  state menu: Point? = none
+  /// Where the menu was opened.
+  state menu_tick = 0
+  /// Whether the pointer chose the place for the menu. The menu key opens it at the playhead.
+  state is_pressed = false
+
+  computed flags: List<SignatureFlag> = (editor.song.conductor?.time_signatures ?? [])
+    .filter(e => float(e.tick) >= desk.time.from - 400.0 / desk.time.scale && float(e.tick) <= desk.time.to)
+    .compact_map(
+      e => e.time_signature.map(
+        s => SignatureFlag(
+          id: e.id,
+          x: 1px * desk.time.x_of(float(e.tick)).round(),
+          text: "${s.numerator}/${s.denominator}",
+        ),
+      ),
+    )
+
+  func place(tick: int?) -> px? = tick.map(t => 1px * desk.time.x_of(float(t)).round())
+  func tick(p: Pointer) -> int = desk.snap.round(desk.time.tick_at(p.position.x / 1px))
+
+  func press(p: Pointer) {
+    is_pressed = true
+    let tick = tick(p)
+    let flag = flag_at(flags, p.position.x)
+    chosen = flag?.id
+    if p.button == .secondary {
+      menu_tick = tick
+      return
+    }
+    if let flag = flag {
+      if p.clicks == 2 {
+        desk.ask(.signature(tick: tick, id: flag.id))
+      } else {
+        playback.seek(tick)
+      }
+    } else if p.modifiers.alt {
+      playback.set_loop_end(tick)
+    } else if has_command(p) {
+      playback.set_loop_begin(tick)
+    } else {
+      playback.seek(tick)
+    }
+  }
+
+  func open_menu(at: Point) {
+    if is_pressed {
+      menu = at
+    } else {
+      menu_tick = playback.position
+      chosen = flags.find(f => editor.song.conductor?.event(f.id)?.tick == menu_tick)?.id
+      menu = Point(place(menu_tick) ?? 0px, at.y)
+    }
+    is_pressed = false
+  }
+
+  func remove_signature() {
+    let id = chosen else { return }
+    editor.begin()
+    var song = editor.song
+    song.remove_signatures([id])
+    editor.set_song(song)
+    chosen = none
+  }
+
+  Box(
+    width: .fill,
+    height: ruler_height,
+    clip: true,
+    border_bottom: color.line,
+    role: .slider,
+    label: "Position in the song",
+    value_now: float(playback.position),
+    value_max: float(editor.song.end),
+    on pointer_down(p) => press(p),
+    on context_menu(p) => open_menu(p.position),
+    focusable: true,
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent_soft },
+  ) {
+    RulerPaint(
+      beats: desk.beats,
+      flags: flags,
+      chosen: chosen,
+      begin: place(playback.loop?.begin),
+      end: place(playback.loop?.end),
+      loops: playback.loop?.is_on ?? false,
+      ink: RulerInk(
+        line: color.text_muted.faded(60%),
+        text: color.text_muted,
+        accent: color.accent,
+        on_accent: color.on_accent,
+        flag: color.surface_sunken,
+        flag_text: color.text,
+        font: font.caption.numeric,
+        bold: font.caption.semibold,
+      ),
+      width: .fill,
+      height: .fill,
+    )
+    if let at = menu {
+      PointMenu(at: at, label: "Ruler", on close => menu = none) {
+        MenuItem(text: "Set Loop Start", keys: "Ctrl+Click", on click => playback.set_loop_begin(menu_tick))
+        MenuItem(text: "Set Loop End", keys: "Alt+Click", on click => playback.set_loop_end(menu_tick))
+        MenuItem(text: "Add Time Signature…", on click => desk.ask(.signature(tick: menu_tick, id: none)))
+        MenuItem(text: "Remove Time Signature", disabled: chosen == none, on click => remove_signature())
+      }
+    }
+  }
+}
+
+test "the last flag that is near is pressed" {
+  let flags = [SignatureFlag(id: 1, x: 0px, text: "4/4"), SignatureFlag(id: 2, x: 12px, text: "3/4")]
+  expect flag_at(flags, 5px)?.id == 1
+  expect flag_at(flags, 14px)?.id == 2
+  expect flag_at(flags, 40px) == none
+  expect flag_at(flags, 0px) == none
+}

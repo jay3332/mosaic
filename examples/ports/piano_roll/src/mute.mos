@@ -1,0 +1,75 @@
+//! Which tracks are heard. As soon as one plays solo, only those that do are heard, and what was muted waits until
+//! no track plays solo any more.
+
+export struct Mute {
+  muted: Set<int> = []
+  solo: Set<int> = []
+
+  computed is_solo_mode: bool = !solo.is_empty
+
+  func plays(track: int) -> bool = if is_solo_mode { solo.contains(track) } else { !muted.contains(track) }
+
+  /// Does nothing while a track plays solo.
+  mutating func toggle_mute(track: int) {
+    if !is_solo_mode { muted.toggle(track) }
+  }
+
+  mutating func toggle_solo(track: int) { solo.toggle(track) }
+
+  /// Forgets a track that is gone.
+  mutating func remove(track: int) {
+    muted.remove(track)
+    solo.remove(track)
+  }
+}
+
+test "not muted by default" {
+  expect Mute().plays(0)
+  expect Mute().plays(100)
+}
+
+test "mute" {
+  var mute = Mute()
+  mute.toggle_mute(0)
+  expect !mute.plays(0)
+  mute.toggle_mute(0)
+  expect mute.plays(0)
+}
+
+test "solo" {
+  var mute = Mute()
+  mute.toggle_solo(0)
+  expect [0, 1].map(mute.plays) == [true, false]
+  mute.toggle_solo(1)
+  expect [0, 1, 2].map(mute.plays) == [true, true, false]
+  mute.toggle_solo(0)
+  expect mute.is_solo_mode
+  mute.toggle_solo(1)
+  expect !mute.is_solo_mode
+}
+
+test "what is muted waits while another track plays solo" {
+  var mute = Mute()
+  mute.toggle_mute(0)
+  mute.toggle_solo(0)
+  expect mute.plays(0)
+  mute.toggle_mute(1)
+  mute.toggle_solo(0)
+  expect [0, 1].map(mute.plays) == [false, true]
+}
+
+test "removeTrack leaves solo mode when the only solo track is removed" {
+  var mute = Mute()
+  mute.toggle_solo(1)
+  mute.remove(1)
+  expect !mute.is_solo_mode
+  expect mute.plays(2)
+}
+
+test "removeTrack drops the mute state of the removed track" {
+  var mute = Mute()
+  mute.toggle_mute(1)
+  mute.toggle_mute(2)
+  mute.remove(1)
+  expect mute.muted == [2]
+}

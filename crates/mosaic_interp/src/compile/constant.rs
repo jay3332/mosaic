@@ -3,7 +3,7 @@
 use mosaic_ir::{Const, Expr, ExprKind, Program, Ty, TypeTable};
 use mosaic_scene::Str;
 
-use super::Compiler;
+use super::{Compiler, Pinned};
 use crate::cells::{can_be_none, underlying};
 use crate::code::{N, Op, V};
 use crate::value::Theme;
@@ -83,7 +83,56 @@ pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
     })
 }
 
+/// More numbers than this are loaded where a loop uses them.
+const MOST_PINNED: usize = 16;
+
 impl Compiler<'_> {
+    /// Makes room for the constants of a loop. What is in it turns out later.
+    pub(super) fn pin(&mut self) {
+        let first = self.top.numbers;
+        for _ in 0..MOST_PINNED {
+            self.new_number();
+        }
+        self.pinned = Some(Pinned {
+            first,
+            bits: Vec::new(),
+            load: self.here(),
+        });
+        self.emit(Op::Int { d: first, k: 0 });
+    }
+
+    /// After the loop: loads what it turned out to need.
+    pub(super) fn unpin(&mut self) {
+        let Some(pinned) = self.pinned.take() else {
+            return;
+        };
+        if pinned.bits.is_empty() {
+            return;
+        }
+        let numbers = &mut self.chunk.numbers;
+        self.chunk.ops[pinned.load as usize] = Op::Nums {
+            d: pinned.first,
+            n: pinned.bits.len() as u16,
+            k: numbers.len() as u32,
+        };
+        numbers.extend(pinned.bits);
+    }
+
+    /// The register that has a constant while a loop runs.
+    pub(super) fn pinned(&mut self, c: &Const) -> Option<N> {
+        let pinned = self.pinned.as_mut()?;
+        let bits = bits(c)?;
+        let at = match pinned.bits.iter().position(|other| *other == bits) {
+            Some(at) => at,
+            None if pinned.bits.len() < MOST_PINNED => {
+                pinned.bits.push(bits);
+                pinned.bits.len() - 1
+            }
+            None => return None,
+        };
+        Some(pinned.first + at as N)
+    }
+
     /// Remembers a constant value.
     pub(super) fn constant(&mut self, value: Value) -> u32 {
         self.chunk.values.push(value);

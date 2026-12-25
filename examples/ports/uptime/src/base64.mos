@@ -1,0 +1,28 @@
+//! Bytes in 64 letters, for a name and a password in a header.
+
+const letters: string = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+export func base64(text: string) -> string {
+  let signs = letters.chars()
+  let bytes = text.to_bytes().map(b => int(b))
+  let parts = bytes.chunked(3).map(three => {
+    let bits = (three[0] << 16) | ((three.get(1) ?? 0) << 8) | (three.get(2) ?? 0)
+    let four = [18, 12, 6, 0].map(shift => signs[(bits >> shift) & 63])
+    return string.from_chars(four.take(three.count + 1)).pad_end(4, with: '=')
+  })
+  return parts.join("")
+}
+
+test "the examples of RFC 4648" {
+  let pairs = [
+    "": "",
+    "f": "Zg==",
+    "fo": "Zm8=",
+    "foo": "Zm9v",
+    "foob": "Zm9vYg==",
+    "fooba": "Zm9vYmE=",
+    "foobar": "Zm9vYmFy",
+  ]
+  for (text, wanted) in pairs { expect base64(text) == wanted }
+  expect base64("ada:ü") == "YWRhOsO8"
+}

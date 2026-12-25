@@ -606,6 +606,8 @@ export component Segments<T: Equatable> {
   property name: (T) -> string
   /// Shows an option as something else than its words, such as with an icon. The words are still said to assistive technology.
   property row: ((T) -> View)? = none
+  /// A number after the words, such as how many things of this kind there are: `count: s => jobs.count(j => j.stage == s)`.
+  property count: ((T) -> int)? = none
   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
   property value: T?
   property hint: string = ""
@@ -653,6 +655,7 @@ export component Segments<T: Equatable> {
           fill: true,
           role: .radio,
           label: name(option),
+          hint: if let number = count { "${number(option)}" } else { "" },
           checked: chosen,
           height: if is_line { control.height - 8px } else { max(control.height - 8px, control.target) },
           pad_x: space.md,
@@ -671,6 +674,13 @@ export component Segments<T: Equatable> {
           on click => change(option),
         ) {
           if let view = row { view(option) } else { Text(name(option), overflow: .clip) }
+          if let number = count {
+            Text(
+              "${number(option)}",
+              font: font.caption.numeric,
+              color: if chosen { color.on_chosen.faded(80%) } else { color.text_muted },
+            )
+          }
         }
       }
     }
@@ -827,7 +837,8 @@ export component Slider<T: Steppable> {
   }
 }
 
-/// A whole number that is typed, or changed with buttons for one less and one more.
+/// A whole number that is typed, or changed with buttons for one less and one more. With `hide_label` it is only as wide as the digits of `low`
+/// and `high` need, for the end of a `ListRow` or a toolbar.
 export component NumberField {
   property label: string
   property value: int
@@ -868,12 +879,12 @@ export component NumberField {
     hint: hint,
     error: error,
     named: true,
+    width: if hide_label { .auto } else { .fill },
     on label_click => focus.to("input"),
   ) {
-    Row(
+    Column(
       use Outline(wrong: error != "", typing: typing),
       height: control.height,
-      pad_end: raw 3px,
       on key(k) {
         if k.is(.up) {
           move(1)
@@ -889,62 +900,78 @@ export component NumberField {
         return true
       },
     ) {
-      Row(
-        fill: true,
+      NumberParts(
+        // A digit is 9px wide.
+        wish: space.md + space.xs + 9px * max(max("$low".count, "$high".count), 2) + 2px,
         height: 100%,
-        pad_start: space.md,
-        pad_end: space.xs,
-        on pointer_down => focus.to("input"),
       ) {
-        TextInput(
-          id: "input",
-          role: .stepper,
-          value: draft ?? "$value",
-          label: label,
-          hint: if error == "" { hint } else { error },
-          value_now: float(value),
-          value_min: float(low),
-          value_max: float(high),
-          input: if low < 0 { .text } else { .number },
-          font: font.small.numeric,
-          color: color.text,
-          caret_color: color.accent,
-          selection_color: color.selection,
-          focus_ring: .clear,
-          fill: true,
-          // A digit is 9px wide. However narrow the place is, the number can be read.
-          min_width: max(9px * "$value".count + 2px, 24px),
-          on change(text) {
-            draft = text
-            if let number = read() {
-              if number >= low && number <= high { put(number) }
-            }
-          },
-          on submit => finish(),
-          on focus => typing = true,
-          on blur {
-            typing = false
-            finish()
-          },
-          on increment => move(1),
-          on decrement => move(-1),
-        )
+        Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
+          TextInput(
+            id: "input",
+            role: .stepper,
+            value: draft ?? "$value",
+            label: label,
+            hint: if error == "" { hint } else { error },
+            value_now: float(value),
+            value_min: float(low),
+            value_max: float(high),
+            input: if low < 0 { .text } else { .number },
+            font: font.small.numeric,
+            color: color.text,
+            caret_color: color.accent,
+            selection_color: color.selection,
+            focus_ring: .clear,
+            fill: true,
+            // However narrow the place is, the number can be read.
+            min_width: max(9px * "$value".count + 2px, 24px),
+            on change(text) {
+              draft = text
+              if let number = read() {
+                if number >= low && number <= high { put(number) }
+              }
+            },
+            on submit => finish(),
+            on focus => typing = true,
+            on blur {
+              typing = false
+              finish()
+            },
+            on increment => move(1),
+            on decrement => move(-1),
+          )
+        }
+        Row(pad_end: raw 3px) {
+          StepButton(
+            icon: .minus,
+            label: "Less",
+            at_end: value <= low,
+            on step => move(-1),
+            on pointer_down(pointer) => press(pointer),
+          )
+          StepButton(
+            icon: .plus,
+            label: "More",
+            at_end: value >= high,
+            on step => move(1),
+            on pointer_down(pointer) => press(pointer),
+          )
+        }
       }
-      StepButton(
-        icon: .minus,
-        label: "Less",
-        at_end: value <= low,
-        on step => move(-1),
-        on pointer_down(pointer) => press(pointer),
-      )
-      StepButton(
-        icon: .plus,
-        label: "More",
-        at_end: value >= high,
-        on step => move(1),
-        on pointer_down(pointer) => press(pointer),
-      )
     }
+  }
+}
+
+/// The number has all the room that the buttons leave. Where there is no width, it gets `wish`.
+layout NumberParts(wish: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (number, buttons) = (children[0], children[1])
+    let room =
+      if limits.width == px.unlimited { wish } else { max(limits.width - buttons.natural_width, 0px) }
+    let buttons_height = buttons.measure(width: buttons.natural_width).height
+    let height = if limits.height == px.unlimited { buttons_height } else { limits.height }
+    number.place(x: 0px, y: 0px, width: room, height: height)
+    buttons.place(x: room, y: (height - buttons_height) / 2)
+    return Size(room + buttons.natural_width, height)
   }
 }
 

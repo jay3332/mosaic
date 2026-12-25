@@ -259,6 +259,8 @@ export component CardButton {
   property gap: px = space.md
   /// Makes it a link to a route of the app such as `/settings`, or to a web address. Then nobody has to handle `click`.
   property href: string = ""
+  /// For one that can be chosen, or whose details are open: outlined while it is `true`. Leave it out for all others.
+  property active: bool? = none
   property children: View
   event click()
   Column(
@@ -272,6 +274,7 @@ export component CardButton {
     animate: motion.quick,
     role: if href == "" { .button } else { .link },
     href: href,
+    checked: if let on = active { on } else { .unset },
     when hovered && !disabled {
       set background = color.surface_raised.covered(color.hover)
       set border = Border(color.line_strong.faded(50%))
@@ -280,6 +283,11 @@ export component CardButton {
       set background = color.surface_raised.covered(color.press)
       set border = Border(color.line_strong.faded(50%))
       set shadow = .off
+    },
+    // 2px in all, so that nothing in it moves.
+    when active == true {
+      set border = Border(color.accent)
+      set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.accent)])
     },
     when disabled { set opacity = 50%  set shadow = .off  set cursor = .not_allowed },
     on click => click(),
