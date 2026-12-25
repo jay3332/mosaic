@@ -273,7 +273,9 @@ extern "C" fn fake_layout() {
             if let Some((window, Some(id))) = place {
                 let total = fake_total(node);
                 let range = from.min(total)..to.min(total);
-                at_work(window, |scene| Program { window }.items(scene, id, range));
+                at_work(window, |scene| {
+                    Program { window }.items(scene, id, std::slice::from_ref(&range));
+                });
             }
         }
         return;
