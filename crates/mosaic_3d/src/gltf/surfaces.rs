@@ -143,7 +143,7 @@ impl Surfaces {
         };
         // While it is decoded, it is there twice.
         let picture = Picture::decode_up_to(file, data.left as u64 / 8)?;
-        data.pass(picture.pixels.len() * 8)?;
+        data.pass(picture.pixels.len() * 4)?;
         let picture = Arc::new(picture.small_enough());
         data.spend(picture.pixels.len(), 4)?;
         self.pictures.insert(index, picture.clone());
@@ -259,6 +259,11 @@ impl Surfaces {
             None => return Err(Error::Damaged("a material isn't there")),
         }
         let made = self.make(all.get(index).unwrap_or(&Json::Null), data)?;
+        // Its textures and the averages stay, so the pixels of a picture are hardly ever needed again. Together they would take
+        // nearly as much as all textures.
+        for (_, picture) in self.pictures.drain() {
+            data.left += picture.pixels.len() * 4;
+        }
         self.made[index] = Some(made.clone());
         Ok(made)
     }
@@ -490,7 +495,7 @@ mod tests {
         });
         let json = Json::parse("{}").unwrap();
         let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
-        data.passing = 8192 * 2 * 8 * 2;
+        data.passing = 8192 * 2 * 4 * 2;
         let mut surfaces = Surfaces::new(&json);
         surfaces.files = vec![wide.unwrap(); 3];
         let mut read = |i| surfaces.picture(i, &mut data).map(|p| (p.width, p.height));
@@ -499,5 +504,35 @@ mod tests {
         assert_eq!(read(2), Err(Error::TooLarge("a model")));
         // Those that are there already cost nothing.
         assert_eq!(read(1), Ok((4096, 1)));
+    }
+
+    /// There has to be room for all textures and one more picture, but not for all pictures.
+    #[test]
+    fn pictures_go_when_textures_are_there() {
+        let list = |item: &dyn Fn(usize) -> String| (0..10).map(item).collect::<Vec<_>>().join(",");
+        let json = format!(
+            r#"{{"images":[{}],"textures":[{}],"materials":[{}]}}"#,
+            list(&|i| format!(r#"{{"uri":"{i}"}}"#)),
+            list(&|i| format!(r#"{{"source":{i}}}"#)),
+            list(&|i| format!(r#"{{"emissiveTexture":{{"index":{i}}}}}"#)),
+        );
+        let json = Json::parse(&json).unwrap();
+        let picture = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 64,
+            height: 64,
+            data: vec![255; 64 * 64 * 4],
+        });
+        let picture = picture.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        surfaces
+            .fetch(&mut data, &mut |_| Some(picture.clone()))
+            .unwrap();
+        // A texture takes at most 6 bytes for each pixel, and a picture 8 while it is decoded.
+        data.left = 64 * 64 * (10 * 6 + 8);
+        for i in 0..10 {
+            assert!(surfaces.material(Some(i), &mut data).is_ok(), "{i}");
+        }
+        assert_eq!(data.left, 64 * 64 * 8);
     }
 }
