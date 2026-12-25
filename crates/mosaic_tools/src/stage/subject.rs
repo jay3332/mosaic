@@ -123,7 +123,9 @@ pub fn open(what: Option<&str>) -> Result<(Workspace, Subject), Failure> {
 impl Subject {
     /// What is meant in a program that is open: `/message/1`, `src/cards.mos`, `src/cards.mos:TrackRow` or `TrackRow`.
     pub fn find(workspace: &Workspace, what: &str) -> Result<Self, Failure> {
-        if what.starts_with('/') && !is_code(what) {
+        // A path can begin like an address.
+        let place = what.rsplit_once(':').map_or(what, |(place, _)| place);
+        if what.starts_with('/') && !is_code(place) {
             return Self::at(workspace, what);
         }
         let (place, name) = match what.rsplit_once(':') {
@@ -308,7 +310,7 @@ impl Subject {
     }
 
     /// The file of a component, or the one with the `app`.
-    pub(super) fn file(&self, workspace: &Workspace) -> Option<FileId> {
+    pub(crate) fn file(&self, workspace: &Workspace) -> Option<FileId> {
         match self {
             Self::App(_) => app(workspace),
             Self::Component { file, .. } => workspace.project().find(file),

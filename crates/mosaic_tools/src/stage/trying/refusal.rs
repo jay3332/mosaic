@@ -29,7 +29,7 @@ pub(super) fn target_of(action: &Action) -> Option<&Target> {
 }
 
 /// Says why an action can't be done, as far as that is known before. `tree` is what is on the screen.
-pub(super) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Option<String> {
+pub(crate) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Option<String> {
     let target = target_of(action)?;
     let found = session.find(target);
     let items = session.items();

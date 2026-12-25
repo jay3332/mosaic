@@ -106,7 +106,7 @@ pub struct Play {
 
 impl Play {
     /// Whether a place is in the program, or in the file that somebody looks at, and not in the library.
-    pub(super) fn is_own(&self, span: Span) -> bool {
+    pub(crate) fn is_own(&self, span: Span) -> bool {
         let path = &self.sources.file(span.file).path;
         let looked_at = match &self.subject {
             Subject::Component { file, .. } => Some(file),

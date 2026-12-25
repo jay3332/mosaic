@@ -17,7 +17,8 @@ use mosaic_interp::value::{Differs, Value, differs};
 use mosaic_ir::{CompId, TyId};
 use mosaic_scene::{NodeId, Place, Problem, ProblemKind, Size};
 
-use self::changes::called;
+pub(crate) use self::changes::called;
+pub(crate) use self::refusal::before as refusal;
 use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Stop, Subject, Surroundings, Tree};
 use crate::workspace::Workspace;
 

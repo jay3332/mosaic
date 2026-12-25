@@ -96,6 +96,7 @@ pub use trying::{
     Attempt, Changes, Happened, Moved, Part, SentEvent, StateChange, Step, Steps, Told, Tried,
     ViewChange,
 };
+pub(crate) use trying::{called, refusal};
 
 use crate::answer::{Answer, Failure};
 use crate::report::View;
