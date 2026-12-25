@@ -88,7 +88,7 @@ driver has to offer `shaderDenormPreserveFloat32`, and NVIDIA's 580.159.04 and M
 
 **Cards of NVIDIA with Vulkan** also compute wrong numbers around a short `if`, see above, and this text does nothing against it. Through `dxc`, 13 of 555 random
 functions with such branches and `float` were wrong, and 2 of 555 with whole numbers. A `DeviceMemoryBarrier()` in each branch makes all of them right. Products of
-two sums can be wrong as well: `(x * x) & 255` with `x = b * 5 + 8`. Mosaic doesn't take this way, because `mosaic_spirv` makes what it runs with Vulkan. Nobody
+two sums can be wrong as well: `((x * x) & 1023) + x` with `x = b * 5 + 8`. Mosaic doesn't take this way, because `mosaic_spirv` makes what it runs with Vulkan. Nobody
 has tried yet whether the driver for Direct3D makes the same mistakes.
 
 What Direct3D promises for the rest, by its [specification](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm), in units in the
