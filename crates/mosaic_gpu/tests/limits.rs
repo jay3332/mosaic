@@ -882,6 +882,53 @@ fn pictures_that_are_longer_than_a_texture_stay_sharp() {
 }
 
 #[test]
+fn memory_for_very_much_is_given_back() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    let little = |i: usize| {
+        gpu.picture(200, 100, |p| {
+            p.fill_rrect(
+                &RRect::uniform(Rect::new((i % 90) as f32, 5.0, 60.0, 40.0), 7.5),
+                &RED.into(),
+            );
+            p.fill_path(&blob(i % 5, 40.0), FillRule::NonZero, &WHITE.into());
+        })
+        .unwrap();
+    };
+    let much = || {
+        let image = |i: u32| Image::new(Pixmap::from_pixels(120, 120, vec![!i; 14400]).unwrap());
+        let images: Vec<Image> = (0..500).map(image).collect();
+        gpu.picture(1000, 800, |p| {
+            for i in 0..100_000 {
+                let (x, y) = ((i % 1000) as f32, (i / 1000) as f32 * 7.0);
+                p.fill_rrect(&RRect::uniform(Rect::new(x, y, 1.5, 5.5), 0.5), &RED.into());
+            }
+            for (i, image) in images.iter().enumerate() {
+                let (x, y) = ((i % 40) as f32 * 22.0, (i / 40) as f32 * 50.0);
+                p.image(image, Rect::new(x, y, 120.0, 120.0), 1.0);
+                p.fill_path(&blob(i, 300.0), FillRule::NonZero, &WHITE.into());
+            }
+        })
+        .unwrap();
+    };
+    (0..5).for_each(little);
+    let usual = seen.borrow().bytes();
+    much();
+    assert!(seen.borrow().bytes() > 40_000_000);
+    gpu.trim();
+    let trimmed = seen.borrow().bytes();
+    assert!(trimmed < 100_000, "{trimmed}");
+    // Without being asked to it takes longer.
+    much();
+    (0..2100).for_each(little);
+    let later = seen.borrow().bytes();
+    assert!(later < usual + 9_000_000, "{later}, before {usual}");
+    same(&gpu, 200, 150, &|p| everything(200.0, 150.0, p));
+}
+
+#[test]
 fn large_pictures_are_not_sent_again_and_again() {
     let Some((gpu, seen)) = checked(16384) else {
         return;

@@ -82,12 +82,17 @@ impl Stats {
     }
 }
 
+/// Places that are much too large for so many frames are replaced by smaller ones.
+const PATIENCE: u32 = 120;
+
 /// Something that is sent again only when it has changed.
 struct Ring<T, N> {
     now: Vec<T>,
     before: Vec<T>,
     names: [Option<(N, u32)>; FRAMES],
     at: usize,
+    /// For how many frames there has been much more room than needed.
+    idle: u32,
 }
 
 impl<T: Plain, N: Copy> Ring<T, N> {
@@ -97,6 +102,7 @@ impl<T: Plain, N: Copy> Ring<T, N> {
             before: Vec::new(),
             names: [None; FRAMES],
             at: 0,
+            idle: 0,
         }
     }
 
@@ -110,6 +116,35 @@ impl<T: Plain, N: Copy> Ring<T, N> {
     fn next(&mut self) {
         std::mem::swap(&mut self.now, &mut self.before);
         self.at = (self.at + 1) % FRAMES;
+    }
+
+    /// Whether the place that is next has to be replaced for something that needs `room`, at least `least`.
+    fn is_wrong(&mut self, room: u32, least: u32) -> bool {
+        let much = room.max(least).saturating_mul(4);
+        let is_large = |name: &Option<(N, u32)>| name.is_some_and(|(_, has)| has > much);
+        self.idle = if self.names.iter().any(is_large) {
+            self.idle + 1
+        } else {
+            0
+        };
+        let name = &self.names[self.at];
+        name.is_none_or(|(_, has)| has < room) || self.idle > PATIENCE && is_large(name)
+    }
+
+    /// Forgets everything, and says what has to be freed.
+    fn clear(&mut self) -> impl Iterator<Item = N> + use<T, N> {
+        std::mem::replace(self, Self::new())
+            .names
+            .into_iter()
+            .flatten()
+            .map(|n| n.0)
+    }
+}
+
+/// Gives back memory of a list that is much too long.
+fn shrink<T>(list: &mut Vec<T>, least: usize) {
+    if list.capacity() > list.len().max(least).saturating_mul(8) {
+        list.shrink_to(list.len().max(least) * 2);
     }
 }
 
@@ -357,6 +392,8 @@ impl Renderer {
             self.paint_root(target, &parts, load);
         }
         self.parts = parts;
+        self.r.masks.next(&mut *self.device);
+        self.r.colors.next(&mut *self.device);
         self.r.pictures.next(&mut *self.device);
         if let Some(programs) = &mut self.r.programs {
             programs.next(&mut *self.device);
@@ -370,11 +407,17 @@ impl Renderer {
         std::mem::forget(self.device);
     }
 
-    /// Frees masks, pictures and sheets, which are made again when they are needed. A picture that isn't finished is
+    /// Frees masks, pictures, sheets and lists of shapes, which are made again when they are needed. A picture that isn't finished is
     /// gone, too.
     pub fn trim(&mut self) {
-        self.r.forget();
+        self.r.trim();
         let device = &mut *self.device;
+        for buffer in self.quads.clear() {
+            device.free_buffer(buffer);
+        }
+        for texture in self.data.clear() {
+            device.free_texture(texture);
+        }
         self.r.masks.clear(device);
         self.r.colors.clear(device);
         self.r.pictures.clear(device);
@@ -603,8 +646,11 @@ impl Renderer {
         if quads.same().is_none() {
             quads.next();
             let size = (quads.before.len() * size_of::<Quad>()) as u32;
+            let is_wrong = quads.is_wrong(size, 1 << 14);
             let slot = &mut quads.names[quads.at];
-            if slot.is_none_or(|(_, room)| room < size) {
+            if is_wrong {
+                shrink(&mut quads.before, 1 << 10);
+                shrink(&mut quads.now, 1 << 10);
                 if let Some((old, _)) = slot.take() {
                     device.free_buffer(old);
                 }
@@ -627,8 +673,11 @@ impl Renderer {
         std::mem::swap(&mut data.now, &mut self.r.data);
         if data.same().is_none() {
             data.next();
+            let is_wrong = data.is_wrong(rows, 4);
             let slot = &mut data.names[data.at];
-            if slot.is_none_or(|(_, room)| room < rows) {
+            if is_wrong {
+                shrink(&mut data.before, 1 << 12);
+                shrink(&mut data.now, 1 << 12);
                 if let Some((old, _)) = slot.take() {
                     device.free_texture(old);
                 }

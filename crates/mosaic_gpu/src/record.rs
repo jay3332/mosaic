@@ -586,6 +586,16 @@ impl Recorder {
         self.begin(IRect::EMPTY, IRect::EMPTY);
     }
 
+    /// Like `forget`, and gives back the memory of lists.
+    pub fn trim(&mut self) {
+        self.layers = Vec::new();
+        self.data = Vec::new();
+        self.saved = Vec::new();
+        self.scratch = Vec::new();
+        self.backdrops = Vec::new();
+        self.forget();
+    }
+
     /// Uses another layer, which is empty.
     pub fn open_layer(&mut self, bounds: IRect) -> &mut Layer {
         let i = self.used;
