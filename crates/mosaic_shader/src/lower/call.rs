@@ -20,14 +20,18 @@ const NATIVE: &[(&str, &str)] = &[
     ("float.pow", "mo_pow"),
     ("float.cbrt", "mo_cbrt"),
     ("float.hypot", "mo_hypot"),
+    ("float32.sin", "mo_sin"),
+    ("float32.exp", "mo_exp"),
+    ("float32.pow", "mo_pow"),
+];
+
+/// What CUDA has instead: functions of `float32` that are exact, and more of the card's own, which are faster and closer than what the library
+/// computes with 32 bits. Nothing in the library's functions can stop: otherwise the places where a run can stop would have other numbers than
+/// in other languages.
+const NATIVE_CUDA: &[(&str, &str)] = &[
     ("float32.sin", "mo_sin_float32"),
     ("float32.exp", "mo_exp_float32"),
     ("float32.pow", "mo_pow_float32"),
-];
-
-/// More of them for CUDA, whose own ones are faster and closer than what the library computes with 32 bits. Nothing in the library's functions
-/// can stop: otherwise the places where a run can stop would have other numbers than in other languages.
-const NATIVE_CUDA: &[(&str, &str)] = &[
     ("float.asin", "mo_asin"),
     ("float.acos", "mo_acos"),
     ("float.atan", "mo_atan"),
@@ -76,8 +80,8 @@ impl<'a> Body<'a, '_> {
             FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
             _ => func,
         };
-        let more = if self.cx.is_cuda { NATIVE_CUDA } else { &[] };
-        let mut natives = NATIVE.iter().chain(more);
+        let own = if self.cx.has_own { NATIVE_CUDA } else { &[] };
+        let mut natives = own.iter().chain(NATIVE);
         if let Some((_, native)) = natives.find(|(name, _)| *name == decl.name.as_str())
             && intrinsics::is_from_library(decl)
             && args.iter().all(|a| a.shape == Shape::Float)

@@ -31,7 +31,7 @@ pub(super) fn float(value: f32) -> Val {
     }
 }
 
-/// The same with all digits of 64 bits, for a function that has a use for them in CUDA.
+/// The same with all digits of 64 bits, for a helper of CUDA that has a use for them.
 pub(super) fn with_all_digits(value: f64) -> Val {
     let short = float(value as f32);
     if !(value as f32).is_normal() || f64::from(value as f32) == value {
@@ -206,6 +206,9 @@ impl<'a> Body<'a, '_> {
             ExprKind::Reload(_) => self.unsupported("`reload`", NO_WAIT),
             ExprKind::Await(_) => self.unsupported("`await`", NO_WAIT),
             ExprKind::Spawn(_) => self.unsupported("`spawn`", NO_WAIT),
+            ExprKind::Background(..) | ExprKind::Known(_) => {
+                self.unsupported("`in_background`", NO_WAIT)
+            }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.unsupported("a `View`", NO_VIEW),
             ExprKind::Render(_) => self.unsupported("`render`", NO_TESTS),
             ExprKind::Quantifier(_) => self.unsupported("`forall` and `exists`", NO_TESTS),
