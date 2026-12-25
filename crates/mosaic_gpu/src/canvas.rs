@@ -768,9 +768,11 @@ impl Canvas<'_> {
     /// Computes the coverage of something in `region`, and leaves it in `scratch`.
     fn rasterize(&mut self, m: &Affine, region: IRect, draw: Draw) {
         let width = region.width();
+        let size = width * region.height();
+        self.r.needed = self.r.needed.max(size);
         let out = &mut self.r.scratch;
         out.clear();
-        out.resize(width * region.height(), 0);
+        out.resize(size, 0);
         draw(&mut self.r.coverage, m, region, &mut |span| {
             let from = (span.area.left - region.left) as usize;
             for y in span.area.top..span.area.bottom {
@@ -822,7 +824,7 @@ impl Canvas<'_> {
         if self.r.masks.get(key).is_none() {
             self.rasterize(&m, region, draw);
             let (width, height) = (region.width(), region.height());
-            let cut = tiles::cut(&self.r.scratch, width, height);
+            let cut = tiles::cut(&self.r.scratch, width, height, self.r.limit as usize);
             let (size, bytes, pieces) = match &cut {
                 Some(cut) => ((cut.width, cut.height), &cut.pixels, &cut.pieces[..]),
                 None => ((width, height), &self.r.scratch, &[][..]),

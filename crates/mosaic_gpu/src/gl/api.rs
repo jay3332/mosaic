@@ -205,12 +205,14 @@ pub mod c {
     pub const TRIANGLES: Enum = 0x0004;
     pub const TRIANGLE_STRIP: Enum = 0x0005;
     pub const DEPTH_BUFFER_BIT: Enum = 0x0100;
+    pub const OUT_OF_MEMORY: Enum = 0x0505;
     pub const COLOR_BUFFER_BIT: Enum = 0x4000;
     pub const ZERO: Enum = 0;
     pub const ONE: Enum = 1;
     pub const SRC_COLOR: Enum = 0x0300;
     pub const ONE_MINUS_SRC_COLOR: Enum = 0x0301;
     pub const ONE_MINUS_SRC_ALPHA: Enum = 0x0303;
+    pub const BACK_LEFT: Enum = 0x0402;
     pub const FRONT: Enum = 0x0404;
     pub const BACK: Enum = 0x0405;
     pub const CW: Enum = 0x0900;

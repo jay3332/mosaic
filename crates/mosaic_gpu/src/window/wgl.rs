@@ -6,6 +6,7 @@ use std::ptr::{null, null_mut};
 use mosaic_paint::IRect;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+use super::Server;
 use super::egl;
 use super::library::{Library, table};
 
@@ -141,6 +142,15 @@ impl Drop for Dc {
     }
 }
 
+/// Some drivers return a small number instead of null for a function that they don't have.
+fn known(found: *const c_void) -> *const c_void {
+    if matches!(found as isize, -1..=3) {
+        null()
+    } else {
+        found
+    }
+}
+
 impl Driver {
     fn new() -> Result<Self, String> {
         let open = |name| Library::system(name).ok_or("OpenGL isn't installed");
@@ -175,7 +185,9 @@ impl Driver {
         // SAFETY: the context belongs to the window's pixel format. Only in it can the function for others be found.
         let create = unsafe {
             (f.wglMakeCurrent)(hidden.name, old);
-            (f.wglGetProcAddress)(c"wglCreateContextAttribsARB".as_ptr())
+            known((f.wglGetProcAddress)(
+                c"wglCreateContextAttribsARB".as_ptr(),
+            ))
         };
         // SAFETY: a function with this name has this type, and null is `None`.
         let create = unsafe {
@@ -223,9 +235,9 @@ impl Driver {
 
     fn find(&self, name: &CStr) -> *const c_void {
         // SAFETY: the name ends with a zero byte.
-        let found = unsafe { (self.hidden.f.wglGetProcAddress)(name.as_ptr()) };
-        // Functions of OpenGL 1.1 are in the library, and some drivers return small numbers for what they don't have.
-        if matches!(found as isize, -1..=3) {
+        let found = known(unsafe { (self.hidden.f.wglGetProcAddress)(name.as_ptr()) });
+        if found.is_null() {
+            // Functions of OpenGL 1.1 are in the library.
             self.gl.find(name)
         } else {
             found
@@ -262,6 +274,10 @@ impl Context {
             // Usually it isn't there.
             Err(_) => Driver::new().map(Self::Driver),
         }
+    }
+
+    pub fn like(_: Server) -> Result<Self, String> {
+        Err("Windows has a server of its own".into())
     }
 
     pub fn is_for(&self, display: &RawDisplayHandle) -> bool {
@@ -364,5 +380,19 @@ impl Surface {
             // SAFETY: the window and its device context are valid.
             Self::Driver(dc) => unsafe { (dc.f.SwapBuffers)(dc.name) != 0 },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_numbers_are_not_functions() {
+        for number in [-1, 0, 1, 2, 3] {
+            assert!(known(std::ptr::without_provenance(number as usize)).is_null());
+        }
+        let real: *const c_void = std::ptr::without_provenance(0x1_0000);
+        assert_eq!(known(real), real);
     }
 }

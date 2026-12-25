@@ -809,6 +809,11 @@ impl Backend for Wayland {
         Waker(self.common.wake.clone())
     }
 
+    #[cfg(feature = "gpu")]
+    fn is_wayland(&self) -> bool {
+        true
+    }
+
     fn quit(&mut self) {
         self.common.quit = true;
     }

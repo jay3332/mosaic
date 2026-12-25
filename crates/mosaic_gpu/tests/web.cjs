@@ -31,6 +31,15 @@ async function test({ pictures, first }) {
     if (from !== 'mosaic_gl' || !painter.imports[name]) log.push(`wrong: there is no ${from} ${name}`);
   }
   if (log.length) return log;
+
+  // A program can start without WebGL 2, and hears that there is none. This canvas is used for something else.
+  const taken = document.createElement('canvas');
+  taken.getContext('2d');
+  const { exports: without } = await WebAssembly.instantiate(module, { mosaic_gl: connect(taken).imports });
+  const length = without.start();
+  const said = new TextDecoder().decode(new Uint8Array(without.memory.buffer, without.text(), length));
+  if (!said.startsWith('error: ')) log.push(`wrong: without WebGL 2 it says "${said}"`);
+
   const { exports } = await WebAssembly.instantiate(module, { mosaic_gl: painter.imports });
   painter.memory = exports.memory;
   const say = (length) => {
@@ -85,6 +94,7 @@ async function test({ pictures, first }) {
   const fails = (text, what) => {
     if (!text.startsWith('error: ')) log.push(`wrong: ${what}`);
   };
+  fails(say(exports.second()), 'two of them paint the same canvas');
   for (let i = 0; i < 5; i++) {
     const lost = event('webglcontextlost');
     extension.loseContext();
@@ -100,6 +110,17 @@ async function test({ pictures, first }) {
     say(exports.start());
     frames();
   }
+
+  // It goes and comes back while the program does nothing. What the program had made is gone all the same.
+  const [lost, restored] = [event('webglcontextlost'), event('webglcontextrestored')];
+  extension.loseContext();
+  await lost;
+  setTimeout(() => extension.restoreContext(), 50);
+  await restored;
+  fails(say(exports.frame(401, 299, 30, 60)), 'it is not noticed that everything is gone');
+  say(exports.start());
+  say(exports.scene(0));
+  frames();
   return log;
 }
 
@@ -123,7 +144,7 @@ async function test({ pictures, first }) {
     console.log(log.join('\n'));
     if (errors.length) console.log(`The browser says:\n${errors.join('\n')}`);
     const bad = log.filter((line) => line.startsWith('wrong'));
-    const expected = log.filter((line) => line.startsWith('error')).length === 10;
+    const expected = log.filter((line) => line.startsWith('error')).length === 12;
     console.log(`Chromium ${browser.version()}: ${bad.length || !expected ? 'failed' : 'passed'}`);
     process.exitCode = bad.length || !expected ? 1 : 0;
   } finally {

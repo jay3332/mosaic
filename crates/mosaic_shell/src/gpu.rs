@@ -55,7 +55,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
-use mosaic_gpu::{Gpu, Prepared, Renderer, Window, window};
+use mosaic_gpu::{Gpu, Prepared, Renderer, Server, Window, window};
 
 use crate::app::Target;
 use crate::geometry::Damage;
@@ -102,6 +102,16 @@ struct Preparation {
 impl Preparation {
     fn start(cx: &Shell, emulated: bool) -> io::Result<Self> {
         let waker = cx.waker();
+        let has_both = cfg!(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android"))
+        ));
+        let server = if cx.is_wayland() {
+            Server::Wayland
+        } else {
+            Server::X11
+        };
+        let server = has_both.then_some(server);
         let (sender, result) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -109,7 +119,7 @@ impl Preparation {
             .name("graphics".into())
             .spawn(move || {
                 // Nobody waits for it if the program has ended.
-                let _ = sender.send(Prepared::new(emulated, &stopped));
+                let _ = sender.send(Prepared::new(server, emulated, &stopped));
                 waker.wake();
             })?;
         Ok(Self {

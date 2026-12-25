@@ -333,6 +333,33 @@ fn many_pictures_fit_into_little_memory() {
     assert_eq!(error, None);
 }
 
+/// Small ones don't need what a large one did.
+#[test]
+fn memory_for_a_large_mask_goes_away() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let little = || {
+        let rect = Rect::new(5.0, 5.0, 20.0, 20.0);
+        gpu.picture(60, 40, |p| p.fill_rect(rect, Color::WHITE))
+            .unwrap();
+    };
+    little();
+    let usual = BYTES.get();
+    let mut path = Path::new();
+    path.move_to(Point::new(0.0, 0.0));
+    path.line_to(Point::new(3000.0, 900.0));
+    path.line_to(Point::new(500.0, 2000.0));
+    path.close();
+    gpu.picture(3000, 2000, |p| {
+        p.fill_path(&path, FillRule::NonZero, &Color::WHITE.into());
+    })
+    .unwrap();
+    (0..2).for_each(|_| little());
+    let more = BYTES.get() - usual;
+    assert!(more < 2 << 20, "{more}");
+}
+
 #[test]
 fn a_lost_context_says_so() {
     let Some(gpu) = common::gpu() else {
