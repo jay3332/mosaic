@@ -7,7 +7,7 @@ use mosaic_syntax::token::TokenKind;
 use mosaic_tools::files::{line_break, with_breaks};
 
 use crate::closed::closed;
-use crate::protocol::{Reply, text_edit};
+use crate::protocol::{Reply, exact_edit};
 use crate::question::Question;
 
 /// Texts that differ in more lines than this are replaced as a whole, which takes less time than looking for the
@@ -80,7 +80,7 @@ fn edits_of(question: &Question, old: &str, new: &str) -> Json {
     let changes = changes(old, new).into_iter();
     let changes = changes.map(|(start, end, text)| {
         let span = Span::new(question.file(), start as u32, end as u32);
-        text_edit(question.source(), span, &text)
+        exact_edit(question.source(), span, &text)
     });
     Json::Arr(changes.collect())
 }

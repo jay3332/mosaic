@@ -78,6 +78,7 @@ impl Checker<'_> {
             });
         }
         let mut found = Vec::new();
+        let mut in_app = Vec::new();
         if let Some(app) = &self.program.app
             && let Some(func) = app.on_stop
         {
@@ -90,7 +91,8 @@ impl Checker<'_> {
                 seen: Set::default(),
             };
             code.func(func);
-            found.append(&mut code.missing);
+            let missing = code.missing.drain(..);
+            in_app.extend(missing.map(|(service, span)| (service, span, app.span)));
         }
         for test in &self.program.tests {
             let mut code = TestCode {
@@ -122,6 +124,11 @@ impl Checker<'_> {
         for (service, span) in found {
             self.report(self.nobody_provides(service, span, None, false));
         }
+        for (service, span, app) in in_app {
+            if seen.insert((app, service)) {
+                self.report(self.nobody_provides(service, span, None, true));
+            }
+        }
         for (missing, span, is_app) in problems {
             self.report(self.nobody_provides(missing.service, span, Some(missing.user), is_app));
         }
@@ -149,6 +156,12 @@ impl Checker<'_> {
         });
         if let Some(consumed) = consumed.filter(|c| !self.project.is_std(c.name.span.file)) {
             diagnostic = diagnostic.label(consumed.name.span, "it is needed here");
+        }
+        let own = user.and_then(|comp| self.program.comps[comp].implements.as_ref());
+        if own.is_some_and(|own| own.service == service) {
+            return diagnostic.note(format!(
+                "an implementation of `{name}` that uses `{name}` gets the one that is provided around it, and there is none; its own members are known without `{name}.`"
+            ));
         }
         let place = self.services[service].place.ast.name.span;
         let known = self.implementers_of(service);

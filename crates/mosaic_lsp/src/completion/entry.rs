@@ -5,6 +5,7 @@ use mosaic_base::source::SourceFile;
 use mosaic_base::{Span, obj};
 use mosaic_check::{ChoiceKind, DefinitionId, Origin};
 use mosaic_ir::const_intrinsics::color::color_hex;
+use mosaic_tools::files::{line_break, with_breaks};
 
 use crate::protocol::{Client, range, text_edit};
 
@@ -127,6 +128,7 @@ impl Entry {
                 }
             }
         }
+        let insert = with_breaks(&insert, line_break(&file.text));
         let edit = match client.insert_replace {
             true => obj! {
                 "newText" => insert,

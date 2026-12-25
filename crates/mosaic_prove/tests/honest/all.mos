@@ -1,0 +1,195 @@
+// What was proved once and isn't true, or the other way round, with the answers of today. A better answer may take the place of `unknown`, but
+// none of these except the ones that say so can ever be `proved`.
+
+component Tolerance {
+  Column { Text("a")  Text("b")  Box(width: 10px, height: 10px) }
+  spec {
+    assert 10px <= 9.97px  // refuted
+    assert 5px < 5px  // refuted
+    assert self.width < self.width  // refuted
+    assert self.texts[0].bottom < self.texts[1].top  // refuted
+    assert self.texts[0].bottom > self.texts[1].top  // refuted
+    assert self.texts[0].bottom == self.texts[1].top  // proved
+    assert self.children[2].width == 9.97px  // unknown
+  }
+}
+
+component Computed {
+  property d: px
+  property on: bool
+  Box(width: .fill, height: 10px)
+  spec {
+    given d in 1px..10px
+    given self.width in 100px..2000px
+    assert d * 3 / 3 == d  // unknown
+    assert max(d * 3 / 7 * 7 / 3, 0.5px) == d  // unknown
+    assert (if on { d * 3 / 7 * 7 / 3 } else { d }) == d  // unknown
+    assert d + 1px > d  // proved
+    assert d / 3 <= d  // proved
+    assert d / 10 <= 1px  // proved
+    assert d / 2 * 2 == d  // proved
+    assert self.width - 10px == self.width - 10px  // proved
+  }
+}
+
+component Narrow {
+  Column(width: .fill) { if self.width < 600px { Text("a") } }
+  spec {
+    given self.width < 600px
+    assert self.texts.count == 1  // proved
+  }
+}
+
+component Part {
+  property whole: px
+  Box(width: .fill, min_width: 0px, height: 10px) { if self.width * 7 >= whole { Text("a") } }
+}
+
+component Seven {
+  Row(width: 100%) {
+    for i in 0..<7 { Part(whole: self.width) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert self.texts.count == 7  // unknown
+  }
+}
+
+component Wide {
+  Box(width: .fill, min_width: 0px, height: 10px) { if self.width >= 90px { Text("a") } }
+}
+
+component Two {
+  Row(width: 100%) {
+    Wide()
+    Wide()
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert self.texts.count == 2  // proved
+  }
+}
+
+component Nine {
+  property a: px
+  Row { Box(width: a * 9.0, height: 1px) }
+  spec {
+    given a in 0px..10px
+    assert self.children[0].width <= 90px  // proved
+  }
+}
+
+component Half {
+  property x: float
+  Column { if int.from(x) == none { Text("a") } }
+  spec {
+    given x in 0.0..10.0
+    assert self.texts.count == 0  // refuted
+  }
+}
+
+component Moved {
+  state open = true
+  Column(width: 100px, height: 100px) {
+    Text("a")
+    if open { Layer(anchor: .below, offset_x: 200px, on dismiss => open = false) { Box(width: 20px, height: 20px) } }
+  }
+  spec {
+    given window.width == 150px
+    given window.height == 150px
+    assert !open || self.children[1].left == 0px  // refuted
+  }
+}
+
+component Enlarged {
+  Box(width: 100px, height: 100px, clip: true) {
+    Box(width: 20px, height: 20px, offset_x: 105px, scale: 3.0, background: #ff0000)
+  }
+  spec { assert !self.children[0].visible }  // refuted
+}
+
+func rounds(n: int) -> int {
+  var i = 0
+  while true {
+    if i == n { return i }
+    i += 1
+  }
+  return i
+}
+
+component Rounds {
+  property n: int
+  Text("${rounds(n)}")
+  spec {
+    given n in 0..10
+    assert rounds(n) <= 10  // unknown
+  }
+}
+
+component Rests {
+  Box(width: .fill, min_width: 0px, height: if self.width > 200px { 100px } else { 50px })
+}
+
+component Turns {
+  property on: bool
+  Box(height: 100%) { Box(width: if on && self.height > 60px { 150px } else { 10px }, height: 1px) }
+}
+
+component Circle {
+  property on: bool
+  Row(width: 300px) { Rests()  Turns(on: on) }
+  spec { assert !on }  // unknown
+}
+
+component Bordered {
+  Box(width: 100px, height: 100px, background: #ffffff) {
+    Box(width: 100px, height: 100px, border: Border(width: 50px, color: #000000))
+    Text("under", color: #000000)
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }  // unknown
+}
+
+component MovedText {
+  Row(background: #000000) {
+    Box(width: 100px, height: 40px, background: #ffffff) { Text("out", color: #000000, offset_x: 200px) }
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }  // unknown
+}
+
+component Shaded {
+  Box(width: 100px, height: 100px, background: #ffffff) {
+    Box(width: 100px, height: 20px, background: #ffffff, shadow: raw Shadow([ShadowLayer(0px, 0px, 0px, 200px, #000000)]))
+    Column { Box(height: 40px) Text("under", color: #000000) }
+  }
+  spec { assert self.texts[0].contrast >= 4.5 }  // unknown
+}
+
+component Keys {
+  state v = ""
+  Row(focus_group: .horizontal) {
+    TextInput(value: bind v, label: "x")
+    Button("b", on click => print("x"))
+  }
+  spec { assert forall c in self.controls { c.reachable_by_keyboard } }  // unknown
+}
+
+component Sets {
+  Column { if Set.from([1, 2]) == Set.from([2, 1]) { Text("a") } }
+  spec { assert self.texts.count == 0 }  // refuted
+}
+
+component Maps {
+  Column { if ["a": 1, "b": 2] == ["b": 2, "a": 1] { Text("a") } }
+  spec { assert self.texts.count == 0 }  // unknown
+}
+
+component Cut {
+  Text("a long text that is cut", max_lines: 1, overflow: .clip, width: 40px)
+  spec { assert fits(self) }  // refuted
+}
+
+component Skipped {
+  event click()
+  Button("a", tab_index: -1, on click => click())
+  spec { assert accessible(self) }  // refuted
+}

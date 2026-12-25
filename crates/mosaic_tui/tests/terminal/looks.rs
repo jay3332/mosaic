@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_abi::{Align, Anchor, Blend, EventId, LineStyle, NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size,
-    Stroke, Value,
+    Cap, Font, ImageRef, Input, Join, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect,
+    Size, Stroke, Value,
 };
 
 use mosaic_tui::{Capabilities, Depth};
@@ -481,7 +481,9 @@ fn lines_of_a_grid() {
             width: 1.0,
             color: 0xffff_ffff,
             cap: Cap::Butt,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         // Every line of cells has one at another height, and the last columns have one upright.
         for n in 0..8 {
@@ -555,7 +557,9 @@ fn charts() {
             width,
             color,
             cap: Cap::Round,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         if size.width > 200.0 {
             let bottom = size.height - 1.0;
@@ -988,6 +992,34 @@ fn a_border_over_words() {
     assert_ne!(behind(4), behind(2), "nothing says that it is chosen");
 }
 
+/// A ring around the thumb of a slider leaves the thumb and its track, also if it is as small as a mark.
+#[test]
+fn a_ring_around_a_thumb() {
+    let look = DARK;
+    let track = || boxed().size(24.0, 4.0).fill(look.accent);
+    let thumb = |ring: Option<View>| {
+        let knob = boxed().size(8.0, 16.0).radius(999.0).fill(0xffff_ffff);
+        let knob = knob.border(2.0, look.accent);
+        let over = boxed().size(24.0, 16.0).align(Align::Center);
+        over.with([track(), knob].into_iter().chain(ring))
+    };
+    let ring = boxed().size(24.0, 16.0).radius(999.0);
+    let ring = ring.border(2.0, look.focus);
+    let page = look.window().with([thumb(None), thumb(Some(ring))]);
+    let world = World::show(8, 3, &page);
+    let screen = &world.terminal;
+    assert!(screen.line(0).contains('●'), "{}", screen.text());
+    assert_eq!(screen.line(0), screen.line(1));
+    let behind = |y| (0..3).map(|x| screen.cell(x, y).pen.bg).collect::<Vec<_>>();
+    assert!(
+        behind(0)
+            .iter()
+            .zip(behind(1))
+            .all(|(without, with)| *without != with)
+    );
+    assert_eq!(behind(2)[0], behind(0)[0]);
+}
+
 /// The focus on something that starts with a small box leaves that whole, also if it has two lines.
 #[test]
 fn the_focus_at_a_small_box() {
@@ -1014,6 +1046,43 @@ fn the_focus_at_a_small_box() {
         without,
         "nothing says that it has the focus"
     );
+}
+
+/// A choice that is done is faded, and can have the focus. With 16 colors its box is as gray as its line then, and isn't between
+/// two strokes of another gray.
+#[test]
+fn the_focus_at_a_faded_box() {
+    for (look, is_dark) in [(DARK, true), (LIGHT, false)] {
+        let mut world = World::with(30, 4, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            foreground: if is_dark { 0xd6d6_dcff } else { 0x2425_2aff },
+            background: if is_dark { 0x1313_16ff } else { 0xfbfb_fcff },
+            ..c
+        });
+        let mark = boxed().size(24.0, 16.0).fill(look.accent).radius(4.0);
+        let mark = mark.border(1.0, look.accent).with([icon("check", 14.0)]);
+        let choice = row().gap(8.0).p(PropId::Focusable, Value::Bool(true));
+        let choice = choice
+            .p(PropId::FocusRing, color(look.focus))
+            .f(PropId::Opacity, 0.6)
+            .named("choice")
+            .with([mark, text("Call Ben")]);
+        world.add(&look.window().with([choice]));
+        world.check();
+        world.scene.focus(Some(world.names["choice"]), true);
+        world.check();
+        let cell = |x| world.terminal.cell(x, 0);
+        assert_eq!(cell(1).text, "✓");
+        for x in [0, 2] {
+            let end = cell(x);
+            let is_whole = [cell(1).pen.bg, end.pen.bg].contains(&end.pen.fg);
+            assert!(
+                is_whole || end.text.trim().is_empty(),
+                "{end:?} beside {:?}",
+                cell(1)
+            );
+        }
+    }
 }
 
 /// What the pointer is on is a little lighter, which few colors don't have.

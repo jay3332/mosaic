@@ -1,0 +1,576 @@
+What the checker still gets wrong about refinement types: it accepts these programs, and each of them makes a value that isn't in its
+type. The numbers are those of docs/work/findings, where 4.1 stands in chapter-4.md and 9-10.2 in chapter-9-10.md. A `-` is for what was
+found later. Behind it stands the way in which random programs come upon it, as in `Ways` of src/facts/mod.rs. Whoever corrects one takes
+out its programs, and with the last program of a way the random programs of tests/facts.rs have that way too.
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left < 10 && t.refill() { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  let first = max(t.left, t.refill())
+  if first < 10 { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  match (t.left, t.refill()) {
+    case (0..9, true) { return t.left }
+    case _ { return 1 }
+  }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Small = int where self < 10
+component App {
+  consume clock
+  state left: int = 5
+  state got: Small = 1
+  async func refill() -> bool { await clock.sleep(1ms); left = 100; return true }
+  async func work() { if left < 10 && await refill() { got = left } }
+  mount { await work() }
+  Text("$got")
+}
+test "0" {
+  let clock = TestClock()
+  let _ = render App() with { clock }
+  clock.advance(1s)
+}
+
+=== 4.1 same_expression
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  let (before, _) = (t.left, t.refill())
+  if before < 10 { return t.left }
+  return 1
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.1 same_expression
+type Large = int where self >= 50
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func f(s: Stock) -> Large {
+  var t = s
+  let before = t.left + t.refill() * 0
+  if t.left < 50 { return 50 }
+  return before
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  if !t.refill() { return 1 }
+  return t.left
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func more() -> int? { left = 100; return none }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  if let x = t.more() { return min(x, 9) } else { return t.left }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock, a: bool) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = a && t.refill()
+  return t.left
+}
+test "0" { let _ = f(Stock(5), a: true) }
+
+=== 4.2 conditions
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return false }
+}
+func f(s: Stock, n: int) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  match n {
+    case _ if t.refill() { return 1 }
+    case _ { return t.left }
+  }
+}
+test "0" { let _ = f(Stock(5), n: 1) }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+service store { func run(act: () -> void) { act() } }
+component App {
+  consume store
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    for i in 0..1 {
+      if i == 1 { return left }
+      store.run(() => { left = 100 })
+    }
+    return 1
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func change(to: int) -> int { left = to; return to }
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    if true { defer { [1].map(_ => change(100)) } }
+    return left
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    let acts: List<() -> void> = [() => { left = 100 }]
+    for act in acts { act() }
+    return left
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.3 hidden_in_loops
+type Small = int where self < 10
+struct Order { act: () -> void }
+component App {
+  state left: int = 5
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    for order in [Order(() => { left = 100 })] { order.act() }
+    return left
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.4 function_values
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    let get = () => left
+    if get() >= 10 { return 1 }
+    left = 100
+    return get()
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.5 same_names
+type Small = int where self < 10
+struct Stock { left: int }
+extend Stock { func half(up: int) -> int = 1 }
+extend Stock { func half(down: int) -> int = 100 }
+func f(s: Stock) -> Small = if s.half(up: 1) < 10 { s.half(down: 1) } else { 1 }
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.5 same_names
+type Some = int where self > 0
+extend Some { func level() -> int = 5 }
+extend int { func level() -> int = -5 }
+func f(p: Some) -> Some {
+  let n: int = p
+  if p.level() > 0 { return n.level() }
+  return 1
+}
+test "0" { let _ = f(1) }
+
+=== 4.6 ends_of_loops
+type NotNegative = int where self >= 0
+func f(a: int) {
+  var n = a
+  for i in 1..n {
+    let _: NotNegative = n - i
+    n = 0
+  }
+}
+test "0" { f(3) }
+
+=== 4.6 ends_of_loops
+type Some = int where self > 0
+func f(a: List<int>) {
+  var xs = a
+  for (i, _) in xs.enumerated() {
+    let _: Some = xs.count - i
+    xs = []
+  }
+}
+test "0" { f([1, 2]) }
+
+=== 4.7 own_index
+type Small = int where self < 10
+func f() -> Small {
+  var t = [0, 100]
+  t[t[0]] = 1
+  return t[t[0]]
+}
+test "0" { let _ = f() }
+
+=== 4.8 arguments
+type Some = int where self > 0
+enum Way { case left  case right(int) }
+func go(way: Way, count: Some) -> int = count
+func f(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return go(.right(xs.pop() ?? 0), count: xs.count)
+}
+test "0" { let _ = f([1]) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> int = it
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return (if t.refill() == 0 { 1 } else { 2 }) + need(t.left)
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> string = "b"
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return ["a": t.refill(), need(t.left): 1].count
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> int = it
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return if t.refill() in [need(t.left)] { 1 } else { 0 }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> int = it
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = (if t.refill() == 0 { 1 } else { 2 })..need(t.left)
+  return 0
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.9 traits
+type Percent = int where self >= 0 && self <= 100
+func total(xs: List<Percent>) -> Percent = xs.sum()
+test "0" { let _ = total([60, 70]) }
+
+=== 4.9 traits
+type Small = int where self < 10
+trait Start { static func start() -> Self }
+extend int: Start { static func start() -> int = 100 }
+test "0" { let _: Small = Small.start() }
+
+=== 4.10
+type Up = float where 1.0 / self > 0.0
+func f() -> Up {
+  let zero = -0.0
+  return zero
+}
+test "0" { let _ = f() }
+
+=== 4.11 clamps
+type NotNegative = float where self >= 0.0
+func f(a: float) -> NotNegative = NotNegative.clamp(a / a)
+test "0" { let _ = f(0.0) }
+
+=== 4.11 clamps
+type Large = int where self > 2147483647
+func f(n: int) -> Large = Large.clamp(n)
+test "0" { let _ = f(5) }
+
+=== 4.11 clamps
+type Never = int where self >= 5 && self <= 3
+func f(n: int) -> Never = Never.clamp(n)
+test "0" { let _ = f(4) }
+
+=== 4.11 clamps
+type High = char where self > '\u{D7FF}'
+func f(c: char) -> High = High.clamp(c)
+test "0" { let _ = f('a') }
+
+=== 5-6.5
+type Fine = Result<int, string> where self is .ok
+func read(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("nothing to read") }
+func fine(n: int) -> Fine { return Fine.from(.ok(read(n)?)) ?? panic("this is a number") }
+test "0" { let _ = fine(0) }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+}
+func f(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = forall x in [1, 2] { t.refill() }
+  return t.left
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+func need(it: Small) -> bool = true
+component App {
+  state left: int = 5
+  func spoil() -> bool { left = 100; return true }
+  func work() -> bool {
+    if left >= 10 { return false }
+    let any = exists x in [1, 2] where spoil() { x > 2 }
+    return any || need(left)
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 5-6.6 quantifiers
+type Small = int where self < 10
+func need(it: Small) -> bool = true
+func f(n: int) -> bool {
+  var left = n
+  if left >= 10 { return false }
+  return forall x in [1, 2] { if need(left) { left = 100; true } else { false } }
+}
+test "0" { let _ = f(5) }
+
+=== 9-10.2 exits
+type Small = int where self < 10
+func leaving(it: Small) -> Transition = .fade
+component App {
+  state left = 5
+  Column {
+    if left < 10 { Text("few", exit: leaving(left)) }
+    Button(on click => { left = 100 }) { "Refill" }
+  }
+}
+test "0" { (render App()).find(.button, "Refill").click() }
+
+=== 9-10.2 exits
+type Some = List<int> where self.count >= 1
+func leaving(it: Some) -> Transition = Transition(offset_x: it[0] * 1px)
+component App {
+  state rows = [1]
+  computed shown = rows
+  Column {
+    if shown.count == 0 { Text("nothing") } else { Text("some", exit: leaving(shown)) }
+    Button(on click => { rows = [] }) { "Clear" }
+  }
+}
+test "0" { (render App()).find(.button, "Clear").click() }
+
+=== 9-10.3 rules
+type Small = int where self < 10
+func shown(it: Small) -> Ratio = 50%
+component App {
+  property n: int
+  Text("", when n < 10 { set opacity = shown(n) })
+}
+test "0" { let _ = render App(100) }
+
+=== 9-10.3 rules
+type Small = int where self < 10
+func shown(it: Small) -> Ratio = 50%
+component App {
+  state all: List<int> = [5, 100]
+  Column {
+    for n in all key n {
+      Text("", when hovered && n < 10 { set opacity = shown(n) })
+    }
+  }
+}
+test "0" { let _ = render App() }
+
+=== - view_names
+type Small = int where self < 10
+component App {
+  state left = 5
+  state said = 0
+  Column {
+    if left < 10 {
+      let few: Small = left
+      Button(on click => { left = 100; said = few }) { "Refill" }
+    }
+    Text("$said")
+  }
+}
+test "0" { (render App()).find(.button, "Refill").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Text("open", on disappear => { left = 100 }) }
+      Few(left: left)
+    }
+    Button(on click => { is_open = false; left = 6 }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Text("open", on disappear => { left = 100 }) } else { Few(left: left) }
+    }
+    Button(on click => { is_open = false }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Leaves {
+  property act: () -> void
+  mount { defer act() }
+  Text("open")
+}
+component App {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open { Leaves(act: () => { left = 100 }) }
+      Few(left: left)
+    }
+    Button(on click => { is_open = false; left = 6 }) { "Close" }
+  }
+}
+test "0" { (render App()).find(.button, "Close").click() }
+
+=== - during_updates
+type Small = int where self < 10
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Loads {
+  event started()
+  async computed size = load()
+  Text("loading")
+  async func load() -> int { started(); return 1 }
+}
+component App {
+  state left = 5
+  if left < 10 {
+    Column {
+      Loads(on started => { left = 100 })
+      Few(left: left)
+    }
+  }
+}
+test "0" { let _ = render App() }

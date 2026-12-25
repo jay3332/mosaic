@@ -1,0 +1,59 @@
+//! Entries that can be chosen: one of them, several, and in menus. What they say to assistive technology comes from what they are.
+
+struct Fruit { id: string, name: string }
+
+const fruits = [Fruit(id: "a", name: "Apple"), Fruit(id: "b", name: "Pear"), Fruit(id: "c", name: "Plum")]
+
+component App {
+  state one = "b"
+  state some: Set<string> = ["a"]
+  state has_grid = true
+
+  Column(gap: 10px, align: .start, width: .fill) {
+    // Only the chosen one says so, so there can only be one.
+    Column(role: .list_box, label: "One", focus_group: .vertical) {
+      for fruit in fruits key fruit.id {
+        Row(
+          role: .option,
+          label: fruit.name,
+          focusable: true,
+          on click => one = fruit.id,
+          checked: if one == fruit.id { .on } else { .unset },
+        ) { Text(fruit.name) }
+      }
+    }
+    Column(role: .list_box, label: "Some", focus_group: .vertical) {
+      for fruit in fruits key fruit.id {
+        Row {
+          Row(
+            role: .option,
+            label: fruit.name,
+            focusable: true,
+            on click => some.toggle(fruit.id),
+            checked: some.contains(fruit.id),
+          ) { Text(fruit.name) }
+        }
+      }
+    }
+    Tree(
+      label: "Folders",
+      items: [TreeItem(id: "x", title: "Letters"), TreeItem(id: "y", title: "Pictures")],
+      chosen: bind some,
+      on select(_) {},
+    )
+    Column(role: .menu, label: "Look", focus_group: .vertical) {
+      Row(role: .menu_item, label: "Rename", focusable: true, on click {}) { Text("Rename") }
+      Row(
+        role: .menu_item,
+        label: "Grid",
+        focusable: true,
+        checked: has_grid,
+        on click => has_grid = !has_grid,
+      ) { Text("Grid") }
+    }
+  }
+}
+
+app Entries {
+  window Main { App() }
+}

@@ -53,8 +53,9 @@ export component JsonView {
       case show(text) => page = .text(text)
       case help => page = .help
       case copy(text, name) {
-        clipboard.write_text(text)
-        session.message = Message("Copied $name to clipboard")
+        let is_copied = await clipboard.write_text(text)
+        session.message =
+          Message(if is_copied { "Copied $name to clipboard" } else { "Unable to copy $name to clipboard" })
       }
       case save(name, overwrites) => await save(name, overwrites)
       case quit => window.close()

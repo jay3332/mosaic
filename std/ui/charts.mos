@@ -77,26 +77,13 @@ component SeriesMark {
   Box(size: 8px, radius: radius.xs, background: series_color(index))
 }
 
-/// Straight lines from point to point, for a `Stroke` with round ends. Where they turn sharply, a new line begins, because only its ends are
-/// round and corners are pointed.
+/// Straight lines from point to point.
 func joined(points: List<Point>) -> Path {
   var path = Path()
   for (i, point) in points.enumerated() {
-    if i == 0 {
-      path.move_to(point)
-    } else {
-      path.line_to(point)
-      if i < points.count - 1 && turns_sharply(points[i - 1], point, points[i + 1]) { path.move_to(point) }
-    }
+    if i == 0 { path.move_to(point) } else { path.line_to(point) }
   }
   return path
-}
-/// By more than about 25 degrees.
-func turns_sharply(from: Point, at: Point, to: Point) -> bool {
-  let a = at.minus(from)
-  let b = to.minus(at)
-  let along = (a.x / 1px) * (b.x / 1px) + (a.y / 1px) * (b.y / 1px)
-  return along < 0.9 * (from.distance(at) / 1px) * (at.distance(to) / 1px)
 }
 
 /// A small line without axes, for use beside a number.
@@ -134,7 +121,7 @@ draw SparkPath(values: List<float>, tint: Color) {
         3px + (size.height - 6px) * if span > 0.0 { 1.0 - (v.1 - low) / span } else { 0.5 },
       )
     })
-    canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round))
+    canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round, join: .round))
     canvas.fill_circle(points[points.count - 1], 3px, tint)
   }
 }
@@ -213,7 +200,7 @@ draw ChartPlot(
   func lines(canvas: Canvas, place: ChartPlace) {
     for (index, one) in series.enumerated() {
       let points = one.values.enumerated().map(v => Point(place.x(v.0), place.y(scale.part(v.1))))
-      canvas.stroke_path(joined(points), Stroke(2px, series_color(index), cap: .round))
+      canvas.stroke_path(joined(points), Stroke(2px, series_color(index), cap: .round, join: .round))
     }
     // Dots stand in front of all lines.
     for (index, one) in series.enumerated() {
@@ -310,13 +297,14 @@ draw ChartPlot(
   }
 }
 
-/// Numbers beside a chart, each with its middle at its value.
-layout ChartNumbers(parts: List<float>, named: bool) {
+/// Numbers beside a chart, each with its middle at its value, and none wider than `most`.
+layout ChartNumbers(parts: List<float>, named: bool, most: px) {
   func arrange(children: Children, limits: Limits) -> Size {
-    let width = children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b))
+    let width = min(children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b)), most)
     let place = ChartPlace(Size(width, limits.height), count: 1, named: named)
     for (i, child) in children.enumerated() {
-      child.place(x: width - child.natural_width, y: place.y(parts[i]).rounded() - 8px)
+      let wide = min(child.natural_width, width)
+      child.place(x: width - wide, y: place.y(parts[i]).rounded() - 8px, width: wide)
     }
     return Size(width, limits.height)
   }
@@ -395,9 +383,9 @@ export component Chart {
     if series.count > 1 {
       Flow(gap: space.lg, line_gap: space.xs, font: font.caption, color: color.text_muted, hidden: true) {
         for (i, one) in series.enumerated() {
-          Row(gap: raw 6px) {
+          Row(gap: raw 6px, min_width: 0px) {
             SeriesMark(index: i)
-            one.name
+            Text(one.name, min_width: 0px)
           }
         }
       }
@@ -411,10 +399,12 @@ export component Chart {
       ChartNumbers(
         parts: scale.marks.map(m => scale.part(m)),
         named: !names.is_empty,
+        // There is always room for the chart itself.
+        most: window.width * 0.5,
         font: font.caption.numeric,
         color: color.text_muted,
       ) {
-        for mark in scale.marks { Text(format(mark), overflow: .clip) }
+        for mark in scale.marks { Text(format(mark), overflow: .ellipsis) }
       }
       Box(
         fill: true,
@@ -560,8 +550,19 @@ export component Donut {
       for (i, part) in parts.enumerated() {
         Row(gap: space.sm) {
           SeriesMark(index: i)
-          Text(part.0, fill: true, color: color.text_muted)
-          Text(format(part.1), font: font.small.numeric, pad_start: space.sm)
+          // Words break only when they are longer than this.
+          Text(
+            part.0,
+            fill: true,
+            min_width: min(font.small.longest_word(part.0), 140px),
+            color: color.text_muted,
+          )
+          Text(
+            format(part.1),
+            font: font.small.numeric,
+            min_width: min(space.sm + font.small.numeric.longest_word(format(part.1)), 120px),
+            pad_start: space.sm,
+          )
         }
       }
     }
@@ -592,4 +593,15 @@ test "a chart is read in the direction of the window" {
     view.press(back)
     expect chart.value == "Monday: 120"
   }
+}
+
+test "a word of a usual length doesn't break beside a Donut with long numbers" {
+  let view = render Donut(
+    label: "Costs",
+    parts: [("Benachrichtigungen per Post", 400.0)],
+    format: v => "€ ${v.text()}.00 a month",
+  ) {}
+  view.resize(width: 245px, height: 400px)
+  // The ring, the gap and two lines.
+  expect view.find(.image).bounds.height == 148px + space.xl + 40px
 }

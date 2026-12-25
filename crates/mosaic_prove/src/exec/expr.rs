@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_ir::{
     Arm,
     BinaryOp::{self, Eq, Ge, Gt, Le, Lt, Ne},
-    Const, Expr, ExprKind, Pattern, PlaceRoot, Stmt, StmtKind, Ty, UnaryOp,
+    Const, Expr, ExprKind, Pattern, PlaceRoot, Stmt, StmtKind, Ty, TypeTable, UnaryOp,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -60,6 +60,9 @@ impl Machine<'_> {
         // Only for this expression, not for its parts.
         let is_awaited = std::mem::take(&mut self.is_awaited);
         match &e.kind {
+            ExprKind::Const(Const::Bytes(bytes)) if bytes.len() > MOST_BYTES => {
+                self.any("a long file", e.ty)
+            }
             ExprKind::Const(c) => constant(c).unwrap_or_else(|| {
                 self.outside_if(Formula::TRUE, "a number that isn't finite");
                 Value::Num(Term::zero())
@@ -86,7 +89,12 @@ impl Machine<'_> {
                 if is_false(&self.path) {
                     return Value::Void;
                 }
-                if matches!(op, Lt | Le | Gt | Ge | Eq | Ne)
+                let is_plain = {
+                    let types = &self.program.types;
+                    has_no_layout(types, a) && has_no_layout(types, b)
+                };
+                if !is_plain
+                    && matches!(op, Lt | Le | Gt | Ge | Eq | Ne)
                     && let Some(holds) = self.judged_comparison(*op, a.ty, &x, &y)
                 {
                     return Value::Bool(holds);
@@ -707,6 +715,9 @@ impl Machine<'_> {
     }
 }
 
+/// The longest file in the program whose bytes are followed one by one.
+const MOST_BYTES: usize = 1000;
+
 /// The value of a constant. `None` for a number that isn't finite.
 pub(crate) fn constant(c: &Const) -> Option<Value> {
     use mosaic_solver::Rational;
@@ -718,6 +729,9 @@ pub(crate) fn constant(c: &Const) -> Option<Value> {
         Const::Str(v) => Value::string(v.as_str()),
         Const::Color(v) => Value::Num(i64::from(*v).into()),
         Const::Void => Value::Void,
+        Const::Bytes(v) => {
+            Value::list(v.iter().map(|b| Value::Num(i64::from(*b).into())).collect())
+        }
     })
 }
 
@@ -748,4 +762,21 @@ fn passes_side_on(e: &ExprKind) -> bool {
             | ExprKind::Quantifier(..)
             | ExprKind::SpecCall(..)
     )
+}
+
+/// Whether a value is made of numbers, tokens and what the program keeps, so that no size of the layout takes part.
+fn has_no_layout(types: &TypeTable, e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Const(_) | ExprKind::Global(_) | ExprKind::Token(_) | ExprKind::Cell(_) => true,
+        ExprKind::Unary(_, a) | ExprKind::Convert(_, a) | ExprKind::Field(a, _) => {
+            has_no_layout(types, a)
+        }
+        ExprKind::Binary(_, a, b) => has_no_layout(types, a) && has_no_layout(types, b),
+        ExprKind::Call(_, _, values) => values.iter().all(|value| has_no_layout(types, value)),
+        ExprKind::If(_, a, Some(b)) => has_no_layout(types, a) && has_no_layout(types, b),
+        ExprKind::Block(before, Some(a)) => before.is_empty() && has_no_layout(types, a),
+        // `t.to.width` is a state with this name.
+        ExprKind::SpecAttr(of, _) => matches!(types.get(of.ty), Ty::StateRef(_)),
+        _ => false,
+    }
 }

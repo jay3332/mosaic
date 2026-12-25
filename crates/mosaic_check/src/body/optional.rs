@@ -43,6 +43,21 @@ impl<'a> Body<'_, 'a> {
         choose(value, local, some, none, joined, span)
     }
 
+    /// The optional in an optional, or `none` without one.
+    pub(super) fn joined_optional(&mut self, value: Expr) -> Expr {
+        let Ty::Optional(ty) = *self.c.kind(value.ty) else {
+            return value;
+        };
+        if !matches!(self.c.kind(ty), Ty::Optional(_)) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(ty, span);
+        let some = Expr::new(ExprKind::Local(local), ty, span);
+        let none = Expr::new(ExprKind::None, ty, span);
+        choose(value, local, some, none, ty, span)
+    }
+
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
     pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
         let Some(first) = self.first_optional(e) else {

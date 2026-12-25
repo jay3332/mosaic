@@ -147,6 +147,14 @@ fn first_is(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn members_of_a_function() {
+    let mut editor = Editor::new();
+    let list = editor.complete("const notes = asset.‸");
+    assert_eq!(list.labels(), ["bytes", "names", "text", "value"]);
+    assert!(editor.complete("const logo = ass‸").has("asset"));
+}
+
+#[test]
 fn the_first_member_is_the_right_one() {
     first_is(&[
         ("func f(items: List<string>) -> int = items.cou‸", "count"),
@@ -472,6 +480,13 @@ fn imports_are_added() {
         list.accept("PlantCard"),
         "import garden.{Plant, PlantCard}\n\ncomponent A { PlantCard($0) }"
     );
+    // The lines are those of the file.
+    let list = editor.complete("// One\r\ncomponent A { PlantC‸ }\r\n");
+    let accepted = list.accept("PlantCard");
+    assert!(
+        accepted.starts_with("import garden.{PlantCard}\r\n\r\n"),
+        "{accepted:?}"
+    );
     let list = editor.complete("//! About this.\n\nfunc f(p: Plan‸) {}");
     assert_eq!(
         list.accept("Plant"),
@@ -486,6 +501,8 @@ fn imports_know_modules_and_names() {
         ("import ga‸", "garden"),
         ("import garden.{Mo‸}", "Mood"),
         ("import garden.{Plant, ‸}", "Mood"),
+        ("import std.icons.‸", "all"),
+        ("import std.icons.all.{‸}", "icons"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");

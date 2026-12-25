@@ -809,6 +809,7 @@ impl Runtime {
                         | Op::Await { .. }
                         | Op::Panic { .. }
                         | Op::Expect { .. }
+                        | Op::Proved { .. }
                         | Op::Broken { .. } => {
                             self.stack.frames.last_mut().expect("a frame runs").pc = pc!() as Pc;
                             slowly!(self.slow(*op, &chunk, scope.as_ref(), (nb, vb)));

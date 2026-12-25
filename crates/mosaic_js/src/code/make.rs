@@ -9,6 +9,25 @@ use super::expr::Want;
 use crate::js::tree::{Binary, Prop};
 use crate::js::{self, Name};
 
+/// The most bytes that are written as numbers. In base64 they are shorter, but that needs a function of the runtime.
+const FEW_BYTES: usize = 16;
+
+fn base64(bytes: &[u8]) -> String {
+    const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for group in bytes.chunks(3) {
+        let at = |i: usize| u32::from(group.get(i).copied().unwrap_or(0));
+        let bits = at(0) << 16 | at(1) << 8 | at(2);
+        for i in 0..=group.len() {
+            out.push(char::from(SIGNS[(bits >> (18 - 6 * i) & 63) as usize]));
+        }
+    }
+    while !out.len().is_multiple_of(4) {
+        out.push('=');
+    }
+    out
+}
+
 impl<'p> Gen<'p> {
     pub(super) fn constant(&mut self, c: &Const, ty: TyId) -> js::Expr {
         match c {
@@ -20,9 +39,19 @@ impl<'p> Gen<'p> {
             Const::Int(i) => js::Expr::Num(*i as f64),
             Const::Float(x) => js::Expr::Num(*x),
             Const::Char(c) => js::Expr::int(u32::from(*c).into()),
-            Const::Str(text) => js::Expr::Str(*text),
+            Const::Str(text) => self.text(*text),
             Const::Color(c) => js::Expr::int((*c).into()),
             Const::Void => js::Expr::Undefined,
+            Const::Bytes(bytes) if bytes.len() <= FEW_BYTES => js::Expr::Array(
+                bytes
+                    .iter()
+                    .map(|byte| js::Expr::int((*byte).into()))
+                    .collect(),
+            ),
+            Const::Bytes(bytes) => {
+                let text = js::Expr::str(&base64(bytes));
+                self.call("bytesFrom", vec![text], Span::default())
+            }
         }
     }
 

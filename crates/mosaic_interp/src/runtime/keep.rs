@@ -37,7 +37,7 @@ pub struct InstanceState {
     pub path: String,
     /// Its component.
     pub component: Symbol,
-    /// Its cells in the order of the source, except for computed ones that nobody has read.
+    /// Its cells in the order of the source, except for computed ones that nobody has read or whose code would stop the program.
     pub cells: Vec<CellState>,
 }
 
@@ -169,6 +169,9 @@ impl Runtime {
         }
         let cell = &self.program.comps[scope.plan.comp].cells[id];
         let slot = scope.cells.get(place.index as usize)?;
+        if slot.has_no_value() {
+            return None;
+        }
         let kind = match &cell.kind {
             CellKind::Prop => CellRole::Property,
             CellKind::State(_) => CellRole::State,

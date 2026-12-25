@@ -3,6 +3,9 @@
 //! They are one file to which changes are only added, so that a change takes one short write, whatever else is kept. Each record says how long
 //! it is and has a checksum: after a crash in the middle of a write everything before it is still there. When most of the file is about texts
 //! that aren't there any more, it is written anew.
+//!
+//! A text that there is no room for is dropped. If the app may not write at all, changes wait for a time when it may, and are there until the
+//! program ends. Both are a [`Problem`], which the program sees as `storage.problem`.
 
 #[cfg(not(target_family = "wasm"))]
 use std::collections::BTreeMap;
@@ -15,8 +18,9 @@ use std::path::{Path, PathBuf};
 
 #[cfg(not(target_family = "wasm"))]
 use super::watch::{self, State};
-use crate::abi::{Op, TextRef};
+use crate::abi::{NO_CASE, Op, TextRef};
 use crate::core::{borrow, give_new};
+use crate::runtime::with;
 #[cfg(not(target_family = "wasm"))]
 use std::sync::{Mutex, PoisonError};
 
@@ -33,13 +37,39 @@ const HEAD: usize = 12;
 #[cfg(not(target_family = "wasm"))]
 const WASTE: usize = 64 << 10;
 
+/// Why the last change couldn't be kept, as `mos_surroundings` has it: `StorageProblem?` of the program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum Problem {
+    #[default]
+    None = NO_CASE,
+    /// There is no room.
+    Full = 0,
+    /// The system doesn't allow it.
+    Refused,
+}
+
+impl Problem {
+    #[cfg(not(target_family = "wasm"))]
+    fn of(why: &io::Error) -> Self {
+        use io::ErrorKind::{FileTooLarge, QuotaExceeded, StorageFull};
+        match why.kind() {
+            StorageFull | QuotaExceeded | FileTooLarge => Self::Full,
+            _ => Self::Refused,
+        }
+    }
+}
+
 /// The texts of this app.
 #[cfg(not(target_family = "wasm"))]
 #[derive(Default)]
 pub(crate) struct Storage {
     all: BTreeMap<String, String>,
+    /// Changes that aren't in the file, because the app may not write.
+    waiting: BTreeMap<String, Option<String>>,
     /// Nothing if they are only kept while the program runs.
     path: Option<PathBuf>,
+    problem: Problem,
 }
 
 /// FNV-1a: it only has to find writes that were cut off.
@@ -94,8 +124,8 @@ impl Storage {
     /// Reads what is there.
     pub fn load(path: Option<PathBuf>) -> Self {
         let mut storage = Self {
-            all: BTreeMap::new(),
             path,
+            ..Self::default()
         };
         let Some(path) = storage.path.clone() else {
             return storage;
@@ -104,7 +134,7 @@ impl Storage {
             Ok(bytes) => bytes,
             Err(why) => {
                 if why.kind() != io::ErrorKind::NotFound {
-                    storage.warn("can't be read", &why);
+                    storage.warn("storage.failed", "the values can't be read", &why);
                 }
                 return storage;
             }
@@ -119,17 +149,15 @@ impl Storage {
         if (good < bytes.len() || bytes.len() > 2 * live + WASTE)
             && let Err(why) = storage.write_anew(&path, bytes.len())
         {
-            storage.warn("can't be written", &why);
+            storage.warn("storage.failed", "the values can't be written anew", &why);
         }
         storage
     }
 
-    fn warn(&self, what: &str, why: &io::Error) {
-        let path = self.path.as_deref().unwrap_or(Path::new(""));
-        crate::stop::warn(
-            "storage.failed",
-            &format!("{} {what}: {why}", path.display()),
-        );
+    fn warn(&self, code: &str, what: &str, why: &io::Error) {
+        let path = self.path.as_deref().map(Path::display);
+        let of = path.map_or_else(String::new, |path| format!(", in {path}"));
+        crate::stop::warn_here(code, &format!("{what}{of}: {why}"));
     }
 
     /// Takes all records, and says how many bytes were right.
@@ -174,12 +202,13 @@ impl Storage {
         super::files::replace(path, &out).map(drop)
     }
 
-    /// Those of these keys whose texts somebody else has changed. They are the new ones here then.
+    /// Those of these keys whose texts somebody else has changed. They are the new ones here then. A change that still waits isn't in the file, so
+    /// it isn't compared.
     fn take_changes(&mut self, keys: &[String], bytes: &[u8]) -> Vec<String> {
         let mut new = Self::default();
         new.read(bytes);
         let mut changed = Vec::new();
-        for key in keys {
+        for key in keys.iter().filter(|key| !self.waiting.contains_key(*key)) {
             let text = new.all.remove(key);
             if self.all.get(key) != text.as_ref() {
                 match text {
@@ -192,20 +221,25 @@ impl Storage {
         changed
     }
 
-    /// Adds a record to the file.
-    fn note(&self, key: &str, text: Option<&str>) -> io::Result<()> {
+    /// Adds a record to the file for each change that waits.
+    fn write_waiting(&self) -> io::Result<()> {
         let Some(path) = &self.path else {
-            return Ok(());
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "there is no folder for the files of the app",
+            ));
         };
         let _lock = Self::lock(path)?;
         // Opened each time, because another program may have written the file anew.
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        let mut out = Vec::with_capacity(MAGIC.len() + HEAD + key.len());
+        let mut out = Vec::new();
         let length = file.metadata()?.len();
         if length == 0 {
             out.extend(MAGIC);
         }
-        record(&mut out, key, text);
+        for (key, text) in &self.waiting {
+            record(&mut out, key, text.as_deref());
+        }
         file.write_all(&out).inspect_err(|_| {
             // The disk can be full in the middle. What comes after a part of a record would never be read. Windows wants another handle for this.
             let whole = OpenOptions::new().write(true).open(path);
@@ -217,30 +251,52 @@ impl Storage {
         self.all.get(key).map(String::as_str)
     }
 
-    pub fn set(&mut self, key: &str, text: &str) {
-        if self.get(key) == Some(text) {
-            return;
-        }
+    pub fn set(&mut self, key: &str, text: &str) -> Problem {
         if key.len() >= REMOVED as usize || text.len() >= REMOVED as usize {
-            return crate::stop::warn("storage.full", "a text of 4 GB doesn't fit");
+            crate::stop::warn_here("storage.full", "a text of 4 GB doesn't fit");
+            self.problem = Problem::Full;
+            return self.problem;
         }
-        match self.note(key, Some(text)) {
-            Ok(()) => {
-                self.all.insert(key.to_owned(), text.to_owned());
-            }
-            Err(why) => self.warn("can't be written", &why),
-        }
+        self.change(key, Some(text))
     }
 
-    pub fn remove(&mut self, key: &str) {
-        if self.all.contains_key(key) {
-            match self.note(key, None) {
-                Ok(()) => {
-                    self.all.remove(key);
+    pub fn remove(&mut self, key: &str) -> Problem {
+        self.change(key, None)
+    }
+
+    fn change(&mut self, key: &str, text: Option<&str>) -> Problem {
+        // Something that is there already can still show that writing works again.
+        if self.problem == Problem::None && self.get(key) == text {
+            return self.problem;
+        }
+        let earlier = self.waiting.insert(key.to_owned(), text.map(str::to_owned));
+        let before = self.problem;
+        self.problem = Problem::None;
+        match self.write_waiting() {
+            Ok(()) => self.waiting.clear(),
+            Err(why) => {
+                self.problem = Problem::of(&why);
+                if self.problem == Problem::Full {
+                    // What it was before waits as it did.
+                    match earlier {
+                        Some(text) => self.waiting.insert(key.to_owned(), text),
+                        None => self.waiting.remove(key),
+                    };
+                    let what = format!("there is no room for {key:?}, which is dropped");
+                    self.warn("storage.full", &what, &why);
+                    return self.problem;
                 }
-                Err(why) => self.warn("can't be written", &why),
+                if before != self.problem {
+                    let what = "nothing can be written, so changes last until the program ends";
+                    self.warn("storage.refused", what, &why);
+                }
             }
         }
+        match text {
+            Some(text) => self.all.insert(key.to_owned(), text.to_owned()),
+            None => self.all.remove(key),
+        };
+        self.problem
     }
 }
 
@@ -289,17 +345,35 @@ impl Storage {
         self.0 = crate::front::web::storage_get(key)?;
         Some(&self.0)
     }
-    fn set(&mut self, key: &str, text: &str) {
-        crate::front::web::storage_set(key, text);
+    fn set(&mut self, key: &str, text: &str) -> Problem {
+        let problem = crate::front::web::storage_set(key, text);
+        if problem == Problem::Full {
+            let what = format!("the browser has no room for {key:?}, which is dropped");
+            crate::stop::warn_here("storage.full", &what);
+        }
+        problem
     }
-    fn remove(&mut self, key: &str) {
-        crate::front::web::storage_remove(key);
+    fn remove(&mut self, key: &str) -> Problem {
+        crate::front::web::storage_remove(key)
     }
 }
 
 #[cfg(target_family = "wasm")]
 fn with_storage<R>(f: impl FnOnce(&mut Storage) -> R) -> R {
     f(&mut Storage::default())
+}
+
+/// Lets the program know if this is something else than the last time, in a turn after this one.
+fn tell(problem: Problem) {
+    if with(|rt| std::mem::replace(&mut rt.storage_problem, problem)) != problem {
+        #[cfg(target_family = "wasm")]
+        if problem == Problem::Refused {
+            let what =
+                "the browser keeps nothing for this page, so changes last as long as the page";
+            crate::stop::warn_here("storage.refused", what);
+        }
+        crate::ops::arrive(crate::ops::Arrival::StorageProblem);
+    }
 }
 
 /// `storage.get`; null is `none`.
@@ -321,7 +395,7 @@ pub unsafe extern "C" fn mos_storage_get(key: TextRef) -> TextRef {
 pub unsafe extern "C" fn mos_storage_set(key: TextRef, value: TextRef) {
     // SAFETY: the caller promises it.
     let (key, value) = unsafe { (borrow(key), borrow(value)) };
-    with_storage(|storage| storage.set(key, value));
+    tell(with_storage(|storage| storage.set(key, value)));
 }
 
 /// `storage.remove`
@@ -332,7 +406,7 @@ pub unsafe extern "C" fn mos_storage_set(key: TextRef, value: TextRef) {
 pub unsafe extern "C" fn mos_storage_remove(key: TextRef) {
     // SAFETY: the caller promises it.
     let key = unsafe { borrow(key) };
-    with_storage(|storage| storage.remove(key));
+    tell(with_storage(|storage| storage.remove(key)));
 }
 
 /// `storage.changed`
@@ -401,6 +475,79 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// The file is something that has no room for anything.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_text_without_room_is_dropped() {
+        let folder = Folder::new("storage-full");
+        let (file, aside) = (folder.0.join("storage"), folder.0.join("aside"));
+        let mut storage = folder.load();
+        assert_eq!(storage.set("a", "1"), Problem::None);
+        fs::rename(&file, &aside).unwrap();
+        std::os::unix::fs::symlink("/dev/full", &file).unwrap();
+        assert_eq!(storage.set("a", "2"), Problem::Full);
+        assert_eq!(storage.set("b", "2"), Problem::Full);
+        assert_eq!((storage.get("a"), storage.get("b")), (Some("1"), None));
+        assert_eq!(storage.remove("a"), Problem::Full);
+        assert_eq!(storage.get("a"), Some("1"));
+        fs::remove_file(&file).unwrap();
+        fs::rename(&aside, &file).unwrap();
+        // The same text as before shows it, too.
+        assert_eq!(storage.set("a", "1"), Problem::None);
+        assert_eq!(storage.set("b", "3"), Problem::None);
+        assert_eq!(folder.load().all, storage.all);
+    }
+
+    #[test]
+    fn changes_wait_until_the_app_may_write() {
+        let folder = Folder::new("storage-refused");
+        let mut storage = folder.load();
+        storage.set("a", "1");
+        storage.set("b", "1");
+        // Nobody can write to a folder as if it were a file, not even the administrator.
+        let (file, aside) = (folder.0.join("storage"), folder.0.join("aside"));
+        fs::rename(&file, &aside).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert_eq!(storage.set("a", "2"), Problem::Refused);
+        assert_eq!(storage.remove("b"), Problem::Refused);
+        assert_eq!((storage.get("a"), storage.get("b")), (Some("2"), None));
+        fs::remove_dir(&file).unwrap();
+        fs::rename(&aside, &file).unwrap();
+        assert_eq!(folder.load().get("a"), Some("1"));
+        assert_eq!(storage.set("c", "3"), Problem::None);
+        let again = folder.load();
+        assert_eq!(again.all, storage.all);
+        assert_eq!((again.get("a"), again.get("b")), (Some("2"), None));
+        let mut nowhere = Storage::load(None);
+        assert_eq!(nowhere.set("a", "1"), Problem::Refused);
+        assert_eq!(nowhere.get("a"), Some("1"));
+    }
+
+    /// What waits is newer than what is in the file, whoever has written that.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_change_that_waits_stays() {
+        let folder = Folder::new("storage-waits");
+        let (file, aside) = (folder.0.join("storage"), folder.0.join("aside"));
+        let mut storage = folder.load();
+        storage.set("a", "1");
+        fs::rename(&file, &aside).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert_eq!(storage.set("a", "2"), Problem::Refused);
+        let bytes = fs::read(&aside).unwrap();
+        assert!(storage.take_changes(&["a".to_owned()], &bytes).is_empty());
+        assert_eq!(storage.get("a"), Some("2"));
+        // One for which there is no room afterwards doesn't take its place.
+        fs::remove_dir(&file).unwrap();
+        std::os::unix::fs::symlink("/dev/full", &file).unwrap();
+        assert_eq!(storage.set("a", "3"), Problem::Full);
+        assert_eq!(storage.get("a"), Some("2"));
+        fs::remove_file(&file).unwrap();
+        fs::rename(&aside, &file).unwrap();
+        assert_eq!(storage.set("b", "1"), Problem::None);
+        assert_eq!(folder.load().all, storage.all);
     }
 
     #[test]

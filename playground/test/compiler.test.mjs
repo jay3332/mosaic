@@ -47,6 +47,27 @@ test('only the last check counts', async () => {
   assert.equal((await outline).files.length, 1);
 });
 
+test('what somebody waits for comes first, and only the last question of a kind counts', async t => {
+  const { compiler } = begin(), said = [];
+  if (!(await compiler.ready).requests.includes('ask')) return t.skip('mosaic.wasm has no `ask`');
+  const text = 'func add(a: int) -> int = a\nconst b = add(1)\n', position = { line: 1, character: 11 }, about = { textDocument: { uri: 'play:///main.mos' }, position };
+  /** @param {string} name @param {Promise<any>} asked */
+  const note = async (name, asked) => {
+    const answer = await asked;
+    if (answer !== undefined) said.push(name);
+    return answer;
+  };
+  const all = [note('outline', compiler.outline(main(text))), note('check', compiler.check(main(text))), note('old hover', compiler.ask(main(text), 'textDocument/hover', about)), note('hover', compiler.ask(main(text), 'textDocument/hover', about)),
+    note('definition', compiler.ask(main(text), 'textDocument/definition', about)), note('one', compiler.ask(main(text), 'textDocument/completion', about, { isLast: false })), note('two', compiler.ask(main(text), 'textDocument/completion', about, { isLast: false }))];
+  const [, , , hover, [definition]] = await Promise.all(all);
+  // The first one was on its way already.
+  assert.deepEqual(said, ['outline', 'hover', 'definition', 'one', 'two', 'check']);
+  assert.match(hover.contents.value, /func add/);
+  assert.deepEqual(definition.range.start, { line: 0, character: 5 });
+  // An answer that is an error is none.
+  assert.equal(await compiler.ask(main(text), 'textDocument/nothing', {}), undefined);
+});
+
 test('after a stop it goes on', async () => {
   const { compiler, threads } = begin();
   await assert.rejects(compiler.stop(), error => kind('stopped')(error) && /somebody asked for it/.test(error.message));

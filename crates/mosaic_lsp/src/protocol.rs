@@ -3,6 +3,7 @@
 use mosaic_base::json::Json;
 use mosaic_base::source::SourceFile;
 use mosaic_base::{FileId, Span, obj};
+use mosaic_tools::files::{line_break, with_breaks};
 use mosaic_tools::position::{self, EditorPosition};
 
 /// What a request gives.
@@ -11,6 +12,8 @@ pub type Reply = Result<Json, Problem>;
 /// Why a request has no answer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Problem {
+    /// The client hasn't said yet who it is.
+    TooEarly,
     /// Nobody waits for the answer any more.
     Canceled,
     /// The document has changed, so the answer would be wrong.
@@ -29,6 +32,7 @@ impl Problem {
     /// The error that the client gets.
     pub fn json(&self) -> Json {
         let (code, message) = match self {
+            Self::TooEarly => (-32002, "`initialize` comes first"),
             Self::Canceled => (-32800, "canceled"),
             Self::Changed => (-32801, "the document has changed"),
             Self::Invalid(message) => (-32602, message.as_str()),
@@ -69,6 +73,8 @@ pub struct Client {
     pub prepare_rename: bool,
     /// Files can be watched for the server.
     pub watches_files: bool,
+    /// Also those outside of the folders that are open, by a pattern that says from where it counts.
+    pub watches_elsewhere: bool,
 }
 
 impl Client {
@@ -94,6 +100,7 @@ impl Client {
             links: is("textDocument.definition.linkSupport"),
             prepare_rename: is("textDocument.rename.prepareSupport"),
             watches_files: is("workspace.didChangeWatchedFiles.dynamicRegistration"),
+            watches_elsewhere: is("workspace.didChangeWatchedFiles.relativePatternSupport"),
         }
     }
 }
@@ -132,8 +139,14 @@ pub fn read_range(json: &Json, file: &SourceFile, id: FileId) -> Result<Span, Pr
     Ok(position::span(file, id, end("start")?, end("end")?))
 }
 
-/// The edit that puts a text in the place of another.
+/// The edit that puts a text in the place of another, with the line breaks of the file.
 pub fn text_edit(file: &SourceFile, span: Span, text: &str) -> Json {
+    exact_edit(file, span, &with_breaks(text, line_break(&file.text)))
+}
+
+/// The edit that puts a text in the place of another as it is, for one that has the line breaks of the file already. It can
+/// begin in the middle of one.
+pub fn exact_edit(file: &SourceFile, span: Span, text: &str) -> Json {
     obj! { "range" => range(file, span), "newText" => text }
 }
 

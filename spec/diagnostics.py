@@ -23,7 +23,16 @@ OUTPUT = SPEC / "src/generated/codes.typ"
 
 CODE = r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*"
 # Written like codes in the design, but members of values.
-MEMBERS = {"call.deps", "view.events"}
+MEMBERS = {
+    "asset.bytes",
+    "asset.names",
+    "asset.text",
+    "asset.value",
+    "call.deps",
+    "markdown.files",
+    "storage.problem",
+    "view.events",
+}
 
 
 def fail(message):

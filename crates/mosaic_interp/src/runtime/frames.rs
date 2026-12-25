@@ -106,6 +106,8 @@ impl Runtime {
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
         self.frame_count += 1;
+        self.notice_storage();
+        self.notice_fonts(window);
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {

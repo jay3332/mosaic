@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Compares the layout engine with chapter 11 of the specification, as `layout.py` transcribes it, on random trees.
 
-    python3 spec/model/check_layout.py [FIRST [COUNT]]
+    python3 spec/model/check_layout.py [FIRST [COUNT [grids]]]
 
+With `grids`, half of the containers are a `Grid`.
 Prints the smallest tree whose boxes differ and what each side says about it.
 """
 
@@ -16,16 +17,16 @@ from layout import check
 ROOT = Path(__file__).resolve().parents[2]
 PLAIN = {
     "min_width": None, "max_width": None, "min_height": None, "max_height": None, "fill": 0, "aspect": 0, "pad": [0] * 4, "border": [0] * 4,
-    "gap": 0, "line_gap": None, "columns": ["count", 1], "column_span": 1, "row_span": 1, "align": None, "align_self": None, "justify": "Start",
+    "gap": 0, "line_gap": None, "columns": ["count", 1], "rows": [], "column_span": 1, "row_span": 1, "align": None, "align_self": None, "justify": "Start",
     "axis": "v", "words": [], "lh": 0, "ascent": 0, "cut": False, "picture": [0, 0], "program": "Masonry", "hidden": False,
     "clip": False, "one_line": None, "uses_width": False, "uses_height": False,
 }
 
 
 def main():
-    first, count = (sys.argv[1:] + ["1", "3000"][len(sys.argv) - 1 :])[:2]
+    first, count, *more = sys.argv[1:] + ["1", "3000"][len(sys.argv) - 1 :]
     trees = subprocess.Popen(
-        ["cargo", "run", "--quiet", "--release", "-p", "mosaic_layout", "--example", "trees", "--", first, count],
+        ["cargo", "run", "--quiet", "--release", "-p", "mosaic_layout", "--example", "trees", "--", first, count, *more],
         cwd=ROOT, stdout=subprocess.PIPE, text=True,
     )
     wrong = total = 0

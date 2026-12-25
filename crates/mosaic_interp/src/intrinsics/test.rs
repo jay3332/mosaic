@@ -93,6 +93,7 @@ pub(super) const TABLE: &Table = &[
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
     ("testview.resize", Now(resize)),
+    ("testview.restart", Now(restart)),
     (
         "testview.settle",
         Now(|cx, a| cx.settle(window(&a[0])).map(|()| Value::Void)),
@@ -115,6 +116,7 @@ pub(super) const TABLE: &Table = &[
         "testview.text",
         Now(|cx, a| Ok(testing::text(cx.scene(window(&a[0]))?, None).into())),
     ),
+    ("testview.title", Now(|cx, a| cx.title(window(&a[0])))),
     (
         "testview.type",
         Now(|cx, a| keys(cx, a, |hands, a| hands.type_text(a[1].as_str()))),
@@ -124,7 +126,7 @@ pub(super) const TABLE: &Table = &[
 /// The number of the window of a `TestView`.
 fn window(view: &Value) -> u32 {
     match view.as_handle() {
-        Handle::TestView(window) => *window,
+        Handle::TestView(window) => window.get(),
         other => unreachable!("{other:?} instead of a TestView"),
     }
 }
@@ -248,7 +250,7 @@ fn role(value: &Value) -> Role {
 /// Where to look: in a window, or in a view of it.
 fn place(cx: &mut Cx<'_>, value: &Value) -> Result<(u32, Option<NodeId>), Trap> {
     if let Handle::TestView(window) = value.as_handle() {
-        return Ok((*window, None));
+        return Ok((window.get(), None));
     }
     found(cx, value).map(|(window, view)| (window, Some(view)))
 }
@@ -323,6 +325,14 @@ fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 fn resize(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let [width, height] = [1, 2].map(|i| args[i].as_float() as f32);
     cx.resize(window(&args[0]), Size::new(width, height))?;
+    Ok(Value::Void)
+}
+
+fn restart(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let Handle::TestView(window) = args[0].as_handle() else {
+        unreachable!("{:?} instead of a TestView", args[0]);
+    };
+    cx.runtime.restart(window)?;
     Ok(Value::Void)
 }
 

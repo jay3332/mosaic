@@ -53,8 +53,18 @@ pub(crate) struct Slot {
     pub marked: Cell<u64>,
     /// For computed values: when the code ran last. 0 before that, and [`GIVEN`] for a property with an argument.
     pub seen: Cell<u64>,
-    /// For computed values: up to when it is known that nothing has changed.
+    /// For computed values: up to when it is known that nothing has changed. With [`NO_VALUE`] added if the code stopped when it ran last.
     pub checked: Cell<u64>,
+}
+
+/// Added to [`Slot::checked`] while a computed value has no value, because its code stops. The program goes on until somebody reads it.
+pub(crate) const NO_VALUE: u64 = 1 << 63;
+
+impl Slot {
+    /// Whether this is a computed value whose code stopped when it ran last. What is in the slot then is old.
+    pub fn has_no_value(&self) -> bool {
+        self.checked.get() & NO_VALUE != 0
+    }
 }
 
 /// When a piece of code in a view ran.

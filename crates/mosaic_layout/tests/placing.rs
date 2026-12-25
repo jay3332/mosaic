@@ -408,6 +408,7 @@ fn terminals_round_to_cells() {
         border: Edges::all(1.0),
         gap: 11.0,
         columns: Tracks::List([Extent::Px(20.0), Extent::Fill(1.0)].into()),
+        rows: Some(vec![Extent::Px(20.0), Extent::Px(50.0), Extent::Hug].into()),
         ..LayoutStyle::default()
     };
     let cells = style.quantized(NodeKind::Grid, Cell::TERMINAL);
@@ -424,6 +425,8 @@ fn terminals_round_to_cells() {
         cells.columns,
         Tracks::List([Extent::Px(24.0), Extent::Fill(1.0)].into())
     );
+    let rows = vec![Extent::Px(16.0), Extent::Px(48.0), Extent::Hug];
+    assert_eq!(cells.rows, Some(rows.into()));
     // Doing it again changes nothing.
     let twice = cells.quantized(NodeKind::Grid, Cell::TERMINAL);
     assert_eq!(format!("{twice:?}"), format!("{cells:?}"));

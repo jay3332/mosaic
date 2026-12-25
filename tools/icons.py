@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Writes std/icons/lucide.mos from the `lucide-static` npm package.
+"""Writes std/icons/lucide.mos from the `lucide-static` npm package, and std/icons/all.mos with a list of what is in there.
 
     npm pack lucide-static && tar xzf lucide-static-*.tgz
     python3 -I tools/icons.py package std/icons/lucide.mos
     mosaic fmt std/icons/lucide.mos
 
-Every shape of an icon becomes part of one SVG path, so an icon is one string.
+    python3 -I tools/icons.py std/icons/lucide.mos            only the list
+
+Every shape of an icon becomes part of one SVG path, so an icon is one string. The list has names, so no drawing is there twice.
 """
 
 import json
 import re
 import sys
+import textwrap
 from pathlib import Path
 
 KEYWORDS = set(
@@ -137,7 +140,41 @@ def aliases(package, nodes) -> dict:
     return out
 
 
+def write_list(icons):
+    """The list of all icons, beside the file with their drawings."""
+    names = re.findall(r"^  const (\w+): IconData = ", icons.read_text(), re.MULTILINE)
+    lines = [
+        "//! All icons in one list, for a program that lets people choose one. Made by tools/icons.py.",
+        "//!",
+        "//! A program gets the drawings of the icons that it names, and this names all of them. They are a third of a megabyte, so the module is only",
+        "//! there for those who import it. `name` is what Lucide calls an icon, such as `arrow-down` for `.arrow_down`.",
+        "//!",
+        "//! ```mosaic",
+        "//! import std.icons.all.{icons}",
+        "//!",
+        "//! component Icons {",
+        '//!   state wanted = ""',
+        "//!   Column {",
+        '//!     SearchField(value: bind wanted, label: "Icons")',
+        "//!     for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) }",
+        "//!   }",
+        "//! }",
+        "//! ```",
+        "",
+        "/// Every icon, in the order of their names.",
+        "export const icons: List<IconData> = [",
+        *textwrap.wrap(" ".join(f".{name}," for name in names), 110, initial_indent="  ", subsequent_indent="  "),
+        "]",
+    ]
+    out = icons.with_name("all.mos")
+    out.write_text("\n".join(lines) + "\n")
+    print(f"{len(names)} names, {out.stat().st_size} bytes")
+
+
 def main():
+    if len(sys.argv) == 2:
+        write_list(Path(sys.argv[1]))
+        return
     package, out = Path(sys.argv[1]), Path(sys.argv[2])
     nodes = json.loads((package / "icon-nodes.json").read_text())
     tags = json.loads((package / "tags.json").read_text())
@@ -175,7 +212,8 @@ def main():
         lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}"{', mirrored: true' if is_mirrored else ''})')
     lines.append("}")
     out.write_text("\n".join(lines) + "\n")
-    print(f"{len(nodes)} icons, {out.stat().st_size} bytes")
+    print(f"{len(nodes)} icons and {len(FOLLOWING)} that follow the line, {out.stat().st_size} bytes")
+    write_list(out)
 
 
 main()

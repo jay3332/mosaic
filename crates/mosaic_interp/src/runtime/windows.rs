@@ -4,15 +4,16 @@ use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
-use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
+use mosaic_scene::{Font, Host, Input, NodeId, Room, Ruler, Scene, Size, StyleId, TextSize};
 
 use super::page::Titled;
+use super::tests::Rendered;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, StorageProblem};
 use crate::value::Theme;
 use crate::views::{NodeView, Root};
-use crate::{Code, Trap, Value};
+use crate::{Code, Str, Trap, Value};
 
 /// A window with what it shows.
 pub(super) struct Window {
@@ -22,12 +23,17 @@ pub(super) struct Window {
     pub is_closed: bool,
     /// The rendered component of a test, which is kept for its events.
     pub heard: Option<Rc<Scope>>,
+    /// What a test has rendered here.
+    pub rendered: Option<Rc<Rendered>>,
     /// Which view each node belongs to, by the place of the node in the scene.
     pub nodes: Vec<Option<Rc<NodeView>>>,
     /// The styles of the program that the scene knows.
     pub styles: Vec<Option<StyleId>>,
     pub text_style: Option<StyleId>,
     pub around: Around,
+    pub ruler: Ruler,
+    /// The state of its fonts that the program knows.
+    pub generation: u32,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
     /// The title that a component has given it, and which one and when that was.
@@ -50,6 +56,8 @@ pub(super) struct Around {
     pub reduced_motion: bool,
     pub can_hover: bool,
     pub rtl: bool,
+    /// How often the fonts have changed.
+    pub fonts: i64,
     /// In place of the themes of the app.
     pub theme: Option<Theme>,
     /// When any of this changed last.
@@ -104,6 +112,19 @@ pub struct WindowInfo {
 impl Window {
     fn size(&self) -> Size {
         Size::new(self.around.width as f32, self.around.height as f32)
+    }
+}
+
+/// Why values can't be stored: what the program knows, and what is so since it tried it last.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Storage {
+    pub known: Option<StorageProblem>,
+    now: Option<StorageProblem>,
+}
+
+impl Storage {
+    fn is_known(&self) -> bool {
+        self.known == self.now
     }
 }
 
@@ -226,14 +247,19 @@ impl Runtime {
             reduced_motion: look.reduced_motion,
             can_hover: look.can_hover,
             rtl,
+            fonts: 0,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
         };
+        let ruler = scene.ruler();
         self.windows.push(Window {
+            generation: ruler.generation(),
+            ruler,
             scene,
             top: None,
             is_closed: false,
             heard: None,
+            rendered: None,
             nodes: Vec::new(),
             styles: Vec::new(),
             text_style: None,
@@ -403,6 +429,71 @@ impl Runtime {
         self.windows[window as usize].around.dark
     }
 
+    /// Lets the program follow if a window has other fonts than before, as a terminal has when it turns out how it shows text.
+    pub(super) fn notice_fonts(&mut self, window: u32) {
+        let place = &mut self.windows[window as usize];
+        let generation = place.ruler.generation();
+        if place.generation == generation {
+            return;
+        }
+        place.generation = generation;
+        self.turn("other fonts", |rt| {
+            rt.windows[window as usize].around.fonts += 1;
+            rt.environment_is_new(window);
+            Ok(())
+        });
+    }
+
+    /// `storage.set` and `storage.remove`.
+    pub(crate) fn store(&mut self, key: &str, value: Option<&Str>) {
+        self.platform.store(key, value);
+        self.storage.now = self.platform.storage_problem();
+    }
+
+    /// Lets the program follow if storing values doesn't work any more, or works again. True if that was so.
+    pub(super) fn notice_storage(&mut self) -> bool {
+        if self.storage.is_known() {
+            return false;
+        }
+        self.storage.known = self.storage.now;
+        self.turn("a problem with storage", |rt| {
+            let stamp = rt.now.next();
+            rt.nowhere.changed = stamp;
+            for window in &mut rt.windows {
+                window.around.changed = stamp;
+            }
+            // Services belong to every window, and are there without any.
+            for window in 0..rt.windows.len().max(1) as u32 {
+                rt.tops()
+                    .iter()
+                    .for_each(|top| mark_environment(top, window));
+            }
+            Ok(())
+        });
+        true
+    }
+
+    /// How large a text is in the window of an instance, or in the first one for code outside of any.
+    pub(crate) fn measure(
+        &mut self,
+        scope: Option<&Rc<Scope>>,
+        text: &str,
+        font: &Font,
+        room: Room,
+    ) -> TextSize {
+        let window = scope.map_or(0, |scope| scope.inst().window as usize);
+        let at = if window < self.windows.len() {
+            window
+        } else {
+            0
+        };
+        let ruler = match self.windows.get_mut(at) {
+            Some(window) => &mut window.ruler,
+            None => (self.ruler).get_or_insert_with(|| Scene::new((self.fonts)()).ruler()),
+        };
+        ruler.measure(text, font, room)
+    }
+
     /// Notes everything that depends on facts about a window.
     fn environment_is_new(&mut self, window: u32) {
         let stamp = self.now.next();
@@ -432,7 +523,8 @@ impl Runtime {
             };
             let items = [crate::views::Item::Comp(top.clone())];
             let done = rt.remove_items(&items, window);
-            rt.windows[window as usize].top = None;
+            let window = &mut rt.windows[window as usize];
+            (window.top, window.rendered) = (None, None);
             done
         });
     }
@@ -455,18 +547,26 @@ impl Runtime {
         self.turn("the end of the services", |rt| {
             // One that is made by a `defer` here is the last then.
             while let Some(service) = rt.services.last().cloned() {
-                rt.remove_scope(&service)?;
-                rt.services.retain(|other| !Rc::ptr_eq(other, &service));
+                rt.end_service(&service)?;
             }
             Ok(())
         });
+    }
+
+    pub(super) fn end_service(&mut self, service: &Rc<Scope>) -> Result<(), Trap> {
+        self.remove_scope(service)?;
+        self.services.retain(|other| !Rc::ptr_eq(other, service));
+        Ok(())
     }
 
     // Time and answers
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty() || self.has_work();
+        let waiting = !self.frame_waiters.is_empty()
+            || !self.known.is_empty()
+            || !self.storage.is_known()
+            || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -480,6 +580,7 @@ impl Runtime {
         self.pass_time(now);
         self.fire_timers(None);
         self.go_on_with_known();
+        self.notice_storage();
         self.slice_works();
     }
 
@@ -579,6 +680,9 @@ fn mark_environment(scope: &Rc<Scope>, window: u32) {
     if scope.inst().window == window || scope.inst().root.is_none() {
         if scope.inst.is_some() {
             super::changes::mark(scope, &scope.plan.environment_readers);
+            if scope.plan.has_facts {
+                super::changes::touch(scope);
+            }
         }
     } else {
         return;

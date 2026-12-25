@@ -688,14 +688,21 @@ impl Gen {
                 let a = self.fixed_of(&ty, d);
                 Expr::new(Kind::Negate(boxed(a)), ty)
             }
-            5 if dim == Dim::Px => {
+            5 if matches!(dim, Dim::Px | Dim::Deg | Dim::Time) => {
                 let a = self.fixed_of(&ty, d);
                 match self.rng.below(3) {
-                    0 => self.lib(a, "abs", Vec::new(), ty),
-                    1 => self.lib(a, "rounded", Vec::new(), ty),
-                    _ => {
+                    0 if dim == Dim::Px => self.lib(a, "abs", Vec::new(), ty),
+                    1 if dim != Dim::Deg => {
                         let args = vec![self.expr(&ty, d), self.expr(&ty, d)];
                         self.lib(a, "clamp", args, ty)
+                    }
+                    _ => {
+                        let name = *self.rng.pick(&["floor", "ceil", "rounded"]);
+                        let mut step = Vec::new();
+                        if self.chance(50) {
+                            step.push(self.expr(&ty, d));
+                        }
+                        self.lib(a, name, step, ty)
                     }
                 }
             }

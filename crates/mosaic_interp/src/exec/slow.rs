@@ -10,6 +10,7 @@ use crate::context::{Cx, Outside};
 use crate::foreign;
 use crate::instance::Scope;
 use crate::intrinsics::{Intrinsic, Wait};
+use crate::proofs;
 use crate::stack::Frame;
 use crate::task::{Body, Pending, State, Task, Told};
 use crate::value::{Block, Callee, Closure, View};
@@ -371,6 +372,19 @@ impl Runtime {
                     trap = trap.with_message(message).with_sides([a, b]);
                 }
                 Err(trap)
+            }
+            Op::Proved { s, ty } => {
+                let value = self.stack.values[vb + s as usize].clone();
+                let span = self.span_here(chunk);
+                let mut cx = Cx {
+                    runtime: self,
+                    outside: Outside::Nothing,
+                    scope,
+                    func: FuncId(0),
+                    span,
+                };
+                proofs::look(&mut cx, ty, &value)?;
+                Ok(Next::Same)
             }
             Op::Broken { k } => Err(Trap::new(
                 Code::Unsupported,

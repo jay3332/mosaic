@@ -452,9 +452,18 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() == values
-                        && self.applies(&member, Some(at), written, env).is_ok()
-                    {
+                    if member.kind.is_for_values() != values {
+                        continue;
+                    }
+                    let is_for = match self.applies(&member, Some(at), written, env) {
+                        Ok(_) => true,
+                        // `Map` alone says nothing about its keys.
+                        Err(Unfit::Bound(arg, _)) => {
+                            !values && matches!(self.kind(arg), Ty::Param(..))
+                        }
+                        Err(_) => false,
+                    };
+                    if is_for {
                         names.push(member.name);
                         self.used.lacks_icons |= self.is_part(member.span.file);
                     }

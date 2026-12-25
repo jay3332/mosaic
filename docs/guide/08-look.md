@@ -109,7 +109,7 @@ theme Library {
 }
 ```
 
-A `.ttf` or `.otf` works everywhere. If you also have it as `.woff2` with the same name, pages take that one, because it is smaller. Look at the license of a font before you give it away with your program: most of them want their text beside it, which can be in the same folder.
+A `.ttf`, `.otf` or `.woff2` works everywhere, and one of them is enough. `mosaic build` leaves out the letters that your program never shows, and says so if it can't know them, because people can type for example: then all of them stay. Look at the license of a font before you give it away with your program: most of them want their text beside it. Put it into the same folder, and pages and programs take it along.
 
 ## Under the pointer
 

@@ -1,7 +1,7 @@
 //! Source files and positions in them.
 
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 /// What the name of a file with code ends with. Both mean the same.
 pub const ENDINGS: [&str; 2] = [".mos", ".mosaic"];
@@ -165,7 +165,47 @@ impl SourceFile {
 #[derive(Debug, Clone, Default)]
 pub struct SourceMap {
     files: Vec<SourceFile>,
+    /// Shared with the copies of this map, so that a message of one of them can be shown with another.
+    found: Arc<Found>,
 }
+
+/// The files of [`SourceMap::add_found`]. They stay where they are, so others can keep looking at them while one is added: the chunk `n` has
+/// places for `2ⁿ` of them.
+#[derive(Debug, Default)]
+pub struct Found {
+    chunks: [OnceLock<Box<[OnceLock<FoundFile>]>>; 24],
+}
+
+#[derive(Debug)]
+struct FoundFile {
+    file: SourceFile,
+    place: Option<PathBuf>,
+}
+
+/// The number of the first file that was found.
+const FIRST_FOUND: u32 = 1 << 31;
+
+impl Found {
+    fn slot(&self, at: u32) -> &OnceLock<FoundFile> {
+        let chunk = (at + 1).ilog2();
+        let files = self.chunks[chunk as usize]
+            .get_or_init(|| (0..1 << chunk).map(|_| OnceLock::new()).collect());
+        &files[(at + 1 - (1 << chunk)) as usize]
+    }
+
+    fn get(&self, id: FileId) -> Option<&FoundFile> {
+        self.slot(id.0.checked_sub(FIRST_FOUND)?).get()
+    }
+
+    /// How long all texts are.
+    fn size(&self) -> usize {
+        let files = (0..).map_while(|at| self.slot(at).get());
+        files.map(|found| found.file.text.len()).sum()
+    }
+}
+
+/// How many bytes of files that were found are kept while they change.
+const MOST_FOUND: usize = 50_000_000;
 
 impl SourceMap {
     /// An empty map.
@@ -182,9 +222,53 @@ impl SourceMap {
         let path = std::mem::take(&mut self.files[id.0 as usize].path);
         self.files[id.0 as usize] = SourceFile::new(path, text);
     }
-    /// A file.
+    /// Adds a file that was found while the others were checked, such as one with data that a program is made of. It has no part in
+    /// [`Self::iter`]. The same text at the same path is the same file, however often it is found.
+    ///
+    /// `place` is where it is on this machine, if it is there.
+    pub fn add_found(&self, path: &str, text: &str, place: Option<&Path>) -> FileId {
+        let is_same = |other: &FoundFile| other.file.path == path && *other.file.text == *text;
+        let mut at = 0;
+        loop {
+            let slot = self.found.slot(at);
+            let known = slot.get_or_init(|| FoundFile {
+                file: SourceFile::new(path, text),
+                place: place.map(Path::to_owned),
+            });
+            if is_same(known) {
+                return FileId(FIRST_FOUND + at);
+            }
+            at += 1;
+        }
+    }
+    /// Whether this is one of [`Self::add_found`].
+    pub fn is_found(id: FileId) -> bool {
+        id.0 >= FIRST_FOUND
+    }
+    /// Where a file of [`Self::add_found`] is on this machine.
+    pub fn place_of_found(&self, id: FileId) -> Option<&Path> {
+        self.found.get(id)?.place.as_deref()
+    }
+    /// The files that were found, for a map that comes after this one.
+    pub fn found(&self) -> Arc<Found> {
+        self.found.clone()
+    }
+    /// Goes on with the files that a map before this one has found, so that their ids stay right. If they have become too many, it begins
+    /// anew.
+    pub fn go_on_with(&mut self, found: Arc<Found>) {
+        self.found = if found.size() > MOST_FOUND {
+            Arc::default()
+        } else {
+            found
+        };
+    }
+    /// A file. One that was found and is forgotten by now is empty.
     pub fn file(&self, id: FileId) -> &SourceFile {
-        &self.files[id.0 as usize]
+        static FORGOTTEN: LazyLock<SourceFile> = LazyLock::new(|| SourceFile::new("", ""));
+        if !Self::is_found(id) {
+            return &self.files[id.0 as usize];
+        }
+        self.found.get(id).map_or(&FORGOTTEN, |found| &found.file)
     }
     /// Finds a file by its shown path.
     pub fn find(&self, path: &str) -> Option<FileId> {
@@ -193,7 +277,7 @@ impl SourceMap {
             .position(|f| f.path == path)
             .map(|i| FileId(i as u32))
     }
-    /// Every file.
+    /// Every file that was added, without those that were [found](Self::add_found).
     pub fn iter(&self) -> impl Iterator<Item = (FileId, &SourceFile)> {
         self.files
             .iter()
@@ -227,6 +311,39 @@ mod tests {
             assert!(is_code(name) && is_code_at(Path::new(name)), "{name}");
         }
         assert!(!is_code_at(Path::new("a/.mos")));
+    }
+
+    #[test]
+    fn files_that_are_found() {
+        let mut map = SourceMap::new();
+        let main = map.add("main.mos", "main");
+        let other = map.clone();
+        let ids: Vec<FileId> = (0..20)
+            .map(|i| map.add_found(&format!("{i}.json"), "[]", None))
+            .collect();
+        assert_eq!(map.add_found("7.json", "[]", None), ids[7]);
+        let changed = map.add_found("7.json", "[1]", Some(Path::new("/7.json")));
+        assert!(!ids.contains(&changed));
+        for (i, id) in ids.iter().enumerate() {
+            assert_eq!(map.file(*id).path, format!("{i}.json"));
+        }
+        assert_eq!(other.locate(Span::new(changed, 1, 2)), "7.json:1:2");
+        assert_eq!(other.place_of_found(changed), Some(Path::new("/7.json")));
+        assert_eq!(other.place_of_found(main), None);
+        assert_eq!(
+            (map.file(main).path.as_str(), map.iter().count()),
+            ("main.mos", 1)
+        );
+        assert!(SourceMap::is_found(changed) && !SourceMap::is_found(main));
+        // Another map can go on with them, but not for ever.
+        let mut next = SourceMap::new();
+        assert_eq!(next.file(changed).path, "");
+        next.go_on_with(map.found());
+        assert_eq!(next.file(changed).path, "7.json");
+        next.add_found("large.json", &" ".repeat(MOST_FOUND), None);
+        next.go_on_with(next.found());
+        assert_eq!(next.add_found("a.json", "", None), ids[0]);
+        assert_eq!(other.file(ids[0]).path, "0.json");
     }
 
     #[test]

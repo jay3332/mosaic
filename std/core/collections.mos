@@ -102,6 +102,15 @@ export extend<T> List<T> {
     }
     return none
   }
+  /// The last item that `test` accepts.
+  func find_last(test: (T) -> bool) -> T? {
+    var i = count
+    while i > 0 {
+      i -= 1
+      if test(self[i]) { return self[i] }
+    }
+    return none
+  }
   /// Position of the first item that `test` accepts.
   func find_index(test: (T) -> bool) -> int? {
     for i in 0..<count {
@@ -290,7 +299,16 @@ export extend List<string> {
   intrinsic func join(separator: string = "") -> string
 }
 
+/// Values by their keys: `["Emma": 474, "Dune": 612]`, and `[:]` for an empty one. `map[key]` gives a `V?`, and `map[key] = value` adds or
+/// changes one. It keeps the order in which the keys were added, for `for`, `keys` and `entries`. The order doesn't count for `==`: two maps
+/// are equal when they have the same keys with the same values. Compare `entries` when it should.
 export extend<K, V> Map<K, V> {
+  /// A map of keys with their values: `Map.from(names.zip(ages))`. When a key comes twice, the later value counts.
+  static func from(pairs: List<(K, V)>) -> Map<K, V> {
+    var out: Map<K, V> = [:]
+    for (key, value) in pairs { out[key] = value }
+    return out
+  }
   /// Number of entries.
   intrinsic computed count: int
   /// True when there are no entries.
@@ -313,6 +331,7 @@ export extend<K, V> Map<K, V> {
   }
 }
 
+/// Different values, without a key: `let days: Set<int> = [1, 5]`. It keeps the order in which they were added, which doesn't count for `==`.
 export extend<T> Set<T> {
   /// Number of items.
   intrinsic computed count: int
@@ -336,12 +355,23 @@ export extend<T> Set<T> {
   func union(other: Set<T>) -> Set<T> = Set.from(to_list().concat(other.to_list()))
   /// Items in both.
   func intersection(other: Set<T>) -> Set<T> = Set.from(to_list().filter(x => other.contains(x)))
+  /// Items that are in this one and not in `other`.
+  func minus(other: Set<T>) -> Set<T> = filter(x => !other.contains(x))
+  /// The items that `test` accepts.
+  func filter(test: (T) -> bool) -> Set<T> = Set.from(to_list().filter(test))
+  /// The different values of `change(item)`. There are fewer of them than items when several items give the same.
+  func map<U>(change: (T) -> U) -> Set<U> = Set.from(to_list().map(change))
+  /// True when `test` accepts at least one item.
+  func any(test: (T) -> bool) -> bool = to_list().any(test)
+  /// True when `test` accepts every item.
+  func all(test: (T) -> bool) -> bool = to_list().all(test)
 }
 
 export extend<T> T? {
   /// The value, or `other` when there is none. The same as `??`.
   func or(other: T) -> T = self ?? other
-  /// Changes the value when there is one.
+  /// Changes the value when there is one. When `change` gives an optional too, the result is that one: `text.map(int.parse)` with a
+  /// `string?` is an `int?`, and `none` without a text and also when it is no number.
   func map<U>(change: (T) -> U) -> U? = if let x = self { change(x) } else { none }
   /// The value, or this error when there is none.
   func ok_or<E>(error: E) -> Result<T, E> = if let x = self { .ok(x) } else { .error(error) }

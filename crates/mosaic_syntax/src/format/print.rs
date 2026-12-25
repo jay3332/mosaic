@@ -173,9 +173,10 @@ impl Printer {
                 Op::Lines(text, shift) => self.lines(text, shift),
                 Op::Comment {
                     text,
+                    column,
                     before,
                     after,
-                } => self.comment(text, before, after),
+                } => self.comment(text, column, before, after),
             }
         }
     }
@@ -283,7 +284,7 @@ impl Printer {
     }
 
     #[cold]
-    fn comment<'t>(&mut self, text: &'t str, before: Before, after: After) {
+    fn comment<'t>(&mut self, text: &'t str, from: u32, before: Before, after: After) {
         match (before, self.gap) {
             (Before::Code, Gap::None) => self.spaces(1),
             (Before::Line, gap) if !matches!(gap, Gap::Lines { .. }) => {
@@ -293,21 +294,36 @@ impl Printer {
         }
         self.text("");
         let starts_line = self.column == self.line_indent;
+        let to = self.column;
         let mut line_indent = self.line_indent;
         let content = |line: &'t str| line.trim_start_matches([' ', '\t']);
-        // Stars at the start of all lines stay below the one of the first line. Any other text can be a drawing.
-        let stars = text
-            .split('\n')
-            .skip(1)
-            .all(|l| content(l).starts_with('*'));
-        let indent = self.column + 1;
-        for (i, line) in text.split('\n').enumerate() {
-            let line = if i > 0 && stars { content(line) } else { line };
+        // Stars at the start of all lines, one below the other, stay below the one of the first line. In different columns they
+        // are a drawing or a list, which moves with the first line. Any other text stays where it is.
+        let mut stars = true;
+        let mut places = text.split('\n').skip(1).map(|line| {
+            stars &= content(line).starts_with('*');
+            columns(line) - columns(content(line))
+        });
+        let first = places.next().unwrap_or(0);
+        let (least, most) = places.fold((first, first), |(a, b), at| (a.min(at), b.max(at)));
+        let indent = |line: &'t str| match least == most {
+            true => to + 1,
+            false => {
+                columns(line) - columns(content(line)) - least + (least + to).saturating_sub(from)
+            }
+        };
+        for (i, whole) in text.split('\n').enumerate() {
+            let line = if i > 0 && stars {
+                content(whole)
+            } else {
+                whole
+            };
             if i > 0 {
                 self.out.push('\n');
                 self.column = 0;
                 line_indent = 0;
                 if stars {
+                    let indent = indent(whole);
                     self.out.extend(std::iter::repeat_n(' ', indent as usize));
                     self.column = indent;
                 }

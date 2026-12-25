@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER` and `SHARED`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM` and `HOLD`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER`, `SHARED` and `STATE`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -196,7 +196,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 
 `==` and `watch` use a function for each type: `===`, `sameNumber`, `(a, b) => sameList(a, b, sameItem)`, `(a, b) => a === b || a.$id === b.$id && …`. `===` comes first, as it is mostly enough.
 
-`stop(code, message)` ends the program with an exception that nothing catches; after it no turn runs. `at(list, i)` checks an index, `item(list, i)` reads.
+`stop(code, message)` ends the program with an exception that nothing catches; after it no turn runs. `atStop(f)` is for `on stop` of the app: `f({ $code, $message, $place })` runs once, as soon as the page hears of the exception, and `$place` is empty. `at(list, i)` checks an index, `item(list, i)` reads.
 
 *JSON.* Per type a function that writes and one that reads `(v, path)`, as in `examples/todo/app.js`: `writeTodo`, `readTodo`, and `decode(text, readTodo)`, which gives a `Result`. `tests/value.node.mjs` has them for every kind of type.
 
@@ -318,6 +318,7 @@ startLoads(o);                                                      // right aft
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
+- `titled(o, read)`, for `page(title: …)`: `read` gives the title, or `unknown` as long as it needs a size. At the end of a turn in which a cell has changed, the page gets the title of the last instance in the order of the tree, or `titles._own` if none says one. The start of the program sets `titles._own`: a page that was written before has the title of its place.
 - `load(o, bit, fallible, inputs, call, same)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`. `reload(o, list)` is `list.reload()`.
 - If something needs `self.width` or `self.height`, see section 8.
 
@@ -343,6 +344,8 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 - It is made when it is first asked for.
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
+
+*Sizes of texts.* `Font.measure` is `textSize(text, font, width, most)` of `ruler.js`, with `undefined` for no width and 0 for no limit. The page lays the text out in an element that nobody sees, so the size is that of the `Text` that will be there; a canvas shapes words one by one and gives others. The last 4096 answers are kept, and 8192 at most. A new one takes about 0.1 ms, because the page has to lay the element out. When fonts arrive, `follow(o, fontsHere(), 1, bit)` marks whoever has measured something: the fact `fonts`. There is no answer without a page, such as in node: the program stops with `text.unmeasured`.
 
 *Directions.* `direction: d` on a view is `dir="rtl"` or `dir="ltr"` in its markup, or `setDirection(n1, d)` if `d` can change; `undefined` takes it away. What code reads as `direction` inside comes from a context, which the generator provides around the view. A program with such a view has the part `WAYS`: then `isMirrored(el)` asks the nearest `dir` around an element, in place of the page's, for keys, pointers, scrolling, layers and children of a `layout`.
 
@@ -373,6 +376,8 @@ The last argument of `watchSize` tells which sides the component uses: 1 is the 
 If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
 `resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
 
+*`self.hovered`, `self.pressed`, `self.focused`.* `const is = statesOf(o, 4)` gives `is._hovered`, `is._pressed` and `is._focused`, which share the bit 4. They follow the pointer, presses and the focus on the document, before handlers hear of the same event, and look at the element of the root view of `o` each time. So another root needs nothing more. All instances for which something is different change in one turn. A style with `when self.hovered` switches a class, as with any other cell.
+
 ## 9. Events
 
 A handler is a property of the node: `n0._click = (event, node) => …`. One listener on the document finds it. Each handler that runs is a turn.
@@ -394,6 +399,8 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
+
+A click by Enter or Space has 3 as its `$kind`, `.keyboard`: `onKeyDown` and `onRepeat` note where these keys go. Any other click without a pointer comes from assistive technology and has 4, `.assistive`. Some screen readers do what a mouse or a finger does, and nobody can tell those.
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
@@ -481,13 +488,13 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
-| `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
-| `window` | `setTitle openUrl closeWindow` |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
+| `window` | `openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
@@ -495,6 +502,7 @@ n0._motion = settle;                               // animate
 | `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
+| `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
 
 ## 16. The first screen
 

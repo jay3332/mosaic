@@ -7,6 +7,7 @@ component Birds {
   state birds = [Bird("Wren", 9), Bird("Robin", 14), Bird("Crow", 47)]
   state wants_big = storage.get("big") == "yes"
   let shown = birds.filter(b => !wants_big || b.size > 10)
+  page(title: if wants_big { "Big birds" } else { "Birds" }, description: "All that were seen")
 
   Column(gap: 8px, pad: 16px, background: color.surface) {
     Text("Birds: ${shown.count}", font: font.title)
@@ -25,6 +26,7 @@ component Birds {
 
 component About {
   let facts = ["They fly", "Most of them"]
+  page(title: "About <birds> & more")
   Column(pad: 16px) {
     Text("About birds")
     Row(gap: 4px) {

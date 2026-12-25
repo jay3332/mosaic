@@ -85,6 +85,15 @@ export const addStage = parent => {
   stages.set(parent, 0);
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
+/** For an `exit` with conditions around it. `work` gives `null` if none of them holds, and then what the component itself says counts. */
+export const goesBy = (el, work) => {
+  const { _goes: inner, _exit: own } = el;
+  el._goes = () => {
+    const t = work();
+    if (t !== null) return void (el._exit = t);
+    el._exit = own, inner?.();
+  };
+};
 /** `_goes` works out `_exit` where it isn't always the same. Whoever leaves does so once more, with the states as they are then. */
 export const lastExit = b => elementsOf(b).forEach(el => {
   el._goes?.();

@@ -9,7 +9,7 @@
 
 mod chunk;
 
-use mosaic_ir::{BinaryOp, BlockId, CellId, FuncId, IntTy, ServiceId};
+use mosaic_ir::{BinaryOp, BlockId, CellId, FuncId, IntTy, ServiceId, TyId};
 
 use crate::Value;
 
@@ -1017,6 +1017,12 @@ pub(crate) enum Op {
     Expect {
         s: N,
         k: u32,
+    },
+    /// Looks at the conditions of the refinement types in a type, though the checker has proved them. Only with
+    /// [`Options::checks_proofs`](crate::Options::checks_proofs).
+    Proved {
+        s: V,
+        ty: TyId,
     },
     /// Can't happen in a program that was checked. One of [`Chunk::values`] says what it is.
     Broken {

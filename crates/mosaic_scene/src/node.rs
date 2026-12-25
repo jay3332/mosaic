@@ -4,14 +4,14 @@ use std::num::NonZeroU32;
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind};
+use mosaic_abi::{Align, EventId, Interaction, NodeKind};
 use mosaic_layout::{LayoutStyle, NodeCache, Rect};
 
 use crate::canvas::Drawing;
 use crate::edit::InputNode;
 use crate::layer::LayerNode;
 use crate::lazy::LazyNode;
-use crate::look::{Inherited, Look};
+use crate::look::{Inherited, Look, origin_of};
 use crate::motion::Moving;
 use crate::picture::{IconNode, ImageNode};
 use crate::scroll::ScrollNode;
@@ -479,6 +479,11 @@ impl Node {
             .as_ref()
             .and_then(|own| own.base.as_ref())
             .unwrap_or(&self.layout)
+    }
+
+    /// Which point of its picture lies on the same point of an `Image`, as parts of the width and height from the left and top.
+    pub fn picture_at(&self) -> (f32, f32) {
+        origin_of(self.layout.align.unwrap_or(Align::Center), self.is_rtl())
     }
 
     pub fn is_layer(&self) -> bool {

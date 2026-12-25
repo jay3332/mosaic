@@ -47,6 +47,7 @@ fn start(program: &Rc<Program>, is_dark: bool) -> Session {
             status: 404,
             headers: Vec::new(),
             body: Str::default(),
+            url: Str::default(),
         };
         let url = format!("https://jay3332.github.io/mosaic/data/{name}.json");
         platform.answer_http("GET", &url, Ok(answer));

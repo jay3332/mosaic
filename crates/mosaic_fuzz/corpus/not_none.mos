@@ -1,0 +1,8 @@
+// `contains` is `!(self[key] is none)`. In C, taking the `!` off `!pointer` left a pointer where a `bool` belongs.
+func main() {
+  let map = json.decode<Map<string, int>>("{\"b\": 1}").or([:])
+  print("${map.contains("a")}")
+}
+
+// prints "false"
+// ends

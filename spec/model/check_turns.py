@@ -14,7 +14,7 @@ import random
 import sys
 from pathlib import Path
 
-from turns import All, Call, Comp, For, If, Impl, Join, Load, Machine, Node, Provide, Slot, Use, identical
+from turns import All, Call, Comp, For, If, Impl, Join, Load, Machine, Node, Provide, Slot, Stop, Use, identical
 
 FOLDER = Path(__file__).resolve().parent / "scenarios"
 SCENARIOS = {}
@@ -39,6 +39,18 @@ def status(load):
 
 def sleep(x, ms):
     return x.use("clock").sleep(ms)
+
+
+def item(items, i):
+    if not 0 <= i < len(items):
+        raise Stop("list.index")
+    return items[i]
+
+
+def divided(a, b):
+    if b == 0:
+        raise Stop("int.divide_by_zero")
+    return a // b
 
 
 # Watches ------------------------------------------------------------------------------------------------------------
@@ -150,6 +162,36 @@ def cancel_from_the_inside_out():
     m.clock.advance(500)
     m.click("type")
     m.clock.advance(1000)
+    return m
+
+
+@scenario
+def cancelled_while_it_waits_for_a_task():
+    def rest(x, n):
+        yield sleep(x, 100)
+        x.log(f"rested for {n}")
+
+    def fetch(x, n):
+        yield Join(x.spawn(rest(x, n)))
+        x.log(f"fetched {n}")
+        return n
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            state={"n": 1},
+            loads={"data": Load(("n",), lambda x: fetch(x, x.n))},
+            watches=[(lambda x: x.data, lambda x: x.log(f"now it is {status(x.data)}"))],
+            view=[text("next", click=lambda x: x.set(n=x.n + 1))],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.clock.advance(50)
+    m.click("next")
+    m.clock.advance(100)
     return m
 
 
@@ -610,6 +652,60 @@ def child_that_tells_its_parent_at_once():
 
 
 @scenario
+def a_condition_names_more_than_it_reads():
+    panel = Comp("Panel", props={"name": ""}, loads={"content": Load(("name",), lambda x: x.log(f"load {x.name}"))}, view=[text(lambda x: x.name)])
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"open": True, "show": False, "ready": False},
+            computed={"both": lambda x: x.show and x.ready},
+            view=[
+                text("close", click=lambda x: x.set(open=False, ready=True)),
+                If(lambda x: x.open, [text("old", disappear=lambda x: x.set(show=True))]),
+                If(lambda x: x.both, [Use(panel, {"name": "third"})]),
+                If(lambda x: x.show and x.ready, [Use(panel, {"name": "first"})]),
+                If(lambda x: not x.open, [Use(panel, {"name": "second"})]),
+            ],
+        )
+    )
+    m.run()
+    m.click("close")
+    return m
+
+
+@scenario
+def values_that_nobody_needs():
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"marks": (5, 1)},
+            computed={
+                "average": lambda x: divided(sum(x.marks), len(x.marks)),
+                "grade": lambda x: "good" if x.average > 3 else "poor",
+                "second": lambda x: item(x.marks, 1),
+            },
+            view=[
+                text("less", click=lambda x: x.set(marks=x.marks[:-1])),
+                text("more", click=lambda x: x.set(marks=(*x.marks, 3))),
+                text("ask", click=lambda x: x.log(f"{x.average} on average")),
+                If(lambda x: len(x.marks) > 1, [text(lambda x: f"second {x.second}")]),
+                If(lambda x: len(x.marks) > 0, [text(lambda x: f"{x.grade} with {x.average}")]),
+                For(lambda x: range(len(x.marks)), "i", [text(lambda x: f"mark {item(x.marks, x.i)}", disappear=lambda x: x.log(f"{x.i} goes"))]),
+            ],
+        )
+    )
+    m.run()
+    for name in ("less", "less", "more", "less", "ask"):
+        m.click(name)
+        shown = [n.values["text"] for n in m.all_nodes(m.windows[0]) if "click" not in n.decl.on]
+        if not m.stopped:
+            m.trace.append(f"{name}: {', '.join(shown) or 'nothing'}")
+    return m
+
+
+@scenario
 def disappearing_changes_what_comes_later():
     """What has to run is noted when the update of App starts, so `n` counts from the next round on."""
     noisy = Comp("Noisy", props={"name": ""}, state={"s": lambda x: x.log(f"make {x.name}")}, view=[text(lambda x: x.name)])
@@ -822,7 +918,7 @@ def a_root_that_is_replaced():
 
 @scenario
 def things_that_wait_for_a_size():
-    cell = Comp("Cell", props={"number": 0}, loads={"content": Load((), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
+    cell = Comp("Cell", props={"number": 0}, loads={"content": Load(("number",), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
 
     def load(x):
         x.log(f"load {x.columns} columns")
@@ -1208,7 +1304,8 @@ class Checked(Machine):
 
 def random_programs(seeds):
     """Programs made of random parts, with random input. The rules must have an answer to everything: a turn ends or stops, the
-    same input gives the same result, and the views are right after every turn."""
+    same input gives the same result, and the views are right after every turn. Some computed values can't be worked out all the time,
+    but nothing reads them then, so no program stops because of them."""
 
     def build(rng, depth):
         def act(x):
@@ -1250,6 +1347,12 @@ def random_programs(seeds):
                 Provide("shared", Impl(shared), [use()]) if rng.random() < 0.3 else use(),
             ]
         if rng.random() < 0.5:
+            parts += [
+                If(lambda x: x.b > 0, [text(lambda x: f"{x.share} {x.twice}")]),
+                text(lambda x: x.twice if x.b else "none"),
+                For(lambda x: range(x.b), "i", [text(lambda x: f"{item(range(x.b), x.i)} {x.twice}")]),
+            ]
+        if rng.random() < 0.5:
             parts.append(Slot(lambda x: x.children))
         if rng.random() < 0.5:
             limit = rng.randrange(1255, 1285)
@@ -1260,6 +1363,7 @@ def random_programs(seeds):
             uses=("clock", "shared"),
             props={"p": 0, "children": None},
             state={"a": rng.randrange(3), "b": rng.randrange(3)},
+            computed={"share": lambda x: divided(x.a, x.b), "twice": lambda x: 2 * x.share},
             loads={"load": Load((a, "p"), work)},
             watches=[(lambda x: x.p + x.a, work if rng.random() < 0.5 else act)] if rng.random() < 0.6 else [],
             mounts=[work] if rng.random() < 0.5 else [],
@@ -1288,6 +1392,7 @@ def random_programs(seeds):
                 m.end()
                 assert not m.timers or m.stopped, "a timer outlives the program"
             results.append((m.trace, m.frames))
+        assert str(m.stopped) in ("None", "turn.endless"), f"seed {seed} stops with {m.stopped}"
         for other in results[1:]:
             assert results[0] == other, f"seed {seed} gives two results"
         ends[str(m.stopped)] = ends.get(str(m.stopped), 0) + 1

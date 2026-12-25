@@ -143,9 +143,9 @@ impl Language {
     }
 
     /// Whether compilers keep to the rules for NaN when they rewrite comparisons: with the options above, and because the devices for Metal turn
-    /// its fast arithmetic off.
+    /// its fast arithmetic off. Those for HLSL say so with `-Gis`, but with Windows' own one it isn't so.
     pub(crate) const fn keeps_nan(self) -> bool {
-        matches!(self, Self::Metal | Self::Hlsl | Self::Cuda)
+        matches!(self, Self::Metal | Self::Cuda)
     }
 
     /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from

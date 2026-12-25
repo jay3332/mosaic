@@ -28,7 +28,11 @@ for (const [name, read] of Object.entries(sizes)) Object.defineProperty(Element.
 Object.assign(Element.prototype, {
   getBoundingClientRect() { return rectOf(this) },
   getClientRects() { return isShown(this) ? [rectOf(this)] : [] },
-  checkVisibility({ visibilityProperty } = {}) { return isShown(this, visibilityProperty) },
+  checkVisibility({ visibilityProperty } = {}) {
+    // What isn't painted has its place all the same.
+    for (let n = this.parentElement; n; n = n.parentElement) if (valuesOf(n)['content-visibility'] === 'hidden') return false;
+    return isShown(this, visibilityProperty);
+  },
 });
 
 /** Two dimensions of the matrix that browsers have. */
