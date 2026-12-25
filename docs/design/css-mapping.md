@@ -251,7 +251,7 @@ Words used in the tables:
 | `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names |
 | `align_self` | `as`; `am` for `.start` and `.end`; `ab` for `.baseline`; `ac` for `.start`, `.center`, `.end` and `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
 | `column_span: n` above 1 | `sp` | `--span: n` |
-| `column_span: .all` | `sp` | `--col: 1 / -1` |
+| `column_span: .all`, unless the grid has one column | `sp` | `--col: 1 / -1` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
@@ -299,6 +299,8 @@ Words used in the tables:
 `rows` is `grid-template-rows`, with the entries of a list of columns: `[.hug, 1fr, .hug]` is `max-content minmax(0, 1fr) max-content`.
 
 A `Grid` with `.fit` or `.fill` columns is two elements when `min_width` or `max_width` is set, or `aspect` together with `min_height` or `max_height`. The outer one is the view and has the class `limit` in place of `B grid fit`. The inner one has `B grid fit` and the values of this table, but not `m`.
+
+When only the running program knows how many columns there are, it sets `--n` on the element of the `Grid` to that number, and the style sheet says `span min(…, var(--n))` for children that cover several. If such a `Grid` itself covers several columns of another one like it, it is two elements as well, and `--n` is on the inner one. Its own number would hide that of the grid around it.
 
 ### What cuts
 
