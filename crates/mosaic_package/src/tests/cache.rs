@@ -7,7 +7,7 @@ use std::{fs, thread};
 
 use super::stores::Folder;
 use crate::lock::LockedVersion;
-use crate::store::{hold, move_to};
+use crate::store::{Work, hold, move_to};
 use crate::{Files, Problem, Store, Version};
 
 impl Folder {
@@ -218,6 +218,18 @@ fn a_process_that_never_lets_go() {
     assert_eq!(*message, expected);
     drop(first);
     hold(&place, Duration::from_millis(50)).unwrap();
+
+    // The same while it removes what others have left.
+    let cache = folder.at("cache");
+    let work = |most| Work::new(&cache, most).map(drop);
+    let long = Duration::from_secs(60);
+    work(long).unwrap();
+    let first = hold(&cache.join("packages/work/lock"), long).unwrap();
+    let found = work(Duration::from_millis(50));
+    let is_same = matches!(&found, Err(Problem::Cache(_, message)) if *message == expected);
+    assert!(is_same, "{found:?}");
+    drop(first);
+    work(long).unwrap();
 }
 
 /// Without an entry in `mosaic.lock`, two people have to get the same, whatever each has in the cache.

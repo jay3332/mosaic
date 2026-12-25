@@ -334,7 +334,7 @@ impl Store {
             return Ok(());
         }
 
-        let work = Work::new(&self.cache)?;
+        let work = Work::new(&self.cache, LONGEST_WAIT)?;
         let clone = Clone::new(work.folder.join("git"), url, &like)?;
         let mut commits: Vec<(usize, String)> = Vec::new();
         if !tags.is_empty() {
@@ -503,14 +503,15 @@ fn sweep(place: &Path) {
 }
 
 /// A folder for what isn't finished, which is removed at the end.
-struct Work {
+pub(crate) struct Work {
     folder: PathBuf,
     /// Held together with all others that work, so that nobody sweeps meanwhile.
-    _lock: Option<fs::File>,
+    _lock: fs::File,
 }
 
 impl Work {
-    fn new(cache: &Path) -> Get<Self> {
+    /// `most`: how long to wait for somebody who sweeps.
+    pub fn new(cache: &Path, most: Duration) -> Get<Self> {
         // Beside the versions, because folders can only be moved on the same disk, and `packages` can lead to another one.
         // No repository gets this name: theirs all have a hash.
         let all = cache.join("packages/work");
@@ -519,6 +520,7 @@ impl Work {
         let lock = open_lock(&lock_place).map_err(|error| Problem::cache(&lock_place, &error))?;
         // If nobody works there, whatever is there was left by somebody who was stopped.
         if lock.try_lock().is_ok() {
+            sign(&lock);
             let entries = fs::read_dir(&all).into_iter().flatten().flatten();
             for entry in entries {
                 if entry.file_name().to_str().is_some_and(is_own_name) {
@@ -527,13 +529,13 @@ impl Work {
             }
             let _ = lock.unlock();
         }
-        let is_held = lock.lock_shared().is_ok();
+        wait(&lock_place, most, || lock.try_lock_shared())?;
 
         let folder = all.join(own_name());
         fs::create_dir(&folder).map_err(|error| Problem::cache(&folder, &error))?;
         Ok(Self {
             folder,
-            _lock: is_held.then_some(lock),
+            _lock: lock,
         })
     }
 }
@@ -552,13 +554,26 @@ fn open_lock(place: &Path) -> io::Result<fs::File> {
         .open(place)
 }
 
-/// Waits until nobody else holds a file. Whoever is killed lets go of it, but not who is only stopped, so there is an end
-/// to this. Where files can't be held, this goes on without: then something may be fetched twice, and nothing worse.
+/// Holds a file, once nobody else does.
 pub(crate) fn hold(place: &Path, most: Duration) -> Get<fs::File> {
+    let file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
+    wait(place, most, || file.try_lock())?;
+    sign(&file);
+    Ok(file)
+}
+
+/// Says who holds a file, for whoever waits. Nothing depends on it.
+fn sign(mut file: &fs::File) {
+    let _ = file.set_len(0);
+    let _ = write!(file, "{}", process::id());
+}
+
+/// Waits until a file can be held. Whoever is killed lets go of it, but not who is only stopped, so there is an end to
+/// this. Where files can't be held, this goes on without: then something may be fetched twice, and nothing worse.
+fn wait(place: &Path, most: Duration, hold: impl Fn() -> Result<(), TryLockError>) -> Get<()> {
     let start = Instant::now();
-    let mut file = open_lock(place).map_err(|error| Problem::cache(place, &error))?;
     let mut wait = Duration::from_millis(1);
-    while let Err(TryLockError::WouldBlock) = file.try_lock() {
+    while let Err(TryLockError::WouldBlock) = hold() {
         if start.elapsed() > most {
             let who = fs::read_to_string(place).unwrap_or_default();
             let who = who.trim().parse::<u32>();
@@ -570,10 +585,7 @@ pub(crate) fn hold(place: &Path, most: Duration) -> Get<fs::File> {
         thread::sleep(wait);
         wait = (wait * 3 / 2).min(Duration::from_millis(50));
     }
-    // For whoever waits. Nothing depends on it.
-    let _ = file.set_len(0);
-    let _ = write!(file, "{}", process::id());
-    Ok(file)
+    Ok(())
 }
 
 /// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this. Without
