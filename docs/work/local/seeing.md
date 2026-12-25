@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 09:02 UTC
+Updated: 2026-12-25 09:18 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -111,8 +111,12 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - Clippy and the format of `mosaic_tools`, `mosaic_cli`, `mosaic_scene`, `mosaic_interp` and `mosaic_check`.
 - `cargo check -p mosaic_tools --target wasm32-unknown-unknown` passes. Nothing was run in WebAssembly, and the size of the playground with the stage in it wasn't measured.
 - **`render`**: tests of the sheets in `stage/render/tests.rs`, and of the command in `crates/mosaic_cli/tests/program/render.rs`, one of them in a terminal that says that it is Kitty, iTerm2 or foot. By hand, and looked at: one and up to twelve combinations, light, dark and both, 12 px and 5304 px high, long properties, hover and focus, `ar`, a program that stops, one with errors, one that shows nothing, two windows, `mail` in six, and Sixel in xterm. Kitty and iTerm2 only by the bytes that they get, in tests.
-- **All of `mosaic_tools` and `mosaic_cli`** at `aa6dae1f`, 08:10 UTC, `cargo test --no-fail-fast -p mosaic_tools -p mosaic_cli`: 161 of 164 in `mosaic_tools` and its 9 examples, 71 of 72 in `program`, 22 of 30 in `terminal` with one left out. Clippy and the format of both, `mosaic_tui` and `mosaic_interp` are clean. Red are the four from above, and eight in `gallery`: `gallery.mos` writes `Link(…, to: …)`, and the library has `href`. The shared branch has corrected that in `645a1d36`, which isn't here yet.
-- `mosaic_tui` at 07:43 UTC: 31 of 31 in the library, 106 of 107 in `terminal`. `looks::other_colors` is red. It is red in the table of `effects.md` too, which was written without the changes from here. The cause wasn't looked for.
+- **`mosaic_tools` and `mosaic_cli`** after the last merges, `5a3d4758`, 09:07 UTC, load 25 on 4 cores: all 72 tests in `program` pass, and after the correction of gestures all 37 of `stage`. The whole of both ran last at 08:34 UTC, on the merge before: 160 of 164 in `mosaic_tools` and its 9 examples, 72 of 72 in `program`, 30 of 31 in `terminal` with one left out.
+- **Red at `5a3d4758`**, and not looked into further:
+  - `docs`: `examples_of_the_language_are_right` and `the_gallery_is_right` get a warning `style.literal` from `gallery.mos`; `everything_with_other_words_exists` says that `WORDS` isn't sorted. This part changed nothing in `docs`.
+  - `fix::tests::certain_fixes_do_no_harm_together`: the certain fix for `Link("a", to: "/x", href: "/x")` leaves `component.missing_property`. This part changed nothing there.
+  - `gallery::sizes` in `terminal`: after quitting, `$` is left on the screen where nothing is expected. It is a test for `run`, and failed in each of four runs since 08:12 UTC.
+  - Clippy in the tests of `mosaic_tui`: five times `clone` of a `Color` in `areas.rs`. `mosaic_tools` and `mosaic_cli` themselves were clean at 08:11 UTC.
 - `mosaic_paint`: the 6 tests of `png` and the 3 of `golden` pass (08:12 UTC). Clippy finds two older places in `sides.rs` (`is_multiple_of`), which weren't touched.
 
 - `run`: 12 tests without a window in `crates/mosaic_preview`, and 31 in a pseudo terminal with the real command (`crates/mosaic_cli/tests/terminal`): changes that keep the state, mistakes, stops, files of a dependency, a new package, storage, the clipboard, and each example while somebody presses keys and the mouse at random (`everything`). That one takes three to four minutes on a busy machine.
@@ -142,6 +146,7 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
 - **`playground`**: the joined `used.rs` is here. The merge is the same work there: `checker.rs`, `comps/members.rs`, `look.rs`, `templates.rs`, `themes/shades.rs`.
 - **tools.md**, to propose for `try`: the actions `focus` and `back`; `--from`, `--go-on`, `--tree`, `--render end` or `each`, `--out`.
 - **tools.md**, to propose for `render`: `--after`, for `tree` too; several `--theme`, `--locale`, `--text-scale` and `--props`; `--out` with a folder or `-`; the folder `.mosaic`; pictures in terminals; at most 1568 pixels, columns, and what is left out if it is empty. For `mosaic mcp`: `Shots::take` and `Shots::sheet(None)` make its picture.
+- **`mosaic_check`**: `use Hand(…)` didn't say that it uses the gesture, so gestures of the library had no code when a program was run, and everything with `PhotoViewer` stopped with "the checker has reported this as wrong". One line in `body/view/gesture.rs`, in a commit of its own.
 - **`mosaic_paint`**: `png::encode` is new inside, see *What `render` costs*. It is used by many tests, and gives the same pixels.
 - **Windows of an app** (`mosaic_interp`): `Session::resize` gives all windows one size, so a second window is shown as large as the first, whatever it says itself.
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
