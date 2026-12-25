@@ -82,7 +82,7 @@ impl Checker<'_> {
                 Def::Type(TypeDef::Opaque(id)) if name == sym().lanes => {
                     lang.lanes = Some(id);
                 }
-                Def::Module(id) => {
+                Def::Module(id) if name == sym().json => {
                     let names = &self.modules[id].names;
                     let func = |name| match names.get(&name).map(|e: &Entry| e.def) {
                         Some(Def::Func(id)) => Some(id),

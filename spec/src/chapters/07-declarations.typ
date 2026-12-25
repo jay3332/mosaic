@@ -121,8 +121,8 @@ So a new version of a dependency or of the library never changes which module an
 
 === The prelude <declarations-prelude>
 
-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos` and those of `core/url.mos`. Those are items of the standard modules `json` and `url`, whose names belong to the prelude too, so `json.encode(x)` and `url.encode(s)` work everywhere.
+In 0.1 `json` and `url` are the only standard modules with a name; `import json` and `import url` are allowed and change nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 

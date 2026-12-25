@@ -258,6 +258,7 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`b.base64()`, `b.hex()`], [bytes as Base64 by RFC 4648, section 4, with `=` at the end, and as two digits for each byte in lower case],
   [`Bytes.from_base64(s)`], [the bytes of a text in Base64, or `none`. It also reads `-` and `_` in place of `+` and `/`, and texts without `=`. It reads no white space, and ignores bits that are left over at the end],
   [`Bytes.from_hex(s)`], [the bytes of a text with two digits for each, in upper or lower case, or `none`],
+  [`url.encode(s)`, `url.decode(s)`], [$s$ as a piece of an address, and the way back, see #sec("async-addresses")],
   [`list.join(p)`], [the texts of a list with $p$ between each two],
 )
 

@@ -83,6 +83,22 @@ const KNOWN: &[(&str, &[&str])] = &[
     ),
     ("part", &["0", "0.5", "1", "-0.123", "12.3456"]),
     (
+        "address",
+        &[
+            "https://Ada:x@Files.dev:8080/a/../my notes?page=2&tag=a+b#top",
+            "http://0x7f.1/%41?q=%zz&=&a",
+            "http://[1:0:0:4::8]:80",
+            "http://[::ffff:1.2.3.4]/\\a",
+            "file:///C:/notes.txt",
+            "mailto:ada@files.dev?subject=Hi there",
+            "notes://%C3%A4/..",
+            "http://ä.dev/ä?ä#ä",
+            "https://a b/",
+            "https://a:99999",
+            "/notes",
+        ],
+    ),
+    (
         "currency",
         &["EUR", "USD", "JPY", "KWD", "CHF", "INR", "XXX"],
     ),
