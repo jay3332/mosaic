@@ -190,7 +190,7 @@ impl Scene {
             // Nobody has told that the last one is over.
             self.take_press(at, host);
         }
-        self.input.by_key = false;
+        self.input.by_press = true;
         self.close_hints();
         if kind == PointerKind::Mouse {
             self.input.hover.at = Some(now.position);
