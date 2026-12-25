@@ -82,7 +82,7 @@ For so many items the card is faster, if the lists are sent and the result is re
   than the card could have saved until then, and after a pause of the system, at whatever moment, it goes on as without one. Results never depend on the place.
 - If the lists are here and the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to 3.9 times faster.
 - The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks. Until the card could
-  have saved that and what a try costs, the kernel stays on the processor, so a kernel that runs only a few times never gets there. Before the first kernel, the
+  have saved that and what a try costs, the kernel stays on the processor, so one that has little to do in all doesn't get there. Before the first kernel, the
   crate expects 30 ms, and then what the last one took.
 
 ## Size
