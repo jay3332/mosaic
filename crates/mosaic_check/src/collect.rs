@@ -857,10 +857,13 @@ impl<'a> Checker<'a> {
         Span::new(span.file, span.start, span.end + end as u32)
     }
 
-    /// Reports imports that nothing uses. Everything has been checked by now.
+    /// Reports imports that nothing uses. Everything has been checked by now, except for what waits in the library.
     pub fn unused_imports(&mut self) {
         let mut found = Vec::new();
-        for module in self.modules.iter() {
+        for (id, module) in self.modules.iter_enumerated() {
+            if self.is_known_right(id) {
+                continue;
+            }
             for (i, import) in module.imports.iter().enumerate() {
                 if import.used {
                     continue;
