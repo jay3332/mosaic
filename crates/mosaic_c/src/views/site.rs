@@ -61,7 +61,11 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     /// `self->has_rows`: whether there is something in it yet.
     pub fn flag(&self, cell: CellId) -> String {
         let of = &self.plan.cells[cell];
-        format!("{}->{}", self.plan.frames[of.frame].var(), super::flag_of(self.plan, cell))
+        format!(
+            "{}->{}",
+            self.plan.frames[of.frame].var(),
+            super::flag_of(self.plan, cell)
+        )
     }
 
     /// The value in a place, or that a function gives which keeps it.
@@ -392,7 +396,14 @@ impl Host for Site<'_, '_, '_> {
         out: Option<&str>,
     ) -> Option<(String, Fx)> {
         let pointer = self.service(service);
-        (self.views).service_call(fun, service, method, args, Some(out.unwrap_or("")), &pointer)
+        (self.views).service_call(
+            fun,
+            service,
+            method,
+            args,
+            Some(out.unwrap_or("")),
+            &pointer,
+        )
     }
 
     fn intrinsic<'q>(

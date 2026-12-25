@@ -439,10 +439,26 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     if parent == Some(NodeKind::Box) {
         let filled = style.fill > 0.0;
         for (is_set, name, limit) in [
-            (others[0] && (filled || look.has_class("fx")), "--nx", style.min_width),
-            (others[0] && (filled || look.has_class("fx")), "--xx", style.max_width),
-            (others[1] && (filled || look.has_class("fy")), "--ny", style.min_height),
-            (others[1] && (filled || look.has_class("fy")), "--xy", style.max_height),
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--nx",
+                style.min_width,
+            ),
+            (
+                others[0] && (filled || look.has_class("fx")),
+                "--xx",
+                style.max_width,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--ny",
+                style.min_height,
+            ),
+            (
+                others[1] && (filled || look.has_class("fy")),
+                "--xy",
+                style.max_height,
+            ),
         ] {
             if is_set && !limit.is_nan() {
                 look.set(name, format_args!("{limit}px"));
@@ -1267,7 +1283,10 @@ fn tree(seed: u64) -> Arena {
             .iter()
             .any(|&c| asks_height(&arena, c, main_axis(&arena.nodes[id as usize]), false));
         let node = &mut arena.nodes[id as usize];
-        let is_line = matches!(node.kind, Some(NodeKind::Row | NodeKind::Column | NodeKind::Flow));
+        let is_line = matches!(
+            node.kind,
+            Some(NodeKind::Row | NodeKind::Column | NodeKind::Flow)
+        );
         // Without children it would stand on the inner edge of its padding, and it has nothing to cut.
         let is_empty = node.children.is_empty() && node.kind != Some(NodeKind::Text);
         if (is_line && depends) || is_empty {

@@ -324,7 +324,9 @@ fn a_field_glides_on() {
     for system in [System::Apple, System::Other] {
         let mut window = Window::new(column().with([area().size(100.0, 60.0)]));
         window.world.scene.set_system(system);
-        window.world.set(window.node(0), 0, string(&lines.join("\n")));
+        window
+            .world
+            .set(window.node(0), 0, string(&lines.join("\n")));
         window.wait(16.0);
         // 10 px in 10 ms, five times.
         let throw = |window: &mut Window, by: f32| {

@@ -109,7 +109,11 @@ impl Play {
     #[track_caller]
     pub fn sees(&self, words: &str) {
         let screen = self.screen();
-        assert!(screen.find(words).is_some(), "no {words:?} in\n{}", screen.text());
+        assert!(
+            screen.find(words).is_some(),
+            "no {words:?} in\n{}",
+            screen.text()
+        );
     }
 
     /// Presses keys one after the other: `a`, `Enter`, `Ctrl+S`, `Shift+Tab`, `"some text"`.
@@ -193,7 +197,13 @@ impl Play {
     pub fn quit(mut self) -> String {
         self.session.type_in(b"\x03");
         self.rest(50);
-        if self.session.child.try_wait().expect("it is a child").is_none() {
+        if self
+            .session
+            .child
+            .try_wait()
+            .expect("it is a child")
+            .is_none()
+        {
             self.session.type_in(b"\x03\x03");
         }
         let status = self.session.end();

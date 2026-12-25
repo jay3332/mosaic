@@ -81,7 +81,10 @@ impl Visitor for Reach<'_, '_> {
         let app = self.roots.app(program);
         match app.and_then(|app| app.provides.iter().find(|(service, _)| service == id)) {
             Some((_, provided)) => self.provided(provided),
-            None => program.services[*id].default.into_iter().for_each(|comp| self.comp(comp)),
+            None => program.services[*id]
+                .default
+                .into_iter()
+                .for_each(|comp| self.comp(comp)),
         }
     }
 

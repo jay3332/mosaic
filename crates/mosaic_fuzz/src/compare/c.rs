@@ -133,7 +133,11 @@ impl Batch for C {
             .join("../mosaic_c/runtime/tests/fake_scene.c")
             .display()
             .to_string();
-        let checked = if options.sanitize { "#define CHECKED\n" } else { "" };
+        let checked = if options.sanitize {
+            "#define CHECKED\n"
+        } else {
+            ""
+        };
         let runner = File {
             name: "runner.c".into(),
             text: format!("{checked}#define FAKE_SCENE {fake:?}\n{RUNNER}"),
@@ -239,7 +243,11 @@ impl Backend for C {
     }
 
     fn run_checked(&mut self, calls: &[(&Job, &Accepted)]) -> Vec<Option<Outcome>> {
-        let level = if self.way == Way::Dev { None } else { Some(Level::Balanced) };
+        let level = if self.way == Way::Dev {
+            None
+        } else {
+            Some(Level::Balanced)
+        };
         batch::run(self, level, calls)
     }
 }

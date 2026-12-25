@@ -67,7 +67,10 @@ fn programs(folder: &Path, found: &mut Vec<PathBuf>) {
 
 fn compile(name: String, mut project: Project) -> Example {
     if let Some(folder) = std::env::var_os("MOSAIC_PROVE_STD") {
-        let files: Vec<_> = project.files().filter(|file| project.is_std(*file)).collect();
+        let files: Vec<_> = project
+            .files()
+            .filter(|file| project.is_std(*file))
+            .collect();
         for file in files {
             let path = project.sources().file(file).path.clone();
             let path = Path::new(&folder).join(path.trim_start_matches("std/"));
@@ -235,7 +238,11 @@ fn everything_in_the_library_fits() {
     };
     let all = look_at_all(&jobs(&examples, true), options);
     let unknown = with(&all, "spec.unknown");
-    println!("{} of {} aren't known:\n{unknown:#?}", unknown.len(), all.len());
+    println!(
+        "{} of {} aren't known:\n{unknown:#?}",
+        unknown.len(),
+        all.len()
+    );
     let refuted = with(&all, "spec.refuted");
     assert!(refuted.is_empty(), "{refuted:#?}");
     let known = all.len() - unknown.len();
@@ -249,5 +256,8 @@ fn examples_do_what_they_say() {
     let refuted = with(&all, "spec.refuted");
     let unknown = with(&all, "spec.unknown");
     println!("{} looked at", all.len());
-    assert!(refuted.is_empty() && unknown.is_empty(), "{refuted:#?}\n{unknown:#?}");
+    assert!(
+        refuted.is_empty() && unknown.is_empty(),
+        "{refuted:#?}\n{unknown:#?}"
+    );
 }

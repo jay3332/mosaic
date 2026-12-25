@@ -551,12 +551,14 @@ impl<'p> Gen<'p> {
         };
         let owner = self.frame().owner;
         let args = vec![owner.into(), node(self), js::Expr::int(i as i64)];
-        self.frame().last.push(Stmt::expr(js::Expr::Call(Box::new(js::tree::Call {
-            callee: dress.into(),
-            args,
-            optional: true,
-            at: Span::default(),
-        }))));
+        self.frame()
+            .last
+            .push(Stmt::expr(js::Expr::Call(Box::new(js::tree::Call {
+                callee: dress.into(),
+                args,
+                optional: true,
+                at: Span::default(),
+            }))));
     }
 
     /// `(b, n, i) => { … }`: what is done with each root that a component makes. The second is a function that brings it up to date.
@@ -574,7 +576,10 @@ impl<'p> Gen<'p> {
                 Some((dress, first)) => {
                     let [b, n, i] = ["b", "n", "i"].map(|name| self.var(name));
                     let call = dress_with(dress, b, n, i, first);
-                    (Some(js::Func::arrow(vec![b, n, i], vec![call]).into()), None)
+                    (
+                        Some(js::Func::arrow(vec![b, n, i], vec![call]).into()),
+                        None,
+                    )
                 }
             };
         }
@@ -703,7 +708,10 @@ impl<'p> Gen<'p> {
         }
         for i in 0..of.events.len() as u32 {
             let event = mosaic_ir::HandlerEvent::Comp(i);
-            let mut handlers = usage.handlers.iter().filter(|handler| handler.event == event);
+            let mut handlers = usage
+                .handlers
+                .iter()
+                .filter(|handler| handler.event == event);
             let value = match handlers.next() {
                 Some(handler) => self.event_function(handler),
                 None => js::Expr::Undefined,
@@ -796,7 +804,9 @@ impl<'p> Gen<'p> {
         }
         let is_read = std::rc::Rc::new(std::cell::Cell::new(false));
         for (cell, value) in bound.cells.iter().flatten() {
-            self.body.cells.bind_later(*cell, value.clone(), is_read.clone());
+            self.body
+                .cells
+                .bind_later(*cell, value.clone(), is_read.clone());
         }
         let (mut frame, template) = self.in_frame(id, b, next_bit, |g| views(g, b));
         let uses = frame.uses();
@@ -810,7 +820,8 @@ impl<'p> Gen<'p> {
                 let mut test = js::Expr::binary(Binary::Ne, (*var).into(), (*new).into());
                 if bound.in_place != 0 {
                     let d = js::Expr::from(frame.changed);
-                    let is_in = js::Expr::binary(Binary::BitAnd, d, js::Expr::int(bound.in_place.into()));
+                    let is_in =
+                        js::Expr::binary(Binary::BitAnd, d, js::Expr::int(bound.in_place.into()));
                     test = js::Expr::binary(Binary::Or, test, is_in);
                 }
                 let mut then = vec![Stmt::expr(js::Expr::assign((*var).into(), (*new).into()))];

@@ -162,7 +162,9 @@ impl<'p> Plan<'p> {
 
     /// Whether something is one of the outermost views of a component.
     pub fn is_root(&self, comp: CompId, what: What) -> bool {
-        self.roots.get(&comp).is_some_and(|items| items.iter().any(|item| item.what == what))
+        self.roots
+            .get(&comp)
+            .is_some_and(|items| items.iter().any(|item| item.what == what))
     }
 
     /// The number of the first of [`Self::roots`] that is a view of a component, or that of a call in it.
@@ -515,12 +517,24 @@ impl<'p> Plan<'p> {
     fn decide_elements(&mut self) {
         let mut facts = IndexVec::new();
         for of in &self.nodes {
-            let calls = of.calls.iter().filter_map(|id| self.uses[*id].outer.as_ref());
+            let calls = of
+                .calls
+                .iter()
+                .filter_map(|id| self.uses[*id].outer.as_ref());
             let calls: Vec<_> = calls.map(|(layer, style)| (layer, style)).collect();
-            facts.push(element::Facts::new(self.program, of.node, &of.layer, &of.style, &calls));
+            facts.push(element::Facts::new(
+                self.program,
+                of.node,
+                &of.layer,
+                &of.style,
+                &calls,
+            ));
         }
-        let children: IndexVec<NodeIx, Vec<NodeIx>> =
-            self.nodes.iter().map(|of| self.flat(&of.children)).collect();
+        let children: IndexVec<NodeIx, Vec<NodeIx>> = self
+            .nodes
+            .iter()
+            .map(|of| self.flat(&of.children))
+            .collect();
         // What is anywhere in it.
         let mut has_focus = vec![false; self.nodes.len()];
         let mut has_layer = vec![false; self.nodes.len()];
@@ -542,7 +556,9 @@ impl<'p> Plan<'p> {
         for id in self.nodes.indices() {
             let is_list = is_role(&id, Role::List)
                 && !children[id].is_empty()
-                && children[id].iter().all(|child| is_role(child, Role::ListItem));
+                && children[id]
+                    .iter()
+                    .all(|child| is_role(child, Role::ListItem));
             let inside = element::Inside {
                 has_focus: has_focus[id.index()],
                 has_layer: has_layer[id.index()],
@@ -560,7 +576,10 @@ impl<'p> Plan<'p> {
         for id in self.nodes.indices() {
             let is_item = is_role(&id, Role::ListItem)
                 && !elsewhere.contains(&id)
-                && self.nodes.indices().any(|list| children[list].contains(&id));
+                && self
+                    .nodes
+                    .indices()
+                    .any(|list| children[list].contains(&id));
             if is_item && self.nodes[id].element.can_be_item {
                 self.nodes[id].element.make_item();
             }

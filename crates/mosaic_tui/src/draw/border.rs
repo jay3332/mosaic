@@ -33,7 +33,9 @@ fn weight(px: f32) -> u8 {
 pub(super) fn strongest(lines: &CellsLines) -> u32 {
     let seen = (0..4).filter(|&side| lines.colors[side] & 0xff != 0);
     // The first of those that are equally thick.
-    let thickest = seen.rev().max_by(|&a, &b| lines.widths[a].total_cmp(&lines.widths[b]));
+    let thickest = seen
+        .rev()
+        .max_by(|&a, &b| lines.widths[a].total_cmp(&lines.widths[b]));
     thickest.map_or(0, |side| lines.colors[side])
 }
 
@@ -50,7 +52,9 @@ pub(super) fn is_mark(area: &CellsBox) -> bool {
     let e = area.edges;
     e.bottom - e.top == 1
         && e.right - e.left <= 3
-        && area.lines.is_some_and(|lines| lines.widths.iter().all(|w| *w > 0.0))
+        && area
+            .lines
+            .is_some_and(|lines| lines.widths.iter().all(|w| *w > 0.0))
 }
 
 impl Drawer<'_> {
@@ -188,10 +192,7 @@ impl Drawer<'_> {
     fn draw_flat(&mut self, area: &CellsBox, lines: &CellsLines) {
         let e = area.edges;
         let outside = self.beside(&e);
-        for (side, x, letter) in [
-            (LEFT_SIDE, e.left, '▏'),
-            (RIGHT_SIDE, e.right - 1, '▕'),
-        ] {
+        for (side, x, letter) in [(LEFT_SIDE, e.left, '▏'), (RIGHT_SIDE, e.right - 1, '▕')] {
             let color = lines.colors[side];
             let Some(inside) = self.grid.get(x, e.top).map(|cell| self.behind(cell)) else {
                 continue;
@@ -267,7 +268,10 @@ impl Drawer<'_> {
     fn draw_box(&mut self, area: &CellsBox, color: u32) {
         let e = area.edges;
         let (first, last) = (e.left, e.right - 1);
-        let inside = self.grid.get(first, e.top).map_or(0, |cell| self.behind(cell));
+        let inside = self
+            .grid
+            .get(first, e.top)
+            .map_or(0, |cell| self.behind(cell));
         let is_filled = is_near(inside, color) && self.look.depth > Depth::None;
         if is_filled && last - first < 2 {
             return;
@@ -283,7 +287,9 @@ impl Drawer<'_> {
                 for x in [first, last] {
                     let part = common(&end(x), &area.clip, self.grid.bounds());
                     if !part.is_empty() {
-                        self.grid.row_mut(e.top, part.left, part.right).fill(outside);
+                        self.grid
+                            .row_mut(e.top, part.left, part.right)
+                            .fill(outside);
                     }
                 }
                 [(first, '▐'), (last, '▌')]
@@ -381,8 +387,16 @@ fn side_of(on: [bool; 4], lines: &CellsLines) -> usize {
 fn side_near(deep: [i32; 4], sizes: [i32; 4]) -> usize {
     let within = |side: usize| deep[side] <= sizes[side];
     let is_nearer = |a: usize, b: usize| deep[a] * sizes[b] <= deep[b] * sizes[a];
-    let across = if within(TOP_SIDE) { TOP_SIDE } else { BOTTOM_SIDE };
-    let up = if within(LEFT_SIDE) { LEFT_SIDE } else { RIGHT_SIDE };
+    let across = if within(TOP_SIDE) {
+        TOP_SIDE
+    } else {
+        BOTTOM_SIDE
+    };
+    let up = if within(LEFT_SIDE) {
+        LEFT_SIDE
+    } else {
+        RIGHT_SIDE
+    };
     match (within(across), within(up)) {
         (true, true) if !is_nearer(across, up) => up,
         (true, _) => across,
@@ -426,7 +440,12 @@ fn part_of(on: [bool; 4], area: &CellsBox, lines: &CellsLines) -> (Arms, u32) {
             _ => arms.letter(),
         }
     } else {
-        match (is_corner, lines.styles[side_of(on, lines)], sideways, upright) {
+        match (
+            is_corner,
+            lines.styles[side_of(on, lines)],
+            sideways,
+            upright,
+        ) {
             (false, LineStyle::Dashed, THIN, 0) => '╌' as u32,
             (false, LineStyle::Dashed, THICK, 0) => '╍' as u32,
             (false, LineStyle::Dashed, 0, THIN) => '╎' as u32,

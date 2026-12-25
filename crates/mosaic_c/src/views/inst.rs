@@ -102,9 +102,7 @@ impl<'p> Plan<'p> {
                     }
                     found
                 }),
-                Piece::Provide(provide) => {
-                    provide.pos == pos || find(&provide.views, pos, out)
-                }
+                Piece::Provide(provide) => provide.pos == pos || find(&provide.views, pos, out),
                 _ => false,
             })
         }
@@ -222,7 +220,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let gives = plan.gives.values().fold(0, |all, bit| all | bit);
         if gives != 0 {
-            t.line(&format!("f->dirty &= ~(uint32_t){};", plan.bit_names(gives)));
+            t.line(&format!(
+                "f->dirty &= ~(uint32_t){};",
+                plan.bit_names(gives)
+            ));
         }
         t.line("return self;");
         self.problems.extend(make.problems);
@@ -370,7 +371,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let head = "void *of, mos_frame *up, uint32_t pos, mos_node parent, mos_node before";
         let unused = self.unused(&t.out, &format!("({head})"));
-        self.add(&format!("static mos_frame *{name}_make({head})"), &unused, t);
+        self.add(
+            &format!("static mos_frame *{name}_make({head})"),
+            &unused,
+            t,
+        );
     }
 
     // What the core calls ------------------------------------------------------------------------------------------------
@@ -407,7 +412,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if start.is_empty() {
                 start = "  MOS_UNUSED(i);\n".into();
             }
-            this.add(&format!("static {ret} {name}(mos_inst *i{params})"), &start, t);
+            this.add(
+                &format!("static {ret} {name}(mos_inst *i{params})"),
+                &start,
+                t,
+            );
             entries.push((part.to_owned(), name));
         };
         let t = self.watch();
@@ -739,7 +748,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.line("}");
             let ty = code.expr.ty;
             let by_pointer = views.cx.layouts.get(ty).by_pointer();
-            t.line(&format!("return {}{place};", if by_pointer { "&" } else { "" }));
+            t.line(&format!(
+                "return {}{place};",
+                if by_pointer { "&" } else { "" }
+            ));
             let ret = views.cx.param_ty(&mut t.needs, ty);
             let head = format!("static {ret}{}(mos_inst *i)", views.get_context(plan, pos));
             let start = self.start(&mut t, "(void *)i", &[]);
@@ -759,7 +771,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     }
                     t.need(Item::Computed(plan.id, *cell));
                     let get = &plan.cells[*cell].get;
-                    t.line(&format!("if (f->stale & {}) {get}(self);", plan.bit_names(*bit)));
+                    t.line(&format!(
+                        "if (f->stale & {}) {get}(self);",
+                        plan.bit_names(*bit)
+                    ));
                 }
             });
             t.braces("if (self->source.links)", &body);
@@ -1195,11 +1210,16 @@ impl<'c, 'p> Views<'c, 'p> {
                 let value = t.value(&site, code, "value");
                 self.store_computed(t, value, &place, &flag, tells, plan);
             });
-            t.line(&format!("if (self->inst.frame.stale & {bit_name}{given}) {{"));
+            t.line(&format!(
+                "if (self->inst.frame.stale & {bit_name}{given}) {{"
+            ));
             t.out.push_str(&body);
             t.line("}");
             let by_pointer = cx.layouts.get(plan.comp.cells[cell].ty).by_pointer();
-            t.line(&format!("return {}{place};", if by_pointer { "&" } else { "" }));
+            t.line(&format!(
+                "return {}{place};",
+                if by_pointer { "&" } else { "" }
+            ));
         }
         let start = plan.frames_around(&mut t.needs, of.frame, &t.out);
         let var = plan.frames[of.frame].var();
@@ -1248,7 +1268,10 @@ impl<'c, 'p> Views<'c, 'p> {
         let drop = cx.drop(&mut t.needs, value.ty, "now");
         let body = t.aside(1, |t| {
             t.line(&format!("{set};"));
-            t.line(&format!("self->inst.frame.dirty |= {};", plan.bit_names(bits)));
+            t.line(&format!(
+                "self->inst.frame.dirty |= {};",
+                plan.bit_names(bits)
+            ));
         });
         let is_opt = matches!(layout.repr, crate::types::layout::Repr::Opt(_));
         let is_there = if is_opt { String::new() } else { is_there };
@@ -1508,10 +1531,7 @@ impl<'c, 'p> Views<'c, 'p> {
                     match provide.what {
                         Provides::Context(context, _) => {
                             needs.add(Item::Context(context));
-                            lines.push(format!(
-                                "{} {}",
-                                self.context_names[context], provide.name
-                            ));
+                            lines.push(format!("{} {}", self.context_names[context], provide.name));
                         }
                         Provides::Service(_, of) => {
                             if let Some(child) = self.plan_of(of.comp) {

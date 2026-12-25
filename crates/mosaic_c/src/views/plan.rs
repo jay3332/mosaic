@@ -327,9 +327,7 @@ impl<'p> Plan<'p> {
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))
-            .filter(|cell| {
-                !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh)
-            })
+            .filter(|cell| !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh))
             .map(|cell| match self.comp.cells[cell].kind {
                 CellKind::SelfWidth => Source::Width,
                 _ => Source::Cell(cell),
@@ -449,22 +447,21 @@ pub(crate) fn yield_of_block(
             Yield::One if waits_any(&usage.props) => Yield::Changing,
             found => found,
         },
-        View::If { then, or_else, .. } => {
-            both(&[Some(*then), *or_else].into_iter().flatten().collect::<Vec<_>>())
-        }
+        View::If { then, or_else, .. } => both(
+            &[Some(*then), *or_else]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>(),
+        ),
         View::Match { arms, .. } => both(&arms.iter().map(|a| a.body).collect::<Vec<_>>()),
-        View::ProvideContext { value, body, .. } => {
-            match yield_of_block(cx, comp, *body, around) {
-                Yield::One if value.needs_size => Yield::Changing,
-                found => found,
-            }
-        }
-        View::ProvideService { value, body, .. } => {
-            match yield_of_block(cx, comp, *body, around) {
-                Yield::One if waits_any(&value.props) => Yield::Changing,
-                found => found,
-            }
-        }
+        View::ProvideContext { value, body, .. } => match yield_of_block(cx, comp, *body, around) {
+            Yield::One if value.needs_size => Yield::Changing,
+            found => found,
+        },
+        View::ProvideService { value, body, .. } => match yield_of_block(cx, comp, *body, around) {
+            Yield::One if waits_any(&value.props) => Yield::Changing,
+            found => found,
+        },
         _ => Yield::Many,
     }
 }
@@ -1119,11 +1116,17 @@ impl<'p> Builder<'_, '_, 'p> {
         );
         let mut children = self.list(&node.children);
         let is_lazy = node.kind == mosaic_abi::NodeKind::Column
-            && node.attrs.iter().any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
+            && node
+                .attrs
+                .iter()
+                .any(|a| a.prop == PropId::Lazy && is_true(&a.value.expr));
         if let ([Piece::For(piece)], true) = (children.as_mut_slice(), is_lazy) {
             let body = self.frames[piece.frame].views.as_slice();
             let is_list = matches!(
-                self.cx.program.types.get(self.cx.layouts.base(piece.iter.expr.ty)),
+                self.cx
+                    .program
+                    .types
+                    .get(self.cx.layouts.base(piece.iter.expr.ty)),
                 mosaic_ir::Ty::List(_)
             );
             piece.lazy = (piece.range.is_some() || is_list)
@@ -1248,8 +1251,8 @@ pub(crate) fn needs_dress(cx: &Cx, usage: &CompUse) -> bool {
         || !usage.outer_rules.is_empty()
         || !usage.outer_handlers.is_empty()
         || !usage.outer_gestures.is_empty();
-    let hears_end = (usage.outer_handlers.iter())
-        .any(|h| h.event == HandlerEvent::Scene(EventId::Disappear));
+    let hears_end =
+        (usage.outer_handlers.iter()).any(|h| h.event == HandlerEvent::Scene(EventId::Disappear));
     has_outer && (!is_one || hears_end || !usage.outer_gestures.is_empty())
 }
 

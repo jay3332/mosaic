@@ -78,7 +78,11 @@ impl<'p> Gen<'p> {
             element.set("class", classes);
         }
         let count = elements.len();
-        let inner = if node.kind == NodeKind::TextInput { count - 1 } else { 0 };
+        let inner = if node.kind == NodeKind::TextInput {
+            count - 1
+        } else {
+            0
+        };
         let host = Host {
             outer: elements[0].node.clone(),
             inner: elements[inner].node.clone(),
@@ -122,7 +126,12 @@ impl<'p> Gen<'p> {
             children.extend(self.views_in(&node.children, Some(&parent), is_alone));
             self.frame().is_lazy = outer;
         }
-        self.handlers(&node.handlers, &host.inner, of.element.tag == "button", &|_| false);
+        self.handlers(
+            &node.handlers,
+            &host.inner,
+            of.element.tag == "button",
+            &|_| false,
+        );
         self.gestures(&node.gestures, &host.outer);
         self.motions(css, &of.style, &of.layer, &host);
         self.after_children(node, &of.style, &of.layer, &host);
@@ -197,7 +206,9 @@ impl<'p> Gen<'p> {
             }
         }
         if let (Some(classes), Some(_)) = (&css.around, &own.around) {
-            let list = js::Expr::from(found).member("parentNode").member("classList");
+            let list = js::Expr::from(found)
+                .member("parentNode")
+                .member("classList");
             let names = classes.split(' ').filter(|name| !name.is_empty());
             let names = names.map(js::Expr::str).collect();
             self.once(vec![Stmt::expr(js::Expr::method(list, "add", names))]);
@@ -271,8 +282,13 @@ impl<'p> Gen<'p> {
             });
         }
         for value in &css.values {
-            let (stmts, text, bits) =
-                self.written(layer, value.slot, &value.reading, &value.leaves, value.unset());
+            let (stmts, text, bits) = self.written(
+                layer,
+                value.slot,
+                &value.reading,
+                &value.leaves,
+                value.unset(),
+            );
             let n = js::Expr::from(node.var(&mut self.script.vars));
             let style = n.member("style");
             let target = value.target.clone();
@@ -342,18 +358,13 @@ impl<'p> Gen<'p> {
         let bits = self.bits_of(code);
         let comp = self.body.cells.comp();
         let outer = std::mem::replace(&mut self.views.ends, ends(expr));
-        let (stmts, value) =
-            self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
+        let (stmts, value) = self.apart(|g| g.with_code(comp, code, |g| g.value(expr, Want::Read)));
         self.views.ends = outer;
         (stmts, value, bits)
     }
 
     /// The value in a slot as the program has it, `undefined` if there is none.
-    pub(super) fn slot_with(
-        &mut self,
-        layer: &Layer<'p>,
-        index: u8,
-    ) -> (Vec<Stmt>, js::Expr, u32) {
+    pub(super) fn slot_with(&mut self, layer: &Layer<'p>, index: u8) -> (Vec<Stmt>, js::Expr, u32) {
         let (slot, _) = self.slot(layer, index);
         self.slot_value(slot, |_| HashMap::new())
     }
@@ -469,7 +480,10 @@ impl<'p> Gen<'p> {
                 let least = js::Expr::binary(Binary::Ge, width.clone(), from);
                 let less = js::Expr::binary(Binary::Lt, width, below);
                 let both = js::Expr::binary(Binary::And, least, less);
-                (js::Expr::cond(known.into(), both, js::Expr::Bool(false)), bits)
+                (
+                    js::Expr::cond(known.into(), both, js::Expr::Bool(false)),
+                    bits,
+                )
             }
             Cond::Dark | Cond::ReducedMotion | Cond::WindowWidth(_) => {
                 let media = match cond {
@@ -645,7 +659,8 @@ impl<'p> Gen<'p> {
             P::Focusable,
             P::TabIndex,
         ] {
-            if prop == P::Role && !host.element.sets_role && !(host.is_made && host.role.is_none()) {
+            if prop == P::Role && !host.element.sets_role && !(host.is_made && host.role.is_none())
+            {
                 continue;
             }
             let Some(found) = self.found(style, layer, prop) else {
@@ -693,11 +708,7 @@ impl<'p> Gen<'p> {
                 match prop {
                     P::Role => {
                         let names = super::element::aria_words();
-                        js::Expr::binary(
-                            Binary::Else,
-                            words(&names).index(value),
-                            js::Expr::Null,
-                        )
+                        js::Expr::binary(Binary::Else, words(&names).index(value), js::Expr::Null)
                     }
                     P::Label => g.label(value, ty, host.kind == NodeKind::Image),
                     P::Hint | P::ValueText => js::Expr::binary(Binary::Or, value, js::Expr::Null),
@@ -824,13 +835,14 @@ impl<'p> Gen<'p> {
     }
 
     /// The text of a `Label`. One that is decorative has none.
-    fn label(
-        &mut self,
-        value: js::Expr,
-        ty: Option<mosaic_ir::TyId>,
-        is_image: bool,
-    ) -> js::Expr {
-        let none = || if is_image { js::Expr::str("") } else { js::Expr::Null };
+    fn label(&mut self, value: js::Expr, ty: Option<mosaic_ir::TyId>, is_image: bool) -> js::Expr {
+        let none = || {
+            if is_image {
+                js::Expr::str("")
+            } else {
+                js::Expr::Null
+            }
+        };
         if ty.is_some_and(|ty| matches!(self.types.get(ty), Ty::Enum(..))) {
             let value = self.stable("label", value);
             // `{ _tag: 0, _0: text }`
@@ -986,13 +998,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `href`
-    fn link(
-        &mut self,
-        style: &Style,
-        layer: &Layer<'p>,
-        host: &Host,
-        html: Option<&mut Element>,
-    ) {
+    fn link(&mut self, style: &Style, layer: &Layer<'p>, host: &Host, html: Option<&mut Element>) {
         let Some(found) = self.found(style, layer, PropId::Href) else {
             return;
         };

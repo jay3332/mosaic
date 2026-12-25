@@ -200,8 +200,7 @@ impl Machine<'_> {
         let (foreign, text) = (seen.foreign, seen.text.clone());
         let mut when = when.clone();
         if !outermost {
-            let is_out =
-                self.flag(&settings, PropId::Hidden) | self.flag(&settings, PropId::Inert);
+            let is_out = self.flag(&settings, PropId::Hidden) | self.flag(&settings, PropId::Inert);
             when = when & !is_out;
         }
         if is_false(&when) {

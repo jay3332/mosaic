@@ -184,7 +184,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     t.line(&format!("{c_type}range = {};", value.text));
                     "range".to_owned()
                 };
-                let last = if each.range == Some(false) { " + 1" } else { "" };
+                let last = if each.range == Some(false) {
+                    " + 1"
+                } else {
+                    ""
+                };
                 t.line(&format!(
                     "int64_t from = {pair}._0, end = (int64_t){pair}._1{last};"
                 ));
@@ -328,7 +332,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let kept = format!("{}->{}_in", self.frame().var(), each.name);
         if let Of::List(_) = self.views.list_of(each) {
             let ty = each.iter.expr.ty;
-            let drop = self.views.cx.drop(&mut t.needs, ty, &format!("{kept}.items"));
+            let drop = self
+                .views
+                .cx
+                .drop(&mut t.needs, ty, &format!("{kept}.items"));
             let text = t.aside(1, |t| {
                 t.line(&format!("{};", drop.unwrap_or_default()));
                 t.line(&format!("{kept}.self = NULL;"));
@@ -352,7 +359,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let mut t = Text::new(views);
         t.line(&format!(
             "{name} *{var} = mos_item_new(&{name}_kind, {}, {}, c->parent, c->self, i);",
-            outer.as_frame().replace(&format!("&{}->", outer.var()), "&c->self->"),
+            outer
+                .as_frame()
+                .replace(&format!("&{}->", outer.var()), "&c->self->"),
             each.pos
         ));
         t.line(&format!("mos_frame *f = {};", frame.as_frame()));

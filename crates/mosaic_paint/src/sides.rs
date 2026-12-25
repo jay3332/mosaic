@@ -22,8 +22,7 @@ pub(crate) fn paint<P: Painter + ?Sized>(painter: &mut P, shape: &RRect, sides: 
             continue;
         }
         let Side { style, color, .. } = sides[first];
-        let group =
-            every(&|i| waiting[i] && (sides[i].style, sides[i].color) == (style, color));
+        let group = every(&|i| waiting[i] && (sides[i].style, sides[i].color) == (style, color));
         let border = Border { widths, style };
         if (0..4).all(|i| group[i] || widths[i] == 0.0) {
             return painter.border(shape, &border, &color.into());
@@ -119,10 +118,7 @@ impl Parts<'_> {
         };
         let (before, after) = ((side + 3) % 4, (side + 1) % 4);
         let start = end(side, before, along[side] * -1.0);
-        (
-            [start, end(after, after, along[side])],
-            away,
-        )
+        ([start, end(after, after, along[side])], away)
     }
 
     /// A side of a box without round corners.
@@ -153,7 +149,8 @@ impl Parts<'_> {
         let [top, right, bottom, left] = self.widths;
         let r = &self.shape.rect;
         // A line between two points of what the border goes around cuts off nothing of the border.
-        let is_open = self.shape.fits() && !self.shape.inset(top, right, bottom, left).rect.is_empty();
+        let is_open =
+            self.shape.fits() && !self.shape.inset(top, right, bottom, left).rect.is_empty();
         let half = Point::new(r.width() * 0.5, r.height() * 0.5);
         let bounds = |end: &End| {
             let least = |x: f32, y: f32| {
@@ -180,7 +177,11 @@ impl Parts<'_> {
             } else {
                 turned
             };
-            let more = if end.goes_on { turned * pixel } else { Point::ZERO };
+            let more = if end.goes_on {
+                turned * pixel
+            } else {
+                Point::ZERO
+            };
             [
                 end.outer - end.line * (pixel / length) + more,
                 end.outer + away * pixel,

@@ -494,9 +494,10 @@ fn keys_scroll_what_is_inside_of_the_focus() {
 
 #[test]
 fn a_scroll_around_the_focus_comes_first() {
-    let inside = column()
-        .p(PropId::Focusable, yes())
-        .with([block(50.0, 90.0, RED), scroll(Axis::Vertical, tall()).size(100.0, 60.0)]);
+    let inside = column().p(PropId::Focusable, yes()).with([
+        block(50.0, 90.0, RED),
+        scroll(Axis::Vertical, tall()).size(100.0, 60.0),
+    ]);
     let mut stage = Stage::new(scroll(Axis::Vertical, inside));
     stage.scene.set_reduced_motion(true);
     let node = stage.node("b");

@@ -57,7 +57,9 @@ impl Drawer<'_> {
         ];
         let is_plain = match is_new {
             true => is_plain(&page),
-            false => corners.iter().all(|&(x, y)| self.grid.get(x, y).is_some_and(is_plain)),
+            false => corners
+                .iter()
+                .all(|&(x, y)| self.grid.get(x, y).is_some_and(is_plain)),
         };
         if !is_plain {
             return false;

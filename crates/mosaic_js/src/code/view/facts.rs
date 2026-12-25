@@ -7,8 +7,8 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
-    HandlerEvent, Program, StmtKind, ThemeId, Ty,
+    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
+    FuncId, HandlerEvent, Program, StmtKind, ThemeId, Ty,
 };
 
 use super::Moving;
@@ -61,7 +61,12 @@ impl Facts {
         }
         // Routes are shown with new parameters as long as they are the same.
         for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-            moving.extend(program.comps[*comp].props.iter().map(|prop| (*comp, prop.cell)));
+            moving.extend(
+                program.comps[*comp]
+                    .props
+                    .iter()
+                    .map(|prop| (*comp, prop.cell)),
+            );
         }
         let mut looks = Looks {
             program,
@@ -92,7 +97,9 @@ impl Facts {
 pub(super) fn usual_themes(program: &Program) -> Vec<ThemeId> {
     let named = |name: &str| {
         let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, theme)| theme.name == name).map(|(id, _)| id)
+        themes
+            .find(|(_, theme)| theme.name == name)
+            .map(|(id, _)| id)
     };
     let (light, dark) = match &program.app {
         Some(app) => (Some(app.theme), Some(app.dark_theme)),
@@ -152,7 +159,8 @@ fn changes(
         CellKind::Prop => moving.contains(&(comp, id)),
         CellKind::Computed(code) | CellKind::Let(code) => {
             let read = reads(program, code);
-            read.iter().any(|id| changes(program, moving, comp, CellId::new(id), seen))
+            read.iter()
+                .any(|id| changes(program, moving, comp, CellId::new(id), seen))
         }
         _ => true,
     }

@@ -881,9 +881,7 @@ impl Scene {
     /// Where links in the program led since the last call: addresses such as `/notes/7`, for the router. What the system opens stays among
     /// the [asks](Self::take_asks).
     pub fn take_places(&mut self) -> Vec<crate::Str> {
-        let is_place = |ask: &mut Ask| {
-            matches!(ask, Ask::Open(to) if matches!(Address::read(to), Some(Address::Inside(_))))
-        };
+        let is_place = |ask: &mut Ask| matches!(ask, Ask::Open(to) if matches!(Address::read(to), Some(Address::Inside(_))));
         let places = self.asks.extract_if(.., is_place);
         let places = places.filter_map(|ask| match ask {
             Ask::Open(to) => Some(to),

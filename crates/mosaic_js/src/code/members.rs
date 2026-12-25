@@ -463,8 +463,11 @@ impl<'p> Gen<'p> {
     fn service_bits(&self, service: ServiceId, cell: u32) -> u32 {
         const ALL: u32 = u32::MAX;
         let program = self.program;
-        let mut makers = (program.comps.iter_enumerated())
-            .filter(|(_, comp)| comp.implements.as_ref().is_some_and(|of| of.service == service));
+        let mut makers = (program.comps.iter_enumerated()).filter(|(_, comp)| {
+            comp.implements
+                .as_ref()
+                .is_some_and(|of| of.service == service)
+        });
         let (Some((comp, of)), None) = (makers.next(), makers.next()) else {
             return ALL;
         };

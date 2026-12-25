@@ -520,7 +520,9 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn least_height(&self) -> f32 {
         if self.has(Flags::LEAF) {
-            self.tree.one_line(self.id).map_or(0.0, |line| length(line) + self.frame_y())
+            self.tree
+                .one_line(self.id)
+                .map_or(0.0, |line| length(line) + self.frame_y())
         } else {
             0.0
         }

@@ -164,10 +164,7 @@ fn what_fills_a_box_is_as_large_as_the_rest() {
         height: FILL,
         ..plain()
     };
-    assert_eq!(
-        sizes(&arena, [card, cover]),
-        [(120.0, 16.0), (120.0, 16.0)]
-    );
+    assert_eq!(sizes(&arena, [card, cover]), [(120.0, 16.0), (120.0, 16.0)]);
     // What it says about its least size still holds.
     *arena.style_mut(cover) = LayoutStyle {
         min_height: 40.0,

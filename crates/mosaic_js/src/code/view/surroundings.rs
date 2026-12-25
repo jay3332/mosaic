@@ -75,7 +75,12 @@ impl<'p> Gen<'p> {
                 self.out.push(Stmt::expr(from));
             } else {
                 self.uses(Of::SCOPE);
-                let args = vec![o.clone(), from, js::Expr::int(mask), js::Expr::int(bit.into())];
+                let args = vec![
+                    o.clone(),
+                    from,
+                    js::Expr::int(mask),
+                    js::Expr::int(bit.into()),
+                ];
                 let follow = self.call("follow", args, Span::default());
                 self.out.push(Stmt::expr(follow));
             }
@@ -120,9 +125,7 @@ impl<'p> Gen<'p> {
     fn declare_theme(&mut self, comp: CompId, has_parts: bool, next_bit: &mut u32) {
         let program = self.program;
         let of = &program.comps[comp];
-        let is_dark = |cell: &mosaic_ir::Cell| {
-            matches!(&cell.kind, CellKind::Environment(name) if *name == "dark")
-        };
+        let is_dark = |cell: &mosaic_ir::Cell| matches!(&cell.kind, CellKind::Environment(name) if *name == "dark");
         let asks_dark = has_parts && of.cells.iter().any(is_dark);
         let mut reads = asks_dark;
         mosaic_ir::visit::each_code(of, &mut |_, code| {
@@ -175,7 +178,11 @@ impl<'p> Gen<'p> {
         body.push(set(size.known, js::Expr::int(1)));
         body.push(set(size.width, w.into()));
         body.push(set(size.height, h.into()));
-        let mark = self.call("mark", vec![o, js::Expr::int(size.bits.into())], Span::default());
+        let mark = self.call(
+            "mark",
+            vec![o, js::Expr::int(size.bits.into())],
+            Span::default(),
+        );
         body.push(Stmt::expr(mark));
         // The first size is what they compare with.
         for watch in self.body.cells.watches() {
@@ -193,7 +200,10 @@ impl<'p> Gen<'p> {
         let plan = self.plan();
         let comp = self.current_comp();
         let mut element = Element::new("div");
-        element.set("class", plan.stand_ins.get(&comp).map_or("m", String::as_str));
+        element.set(
+            "class",
+            plan.stand_ins.get(&comp).map_or("m", String::as_str),
+        );
         let node = NodeRef::default();
         element.node = node.clone();
         let mut text = String::new();

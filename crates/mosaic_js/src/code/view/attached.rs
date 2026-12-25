@@ -118,7 +118,10 @@ impl<'p> Gen<'p> {
         let d = self.var("d");
         let test = js::Expr::binary(Binary::BitAnd, d.into(), js::Expr::int(bits.into()));
         let call = Stmt::expr(js::Expr::call(again.into(), Vec::new(), Span::default()));
-        let update = js::Func::arrow(vec![d], vec![Stmt::new(Js::If(test, vec![call], Vec::new()))]);
+        let update = js::Func::arrow(
+            vec![d],
+            vec![Stmt::new(Js::If(test, vec![call], Vec::new()))],
+        );
         let set = js::Expr::assign(Self::member(o, "_u"), update.into());
         self.out.push(Stmt::expr(set));
     }

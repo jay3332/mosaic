@@ -31,8 +31,8 @@ use crate::js::walk::{VisitMut, write as walk_mut};
 use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
-pub(super) use surroundings::Size;
 use plan::Plan;
+pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.
 #[derive(Default)]

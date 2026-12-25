@@ -121,7 +121,10 @@ impl Facts {
         let given = styles().filter(|style| has(style, PropId::Role)).count();
         let role = if given == 1 {
             let mut found = styles().filter_map(|style| constant(style, PropId::Role));
-            found.next().and_then(case).and_then(|case| Role::from_u8(case as u8))
+            found
+                .next()
+                .and_then(case)
+                .and_then(|case| Role::from_u8(case as u8))
         } else {
             None
         };
@@ -130,7 +133,8 @@ impl Facts {
         let role_changes = given > 0 && (role.is_none() || is_added && calls.len() > 1);
         let level = || styles().find_map(|style| constant(style, PropId::Level));
         let has_href = styles().any(|style| {
-            has(style, PropId::Href) && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
+            has(style, PropId::Href)
+                && constant(style, PropId::Href).is_none_or(|e| text(e) != Some(""))
         });
         let takes_text = node.kind == NodeKind::TextInput;
         let is_focusable = is_set(PropId::Focusable);
@@ -246,15 +250,21 @@ impl Element {
         if matches!(
             facts.kind,
             NodeKind::TextInput | NodeKind::Canvas | NodeKind::Custom | NodeKind::Platform
-        ) || matches!(facts.kind, NodeKind::Image | NodeKind::Icon) && !facts.has_href && !has_click
+        ) || matches!(facts.kind, NodeKind::Image | NodeKind::Icon)
+            && !facts.has_href
+            && !has_click
         {
-            out.role = role.and_then(known).filter(|_| !facts.takes_text || role != Some(R::TextField));
+            out.role = role
+                .and_then(known)
+                .filter(|_| !facts.takes_text || role != Some(R::TextField));
             out.is_stop = other_stop && !facts.takes_text;
             return out;
         }
         if facts.kind == NodeKind::Layer {
             out.tag = if facts.is_modal { "dialog" } else { "div" };
-            out.role = role.filter(|role| !(facts.is_modal && *role == R::Dialog)).and_then(known);
+            out.role = role
+                .filter(|role| !(facts.is_modal && *role == R::Dialog))
+                .and_then(known);
             out.is_stop = other_stop;
             return out;
         }
@@ -350,7 +360,10 @@ impl Element {
     /// It is in a button, a link or a heading.
     pub fn make_phrasing(&mut self) {
         self.plain = "span";
-        if matches!(self.tag, "main" | "nav" | "aside" | "article" | "section" | "search" | "ul" | "li" | "fieldset") {
+        if matches!(
+            self.tag,
+            "main" | "nav" | "aside" | "article" | "section" | "search" | "ul" | "li" | "fieldset"
+        ) {
             // Their meaning doesn't count inside of a control.
             self.tag = "";
             self.has_disabled = false;
@@ -379,7 +392,11 @@ impl Element {
         let mut names = self.names_in(node.kind, crate::css::Form::One);
         names.push(self.plain);
         match node.kind {
-            NodeKind::TextInput => names.push(if self.is_multiline { "textarea" } else { "input" }),
+            NodeKind::TextInput => names.push(if self.is_multiline {
+                "textarea"
+            } else {
+                "input"
+            }),
             NodeKind::Image => names.push("img"),
             NodeKind::Icon => names.push("svg"),
             NodeKind::Canvas => names.push("canvas"),
@@ -399,7 +416,11 @@ impl Element {
             is_pressed: self.is_pressed && self.tag != "button",
             has_theme: has_theme(node),
             has_leaving: self.has_leaving,
-            checked: if is_button { "[aria-pressed=true]" } else { "[aria-checked=true]" },
+            checked: if is_button {
+                "[aria-pressed=true]"
+            } else {
+                "[aria-checked=true]"
+            },
             selected: self.selected(),
         }
     }

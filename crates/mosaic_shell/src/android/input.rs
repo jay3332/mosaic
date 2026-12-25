@@ -2,9 +2,7 @@
 
 use crate::event::{Button, Buttons, Key, Pointer, PointerKind, PointerPhase};
 use crate::geometry::Point;
-use crate::key::{
-    Modifiers, NamedKey, Physical, base_character, from_evdev, named_from_physical,
-};
+use crate::key::{Modifiers, NamedKey, Physical, base_character, from_evdev, named_from_physical};
 use crate::options::{Purpose, TextInput};
 
 /// The modifier keys in the state that comes with events.

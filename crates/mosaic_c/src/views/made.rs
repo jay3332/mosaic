@@ -272,7 +272,11 @@ MOS_LOCAL {fn_ty} {name}_function({own}) {{
             _ = writeln!(sets, "  {test}{set}(self, {copy});");
         }
         let used = |body: &str, line: &str| {
-            if body.is_empty() { String::new() } else { line.to_owned() }
+            if body.is_empty() {
+                String::new()
+            } else {
+                line.to_owned()
+            }
         };
         let cast = format!("  {name}_value *v = of;\n");
         let of_unused = "  MOS_UNUSED(of);\n";

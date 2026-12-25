@@ -116,7 +116,12 @@ pub extern "C" fn mos_node_remove(node: Number) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_node_on(node: Number, handlers: *const Handler, count: u32, cx: Cx) {
     // SAFETY: the caller promises it.
-    listen(node, unsafe { abi::slice(handlers, count as usize) }, cx, false);
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
+        cx,
+        false,
+    );
 }
 
 /// Adds the handlers of a gesture, which hear every event before those of the node and of uses.
@@ -131,7 +136,12 @@ pub unsafe extern "C" fn mos_node_gesture(
     cx: Cx,
 ) {
     // SAFETY: the caller promises it.
-    listen(node, unsafe { abi::slice(handlers, count as usize) }, cx, true);
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
+        cx,
+        true,
+    );
 }
 
 fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) {

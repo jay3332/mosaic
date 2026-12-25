@@ -37,7 +37,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Takes a branch away. Its fields are 0 afterwards.
-    pub(super) fn remove_branch(&mut self, t: &mut Text<'v, 'c, 'p>, views: &'v [Piece<'p>], is_root: bool) {
+    pub(super) fn remove_branch(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        views: &'v [Piece<'p>],
+        is_root: bool,
+    ) {
         self.remove_contents(t, views, Some("nodes"));
         self.nodes_disappear(t, views);
         if is_root {
@@ -46,7 +51,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let nodes = top_nodes(views);
         let text = t.aside(1, |t| {
             for node in nodes {
-                t.line(&format!("mos_node_remove({});", node_ref(&node.name, false)));
+                t.line(&format!(
+                    "mos_node_remove({});",
+                    node_ref(&node.name, false)
+                ));
             }
         });
         t.braces("if (nodes)", &text);
@@ -198,13 +206,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for the views in a list, each falling through to the next. Ends after the first node, behind which nobody asks.
-    fn cases(
-        &self,
-        views: &[Piece<'p>],
-        var: &str,
-        out: &mut String,
-        _: &mut Vec<u32>,
-    ) -> bool {
+    fn cases(&self, views: &[Piece<'p>], var: &str, out: &mut String, _: &mut Vec<u32>) -> bool {
         let mut is_ended = false;
         for piece in views {
             match piece {
@@ -284,13 +286,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for what is in the branches of these views.
-    fn branch_cases(
-        &self,
-        views: &[Piece<'p>],
-        var: &str,
-        out: &mut String,
-        goes_on: &mut bool,
-    ) {
+    fn branch_cases(&self, views: &[Piece<'p>], var: &str, out: &mut String, goes_on: &mut bool) {
         for piece in views {
             match piece {
                 Piece::Choice(choice) => {
@@ -298,10 +294,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         if has_places(&branch.views) {
                             *goes_on = true;
                             self.cases(&branch.views, var, out, &mut Vec::new());
-                            out.push_str(&format!(
-                                "      pos = {}; continue;\n",
-                                choice.pos + 1
-                            ));
+                            out.push_str(&format!("      pos = {}; continue;\n", choice.pos + 1));
                         }
                         self.branch_cases(&branch.views, var, out, goes_on);
                     }
@@ -356,7 +349,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::For(each) => {
                     let list = if each.lazy { ".each" } else { "" };
-                    t.line(&format!("mos_each_nodes(&{var}->{}{list}, each);", each.name));
+                    t.line(&format!(
+                        "mos_each_nodes(&{var}->{}{list}, each);",
+                        each.name
+                    ));
                 }
                 Piece::Slot(slot) => t.line(&format!(
                     "mos_frame_nodes({var}->{}.shown, each);",

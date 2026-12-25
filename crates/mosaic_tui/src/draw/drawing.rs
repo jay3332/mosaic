@@ -176,7 +176,9 @@ impl Painter for Split<'_> {
     fn shadow(&mut self, _: &RRect, _: &Shadow) {}
 
     fn fill_path(&mut self, path: &Path, rule: FillRule, paint: &Paint<'_>) {
-        self.put(&path.bounds(), paint, |c, paint| c.fill_path(path, rule, paint));
+        self.put(&path.bounds(), paint, |c, paint| {
+            c.fill_path(path, rule, paint)
+        });
     }
 
     fn stroke_path(&mut self, path: &Path, stroke: &Stroke<'_>, paint: &Paint<'_>) {
@@ -192,7 +194,9 @@ impl Painter for Split<'_> {
                 c.stroke_path(path, &stroke, paint);
                 c.restore();
             }),
-            None => self.put_as(is_line, paint, |c, paint| c.stroke_path(path, &stroke, paint)),
+            None => self.put_as(is_line, paint, |c, paint| {
+                c.stroke_path(path, &stroke, paint)
+            }),
         }
     }
 

@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, validate};
-use mosaic_ir::Program;
 use mosaic_syntax::lex;
 use mosaic_syntax::token::TokenKind;
 

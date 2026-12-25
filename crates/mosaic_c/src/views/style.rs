@@ -28,7 +28,8 @@ pub(crate) struct Sheet {
 
 /// A value that isn't wrapped into types any more.
 pub(super) fn bare(mut e: &Expr) -> &Expr {
-    while let ExprKind::Some(of) | ExprKind::Convert(Conversion::Wrap | Conversion::Refine | Conversion::Retag, of) =
+    while let ExprKind::Some(of)
+    | ExprKind::Convert(Conversion::Wrap | Conversion::Refine | Conversion::Retag, of) =
         &e.kind
     {
         e = of;
@@ -385,9 +386,10 @@ fn cond(of: &Cond, out: &mut Vec<String>) {
         format!("{}, {below}", float32(f64::from(w.from)))
     };
     match of {
-        Cond::Interaction(which) => {
-            out.push(format!("{{MOS_WHEN_INTERACTION, {}, 0, 0}}", is_name(*which)))
-        }
+        Cond::Interaction(which) => out.push(format!(
+            "{{MOS_WHEN_INTERACTION, {}, 0, 0}}",
+            is_name(*which)
+        )),
         Cond::Dark => out.push("{MOS_WHEN_DARK, 0, 0, 0}".into()),
         Cond::ReducedMotion => out.push("{MOS_WHEN_REDUCED_MOTION, 0, 0, 0}".into()),
         Cond::SelfWidth(w) => out.push(format!("{{MOS_WHEN_SELF_WIDTH, 0, {}}}", widths(w))),

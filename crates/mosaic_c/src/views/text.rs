@@ -147,12 +147,7 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
     }
 
     /// The value of a code, for somebody who takes it over. When it needs statements, they are written, and the value is in a new variable called something like `name`.
-    pub fn value(
-        &mut self,
-        site: &Site<'v, 'c, 'p>,
-        code: &'p Code,
-        name: &str,
-    ) -> Value {
+    pub fn value(&mut self, site: &Site<'v, 'c, 'p>, code: &'p Code, name: &str) -> Value {
         self.value_of(site, code, &code.expr, name)
     }
 
@@ -178,14 +173,9 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
     ) -> Value {
         let ty = expr.ty;
         let mut given: Option<Val> = None;
-        let piece = function::piece(
-            self.views.cx,
-            host,
-            comp,
-            code,
-            self.indent,
-            &mut |f| given = Some(f.complete(ty, |f| f.wanted(expr, Want::Own))),
-        );
+        let piece = function::piece(self.views.cx, host, comp, code, self.indent, &mut |f| {
+            given = Some(f.complete(ty, |f| f.wanted(expr, Want::Own)))
+        });
         let val = given.unwrap_or_else(|| Val::constant("0", crate::code::value::Own::Plain));
         if piece.aside.is_empty() && !piece.aside.is_dead {
             self.needs.extend(&piece.needs);

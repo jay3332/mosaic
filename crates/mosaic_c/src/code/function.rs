@@ -4,7 +4,9 @@ use std::fmt::Write;
 
 use mosaic_base::{IndexVec, Span};
 use mosaic_ir::uses::{Body, Uses};
-use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId};
+use mosaic_ir::{
+    Code, CompId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId,
+};
 
 use super::value::bit;
 use super::{Aside, Dest, Fun, Key, Problem, Var, tidy};
@@ -28,7 +30,8 @@ pub struct Made {
 
 /// Names of the frames that the code of a component is in, from the outside in, and of what the functions around it have.
 pub(crate) const FRAMES: &[&str] = &[
-    "self", "b", "b2", "b3", "b4", "b5", "b6", "b7", "f", "cx", "data", "dirty", "before", "parent", "pos",
+    "self", "b", "b2", "b3", "b4", "b5", "b6", "b7", "f", "cx", "data", "dirty", "before",
+    "parent", "pos",
 ];
 
 /// How a function is called.
@@ -725,8 +728,12 @@ impl<'p> Fun<'_, 'p> {
         }
         let host = self.host;
         let around = host.prologue(&mut self.needs, &self.out);
-        let own = (shape.instance.as_ref())
-            .map(|i| (i, mentions(&self.out, &i.name) || mentions(&around, &i.name)));
+        let own = (shape.instance.as_ref()).map(|i| {
+            (
+                i,
+                mentions(&self.out, &i.name) || mentions(&around, &i.name),
+            )
+        });
         if shape.value.is_some() {
             let is_used = own.as_ref().is_some_and(|(_, is_used)| *is_used);
             if shape.has_data() && (is_used || mentions(&self.out, "c")) {

@@ -74,7 +74,11 @@ fn belongs(shape: &RRect, widths: [f32; 4], side: usize, p: Point) -> bool {
     let deep = [p.y - r.top, r.right - p.x, r.bottom - p.y, p.x - r.left];
     let (before, after) = ((side + 3) % 4, (side + 1) % 4);
     // The corners before and after a side have its number and the next one.
-    let corner = shape.radii[if deep[before] < deep[after] { side } else { after }];
+    let corner = shape.radii[if deep[before] < deep[after] {
+        side
+    } else {
+        after
+    }];
     let curve = if side % 2 == 0 { corner.y } else { corner.x };
     deep[side] <= curve.max(widths[side])
         && [before, after]
@@ -152,7 +156,11 @@ fn each_side_ends_at_the_lines_through_its_corners() {
             let sides = std::array::from_fn(|i| Side {
                 width: widths[i],
                 style: LineStyle::Solid,
-                color: if i == side { Color::WHITE } else { Color::CLEAR },
+                color: if i == side {
+                    Color::WHITE
+                } else {
+                    Color::CLEAR
+                },
             });
             let is = draw(&mut r, &m, &shape, &sides);
             let mut off = 0;
@@ -187,7 +195,11 @@ fn each_side_ends_at_the_lines_through_its_corners() {
                 assert!(is[3] > 0.7, "{} at {at:?}, {}", is[3], what());
             }
             for (is, expected) in is.iter().zip([top + left, right, bottom]) {
-                assert!((is - expected).abs() < 0.45, "{is} and {expected} at {at:?}, {}", what());
+                assert!(
+                    (is - expected).abs() < 0.45,
+                    "{is} and {expected} at {at:?}, {}",
+                    what()
+                );
             }
         }
         assert!(thin <= 8, "{thin} pixels, {}", what());

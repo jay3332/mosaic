@@ -12,8 +12,8 @@ use mosaic_ir::{
 use super::Views;
 use super::plan::Plan;
 use super::text::Text;
-use crate::context::Cx;
 use crate::code::quoted;
+use crate::context::Cx;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
 
@@ -33,7 +33,11 @@ impl Roots {
     pub fn app_of(program: &Program) -> Self {
         Self {
             is_app: true,
-            main: program.app.is_none().then(|| main_component(program)).flatten(),
+            main: program
+                .app
+                .is_none()
+                .then(|| main_component(program))
+                .flatten(),
             funcs: Vec::new(),
         }
     }
@@ -58,7 +62,8 @@ impl Roots {
         }
         // An app without windows has one that shows its current route.
         let mut comps = program.comps.iter_enumerated();
-        let router = comps.find(|(_, comp)| comp.name.as_str().rsplit('.').next() == Some("Router"));
+        let router =
+            comps.find(|(_, comp)| comp.name.as_str().rsplit('.').next() == Some("Router"));
         router.into_iter().map(|(comp, _)| (comp, None)).collect()
     }
 
@@ -120,7 +125,9 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
     let mut find = Find(program, vec![false; program.themes.len()]);
     read::walk_program(&mut find, program);
     if app.is_none() {
-        base_themes(program).into_iter().for_each(|theme| find.1[theme] = true);
+        base_themes(program)
+            .into_iter()
+            .for_each(|theme| find.1[theme] = true);
     }
     find.1
 }
@@ -168,7 +175,13 @@ impl<'c, 'p> Views<'c, 'p> {
         let version = app.map_or("", |app| app.version.as_str());
         let base = base_themes(program);
         let themes = app.map_or([base[0], base[0], base[1], base[1]], |app| {
-            [app.theme, app.dark_theme, app.terminal_theme, app.terminal_dark_theme].map(Idx::index)
+            [
+                app.theme,
+                app.dark_theme,
+                app.terminal_theme,
+                app.terminal_dark_theme,
+            ]
+            .map(Idx::index)
         });
         let fidelity = match app.map(|app| app.fidelity).unwrap_or_default() {
             Fidelity::Native => 0,
@@ -228,7 +241,13 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
         let program = self.cx.program;
         let mut text = String::new();
         for (service, method, field, params, args) in [
-            ("router", "push", "push", "mos_str path", ["path"].as_slice()),
+            (
+                "router",
+                "push",
+                "push",
+                "mos_str path",
+                ["path"].as_slice(),
+            ),
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
@@ -236,12 +255,15 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
                     && !self.implementations[*id].is_empty()
             });
             let Some((id, of)) = found else { continue };
-            let at = of.methods.iter().position(|m| {
-                program.funcs[*m].name.as_str().rsplit('.').next() == Some(method)
-            });
+            let at = of
+                .methods
+                .iter()
+                .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
-            let Some(pointer) = self.whole(&mut needs, id) else { continue };
+            let Some(pointer) = self.whole(&mut needs, id) else {
+                continue;
+            };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {
                 continue;
             };
@@ -276,7 +298,12 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
             ];
             for (arg, value) in window.into_iter().flat_map(|w| &w.args) {
                 let mut before = Vec::new();
-                let value = self.cx.initial(&mut t.needs, &mut before, "window", super::style::bare(value));
+                let value = self.cx.initial(
+                    &mut t.needs,
+                    &mut before,
+                    "window",
+                    super::style::bare(value),
+                );
                 before.iter().for_each(|line| text.push_str(line));
                 parts.push(format!(".{arg} = {value}"));
             }

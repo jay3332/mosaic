@@ -111,7 +111,10 @@ fn both_forms_of_a_program_do_the_same() {
         for ((seed, pair), found) in seeds.iter().zip(&pairs).zip(same(&mut parts, &pairs)) {
             if let Some(finding) = found.filter(|f| !known.contains(&f.kind)) {
                 let new = pair.new.source();
-                panic!("program {seed}: {}\n{}\n{new}", finding.kind, finding.detail);
+                panic!(
+                    "program {seed}: {}\n{}\n{new}",
+                    finding.kind, finding.detail
+                );
             }
         }
     });

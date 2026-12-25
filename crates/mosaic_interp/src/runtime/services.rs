@@ -160,7 +160,12 @@ impl Runtime {
 
     /// Calls a function that whoever runs the program calls, in a turn: the one of the implementation that a window has. False if the program
     /// doesn't use the service.
-    pub(super) fn call_from_outside(&mut self, what: FromOutside, window: u32, args: &mut [Value]) -> bool {
+    pub(super) fn call_from_outside(
+        &mut self,
+        what: FromOutside,
+        window: u32,
+        args: &mut [Value],
+    ) -> bool {
         let Some((service, method)) = what.find(&self.program) else {
             return false;
         };

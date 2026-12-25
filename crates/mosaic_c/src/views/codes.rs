@@ -115,7 +115,11 @@ fn each_layer(layer: &LayerPiece, look: &mut dyn FnMut(Option<&Code>)) {
 }
 
 pub(crate) fn each_use(usage: &UsePiece, look: &mut dyn FnMut(Option<&Code>)) {
-    usage.usage.props.iter().for_each(|(_, code)| look(Some(code)));
+    usage
+        .usage
+        .props
+        .iter()
+        .for_each(|(_, code)| look(Some(code)));
     if let Some(outer) = &usage.outer {
         each_layer(outer, look);
     }
@@ -144,7 +148,10 @@ pub(crate) fn each_piece(pieces: &[Piece], look: &mut dyn FnMut(Option<&Code>)) 
                     }
                     On::Size => look(None),
                 }
-                choice.branches.iter().for_each(|b| each_piece(&b.views, look));
+                choice
+                    .branches
+                    .iter()
+                    .for_each(|b| each_piece(&b.views, look));
             }
             Piece::For(each) => {
                 look(Some(each.iter));

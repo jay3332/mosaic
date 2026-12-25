@@ -5,9 +5,7 @@
 use mosaic_base::{BitSet, Span};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{
-    BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId,
-};
+use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
 use super::component::{Bound, Maker, Shape};
 use super::html::{self, Element, NodeRef, Part};
@@ -105,7 +103,8 @@ impl<'p> Gen<'p> {
             Some(frame) if !self.body.is_later => frame.owner.into(),
             _ => self.owner(),
         };
-        self.call("themeOf", vec![owner], Span::default()).member("_v")
+        self.call("themeOf", vec![owner], Span::default())
+            .member("_v")
     }
 
     /// What a token is called in the object of a theme.
@@ -230,7 +229,10 @@ impl<'p> Gen<'p> {
         let set = js::Expr::assign(Self::member(b, "_n"), made);
         let d = self.var("d");
         let data = |v: Var| {
-            js::Expr::assign(js::Expr::from(t).member("data"), js::Expr::from(v).index(js::Expr::int(0)))
+            js::Expr::assign(
+                js::Expr::from(t).member("data"),
+                js::Expr::from(v).index(js::Expr::int(0)),
+            )
         };
         let update = js::Func::arrow(vec![d, new], vec![Stmt::expr(data(new))]);
         let body = vec![
@@ -374,10 +376,7 @@ impl<'p> Gen<'p> {
         let set = |name: &str, value: js::Expr| {
             Stmt::expr(js::Expr::assign(Self::member(b, name), value))
         };
-        let mut body = vec![
-            Stmt::constant(c, made),
-            set("_n", Self::member(c, "_n")),
-        ];
+        let mut body = vec![Stmt::constant(c, made), set("_n", Self::member(c, "_n"))];
         if !plan.is_fixed(usage.comp) {
             body.push(set("_e", Self::member(c, "_e")));
         }
@@ -427,11 +426,7 @@ impl<'p> Gen<'p> {
     // Functions of the library
 
     /// A function of the library about views, canvases, layouts, themes or tests of views.
-    pub(in crate::code) fn view_intrinsic(
-        &mut self,
-        name: &str,
-        args: Vec<js::Expr>,
-    ) -> js::Expr {
+    pub(in crate::code) fn view_intrinsic(&mut self, name: &str, args: Vec<js::Expr>) -> js::Expr {
         let at = self.at;
         if let Some(function) = on_canvas(name) {
             return self.call(function, args, at);
@@ -443,7 +438,11 @@ impl<'p> Gen<'p> {
         let mut next = || args.next().unwrap_or(js::Expr::Undefined);
         match name {
             "canvas.save" | "canvas.restore" => {
-                let method = if name == "canvas.save" { "save" } else { "restore" };
+                let method = if name == "canvas.save" {
+                    "save"
+                } else {
+                    "restore"
+                };
                 js::Expr::method(next(), method, Vec::new())
             }
             "child.width" | "child.height" | "child.natural_width" => {
@@ -471,7 +470,9 @@ impl<'p> Gen<'p> {
                 self.uses(crate::runtime::Part::FOCUS);
                 let listener = super::events::Listener::MouseDown;
                 self.views.listeners.insert(listener);
-                self.views.listeners.insert(super::events::Listener::PointerDown);
+                self.views
+                    .listeners
+                    .insert(super::events::Listener::PointerDown);
                 let owner = self.owner();
                 self.call("focusTo", vec![owner, next()], at)
             }
@@ -625,7 +626,9 @@ impl<'p> Gen<'p> {
                 self.constant_item(var, patterns);
                 let makers = self.var("pages");
                 self.views.pages = Some(makers);
-                let pages = routes.iter().map(|(pattern, comp)| self.page_maker(pattern, *comp));
+                let pages = routes
+                    .iter()
+                    .map(|(pattern, comp)| self.page_maker(pattern, *comp));
                 let pages = js::Expr::Array(pages.collect());
                 self.constant_item(makers, pages);
                 var

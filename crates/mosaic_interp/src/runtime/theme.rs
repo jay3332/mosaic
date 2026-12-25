@@ -104,7 +104,9 @@ impl Runtime {
         }
         let named = |name: &str| {
             let mut themes = self.program.themes.iter_enumerated();
-            themes.find(|(_, theme)| theme.name.as_str() == name).map(|(id, _)| id)
+            themes
+                .find(|(_, theme)| theme.name.as_str() == name)
+                .map(|(id, _)| id)
         };
         let (light, dark) = match (&self.program.app, self.is_terminal) {
             (Some(app), true) => (app.terminal_theme, app.terminal_dark_theme),

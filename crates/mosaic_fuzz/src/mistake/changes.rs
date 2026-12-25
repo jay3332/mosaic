@@ -161,10 +161,15 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
         let (known_name, name) = (program.name(known), program.name(sure));
         let text = if divides {
             let one = if is_wrong { "" } else { " + 1" };
-            format!("{} = 1 / ({known_name} - ({literal}){one})", print::ty(program, &ty))
+            format!(
+                "{} = 1 / ({known_name} - ({literal}){one})",
+                print::ty(program, &ty)
+            )
         } else {
             let compare = if is_wrong { "==" } else { "!=" };
-            format!("int = if {known_name} {compare} ({literal}) {{ panic(\"it stops\") }} else {{ 1 }}")
+            format!(
+                "int = if {known_name} {compare} ({literal}) {{ panic(\"it stops\") }} else {{ 1 }}"
+            )
         };
         let text = marked(&format!("const {name}: {text}"));
         program.items.push(Item::Const(known, Some(ty), e.clone()));

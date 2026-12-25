@@ -44,7 +44,9 @@ pub(super) fn key(event: &NSEvent, pressed: bool) -> Key {
         (
             event.characters(),
             event.charactersIgnoringModifiers(),
-            event.charactersByApplyingModifiers(NSEventModifierFlags(event.modifierFlags().0 & kept.0)),
+            event.charactersByApplyingModifiers(NSEventModifierFlags(
+                event.modifierFlags().0 & kept.0,
+            )),
             event.charactersByApplyingModifiers(NSEventModifierFlags(0)),
             event.isARepeat(),
         )

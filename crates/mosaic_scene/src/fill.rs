@@ -1,8 +1,8 @@
 //! Fills, borders and shadows of boxes.
 
 use mosaic_paint::{
-    Color, Gradient, ImagePaint, LineStyle, Painter, Point as PxPoint, RRect,
-    Rect as PxRect, Shadow, Side, Stop as PxStop,
+    Color, Gradient, ImagePaint, LineStyle, Painter, Point as PxPoint, RRect, Rect as PxRect,
+    Shadow, Side, Stop as PxStop,
 };
 
 use crate::look::{Fill, Look};

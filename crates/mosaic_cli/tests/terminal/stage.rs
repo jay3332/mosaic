@@ -32,9 +32,9 @@ fn stage() {
     let script = std::fs::read_to_string(script).expect("the script can be read");
     let kinds = script.lines().find_map(|line| line.strip_prefix("kinds "));
     let kinds = kinds.unwrap_or("all");
-    let wanted = KINDS.iter().filter(|kind| {
-        kinds == "all" || kinds.split(' ').any(|name| name == kind.name())
-    });
+    let wanted = KINDS
+        .iter()
+        .filter(|kind| kinds == "all" || kinds.split(' ').any(|name| name == kind.name()));
     std::thread::scope(|scope| {
         for kind in wanted {
             scope.spawn(|| perform(&script, *kind));
@@ -48,9 +48,16 @@ fn perform(script: &str, kind: super::play::Kind) {
     let mut files = Vec::new();
     let mut play: Option<Play> = None;
     let numbers = |words: &str| -> Vec<i32> {
-        words.split(' ').map(|word| word.parse().expect("a number")).collect()
+        words
+            .split(' ')
+            .map(|word| word.parse().expect("a number"))
+            .collect()
     };
-    for line in script.lines().map(str::trim).filter(|line| !line.is_empty()) {
+    for line in script
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
         let (what, words) = line.split_once(' ').unwrap_or((line, ""));
         match what {
             "#" | "kinds" => continue,

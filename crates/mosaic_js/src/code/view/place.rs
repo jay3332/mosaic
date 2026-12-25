@@ -3,8 +3,8 @@
 use mosaic_abi::PropId;
 use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::{
-    BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty,
-    View, ViewArm,
+    BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty, View,
+    ViewArm,
 };
 
 use super::component::{Bound, Maker, Shape};
@@ -293,7 +293,10 @@ impl<'p> Gen<'p> {
         }
         if has_guard {
             stmts.push(set(w, js::Expr::int(-1)));
-            stmts.push(Stmt::new(Js::Label(out, Box::new(Stmt::new(Js::Block(rest))))));
+            stmts.push(Stmt::new(Js::Label(
+                out,
+                Box::new(Stmt::new(Js::Block(rest))),
+            )));
         } else {
             stmts.extend(rest);
         }
@@ -483,9 +486,9 @@ impl<'p> Gen<'p> {
         };
         // Each part of a pair is compared by itself, because the pair is a new one each time.
         if let Pattern::Tuple(parts) = pattern
-            && parts.iter().all(|part| {
-                matches!(part, Pattern::Any | Pattern::Bind(PatternVar::Cell(_)))
-            })
+            && parts
+                .iter()
+                .all(|part| matches!(part, Pattern::Any | Pattern::Bind(PatternVar::Cell(_))))
         {
             let mut shape = Vec::with_capacity(parts.len());
             for part in parts {

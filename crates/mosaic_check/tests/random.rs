@@ -179,7 +179,10 @@ fn examine(text: &str) -> Option<String> {
         }
         for fix in &d.fixes {
             if apply(&project, text, fix).is_none() {
-                return Some(format!("the fix `{}` has a place that doesn't exist", fix.title));
+                return Some(format!(
+                    "the fix `{}` has a place that doesn't exist",
+                    fix.title
+                ));
             }
         }
         mosaic_base::render::text(sources, d, false);

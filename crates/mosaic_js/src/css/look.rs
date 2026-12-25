@@ -453,10 +453,9 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::Gap | P::LineGap => &["gap"],
         P::Background => &["background"],
         P::BorderTop | P::BorderEnd | P::BorderBottom | P::BorderStart => &["border-width"],
-        P::BorderTopColor
-        | P::BorderEndColor
-        | P::BorderBottomColor
-        | P::BorderStartColor => &["border-color"],
+        P::BorderTopColor | P::BorderEndColor | P::BorderBottomColor | P::BorderStartColor => {
+            &["border-color"]
+        }
         P::RadiusTopStart | P::RadiusTopEnd | P::RadiusBottomEnd | P::RadiusBottomStart => {
             &["border-radius"]
         }

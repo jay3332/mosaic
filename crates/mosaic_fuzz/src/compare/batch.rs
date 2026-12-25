@@ -104,8 +104,7 @@ pub(super) fn run(
         let mut mains = Vec::new();
         for (i, name, accepted) in group {
             let mut funcs = program.funcs.iter_enumerated();
-            let main =
-                funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
+            let main = funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
             match main {
                 Some((main, _)) => mains.push((i, main)),
                 None => out[i] = Some(broken("the function that does everything is gone")),
@@ -220,5 +219,8 @@ fn ended(ran: &Ran) -> Outcome {
         };
     };
     let errors: Vec<&str> = ran.errors.lines().take(40).collect();
-    broken(format!("the process ends with {status}\n{}", errors.join("\n")))
+    broken(format!(
+        "the process ends with {status}\n{}",
+        errors.join("\n")
+    ))
 }
