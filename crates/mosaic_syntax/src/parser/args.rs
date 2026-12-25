@@ -182,7 +182,7 @@ impl Parser<'_> {
         );
     }
 
-    /// Consumes `bind` or `raw` in front of a value.
+    /// Consumes `bind` or `raw` in front of a value. `raw` before a text belongs to the text, which can stand anywhere.
     pub(super) fn arg_mode(&mut self) -> ArgMode {
         let mode = match self.tok.kind {
             T::Bind => ArgMode::Bind,
@@ -190,7 +190,7 @@ impl Parser<'_> {
             T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
             _ => return ArgMode::Plain,
         };
-        if !self.at_prefix() {
+        if !self.at_prefix() || self.at_raw_text() {
             return ArgMode::Plain;
         }
         self.bump();
@@ -209,6 +209,12 @@ impl Parser<'_> {
                 T::Plus | T::Star | T::Amp | T::Pipe | T::PipePipe | T::Lt | T::LBrace => false,
                 kind => starts_operand(kind),
             }
+    }
+
+    /// True at `raw "a text"`.
+    pub(super) fn at_raw_text(&self) -> bool {
+        let next = self.nth_token(1);
+        self.at(T::Raw) && !next.newline_before && matches!(next.kind, T::Str | T::StrStart)
     }
 
     /// `$query`, a binding in SwiftUI.

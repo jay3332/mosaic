@@ -84,6 +84,21 @@ fn what_is_used_matters() {
     }
 }
 
+/// Texts look like that if nothing else is said.
+#[test]
+fn what_is_inherited_matters() {
+    let night = |look: &str| key(&format!("theme Night {{ {look} }}\n{SOURCE}")).meaning;
+    let first = night("font { title = Font(size: 20px) }");
+    assert_eq!(first, night("font { title = Font(size: 21px) }"));
+    for look in [
+        "font { body = Font(size: 20px) }",
+        "color { text = #102030 }",
+        "color { surface = #102030 }",
+    ] {
+        assert_ne!(first, night(look), "{look}");
+    }
+}
+
 #[test]
 fn how_it_is_asked_matters() {
     let program = small::compile(SOURCE);

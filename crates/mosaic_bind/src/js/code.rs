@@ -66,7 +66,11 @@ impl Code {
         if !self.is_module {
             // Whoever loads a file with `module.exports` only sees the names that can be read there without running it.
             // All of them are in the default export.
-            return if self.text.contains("__esModule") || says_export(&self.text, name) {
+            return if says_export(&self.text, name) {
+                Found::Itself
+            } else if says_all(&self.text) {
+                Found::Nowhere
+            } else if self.text.contains("__esModule") {
                 Found::Itself
             } else {
                 Found::InDefault
@@ -192,7 +196,10 @@ fn own_names(text: &str, names: &mut HashSet<String>) -> Vec<String> {
             }
         } else {
             match word(&mut rest) {
-                "default" => _ = names.insert("default".into()),
+                // `export default ${name}` is code that is written in a text.
+                "default" if !rest.trim_start().starts_with("${") => {
+                    names.insert("default".into());
+                }
                 "const" | "let" | "var" => declared(rest, names),
                 "async" => {
                     word(&mut rest);
@@ -317,6 +324,30 @@ fn says_export(text: &str, name: &str) -> bool {
     false
 }
 
+/// Whether code without `export` only has things like `exports.name = …`, so that there is nothing else.
+fn says_all(text: &str) -> bool {
+    let mut has_any = false;
+    for (at, word) in text.match_indices("exports") {
+        if text[..at].ends_with(is_part) {
+            continue;
+        }
+        let rest = &text[at + word.len()..];
+        let is_name = |text: &str| text.starts_with(is_part);
+        let is_field = rest.strip_prefix('.').is_some_and(is_name);
+        let is_defined = rest.strip_prefix(',').is_some_and(|rest| {
+            let mut rest = rest.trim_start().chars();
+            text[..at].ends_with("defineProperty(")
+                && matches!(rest.next(), Some('"' | '\''))
+                && is_name(rest.as_str())
+        });
+        if !is_field && !is_defined {
+            return false;
+        }
+        has_any = true;
+    }
+    has_any
+}
+
 /// Whether a name is in `a, b: c, 'd': e }`. What stands behind the first value that isn't a name is never seen.
 fn lists_export(mut text: &str, name: &str) -> bool {
     let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
@@ -393,6 +424,21 @@ mod tests {
             of("module.exports = 1; my.export = 2; reexport {}"),
             all("")
         );
+    }
+
+    #[test]
+    fn code_that_says_all() {
+        assert!(says_all("exports.a = exports.b = void 0; exports.a = 1"));
+        assert!(says_all(
+            "Object.defineProperty(exports, '__esModule', {}); exports.a = 1"
+        ));
+        assert!(!says_all("exports.a = 1; exports[name] = 2"));
+        assert!(!says_all(
+            "exports.a = 1; __exportStar(require('./b'), exports)"
+        ));
+        assert!(!says_all("module.exports = { a }"));
+        assert!(!says_all("module.exports.a = 1; add(exports)"));
+        assert!(!says_all("let a = 1"));
     }
 
     /// What `Object.keys(await import(…))` says in Node.

@@ -178,14 +178,14 @@ impl Geometry {
         matches!(self.node(id).content, Content::Icon(_))
     }
 
-    /// A picture whose own ratio counts, because `aspect` isn't set.
+    /// A picture or icon whose own ratio counts, because `aspect` isn't set. It is that of the drawing, without padding and border.
     pub(crate) fn has_picture_ratio(&self, id: NodeId) -> Formula {
-        match &self.node(id).content {
-            Content::Image { loaded, .. } => {
-                loaded.clone() & !self.cx.lt(&Term::zero(), &self.node(id).style.aspect)
-            }
-            _ => Formula::FALSE,
-        }
+        let shown = match &self.node(id).content {
+            Content::Image { loaded, .. } => loaded.clone(),
+            Content::Icon(_) => Formula::TRUE,
+            _ => return Formula::FALSE,
+        };
+        shown & !self.cx.lt(&Term::zero(), &self.node(id).style.aspect)
     }
 
     /// Its width follows from its height, or the other way around.
@@ -217,7 +217,20 @@ impl Geometry {
         }
         self.limit_layer(id);
         let main = self.main_around(id);
-        let style = self.style(id);
+        let mut style = self.style(id);
+        if self.is_icon(id) {
+            // A length is that of the drawing. Padding and border come on top of it.
+            let (x, y) = (style.inset_x(), style.inset_y());
+            let with = |own: &Cases<Ext>, frame: &Term| {
+                own.map(|e| match e {
+                    Ext::Px(v) => Ext::Px(v + frame),
+                    other => other.clone(),
+                })
+            };
+            let (width, height) = (with(&style.width, &x), with(&style.height, &y));
+            let style = Rc::make_mut(&mut style);
+            (style.width, style.height) = (width, height);
+        }
         let filled = self.cx.lt(&Term::zero(), &style.fill);
         let sideways = matches!(main, Main::Horizontal | Main::Cell);
         let upwards = matches!(main, Main::Vertical | Main::Cell);
@@ -461,7 +474,7 @@ impl Geometry {
     }
 
     /// It is or holds a scroll.
-    fn scrolls_inside(&mut self, id: NodeId) -> Formula {
+    pub(crate) fn scrolls_inside(&mut self, id: NodeId) -> Formula {
         if let Some(known) = self.scrolls_inside.get(&id) {
             return known.clone();
         }

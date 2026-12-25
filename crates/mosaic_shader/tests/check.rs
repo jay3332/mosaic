@@ -205,3 +205,45 @@ fn only_effects_see_what_is_behind() {
         }
     }
 }
+
+#[test]
+fn whole_lists_are_only_read() {
+    for (source, each, what) in [
+        (
+            "export func it(at: int, all: List<int>) -> bool = all == [at]",
+            [true, false],
+            "comparing",
+        ),
+        (
+            "export func it(at: int, all: List<int>) -> int { var own = all; own[at] = 2; return own[0] }",
+            [true, false],
+            "a change of",
+        ),
+        (
+            "export func it(at: int, all: List<int>) -> List<int> = all",
+            [true, false],
+            "it",
+        ),
+        (
+            "export func it(at: int, all: List<int>) -> int = all[at]",
+            [true, true],
+            "it",
+        ),
+        (
+            "export func it(at: int, all: List<string>) -> int = all.count",
+            [true, false],
+            "text",
+        ),
+        (
+            "export func it(at: int, all: List<int>) -> int = all.concat([1]).count",
+            [true, false],
+            "list.concat",
+        ),
+    ] {
+        let program = common::compile(source);
+        let func = find(&program, "it");
+        let problems = mosaic_shader::Kernel::new(&program, func, &each).expect_err(source);
+        assert_eq!(problems[0].code, "gpu.unsupported");
+        assert!(problems[0].message.contains(what), "{problems:?}");
+    }
+}

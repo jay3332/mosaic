@@ -374,6 +374,13 @@ impl Scene {
         if Rc::ptr_eq(before, &style) || same_layout(before, &style) {
             return;
         }
+        // Something in it can be seen now that couldn't be before, or the other way around, and may have a layer attached.
+        let cuts = before.clip != style.clip;
+        if cuts {
+            self.remember(ix);
+        }
+        let node = &mut self.nodes[ix];
+        let before = node.base_layout();
         if before.sticky != style.sticky {
             let sticks = style.sticky != Sticky::Off;
             node.put(Flags::STICKY, sticks);
@@ -392,12 +399,13 @@ impl Scene {
         if matches!(kind, NodeKind::Text | NodeKind::TextInput) {
             // Its letters can be somewhere else in a box that stays the same.
             access::changed(self, ix);
-        } else if self.nodes[ix].clips() {
+        } else if cuts || self.nodes[ix].clips() {
             // Less can be seen of what is inside if a border is wider.
             access::moved(self);
         }
         // Borders are part of it, but only painted.
-        self.mark_paint(ix, Flags::REPAINT);
+        self.mark_paint(ix, if cuts { Flags::MOVED } else { Flags::REPAINT });
+        self.layers_stale |= cuts && !self.layers.is_empty();
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
@@ -405,7 +413,9 @@ impl Scene {
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
-        let layer = node.layer().map(|layer| layer.limits);
+        let layer = node
+            .layer()
+            .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
         if pads == (0.0, 0.0) && layer.is_none() {
             if self.nodes[ix]
@@ -452,7 +462,8 @@ impl Scene {
         if Rc::ptr_eq(&node.look, &look) || node.look == look {
             return;
         }
-        let moves = node.look.moves(&look);
+        // What is cut is cut at the corners, too.
+        let moves = node.look.moves(&look) || node.clips() && node.look.radii != look.radii;
         self.remember(ix);
         for fill in [&look.background, &look.scrim] {
             if let Fill::Paint(paint) = fill {
@@ -499,7 +510,7 @@ impl Scene {
         let node = &self.nodes[ix];
         let from = match node.parent {
             NIL => Rc::default(),
-            parent => self.nodes[parent].inherited.clone(),
+            parent => self.nodes[parent].inherited.inside(),
         };
         let from = match node.own_theme() {
             Some(theme) if ix != self.root => Rc::new(self.start_again(theme, &from)),
@@ -687,12 +698,17 @@ impl Scene {
     }
 }
 
-/// A layout style with the room for items of a lazy container that don't exist, and the limits of a layer.
-pub(crate) fn adjusted(base: &LayoutStyle, pads: (f32, f32), layer: Option<Limits>) -> LayoutStyle {
+/// A layout style with the room for items of a lazy container that don't exist, and the limits of a layer, with whether it is in the window.
+pub(crate) fn adjusted(
+    base: &LayoutStyle,
+    pads: (f32, f32),
+    layer: Option<(Limits, bool)>,
+) -> LayoutStyle {
     let mut style = base.clone();
     style.pad.top += pads.0;
     style.pad.bottom += pads.1;
-    if let Some(limits) = layer {
+    if let Some((limits, in_window)) = layer {
+        style.beside = !in_window;
         let part = |e: Extent, of: f32| match e {
             Extent::Ratio(part) => Extent::Px(part * of),
             other => other,

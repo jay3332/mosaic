@@ -266,7 +266,7 @@ props! {
     /// Blurs what is behind the view.
     BackdropBlur = "backdrop_blur": F32, Paint, animatable;
     /// Cuts content at the (rounded) edge.
-    Clip = "clip": Bool, Paint;
+    Clip = "clip": Bool, Layout;
     /// Pointer shape. A [`Cursor`].
     Cursor = "cursor": Enum, Meaning;
     /// A [`Blend`].
@@ -588,7 +588,7 @@ named_enum! {
     pub enum Overflow {
         /// Continues on the next line.
         Wrap = "wrap",
-        /// Cut with "…" after `max_lines` (default 1).
+        /// Cut with "…" after `max_lines`, or after one line without it.
         Ellipsis = "ellipsis",
         /// Cut at the edge, on one line.
         Clip = "clip",

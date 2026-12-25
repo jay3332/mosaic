@@ -567,6 +567,10 @@ impl Small {
             ValueKind::Tracks => known("Tracks"),
             ValueKind::Icon => known("IconData"),
             ValueKind::Loop => known("Loop"),
+            ValueKind::Enum if prop == PropId::Theme => {
+                let theme = self.opaque(Symbol::new("Theme"));
+                Some(self.b.optional(theme))
+            }
             ValueKind::Enum => known(match prop {
                 PropId::Align | PropId::AlignSelf | PropId::TransformOrigin => "Align",
                 PropId::Justify => "Justify",

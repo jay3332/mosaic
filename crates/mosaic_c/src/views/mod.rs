@@ -4,12 +4,18 @@
 //! what code needs to know of instances, as the [`Host`] of the code generator.
 
 mod app;
+mod build;
 mod calls;
+mod cells;
+mod choice;
 mod codes;
+mod facts;
 mod frame;
 mod gesture;
+mod held;
 mod inst;
 mod lists;
+mod loads;
 mod made;
 mod nodes;
 mod pieces;
@@ -18,17 +24,20 @@ mod reach;
 mod reads;
 mod remove;
 mod site;
+mod structs;
 mod style;
+mod testing;
 mod text;
+mod themed;
 
 use std::sync::{Mutex, OnceLock};
 
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::{StyleId, Styles};
-use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, ServiceId, TyId};
 
 use crate::code::Fun;
-use crate::code::value::{Fx, Own, Val};
+use crate::code::value::{Fx, Val};
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::host::{Host, Instance};
@@ -49,6 +58,10 @@ pub struct Views<'c, 'p> {
     plans: Vec<Option<Plan<'p>>>,
     written: Vec<OnceLock<Vec<Written>>>,
     styles: Styles,
+    /// For each, the number of the component that uses it if it is one, and if the program looks for the ids in it.
+    style_givers: IndexVec<StyleId, u32>,
+    /// `focus.to` is called somewhere.
+    finds: bool,
     sheet: Sheet,
     style_names: IndexVec<StyleId, String>,
     /// The struct of each context, and the start of the names of its functions.
@@ -72,11 +85,20 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = cx.program;
         let reached = reach::reach(cx, &roots);
         let mut names = cx.names.clone();
-        for name in ["themes", "constants", "files", "windows", "app", "main"] {
+        for name in [
+            "themes",
+            "constants",
+            "files",
+            "windows",
+            "app",
+            "main",
+            "tests",
+            "all_tests",
+        ] {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
-        let facts = plan::facts(cx);
+        let facts = facts::facts(cx);
         let mut comp_names: Vec<Option<String>> = vec![None; program.comps.len()];
         for (id, comp) in program.comps.iter_enumerated() {
             if reached.contains(&id) {
@@ -87,12 +109,20 @@ impl<'c, 'p> Views<'c, 'p> {
         let plans: Vec<Option<Plan<'p>>> = (comp_names.into_iter().enumerate())
             .map(|(i, name)| {
                 let id = CompId::new(i);
-                Some(plan::plan(cx, &mut styles, &mut names, id, name?, &facts))
+                Some(build::plan(cx, &mut styles, &mut names, id, name?, &facts))
             })
             .collect();
-        let sheet = Sheet::new(program, &styles, &app::tokens(program));
+        let sheet = {
+            let mut extra = app::tokens(program);
+            extra.extend(codes::chosen_tokens(program, &reached));
+            Sheet::new(program, &styles, &extra)
+        };
         let mut style_names: IndexVec<StyleId, String> =
             (0..styles.list().len()).map(|_| String::new()).collect();
+        let finds = program.funcs.iter().any(|func| {
+            matches!(&func.body, FuncBody::Intrinsic(name) if mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to")
+        });
+        let mut givers: IndexVec<StyleId, Option<u32>> = style_names.iter().map(|_| None).collect();
         for plan in plans.iter().flatten() {
             for frame in &plan.frames {
                 codes::each_style(&frame.views, &mut |layer| {
@@ -100,6 +130,9 @@ impl<'c, 'p> Views<'c, 'p> {
                     if name.is_empty() {
                         name.clone_from(&layer.name);
                     }
+                    let (giver, own) = (&mut givers[layer.made.style], plan.id.0 + 1);
+                    // Components with the same look share it.
+                    *giver = Some(giver.map_or(own, |of| if of == own { of } else { 0 }));
                 });
             }
         }
@@ -108,6 +141,9 @@ impl<'c, 'p> Views<'c, 'p> {
                 *name = names.unique(format!("style_{i}"));
             }
         }
+        let style_givers = (givers.iter().copied())
+            .map(|giver| giver.filter(|_| finds).unwrap_or(0))
+            .collect();
         let context_names = (program.contexts.iter())
             .map(|c| names.unique(names::plain(c.name.as_str())))
             .collect();
@@ -159,6 +195,8 @@ impl<'c, 'p> Views<'c, 'p> {
             written: plans.iter().map(|_| OnceLock::new()).collect(),
             plans,
             styles,
+            style_givers,
+            finds,
             sheet,
             style_names,
             context_names,
@@ -302,24 +340,47 @@ impl Host for Views<'_, '_> {
                 Some(fun.called(text, e.ty, fx))
             }
             ExprKind::MakeView(usage) => self.make_view(fun, usage),
-            ExprKind::MakeService(comp, props) => self.make_service(fun, *comp, props),
+            ExprKind::MakeService(comp, props) => self.make_service(None, fun, *comp, props),
             ExprKind::Field(of, field) => self.service_field(fun, of, *field, e),
+            ExprKind::Render(render) => self.render(fun, render, e),
             _ => None,
         }
     }
 
     fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
+        if self.cx.services.is_themed(func) {
+            return Some(Box::new(themed::Themed(self)));
+        }
+        if self.cx.services.is_placed(func) {
+            return Some(Box::new(themed::Placed(self)));
+        }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
-        let frame = plan.frame_of[block];
+        let frame = plan.frame_with(block);
         Some(Box::new(Site::new(self, plan, frame)))
     }
 
     fn instance_of(&self, needs: &mut Needs, func: FuncId) -> Option<Instance> {
+        if self.cx.services.is_themed(func) {
+            return Some(Instance {
+                ty: "const mos_around".into(),
+                name: "around".into(),
+                frame: String::new(),
+                is_block: false,
+            });
+        }
+        if self.cx.services.is_placed(func) {
+            return Some(Instance {
+                ty: "mos_inst".into(),
+                name: "user".into(),
+                frame: "frame".into(),
+                is_block: false,
+            });
+        }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
         needs.add(Item::InstName(comp));
-        let frame = plan.frame_of[block];
+        let frame = plan.frame_with(block);
         let of = &plan.frames[frame];
         Some(Instance {
             ty: of.name.clone(),
@@ -375,7 +436,12 @@ impl Host for Views<'_, '_> {
         let cx = self.cx;
         match item {
             Item::InstName(comp) => self.define_names(out, comp),
-            Item::Inst(comp) => self.define_structs(out, comp),
+            Item::Inst(comp) => {
+                if let Some(plan) = self.plan_of(comp) {
+                    out.problems.extend(plan.problems.iter().cloned());
+                }
+                self.define_structs(out, comp);
+            }
             Item::Frame(comp, frame) => {
                 let Some(plan) = self.plan_of(comp) else {
                     return;
@@ -390,7 +456,9 @@ impl Host for Views<'_, '_> {
             Item::Computed(comp, cell) => self.define_computed(out, comp, cell),
             Item::Setter(comp, cell) => self.define_setter(out, comp, cell),
             Item::Shown(comp, frame) => self.define_shown_name(out, comp, frame),
+            Item::Lazy(comp, frame) => self.define_lazy(out, comp, frame),
             Item::Made(comp) => self.define_made(out, comp),
+            Item::Level(comp) => self.define_level(out, comp),
             Item::StandIn(comp) => {
                 out.need(cx, Item::Tokens);
                 if let Some(plan) = self.plan_of(comp) {
@@ -404,7 +472,10 @@ impl Host for Views<'_, '_> {
             Item::Context(context) => self.define_context(out, context),
             Item::Style(style) => {
                 let name = &self.style_names[style];
-                let text = self.sheet.define_style(name, &self.styles.list()[style]);
+                let giver = self.style_givers[style];
+                let text = self
+                    .sheet
+                    .define_style(name, &self.styles.list()[style], giver);
                 out.need(cx, Item::Tokens);
                 out.push(&text);
             }
@@ -438,15 +509,6 @@ impl Host for Views<'_, '_> {
         if let Some(text) = text {
             out.push(&text);
         }
-    }
-}
-
-/// What a cell of a component means for a C text around it.
-fn own_of(cx: &Cx, ty: TyId) -> Own {
-    if cx.layouts.get(ty).counted {
-        Own::Lent
-    } else {
-        Own::Plain
     }
 }
 

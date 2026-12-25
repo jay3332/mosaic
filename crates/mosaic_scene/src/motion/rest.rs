@@ -163,7 +163,9 @@ impl Scene {
     fn use_style(&mut self, ix: u32, base: Rc<LayoutStyle>, before: &mut Before) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
-        let layer = node.layer().map(|layer| layer.limits);
+        let layer = node
+            .layer()
+            .map(|layer| (layer.limits, layer.is_in_window()));
         let had_base = node.own.as_ref().and_then(|own| own.base.clone());
         let style = Rc::new(adjusted(&base, pads, layer));
         let was = std::mem::replace(&mut self.nodes[ix].layout, style);

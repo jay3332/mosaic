@@ -90,14 +90,17 @@ def asks(v, main):
     key = "asks_" + main
     if key in v.__dict__: return v.__dict__[key]
     X, Y = v.d["width"], v.d["height"]
+    if v.kind == "Icon":
+        if X[0] == "px": X = ["px", X[1] + v.inset_x]
+        if Y[0] == "px": Y = ["px", Y[1] + v.inset_y]
+    own = Y
     if v.d["fill"] > 0:
         if main in ("h", "cell"): X = ["fr", v.d["fill"]]
         if main in ("v", "cell"): Y = ["fr", v.d["fill"]]
     covers = False
-    height = v.d["height"]
     if ratio(v):
-        if X[0] in ("auto", "hug") and height[0] == "px" and (v.kind != "Image" or Y == height):
-            X = ["px", wide(v, v.limit_y(height[1]))]
+        if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own):
+            X = ["px", wide(v, v.limit_y(own[1]))]
         if Y[0] in ("auto", "hug"): Y = ["width"]
     if v.kind == "Icon" and X[0] in ("auto", "hug"): X = ["px", N(v, X, Y, covers, main)]
     if v.kind == "Image" and Y[0] in ("fr", "%"):
@@ -335,8 +338,11 @@ def spread(j, f, k):
             "Around": (f / (2 * k), f / k), "Evenly": (f / (k + 1), f / (k + 1))}[j]
 
 def baseline(v):
-    if v.kind in ("Text", "TextInput"): return v.lead_y + v.d["ascent"] if v.d["words"] else v.h
     bottom = v.border_top + max(v.h - v.border_y, v.pad_y)
+    if v.kind in ("Text", "TextInput") and v.d["words"]:
+        line = v.lead_y + v.d["ascent"]
+        return line if v.d["one_line"] is None else min(line, bottom)
+    if v.kind in ("Text", "TextInput"): return v.h
     if v.kind == "Scroll" and not v.children: return bottom
     if not v.children or v.kind == "Custom": return v.h
     first = v.children

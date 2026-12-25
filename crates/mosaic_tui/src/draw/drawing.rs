@@ -6,39 +6,12 @@ use mosaic_paint::{
 };
 use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
 
-use super::picture::straight;
+use super::dots::{ACROSS, DOWN};
 use super::{Drawer, common};
-use crate::color::{OWN, mix};
 use crate::grid::{Cell, text};
-
-/// Dots in a cell.
-const ACROSS: i32 = 2;
-const DOWN: i32 = 4;
 
 /// Px of a dot.
 const DOT: f32 = 4.0;
-
-/// How much of a dot a line has to cover, of 255.
-const SEEN: u32 = 108;
-
-/// The bits of the dots of a braille character, row by row.
-const BRAILLE: [u32; 8] = [0x01, 0x08, 0x02, 0x10, 0x04, 0x20, 0x40, 0x80];
-
-/// Blocks, and the dots that they fill.
-const BLOCKS: [(char, u8); 12] = [
-    ('▀', 0b0000_1111),
-    ('▂', 0b1100_0000),
-    ('▆', 0b1111_1100),
-    ('▌', 0b0101_0101),
-    ('▘', 0b0000_0101),
-    ('▝', 0b0000_1010),
-    ('▖', 0b0101_0000),
-    ('▗', 0b1010_0000),
-    ('▚', 0b1010_0101),
-    ('▞', 0b0101_1010),
-    ('▛', 0b0101_1111),
-    ('▜', 0b1010_1111),
-];
 
 /// From this thickness in dots on, a line is an area.
 const THICK: f32 = 2.0;
@@ -49,6 +22,8 @@ struct Split<'a> {
     lines: Canvas<'a>,
     areas: Canvas<'a>,
     order: Canvas<'a>,
+    /// Where the drawing begins, in dots.
+    start: Point,
 }
 
 impl<'a> Split<'a> {
@@ -87,16 +62,26 @@ impl<'a> Split<'a> {
         if m.b != 0.0 || m.c != 0.0 || m.a <= 0.0 || m.d <= 0.0 {
             return *rect;
         }
-        let side = |from: f32, to: f32, scale: f32, by: f32| {
-            let (first, last) = ((from * scale + by).round(), (to * scale + by).round());
-            // Something thin is a line, and what is there is at least a dot.
-            if (to - from) * scale < 1.0 {
-                return (from, to);
+        // Something thin is a line, and what is there is at least one step.
+        let side = |from: f32, to: f32, scale: f32, by: f32, step: f32| {
+            let on = |v: f32| ((v * scale + by) / step).round() * step;
+            match (to - from) * scale < 1.0 {
+                true => (from, to),
+                false => {
+                    let last = on(to).max(on(from) + step);
+                    ((on(from) - by) / scale, (last - by) / scale)
+                }
             }
-            ((first - by) / scale, (last.max(first + 1.0) - by) / scale)
         };
-        let (left, right) = side(rect.left, rect.right, m.a, m.e);
-        let (top, bottom) = side(rect.top, rect.bottom, m.d, m.f);
+        let (left, right) = side(rect.left, rect.right, m.a, m.e, 1.0);
+        let is_whole = |x: f32| (x * m.a + m.e).round() as i32 % ACROSS == 0;
+        // Characters for a quarter of a cell are as wide as it. With other corners there would be horns.
+        let step = if is_whole(left) && is_whole(right) {
+            1.0
+        } else {
+            2.0
+        };
+        let (top, bottom) = side(rect.top, rect.bottom, m.d, m.f, step);
         Rect {
             left,
             top,
@@ -115,12 +100,13 @@ impl<'a> Split<'a> {
         }
         let from = m.apply(Point::new(bounds.left, bounds.top));
         let to = m.apply(Point::new(bounds.right, bounds.bottom));
-        let by = |from: f32, to: f32, scale: f32| match (from - to).abs() < 0.05 {
-            true => (from.floor() + 0.5 - from) / scale,
+        // One between two dots is in the first, so that one at the end of a chart is still in it.
+        let by = |from: f32, to: f32, scale: f32, first: f32| match (from - to).abs() < 0.05 {
+            true => ((from - 0.05).floor().max(first) + 0.5 - from) / scale,
             false => 0.0,
         };
-        let x = by(from.x, to.x, m.a);
-        let y = by(from.y, to.y, m.d);
+        let x = by(from.x, to.x, m.a, self.start.x);
+        let y = by(from.y, to.y, m.d, self.start.y);
         (x != 0.0 || y != 0.0).then(|| Affine::translate(x, y))
     }
 
@@ -239,6 +225,10 @@ impl Drawer<'_> {
             lines: first.paint(&mut lines, bounds),
             areas: second.paint(&mut areas, bounds),
             order: third.paint(&mut order, bounds),
+            start: Point::new(
+                ((drawing.area.left - part.left) * ACROSS) as f32,
+                ((drawing.area.top - part.top) * DOWN) as f32,
+            ),
         };
         let mut to_dots = Affine::scale(1.0 / DOT, 1.0 / DOT);
         to_dots.e = -(part.left * ACROSS) as f32;
@@ -286,98 +276,4 @@ impl Drawer<'_> {
             *cell = old;
         }
     }
-
-    fn put_dots(&mut self, x: i32, y: i32, part: IRect, [lines, areas, order]: [&Pixmap; 3]) {
-        let own = self.look.bg;
-        let at = |pixels: &Pixmap, n: i32| {
-            let (x, y) = ((x - part.left) * ACROSS, (y - part.top) * DOWN);
-            straight(pixels.get(x + n % ACROSS, y + n / ACROSS))
-        };
-        let line: [(u32, u32); 8] = std::array::from_fn(|n| match at(order, n as i32) {
-            (color, a) if a >= 128 && color >> 24 < 128 => (0, 0),
-            _ => at(lines, n as i32),
-        });
-        let area: [(u32, u32); 8] = std::array::from_fn(|n| at(areas, n as i32));
-        let has_line = line.iter().any(|(_, a)| *a >= SEEN);
-        let has_area = area.iter().any(|(_, a)| *a > 0);
-        if !has_line && !has_area {
-            return;
-        }
-        self.grid.cut(y, x, x + 1);
-        let Some(cell) = self.grid.get_mut(x, y) else {
-            return;
-        };
-        let behind = if cell.bg == OWN { own } else { cell.bg };
-        let dots = area.map(|(color, a)| mix(behind, color, a));
-        if has_line {
-            let bg = if has_area { mean(&dots, 0xff) } else { cell.bg };
-            let mut letter = 0x2800;
-            let mut seen = 0;
-            for (n, (_, a)) in line.iter().enumerate() {
-                if *a >= SEEN {
-                    letter |= BRAILLE[n];
-                    seen |= 1 << n;
-                }
-            }
-            let strongest = line.iter().map(|(_, a)| *a).max().unwrap_or(255);
-            let fg = mean(&line.map(|(color, _)| color), seen);
-            // An edge of a line that isn't covered is not a line that can be seen through.
-            let strength = if strongest > 160 { 255 } else { strongest };
-            let below = if has_area { bg } else { behind };
-            *cell = Cell {
-                text: letter,
-                fg: mix(below, fg, strength),
-                ..Cell::blank(bg)
-            };
-            return;
-        }
-        let whole = mean(&dots, 0xff);
-        let mut best = (error(&dots, 0xff, whole), ' ', 0xff);
-        for (letter, filled) in BLOCKS {
-            let sum = error(&dots, filled, mean(&dots, filled))
-                + error(&dots, !filled, mean(&dots, !filled));
-            // Something simple is better than something a little nearer.
-            if sum * 5 < best.0 * 4 && best.0 > 200 {
-                best = (sum, letter, filled);
-            }
-        }
-        *cell = match best {
-            (_, ' ', _) => Cell::blank(whole),
-            (_, letter, filled) => Cell {
-                text: letter as u32,
-                fg: mean(&dots, filled),
-                ..Cell::blank(mean(&dots, !filled))
-            },
-        };
-    }
-}
-
-/// The mean of some of the colors.
-fn mean(colors: &[u32; 8], which: u8) -> u32 {
-    let count = which.count_ones().max(1);
-    let sum = |shift: u32| {
-        let all = colors
-            .iter()
-            .enumerate()
-            .filter(|(n, _)| which >> n & 1 != 0);
-        all.map(|(_, c)| c >> shift & 0xff).sum::<u32>()
-    };
-    [24, 16, 8].iter().fold(0xff, |out, &shift| {
-        out | (((sum(shift) + count / 2) / count) << shift)
-    })
-}
-
-/// How far some of the colors are from another.
-fn error(colors: &[u32; 8], which: u8, from: u32) -> u32 {
-    let all = colors
-        .iter()
-        .enumerate()
-        .filter(|(n, _)| which >> n & 1 != 0);
-    all.map(|(_, c)| {
-        [24, 16, 8]
-            .iter()
-            .map(|&s| (c >> s & 0xff).abs_diff(from >> s & 0xff).pow(2))
-            .sum::<u32>()
-    })
-    .sum()
 }

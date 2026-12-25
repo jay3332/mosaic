@@ -153,6 +153,13 @@ impl Cx<'_> {
     /// Declares what [`Self::define_op`] or [`Self::define_at`] writes.
     pub(super) fn op_ahead(&self, item: Item, ty: TyId, op: Op) -> String {
         match item {
+            _ if op == Op::See => format!(
+                "{};\n",
+                match item {
+                    Item::At(..) => self.see_box_head(ty),
+                    _ => self.see_head(ty),
+                }
+            ),
             Item::At(..) => format!("{};\n", self.at_head(ty, op)),
             _ => format!("{};\n", self.op_head(ty, op)),
         }
@@ -173,6 +180,12 @@ impl Cx<'_> {
     pub(crate) fn define_at(&self, out: &mut Pieces, ty: TyId, op: Op) {
         out.need(self, Item::Type(ty));
         let mut needs = Needs::default();
+        if op == Op::See {
+            let text = self.define_see_box(&mut needs, ty);
+            out.push(&format!("{};\n", self.see_box_head(ty)));
+            out.need_all(self, &needs);
+            return out.push(&text);
+        }
         let body = match op {
             Op::Keep => self.keep(&mut needs, ty, "*x").unwrap_or_default(),
             Op::Drop => self.drop(&mut needs, ty, "*x").unwrap_or_default(),
@@ -183,7 +196,7 @@ impl Cx<'_> {
     }
 
     pub(super) fn op_head(&self, ty: TyId, op: Op) -> String {
-        let layout = self.layouts.get(ty);
+        let (layout, self_ty) = (self.layouts.get(ty), ty);
         let (name, ty) = (self.op_name(ty, op), &layout.name);
         let param = |x: &str| {
             if layout.is_aggregate() {
@@ -193,12 +206,13 @@ impl Cx<'_> {
             }
         };
         match op {
+            Op::See => self.see_head(self_ty),
             Op::Hash => format!("MOS_LOCAL uint32_t {name}({})", param("x")),
             Op::Order => format!("MOS_LOCAL int {name}({}, {})", param("x"), param("y")),
             Op::Write | Op::WriteKey => {
                 format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)")
             }
-            Op::Show => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
+            Op::Show | Op::Tell => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
             Op::Read | Op::ReadKey => format!("MOS_LOCAL bool {name}(mos_reader *r, {ty} *out)"),
             Op::Pack => format!("MOS_LOCAL void {name}(mos_pack *p, const {ty} *x, mos_at at)"),
             Op::Unpack => format!("MOS_LOCAL bool {name}(mos_unpack *u, {ty} *out)"),
@@ -216,6 +230,8 @@ impl Cx<'_> {
             Op::Pack => self.pack(&mut needs, ty),
             Op::Unpack => self.unpack(&mut needs, ty),
             Op::Show => self.show(&mut needs, ty),
+            Op::Tell => self.tell(&mut needs, ty),
+            Op::See => self.define_see(&mut needs, ty),
             _ => self.compare(&mut needs, ty, op),
         };
         // A type that has itself as a part needs this function while it is made.

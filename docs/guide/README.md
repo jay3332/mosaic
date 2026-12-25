@@ -1,10 +1,10 @@
 # The guide
 
-Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and `mosaic run` shows it.
+Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
 
-> **What exists today.** Mosaic is being built in the open, and this guide describes how it will be when it is done. Today, `mosaic new`, `check`, `fix`, `fmt`, `add`, `remove`, `update`, `outline`, `docs`, `icons`, `explain` and `doctor` work. `run`, `render`, `test`, `prove`, `build`, `diff`, `why` and `bench` are being written. `mosaic help` lists those that your version has.
+> **What exists today.** Mosaic is being built in the open, and this guide describes all of it. What `mosaic help` lists works. These commands are being written: `run`, `test`, `prove`, `build`, `render`, `diff`, `why`, `bench` and `approve`. So is the option `check --strict`.
 >
-> Every program here is checked with `mosaic check` and `mosaic fmt`. The pictures come as soon as `mosaic render` exists; until then, you read what they show.
+> Until there is a window, `mosaic tree` shows what a program has on the screen, as text. Every program here is checked with `mosaic check` and `mosaic fmt`. In place of the pictures, which `mosaic render` will make, you read what they show.
 
 **Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md), [from SwiftUI](from-swiftui.md), [from Flutter and Jetpack Compose](from-flutter-and-compose.md), or [from Vue and Svelte](from-vue-and-svelte.md).
 
@@ -13,9 +13,9 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 1. [Your first program](01-first-program.md): get the tool, show something, change it
 2. [Views](02-views.md): text, pictures, buttons, rows and columns
 3. [State](03-state.md): what changes, and what follows from it
-4. [Values](04-values.md): numbers, texts, lists, structs, enums and functions
+4. [Values and functions](04-values.md): numbers, texts, lists, structs and enums
 5. [Components](05-components.md): pieces of your own, with properties, events and slots
-6. [Lists](06-lists.md): show many things, move them, search in them
+6. [Lists and choices](06-lists.md): show many things, move them, choose one
 
 ## Make it good
 
@@ -23,7 +23,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 8. [Look](08-look.md): colors, fonts, styles and themes, in the light and in the dark
 9. [Input](09-input.md): fields, forms, keys, fingers and focus
 10. [Shared state](10-shared-state.md): services, storage and contexts
-11. [Things that take time](11-async.md): waiting, loading, failing
+11. [Time and network](11-async.md): waiting, loading, failing
 12. [Screens](12-screens.md): routes, dialogs, menus and windows
 13. [Motion](13-motion.md): what moves, appears and goes away
 
@@ -45,7 +45,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 - `mosaic docs` explains every component, every function and every word of the language, with examples.
 - [The language](../design/language.md) has every rule. The [specification](../../spec) says the same exactly.
 - [`examples/`](../../examples) are larger programs to read.
-- [`skills/`](../../skills) teaches Mosaic to programs that write code.
+- [`skills/`](../../skills) teaches Mosaic to programs that write code. `mosaic skills --install .` puts it into your project, and `mosaic mcp` gives them documentation and checks.
 
 ---
 

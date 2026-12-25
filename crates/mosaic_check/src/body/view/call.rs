@@ -58,21 +58,22 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let mut binds_other = false;
+        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
                 self.bound(&call, value, false);
-                binds_other = true;
-                // It is for another property, whose type isn't this one.
-                ty = TypeTable::ERROR;
+                if binds_other {
+                    // It is for another property, whose type isn't this one.
+                    ty = TypeTable::ERROR;
+                }
             }
             let raw = value.mode != ArgMode::Plain;
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
         // It was reported together with what it should be.
-        call.is_wrong |= binds_other && call.unbound().is_some();
+        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -354,6 +355,14 @@ impl<'a> Body<'_, 'a> {
                     brace,
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
+                let mut slots = call.sig.sig.params.iter();
+                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
+                {
+                    let slot = slot.name;
+                    diagnostic = diagnostic.note(format!(
+                        "its views are given by name: `{name}({slot}: Text(\"…\"))`; only a property `children: View` gets what stands in braces"
+                    ));
+                }
                 if block.stmts.is_empty() {
                     let space = Span::new(brace.file, call.head_end(), block.span.end);
                     let parens = if call.given.parens.is_some() {

@@ -194,7 +194,8 @@ fn follow_presses(rt: &mut Runtime, node: Number) {
     }
 }
 
-/// After a layout that changed the width or the height of the node, whichever was asked for, `mos_resized` is called with `cx`.
+/// After a layout that gave the node another width, if `width` is set, or another height, if `height` is, `mos_resized` is
+/// called with `cx`.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
     with(|rt| {

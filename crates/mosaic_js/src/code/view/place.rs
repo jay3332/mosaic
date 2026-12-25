@@ -1,7 +1,7 @@
 //! Places where blocks come and go: `if`, `match`, `for`, slots and `provide`, by section 4 of the runtime's README.
 
 use mosaic_abi::PropId;
-use mosaic_base::{BitSet, Idx, Span};
+use mosaic_base::Span;
 use mosaic_ir::{
     BlockId, CellId, Code, ContextId, ExprKind, Pattern, PatternVar, Provided, ServiceId, Ty, View,
     ViewArm,
@@ -40,6 +40,10 @@ impl<'p> Gen<'p> {
             parent: alone.cloned(),
             is_lazy: is_lazy && alone.is_some(),
         };
+        if let Some(known) = self.view_waits(view) {
+            self.when_known(&place, view, known);
+            return place.at.map(Part::Spot);
+        }
         match view {
             View::If {
                 cond,
@@ -153,12 +157,15 @@ impl<'p> Gen<'p> {
             (test, values)
         });
         let bound = self.bind_all(&names);
-        let yes = self.block_maker(then, bound);
-        let no = or_else.map(|id| self.block_maker(id, Bound::default()));
+        let (yes, no) = self.knowing_size(waits.is_some(), |g| {
+            let yes = g.block_maker(then, bound);
+            (yes, or_else.map(|id| g.block_maker(id, Bound::default())))
+        });
         let uses = yes.uses | no.as_ref().map_or(0, |no| no.uses);
         let is_owner = yes.is_owner || no.as_ref().is_some_and(|no| no.is_owner);
         let mut makes = vec![yes.func];
         makes.extend(no.map(|no| no.func));
+        let nothing = self.while_waiting(waits.is_some(), &mut makes, 2);
         let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
         let all = bits | uses;
         let mut before = Vec::new();
@@ -168,7 +175,7 @@ impl<'p> Gen<'p> {
             test => js::Expr::cond(test.clone(), js::Expr::int(0), js::Expr::int(1)),
         };
         let which = match &waits {
-            Some(known) => js::Expr::cond(known.clone(), which, js::Expr::int(NOTHING)),
+            Some(known) => js::Expr::cond(known.clone(), which, js::Expr::int(nothing)),
             None => which,
         };
         let mut args = vec![r.into()];
@@ -185,13 +192,14 @@ impl<'p> Gen<'p> {
             let set = |w: Var, x| Stmt::expr(js::Expr::assign(w.into(), x));
             let found = vec![set(w, js::Expr::int(0)), set(v, value)];
             stmts.push(Stmt::new(Js::If(
-                match waits {
-                    Some(known) => js::Expr::binary(Binary::And, known, test),
-                    None => test,
-                },
+                test,
                 found,
                 vec![set(w, js::Expr::int(1))],
             )));
+            if let Some(known) = waits {
+                let nothing = vec![set(w, js::Expr::int(nothing))];
+                stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
+            }
             self.when_changed(bits, all, stmts, &mut before);
             let d = self.changed_cells();
             args.extend([w.into(), d, v.into()]);
@@ -199,6 +207,17 @@ impl<'p> Gen<'p> {
         let choose = self.call("choose", args, Span::default());
         before.push(Stmt::expr(choose));
         self.loud_piece(all, before);
+    }
+
+    /// The number of what a place shows until the size of the component is known: nothing, or a box if it is where the root will be.
+    fn while_waiting(&mut self, waits: bool, makes: &mut Vec<js::Expr>, number: usize) -> i64 {
+        if !waits || !self.frame().at_root {
+            return NOTHING;
+        }
+        makes.resize(number, js::Expr::Undefined);
+        let stand_in = self.stand_in();
+        makes.push(stand_in);
+        number as i64
     }
 
     /// Statements that are only needed when one of these cells has changed.
@@ -233,7 +252,10 @@ impl<'p> Gen<'p> {
     fn match_place(&mut self, place: &Where, value: &'p Code, arms: &'p [ViewArm]) {
         let comp = self.current_comp();
         let program = self.program;
-        let waits = self.waits_for_size(value);
+        let mut guards = arms.iter().filter_map(|arm| arm.guard.as_ref());
+        let waits = self
+            .waits_for_size(value)
+            .or_else(|| guards.find_map(|guard| self.waits_for_size(guard)));
         let mut bits = self.bits_of(value);
         let names: Vec<Vec<CellId>> = (arms.iter())
             .map(|arm| program.comps[comp].blocks[arm.body].params.clone())
@@ -300,11 +322,6 @@ impl<'p> Gen<'p> {
         } else {
             stmts.extend(rest);
         }
-        if let Some(known) = waits {
-            let nothing = vec![set(w, js::Expr::int(-1))];
-            stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
-        }
-
         let mut makes = Vec::with_capacity(arms.len());
         let (mut uses, mut is_owner) = (0, false);
         for (arm, names) in arms.iter().zip(&names) {
@@ -313,6 +330,11 @@ impl<'p> Gen<'p> {
             uses |= made.uses;
             is_owner |= made.is_owner;
             makes.push(made.func);
+        }
+        let nothing = self.while_waiting(waits.is_some(), &mut makes, arms.len());
+        if let Some(known) = waits {
+            let nothing = vec![set(w, js::Expr::int(nothing))];
+            stmts = vec![Stmt::new(Js::If(known, stmts, nothing))];
         }
         let r = self.spot(place, js::Expr::Array(makes), is_owner, None, None);
         let all = bits | uses;
@@ -344,7 +366,9 @@ impl<'p> Gen<'p> {
     ) {
         let comp = self.current_comp();
         let bits = self.bits_of(iter);
-        let waits = self.waits_for_size(iter);
+        let waits = self
+            .waits_for_size(iter)
+            .or_else(|| key.and_then(|key| self.waits_for_size(key)));
         let (item_ty, is_map) = self.item_type(iter.expr.ty, range.is_some());
         let (stmts, items) = self.apart(|g| match range {
             Some(is_exclusive) => g.range(iter, is_exclusive),
@@ -353,8 +377,8 @@ impl<'p> Gen<'p> {
                 g.items_of(list, iter.expr.ty)
             }
         });
-        let items = match waits {
-            Some(known) => js::Expr::cond(known, items, js::Expr::Array(Vec::new())),
+        let items = match &waits {
+            Some(known) => js::Expr::cond(known.clone(), items, js::Expr::Array(Vec::new())),
             None => items,
         };
         // A function that gives the key of an item.
@@ -381,7 +405,7 @@ impl<'p> Gen<'p> {
             bits
         };
         let bound = self.bind_item(pattern, item_ty, in_place);
-        let made = self.block_maker(body, bound);
+        let made = self.knowing_size(waits.is_some(), |g| g.block_maker(body, bound));
         let Maker {
             func,
             uses,
@@ -635,7 +659,59 @@ impl<'p> Gen<'p> {
     /// Whether a value needs the size of the instance, which nobody knows at first. Gives what tells whether it is known.
     pub(in crate::code) fn waits_for_size(&self, code: &Code) -> Option<js::Expr> {
         let known = self.body.cells.size()?.known;
-        code.needs_size.then(|| known.into())
+        let is_known = (self.views.frames.last()).is_some_and(|frame| frame.knows_size);
+        (code.needs_size && !is_known).then(|| known.into())
+    }
+
+    /// The same for a view that isn't a place, or whose place can't tell what stands in for it.
+    pub(super) fn view_waits(&mut self, view: &View) -> Option<js::Expr> {
+        match view {
+            View::Comp(usage) => usage
+                .props
+                .iter()
+                .find_map(|(_, code)| self.waits_for_size(code)),
+            View::ProvideContext { value, .. } | View::Slot { value, .. } => {
+                self.waits_for_size(value)
+            }
+            View::ProvideService { value, .. } => value
+                .props
+                .iter()
+                .find_map(|(_, code)| self.waits_for_size(code)),
+            View::For { iter, key, .. } if self.frame().at_root => self
+                .waits_for_size(iter)
+                .or_else(|| key.as_ref().and_then(|key| self.waits_for_size(key))),
+            _ => None,
+        }
+    }
+
+    /// A view that is only made when the size of the component is known.
+    fn when_known(&mut self, place: &Where, view: &'p View, known: js::Expr) {
+        let bits = self.body.cells.size().map_or(0, |size| size.bits);
+        let block = self.frame().block;
+        let made = self.knowing_size(true, |g| {
+            g.maker_of(block, Bound::default(), |g, b| {
+                let parts = g.views_in(std::slice::from_ref(view), None, true);
+                g.finish_parts(b, parts)
+            })
+        });
+        let mut makes = vec![made.func];
+        let nothing = self.while_waiting(true, &mut makes, 1);
+        let r = self.spot(place, js::Expr::Array(makes), made.is_owner, None, None);
+        let mut before = Vec::new();
+        self.up_to(r, &mut before);
+        let which = js::Expr::cond(known, js::Expr::int(0), js::Expr::int(nothing));
+        let args = vec![r.into(), which, self.changed_cells()];
+        before.push(Stmt::expr(self.call("choose", args, Span::default())));
+        self.loud_piece(bits | made.uses, before);
+    }
+
+    /// Generates something in the current frame, which exists only when the size is known, if `is_so`.
+    fn knowing_size<T>(&mut self, is_so: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.frame().knows_size;
+        self.frame().knows_size |= is_so;
+        let result = f(self);
+        self.frame().knows_size = outer;
+        result
     }
 }
 

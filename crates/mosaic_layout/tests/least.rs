@@ -149,6 +149,28 @@ fn a_field_with_several_lines_keeps_one() {
 }
 
 #[test]
+fn a_field_that_is_lower_than_a_line_stands_on_its_edge() {
+    let mut arena = root(Row, aligned(Align::Baseline));
+    let word = arena.text(0, &[30.0]);
+    // It is found through views around it, too.
+    let around = arena.add(Some(0), Column, plain());
+    let field = arena.add(Some(around), TextInput, sized(50.0, 6.0));
+    let words = &mut arena.nodes[field as usize].words;
+    words.widths = vec![30.0];
+    (words.height, words.ascent) = (16.0, 12.0);
+    let top = |arena: &Arena| {
+        let arena = arena.fresh();
+        arena.layout(0, Size::new(300.0, 200.0), false);
+        arena.rect(around).y - arena.rect(word).y
+    };
+    assert_eq!(top(&arena), 0.0);
+    arena.nodes[field as usize].one_line = Some(16.0);
+    assert_eq!(top(&arena), 6.0);
+    arena.style_mut(field).height = Extent::Px(14.0);
+    assert_eq!(top(&arena), 0.0);
+}
+
+#[test]
 fn what_fills_a_box_is_as_large_as_the_rest() {
     let mut arena = root(Column, aligned(Align::Start));
     let card = arena.add(Some(0), Box, plain());
@@ -242,7 +264,9 @@ fn padding_is_added_to_an_icon() {
     arena.style_mut(icon).pad = Edges::xy(16.0, 4.0);
     assert_eq!(sizes(&arena, [icon]), [(64.0, 40.0)]);
     arena.style_mut(icon).height = Extent::Px(28.0);
-    assert_eq!(sizes(&arena, [icon]), [(52.0, 28.0)]);
+    assert_eq!(sizes(&arena, [icon]), [(60.0, 36.0)]);
+    arena.style_mut(icon).width = Extent::Px(20.0);
+    assert_eq!(sizes(&arena, [icon]), [(52.0, 36.0)]);
 }
 
 #[test]

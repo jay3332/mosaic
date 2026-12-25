@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 6;
+pub const INTERFACE: u32 = 9;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -391,7 +391,7 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
-    /// `FillRule`: 1 is `evenodd`.
+    /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
 }
 
@@ -494,8 +494,8 @@ pub struct Prop {
     pub from: u8,
     /// Kind of an extent.
     pub tag: u8,
-    /// Always 0.
-    pub unused: u8,
+    /// For ids, with `tag` as the lower part: the number of the component whose code gives it, or 0.
+    pub more: u8,
     /// A `float`, an `int32_t` or a `uint32_t`.
     pub bits: u32,
 }

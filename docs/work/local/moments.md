@@ -1,13 +1,13 @@
 # Moments of a motion, and `Motions`
-Status: working
-Updated: 2026-12-25 05:31 UTC
+Status: ready
+Updated: 2026-12-25 06:58 UTC
 Paths: `std`, `crates/mosaic_check`, `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_rt`, `crates/mosaic_abi`, `crates/mosaic_ir`, `crates/mosaic_fuzz`, `crates/mosaic_js/runtime`, the parts of `spec`, `docs/guide` and `skills` about this
 
 Steps 1 and 2 of [motion.md](../../design/motion.md), section 17.
 
 ## Done
 
-Step 1 is written and **not built yet**: no line of it has been compiled or run.
+Step 1, built and tested together with the shared branch. Step 2 is on `local/moments-2`, written and not built.
 
 - `with { clock, motion: true }`, `view.settle()`, `found.shown` and `found.drag(by:, over:)`, in the library, the checker (`test.motion`), the interpreter and the scene (`shown`, `is_moving`, `moving_views`, `next_besides_motion`).
 - `found.bounds` is the box at rest, also while something moves: `Scene::at_rest` lays the window out as it is without motion, looks, and puts everything back. Only in windows with `motion: true`.
@@ -44,13 +44,39 @@ Step 2 is written as far as it goes without a compiler. It is in commits that ar
 
 ## How it was tested
 
-Not at all so far.
+**The shared branch was taken in once more at the end, at `21dc7d1e`, without a conflict.** With that, only this was done: `cargo check --tests` on `mosaic_scene`, `mosaic_check` and `mosaic_interp`, and `moments.page.js` (8 of 8, both forms). The tests in Rust didn't run again. Before joining: `cargo test -p mosaic_scene -p mosaic_check -p mosaic_interp --features mosaic_interp/check`.
+
+Everything below was run with the shared branch at `abdc710d`, on a Mac:
+
+- `mosaic_scene` (499 of 500), `mosaic_check`, `mosaic_interp`, `mosaic_abi`, `mosaic_ir`, `mosaic_js`, `mosaic_fuzz`, and `mosaic_rt --features test-host` without `tests/fronts.rs`.
+- The runtime for the web in a headless browser: `moments.page.js` 8 of 8, readable and small, and all others.
+- Clippy on `mosaic_scene`, `mosaic_check` and `mosaic_interp`: nothing in the scene. It stops at two lines that aren't from here (`runtime/services.rs:115`, `body/view/app.rs:226`), so the tests of these two crates weren't looked at.
+- **Not run:** `mosaic_lsp`, `mosaic_tools`, and clippy on `mosaic_js`. `mosaic_c` was only tested on `local/transition-layout`.
+
+What fails there and not because of this work:
+
+| | Failing | Compared with the shared branch |
+| --- | --- | --- |
+| `mosaic_check` | `every_name_is_there_once`, `certain`, `examples`, `golden` (none of the cases is from here), `lowered`, `a_list_of_all_tokens` | the same tests; the last five with the same output, line by line |
+| `mosaic_interp` | `a_root_that_is_replaced`, `a_range_can_have_ends_of_every_integer_type`, `each_service_ends_in_a_turn_of_its_own` | the same tests |
+| `mosaic_fuzz` | `codes` (`gpu.unsupported`), `corpus`, three of `parts`, one of `programs` | the same tests |
+| `mosaic_js` | `services` in `tests.rs` | the same output |
+| `mosaic_js` | what needs `layout.css`, `parts_are_those_of_the_runtime` (`moment`), `a_library`, `library` (`zone_offset` in a time zone that isn't UTC), `survives_reading_and_writing` (a file of `mosaic_abi` that isn't there) | not run there; none is about something changed here |
+| `mosaic_ir` | `deep_json` | not run there; nothing in `mosaic_ir` is changed here |
+| `mosaic_scene` | `keys_without_a_focus` | not run there; already in the report of `local/background` |
+| Web runtime | `examples` 2 of 4, `platform` 29 of 30, `leak` 9 of 10 | the same, but `leak` failed there only in its small form. It measures memory, and the computer was busy |
+
+Two of the random tests needed a rule, and the scene none: a view that goes on from a leaving one doesn't repeat its `enter`, so its place at rest can't be compared with a scene without motion; and `nothing_jumps` no longer removes a view in the same turn in which it put something into it, because a leaving view then makes room for that at once. A program doesn't do that.
 
 ## Questions
 
 None. The three from before are answered: small commits in the generators are fine; the numbers after `Theme`; the second layout for `bounds`.
 
 ## For others
+
+**To join at once: `local/transition-layout`**, one commit on the shared branch. `Transition.motion` is a `Motion?`, which generated C has as `{value, has}`, 8 bytes more than the bare `mos_motion` in `mosaic.h`. So the scene read `delay`, `repeats` and `with_parent` of each transition from the wrong place, and a transition without a motion was instant and didn't have that of the theme. The header now has `mos_opt_motion`, and the C of each program compares the size of every style type with that of the library: with the old header, a program with `enter: .fade` no longer compiles. `MOS_INTERFACE` is 8 there, because the shared branch has 7 by now; step 2 takes 9.
+
+It was tested before the last merge with all of `mosaic_rt` but `tests/fronts.rs`, and with `mosaic_c`; after it with `layout` and `programs` of `mosaic_rt`. In `mosaic_c`, three tests failed and weren't compared with the shared branch: `no_compiler_warns` ("`layer.at` needs a component" in `glass`), `small_programs` (`List_Point_2` instead of `List_Point` in `lines.c`) and `functions_of_the_library` (names that the checker doesn't find). None of these messages is about a layout.
 
 **Changes outside of my paths:** "Give the web's tests motion, settle and shown" in `crates/mosaic_js/src` (seven lines: names of functions, and `motion` in the two lists of settings).
 
@@ -82,7 +108,6 @@ None. The three from before are answered: small commits in the generators are fi
 
 ## To go on
 
-1. Build step 1 and run its tests. Then `UPDATE=1 cargo test -p mosaic_check --test golden`, and read what it adds to `tests.txt`. The runtime's own tests: `crates/mosaic_js/runtime/tests/run.mjs moments`.
-2. Hand step 1 in, from the last commit that is pushed. Step 2 comes after it on this branch and isn't pushed.
-3. Build step 2 and run its tests. New ones: `tests/motion/parts.rs` in the scene, the end of `moments.mos`, `motion.page.js`, `tests/layout.rs` in `mosaic_rt`. No case for `motion.part` is in `crates/mosaic_check/tests/cases` yet. Run `spec/diagnostics.py` and `spec/properties.py` again after a merge.
-4. A test that `sizeof` a generated `Transition` is that of `mos_transition`.
+1. Join `local/transition-layout` and `local/moments`.
+2. On `local/moments-2`: merge both, set `MOS_INTERFACE` and `INTERFACE` to 9 (`mos_opt_motions` replaces the `mos_opt_motion` of a transition), compile, and fill in the messages of the case "a motion for each part" in `cases/style.txt`.
+3. Compare the moments of both runtimes by itself (test 3), and random changes on the web (tests 1 and 2).

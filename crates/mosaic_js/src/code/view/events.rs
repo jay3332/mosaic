@@ -2,11 +2,12 @@
 
 use mosaic_abi::EventId;
 use mosaic_base::Span;
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Ty};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
 
 use super::html::NodeRef;
 use crate::code::{Gen, Want};
 use crate::js::tree::{Binding, FuncKind, Prop, StmtKind as Js};
+use crate::js::walk::{Visit, read};
 use crate::js::{self, Name, Stmt, Var};
 
 /// Something that the page listens to. In the order in which they are added.
@@ -220,6 +221,11 @@ impl<'p> Gen<'p> {
             Argument::Key => self.call("keyData", vec![e.into()], Span::default()),
         };
         let (binding, _) = f.params.remove(0);
+        if let Binding::Var(var) = binding
+            && !uses(&f.body, var)
+        {
+            return f;
+        }
         let first = Stmt::new(Js::Let(js::tree::Let::Const, vec![(binding, Some(value))]));
         f.body.insert(0, first);
         f.params.push((Binding::Var(e), None));
@@ -347,13 +353,8 @@ impl<'p> Gen<'p> {
     }
 
     /// The function that somebody listens to an event with.
-    pub(in crate::code) fn event_handler(&mut self, event: u32, _: &str) -> js::Expr {
+    pub(in crate::code) fn event_handler(&mut self, event: u32) -> js::Expr {
         self.body.cells.event(event)
-    }
-
-    /// Whether nobody would notice if a value was computed again.
-    pub(super) fn is_harmless(&self, e: &Expr) -> bool {
-        self.changes(e).is_nothing() && !matches!(self.types.get(e.ty), Ty::Func { .. })
     }
 
     /// The value of an expression that views read.
@@ -361,4 +362,18 @@ impl<'p> Gen<'p> {
         let comp = self.body.cells.comp();
         self.code(comp, code, Want::Read)
     }
+}
+
+/// Whether a variable is used in some code.
+pub(super) fn uses(stmts: &Vec<Stmt>, var: Var) -> bool {
+    struct Search(Var, bool);
+    impl Visit for Search {
+        fn expr(&mut self, e: &js::Expr) {
+            self.1 |= matches!(e, js::Expr::Var(var) if *var == self.0);
+            read::expr(self, e);
+        }
+    }
+    let mut search = Search(var, false);
+    read::stmts(&mut search, stmts);
+    search.1
 }

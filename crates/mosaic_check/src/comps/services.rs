@@ -50,6 +50,8 @@ impl<'a> Checker<'a> {
             let Some(service) = self.service_named(path, module) else {
                 continue;
             };
+            let name = path.parts.last().map(|name| (name.span, service));
+            self.implemented.extend(name);
             self.implementation_for(other, ast, service, module, def);
         }
         for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {

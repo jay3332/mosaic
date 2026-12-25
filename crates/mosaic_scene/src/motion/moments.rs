@@ -8,8 +8,9 @@ use crate::{NodeId, Point, Scene, Size};
 /// How a view is painted at the moment, for tests.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
-    /// Its box in the window, in px. The smallest box around it if it is turned.
+    /// Where its box is in the window, in px. The smallest box around it if it is turned.
     pub at: Point,
+    /// How large that is.
     pub size: Size,
     /// Together with that of everything around it, up to its layer.
     pub opacity: f32,

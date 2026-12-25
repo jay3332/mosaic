@@ -17,6 +17,34 @@ const FILES: usize = 6000;
 /// How many bytes they have together at most.
 const BYTES: usize = 128 << 20;
 
+/// Types of JavaScript and of the browser that packages add something to for everybody.
+const EVERYWHERE: [&str; 24] = [
+    "Array",
+    "ReadonlyArray",
+    "ArrayBuffer",
+    "Boolean",
+    "Date",
+    "Document",
+    "Element",
+    "Error",
+    "Event",
+    "Function",
+    "HTMLElement",
+    "Iterable",
+    "Map",
+    "Node",
+    "Number",
+    "Object",
+    "Promise",
+    "RegExp",
+    "Set",
+    "String",
+    "SVGElement",
+    "Uint8Array",
+    "URL",
+    "Window",
+];
+
 /// How many steps a name can take from file to file.
 const STEPS: u32 = 60;
 
@@ -323,7 +351,8 @@ impl<'a> World<'a> {
                 names.imports.get(name).copied(),
             )
         };
-        if has {
+        // `declare global { interface Date { … } }` adds something to one that everybody has.
+        if has && !(scope == GLOBAL && EVERYWHERE.contains(&name)) {
             return Some(self.behind(Symbol { scope, name }));
         }
         let Link::Import { from, file, .. } = import? else {

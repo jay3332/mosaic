@@ -1,13 +1,13 @@
 // `render` in tests, and what `TestView` and `Found` see and do: the hands of a person, and the eyes of assistive technology. A `TestView` is
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
-import { stop } from './stop.js';
+import { stop, stopped } from './stop.js';
 import { inside, untilIdle } from './outside.js';
 import { advance } from './test.js';
 import { child, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, nearest } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
@@ -41,6 +41,8 @@ export const NAMED = 'text heading link button checkbox switch radio option tab 
 /** Lets the program go on until nothing is left to do, also with what a browser tells it after a frame. */
 export const rest = () => {
   for (let round = 0, old; ; round++) {
+    // What stopped the program was in a handler, and events don't pass that on.
+    if (stopped._by) throw stopped._by;
     untilIdle();
     playNow();
     holdMotion();
@@ -49,8 +51,15 @@ export const rest = () => {
     checkSizes(measured);
     [globalThis, ...scrolls].forEach(el => el.dispatchEvent(new Event('resize')));
     placeLayers();
-    const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight).join();
-    if (sizes === old && !now._first.length) return;
+    scrolls.forEach(el => {
+      const top = el.scrollTop;
+      el._follow?.();
+      if (el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+    });
+    const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
+    if (sizes === old
+      && !now._first.length                                                                                         //?AFTER
+    ) return;
     old = sizes;
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
@@ -203,15 +212,11 @@ export const behind = () => {
 };
 export const isShown = el => el.getAttribute('aria-hidden') !== 'true' && !el.inert && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 export const isField = el => /^(input|textarea)$/.test(el.localName);
-export const isControl = el => isField(el) || !!el._click || el.localName === 'a' && el.hasAttribute('href');
+export const isControl = el => isField(el) || !!el._click || isLink(el) && el.hasAttribute('href');
 /** The generator marks the elements of `Text`, for tests only. */
 export const isText = el => el.hasAttribute('data-text');
 export const typed = el => el.type === 'password' ? '•'.repeat(count(el.value)) : el.value;
-export const ownLabel = el => {
-  const label = el.getAttribute(el.localName === 'img' ? 'alt' : 'aria-label') || '';
-  // A field without a label is called by its placeholder, but not in a program.
-  return isField(el) && label === el.placeholder ? '' : label;
-};
+export const ownLabel = el => el.getAttribute(el.localName === 'img' ? 'alt' : 'aria-label') || '';
 export const roleOf = el => {
   const word = el.getAttribute('role'), name = el.localName;
   if (word) return WORDS[word] || word;
@@ -223,8 +228,11 @@ export const roleOf = el => {
   if (!ownLabel(el) || el.localName === 'span' && el.parentNode.closest('[data-text]')) return 'generic';
   return name === 'img' || name === 'svg' ? 'image' : 'group';
 };
+/** Whether it is a `Span`, whose text belongs to the `Text` around it. */
+export const isPiece = el => !isText(el) && !!el.closest('[data-text]');
 /** The texts in a view and the labels of its pictures, without layers that belong to it. */
 export const textsInside = el => {
+  if (isPiece(el)) return el.textContent;
   const all = [], look = (n, isFirst) => {
     if (!isFirst && (n._layer || !isShown(n))) return;
     if (isText(n)) all.push(n.textContent);
@@ -236,18 +244,19 @@ export const textsInside = el => {
 };
 /** A view as assistive technology sees it. */
 export const describe = el => {
-  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow');
+  const role = roleOf(el), state = name => el.getAttribute('aria-' + name), shown = state('valuenow'), told = state('valuetext'), more = state('description') || '';
   return {
     _el: el,
     _role: role,
     _label: ownLabel(el) || (NAMED.includes(role) ? textsInside(el) : ''),
-    _value: isField(el) ? typed(el) : state('valuetext') || (shown === null ? '' : float32Text(+shown)),
-    _hint: state('description') || '',
+    _value: isField(el) ? typed(el) : told || (told === '' ? more : shown === null ? '' : float32Text(+shown)),
+    // Of what isn't a control, the value is the description.
+    _hint: told === '' ? '' : more,
     _level: +(state('level') || /^h[1-6]$/.test(el.localName) && el.localName[1] || 0),
     _checked: state('checked') || state('pressed') || '',
     _selected: state('selected') === 'true' || /^(page|true)$/.test(state('current')),
     _expanded: state('expanded') || '',
-    _disabled: isDisabled(el),
+    _disabled: !!isDisabled(el),
     _depth: 0,
   };
 };
@@ -303,7 +312,7 @@ export const linesOf = (roots, isBehind) => {
 };
 export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
-export const textIn = el => el.localName === 'span' && !isText(viewOf(el)) && el.closest('[data-text]') ? el.textContent : linesOf([viewOf(el)], () => false);
+export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
 export const spokenBy = view => itemsIn(using(view)).map(i => [
   i._label,
   /^(text|image|group)$/.test(i._role) ? '' : i._role === 'heading' && i._level ? `heading level ${i._level}` : i._role.replace('_', ' '),
@@ -405,16 +414,18 @@ export const pressAt = (at, detail) => {
   mouse('pointerdown', at, { buttons: 1, pressure: .5, detail: 0 });
   // Not prevented, it gives the focus to what can have it.
   if (mouse('mousedown', at, { buttons: 1, detail }) && at[2].isConnected) {
-    const el = nearest(at[2], n => focusables([n])[0] === n);
+    const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
     if (el) el.focus();
     else document.activeElement?.blur();
   }
   rest();
 };
 export const releaseAt = (at, from, detail) => {
+  const before = nearest(at[2], n => n.contains(from));
   mouse('pointerup', at);
   if (at[2].isConnected) mouse('mouseup', at, { detail });
-  const both = from.isConnected && nearest(at[2], n => n.contains(from));
+  // As in a browser, there is no click where one of them is gone.
+  const both = from.isConnected && at[2].isConnected && before;
   if (both) {
     mouse('click', [at[0], at[1], both], { detail });
     if (detail === 2 && both.isConnected) mouse('dblclick', [at[0], at[1], both], { detail });
@@ -450,8 +461,8 @@ export const dragBy = (el, by, ms) => {
 export const scrollBy = (el, by) => {
   const at = hoverOver(el), x = by.$x * (document.dir === 'rtl' ? -1 : 1), y = by.$y;
   if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
-    const scroll = nearest(at[2], n => canScroll(n, x, y));
-    if (scroll) {
+    const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
+    if (scroll && scroll !== document) {
       scroll.scrollBy({ left: x, top: y, behavior: 'instant' });
       scroll.dispatchEvent(new Event('scroll'));
     }
@@ -480,6 +491,11 @@ export const strike = (named, text, held = {}) => {
 /** What a browser does with a key that nobody has used. */
 export const afterKey = (el, named, text, { $shift: shift }, command) => {
   if (named === 2) return tab(shift);
+  // The key for menus, or Shift F10.
+  if (named === 16 || named === 26 && shift) {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return dispatch(el, globalThis.MouseEvent, 'contextmenu', { clientX: x + width / 2, clientY: y + height / 2, detail: 0 });
+  }
   if (!isField(el)) {
     if (!command && (named === 1 && /^(a|button)$/.test(el.localName) || named === 3 && el.localName === 'button')) el.click();
     return;

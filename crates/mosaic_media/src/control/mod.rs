@@ -120,7 +120,8 @@ impl Panel for Nowhere {
     fn hide(&mut self) {}
 }
 
-/// The controls of one player outside the window. They belong to the thread that has the windows.
+/// The controls of one player outside the window. They belong to the thread that has the windows. On Apple's systems its loop
+/// has to run, or nothing is shown and nobody can ask for anything.
 ///
 /// On a phone, they also stop what other programs play as long as this one does. A player that shall be heard together with
 /// others has no controls.

@@ -6,7 +6,7 @@ use mosaic_scene::{CellsBox, Paint, Stop};
 use super::border::{BLOCKS, is_flat, is_mark, strongest};
 use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, common, contains};
-use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, is_tinted, mix, stands_out};
+use crate::color::{Depth, OWN, alpha, hue_apart, is_faint, is_quiet, is_tinted, mix, stands_out};
 use crate::grid::{Cell, attr, text};
 use crate::screen::{CELL_HEIGHT as HEIGHT, CELL_WIDTH as WIDTH};
 
@@ -20,6 +20,7 @@ const NEAR: f32 = 1.0 / 16.0;
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
         let is_new = std::mem::take(&mut self.is_new);
+        self.filled = area.edges;
         match paint {
             // It is drawn with its border.
             Paint::Solid(color) if is_mark(area) => self.fill_cells(area, *color),
@@ -28,7 +29,7 @@ impl Drawer<'_> {
             Paint::Solid(color) if is_frame(area) && self.fill_frame(area, *color, is_new) => {}
             Paint::Solid(color) => {
                 if !self.fill_thin(area, *color) && !(area.leaf && self.fill_parts(area, *color)) {
-                    self.fill_cells(area, *color);
+                    self.fill_lined(area, *color);
                 }
             }
             paint => self.fill_gradient(area, paint),
@@ -55,22 +56,65 @@ impl Drawer<'_> {
             (part.left, part.bottom - 1),
             (part.right - 1, part.bottom - 1),
         ];
-        let is_plain = match is_new {
+        let is_like_it = match is_new {
             true => is_plain(&page),
             false => corners
                 .iter()
                 .all(|&(x, y)| self.grid.get(x, y).is_some_and(is_plain)),
         };
-        if !is_plain {
+        if !is_like_it {
             return false;
         }
+        // It must not depend on other cells, as often only a part of a box is painted again.
+        let around = if is_new {
+            page
+        } else {
+            Cell::blank(self.around)
+        };
+        let e = area.edges;
         for y in part.top..part.bottom {
             self.grid.cut(y, part.left, part.right);
-            for cell in self.grid.row_mut(y, part.left, part.right) {
-                *cell = if is_new { page } else { Cell::blank(cell.bg) };
+            let is_end = y == e.top || y == e.bottom - 1;
+            let row = self.grid.row_mut(y, part.left, part.right);
+            for (cell, x) in row.iter_mut().zip(part.left..) {
+                // Half of the cells of its border are outside of it. Nothing else that is behind it is to be seen, not even
+                // colors that a dialog has made dark.
+                let is_border = is_end || x == e.left || x == e.right - 1;
+                let behind = if cell.bg == OWN { own } else { cell.bg };
+                let is_kept =
+                    !is_new && is_plain(cell) && (is_border || hue_apart(color, behind) < 6);
+                *cell = if is_kept {
+                    Cell::blank(cell.bg)
+                } else {
+                    around
+                };
             }
         }
         true
+    }
+
+    /// Fills a box that may have hairlines at some of its sides. They go through the middle of their cells, and half a cell of
+    /// the color beyond a line would look like a mistake: such cells keep what is behind them.
+    fn fill_lined(&mut self, area: &CellsBox, color: u32) {
+        let inner = inside_of_lines(area);
+        if inner == area.edges || inner.is_empty() {
+            return self.fill_cells(area, color);
+        }
+        if area.blurs || alpha(color, area.opacity) == 255 {
+            // Nothing of the letters that are behind it is left.
+            let part = common(&area.edges, &area.clip, self.grid.bounds());
+            for y in part.top..part.bottom {
+                self.grid.cut(y, part.left, part.right);
+                for cell in self.grid.row_mut(y, part.left, part.right) {
+                    *cell = Cell::blank(cell.bg);
+                }
+            }
+        }
+        let inner = CellsBox {
+            edges: inner,
+            ..*area
+        };
+        self.fill_cells(&inner, color);
     }
 
     /// Fills whole cells.
@@ -81,8 +125,13 @@ impl Drawer<'_> {
         if a == 0 || part.is_empty() {
             return;
         }
-        if a == 255 && common(&area.edges, &bounds, bounds) == bounds && self.groups.is_empty() {
-            *self.page = color;
+        if common(&area.edges, &bounds, bounds) == bounds && self.groups.is_empty() {
+            let own = self.look.bg;
+            let behind = if self.around == OWN { own } else { self.around };
+            self.around = mix(behind, color, a);
+            if a == 255 {
+                *self.page = color;
+            }
         }
         if area.leaf && self.look.depth == Depth::None && self.fill_shaded(part, color, a) {
             return;
@@ -97,6 +146,13 @@ impl Drawer<'_> {
             }
         } else {
             self.each_cell(part, area.blurs, |_| (color, a));
+            // A little of a color over one line says that it is chosen, or under the pointer.
+            if !area.blurs && area.edges.bottom - area.edges.top <= 3 {
+                for y in part.top..part.bottom {
+                    let row = self.grid.row_mut(y, part.left, part.right);
+                    row.iter_mut().for_each(|cell| cell.attrs |= attr::MARK);
+                }
+            }
         }
     }
 
@@ -346,6 +402,9 @@ impl Drawer<'_> {
     fn put_part(&mut self, x: i32, y: i32, letter: char, color: u32, opacity: f32) {
         if letter != ' ' {
             self.put(x, y, letter as u32, color, opacity);
+            if let Some(cell) = self.grid.get_mut(x, y) {
+                cell.attrs |= attr::AREA;
+            }
         }
     }
 
@@ -369,6 +428,7 @@ impl Drawer<'_> {
             *cell = Cell {
                 fg: mix(behind, color, a),
                 text: other as u32,
+                attrs: attr::AREA,
                 ..Cell::blank(cell.bg)
             };
             return;
@@ -381,6 +441,7 @@ impl Drawer<'_> {
             } else {
                 letter as u32
             },
+            attrs: attr::AREA,
             ..Cell::blank(mix(behind, color, a))
         };
     }
@@ -413,6 +474,30 @@ fn is_frame(area: &CellsBox) -> bool {
         let is_thin = lines.widths.iter().all(|w| *w > 0.0 && *w < BLOCKS);
         is_thin && lines.room == [true; 4]
     })
+}
+
+/// The cells of a box without those of hairlines that it has at some of its sides, but not at all of them.
+fn inside_of_lines(area: &CellsBox) -> IRect {
+    let e = area.edges;
+    let Some(lines) = &area.lines else {
+        return e;
+    };
+    let is_line = |n: usize| {
+        lines.room[n]
+            && lines.widths[n] > 0.0
+            && lines.widths[n] < 2.0
+            && lines.colors[n] & 0xff != 0
+    };
+    if (0..4).all(is_line) {
+        return e;
+    }
+    let [top, right, bottom, left] = [0, 1, 2, 3].map(|n| i32::from(is_line(n)));
+    IRect {
+        left: e.left + left,
+        top: e.top + top,
+        right: e.right - right,
+        bottom: e.bottom - bottom,
+    }
 }
 
 /// Whether a box is a button or something like that: one line high, with a border that has no room above and below.

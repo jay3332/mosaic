@@ -87,7 +87,7 @@ const MEMORY: u8 = 3;
 
 /// A scene for a window that is painted with pixels.
 #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
-fn new_scene() -> Scene {
+pub(crate) fn new_scene() -> Scene {
     let mut fonts = if cfg!(feature = "bundled-fonts") || with(|rt| rt.fake.is_some()) {
         bundled_fonts()
     } else {
@@ -98,7 +98,8 @@ fn new_scene() -> Scene {
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
     if is_small {
-        fonts.set_word_cache(64 << 10);
+        // Enough for a few styles and a Latin script. More text is shaped again more often.
+        fonts.set_word_cache(32 << 10);
     }
     Scene::new(fonts)
 }
@@ -145,6 +146,20 @@ fn title_of(app: &'static App) -> &'static str {
         // SAFETY: the program has a C string there.
         _ => unsafe { crate::abi::c_text(app.title) },
     }
+}
+
+/// Starts the program for a test, which opens the windows. The person speaks the language of the program.
+#[cfg(feature = "test")]
+pub(crate) fn begin_test(app: &'static App, language: String) {
+    FRONT.set(Front::Headless);
+    begin(app, language);
+    with(|rt| rt.fake = Some(crate::services::clock::Fake::NEW));
+}
+
+/// Makes a PNG file.
+#[cfg(feature = "test")]
+pub(crate) fn encode(picture: &mosaic_paint::Pixmap) -> Vec<u8> {
+    png::encode(picture)
 }
 
 /// Starts the program, before its first window opens.

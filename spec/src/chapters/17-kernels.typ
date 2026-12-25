@@ -52,6 +52,7 @@ A kernel without `impl` is an ordinary function. `verify` and `keep` then have n
 
 - For a parameter of type $T$, the argument is checked against `List<T>`. If it doesn't fit, it is checked against $T$, and is one value that is used for all. At least one argument must be a list.
 - All lists must have the same count $m$. The result is a `List<R>` with $m$ items. Item $i$ is the value of `f` for the items $i$ of the lists and the values that are used for all.
+- A list that is used for all is read like any other, at each index and also in loops: with `field` of the type `List<int>`, item $i$ can be made of `field[at - 1]` and `field[at + 1]`. An index that it doesn't have stops the program (#sec("expressions-index")).
 - If `f` stops for some $i$, the program stops as it does for the least one.
 
 #error-rule("kernel.over")[A call of `over` has no list among its arguments, or `f.over` is used without being called.]

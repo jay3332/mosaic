@@ -11,6 +11,8 @@ use super::{Body, Want};
 use crate::decl::Def;
 use crate::text::in_text;
 
+const MAKE_COLOR: &str = "a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`";
+
 impl<'a> Body<'_, 'a> {
     pub(super) fn call_type_name(
         &mut self,
@@ -106,6 +108,7 @@ impl<'a> Body<'_, 'a> {
                     );
                 }
             }
+            Some(Ty::Color) => diagnostic = diagnostic.note(MAKE_COLOR),
             _ => {
                 let has_from = matches!(text.as_str(), "Set");
                 if has_from {
@@ -171,7 +174,7 @@ impl<'a> Body<'_, 'a> {
             let unit = match ty {
                 TypeTable::DURATION => "1ms",
                 TypeTable::RATIO => "1x",
-                _ => "1kb",
+                _ => "1b",
             };
             self.report(
                 Diagnostic::error(

@@ -445,3 +445,26 @@ fn an_icon_that_begins_to_fill_has_its_size() {
         assert!(hovered.contains(part), "{part} in {hovered}");
     }
 }
+
+#[test]
+fn a_ring_that_cant_be_seen_stays_with_its_view() {
+    let one = program(&[("color.text", colors([0x1122_33ff]))]);
+    let ring = |rgba| vec![(PropId::FocusRing, value(&color(rgba)))];
+    let hovered = |rgba| {
+        let style = Style {
+            base: ring(0xff00_00ff),
+            rules: vec![when(Cond::Interaction(Interaction::Focused), ring(rgba))],
+        };
+        let text = sheet(&one, Options::default(), &[(NodeKind::Column, style)]);
+        own(&text).to_owned()
+    };
+    assert_eq!(
+        hovered(0x0000_ffff),
+        "body{color:#123}.a{--ring:red}.a:focus-within{--ring:#00f}"
+    );
+    // What is inside has the one from around the view then.
+    assert_eq!(
+        hovered(0),
+        "body{color:#123}.a{--ring:red}.a:focus-within{outline-color:#0000;--ring:inherit}"
+    );
+}

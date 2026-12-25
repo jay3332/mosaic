@@ -57,7 +57,8 @@ pub(crate) struct Window {
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
 pub(crate) enum Focus {
-    To(Number, mosaic_scene::Str),
+    /// Inside of this node, in the code of the component with this number.
+    To(Number, u16, mosaic_scene::Str),
     Clear,
 }
 
@@ -319,20 +320,40 @@ impl Runtime {
                 let scenes = self.windows.iter_mut().filter_map(Window::scene);
                 scenes.for_each(|scene| scene.focus(None, false));
             }
-            Some(Focus::To(inside, id)) => {
+            Some(Focus::To(inside, component, id)) => {
                 let inside = if inside == 0 {
                     let open = self.windows.iter().find(|window| window.is_open());
                     open.map_or(0, |window| window.root)
                 } else {
                     inside
                 };
-                let Some((scene, node)) = self.at(inside) else {
+                let Some((window, node)) = self
+                    .nodes
+                    .get(inside)
+                    .and_then(|entry| Some((entry.window, entry.node?)))
+                else {
                     return;
+                };
+                let (nodes, sheet) = (&self.nodes, &self.sheet);
+                let Some(scene) = self.windows[usize::from(window)].scene() else {
+                    return;
+                };
+                // The outermost look that has an id counts.
+                let is_from_there = |node: NodeId| {
+                    let entry = nodes
+                        .number(window, node)
+                        .and_then(|number| nodes.get(number));
+                    let looks = entry.into_iter().flat_map(|entry| {
+                        let layers = entry.more.iter().flat_map(|more| more.layers.iter().rev());
+                        layers.copied().chain([entry.style])
+                    });
+                    let mut givers = looks.filter_map(|look| sheet.giver_of_id(look));
+                    component == 0 || givers.next().is_none_or(|of| of == 0 || of == component)
                 };
                 let id = mosaic_scene::Value::Str(id);
                 let mut work = vec![node];
                 while let Some(node) = work.pop() {
-                    if scene.prop(node, mosaic_abi::PropId::Id) == id {
+                    if scene.prop(node, mosaic_abi::PropId::Id) == id && is_from_there(node) {
                         // The first one in it that can have it, if it can't itself.
                         scene.focus(Some(node), true);
                         return;

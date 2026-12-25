@@ -168,6 +168,16 @@ impl Program {
 
     /// In the first window, where a view is without motion has to be where it is in the second one, which has none.
     fn compare_rest(&mut self) -> Result<(), String> {
+        // Only with motion can a view go on from another one that was leaving, and then it doesn't repeat its `enter`.
+        let repeats = |twin: &Twin, at: usize| {
+            let scene = &twin.world.scene;
+            let ix = scene.nodes.find(twin.nodes[at].expect("alive"));
+            scene.is_repeating(ix.expect("alive"))
+        };
+        let [moves, still] = &self.twins;
+        if (self.alive().into_iter()).any(|at| repeats(moves, at) != repeats(still, at)) {
+            return Ok(());
+        }
         for at in self.alive() {
             let in_scroll = self.is_in_scroll(at);
             let [moves, still] = &mut self.twins;

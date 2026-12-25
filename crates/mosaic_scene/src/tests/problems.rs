@@ -244,9 +244,15 @@ fn broken_forms() {
         ),
         case(
             "no ring",
-            form().change("card", |card| card.p(PropId::FocusRing, Value::Color(0))),
+            // One that can't be seen on the card itself would only be for the card.
+            form().change("card", |mut card| {
+                let checkbox = card.children.remove(8);
+                let checkbox = checkbox.p(PropId::FocusRing, Value::Color(0));
+                card.children.insert(8, checkbox);
+                card.p(PropId::FocusRing, Value::Color(0))
+            }),
             Kind::FocusRing,
-            "",
+            "Send me news",
         ),
         case(
             "ring like the background",
@@ -800,7 +806,7 @@ fn space_that_is_empty() {
         block(60.0, 20.0, LIGHT.accent),
         // A picture that is still loading.
         block(60.0, 40.0, LIGHT.soft).is(Role::Image).called("Map"),
-        column().size(120.0, 60.0).named("nothing"),
+        column().size(120.0, 40.0).named("nothing"),
         // One problem, not three.
         column()
             .size(120.0, 40.0)

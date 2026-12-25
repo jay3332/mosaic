@@ -126,7 +126,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline(never)]
     fn decide_by_style(&self, main: Main) -> Wants {
         let style = self.style();
-        let (mut x, mut y) = (style.width, style.height);
+        let (mut x, mut y) = (self.with_frame(style.width, true), self.height_asked());
         if style.fill > 0.0 {
             if matches!(main, Main::Horizontal | Main::Cell) {
                 x = Extent::Fill(style.fill);
@@ -157,6 +157,27 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
+    /// `height` as the style says it.
+    fn height_asked(&self) -> Extent {
+        self.with_frame(self.style().height, false)
+    }
+
+    /// A length of an `Icon` is that of its drawing. Padding and border come on top of it.
+    fn with_frame(&self, extent: Extent, is_width: bool) -> Extent {
+        match extent {
+            Extent::Px(v) if self.has(Flags::ICON) => {
+                let style = self.style();
+                let inset = if is_width {
+                    style.inset_x()
+                } else {
+                    style.inset_y()
+                };
+                Extent::Px(length(v) + inset)
+            }
+            other => other,
+        }
+    }
+
     /// The rules for `aspect` and pictures. `y` is the height asked for, and `tall` what it means.
     fn decide_with_ratio(&self, mut x: Extent, y: Extent, mut tall: Tall, main: Main) -> Wants {
         let style = self.style();
@@ -167,7 +188,7 @@ impl<'a, T: Tree> Child<'a, T> {
             let height = if self.has(Flags::IMAGE) {
                 y
             } else {
-                style.height
+                self.height_asked()
             };
             if let (Extent::Px(v), true) = (height, own_width) {
                 x = Extent::Px(self.width_for(self.limit_height(length(v))));
@@ -483,11 +504,11 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
-    /// The baseline of a text, which is known before the text has a place.
+    /// The baseline of a text, which is known before the text has a place. That of a field with several lines depends on its height.
     #[inline]
     pub fn text_baseline(&self) -> Option<f32> {
         let baseline = self.cache.baseline.get();
-        if self.has(Flags::LEAF) && !baseline.is_nan() {
+        if self.has(Flags::LEAF) && !baseline.is_nan() && self.tree.one_line(self.id).is_none() {
             self.cache.set(Flags::BASELINE_USED);
             Some(baseline)
         } else {

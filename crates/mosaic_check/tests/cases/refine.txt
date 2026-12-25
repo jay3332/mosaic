@@ -131,6 +131,7 @@ func g(p: Percent) -> string = match p {
   case 1..100 => "some"
 }
 >> match.missing 7:32 `match p`: no arm is for `101`
+>>   note: a `match` doesn't look at the condition of `Percent`; `case _` can be the last arm
 >>   fix (likely): add the arm: 9:24 `` -> `\n  case _ => panic("not written yet")`
 
 ## floats
@@ -305,9 +306,49 @@ func more(start: Percent) -> Percent {
   part *= 2
   return part
 }
+>> refine.unproved 5:30 `part += 10`: this can be up to 110, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, it is 101 when `part` is 91
+>>   note: `Percent.from(part + 10)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 5:30 `part += 10` -> `part = clamp(part + 10, 0, 100)`
+>> refine.unproved 9:3 `part *= 2`: this can be up to 200, and `Percent` is only for `self >= 0 && self <= 100`
+>>   note: for example, it is 102 when `start` is 51
+>>   note: `Percent.from(part * 2)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 9:3 `part *= 2` -> `part = clamp(part * 2, 0, 100)`
 
 ## other names for the value of a condition
 
 type Percent = int where value >= 0 && value <= 100
 type Name = string where it.count > 0
 type Odd = int where number % 2 == 1
+>> name.unknown 2:26 `value`: there is no name `value` here
+>>   fix (certain): use `self`: 2:26 `value` -> `self`, 2:40 `value` -> `self`
+>> name.unknown 3:26 `it`: there is no name `it` here
+>>   fix (certain): use `self`: 3:26 `it` -> `self`
+>> name.unknown 4:22 `number`: there is no name `number` here
+>>   fix (certain): use `self`: 4:22 `number` -> `self`
+
+## the value of a branch with several lines
+type Small = int where self >= 1 && self <= 20
+
+func f(a: int) -> Small = if a >= 1 && a <= 20 {
+  print("x")
+  a
+} else {
+  let b = 2
+  b
+}
+
+func g(a: int) -> Small = match a {
+  case 1..20 => {
+    let b = a
+    b
+  }
+  case _ => {
+    let c = a + 1
+    c
+  }
+}
+>> refine.unproved 18:5 `c`: nothing here shows that this is a `Small`, which is only for `self >= 1 && self <= 20`
+>>   note: for example, 0 doesn't fit
+>>   note: `Small.from(c)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 1 to 20: 18:5 `c` -> `clamp(c, 1, 20)`

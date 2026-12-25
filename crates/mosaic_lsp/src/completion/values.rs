@@ -72,6 +72,24 @@ impl List<'_> {
             self.entries.push(entry);
         }
         self.here.choices = choices;
+        if self.place == &Place::Dot && before.is_some_and(|name| self.is_kernel(name)) {
+            let mut entry = Entry::new("over", Kind::Method, 0);
+            entry.insert = if self.is_called() { "over" } else { "over($0)" }.to_owned();
+            entry.docs = Some(
+                "The result for many values: every parameter is a list, or one value used for all."
+                    .into(),
+            );
+            self.entries.push(entry);
+        }
+    }
+
+    /// Whether a name is that of a kernel, here or in a module that is imported.
+    fn is_kernel(&self, name: Symbol) -> bool {
+        let project = &self.probe.project;
+        let mut items = project
+            .files()
+            .flat_map(|file| &project.parsed(file).module.items);
+        items.any(|item| matches!(&item.kind, ItemKind::Kernel(it) if it.name.name == name))
     }
 
     /// The name before the dot after which something is typed.
@@ -128,6 +146,13 @@ impl List<'_> {
                 Place::Statement { .. } | Place::Member(_) => 40,
                 _ => 24,
             };
+        }
+        // `type Small = int where self < 10`
+        if choice.name == "self" && matches!(self.probe.item_around(), Some(ItemKind::Alias(_))) {
+            return -100;
+        }
+        if choice.name.as_str().starts_with("Test") && self.probe.is_in_test() {
+            rank -= 30;
         }
         if choice.origin == Origin::Library {
             rank -= match self.place {

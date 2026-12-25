@@ -12,7 +12,7 @@ use super::pieces::Place;
 use super::plan::{ForPiece, Piece, Plan, Source};
 use super::reads;
 use super::site::Site;
-use super::text::Text;
+use super::text::{Text, not};
 use super::{Views, declared};
 use crate::code::Fun;
 use crate::code::value::{Fx, Own, Val};
@@ -257,7 +257,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         "mos_lazy_update({field}, {table}, &c, c.count, f, {}, {});",
                         each.pos, place.parent
                     ));
-                    t.line(&format!("struct {}_list old = {kept};", inner.name));
+                    if !ends.is_empty() {
+                        t.line(&format!("struct {}_list old = {kept};", inner.name));
+                    }
                     t.line(&format!("{kept} = c, {kept}.dirty = 0;"));
                     for end in ends {
                         let end = end.replace("c.", "old.");
@@ -436,7 +438,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                         );
                     }
                 });
-                f.braces(&format!("if (!{same})"), &body);
+                f.braces(&format!("if ({})", not(&same)), &body);
             }
         });
         t.line("item->dirty |= c->dirty;");

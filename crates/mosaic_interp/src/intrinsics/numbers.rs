@@ -31,6 +31,9 @@ const MATH: &Table = &[
     ("float.pow", math!(pow, 2)),
     ("float.sin", math!(sin)),
     ("float.tan", math!(tan)),
+    ("float32.exp", math!(exp_float32)),
+    ("float32.pow", math!(pow_float32, 2)),
+    ("float32.sin", math!(sin_float32)),
 ];
 
 /// The version of a function of `math.mos` in Rust, which gives the same bits.

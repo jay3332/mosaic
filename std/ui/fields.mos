@@ -2,12 +2,15 @@
 
 /// The name of a control above it, and help or a problem below.
 export component Field {
-  property label: string
-  property hint: string = ""
+  /// The name of the control, above it.
+  property label: Words
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong; empty when it is fine. It replaces the hint.
-  property error: string = ""
+  property error: Words = ""
   /// The control in it has the same name, which isn't said twice then. Without it, the field is a group with this name.
   property named: bool = false
+  /// The control.
   property children: View
   /// The label was pressed. The control should get the focus then.
   event label_click?()
@@ -35,8 +38,8 @@ export component Field {
 
 /// Help below a control or its name, or what is wrong in place of it.
 component Below {
-  property hint: string
-  property error: string
+  property hint: Words
+  property error: Words
   if error != "" {
     Row(
       gap: space.xs,
@@ -100,19 +103,27 @@ export template Outline(
 ///
 /// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
 export component TextField {
-  property label: string
+  /// What to type, above the field. A placeholder can't replace it, because it goes away.
+  property label: Words
+  /// What is in it. It only changes if you store what `change` gives, as `value: bind name` does.
   property value: string
-  property placeholder: string = ""
-  property hint: string = ""
+  /// An example, shown while it is empty.
+  property placeholder: Words = ""
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong with the value; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
+  /// Before the text.
   property icon: IconData? = none
+  /// What kind of text it is, such as `.email`: for the keyboard of phones, and for what the system offers to fill in.
   property input: InputKind = .text
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   /// Shown at the end, inside the outline: a unit, or a small button.
   property children: View
+  /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
+  /// Enter was pressed.
   event submit?()
   consume focus
   /// What is typed into a field for a password can be read.
@@ -179,18 +190,23 @@ export component TextField {
 ///
 /// For a page to write on, without an outline: `TextInput(multiline: true, focus_ring: .clear, label: "Chapter", value: bind text)`.
 export component TextArea {
-  property label: string
+  /// What to type, above the field.
+  property label: Words
+  /// What is in it. It only changes if you store what `change` gives, as `value: bind text` does.
   property value: string
-  property placeholder: string = ""
-  property hint: string = ""
+  /// An example, shown while it is empty.
+  property placeholder: Words = ""
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong with the value; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
   /// Lines shown at first.
   property rows: int = 3
   /// Enter runs `submit`, and Shift+Enter begins a new line, as in a chat.
   property enter_submits: bool = false
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// Somebody has typed, pasted or deleted something. This is the whole text then.
   event change(value: string)
   /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
   event submit?()
@@ -242,10 +258,13 @@ export component TextArea {
 
 /// A `TextField` for searching, with a button that clears it.
 export component SearchField {
+  /// What is searched. `value: bind query` stores what somebody types.
   property value: string
   /// Says what is searched. It is the placeholder too.
-  property label: string = "Search"
+  property label: Words = "Search"
+  /// Somebody has typed something, or cleared it.
   event change(value: string)
+  /// Enter was pressed.
   event submit?()
   consume focus
 
@@ -319,10 +338,10 @@ component Mark {
 }
 
 /// The name of a control beside it, and help or a problem below.
-component Words {
-  property text: string
-  property hint: string
-  property error: string = ""
+component FieldWords {
+  property text: Words
+  property hint: Words
+  property error: Words = ""
   property face: Font
   Column(gap: space.xxs, text_align: .start) {
     Text(text, font: face)
@@ -332,15 +351,19 @@ component Words {
 
 /// Something that is on or off, in a form. In a `RowGroup` it is a row by itself, pressed anywhere, for several out of a few things.
 export component Checkbox {
-  property label: string
+  /// What is on or off, beside it. A press on the words counts, too.
+  property label: Words
+  /// Whether it is on. `value: bind agreed` stores a press.
   property value: bool
-  property hint: string = ""
+  /// More about it, below the label.
+  property hint: Words = ""
   /// What is wrong, such as that somebody has to agree; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
   /// Shows a dash: some of the things it stands for are on.
   property mixed: bool = false
   /// Keeps the label, the hint and what is wrong for assistive technology only, for where they can be read already, such as in a table.
   property hide_label: bool = false
+  /// It was pressed. This is the other value.
   event change(value: bool)
   consume in_row_group
   state over = false
@@ -384,7 +407,9 @@ export component Checkbox {
       on click => change(!value),
     ) {
       mark()
-      if !hide_label { Words(label, hint: hint, error: error, face: font.small) }
+      if !hide_label {
+        FieldWords(label, hint: hint, error: error, face: font.small)
+      }
     }
   }
 
@@ -405,11 +430,15 @@ export component Checkbox {
 /// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
 /// anywhere, so nothing has to be around it.
 export component Switch {
-  property label: string
+  /// What is on or off, beside it. A press on the words counts, too.
+  property label: Words
+  /// Whether it is on. `value: bind wifi` stores a press.
   property value: bool
-  property hint: string = ""
+  /// More about it, below the label.
+  property hint: Words = ""
   /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
   property hide_label: bool = false
+  /// It was pressed. This is the other value.
   event change(value: bool)
   consume in_row_group
   state over = false
@@ -454,7 +483,7 @@ export component Switch {
       on click => change(!value),
     ) {
       if !hide_label {
-        Words(
+        FieldWords(
           label,
           hint: hint,
           face: font.label,
@@ -505,20 +534,24 @@ component SwitchTrack {
 ///
 /// `state way: Way? = none` and `value: bind way` make a question that isn't answered yet.
 export component RadioGroup<T: Equatable> {
-  property label: string
+  /// The question, above the options.
+  property label: Words
+  /// What can be chosen, in this order.
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   /// Shows an option as something else than its words, such as with a price or a second line. The circle stands beside its first line. The
   /// words are still said to assistive technology.
   property row: ((T) -> View)? = none
   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `RadioGroup<Light?>(…)`.
   property value: T?
-  property hint: string = ""
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong with the choice, or that there is none; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
+  /// Another option was chosen. `value: bind size` stores it.
   event change(value: T)
   /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
   state by_arrow = false
@@ -561,7 +594,7 @@ export component RadioGroup<T: Equatable> {
 }
 
 component RadioLine {
-  property label: string
+  property label: Words
   property chosen: bool
   property wrong: bool
   /// It is as wide as the group.
@@ -600,10 +633,12 @@ component RadioLine {
 ///
 /// Its label is for assistive technology only. A `Field` around it shows a name.
 export component Segments<T: Equatable> {
-  property label: string
+  /// The question, for screen readers. It isn't on the screen.
+  property label: Words
+  /// What can be chosen, in this order.
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   /// Shows an option as something else than its words, such as with an icon. The words are still said to assistive technology.
   property row: ((T) -> View)? = none
   /// A number after the words, such as how many things of this kind there are: `count: s => jobs.count_where(j => j.stage == s)`. No
@@ -611,9 +646,11 @@ export component Segments<T: Equatable> {
   property count: ((T) -> int?)? = none
   /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
   property value: T?
-  property hint: string = ""
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong with the choice, or that there is none; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
+  /// Another option was chosen. `value: bind view` stores it.
   event change(value: T)
   /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
   state by_arrow = false
@@ -693,7 +730,9 @@ export component Segments<T: Equatable> {
 
 /// Numbers that a `Slider` can choose.
 export trait Steppable {
+  /// This value as a number, such as `16px` as 16.
   func as_float() -> float
+  /// The value for a number, as the way back.
   static func from_float(value: float) -> Self
   /// What a `Slider` without a `name` shows.
   func slider_text() -> string = "${as_float().round()}"
@@ -721,16 +760,21 @@ extend Duration: Steppable {
 ///
 /// `Slider(label: "Position", high: 48min, value: bind at)`
 export component Slider<T: Steppable> {
-  property label: string
+  /// What the value is, above it.
+  property label: Words
+  /// Where it stands. `value: bind volume` stores a move.
   property value: T
+  /// The value at the start.
   property low: T = T.from_float(0.0)
+  /// The value at the end.
   property high: T = T.from_float(100.0)
   /// Distance between values; 0 allows any.
   property step: T = T.from_float(1.0)
   /// The words for a value: a whole number, or a time such as `12:04`, unless you say it.
-  property name: (T) -> string = v => v.slider_text()
+  property name: (T) -> Words = v => v.slider_text()
   /// Shows only the track. The label and the value are still said to assistive technology.
   property hide_label: bool = false
+  /// It was moved. While somebody pulls it, this comes again and again.
   event change(value: T)
   state held = false
   /// It has the focus, and was last used with a key.
@@ -844,15 +888,21 @@ export component Slider<T: Steppable> {
 /// A whole number that is typed, or changed with buttons for one less and one more. With `hide_label` it is only as wide as the digits of `low`
 /// and `high` need, for the end of a `ListRow` or a toolbar.
 export component NumberField {
-  property label: string
+  /// What the number counts, above the field.
+  property label: Words
+  /// The number that it shows.
   property value: int
+  /// The least number that is possible.
   property low: int = 0
+  /// The greatest number that is possible.
   property high: int = 999999
-  property hint: string = ""
+  /// A line of help below it.
+  property hint: Words = ""
   /// What is wrong with the value; empty when it is fine.
-  property error: string = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
   property hide_label: bool = false
+  /// There is another number, from `low` to `high`. `value: bind count` stores it.
   event change(value: int)
   consume focus
   /// What is being typed. It may be no number yet, or none that is possible.

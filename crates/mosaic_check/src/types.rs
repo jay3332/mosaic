@@ -52,6 +52,12 @@ pub(crate) enum Duty {
 impl<'a> Checker<'a> {
     /// The type that is written, or [`TypeTable::ERROR`] after a report.
     pub fn written(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
+        let id = self.written_kind(ty, scope);
+        self.notes.written(ty, scope.module, &scope.names);
+        id
+    }
+
+    fn written_kind(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
         match &ty.kind {
             TypeKind::Error => TypeTable::ERROR,
             TypeKind::Optional(inner) => {
@@ -146,14 +152,21 @@ impl<'a> Checker<'a> {
             TypeDef::Component | TypeDef::Plain(TypeTable::VIEW_REF)
         ) && !self.allows_views
         {
-            self.report(
-                Diagnostic::error(
-                    "spec.outside",
+            let mut diagnostic = Diagnostic::error(
+                "spec.outside",
+                span,
+                format!("only parameters of functions for specs can be a `{}`", name.name),
+            )
+            .note("it stands for something finished on the screen, which a `spec` makes statements about");
+            if let TypeDef::Component = def {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    "use `View`, which is what a component shows",
                     span,
-                    format!("only parameters of functions for specs can be a `{}`", name.name),
-                )
-                .note("it stands for something finished on the screen, which a `spec` makes statements about"),
-            );
+                    "View",
+                );
+            }
+            self.report(diagnostic);
             return TypeTable::ERROR;
         }
         let duty = match def {
@@ -328,7 +341,7 @@ impl<'a> Checker<'a> {
     // Names
 
     /// What a path in a type means. `None` after a report.
-    fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
+    pub fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
         let name = *path.parts.last()?;
         if path.parts.len() == 1 {
             self.types_here(name.span, scope);
@@ -677,7 +690,7 @@ pub(crate) fn params_of(generics: &[GenericParam]) -> Vec<Ty> {
 }
 
 /// What a name in a type means.
-enum TypeName {
+pub enum TypeName {
     /// A type parameter or `Self`.
     Param(TyId),
     Def(TypeDef),

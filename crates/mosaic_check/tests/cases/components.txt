@@ -228,6 +228,7 @@ component C {
 }
 >> component.no_children 5:12 `{`: `A` has no property `children`, so nothing can stand in it
 >> component.no_children 6:7 `{`: `B` has no property `children`, so nothing can stand in it
+>>   note: its views are given by name: `B(content: Text("…"))`; only a property `children: View` gets what stands in braces
 >> component.no_children 9:13 `{`: `Divider` has no property `children`, so nothing can stand in it
 
 ## children that may be left out
@@ -625,6 +626,7 @@ component A {
 >> layout.function 5:6 `Other`: `Other` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   fix (certain): call `other` so: 7:8 `other` -> `paint`
 >> layout.function 10:8 `paint`: `Short` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 10:28 `` -> `, size: Size`
 >> layout.function 12:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
 >>   fix (certain): call `place` so: 13:8 `place` -> `arrange`
 >> layout.function 16:8 `arrange`: `Rows` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
@@ -666,7 +668,9 @@ layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
 >>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
 >>   fix (likely): remove it: 3:56 `func pixel(at: Point, size: Size) -> Color = #ffffff` -> ``
 >> layout.function 4:20 `paint`: `Turned` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 4:32 `Size` -> `Canvas`, 4:46 `Canvas` -> `Size`
 >> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 5:34 `` -> `, size: Size`
 >> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 
 ## a drawing with properties
@@ -681,6 +685,10 @@ component A { Bars(levels: [1.0], gap: 3px) }
 >> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
 >>   3:3 `property`: and this
 >>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``
+>> warning style.literal 8:40 `3px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 8:40 `3px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 8:40 `` -> `raw `
 
 ## a handler written like a property, and fields of other things that are called like one
 struct Note { text: string, on_dismiss: () -> void = () => {} }
@@ -744,16 +752,41 @@ component Page {
   state name = ""
   state part = 0.5
   Column {
-    Switch()
-    Switch(checked: bind on)
-    Switch(value: on)
+    Switch("On")
+    Switch("On", checked: bind on)
+    Switch("On", value: on)
     TextField(bind name, on change(text) => name = text.trim())
     TextField()
-    Slider(checked: bind part)
-    Switch(bind on)
+    Slider("Part", checked: bind part)
+    Switch(label: "On", bind on)
     "$name $part"
   }
 }
+>> component.missing_property 7:5 `Switch`: `Switch` also needs `value: bool`
+>>   fields.mos `value`: declared here
+>>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
+>> bind.property 8:27 `bind`: `Switch` never says that `checked` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 8:18 `checked` -> `value`
+>> event.unhandled 9:5 `Switch`: nothing here handles the event `change` of `Switch`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and nothing stores it
+>>   fix (likely): let it change `on`: 9:25 `` -> `bind `
+>> component.missing_property 10:5 `TextField`: `TextField` also needs `value: string`
+>>   fields.mos `value`: declared here
+>> bind.property 10:15 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
+>>   note: a property can be bound if there is an event `label_change(label: …)`, or `change(label: …)`
+>>   fix (likely): only pass the value: 10:15 `bind ` -> ``
+>> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
+>>   fields.mos `label`: declared here
+>>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
+>> type.unknown 12:5 `Slider`: nothing in this call says what `T` is
+>>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
+>> bind.property 12:29 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 12:20 `checked` -> `value`
+>> call.order 13:25 `bind on`: an argument without a name can only be the first one
+>>   fix (likely): name it `value`: 13:25 `` -> `value: `
 
 ## a component that is written as in React
 
@@ -772,3 +805,49 @@ component Third {
   func part() -> View = Text("a")
   func other() -> View = part()
 }
+>> name.unknown 4:3 `useEffect`: there is no name `useEffect` here
+>>   note: `watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.
+>> component.root 7:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> view.statement 10:5 `return`: every view in a block is shown, so there is nothing to return
+>>   fix (likely): remove `return`: 10:5 `return ` -> ``
+>> component.root 13:11 `Third`: `Third` shows nothing
+>>   note: nothing calls `other`: write its view directly among the members
+>> warning name.unused 15:8 `other`: nothing in `Third` uses the function `other`
+>>   fix (likely): remove it: 15:3 `func other() -> View = part()…` -> ``
+
+## a state that is given like a property
+component Child { state count = 0; Button("$count", on click => count += 1) }
+component Page { Child(count: 3) }
+>> component.unknown_argument 2:24 `count`: `Child` has no property `count`
+>>   1:25 `count`: declared here
+>>   note: `count` is a `state`, which belongs to `Child` alone; a `property` gets its value from outside
+
+## a name that is made twice in a block of views
+component Page { property n: int; Column { let m = n + 1; let m = m + 2; Text("$m") } }
+>> name.duplicate 1:63 `m`: this block already has a `m`
+>>   1:48 `m`: the first one is here
+>>   note: views are made again whenever something changes, so a name stands for one thing
+
+## a binding without a label
+component Page {
+  state on = false
+  state name = ""
+  Column { Switch(bind on) TextField(checked: bind name) "$name $on" }
+}
+>> bind.property 4:19 `bind`: `Switch` never says that `label` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 4:19 `` -> `label: "…", value: `
+>> bind.property 4:47 `bind`: `TextField` never says that `checked` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 4:38 `checked` -> `label: "…", value`
+
+## views in braces for a component with other slots
+component Card {
+  property title: string
+  property body: View
+  Column { Text(title); body }
+}
+component Page { Card(title: "a") { Text("b") } }
+>> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
+>>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces

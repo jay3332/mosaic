@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use mosaic_base::Idx;
-use mosaic_ir::{CellId, CompKind, FuncId};
+use mosaic_ir::{CellId, FuncId};
 
 use super::Views;
-use super::nodes::{ROOT, node_ref};
+use super::nodes::ROOT;
 use super::plan::{Frame, FrameKind, Piece, Plan, Source, Yield};
 use super::reads::Reads;
 use super::text::Text;
@@ -31,6 +31,8 @@ pub(super) struct Writer<'v, 'c, 'p> {
     pub plan: &'v Plan<'p>,
     /// The number of the frame.
     pub at: usize,
+    /// The view with a theme that the code which is written now is in.
+    pub spot: Option<usize>,
     /// Functions and tables that the others need.
     pub before: String,
     pub needs: Needs,
@@ -43,6 +45,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             views,
             plan,
             at,
+            spot: plan.frames[at].block.and_then(|block| plan.spot_of[block]),
             before: String::new(),
             needs: Needs::default(),
             problems: Vec::new(),
@@ -92,7 +95,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// The pointer to the frame that a function of the component runs in.
     pub fn pointer_for(&self, func: FuncId) -> Option<String> {
         let (_, block) = self.views.cx.program.funcs[func].owner?;
-        let frame = self.plan.frame_of[block];
+        let frame = self.plan.frame_with(block);
         Some(self.plan.frames[frame].var().to_owned())
     }
 
@@ -103,7 +106,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let around = self.plan.frames_around(&mut t.needs, self.at, &t.out);
         let names_frame = mentions(&t.out, "f") && from != "f";
         let mut text = String::new();
-        let is_used = mentions(&t.out, frame.var()) || mentions(&around, frame.var());
+        let is_used = mentions(&t.out, frame.var())
+            || mentions(&around, frame.var())
+            // A node that has a field. See `node_ref`.
+            || t.out.contains('\u{2}');
         if is_used || names_frame {
             t.needs.add(Item::Inst(self.plan.id));
             let cast = if from == "f" {
@@ -194,7 +200,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if has_changes || frame.yields != Yield::One && frame.block.is_some() {
             entries.extend(self.places());
         }
-        if frame.yields != Yield::One && frame.block.is_some() {
+        // Without this function the library takes `root`, which is always the right one where there is at most one node.
+        if !self.has_root() && frame.block.is_some() {
             let t = self.outermost();
             let rest = ", void (*each)(mos_node node)";
             entries.extend(self.of_kind("nodes", rest, &["each"], t));
@@ -209,6 +216,19 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         entries.extend(self.provided());
         let t = self.drop_cells();
         entries.extend(self.of_kind("drop", "", &[], t));
+        let mut t = self.see_cells();
+        // An item leads to the frame around it, even when it has nothing of its own.
+        let is_item = frame.kind == FrameKind::Item && self.views.cx.circles.has_comp(self.plan.id);
+        if is_item || !t.out.is_empty() {
+            let name = self.named("visit");
+            let start = self.start(&mut t, "(void *)(uintptr_t)frame", &["v"]);
+            self.add(
+                &format!("static void {name}(const void *frame, mos_visitor *v)"),
+                &start,
+                t,
+            );
+            entries.push(("visit".to_owned(), name));
+        }
         self.kind(&entries);
         self.new_function(make, has_show);
         self.finish()
@@ -226,6 +246,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!(".name = {}", crate::code::quoted(&name)),
             format!(".size = sizeof({})", frame.name),
         ];
+        if frame.kind == FrameKind::Inst && self.views.finds {
+            parts.push(format!(".number = {}", self.plan.id.0 + 1));
+        }
         parts.extend(
             entries
                 .iter()
@@ -350,7 +373,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.line(&format!("{}(f, UINT32_MAX);", self.named("show")));
         }
         if is_open && !is_one {
-            t.line("f->flags &= (uint8_t)~MOS_FRAME_NEW, f->root = 0;");
+            t.line("f->flags &= (uint8_t)~MOS_FRAME_NEW;");
+            t.line(if self.has_root() {
+                // Nothing has taken its place.
+                "if (f->root == before) f->root = 0;"
+            } else {
+                "f->root = 0;"
+            });
         }
     }
 
@@ -365,11 +394,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
             _ => true,
         })
-    }
-
-    /// Whether the component has views, and not something else that is an instance too.
-    pub(super) fn is_view(&self) -> bool {
-        matches!(self.plan.comp.kind, CompKind::View)
     }
 
     /// The cells that the frame has itself, in the order in which they are declared.

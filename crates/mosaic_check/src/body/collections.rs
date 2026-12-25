@@ -7,6 +7,7 @@ use mosaic_syntax::ast::{self, NumberValue};
 
 use super::{Body, Want};
 use crate::decl::Structural;
+use crate::hash::Map;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn list(&mut self, items: &'a [ast::Expr], span: Span, want: Want) -> Expr {
@@ -181,9 +182,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn duplicate_keys(&mut self, entries: &[(ast::Expr, ast::Expr)]) {
-        let mut seen: Vec<(String, Span)> = Vec::new();
+        let mut seen: Map<String, Span> = Map::default();
         for (key, _) in entries {
-            let text = match &key.kind {
+            let mut written = key;
+            while let ast::ExprKind::Raw(inner) = &written.kind {
+                written = inner;
+            }
+            let text = match &written.kind {
                 ast::ExprKind::Str(parts) => match &parts[..] {
                     [] => String::from("\""),
                     [ast::StrPart::Text(text)] => format!("\"{text}"),
@@ -198,8 +203,7 @@ impl<'a> Body<'_, 'a> {
                 ast::ExprKind::Implied(name) => format!(".{}", name.name),
                 _ => continue,
             };
-            if let Some((_, first)) = seen.iter().find(|(t, _)| *t == text) {
-                let first = *first;
+            if let Some(first) = seen.get(&text).copied() {
                 self.report(
                     Diagnostic::warning(
                         "map.duplicate_key",
@@ -212,7 +216,7 @@ impl<'a> Body<'_, 'a> {
                     .label(first, "the first time here"),
                 );
             } else {
-                seen.push((text, key.span));
+                seen.insert(text, key.span);
             }
         }
     }

@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+pub mod app;
 pub mod interp;
 pub mod module;
 pub mod run;
@@ -23,6 +24,8 @@ pub fn folder(name: &str) -> PathBuf {
 pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
     let output = Command::new("node")
         .current_dir(folder)
+        // The world of the interpreter's tests has no other time zone.
+        .env("TZ", "UTC")
         .arg(script)
         .args(args)
         .output()
@@ -40,4 +43,19 @@ pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
 /// The folder of the runtime.
 pub fn runtime() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")
+}
+
+/// Whether there is a browser for tests. `MOSAIC_BROWSER=1` says that there has to be one.
+pub fn has_browser() -> bool {
+    let check = std::process::Command::new("node")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args(["-e", "require('playwright')"])
+        .output();
+    let found = check.is_ok_and(|output| output.status.success());
+    let wanted = std::env::var_os("MOSAIC_BROWSER").is_some_and(|value| value == "1");
+    assert!(found || !wanted, "Playwright isn't installed");
+    if !found {
+        eprintln!("not tested: Playwright isn't installed");
+    }
+    found
 }

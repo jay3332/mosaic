@@ -245,6 +245,13 @@ impl Scene {
         !found.in_window(found.edges.grow(by)).is_empty()
     }
 
+    /// Whether a node plays its `enter` again and again.
+    #[cfg(test)]
+    pub(crate) fn is_repeating(&self, ix: u32) -> bool {
+        let going = super::moving(self, ix).and_then(|moving| moving.going.as_ref());
+        going.is_some_and(Going::repeats)
+    }
+
     /// Gives a node its normal look, whatever its `enter` says.
     #[cfg(test)]
     pub(crate) fn stop_repeating(&mut self, ix: u32) {

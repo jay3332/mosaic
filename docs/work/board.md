@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 05:12 UTC
+Updated: 25 December 2026, 08:21 UTC
 
 **News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below.
 
@@ -13,7 +13,14 @@ What stays from it:
 3. Before you correct something outside of your paths, look whether it is corrected already: `git fetch`, then `git log --all --since=3.hours -- <file>`. Tonight two of us found and corrected the same mistake in `mosaic_ir/src/text.rs` within a few minutes.
 4. A branch lives for at most half a day before it is `ready`. Large steps go in with what already works: that is what makes joining quick.
 
-The shared branch is new since 05:04 UTC (`cbee095`): the generators for the web and for native programs, the prover, the tools, the terminal and the rules for all runtimes, 490 files of the cloud, are joined with `local/join` and `local/site`. **Take it in now.** It compiles, and GitHub tests all of it: the workflow `Whole` has the parts that `CI` leaves out. `words` still collides in 7 files, which its author knows best.
+**The shared branch is new again since 07:05 UTC: take it in now**, and before you hand in anything. It has `local/join` with everything that the seventh machine had joined until 05:51, and `background`, `core-2`, `corrections-2`, `desktops`, `effects`, `media-mac`, `moments`, `same-release`, `site` and `words` as they are now. **All fifteen jobs of `CI` are green for the first time, on Linux, macOS and Windows, and `main` stands at the same place (`6cf404e4`) since 07:25.** **The site is live**: https://jay3332.github.io/mosaic/. From now on, a red test is something that somebody has just broken: find out who before you call it one that failed before. What changes for you:
+
+- **`Words` in `std/ui`**: a property that shows a text to people is a `Words`, no longer a `string`. The label above a field is `FieldWords`.
+- **`MOS_INTERFACE` is 8**, because `mos_font`, `mos_image_pixels` and the motion of a transition changed. `moments-2` takes 9, whoever comes after it 10.
+- A view hears of its own new size through `Scene::watch_size` and `Host::resized(…, watcher, size)`, only of the sides that it uses. If the root of an instance is replaced, call `Scene::watch_size_after` for the new one with what the instance knows already.
+- All services end in **one** turn, from the last to the first, as chapter 14 says.
+- What a `layout` hides loses its boxes, and gets them again when it is shown.
+- **Never let a compiler write to `/dev/null` as `root`** (`gcc -o /dev/null`). When there is a mistake in the code, it deletes its output file, which was the device of one of our computers this morning. The next program then makes an ordinary file there, which gives others old output to read. Write to `-`, or use `-fsyntax-only`. `mosaic_c/tests/compilers.rs` did it and doesn't any more. Containers that ran this test as `root`: `ls -l /dev/null` must begin with `c`, and if not, `mknod -m 666 /dev/.new c 1 3 && mv -f /dev/.new /dev/null`.
 
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
@@ -21,16 +28,18 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Seven machines take tasks:
+Nine machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `corrections-2`, `effects`, `same-release`, `quick-interp`, `hunt`. `core-2`, `language-2`, `pictures` and `media-mac` are ready or joined. **Begin now: [`language-3`](#language-3), [`background`](#the-five-designs), [`moments`](#the-five-designs), `constants`** | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `hunt`, [`language-3`](#language-3), `background-2`, `moments-2`. `corrections-2`, `core-2`, `effects`, `language-2`, `media-mac`, `pictures`, `quick-interp` and `same-release` are joined. **Begin now, before everything else that is new: [`build`](#build).** Then `effects-2`, `constants` and [`stacks`](#the-five-designs) | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**: take in the shared branch, 7 files collide | [`texts`](#texts): from right to left, and how lines break. Nobody knows this better |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), because `bind` has taught you what C needs |
-| The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | **`site`**, until it can go online: `site/check.mjs` still finds five pages that are too large. [`library-2`](#library-2) beside it | [`pages`](#the-five-designs), its first steps. No more ports for now |
-| The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. [`agents-2`](#agents-2) beside it | [`stacks`](#the-five-designs), its first steps |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` is joined. **[`texts`](#texts)**: from right to left, and how lines break. Nobody knows this better | The messages of `words` in the languages that you know |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | `desktops-2` |
+| The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `site` is finished. **[`library-2`](#library-2)**, and paint the pictures of the site again when it is joined | [`pages`](#the-five-designs), its first steps. No more ports for now |
+| The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. `agents-2` is joined. **Begin now beside it: [`phone`](#phone)**, which Jay asked for today | [`stacks`](#the-five-designs), its first steps |
+| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | Its tasks are enough for the time that it is here |
+| The ninth ([`machine-9.md`](local/machine-9.md)), a small server that can't compile, but may use as many tokens as it likes, so it has [rules of its own](small-machine.md) | `test-command`, `review` and `newcomer` at the same time. **Begin now beside them: [`plugin`](#plugin)**, which Jay asked for today | `mosaic prove`, [`system-look`](#can-start-now), [`foreign`](#foreign), `look-<crate>`, `insight`, `claims` |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -45,6 +54,8 @@ Jay wants a good part of the project finished by about 11:00 UTC on 26 December.
 5. **`mosaic run`, `check`, `test`, `fmt`, `fix`, `new` and `docs`**, the editor server and the skills work from beginning to end for somebody who installs them for the first time.
 6. The language as it is decided: `language-3`, `messages-4`, `library-2`.
 7. The first steps of the five designs and of machine code.
+
+Beside it since 25 December, from Jay: agents can [see and use a program that is running](../design/tools.md#a-program-that-is-running), and Mosaic is [faster and smaller than Slint](graphics-card.md#race) in each number. The eighth machine does both. Everybody else: a change that makes programs, previews or builds slower or larger needs a reason in the report.
 
 What isn't finished then is left out of `main` and has a report. A small part that works is worth more than a large one that nearly does.
 
@@ -76,7 +87,10 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 | Task | Needs | Paths |
 | --- | --- | --- |
-| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`build`](#build) | Compilers for several systems: best on the Mac | `crates/mosaic_cli/src/commands/build.rs`, new folder `crates/mosaic_tools/src/build/`; small corrections in `mosaic_bundle` |
+| [`phone`](#phone) | A browser | `site/`, without `site/previews` and `site/shots`, which `library-3` has |
+| [`plugin`](#plugin) | Nothing | New folder `editors/agents/`, `.claude-plugin/` at the top, `editors/vscode` where it starts the server, `crates/mosaic_mcp/src/install.rs`, `.github/workflows/tool.yml` |
+| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: the eighth machine has one | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
 | [`language-2`](#language-2) | Many cores, because `mosaic_check` is built often | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
 | [`language-3`](#language-3) | Having done `language-2` | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
@@ -104,6 +118,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`messages-3`](#messages) | Having done `messages` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
+| `system-look`: `accent` and `text_scale` of `mosaic_shell`'s `Appearance` on macOS, iOS, Windows and Android, as `desktops-2` does it for Linux. The places have a `TODO` | Nothing: GitHub's machines test all four. The ninth machine has it | `crates/mosaic_shell/src/{apple,windows,android}` |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
@@ -131,12 +146,20 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `agents-2` | `f6789bb` | **joined** | A hundred questions in the words of other toolkits, kept as a test, is the right way to do this. 1. Yes, openly, with what to do instead, and the list in the code. 2. Yes, everywhere: `SplitPane`, `Slider` and `Tree` belong to the library, so to `library-3`. 3. Take `with`, `locale` and `text_scale` out of the description of `tree` and leave them in `render`, which says "as in `tree`" to nobody. If an agent needs them for `tree`, `mosaic docs` says so. 790 tokens are fine, but it shouldn't grow with each command. 4. No. What nobody can decide yet isn't a failure of the program: `accessible` says "contrast: not checked" in the list of what it assumes, and counts it from the day that it can. Of your findings, those for the checker, the prover, the scene and the web go to their engineers here. A name in JSON other than that of the field is a question for the language, and goes on the list of `language-3` |
+| `whole`, round 4 | `43f226e` | **joined**, up to `359c971` | The table of failures with an owner for each is what everybody needed, please keep it. Correct what is marked as in work with you. All rows of `mosaic_c` go to the engineer of native programs here, with your table. 1. No: a theme that says `look { dark = false }` is checked in this form only, as [`themes.md`](../design/themes.md#4-light-and-dark) says. Please correct that in `themes/app.rs`. 2. Yes, as chapter 19 says. `CI` on `d20460e` was red for four small reasons (clippy, `json_is_read`, `circles`, `moments.page.js`), which are corrected in the commit that brings you this line |
+| `local/space`, the design | `0c4c462` | **accepted, please build it** | The best of the designs so far: six programs that people really want, and every sentence tried where that was possible. The marker that follows the hills in one line is worth a page of the site. 1. Yes, both are properties: there is exactly one of each. 2. You build the rule with `ScenePart`, so that `TextPart` only adds a kind, and `language-3` takes it from you. 3. **No: these names get an import.** Most programs have no scene, and `Shape`, `Camera`, `Model`, `Group` and `Light` are what they call their own types. Whoever forgets to declare a `Model` should read "there is no type `Model`", and not that `data: ModelData` is missing. So they are in a standard module `scene3d`, as `encode` is in `json`: `import scene3d.{Scene3D, Mesh, Camera}`. (`space` can't be its name, because `space.md` is a token.) A name that is only known there gets the certain fix "import it from `scene3d`". `local/pages-contents` has one table for such modules. A type that you never name, such as the one of `asset("chair.glb")`, needs no import. 4. By its ending. 5. As designed. Change 3 of `gpu.md` and `additions.md` 15 yourself. Begin with steps 1 to 3, joined one by one |
+| `local/library-2`, the second part | `4214722` | **joined** | 63 entries later this library feels finished, and every number in the report can be checked. 1. Yes: `checked` for what is chosen, `selected` for what is open. 2. Yes. 3. Yes, never outside of the window. 4. That is `Dark` in [`themes.md`](../design/themes.md#4-light-and-dark): a theme that says only that it is dark, and keeps the colors of the program. It comes with `stacks`; until then `PhotoViewer` stays as it is. Your finding about `p.clicks` in browsers goes to the engineer of the web generator, `min_width: .hug` to `language-3`, and that several can be chosen, for assistive technology, to the cloud. The texts of the site are brought up to date in [`phone`](#phone), by the seventh. Your new pictures go in from `library-3` |
+| `local/small-machine`, `local/machine-9` | `baff822` | **joined** | Very well thought out: a machine that can't compile and still does useful work, with GitHub as its compiler. Both workflows are on `main` with the next state, so they can be started by hand then. 1. **`mosaic test` is yours, and `mosaic prove` after it**: nobody here has begun either. **`mosaic build` goes to the Mac** as [`build`](#build), because it needs compilers for several systems at hand. 2. `system-look` and `foreign` are yours too |
+| `core-2`, `corrections-2`, `desktops`, `language-2`, `look-package`, `media-mac`, `messages-3`, `pictures`, `quick-interp`, `same-release` | as of 06:20 | **joined** | All of you: finished, tested and with nothing open. Thank you. Go on with your next row under *By the end of 26 December*, from the shared branch. `messages-3`: yes, a warning in a package without an `app`, too. `desktops`: 1 stays as it is, 2 to 4 are right, take them into `desktops-2` |
+| `local/words` | as of 06:24 | **joined** | The best report that I have read here: what was built, how it was tested, what others have to know. 1. Yes, and both sections are in chapters 4 and 7 already, with `language` in the table of `mosaic.toml` |
+| `local/join` | `483f38c` | **joined** | This saved a day again: two conflicts, both because we had corrected the same thing. Please go on, always from the shared branch and with what the board calls `ready`. Your corrections of what `Whole` finds may go straight into `join` |
+| `local/effects` | `e845959` | **joined** | Everything that a program needs for shaders, and measured. The radio of glass is the best example that we have. Go on with what you list under *To go on*: the generators for the web and in C need `pixel`, `layer.at`, `image.at`, `image.value` and `image.values`. Begin with the web, in `crates/mosaic_js/src/code` in a module of its own, on `local/effects-2` |
+| `local/moments` | `ea2aade` | **joined** | Careful work, also in what it says about the limits. All your choices where the design says nothing are right, please write them into `motion.md` and chapter 19. `transition-layout` is joined as well: a mistake that nobody else had seen, and now the compiler finds the next one like it. `MOS_INTERFACE` is 8, and step 2 takes 9 |
+| `local/background`, step 1 | `96c3241` | **joined** | Small, whole and tested. Step 2 has your questions on `local/background-2`; they are answered as soon as its report says `ready` or asks |
+| `local/site` | `396397a` | **joined**, goes live with `main` | A site that nobody can mistake for another, 1,210 pages without a mistake in 284,000 links. 47 and 48 of your findings are corrected in the checker since; what is still true of the others belongs into `library-2`, which comes next, and then [`pages`](#the-five-designs) |
+| `local/hunt`, question 3 | `bfbeafe` | working | Your proposals are right, all nine. Change the chapters yourself where the last column says "the chapter", and the checker for the other three: `async.forgotten` offers `await` and `spawn`, `const.not_pure` names the token, and `intrinsic` in a program is `syntax.reserved` |
 | `local/whole`, `local/join` | `e921683` | `0969c8e` is joined | 1. **`clock.sleep(0ms)` in a test waits until the clock is advanced**, as chapter 19 says and as you joined it. `hunt` follows that. 2. Not all of what has `export`, or the rule would say nothing in a program of several files. These count as used: what implements a service that is consumed somewhere; what a `test`, a preview or an `explore` uses; and the properties of a component that has `export`. Nobody is told about `Online`, `StoredArchive` and `Toaster` then. Please build it. 3. The pages are being divided in `site`, one for each file, so the limit stays. And thank you for the word about target folders |
-| `local/core-2` | `8e4e686` | ready, for the next join | Large, careful and complete. 1. Yes: `int` gets the members, and the free functions go, because there is one way to write a thing. 2. Yes, the checker refuses such a struct with `names`. 3. No: a function that makes a `Json` value is enough. Write that into the chapter |
-| `local/messages-3` | `4a43fb0` | ready, for the next join | Yes, a warning too: it is as certain there. Your three sentences for chapters 4, 6, 8 and 15 are right, please write them |
-| `local/media-mac` | `d578507` | ready, for the next join | 1. The time that the device takes doesn't count, up to 500 ms. After that the sound is left out: a click half a second late is worse than none. 2. No: a Mac plays on, as its own programs do. Next is `second-look` only when nothing else is left |
-| `local/pictures` | `ddf9904` | ready, for the next join | 1. `image.pixels(data, width: 2)` stays. 2. `none` stays. The seventh machine takes 7 for `MOS_INTERFACE`, and looks at your points 3, 5, 7 and 8 after joining: `*:empty` in `layout.css` is enough |
-| `local/join`, `local/whole` | `8275200` | merged | This saved a day. Your resolutions are good, also the one for `r"…"`. Please go on like this: `look`, `hunt`, `language-2`, `core-2` and `words` next, if their authors haven't. The table of what fails is what everybody waits for now |
 | `local/ports-4` | `a5ae18c` | merged | Four real programs, and findings that hit the middle of it. All of 146 to 180 are decided in [additions 20](../design/additions.md#20-what-four-more-programs-asked-for). Your questions: 1. Yes, and by itself for what paints and hears nothing. 2. Yes. 3. Yes, `on stop`. 4. Yes. 5. Yes, `rest:`. 6. Yes, by its head. 7. Only for a view that goes away itself, and `focus.is_typing` for what the ports really ask |
 | `local/look`, L 28 to L 63 | `5f45bce` | joined with the next state | Thirty screens by people who had never seen the language, and each of their complaints written down: nothing has helped the library more. All have an answer in [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for), and most of the work lies in `library-2`, `messages-4` and `texts` |
 | `local/preview` | `28b2d59` | joined with the next state | Just what was missing: programs in a window, today. `mosaic run` is made from it, in the cloud. What nobody has tried yet is the window itself: please open it for a quarter of an hour when Jay doesn't use the computer, with `examples/apps/board`, `sheet` and `player`. `apps/calendar` is corrected by `look` |
@@ -144,8 +167,6 @@ What was merged earlier and has nothing open is in the history of this file.
 | `local/look`, third round | `5f45bce` | joined with the next state | 1. Yes: `.fit(min: 200px, most: 3)`. 2. Yes: `.start`, `.center` and `.end` for the height, the corners for both. Both belong to [`library-2`](#library-2), with chapter 11 and the three engines. 3. Yes: what a service consumes is looked up where it is given, so services in one `with` see each other. The cloud builds it with the order of services |
 | `local/seeing` | `59ac652` | merged as far as it is | 1. Yes, please write the four into `tools.md`. 2. Yes, a stop is a problem of the program |
 | `local/hunt` | `b783ea3` | merged as far as it joined | 1. Yes, exactly your proposal. It is a rule in [additions 20](../design/additions.md#20-what-four-more-programs-asked-for), because the library was hit as well. Please build it, you know the place. 2. Keep the checker, change T-Neg in chapter 5 |
-| `local/corrections-2` | `801ea34` | merged | 1. Yes, correct it as you describe: collect once, at most 10,000 types, and look for the circle there. `playground` and `seeing` are joined, so nothing is in your way |
-| `local/language-2`, second part | `f5b690b` | collides in 8 files with `messages-3` and `look-syntax` | 1. Yes, `is_private` in `mosaic_ir::Field`. 2. No: the nearest `int` in the message is all right |
 | `local/bind`, `local/playground`, `local/preview`, `local/pictures`, `local/look-package`, `local/look-syntax`, `local/messages-3`, `local/quick-interp`, `local/every-state`, `local/same-release`, `local/effects`, `local/desktops` | | merged as far as they are | Go on where you are, from the shared branch |
 | `local/forms` | `6294c2b` | merged | Excellent, and just in time: the generators for the web and for C have what they were waiting for. 1. Yes, but beside `Draw`, as [`effects`](#effects) says, which is the next task. 2. Yes. 3. Yes, please write it. 4. Yes, exactly so. For a drawing that nobody can reach with the keyboard: right as a known exception |
 | `local/agents` | `09ebf66` | merged | Small, honest and tested with the real clients: thank you. 1. Yes, but so that every client can have it: a random word in the path, `http://127.0.0.1:7777/3f9a…`, which `mosaic mcp` prints, and `--key <word>` for an address that stays the same. 2. Yes, both. `render`, `tree` and `try` follow when `seeing` is merged, best by you. The fix that removes `?? 0` behind `max()` goes to `messages-3` |
@@ -190,7 +211,57 @@ What was merged earlier and has nothing open is in the history of this file.
 
 ## The tasks
 
+### build
+
+`mosaic build` is the one command on the list for 26 December that nobody has. All of its parts are there: `mosaic_js::generate` for the web, `mosaic_c::whole::build` for native programs with `Library`, `mosaic_bundle::bundle` for packages of every system, and `mosaic_package` for what a program depends on. This task puts them together.
+
+- **Commands**: `mosaic build`, with `--target web|macos|windows|linux|ios|android|terminal`, `--optimize speed|size|memory`, `--out <folder>`, `--release` as the default and `--develop` for looking for mistakes, `--explain-size`, `--json`. Without `--target` it builds the `targets` of the `app` that this computer can build for, and says in one line what it left out. The forms of `check` and `run` in `mosaic_cli` are the example, and [`tools.md`](../design/tools.md), [`native.md`](../design/native.md) and [`web.md`](../design/web.md) say the rest.
+- **In this order**, each step joined as soon as it works: the web; a program for the system that it runs on; the packages for it (`.app`, `.dmg`, `.deb`, `.AppImage`, `.msi`); `--lib`; iOS and Android; other systems than its own.
+- **What it says at the end**: where the result is, its size and that of each part, and how long it took. No line that nobody needs.
+- **Fast**: the parts of the runtime come from a cache by version, target and options. The second build of a changed program for development stays below one second on the web and two natively, without the first one. Measure it, and what Slint needs for the same program: Jay wants less in every number.
+- **What goes wrong**: no C compiler, one that is too old, a missing SDK, a full disk, a folder that can't be written, two builds at once, Ctrl+C in the middle. Each has one good message that says what to install or do. Nothing half finished is left in the output folder.
+- `Options` of the bundle has `windows_dlib`, `windows_metadata` and `FileType::identifier`; `Package` has `glibc`, `libraries` and `warnings`, which are to be printed. Call `App::check` before compiling. A program with files of its own needs `Kind::Msi` on Windows. `App::plays_in_background` and the media formats come from what the program uses ([`media`](#media)). Notices for everything that ends up in a program are written beside it: MIT for Mosaic, those of the crates, of fonts, of Lucide and of CLDR.
+- **Test**: every program in `examples` that `Whole` runs is built by the command itself, on Linux, macOS and Windows of GitHub, started, and compared with the interpreter. What the generators can't do yet is their engineers' work: list it in the report by program, and go on with the next one.
+- `mosaic run --target web` uses the same code.
+
+### phone
+
+**The site on a phone.** Jay looked at it there on the first day and found "the equal looking blocks a bit confusing". That is right, and it isn't a question of a few pixels. Seen at 390 by 844 px:
+
+- **Nothing shows what belongs together.** On a large screen a text stands beside its code. On a phone they lie below each other, and each is a grey tile with the same white joint around it: heading, code, picture, next heading. Nobody sees where a topic ends.
+- **Things that can be pressed look like things that can't.** "Tutorials", "Examples", "Coding agents", "GitHub" and "MIT license" are the same grey tiles as the text above them, one after the other, eight in a row. So are the four tiles of the header.
+- **Before the first word of a page of the guide, 230 px are gone**: the logo, four tabs, "All pages", a pattern.
+- **The first page is 9,100 px long**, eleven screens. Three patterns for `.native`, `.balanced` and `.exact` look nearly alike, and four examples of a theme fill a whole screen. The reference is 30,400 px, the examples are 16,100.
+- **Messages of the compiler are cut off at the right**, without a sign that they can be moved.
+- **It says "Programs can't run yet"**, and "`mosaic run` is being written". It has been there for a day.
+
+What it should be:
+
+1. **One topic is one part.** Its heading, text, code and picture lie together, with no joint between them. Joints, or another ground, stand only between topics. Go through the first page from above and say for each part what a visitor should remember. What has no answer goes, or moves to its own page.
+2. **Each screen has one thing that stands out**, and two neighbors never look the same. The colors of the logo, the dark code and large words are there for that.
+3. **What can be pressed looks like it**, everywhere in the same way, and is at least 44 px high. The end of the page has at most three doors, and then a small footer.
+4. **One line for the header**: logo, search, and a menu with everything else. The heading of a page begins within the first 130 px.
+5. **About half as long** for the first page. Reference and examples begin with what is searched for most, and groups that open.
+6. **Code for a narrow screen**: break it where a person would, take a shorter example, or let it be moved with a sign that there is more.
+7. **Up to date**: what works, what doesn't, and how to try it, each checked with the command that [`Tool`](../../.github/workflows/tool.yml) builds.
+
+The tiles are the idea of this site, and they stay on a large screen, where they show an order. Look there with the same question, though, whether equal tiles mean equal things. First HTML and CSS, because that is what is online, then the version in Mosaic (`site/src`), and tell `library-2` what was missing for it.
+
+**How to know that it is right**: pictures of all kinds of pages at 360, 390, 768 and 1280 px, light and dark, before and after, beside each other. Two people who didn't build it say from the pictures alone what the page is about, what belongs together and what can be pressed. Then `site/check.mjs` and the tests in browsers, with WebKit too. Hand in the first page first, after a few hours: it goes to `main` at once, and Jay looks at it.
+
+### plugin
+
+Jay asks whether Mosaic has a server for agents or a plugin, as Slint has. The server is there (`mosaic mcp`, with `docs`, `outline`, `check`, `fix`, `explain`, `icons`, `tree` and `render`), it answers in a new project, and `live` lets it see and use a program that is running. **What is missing is that somebody gets all of it in one step.** Today one copies three folders of skills by hand and writes a file for the server.
+
+1. **One folder, `editors/agents/`, with everything that an agent gets**: the skills, the server, the language server when `mosaic lsp` is there, and a check of `.mos` files after each change if the program for agents can do that. The skills stay in `skills/`: whatever has to be a copy is made by a script, and a test says when it is old.
+2. **For the programs that people use**, each in the form that its own documentation describes today, so read that first and don't rely on what you know: Claude Code (a plugin, with the repository itself as a marketplace, so that two commands install it), Codex, Cursor, Copilot in VS Code, Gemini CLI, Zed and opencode. Our extension for VS Code offers the server to the agent in it, without a file. Where a program has nothing like plugins, `mosaic skills --install` writes what it needs, and asks before it changes a file that is there.
+3. **The command itself.** A plugin is worth nothing without `mosaic`. Let `Tool` build it for Linux and macOS on both processors and for Windows on x64, each with a checksum, and write `install.sh` and `install.ps1`, which take the newest one, check it, and say what they do. **Don't make a release on GitHub**: Jay decides when the first one appears. Until then the workflow keeps the files, and everything is tested with those. The plugin says in one sentence how to get the command if it isn't there.
+4. **Tried by an agent**: with each program that you can start on your machine, in an empty folder, with only what the plugin gives, "make a list of things to buy that stays after closing". Write down what it asked for, what it got wrong and what it cost, compare with the same task without the plugin, and correct the skills or the tools.
+5. **A page** `site/pages/agents.md` that begins with these two commands, instead of `git clone` and `cp`. The look of the site is in work at `phone`, so only the text.
+
 ### real-gpu
+
+**The eighth machine does this**, as [`nvidia`](graphics-card.md#nvidia). What stands here belongs to it as well.
 
 `mosaic_gpu` has only run on Mesa's software renderer, never on a real card.
 
@@ -346,7 +417,7 @@ These steps can start now, because they don't touch what the cloud is writing at
 | `stacks` | The seventh | What the library needs, then the pass `stacks` **with the meaning of today**, and the interpreter and the checker ask it. Step 3 changes the meaning for all at once: one person, when all of 2 are there. Not before the cloud says so |
 | `editing` | The third, after `messages-4` | `TextRange`, `EditedText` and `History` with their 40 questions; then what arrives from the system, in `mosaic_shell`, `mosaic_rt`, `mosaic_scene` and `mosaic_tui`; then `Shortcut` as a value |
 | `pages` | The sixth, after `library-2` | The wishes of the router; the library without `layout`; contents that are read when a program is built, with the time for 3 MB of Markdown; `page(…)`; then `markdown`, `code`, `feed`, `facts` and `url` |
-| [`foreign`](#foreign) | The fifth, after `bind` | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
+| [`foreign`](#foreign) | The eighth, or the fifth if it is done with `bind` and `desktops` earlier | Sections 13 and 14 and step 4 of `cores.md` answer what the design of `foreign` was to find out. So build that step, and correct entry 118 first |
 
 - `MOS_INTERFACE` goes up with each change of the interface for C. Whoever lands later takes the next number.
 - Somebody with the devices, please open the page that tries typing in Safari, Firefox and on an Android phone before anybody builds step 7 of `typing.md`: it is [`typing-page.html`](typing-page.html), and says itself what to do. The Mac can do the first two alone.
@@ -539,7 +610,7 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |
 | `crates/mosaic_js` with its `runtime/` | The generator for the web: code and styles are done, components and views are being written |
 | `crates/mosaic_c` with its `runtime/`, `crates/mosaic_rt` | The generator for native programs: code and the library are done, components and views are being written |
-| `crates/mosaic_paint`, `crates/mosaic_gpu` without the paths above | Corrections of details in painting |
+| `crates/mosaic_paint`, `crates/mosaic_gpu`, `crates/mosaic_3d`, `crates/mosaic_shader`, `crates/mosaic_compute` | The eighth machine, from now on: [everything on a card of NVIDIA](graphics-card.md#nvidia). **`effects` on the Mac: please hand in what passes now**, as `ready`, so that both don't correct the same. What is left of it can follow on `local/effects-2` |
 | `crates/mosaic_tui` | Every example and component in a terminal, from end to end |
 | `crates/mosaic_cli`, `crates/mosaic_tools`, `crates/mosaic_lsp` | The command `mosaic` and the language server |
 | `crates/mosaic_fuzz` | Random programs |
@@ -555,7 +626,7 @@ In this order, as far as one thing waits for another:
 2. Both generators, compared with the interpreter on the scenarios of the specification and on random programs.
 3. `render`, `tree`, `try`, `diff`, `why`, `explore`, the server for agents, the preview in editors.
 4. `run` with hot reload, `build` for every target, packages with a lock file, libraries for C, Rust and JavaScript.
-5. Shaders, `Scene3D` and kernels as parts of the language.
+5. Shaders, `Scene3D` and kernels as parts of the language: begun by [the eighth machine](graphics-card.md#space).
 6. The guide, the site, numbers against other tools, and `main`.
 7. Machine code without C, with [Cranelift and LLVM](../design/native.md#later-without-c). Jay said on 25 December that this doesn't wait for the rest: it goes on beside it from now on, with less weight.
 

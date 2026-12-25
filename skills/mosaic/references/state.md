@@ -17,9 +17,9 @@ component Stepper {
 
 component Order {
   state count = 1
-  computed price = 4.5 * float(count)       // derived, so not a state
+  computed price = 4.5 * float(count) // derived, so not a state
   Column(gap: space.md) {
-    Stepper(value: bind count)               // same as: value: count, on change(v) => count = v
+    Stepper(value: bind count) // same as: value: count, on change(v) => count = v
     Text(price.money("EUR"))
   }
 }
@@ -27,13 +27,11 @@ component Order {
 
 - **Anything that can be calculated is `computed`**, so that nothing can disagree.
 - `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
-- Handlers always see the newest state.
-- Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
-- Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
+- Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.
+- The `key` of a `for` stays the same while the item changes: an `id`, not a position.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
 - A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
 - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
-- A state can't hold a `View`, but a function that makes one: `state body: (() -> View)? = none`.
 
 ## Shared state: services
 
@@ -53,9 +51,35 @@ component CartButton {
 }
 ```
 
-A service can leave to its implementations what differs: `func logout()` without a body, and beside such a function `state token: string?` and `computed signed_in: bool` without a value. `service Local for session { … }` must have them all.
-
 Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
+
+What reaches a server is a service whose functions have no body, with an implementation that the `app` provides and another one for tests:
+
+```mosaic
+export struct NewAccount { email: string }
+
+export service accounts {
+  async func add(account: NewAccount) -> Result<void, HttpError>
+}
+
+service Remote for accounts {
+  consume http
+  async func add(account: NewAccount) -> Result<void, HttpError> {
+    await http.post(
+      "https://api.example.com/accounts",
+      body: json.encode(account),
+      headers: ["Content-Type": "application/json"],
+    )?
+    return .ok
+  }
+}
+
+app Shop {
+  provide accounts = Remote()
+  window Main { Text("Welcome") }
+}
+```
+
 A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
 
 ## Loading
@@ -71,7 +95,7 @@ async func load_user(id: int) -> Result<User, HttpError> needs { http } {
 component Profile {
   property id: int
   consume http
-  async computed user = load_user(id)      // runs again when `id` changes, and drops the old call
+  async computed user = load_user(id) // runs again when `id` changes, and drops the old call
 
   match user {
     case loading => Skeleton(rows: 3)
@@ -81,9 +105,27 @@ component Profile {
 }
 ```
 
+- A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
+- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - Functions outside of components say which services they use: `needs { http, clock }`.
+- `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
+- What somebody has typed needs this before it goes into an address, as in `"$url?q=${escaped(query)}"`. The library has no function for it:
+
+  ```mosaic
+  func escaped(text: string) -> string {
+    let hex = "0123456789ABCDEF".chars()
+    return text
+      .to_bytes()
+      .map(b => {
+        let c = char.from_code(int(b)) ?? ' '
+        if b < 128 && (c.is_letter() || c.is_digit() || "-._~".contains("$c")) { return "$c" }
+        return "%${hex[int(b) / 16]}${hex[int(b) % 16]}"
+      })
+      .join("")
+  }
+  ```
 
 ## Doing things
 
@@ -96,36 +138,37 @@ component Editor {
 
   async func save() {
     saving = true
-    defer saving = false          // at the end, whatever happens
+    defer saving = false // at the end, whatever happens
     if let .error(_) = await files.write(name, text) { toasts.show("$name isn't saved", tone: .danger) }
   }
-  mount {                         // once on the screen; a `defer` in it runs when the component goes away
+  mount { // once on the screen; a `defer` in it runs when the component goes away
     if let .ok(old) = await files.read(name) { text = old }
   }
-  watch text {                    // after a change. The next one stops a run that still waits,
-    await clock.sleep(300ms)      // which is all that debouncing needs
+  watch text { // after a change. The next one stops a run that still waits,
+    await clock.sleep(300ms) // which is all that debouncing needs
     await save()
   }
-  Column(gap: space.md, on key(k) {
-    if !k.shortcut("s") { return false }
-    save()                        // goes on by itself: a `key` handler answers at once, so it can't `await`
-    return true
-  }) {
+  Column(
+    gap: space.md,
+    on key(k) {
+      if !k.shortcut("s") { return false }
+      save() // goes on by itself: a `key` handler answers at once, so it can't `await`
+      return true
+    },
+  ) {
     TextArea(label: name, value: bind text)
     Button(busy: saving, on click => save()) { "Save" }
   }
 }
 ```
 
-- A `watch` that changes what it watches starts again too, and so stops itself at the next `await`. Let it watch something else, such as a counter.
+- A handler starts an `async` function by calling it. In `async` code each call has `await`, or `spawn` to go on without waiting.
 - A `watch` doesn't run at the beginning. For a loop that runs while something holds: `state on_screen = false`, `mount { on_screen = true }` and `watch on_screen && playing { while playing { … } }`.
-- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list. `spawn f()` doesn't wait.
-- Everything a component started stops when it goes away.
-- That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
-- `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
+- `await (a(), b())` waits for both at once, `await ids.map_async(id => load(id), at_once: 4)` for a whole list.
+- What a component does itself stops when it goes away. What has to outlive the screen, as in "save, then close", begins in a function of a service that isn't `async`.
 - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
-- A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
+- A component that only does something shows `if false { Spacer() }`.
 
 ## Screens
 
@@ -134,7 +177,7 @@ app Shop {
   title = "Shop"
   route "/" => Home()
   route "/product/:id" => ProductScreen(id: route.id)
-  route "/*rest" => EmptyState(title: "Nothing here")     // every other address
+  route "/*rest" => EmptyState(title: "Nothing here") // every other address
   window Main(width: 1000px) { Router() }
 }
 
@@ -148,10 +191,13 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`.
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
 
 ## The system
 
-These are services too: `files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `storage` keeps small texts, and `clipboard`, `notifications` and `share` do what they say.
+These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+- `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
+- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.
