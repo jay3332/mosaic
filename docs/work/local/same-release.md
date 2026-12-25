@@ -1,6 +1,6 @@
 # A release does the same
 Status: working
-Updated: 2026-12-25 05:00 UTC
+Updated: 2026-12-25 05:53 UTC
 Paths: as on the board
 
 What the text of a program decides is written down in the program before anything is optimized, and every backend reads it from there.
@@ -31,11 +31,19 @@ The eight numbers of the board were right already when I began: `76386739` had c
 
 On an Apple M1 Max with macOS 26.3, while other tasks kept it busy (a load of 130 to 200 on ten cores).
 
-- **Not finished:** 100,000 random programs with the newest state. Before the last two merges, 33,252 and then 37,075 programs did the same with `None`, `Dev` and `Release` and in the model, a part of them with `--heights`. The last thousand of each part may not have been compared to its end, because I stopped them. On the commit where I began, about 40 of 13,000 differed, all of them with `None` already, and so because of the height as far as I looked.
+- **Not finished:** 100,000 random programs with the newest state (`9d6cb4dd` with the shared branch in it). 75,163 are done, and all do the same with `None`, `Dev` and `Release` and in the model: 51,773 of the usual ones (numbers 0 to 24,999 and 35,000 to 62,999) and 23,390 with `--heights` (200,000 to 223,999). Left are 25,000 to 34,999, 63,000 to 69,999, and 224,000 to 234,999 with `--heights`. They stopped because the computer has to be quiet.
+  Before that, 33,252 programs and then 37,075 were made for two earlier states of this branch, with some numbers in both, and none differed. I stopped those runs, so the last thousand of each part may not have been compared to its end.
+- On the commit where I began, about 40 of 13,000 programs differed, all of them with `None` already. I looked at one, where a height changes that nobody uses.
 - About 2 of 100 numbers give no program, because the model takes too long for them.
-- `cargo test --release -p mosaic_interp`, only `random_programs`, `model`, `incremental` and `sessions`: all pass after the last merge. `mosaic_ir`, `mosaic_scene` and the rest of `mosaic_interp` are running.
+- `cargo test --release -p mosaic_ir -p mosaic_scene -p mosaic_interp`: all 878 pass.
 - `python3 spec/model/check_turns.py`: 36 scenarios, 0 wrong. `make check` in `spec`: everything passes but the last step, which needs the Python package of Typst. `typst compile` builds the specification.
-- Not run yet after the change: the tests of `mosaic_rt`, `mosaic_tui`, `mosaic_prove`, `mosaic_check`, `mosaic_js`, `mosaic_c` and `mosaic_fuzz`. They compile.
+- `cargo test -p mosaic_prove`: 3 fail, `certain_steps_can_be_made`, `what_is_proved_holds_in_random_runs` and `problems_are_told_in_these_words`. They fail on the shared branch without my change too (`eac95cc1^1`), the first two with the same values.
+- `cargo test -p mosaic_rt`: `todo` in `programs` fails, because a text field has the focus now that didn't have it.
+- `cargo test -p mosaic_tui`: `color::tests::tints` fails, and most of `ends` and `rough`, which fail on this computer.
+- `cargo test -p mosaic_js`: 14 fail. 12 are about the style sheets and have one cause, "`layout.css` has a class that isn't known here" (`src/css/rules.rs:189`), so they say nothing about my change to `tests/css/program.rs`. The others are `a_library` (a function that can't be given to JavaScript) and `survives_reading_and_writing` (`target/mosaic_abi/addresses.txt` isn't there).
+- I didn't run `mosaic_tui`, `mosaic_js` and `mosaic_rt` without my change. I say what fails there from the messages.
+- `cargo test -p mosaic_c`: 3 fail. `no_compiler_warns` says "`layer.at` needs a component", `small_programs` has another number in the name of a list, and `functions_of_the_library` has two pictures whose memory isn't freed. Not run without my change either.
+- Not run: `mosaic_check` and `mosaic_fuzz`. They compile.
 
 ## Questions
 
@@ -58,3 +66,5 @@ On an Apple M1 Max with macOS 26.3, while other tasks kept it busy (a load of 13
 **Taken from `local/look`:** `d38280ca`, "Let what sleeps for no time in a test wait for its clock again". Without it, the shared branch differs from the model in the scenario `sleeping_for_no_time` and in 7 of the 35 programs that `random_programs.txt` has now.
 
 **`cargo clippy -p mosaic_prove` and `-p mosaic_c` fail** in lines that I didn't touch: `mosaic_prove/src/scene/text.rs` (`most = most + …`), `scene/mod.rs` (the type of `made`), `states/walk.rs` (`to_any`), and `mosaic_c/src/driver/mod.rs` (`&unit.name`). That was before the last merge.
+
+**`crates/mosaic_rt/tests/fronts.rs` can show windows on a Mac** (`a_window`, `a_window_stays_whole`, `a_window_with_the_graphics_processor`). They run if `Xvfb` is installed, as it is with XQuartz, and start programs with `MOSAIC_RUN=window`. By the code that is the window of macOS, which doesn't go to `DISPLAY`. I ran them once before I saw this. They should be left out on a Mac.
