@@ -176,7 +176,7 @@ test "numbers in other bases" {
   expect int.parse("7fffffff", base: 16) == int.greatest && int.parse("80000000", base: 16) == none
   expect int.parse("-80000000", base: 16) == int.least && int.parse("-80000001", base: 16) == none
   expect int.parse("100000000000000000000", base: 2) == 1048576 && int.parse("99999999999", base: 10) == none
-  for text in ["", "-", "+", "8", "1.0", " 1", "+-1", "é"] { expect int.parse(text, base: 8) == none }
+  expect ["", "-", "+", "8", "1.0", " 1", "+-1", "é"].all(text => int.parse(text, base: 8) == none)
   expect 255.text(base: 16) == "ff" && 0.text(base: 2) == "0" && (-5).text(base: 2) == "-101"
   expect int.least.text(base: 16) == "-80000000" && int.greatest.text(base: 36) == "zik0zj"
   for base in 2..36 {
