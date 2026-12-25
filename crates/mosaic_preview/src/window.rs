@@ -104,7 +104,6 @@ impl Window {
             }),
             props: self.show.run.around.props.clone(),
             size: size.map(|size| Size::new(size.width, size.height.unwrap_or(size.width))),
-            still: false,
         };
         let (data, bell) = (self.show.data.clone(), self.bell.clone());
         let world = move || {

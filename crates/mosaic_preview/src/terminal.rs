@@ -97,7 +97,6 @@ impl Terminal {
                 Input::Resize { size, .. } => Some(*size),
                 _ => None,
             },
-            still: false,
         };
         let (data, bell) = (self.show.data.clone(), self.bell.clone());
         let world = move || World::new("terminal", language.clone(), data.clone(), bell.clone());

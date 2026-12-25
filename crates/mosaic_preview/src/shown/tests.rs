@@ -1,0 +1,366 @@
+//! Plays a person with the events of a window, without one, and looks at the pixels that a window would have.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+
+use mosaic_abi::Role;
+use mosaic_paint::{Pixmap, Renderer};
+use mosaic_scene::Ask;
+use mosaic_shell::{Button, Key, Metrics, NamedKey, Point, Pointer, Size, Wheel, WheelUnit};
+use mosaic_text::FontDb;
+use mosaic_tools::Workspace;
+use mosaic_tools::stage::{self, Surroundings};
+
+use super::*;
+use crate::source::{Bell, Source, load};
+
+/// Longer than anything here takes, also on a computer with much to do.
+const LONG: Duration = Duration::from_secs(120);
+
+/// A package in a folder that is removed again.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str, text: &str) -> Self {
+        let folder = format!("mosaic-preview-{}-{name}", std::process::id());
+        let folder = Self(std::env::temp_dir().join(folder));
+        fs::create_dir_all(folder.0.join("src")).unwrap();
+        folder.file("mosaic.toml", "name = \"tried\"\nversion = \"0.1.0\"\n");
+        folder.write(text);
+        folder
+    }
+
+    fn file(&self, name: &str, text: &str) {
+        fs::write(self.0.join(name), text).unwrap();
+    }
+
+    fn write(&self, text: &str) {
+        self.file("src/main.mos", text);
+    }
+
+    fn text(&self) -> String {
+        fs::read_to_string(self.0.join("src/main.mos")).unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// In place of a window.
+struct Screen {
+    shown: Shown,
+    news: Receiver<News>,
+    pixels: Pixmap,
+    now: f64,
+}
+
+impl Screen {
+    fn new(path: &Path, data: Option<PathBuf>) -> Self {
+        let (workspace, subject): (Workspace, _) = stage::open(path.to_str()).unwrap();
+        let source = Source {
+            workspace,
+            subject,
+            around: Surroundings::default(),
+        };
+        let (news, orders, _) = load(source, true);
+        let around = Around {
+            look: Look::default(),
+            fonts: Rc::new(FontDb::new),
+            props: Vec::new(),
+            size: None,
+        };
+        let world = move || World::new("linux", "en-US".to_owned(), data.clone(), Bell::default());
+        let mut screen = Self {
+            shown: Shown::new(around, Rc::new(world), orders, false),
+            news,
+            pixels: Pixmap::new(1200, 800),
+            // The clocks of systems don't start at 0.
+            now: 5_000_000.0,
+        };
+        screen.event(Event::Resized(Metrics {
+            size: Size::new(600.0, 400.0),
+            scale: 2.0,
+            width: 1200,
+            height: 800,
+            ..Metrics::default()
+        }));
+        // The program, and what shows problems.
+        screen.read();
+        screen.read();
+        screen
+    }
+
+    /// Waits until something has come of the files, and shows it.
+    fn read(&mut self) {
+        let news = self.news.recv_timeout(LONG).unwrap();
+        self.shown.news(news, self.now).unwrap();
+        self.frame();
+    }
+
+    /// What a window does after an event.
+    fn event(&mut self, event: Event) {
+        self.shown.pass(self.now);
+        self.shown.event(event, self.now);
+        self.frame();
+    }
+
+    /// Paints only what a frame has changed, and compares it with a picture of everything.
+    fn frame(&mut self) {
+        let frame = self.shown.frame(self.now);
+        for part in &frame.moves {
+            part.apply(&mut self.pixels);
+        }
+        let mut renderer = Renderer::new();
+        for area in frame.damage {
+            self.shown
+                .paint(&mut renderer.paint(&mut self.pixels, area), area);
+        }
+        let mut whole = Pixmap::new(1200, 800);
+        let all = whole.bounds();
+        self.shown.paint(&mut renderer.paint(&mut whole, all), all);
+        assert!(whole == self.pixels, "a part of the picture is old");
+    }
+
+    fn pass(&mut self, ms: f64) {
+        let end = self.now + ms;
+        while let Some(next) = self.shown.next().filter(|next| *next <= end) {
+            self.now = next.max(self.now + 1000.0 / 60.0);
+            self.frame();
+        }
+        self.now = self.now.max(end);
+    }
+
+    fn place(&mut self, role: Role, label: &str) -> Point {
+        let session = &mut self.shown.top().unwrap().session;
+        let items = session.items();
+        let item = items.iter().find(|i| i.role == role && i.label == label);
+        let node = item
+            .unwrap_or_else(|| panic!("{label} is in {items:?}"))
+            .node;
+        let (at, size) = session.scene().rect(node).unwrap();
+        Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0)
+    }
+
+    fn click(&mut self, role: Role, label: &str) {
+        let position = self.place(role, label);
+        for (phase, button) in [
+            (PointerPhase::Move, None),
+            (PointerPhase::Down, Some(Button::Primary)),
+            (PointerPhase::Up, Some(Button::Primary)),
+        ] {
+            self.event(Event::Pointer(Pointer {
+                phase,
+                button,
+                position,
+                time: self.now,
+                ..Pointer::default()
+            }));
+        }
+        self.pass(500.0);
+    }
+
+    fn key(&mut self, named: NamedKey, text: &str) {
+        self.event(Event::Key(Key {
+            pressed: true,
+            named,
+            character: text.to_owned(),
+            text: text.to_owned(),
+            time: self.now,
+            ..Key::default()
+        }));
+        self.pass(20.0);
+    }
+
+    /// Whether what is on top has a text with this in it.
+    fn has(&mut self, label: &str) -> bool {
+        let Some(top) = self.shown.top() else {
+            return false;
+        };
+        let items = top.session.items();
+        items.iter().any(|item| item.label.contains(label))
+    }
+
+    fn is_covered(&self) -> bool {
+        self.shown.over.is_some()
+    }
+}
+
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+
+#[test]
+fn somebody_uses_a_program() {
+    let data = Folder::new("todo", "");
+    let path = Path::new(EXAMPLES).join("todo.mos");
+    let mut screen = Screen::new(&path, Some(data.0.clone()));
+    screen.click(Role::TextField, "New item");
+    let asks = screen.shown.asks();
+    assert!(
+        asks.iter()
+            .any(|ask| matches!(ask, Ask::TextInput(Some(_))))
+    );
+    for letter in "Buy milk".chars() {
+        let named = match letter {
+            ' ' => NamedKey::Space,
+            _ => NamedKey::Character,
+        };
+        screen.key(named, &letter.to_string());
+    }
+    screen.key(NamedKey::Enter, "\r");
+    screen.pass(1000.0);
+    assert!(screen.has("1 left"));
+    screen.click(Role::Checkbox, "Buy milk");
+    assert!(screen.has("All done"));
+    // It is still there the next time.
+    assert!(Screen::new(&path, Some(data.0.clone())).has("Buy milk"));
+    assert!(!Screen::new(&path, None).has("Buy milk"));
+}
+
+const LIST: &str = "export component App {
+  state count = 0
+  Column(width: .fill, height: .fill) {
+    Button(on click => count += 1) { \"Add\" }
+    Text(\"It is $count\")
+    Scroll(height: 200px) {
+      Column {
+        for i in 0..<100 key i { Text(\"Line $i\") }
+      }
+    }
+  }
+}
+";
+
+#[test]
+fn a_changed_program_goes_on() {
+    let folder = Folder::new("changed", LIST);
+    let mut screen = Screen::new(&folder.0, None);
+    screen.click(Role::Button, "Add");
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is 2"));
+    // Where nothing moves, nothing is done.
+    assert_eq!(screen.shown.next(), None);
+    let position = screen.place(Role::Text, "Line 3");
+    for _ in 0..5 {
+        screen.event(Event::Wheel(Wheel {
+            delta: Point::new(0.0, 30.0),
+            unit: WheelUnit::Pixels,
+            phase: Default::default(),
+            position,
+            modifiers: Default::default(),
+            time: screen.now,
+        }));
+        screen.pass(100.0);
+    }
+    assert!(screen.place(Role::Text, "Line 3").y < position.y - 100.0);
+
+    folder.write(&LIST.replace("It is", "Now it is"));
+    screen.read();
+    assert!(screen.has("Now it is 2"));
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("Now it is 3"));
+}
+
+#[test]
+fn mistakes_lie_over_the_program_until_they_are_corrected() {
+    let folder = Folder::new("mistakes", LIST);
+    let mut screen = Screen::new(&folder.0, None);
+    screen.click(Role::Button, "Add");
+    folder.write(&LIST.replace("height: 200px", "hight: 200px"));
+    screen.read();
+    assert!(screen.has("There is a mistake"));
+    assert!(screen.has("Scroll has no property hight"));
+    assert!(screen.has("src/main.mos:6:12"));
+    assert!(!screen.has("It is 1"), "the program is behind it");
+    screen.pass(1000.0);
+    // What is behind it doesn't get the keys and the pointer.
+    screen.key(NamedKey::Tab, "\t");
+    screen.key(NamedKey::Escape, "");
+    assert!(!screen.is_covered());
+    assert!(screen.has("It is 1"));
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is 2"));
+
+    // Others show, also after the first was put away.
+    folder.write(&LIST.replace("Text(", "Txt("));
+    screen.read();
+    assert!(screen.has("There are 2 mistakes"));
+    folder.write(LIST);
+    screen.read();
+    assert!(!screen.is_covered());
+    assert!(screen.has("It is 2"));
+}
+
+#[test]
+fn a_program_can_begin_with_a_mistake_and_fix_it() {
+    let wrong =
+        "export component App {\n  let list = [1, 2]\n  Text(\"${list.length} of them\")\n}\n";
+    let folder = Folder::new("begins", wrong);
+    let mut screen = Screen::new(&folder.0, None);
+    assert!(screen.shown.program.is_none());
+    assert!(screen.has("There is a mistake"));
+    assert!(screen.has("The program starts when you save the corrected file."));
+    screen.click(Role::Button, "Fix it");
+    screen.read();
+    assert!(!folder.text().contains("length"), "{}", folder.text());
+    assert!(!screen.is_covered());
+    assert!(screen.has("2 of them"));
+}
+
+#[test]
+fn a_program_that_has_stopped_starts_anew() {
+    let wrong = LIST.replace("count += 1", "count = 1 / count");
+    let folder = Folder::new("stopped", &wrong);
+    let mut screen = Screen::new(&folder.0, None);
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("The program has stopped"));
+    assert!(screen.has("src/main.mos:4:33"));
+    screen.click(Role::Button, "Start again");
+    assert!(!screen.is_covered());
+    assert!(screen.has("It is 0"));
+    screen.click(Role::Button, "Add");
+    screen.key(NamedKey::Escape, "");
+    assert!(!screen.is_covered());
+    // Nothing happens there any more, and nothing is waited for. Who tries it is told why.
+    screen.pass(1000.0);
+    assert_eq!(screen.shown.next(), None);
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("The program has stopped"));
+
+    folder.write(LIST);
+    screen.read();
+    screen.click(Role::Button, "Add");
+    assert!(screen.has("It is 1"));
+}
+
+#[test]
+fn all_files_of_a_program_are_watched() {
+    let main = "import parts.{Part}\n\nexport component App {\n  Column { Part() }\n}\n";
+    let folder = Folder::new("files", main);
+    let mut screen = Screen::new(&folder.0, None);
+    assert!(screen.has("mistake"), "there is no such file yet");
+    folder.file(
+        "src/parts.mos",
+        "export component Part {\n  Text(\"First\")\n}\n",
+    );
+    screen.read();
+    assert!(screen.has("First"));
+    // Many editors write another file and put it in the place of the old one.
+    folder.file(
+        "src/parts.mos~",
+        "export component Part {\n  Text(\"Second\")\n}\n",
+    );
+    fs::rename(
+        folder.0.join("src/parts.mos~"),
+        folder.0.join("src/parts.mos"),
+    )
+    .unwrap();
+    screen.read();
+    assert!(screen.has("Second"));
+    fs::remove_file(folder.0.join("src/parts.mos")).unwrap();
+    screen.read();
+    assert!(screen.has("mistake"));
+}

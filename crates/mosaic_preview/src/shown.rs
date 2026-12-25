@@ -398,3 +398,6 @@ const BESIDE_IN_CELLS: f64 = 80.0;
 /// How wide `problems.mos` is at the most, and its distance from the edges of the window.
 const WIDEST: f64 = 760.0;
 const AROUND: f64 = 32.0;
+
+#[cfg(test)]
+mod tests;

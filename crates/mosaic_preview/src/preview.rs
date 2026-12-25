@@ -10,8 +10,6 @@ use mosaic_interp::tools::{Given, Session, Setup, Wrong};
 use mosaic_interp::{Look, Options, Value};
 use mosaic_ir::Program;
 use mosaic_paint::{IRect, Painter};
-#[cfg(test)]
-use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
@@ -32,13 +30,11 @@ pub struct Around {
     pub props: Vec<(String, Json)>,
     /// Of the window, instead of what the program says.
     pub size: Option<Size>,
-    /// Motion takes no time.
-    pub still: bool,
 }
 
 /// A program with its window's content. All times are those of the caller's clock, in ms.
 pub struct Preview {
-    session: Session,
+    pub session: Session,
     sources: SourceMap,
     around: Around,
     /// When the program started.
@@ -78,7 +74,7 @@ impl Preview {
             services: loaded.services,
             size: around.size.unwrap_or(usual_size()),
             look: around.look,
-            still: around.still,
+            still: false,
             ..Setup::default()
         };
         let options = Options {
@@ -405,42 +401,6 @@ impl Preview {
         let side = |side: f32| (side * scale).round().max(0.0) as u32;
         (side(width), side(height))
     }
-
-    /// Lets `ms` pass at once, without a window, and waits for what is still on its way from elsewhere.
-    #[cfg(test)]
-    pub fn advance(&mut self, ms: f64) {
-        const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
-        // Pictures and answers from the network come within ten seconds, or they aren't in the picture.
-        for _ in 0..1000 {
-            let _ = self.session.advance(0.0);
-            self.settle();
-            if self.world().at_work == 0 {
-                break;
-            }
-            std::thread::sleep(PAUSE);
-        }
-        let _ = self.session.advance(ms);
-        self.settle();
-    }
-
-    /// What is in the window now.
-    #[cfg(test)]
-    pub fn picture(&mut self) -> Pixmap {
-        self.is_new = true;
-        let now = self.start + self.session.now();
-        self.frame(now);
-        let (width, height) = self.pixels();
-        let mut picture = Pixmap::new(width, height);
-        let all = picture.bounds();
-        self.paint(&mut Renderer::new().paint(&mut picture, all), all);
-        picture
-    }
-
-    /// Whether the program has stopped by a mistake.
-    #[cfg(test)]
-    pub fn has_stopped(&self) -> bool {
-        self.session.stopped().is_some()
-    }
 }
 
 /// Tells that a changed program goes on.
@@ -464,6 +424,3 @@ fn usual_size() -> Size {
     let size = WindowOptions::default().size;
     Size::new(size.width, size.height)
 }
-
-#[cfg(test)]
-mod tests;
