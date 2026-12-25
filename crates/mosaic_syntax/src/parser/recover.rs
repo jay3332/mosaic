@@ -7,11 +7,12 @@
 
 use std::cell::OnceCell;
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span};
 
 use super::Parser;
 use super::pools::Pooled;
-use crate::token::{Token, TokenKind as T};
+use crate::lexer::lex;
+use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 /// No matching bracket.
 const NO_PAIR: u32 = u32::MAX;
@@ -188,6 +189,11 @@ impl Parser<'_> {
     pub(super) fn sort_diagnostics(&mut self) {
         let diagnostics = &mut self.diagnostics;
         diagnostics.retain(|d| d.code != DROPPED);
+        for fix in diagnostics.iter_mut().flat_map(|d| &mut d.fixes) {
+            if fix.status == FixStatus::Certain && loses_comment(fix, &self.comments) {
+                fix.status = FixStatus::Likely;
+            }
+        }
         diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
         if diagnostics.len() > MAX_DIAGNOSTICS
             && let Some(last) = diagnostics.last_mut()
@@ -976,6 +982,34 @@ fn shorten(message: &mut String) {
     if message.matches('`').count() % 2 == 1 {
         message.push('`');
     }
+}
+
+/// Whether a fix takes a comment away, or puts something behind one that goes up to the end of its line. Such a fix
+/// can be right all the same, but nobody should have to look for what they have written.
+fn loses_comment(fix: &Fix, comments: &[Comment]) -> bool {
+    // How many there are, and how long they are together: one that is as long as before has swallowed nothing.
+    let size = |comments: &[Comment]| (comments.len(), comments.iter().map(|c| c.span.len()).sum());
+    let add = |a: (usize, u32), b: (usize, u32)| (a.0 + b.0, a.1 + b.1);
+    let mut covered = (0, 0);
+    for Edit { span, text } in &fix.edits {
+        let first = comments.partition_point(|c| c.span.start < span.start);
+        let end = comments.partition_point(|c| c.span.end <= span.end);
+        covered = add(covered, size(&comments[first..end.max(first)]));
+        let before = first.checked_sub(1).map(|at| comments[at]);
+        if before.is_some_and(|c| c.kind != CommentKind::Block && c.span.end == span.start)
+            && !(span.is_empty() && text.is_empty() || text.starts_with(['\n', '\r']))
+        {
+            return true;
+        }
+    }
+    if covered.0 == 0 {
+        return false;
+    }
+    let written = fix
+        .edits
+        .iter()
+        .map(|e| size(&lex(e.span.file, &e.text).comments));
+    written.fold((0, 0), add) != covered
 }
 
 /// Matches brackets, tolerating errors: `}` closes the nearest `{` and abandons what is open inside it, other

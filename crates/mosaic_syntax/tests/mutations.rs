@@ -8,7 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use common::{Random, apply_fixes, check_invariants, mos_files, parse_text, programs};
-use mosaic_base::FileId;
+use mosaic_base::{FileId, FixStatus};
 use mosaic_syntax::{lex, parse_expr, parse_type};
 
 /// What people and agents write by habit, and what is easily lost or left over.
@@ -377,6 +377,51 @@ fn mistakes_together() {
     let sources = mistakes();
     assert!(sources.len() > 500, "{} sources", sources.len());
     run(cases(20_000), move |random| together(random, &sources));
+}
+
+/// A fix that is made without asking keeps what somebody wrote beside the code, wherever that stands.
+#[test]
+fn comments_stay() {
+    let mut wrong = Vec::new();
+    for Source { text, tokens } in mistakes() {
+        for (_, at) in tokens {
+            if text[..at].ends_with('/') || text[at..].starts_with('/') {
+                continue;
+            }
+            for comment in ["/*C*/", "// C\n"] {
+                let text = format!("{} {comment}{}", &text[..at], &text[at..]);
+                let mut parsed = parse_text(&text);
+                if parsed
+                    .comments
+                    .iter()
+                    .all(|c| c.span.start as usize != at + 1)
+                {
+                    // It stands in a tag.
+                    continue;
+                }
+                for diagnostic in &mut parsed.diagnostics {
+                    diagnostic.fixes.retain(|f| f.status == FixStatus::Certain);
+                    if diagnostic.fixes.is_empty() {
+                        continue;
+                    }
+                    let fixed = apply_fixes(&text, std::slice::from_ref(diagnostic));
+                    let comments = lex(FileId(0), &fixed).comments;
+                    let mut texts = comments
+                        .iter()
+                        .map(|c| c.span.start as usize..c.span.end as usize);
+                    if !texts.any(|c| fixed[c].trim_end() == comment.trim_end()) {
+                        wrong.push(format!(
+                            "{}\n{text}\n--- becomes\n{fixed}\n",
+                            diagnostic.message
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let count = wrong.len();
+    wrong.truncate(3);
+    assert!(wrong.is_empty(), "{count} lose it:\n{}", wrong.join("\n"));
 }
 
 /// A single bracket or quote that is missing gives few messages: the rest of the file is still read as it was meant.

@@ -1319,3 +1319,39 @@ func f() {
 }
 3:18 error syntax.separator at `,`: statements are separated by line breaks, not commas
     fix (Likely): remove the comma
+
+=== fixes that would lose a comment
+func f() {
+  let a = b /* why */ ? c : d
+  for i in range(/* all */ 10) { g(i) }
+  let e = Some(1) // one
+  let h = Some( // two
+    2)
+}
+struct A { a: int /* old */ | null }
+---
+2:23 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Likely): write `if`
+3:12 error syntax.range at `range(/* all */ 10)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Likely): write `0..<10`
+4:11 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+    fix (Certain): remove `Some`
+5:11 error syntax.none at `Some`: an optional holds its value directly, without `Some`
+    fix (Certain): remove `Some`
+8:29 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Likely): write `?`
+---
+func f() {
+  let a = b /* why */ ? c : d
+  for i in range(/* all */ 10) { g(i) }
+  let e = 1 // one
+  let h =  // two
+    2
+}
+struct A { a: int /* old */ | null }
+2:23 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Likely): write `if`
+3:12 error syntax.range at `range(/* all */ 10)`: a range is written `a..<b`, or `a..b` when it includes `b`
+    fix (Likely): write `0..<10`
+8:29 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Likely): write `?`
