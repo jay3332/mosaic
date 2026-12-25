@@ -117,7 +117,7 @@ img.ratio { width: fit-content; }
 .oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
 
 /* A word that is longer than its place breaks. */
-.R > .tx, .C > .tx, .B > .tx { max-width: 100%; }
+.R > .tx, .C > .tx:not(.w), .B > .tx { max-width: 100%; }
 
 /* What cuts or scrolls something shrinks, and what holds such a view. A field with several lines keeps one. */
 .C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: var(--line, 0px); }
@@ -236,7 +236,7 @@ Words used in the tables:
 | When | Classes | Values |
 |---|---|---|
 | It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views) |
-| `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. In a `Row` or `Flow` also with `fill`, whatever its width is | `tx` | |
+| `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. With `fill`, whatever its width is | `tx` | |
 | `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
 | `Box`, and a child doesn't fill y | `oy` | |
 | Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set |

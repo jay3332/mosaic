@@ -1,6 +1,6 @@
 //! The classes and values that make a browser lay a view out like `mosaic_layout`, as `docs/design/css-mapping.md` says.
 
-use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky};
+use mosaic_abi::{Align, Anchor, Axis, Justify, NodeKind, Overflow, PropId, Sticky, Wrap};
 
 use super::form::{Form, has_plain_height};
 use super::length::Length;
@@ -323,6 +323,7 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
                     field.set(name, negative(&pad));
                 }
             }
+            directed(&mut field, state);
             vec![view, field]
         }
         (NodeKind::Platform, _) => {
@@ -408,7 +409,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         }
         (Size::Auto | Size::Hug, _) if icon => {
             look.add(C::W);
-            let width = Length::sum([state.icon_size(), frame_x.clone()]);
+            let width = Length::sum([LINE, frame_x.clone()]);
             look.set_length("width", &width);
         }
         (Size::Auto | Size::Hug, _) if covers => look.add(C::FX),
@@ -428,7 +429,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let icon_width = match &width {
         _ if !icon || filled || !height.is_own() => None,
         Size::Px(width) => Some(width.clone()),
-        width if width.is_own() => Some(Length::sum([state.icon_size(), frame_x.clone()])),
+        width if width.is_own() => Some(Length::sum([LINE, frame_x.clone()])),
         _ => None,
     };
     if let Some(width) = icon_width {
@@ -446,12 +447,11 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     }
     look.add(C::S.when(state.inside.cut_short));
     if kind == NodeKind::TextInput && state.flag(PropId::Multiline) {
-        let line = Length::sum([Length::Text("1lh".into()), frame_y]);
+        let line = Length::sum([LINE, frame_y]);
         let most = limit(PropId::MaxHeight);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
-    let given = !(filled && state.place.parent.has(C::ROW)) && (look.classes.has(C::W));
-    let breaks = kind == NodeKind::Text && !given;
+    let breaks = kind == NodeKind::Text && (filled || !look.classes.has(C::W));
     look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
     if kind == NodeKind::Box {
         look.add(C::OX.when(state.inside.others_x));
@@ -502,7 +502,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
 /// The size of an icon, which is what it takes up by nature. The height of one that isn't always a length follows from the width.
 fn icon(look: &mut Look, state: &State<'_, '_>, width: &Size, height: &Size) {
     look.add(C::ICON);
-    let mut size = state.icon_size();
+    let mut size = LINE;
     if !has_plain_height(state) {
         let in_row = state.place.parent.has(C::ROW);
         let filled = state.is_positive(PropId::Fill);
@@ -844,6 +844,18 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
     }
 }
 
+/// The direction that a program gives a text, in place of that of its first letter. It is for an element inside of the view, whose `padding_start`
+/// and the like go by the direction of the page.
+fn directed(look: &mut Look, state: &State<'_, '_>) {
+    if let Some(case) = state.case(PropId::TextDirection) {
+        look.set("direction", if case == 1 { "rtl" } else { "ltr" });
+        look.set("unicode-bidi", "normal");
+    }
+}
+
+/// A line of the font, which is also how large an icon is by nature.
+const LINE: Length = Length::Lines(1.0);
+
 /// Text, which is an element of its own if something is cut.
 fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let overflow = state.case(PropId::Overflow).and_then(Overflow::from_u8);
@@ -851,9 +863,14 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
     let lines = state.is_positive(PropId::MaxLines);
     let lines = lines.then(|| state.number_of_lines()).flatten();
     let height = |lines: &Length| match lines {
-        Length::Px(n) => Length::Text(format!("{}lh", super::text::number(*n))),
-        lines => Length::Text("1lh".into()).times(lines.clone()),
+        Length::Px(n) => Length::Lines(*n),
+        lines => LINE.times(lines.clone()),
     };
+    match state.case(PropId::Wrap).and_then(Wrap::from_u8) {
+        Some(Wrap::Balance) => view.set("text-wrap", "balance"),
+        Some(Wrap::Off) => view.set("white-space", "pre"),
+        Some(Wrap::Auto) | None => {}
+    }
     if form == Form::One {
         // Then it only has a greatest number of lines, and nothing else says how high it is.
         if let Some(lines) = &lines {
@@ -865,6 +882,7 @@ fn text(mut view: Look, form: Form, state: &State<'_, '_>) -> Vec<Look> {
         return vec![view];
     }
     let mut inner = Look::default();
+    directed(&mut inner, state);
     if overflow != Overflow::Ellipsis {
         // It is a `<span>`. Any word for a block does, but `block` is what the elements of all other views are anyway.
         inner.set("display", "flow-root");

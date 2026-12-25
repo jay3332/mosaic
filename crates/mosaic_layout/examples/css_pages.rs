@@ -402,8 +402,7 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     if inside.cut_short {
         look.add("s");
     }
-    let fills_line = style.fill > 0.0 && matches!(parent, Some(NodeKind::Row | NodeKind::Flow));
-    let is_given = look.has_class("w") && !fills_line;
+    let is_given = look.has_class("w") && style.fill <= 0.0;
     if kind == NodeKind::Text && !is_given && style.max_width.is_nan() {
         look.add("tx");
     }

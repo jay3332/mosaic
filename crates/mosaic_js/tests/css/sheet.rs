@@ -282,7 +282,7 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
     assert_eq!(
         own(&sheet),
         "@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}\
-         .a{height:24px;width:24px;--icon:24px}\
+         .a{height:1lh;width:1lh;--icon:1lh}\
          @media(prefers-reduced-motion:no-preference){\
          .a{animation:.3s linear infinite b}.b{animation:.3s linear infinite alternate a}}\
          .c{animation:.3s linear a}\
@@ -441,7 +441,7 @@ fn an_icon_that_begins_to_fill_has_its_size() {
     };
     let sheet = sheet(&program, Options::default(), &[(NodeKind::Icon, style)]);
     let (_, hovered) = own(&sheet).split_once(":hover{").expect("a rule");
-    for part in ["--by:100%", "--icon:40px"] {
+    for part in ["--by:100%", "--icon:max(1lh,40px)"] {
         assert!(hovered.contains(part), "{part} in {hovered}");
     }
 }

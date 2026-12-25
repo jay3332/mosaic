@@ -296,14 +296,6 @@ impl<'a, 'p> State<'a, 'p> {
         }
     }
 
-    /// `size` of the data of an icon.
-    pub fn icon_size(&self) -> Length {
-        let data = self.get(PropId::Data);
-        data.map_or(Length::Px(24.0), |val| {
-            self.measure(val, Part::IconSize, Format::Px)
-        })
-    }
-
     /// The columns of a grid, and how many there are if that is given.
     pub fn columns(&self) -> Option<(String, Columns)> {
         let val = self.get(PropId::Columns)?;

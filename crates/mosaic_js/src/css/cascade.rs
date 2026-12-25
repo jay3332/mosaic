@@ -542,7 +542,6 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     ];
     if has(P::Aspect) || has(P::Multiline) || kind == NodeKind::Icon {
         size.extend(edges);
-        size.push(P::Data);
     }
     match kind {
         NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
@@ -559,7 +558,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     if cuts(Change::CutStretched) {
         size.push(P::Align);
     }
-    let mut lines = vec![P::Overflow, P::MaxLines, P::Clip];
+    let mut lines = vec![P::Overflow, P::MaxLines, P::Clip, P::Wrap, P::TextDirection];
     if form == Form::One && has(P::MaxLines) {
         lines.extend(edges);
     }
@@ -572,7 +571,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         lines,
         vec![P::Underline, P::Strikethrough],
         vec![P::OffsetX, P::OffsetY],
-        vec![P::Data, P::StrokeWidth],
+        vec![P::Data, P::StrokeWidth, P::Mirror],
         if has(P::Background) {
             paint
         } else {
@@ -785,7 +784,10 @@ fn initial(name: &str) -> &'static str {
         | "~animation"
         | "contain-intrinsic-size"
         | "container" => "none",
-        "opacity" | "flex-shrink" => "1",
+        "opacity" | "flex-shrink" | "--flip" => "1",
+        "text-wrap" => "wrap",
+        "text-align-last" => "auto",
+        "unicode-bidi" => "plaintext",
         "display" => "block",
         "position" => "static",
         "overflow-x" | "overflow-y" => "visible",
@@ -801,6 +803,8 @@ fn initial(name: &str) -> &'static str {
         | "color"
         | "font"
         | "text-align"
+        | "line-height"
+        | "direction"
         | "letter-spacing"
         | "font-variant-numeric"
         | "font-variant-ligatures"
