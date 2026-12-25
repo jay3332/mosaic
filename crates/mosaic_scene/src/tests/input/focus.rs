@@ -1,10 +1,13 @@
 //! Tab, focus groups, and where the focus goes when views come and go.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Tristate};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{NamedKey, Point, Value};
+use crate::{EventData, Input, NamedKey, Point, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -330,6 +333,75 @@ fn autofocus() {
     stage.put_in("a", row().with([block(1.0, 1.0, RED), wants()]));
     stage.check();
     assert_ne!(stage.focused(), "c");
+}
+
+/// All keys of a word can come before the next frame, in a terminal for example.
+#[test]
+fn no_key_is_lost_after_autofocus() {
+    let wants = || {
+        view(NodeKind::TextInput)
+            .size(80.0, 20.0)
+            .p(PropId::Autofocus, yes())
+            .slot(PropId::Value, 0)
+            .on(EventId::Change)
+    };
+    let mut stage = Stage::new(column().on(EventId::Key).with([stop()]));
+    let root = stage.node("a");
+    let typed = Rc::new(RefCell::new(String::new()));
+    let hears = typed.clone();
+    stage.on_event(move |scene, node, event, data| {
+        if let EventData::Text(text) = data {
+            *hears.borrow_mut() = text.to_string();
+            scene.set(node, 0, 0, Value::Str(text.clone()));
+        } else if node == root && event == EventId::Key && scene.focused().is_none() {
+            let field = wants().build(scene);
+            scene.insert(root, field, None);
+        }
+    });
+    stage.key(NamedKey::F1);
+    assert_eq!(stage.log(), ["a key"]);
+    stage.input(Input::Text("c".into()));
+    let field = stage.scene.focused().expect("the field");
+    assert_eq!(stage.scene.kind(field), Some(NodeKind::TextInput));
+    // Without a frame in between.
+    stage.input(Input::Text("a".into()));
+    assert_eq!(*typed.borrow(), "ca");
+}
+
+/// A dialog that has just opened gets the key that comes next, and what was behind it the one after it has gone.
+#[test]
+fn keys_right_after_a_layer_came_or_went() {
+    let listens = || hears(stop(), &FOCUS).on(EventId::Key);
+    let mut stage = Stage::new(column().with([listens(), stop()]));
+    let first = stage.node("b");
+    stage.scene.focus(Some(first), false);
+    stage.check();
+    stage.log();
+    let dialog = view(NodeKind::Layer)
+        .p(PropId::Modal, yes())
+        .with([listens()]);
+    let layer = stage.put(dialog);
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.focused(), "e");
+    assert_eq!(stage.log(), ["b blur", "e focus", "e key"]);
+    stage.scene.remove(layer);
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.focused(), "b");
+    assert_eq!(stage.log(), ["b focus", "b key"]);
+}
+
+/// Nothing is laid out for a key that can't be for anything new.
+#[test]
+fn other_keys_wait_for_the_frame() {
+    let mut stage = Stage::new(column().with([stop().on(EventId::Key)]));
+    let node = stage.node("b");
+    stage.scene.focus(Some(node), false);
+    stage.check();
+    let late = stage.put(stop());
+    stage.key(NamedKey::Enter);
+    assert_eq!(stage.scene.rect(late).map_or(0.0, |r| r.1.width), 0.0);
+    stage.check();
+    assert_eq!(stage.at(late)[2], 20.0);
 }
 
 #[test]

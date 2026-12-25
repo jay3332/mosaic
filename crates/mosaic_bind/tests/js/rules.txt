@@ -410,23 +410,19 @@ export interface Player { play(): void; pause?(): boolean; readonly length: numb
 export declare function player(): Player;
 =>
   type Player = "Player"
-  type PlayerOnendFunction = "Function"
   func player() -> Player
   // `Player`
   func player_play(player: Player) = "(player) => player.play()"
   func player_pause(player: Player) -> bool? = "(player) => player.pause?.()"
   func player_length(player: Player) -> float = "(player) => player.length"
-  func player_onend(player: Player) -> PlayerOnendFunction? = "(player) => player.onend"
-  func player_onend_function_call(it: PlayerOnendFunction) = "(it) => it()"
+  func player_onend(player: Player) -> (() -> void)? = "(player) => player.onend"
 
 # Functions that a function gives.
 export declare function debounce(run: () => void, wait?: number): () => void;
 export declare function scale(): { (value: number): number; domain(): number[]; domain(to: number[]): void };
 =>
-  type DebounceFunction = "Function"
   type ScaleFunction = "Function"
-  func debounce(run: () -> void, wait: float? = none) -> DebounceFunction
-  func debounce_function_call(it: DebounceFunction) = "(it) => it()"
+  func debounce(run: () -> void, wait: float? = none) -> () -> void
   func scale() -> ScaleFunction
   func scale_function_call(it: ScaleFunction, value: float) -> float = "(it, value) => it(value)"
 

@@ -20,12 +20,19 @@ const NOT_SHOWN: &[(&str, &str)] = &[
     ("package.refused", "it needs a repository on the network"),
 ];
 
+/// The chapters of the specification.
+fn chapters() -> Vec<String> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/src/chapters");
+    let files = fs::read_dir(folder).unwrap();
+    files
+        .map(|file| fs::read_to_string(file.unwrap().path()).unwrap())
+        .collect()
+}
+
 /// The codes with a rule in the specification, and whether they are only ever warnings.
 fn rules() -> BTreeMap<String, bool> {
-    let chapters = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/src/chapters");
     let mut found = BTreeMap::new();
-    for chapter in fs::read_dir(chapters).unwrap() {
-        let text = fs::read_to_string(chapter.unwrap().path()).unwrap();
+    for text in chapters() {
         for rule in text.split("#error-rule(\"").skip(1) {
             let (code, rest) = rule.split_once('"').unwrap();
             let settings = rest.split_once(")[").unwrap().0;
@@ -109,9 +116,25 @@ fn every_code_is_explained_once() {
     assert_eq!(explain("type.nothing"), None);
 }
 
+/// So has everything that stops a running program.
+#[test]
+fn every_stop_is_explained_once() {
+    let mut needed: Vec<String> = Vec::new();
+    for text in chapters() {
+        let rules = text.split("#stop-rule(\"").skip(1);
+        needed.extend(rules.map(|rule| rule.split_once('"').unwrap().0.to_owned()));
+    }
+    needed.sort();
+    let mut seen: Vec<&str> = stops().map(|entry| entry.code).collect();
+    assert!(seen.is_sorted(), "they are in the order of their names");
+    seen.sort();
+    assert_eq!(seen, needed);
+    assert!(seen.iter().all(|code| explain(code).is_none()));
+}
+
 #[test]
 fn the_text_is_a_text() {
-    for entry in all() {
+    for entry in all().chain(stops()) {
         let Entry {
             code, title, text, ..
         } = *entry;

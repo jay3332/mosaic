@@ -95,6 +95,7 @@ impl Headless {
         });
         let appearance = Appearance {
             dark,
+            right_to_left: turns::is_rtl(),
             ..Appearance::default()
         };
         let window = turns::app_windows(with(|rt| rt.app)).first();

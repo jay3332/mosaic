@@ -21,10 +21,10 @@ export component TopBar {
     border_bottom: color.line,
   ) {
     BarMenu(label: "File") {
-      MenuItem(text: "New", keys: "Alt+N", on click => song_files.new_song())
+      MenuItem(text: "New", keys: Shortcut("n", command: false, alt: true), on click => song_files.new_song())
       MenuLine()
-      MenuItem(text: "Open…", keys: "Ctrl+O", on click => song_files.open_song())
-      MenuItem(text: "Save", keys: "Ctrl+S", on click => song_files.save())
+      MenuItem(text: "Open…", keys: Shortcut("o"), on click => song_files.open_song())
+      MenuItem(text: "Save", keys: Shortcut("s"), on click => song_files.save())
     }
     BarMenu(label: "Edit") { EditItems() }
     if desk.page == .roll && !desk.is_narrow {
@@ -75,16 +75,21 @@ component EditItems {
   computed is_empty: bool = !commands.has_choice
 
   Column {
-    MenuItem(text: "Undo", keys: "Ctrl+Z", disabled: !editor.can_undo, on click => editor.undo())
-    MenuItem(text: "Redo", keys: "Ctrl+Shift+Z", disabled: !editor.can_redo, on click => editor.redo())
+    MenuItem(text: "Undo", keys: Shortcut("z"), disabled: !editor.can_undo, on click => editor.undo())
+    MenuItem(
+      text: "Redo",
+      keys: Shortcut("z", shift: true),
+      disabled: !editor.can_redo,
+      on click => editor.redo(),
+    )
     MenuLine()
-    MenuItem(text: "Cut", keys: "Ctrl+X", disabled: is_empty, on click => commands.cut())
-    MenuItem(text: "Copy", keys: "Ctrl+C", disabled: is_empty, on click => commands.copy())
-    MenuItem(text: "Paste", keys: "Ctrl+V", on click => commands.paste())
-    MenuItem(text: "Duplicate", keys: "Ctrl+D", disabled: is_empty, on click => commands.duplicate())
-    MenuItem(text: "Delete", keys: "Del", disabled: is_empty, on click => commands.delete())
+    MenuItem(text: "Cut", keys: Shortcut("x"), disabled: is_empty, on click => commands.cut())
+    MenuItem(text: "Copy", keys: Shortcut("c"), disabled: is_empty, on click => commands.copy())
+    MenuItem(text: "Paste", keys: Shortcut("v"), on click => commands.paste())
+    MenuItem(text: "Duplicate", keys: Shortcut("d"), disabled: is_empty, on click => commands.duplicate())
+    MenuItem(text: "Delete", keys: Shortcut.key(.delete), disabled: is_empty, on click => commands.delete())
     MenuLine()
-    MenuItem(text: "Select All", keys: "Ctrl+A", on click => commands.select_all())
+    MenuItem(text: "Select All", keys: Shortcut("a"), on click => commands.select_all())
   }
 }
 
@@ -96,19 +101,39 @@ component NoteItems {
   computed is_empty: bool = commands.lane != none || !commands.has_choice
 
   Column {
-    MenuItem(text: "Select Next Note", keys: "→", disabled: is_empty, on click => commands.select_neighbor(1))
+    MenuItem(
+      text: "Select Next Note",
+      keys: Shortcut.key(.right),
+      disabled: is_empty,
+      on click => commands.select_neighbor(1),
+    )
     MenuItem(
       text: "Select Previous Note",
-      keys: "←",
+      keys: Shortcut.key(.left),
       disabled: is_empty,
       on click => commands.select_neighbor(-1),
     )
     MenuLine()
-    MenuItem(text: "+1 Oct", keys: "Shift+↑", disabled: is_empty, on click => commands.transpose(12))
-    MenuItem(text: "-1 Oct", keys: "Shift+↓", disabled: is_empty, on click => commands.transpose(-12))
-    MenuItem(text: "Transpose…", keys: "T", disabled: is_empty, on click => desk.ask(.transpose))
+    MenuItem(
+      text: "+1 Oct",
+      keys: Shortcut.key(.up, shift: true),
+      disabled: is_empty,
+      on click => commands.transpose(12),
+    )
+    MenuItem(
+      text: "-1 Oct",
+      keys: Shortcut.key(.down, shift: true),
+      disabled: is_empty,
+      on click => commands.transpose(-12),
+    )
+    MenuItem(
+      text: "Transpose…",
+      keys: Shortcut.types("t"),
+      disabled: is_empty,
+      on click => desk.ask(.transpose),
+    )
     MenuLine()
-    MenuItem(text: "Quantize", keys: "Q", disabled: is_empty, on click => commands.quantize())
+    MenuItem(text: "Quantize", keys: Shortcut.types("q"), disabled: is_empty, on click => commands.quantize())
     MenuItem(text: "Velocity…", disabled: is_empty, on click => desk.ask(.velocity))
   }
 }
