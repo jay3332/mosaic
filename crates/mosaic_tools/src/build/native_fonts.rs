@@ -12,7 +12,6 @@ use mosaic_rt::notices::Notice;
 
 use super::about::assets;
 use crate::answer::Failure;
-use crate::files::{describe, shown};
 use crate::fonts::{Font, Fonts, ending, kept, kept_smaller};
 use crate::workspace::Workspace;
 

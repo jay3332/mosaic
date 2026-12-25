@@ -118,9 +118,12 @@ fn add_both_cases(letters: &mut Letters) {
     for c in all {
         letters.extend(c.to_lowercase());
         letters.extend(c.to_uppercase());
-        if c == 'Σ' {
+        match c {
             // At the end of a word.
-            letters.add('ς');
+            'Σ' => letters.add('ς'),
+            // `SS` isn't the only form.
+            'ß' => letters.add('ẞ'),
+            _ => {}
         }
     }
 }
@@ -294,7 +297,7 @@ impl Look<'_> {
     fn functions(&mut self) {
         let program = self.program;
         for comp in &program.comps {
-            for of in &comp.implements {
+            if let Some(of) = &comp.implements {
                 let methods = of.methods.iter().zip(0..);
                 let asked = methods.filter(|(_, at)| self.asked.contains(&(of.service, *at)));
                 self.called.extend(asked.map(|(func, _)| *func));
