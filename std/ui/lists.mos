@@ -803,7 +803,12 @@ export component ListRow {
               when disabled { set color = color.text_muted.faded(50%) },
             ) {
               if let end = children { end }
-              if leads { Icon(.chevron_right, size: control.icon) }
+              if leads {
+                Icon(
+                  if direction == .right_to_left { .chevron_left } else { .chevron_right },
+                  size: control.icon,
+                )
+              }
             }
           }
         }

@@ -156,6 +156,21 @@ test "dragging the line of a split pane changes what it keeps" {
   expect share.by_id("first").bounds.width == 250px
 }
 
+test "the arrow keys move the line of a split pane to where they point" {
+  for direction in TextDirection.cases {
+    let view = render TwoParts(keep: .first, size: 200px) with { direction }
+    view.resize(width: 801px, height: 400px)
+    let line = view.find(.separator)
+    line.focus()
+    let before = line.bounds.x
+    view.press(.right)
+    expect line.bounds.x > before
+    view.press(.left)
+    view.press(.left)
+    expect line.bounds.x < before
+  }
+}
+
 test "a split pane goes back to its size, and no part gets too small" {
   let view = render TwoParts(keep: .second, size: 200px)
   view.resize(width: 801px, height: 400px)
@@ -306,9 +321,9 @@ component PaneLine {
       done()
     },
     on key(k) {
-      if k.is(.left) || k.is(.up) {
+      if k.leads_back(direction) || k.is(.up) {
         step(-16px)
-      } else if k.is(.right) || k.is(.down) {
+      } else if k.leads_on(direction) || k.is(.down) {
         step(16px)
       } else if k.is(.home) {
         step(least - value)
@@ -420,11 +435,11 @@ export component Tree {
           if is_folder { opened.toggle(item.id) }
         },
         on key(k) {
-          if k.is(.right) && is_folder {
+          if k.leads_on(direction) && is_folder {
             if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
-          } else if k.is(.left) && is_open && is_folder {
+          } else if k.leads_back(direction) && is_open && is_folder {
             opened.toggle(item.id)
-          } else if k.is(.left) && row.parent != "" {
+          } else if k.leads_back(direction) && row.parent != "" {
             focus.to(row.parent)
           } else {
             return false
@@ -459,7 +474,7 @@ export component Tree {
                 Icon(
                   .chevron_right,
                   size: 14px,
-                  rotate: if is_open { 90deg } else { 0deg },
+                  rotate: if is_open { 90deg } else if direction == .right_to_left { 180deg } else { 0deg },
                   animate: motion.quick,
                 )
               }
@@ -481,6 +496,19 @@ export component Tree {
   }
 }
 
+test "the arrow keys open and close a folder in the direction of the writing" {
+  let folder = TreeItem(id: "src", title: "src", children: [TreeItem(id: "main", title: "main.mos")])
+  for direction in TextDirection.cases {
+    let is_mirrored = direction == .right_to_left
+    let view = render Tree(label: "Files", items: [folder]) with { direction }
+    view.find(.tree_item, "src").focus()
+    view.press(if is_mirrored { .left } else { .right })
+    expect view.find_all(.tree_item).count == 2
+    view.press(if is_mirrored { .right } else { .left })
+    expect view.find_all(.tree_item).count == 1
+  }
+}
+
 /// Goes through numbered pages. Where there is no room for the numbers, it says "160 of 1240".
 export component Pagination {
   /// The page shown, from 1.
@@ -489,9 +517,12 @@ export component Pagination {
   property count: int
   /// Another page was chosen, from 1. `page: bind page` stores it.
   event change(page: int)
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
 
   PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
-    IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
+    IconButton(icon: behind, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
     PageNumbers(page: page, shown: places(7), on change(n) => change(n))
     if count > 5 {
       PageNumbers(page: page, shown: places(5), on change(n) => change(n))
@@ -505,12 +536,7 @@ export component Pagination {
         when disabled { set opacity = 50% },
       ) { Text("$page of $count", overflow: .clip) }
     }
-    IconButton(
-      icon: .chevron_right,
-      label: "Next page",
-      disabled: page >= count,
-      on click => change(page + 1),
-    )
+    IconButton(icon: ahead, label: "Next page", disabled: page >= count, on click => change(page + 1))
   }
 
   /// So many numbers, always with the first, the last and the current one. 0 stands for those that are left out. Their count is the same for
@@ -1045,6 +1071,9 @@ export component PhotoViewer {
   computed side = if wide { space.group + space.lg } else { 0px }
   computed bar = control.height + space.sm * 2
   computed enlarged = zoom.times > 1.0
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
   /// 0 when it is where it belongs, and 1 when it will close.
   computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
 
@@ -1209,14 +1238,9 @@ export component PhotoViewer {
               align_self: .center,
               opacity: 100% * (1.0 - away),
             ) {
+              TurnButton(icon: behind, label: "Previous photo", disabled: at == 0, on click => go(at - 1))
               TurnButton(
-                icon: .chevron_left,
-                label: "Previous photo",
-                disabled: at == 0,
-                on click => go(at - 1),
-              )
-              TurnButton(
-                icon: .chevron_right,
+                icon: ahead,
                 label: "Next photo",
                 disabled: at == photos.count - 1,
                 on click => go(at + 1),
