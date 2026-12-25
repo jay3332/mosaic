@@ -289,9 +289,9 @@ explore Card {
 explore Text { vary dark in [true] }
 explore Unknown { vary dark in [true] }
 >> explore.target 4:15 `depth`: `self.depth` can't be set from outside
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >> explore.target 5:8 `titel`: `Card` has no property `titel`
->>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`
 >>   fix (likely): use `title`: 5:8 `titel` -> `title`
 >> const.not_pure 6:32 `wide`: `wide` prints, so a list of values to try can't use it
 >>   note: constants are evaluated while compiling
