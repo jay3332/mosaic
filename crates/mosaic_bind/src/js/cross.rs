@@ -847,6 +847,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if is_false_none {
             parts.retain(|it| !is_false(it));
         }
+        // `T | null | false | "" | 0`, where all but the first are what counts as nothing.
+        let is_nothing = |it: &Seen<'a>| match &it.head {
+            Head::IsText(text) => text.is_empty(),
+            Head::IsNumber(text) => text == "0",
+            Head::IsBool(false) => true,
+            _ => false,
+        };
+        let nothing = parts.iter().filter(|it| is_nothing(it)).count();
+        if at.way == Way::In && nothing > 2 && parts.len() > nothing {
+            // `0n` is among them too.
+            parts.retain(|it| !is_nothing(it) && !matches!(it.head, Head::BigInt));
+        }
         let mut out = match parts.as_slice() {
             [] => return Err(MIXED),
             // `Side | undefined` has the name of `Side`, but isn't a part of itself.
@@ -1009,6 +1021,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         // Each of them is right, so the one that says most.
         let has = |ty: &Type| found.iter().any(|it| it.ty == *ty);
+        // `boolean | "auto"` is mostly yes or no.
+        let is_word = has(&Type::Bool) && texts.len() == 1 && !has_text;
         let is_text = has(&Type::String) && (texts.is_empty() || has_text);
         let this = self.this.map(Holds::Symbol);
         let result = self.result.map(Holds::Symbol);
@@ -1065,6 +1079,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Type::Tuple(_) => 62,
             Type::Map(..) | Type::Set(_) if is_text => 39,
             Type::Map(..) | Type::Set(_) => 42,
+            Type::String if is_word => 9,
             Type::String => 40,
             Type::Bytes => 38,
             // `number | string | boolean | Date` is whatever can be compared.
@@ -1310,7 +1325,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             .own_base(symbol)
             .filter(|_| !is_class || at.way == Way::Out)
             // But a function that takes its own error looks for more in it than a text.
-            .filter(|(name, _)| at.way == Way::Out || !name.ends_with("Error"))
+            .filter(|(name, _)| {
+                !name.ends_with("Error") || at.way == Way::Out && !self.says_more(seen, symbol)
+            })
         {
             return self.own(name, &args, at);
         }
@@ -1399,6 +1416,18 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     pub fn is_error(&self, symbol: Symbol<'a>) -> bool {
         let base = self.own_base(symbol);
         base.is_some_and(|(name, _)| name.ends_with("Error"))
+    }
+
+    /// Whether an error of the package is one of its classes, and has more to say than its message.
+    fn says_more(&self, seen: &Seen<'a>, symbol: Symbol<'a>) -> bool {
+        let is_own = |prop: &Prop<'a>| {
+            !prop.name.starts_with('_')
+                && !["name", "message", "stack", "cause"].contains(&&*prop.name)
+                && !self.is_function(prop)
+        };
+        self.is_class(symbol)
+            && self.exported.get(symbol.name) == Some(&symbol)
+            && (self.types.object(seen)).is_some_and(|object| object.props.iter().any(is_own))
     }
 
     /// What a class or an interface extends that JavaScript has, if that is something that crosses.

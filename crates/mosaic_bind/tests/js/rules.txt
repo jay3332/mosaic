@@ -367,7 +367,7 @@ export declare function use(shape: Shape): void;
   /// What extends it is one too: `Circle`.
   type Shape = "Shape"
   type Broken = "Broken"
-  func check() -> string? = "() => ((it) => it == null ? undefined : it.message)(module.check())"
+  func check() -> Broken?
   func use(shape: Shape)
   // `Circle`
   func new_circle(radius: float) -> Shape = "(radius) => new module.Circle(radius)"
@@ -495,8 +495,7 @@ export declare function on(value: true): void;
 =>
   /// `level` is 1, 2 or 3.
   func heading(level: int)
-  /// `value` is `auto`.
-  func either(value: string)
+  func either(value: bool)
   func on() = "() => module.on(true)"
 
 # Types of other packages, which aren't installed.
