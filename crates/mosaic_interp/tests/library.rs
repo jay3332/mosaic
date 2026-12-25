@@ -396,6 +396,11 @@ fn moments() {
 }
 
 #[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }
