@@ -261,7 +261,8 @@ pub enum Drop {
 pub enum Notice {
     /// [`Shell::appearance`](crate::Shell::appearance) changed.
     Appearance,
-    /// The answer to [`Shell::read_clipboard`](crate::Shell::read_clipboard): text, or none when there is none.
+    /// The answer to [`Shell::read_clipboard`](crate::Shell::read_clipboard) or
+    /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection): text, or none when there is none.
     Clipboard(RequestId, Option<String>),
     /// The answer to [`Shell::open_dialog`](crate::Shell::open_dialog): empty when it was cancelled.
     Dialog(RequestId, Vec<PathBuf>),

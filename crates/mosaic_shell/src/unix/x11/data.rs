@@ -1,4 +1,4 @@
-//! The clipboard, and files dragged in from other programs. On X11 both are conversations between programs.
+//! The clipboard, what is selected with the mouse, and files dragged in from other programs. On X11 all are conversations between programs.
 
 use std::collections::VecDeque;
 use std::ffi::c_long;
@@ -10,7 +10,7 @@ use crate::event::{Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::WindowId;
 use crate::platform::portal::{self, Keyed};
-use crate::platform::{Item, now, uri};
+use crate::platform::{Item, Place, now, uri};
 
 /// How long another program may take to answer, in milliseconds.
 const PATIENCE: f64 = 3000.0;
@@ -45,18 +45,54 @@ struct Drag {
     dropped: Option<Time>,
 }
 
-pub(super) struct Data {
-    /// A window nobody sees, which owns the clipboard and receives data. It outlives all others.
-    helper: Window,
-    clipboard: Option<Rc<[u8]>>,
+/// A place that text is pasted from.
+struct Board {
+    selection: Atom,
+    /// Where others put their text for us.
+    property: Atom,
+    /// What is there, if it is ours.
+    text: Option<Rc<[u8]>>,
     owned_since: Time,
     reads: VecDeque<RequestId>,
     read: Option<Transfer>,
+}
+
+/// What an answer from another program is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    Paste(Place),
+    Drop,
+}
+
+const EACH: [For; 3] = [
+    For::Paste(Place::Clipboard),
+    For::Paste(Place::Primary),
+    For::Drop,
+];
+
+pub(super) struct Data {
+    /// A window nobody sees, which owns what we copy and receives data. It outlives all others.
+    helper: Window,
+    /// In the order of [`Place`].
+    boards: [Board; 2],
     drag: Option<Drag>,
     drop: Option<Transfer>,
     sending: Vec<Sending>,
     /// Dropped files that the portal has to give us.
     pub(super) keyed: Vec<Keyed>,
+}
+
+impl Board {
+    fn new(selection: Atom, property: Atom) -> Self {
+        Self {
+            selection,
+            property,
+            text: None,
+            owned_since: 0,
+            reads: VecDeque::new(),
+            read: None,
+        }
+    }
 }
 
 impl Data {
@@ -82,10 +118,11 @@ impl Data {
         };
         Self {
             helper,
-            clipboard: None,
-            owned_since: 0,
-            reads: VecDeque::new(),
-            read: None,
+            boards: [
+                Board::new(c.atoms.CLIPBOARD, c.atoms.MOSAIC_CLIPBOARD),
+                // The property has the same name, which every server knows.
+                Board::new(XA_PRIMARY, XA_PRIMARY),
+            ],
             drag: None,
             drop: None,
             sending: Vec::new(),
@@ -93,32 +130,56 @@ impl Data {
         }
     }
 
-    pub(super) fn write_clipboard(&mut self, c: &Connection, text: &str, time: Time) {
-        self.clipboard = Some(text.as_bytes().into());
-        self.owned_since = time;
+    pub(super) fn write(&mut self, c: &Connection, place: Place, text: &str, time: Time) {
+        let board = &mut self.boards[place as usize];
+        board.text = Some(text.as_bytes().into());
+        board.owned_since = time;
         // SAFETY: the window exists.
-        unsafe { (c.x.XSetSelectionOwner)(c.display, c.atoms.CLIPBOARD, self.helper, time) };
+        unsafe { (c.x.XSetSelectionOwner)(c.display, board.selection, self.helper, time) };
     }
 
-    pub(super) fn read_clipboard(
+    pub(super) fn read(
         &mut self,
         c: &Connection,
+        place: Place,
         request: RequestId,
         queue: &mut VecDeque<Item>,
     ) {
-        if let Some(text) = &self.clipboard {
+        let board = &mut self.boards[place as usize];
+        if let Some(text) = &board.text {
             let text = String::from_utf8_lossy(text).into_owned();
             queue.push_back(Item::Notice(Notice::Clipboard(request, Some(text))));
             return;
         }
-        self.reads.push_back(request);
-        if self.read.is_none() {
-            self.start_read(c, c.atoms.UTF8_STRING);
+        board.reads.push_back(request);
+        if board.read.is_none() {
+            self.start_read(c, place, c.atoms.UTF8_STRING);
         }
     }
 
-    fn start_read(&mut self, c: &Connection, target: Atom) {
-        self.read = Some(self.convert(c, c.atoms.CLIPBOARD, target, c.atoms.MOSAIC_CLIPBOARD, 0));
+    fn start_read(&mut self, c: &Connection, place: Place, target: Atom) {
+        let Board {
+            selection,
+            property,
+            ..
+        } = self.boards[place as usize];
+        let transfer = self.convert(c, selection, target, property, 0);
+        self.boards[place as usize].read = Some(transfer);
+    }
+
+    fn slot(&mut self, what: For) -> &mut Option<Transfer> {
+        match what {
+            For::Paste(place) => &mut self.boards[place as usize].read,
+            For::Drop => &mut self.drop,
+        }
+    }
+
+    /// Ends what waits for an answer, with nothing.
+    fn fail(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
+        match what {
+            For::Paste(place) => self.finish_read(c, place, None, queue),
+            For::Drop => self.finish_drop(c, None, queue),
+        }
     }
 
     fn convert(
@@ -143,32 +204,39 @@ impl Data {
         }
     }
 
-    fn finish_read(&mut self, c: &Connection, text: Option<String>, queue: &mut VecDeque<Item>) {
-        self.read = None;
+    fn finish_read(
+        &mut self,
+        c: &Connection,
+        place: Place,
+        text: Option<String>,
+        queue: &mut VecDeque<Item>,
+    ) {
+        let board = &mut self.boards[place as usize];
+        board.read = None;
         // Everyone who asked meanwhile gets the same answer.
-        for request in self.reads.drain(..) {
+        for request in board.reads.drain(..) {
             queue.push_back(Item::Notice(Notice::Clipboard(request, text.clone())));
         }
         // SAFETY: the window exists.
-        unsafe { (c.x.XDeleteProperty)(c.display, self.helper, c.atoms.MOSAIC_CLIPBOARD) };
+        unsafe { (c.x.XDeleteProperty)(c.display, self.helper, board.property) };
     }
 
     /// The next time to give up on somebody.
     pub(super) fn deadline(&self) -> Option<f64> {
-        [&self.read, &self.drop]
-            .into_iter()
-            .flatten()
+        let reads = self.boards.iter().filter_map(|b| b.read.as_ref());
+        reads
+            .chain(&self.drop)
             .map(|t| t.deadline)
             .chain(self.sending.iter().map(|s| s.deadline))
             .reduce(f64::min)
     }
 
     pub(super) fn give_up(&mut self, c: &Connection, now: f64, queue: &mut VecDeque<Item>) {
-        if self.read.as_ref().is_some_and(|t| t.deadline <= now) {
-            self.finish_read(c, None, queue);
-        }
-        if self.drop.as_ref().is_some_and(|t| t.deadline <= now) {
-            self.finish_drop(c, None, queue);
+        for what in EACH {
+            let transfer = self.slot(what).as_ref();
+            if transfer.is_some_and(|t| t.deadline <= now) {
+                self.fail(c, what, queue);
+            }
         }
         self.sending.retain(|s| s.deadline > now);
     }
@@ -183,49 +251,53 @@ impl Data {
         if event.any.window != self.helper {
             return;
         }
-        let is_drop = event.selection == c.atoms.XdndSelection;
-        let slot = if is_drop {
-            &mut self.drop
+        let what = if event.selection == c.atoms.XdndSelection {
+            For::Drop
+        } else if event.selection == XA_PRIMARY {
+            For::Paste(Place::Primary)
         } else {
-            &mut self.read
+            For::Paste(Place::Clipboard)
         };
-        let Some(transfer) = slot else { return };
+        let helper = self.helper;
+        let Some(transfer) = self.slot(what) else {
+            return;
+        };
         if transfer.target != event.target {
             return;
         }
         if event.property == 0 {
-            if !is_drop && event.target == c.atoms.UTF8_STRING {
+            match what {
                 // Very old programs only know Latin-1.
-                self.start_read(c, XA_STRING);
-            } else if is_drop {
-                self.finish_drop(c, None, queue);
-            } else {
-                self.finish_read(c, None, queue);
+                For::Paste(place) if event.target == c.atoms.UTF8_STRING => {
+                    self.start_read(c, place, XA_STRING);
+                }
+                _ => self.fail(c, what, queue),
             }
             return;
         }
-        let (kind, data) = c.property(self.helper, transfer.property, true);
+        let (kind, data) = c.property(helper, transfer.property, true);
         if kind == c.atoms.INCR {
             // Reading it deleted it, which asks for the first piece.
             transfer.in_pieces = true;
             transfer.deadline = now() + PATIENCE;
         } else {
             transfer.data = data;
-            self.received(c, is_drop, queue);
+            self.received(c, what, queue);
         }
     }
 
-    fn received(&mut self, c: &Connection, is_drop: bool, queue: &mut VecDeque<Item>) {
-        if is_drop {
-            let transfer = self.drop.take();
-            self.finish_drop(c, transfer, queue);
-        } else if let Some(transfer) = self.read.take() {
+    fn received(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
+        let transfer = self.slot(what).take();
+        let For::Paste(place) = what else {
+            return self.finish_drop(c, transfer, queue);
+        };
+        if let Some(transfer) = transfer {
             let text = if transfer.target == XA_STRING {
                 transfer.data.iter().map(|&b| char::from(b)).collect()
             } else {
                 String::from_utf8_lossy(&transfer.data).into_owned()
             };
-            self.finish_read(c, Some(text), queue);
+            self.finish_read(c, place, Some(text), queue);
         }
     }
 
@@ -238,20 +310,16 @@ impl Data {
     ) {
         let deleted = event.state == PropertyDelete;
         if event.any.window == self.helper && !deleted {
-            for is_drop in [false, true] {
-                let slot = if is_drop {
-                    &mut self.drop
-                } else {
-                    &mut self.read
-                };
-                if let Some(transfer) = slot
+            let helper = self.helper;
+            for what in EACH {
+                if let Some(transfer) = self.slot(what)
                     && transfer.in_pieces
                     && transfer.property == event.atom
                 {
-                    let (_, piece) = c.property(self.helper, event.atom, true);
+                    let (_, piece) = c.property(helper, event.atom, true);
                     transfer.deadline = now() + PATIENCE;
                     if piece.is_empty() {
-                        self.received(c, is_drop, queue);
+                        self.received(c, what, queue);
                     } else {
                         transfer.data.extend_from_slice(&piece);
                     }
@@ -283,14 +351,16 @@ impl Data {
         }
     }
 
-    /// Another program took over the clipboard.
-    pub(super) fn on_clear(&mut self, c: &Connection, selection: Atom) {
-        if selection == c.atoms.CLIPBOARD {
-            self.clipboard = None;
+    /// Another program has copied or selected something.
+    pub(super) fn on_clear(&mut self, selection: Atom) {
+        for board in &mut self.boards {
+            if board.selection == selection {
+                board.text = None;
+            }
         }
     }
 
-    /// Another program wants what is on the clipboard.
+    /// Another program wants what we have copied.
     pub(super) fn on_request(&mut self, c: &Connection, request: &XSelectionRequestEvent) {
         // Old programs leave the property to us.
         let property = if request.property == 0 {
@@ -298,8 +368,12 @@ impl Data {
         } else {
             request.property
         };
-        let ok = request.selection == c.atoms.CLIPBOARD
-            && self.answer(c, request.requestor, request.target, property);
+        let board = self
+            .boards
+            .iter()
+            .position(|b| b.selection == request.selection);
+        let ok =
+            board.is_some_and(|i| self.answer(c, i, request.requestor, request.target, property));
         let mut event = XEvent { pad: [0; 24] };
         event.selection = XSelectionEvent {
             any: XAnyEvent {
@@ -318,9 +392,16 @@ impl Data {
         unsafe { (c.x.XSendEvent)(c.display, request.requestor, 0, 0, &raw mut event) };
     }
 
-    fn answer(&mut self, c: &Connection, to: Window, target: Atom, property: Atom) -> bool {
+    fn answer(
+        &mut self,
+        c: &Connection,
+        board: usize,
+        to: Window,
+        target: Atom,
+        property: Atom,
+    ) -> bool {
         let a = &c.atoms;
-        let Some(text) = &self.clipboard else {
+        let Some(text) = &self.boards[board].text else {
             return false;
         };
         let texts = [a.UTF8_STRING, a.TEXT_PLAIN_UTF8, a.TEXT_PLAIN, a.TEXT];
@@ -335,11 +416,16 @@ impl Data {
             let list: Vec<c_long> = all.map(|t| t as c_long).collect();
             c.set_property(to, property, XA_ATOM, &list);
         } else if target == a.TIMESTAMP {
-            c.set_property(to, property, XA_INTEGER, &[self.owned_since as c_long]);
+            c.set_property(
+                to,
+                property,
+                XA_INTEGER,
+                &[self.boards[board].owned_since as c_long],
+            );
         } else if target == a.MULTIPLE {
             let mut pairs = c.property_longs(to, property);
             for pair in pairs.as_chunks_mut::<2>().0 {
-                if pair[0] == a.MULTIPLE || !self.answer(c, to, pair[0], pair[1]) {
+                if pair[0] == a.MULTIPLE || !self.answer(c, board, to, pair[0], pair[1]) {
                     pair[1] = 0;
                 }
             }
@@ -386,7 +472,7 @@ impl Data {
 
     /// Whether what is on the clipboard should be handed to the desktop, because we are about to end.
     pub(super) fn hand_over(&mut self, c: &Connection) -> bool {
-        if self.clipboard.is_none() {
+        if self.boards[Place::Clipboard as usize].text.is_none() {
             return false;
         }
         // SAFETY: the window exists.
@@ -401,13 +487,13 @@ impl Data {
             c.atoms.MOSAIC_CLIPBOARD,
             0,
         );
-        self.read = Some(transfer);
+        self.boards[Place::Clipboard as usize].read = Some(transfer);
         true
     }
 
     /// Whether the desktop has taken it, or refused.
     pub(super) fn is_handed_over(&self) -> bool {
-        self.read.is_none() && self.sending.is_empty()
+        self.boards.iter().all(|b| b.read.is_none()) && self.sending.is_empty()
     }
 
     // Dragging, after the specification "Drag-and-Drop Protocol for the X Window System", version 5.

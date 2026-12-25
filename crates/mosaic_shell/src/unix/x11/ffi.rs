@@ -73,6 +73,7 @@ pub const NorthWestGravity: c_int = 1;
 pub const StaticGravity: c_int = 10;
 pub const PropModeReplace: c_int = 0;
 pub const PropertyDelete: c_int = 1;
+pub const XA_PRIMARY: Atom = 1;
 pub const XA_ATOM: Atom = 4;
 pub const XA_CARDINAL: Atom = 6;
 pub const XA_INTEGER: Atom = 19;

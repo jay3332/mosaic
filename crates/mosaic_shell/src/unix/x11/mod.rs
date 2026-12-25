@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
-use super::{Canvas, Common, Desktop, Settings};
-use crate::event::{Appearance, Event, RequestId, WindowState};
+use super::{Canvas, Common, Desktop, Place, Settings};
+use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
 use crate::options::{
     Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
@@ -110,7 +110,7 @@ impl X11 {
                     (self.c.x.XRefreshKeyboardMapping)(std::ptr::from_mut(event).cast());
                     return;
                 }
-                SelectionClear => return self.data.on_clear(&self.c, event.selection.selection),
+                SelectionClear => return self.data.on_clear(event.selection.selection),
                 SelectionRequest => return self.data.on_request(&self.c, &event.selection_request),
                 SelectionNotify => {
                     let queue = &mut self.common.queue;
@@ -860,12 +860,25 @@ impl Backend for X11 {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
-        self.data
-            .read_clipboard(&self.c, request, &mut self.common.queue);
+        let queue = &mut self.common.queue;
+        self.data.read(&self.c, Place::Clipboard, request, queue);
     }
 
     fn write_clipboard(&mut self, text: &str) {
-        self.data.write_clipboard(&self.c, text, self.time);
+        self.data.write(&self.c, Place::Clipboard, text, self.time);
+    }
+
+    fn read_primary(&mut self, request: RequestId) {
+        if self.common.pastes_primary() {
+            let queue = &mut self.common.queue;
+            self.data.read(&self.c, Place::Primary, request, queue);
+        } else {
+            self.common.notice(Notice::Clipboard(request, None));
+        }
+    }
+
+    fn write_primary(&mut self, text: &str) {
+        self.data.write(&self.c, Place::Primary, text, self.time);
     }
 
     fn open_url(&mut self, url: &str) -> bool {

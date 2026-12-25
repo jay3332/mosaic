@@ -1,4 +1,4 @@
-//! The clipboard, and files dragged in from other programs.
+//! The clipboard, what is selected with the mouse, and files dragged in from other programs.
 
 use std::collections::VecDeque;
 use std::ffi::{CStr, CString};
@@ -8,6 +8,7 @@ use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::rc::Rc;
 
 use super::Wayland;
+use super::board::{self, Board};
 use super::ffi::{Arg, Connection, Incoming, Proxy};
 use super::protocol::*;
 use super::window::text as c_text;
@@ -15,16 +16,8 @@ use crate::event::{Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::WindowId;
 use crate::platform::portal::{self, Keyed};
-use crate::platform::{Item, now, uri};
+use crate::platform::{Item, Place, now, uri};
 
-/// Names for text, the best first. Some programs write them in capitals.
-const TEXT: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "TEXT",
-    "STRING",
-];
 const FILES: &str = "text/uri-list";
 /// Files for programs that may not open those of others. The content is a key.
 const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
@@ -34,14 +27,9 @@ const PATIENCE: f64 = 5000.0;
 const MAX_BYTES: usize = 256 << 20;
 /// How many programs may read what we have copied at the same time. Some never do, and a program can't have many files open.
 const MOST_READERS: usize = 64;
-/// How long the program lives on when it ends, so that a clipboard manager gets what was copied just now, in milliseconds: after copying, after
-/// somebody has asked for it (they ask several times), and for those that are still reading.
-const LINGER: [f64; 3] = [500.0, 200.0, 2000.0];
-
-struct Offer {
-    proxy: Proxy,
-    types: Vec<String>,
-}
+/// How long the program lives on when it ends, so that a clipboard manager gets what was copied just now, in milliseconds: after somebody has
+/// asked for it (they ask several times), and for those that are still reading.
+const LINGER: [f64; 2] = [200.0, 2000.0];
 
 /// Something being dragged over a window.
 struct Drag {
@@ -63,7 +51,7 @@ enum Content {
 }
 
 enum Purpose {
-    Clipboard(RequestId),
+    Paste(RequestId),
     Drop {
         window: WindowId,
         position: Point,
@@ -85,29 +73,14 @@ struct Write {
     done: usize,
 }
 
-/// What we have put on the clipboard.
-struct Copy {
-    source: Proxy,
-    text: Rc<str>,
-    /// A name among its types that no other copy has.
-    mark: String,
-    /// Comes when the server has taken or refused it.
-    asked: Option<Proxy>,
-    /// The server has told us since then what is on the clipboard.
-    settled: bool,
-}
-
-#[derive(Default)]
 pub(super) struct Data {
-    device: Option<Proxy>,
-    offers: Vec<Offer>,
-    selection: Option<Proxy>,
+    pub(super) clipboard: Board,
+    pub(super) primary: Board,
+    /// What the server calls the protocol for what is selected with the mouse. A program that never asks for that doesn't even connect to it.
+    primary_name: Option<u32>,
+    /// Who wants to know what is selected, while the server may still have to tell us.
+    asked: Vec<(Proxy, RequestId)>,
     drag: Option<Drag>,
-    copy: Option<Copy>,
-    /// The server only takes it as the answer to a key or a button, and there was none yet.
-    waiting: Option<Rc<str>>,
-    /// Until when somebody may want what we copied.
-    wanted: f64,
     reads: Vec<Read>,
     writes: Vec<Write>,
     /// Dropped files that the portal has to give us.
@@ -115,69 +88,66 @@ pub(super) struct Data {
 }
 
 impl Data {
-    pub(super) fn connect(&mut self, c: &Connection, manager: Proxy, seat: Proxy) {
-        if self.device.is_none() {
-            let args = [Arg::New, Arg::Object(seat)];
-            let opcode = wl_data_device_manager::GET_DATA_DEVICE;
-            self.device = Some(c.create(manager, opcode, &WL_DATA_DEVICE, &args));
+    pub(super) fn new(manager: Option<Proxy>, primary_name: Option<u32>) -> Self {
+        Self {
+            clipboard: Board::new(&board::CLIPBOARD, manager),
+            primary: Board::new(&board::PRIMARY, None),
+            primary_name,
+            asked: Vec::new(),
+            drag: None,
+            reads: Vec::new(),
+            writes: Vec::new(),
+            keyed: Vec::new(),
         }
     }
 
-    pub(super) fn destroy(&mut self, c: &Connection) {
-        for offer in self.offers.drain(..) {
-            c.end(offer.proxy, wl_data_offer::DESTROY);
-        }
-        if let Some(copy) = self.copy.take() {
-            copy.destroy(c);
-        }
-        if let Some(device) = self.device.take() {
-            if c.version(device) >= 2 {
-                c.end(device, wl_data_device::RELEASE);
-            } else {
-                c.destroy(device);
-            }
-        }
-        *self = Self::default();
+    pub(super) fn connect(&mut self, c: &Connection, seat: Proxy) {
+        self.clipboard.connect(c, seat);
+        self.primary.connect(c, seat);
     }
 
-    fn types(&self, offer: Option<Proxy>) -> &[String] {
-        let known = self.offers.iter().find(|o| Some(o.proxy) == offer);
-        known.map_or(&[], |o| &o.types)
+    pub(super) fn disconnect(&mut self, c: &Connection) {
+        self.clipboard.disconnect(c);
+        self.primary.disconnect(c);
+        self.drag = None;
+        self.reads.clear();
+        self.writes.clear();
+        self.keyed.clear();
     }
 
-    /// The best name for text that is offered.
-    fn text_type(&self, offer: Option<Proxy>) -> Option<&str> {
-        let types = self.types(offer);
-        let offered = |t: &str| types.iter().find(|o| o.eq_ignore_ascii_case(t));
-        TEXT.into_iter().find_map(offered).map(String::as_str)
+    fn board(&mut self, place: Place) -> &mut Board {
+        match place {
+            Place::Clipboard => &mut self.clipboard,
+            Place::Primary => &mut self.primary,
+        }
     }
 
     /// What we want of something that is dragged over a window, and its name.
     fn content(&self, offer: Option<Proxy>) -> Option<(Content, CString)> {
-        let has = |name: &str| self.types(offer).iter().any(|t| t == name);
+        let has = |name: &str| self.clipboard.types(offer).iter().any(|t| t == name);
         let (content, name) = if portal::is_sandboxed() && has(FILE_TRANSFER) {
             (Content::Transfer, FILE_TRANSFER)
         } else if has(FILES) {
             (Content::Files, FILES)
         } else {
-            (Content::Text, self.text_type(offer)?)
+            (Content::Text, self.clipboard.text_type(offer)?)
         };
         Some((content, c_text(name)))
     }
 
-    /// Destroys an offer, unless something is still read from it.
-    fn forget_offer(&mut self, c: &Connection, proxy: Option<Proxy>) {
-        if let Some(i) = self.offers.iter().position(|o| Some(o.proxy) == proxy) {
-            c.end(self.offers.remove(i).proxy, wl_data_offer::DESTROY);
-        }
-    }
-
-    fn receive(&mut self, c: &Connection, offer: Proxy, kind: &CStr, purpose: Purpose) -> bool {
+    /// Asks for what is offered. `message` is the number of the request for that.
+    fn receive(
+        &mut self,
+        c: &Connection,
+        (offer, message): (Proxy, u32),
+        kind: &CStr,
+        purpose: Purpose,
+    ) -> bool {
         let Some((pipe, theirs)) = pipe() else {
             return false;
         };
         let args = [Arg::Text(kind), Arg::Int(theirs.as_raw_fd())];
-        c.call(offer, wl_data_offer::RECEIVE, &args);
+        c.call(offer, message, &args);
         self.reads.push(Read {
             pipe,
             bytes: Vec::new(),
@@ -187,30 +157,21 @@ impl Data {
         true
     }
 
-    /// The text on the clipboard, if it is ours. The server doesn't say so when it refuses a copy, because somebody has copied something else after
-    /// our last key or button.
-    fn own_text(&self) -> Option<&Rc<str>> {
-        let copy = self.copy.as_ref()?;
-        let is_there = !copy.settled || self.types(self.selection).contains(&copy.mark);
-        is_there.then_some(&copy.text)
-    }
-
-    pub(super) fn read_clipboard(
+    /// Reads what other programs have copied or selected.
+    fn paste(
         &mut self,
         c: &Connection,
+        place: Place,
         request: RequestId,
         queue: &mut VecDeque<Item>,
     ) {
-        if let Some(text) = self.waiting.as_ref().or(self.own_text()) {
-            queue.push_back(Item::Notice(Notice::Clipboard(
-                request,
-                Some(text.to_string()),
-            )));
-            return;
-        }
-        let kind = self.text_type(self.selection).map(c_text);
-        let asked = match (self.selection, kind) {
-            (Some(offer), Some(kind)) => self.receive(c, offer, &kind, Purpose::Clipboard(request)),
+        let board = self.board(place);
+        let kind = board.text_type(board.selection).map(c_text);
+        let asked = match (board.selection, kind) {
+            (Some(offer), Some(kind)) => {
+                let offer = (offer, board.messages.receive);
+                self.receive(c, offer, &kind, Purpose::Paste(request))
+            }
             _ => false,
         };
         if !asked {
@@ -253,7 +214,7 @@ impl Data {
             let read = self.reads.remove(i);
             let bytes = if complete { read.bytes } else { Vec::new() };
             match read.purpose {
-                Purpose::Clipboard(request) => {
+                Purpose::Paste(request) => {
                     let text = complete.then(|| decode(bytes));
                     queue.push_back(Item::Notice(Notice::Clipboard(request, text)));
                 }
@@ -266,7 +227,7 @@ impl Data {
                     if complete && c.version(offer) >= 3 {
                         c.call(offer, wl_data_offer::FINISH, &[]);
                     }
-                    self.forget_offer(c, Some(offer));
+                    self.clipboard.forget_offer(c, Some(offer));
                     let drop = match content {
                         _ if !complete => Drop::Left,
                         Content::Text => uri::text_dropped(position, decode(bytes)),
@@ -284,15 +245,6 @@ impl Data {
                     queue.push_back(Item::Event(window, Event::Drop(drop)));
                 }
             }
-        }
-    }
-}
-
-impl Copy {
-    fn destroy(self, c: &Connection) {
-        c.end(self.source, wl_data_source::DESTROY);
-        if let Some(asked) = self.asked {
-            c.destroy(asked);
         }
     }
 }
@@ -387,49 +339,55 @@ fn decode(mut bytes: Vec<u8>) -> String {
 }
 
 impl Wayland {
-    pub(super) fn write_text(&mut self, text: &str) {
-        let serial = self.seat.as_ref().map_or(0, |s| s.serial);
-        let (Some(manager), Some(device)) = (self.globals.data, self.data.device) else {
-            return;
-        };
-        let text: Rc<str> = text.into();
-        if serial == 0 {
-            self.data.waiting = Some(text);
-            return;
-        }
-        self.data.waiting = None;
-        let c = &self.c;
-        let opcode = wl_data_device_manager::CREATE_DATA_SOURCE;
-        let source = c.create(manager, opcode, &WL_DATA_SOURCE, &[Arg::New]);
-        for kind in TEXT {
-            c.call(source, wl_data_source::OFFER, &[Arg::Text(&c_text(kind))]);
-        }
-        let mark = format!("application/x-mosaic-copy-{:x}", now().to_bits());
-        c.call(source, wl_data_source::OFFER, &[Arg::Text(&c_text(&mark))]);
-        let args = [Arg::Object(source), Arg::Uint(serial)];
-        c.call(device, wl_data_device::SET_SELECTION, &args);
-        self.data.wanted = now() + LINGER[0];
-        let copy = Copy {
-            source,
-            text,
-            mark,
-            asked: Some(c.sync()),
-            settled: false,
-        };
-        if let Some(old) = self.data.copy.replace(copy) {
-            old.destroy(c);
+    /// Connects to the protocol for what is selected with the mouse, the first time that the program wants it. The server tells what is selected
+    /// now, if one of our windows has the keyboard.
+    fn use_primary(&mut self) {
+        let data = &mut self.data;
+        if let (None, Some(name)) = (data.primary.manager, data.primary_name) {
+            let interface = &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1;
+            data.primary.manager = Some(self.c.bind(self.registry, name, interface, 1));
+            if let Some(seat) = &self.seat {
+                data.primary.connect(&self.c, seat.proxy);
+            }
         }
     }
 
-    /// The server has taken our copy or refused it.
-    pub(super) fn copy_decided(&mut self, e: &Incoming) {
-        if let Some(copy) = &mut self.data.copy
-            && copy.asked == Some(e.object)
-        {
-            copy.asked = None;
-            // Only the window with the keyboard hears what is on the clipboard now. The others hear it when they get the keyboard.
-            copy.settled = self.seat.as_ref().is_some_and(|s| s.focus.is_some());
-            self.c.destroy(e.object);
+    pub(super) fn write_text(&mut self, place: Place, text: &str) {
+        if place == Place::Primary {
+            self.use_primary();
+        }
+        let serial = self.seat.as_ref().map_or(0, |s| s.serial);
+        self.data.board(place).write(&self.c, text, serial);
+    }
+
+    pub(super) fn read_text(&mut self, place: Place, request: RequestId) {
+        if place == Place::Primary {
+            self.use_primary();
+        }
+        let (c, data) = (&self.c, &mut self.data);
+        let board = data.board(place);
+        if let Some(text) = board.own_text() {
+            let text = Some(text.to_string());
+            self.common.notice(Notice::Clipboard(request, text));
+        } else if place == Place::Primary && board.device.is_some() && board.selection.is_none() {
+            // It is on its way when the program asks for the first time, and when the click for it has brought the keyboard here.
+            data.asked.push((c.sync(), request));
+        } else {
+            data.paste(c, place, request, &mut self.common.queue);
+        }
+    }
+
+    /// The server has answered a question of ours.
+    pub(super) fn on_answer(&mut self, e: &Incoming) {
+        let (c, data) = (&self.c, &mut self.data);
+        // Only the window with the keyboard hears what is there.
+        let has_focus = self.seat.as_ref().is_some_and(|s| s.focus.is_some());
+        data.clipboard.copy_decided(c, e.object, has_focus);
+        data.primary.copy_decided(c, e.object, has_focus);
+        if let Some(i) = data.asked.iter().position(|a| a.0 == e.object) {
+            let (proxy, request) = data.asked.remove(i);
+            data.paste(c, Place::Primary, request, &mut self.common.queue);
+            c.destroy(proxy);
         }
     }
 
@@ -442,11 +400,11 @@ impl Wayland {
             self.handle_events();
             let data = &mut self.data;
             data.writes.retain_mut(|w| !w.finished());
-            let last = start + LINGER[2];
-            let end = match &data.copy {
+            let last = start + LINGER[1];
+            let end = match &data.clipboard.copy {
                 _ if !data.writes.is_empty() => last,
                 // However often somebody asks.
-                Some(_) => data.wanted.min(last),
+                Some(_) => data.clipboard.wanted.min(last),
                 None => return,
             };
             let left = end - now();
@@ -471,76 +429,64 @@ impl Wayland {
 
     /// There was a key or a button at last.
     pub(super) fn offer_waiting_copy(&mut self) {
-        if let Some(text) = self.data.waiting.take() {
-            self.write_text(&text);
+        for place in [Place::Clipboard, Place::Primary] {
+            if let Some(text) = self.data.board(place).waiting.take() {
+                self.write_text(place, &text);
+            }
         }
     }
 
-    pub(super) fn on_data_source(&mut self, e: &Incoming) {
-        match e.opcode {
-            wl_data_source::ON_SEND => {
-                // SAFETY: the descriptor came with the event and is ours.
-                let pipe = unsafe { File::from_raw_fd(e.int(1)) };
-                set_nonblocking(e.int(1));
-                if let Some(copy) = &self.data.copy
-                    && copy.source == e.object
-                {
-                    if self.data.writes.len() == MOST_READERS {
-                        self.data.writes.remove(0);
-                    }
-                    self.data.writes.push(Write {
-                        pipe,
-                        text: copy.text.clone(),
-                        done: 0,
-                    });
-                    self.data.wanted = now() + LINGER[1];
+    pub(super) fn on_source(&mut self, place: Place, e: &Incoming) {
+        let board = self.data.board(place);
+        let copy = board.copy.as_ref().filter(|copy| copy.source == e.object);
+        if e.opcode == board.messages.on_send {
+            // SAFETY: the descriptor came with the event and is ours.
+            let pipe = unsafe { File::from_raw_fd(e.int(1)) };
+            set_nonblocking(e.int(1));
+            if let Some(copy) = copy {
+                let text = copy.text.clone();
+                board.wanted = now() + LINGER[0];
+                let writes = &mut self.data.writes;
+                if writes.len() == MOST_READERS {
+                    writes.remove(0);
                 }
+                writes.push(Write {
+                    pipe,
+                    text,
+                    done: 0,
+                });
             }
+        } else if e.opcode == board.messages.on_cancelled && copy.is_some() {
             // Something else was copied.
-            wl_data_source::ON_CANCELLED => {
-                if let Some(copy) = self.data.copy.take_if(|copy| copy.source == e.object) {
-                    copy.destroy(&self.c);
-                }
-            }
-            _ => {}
+            board.drop_copy(&self.c);
         }
     }
 
-    pub(super) fn on_data_offer(&mut self, e: &Incoming) {
-        if e.opcode == wl_data_offer::ON_OFFER
-            && let Some(offer) = self.data.offers.iter_mut().find(|o| o.proxy == e.object)
-            && offer.types.len() < 256
-        {
-            offer.types.extend(e.text(0).map(str::to_owned));
+    pub(super) fn on_primary_device(&mut self, e: &Incoming) {
+        let board = &mut self.data.primary;
+        if board.device != Some(e.object) {
+            return;
+        }
+        match e.opcode {
+            zwp_primary_selection_device_v1::ON_DATA_OFFER => board.on_offer(e),
+            zwp_primary_selection_device_v1::ON_SELECTION => board.on_selection(&self.c, e),
+            _ => {}
         }
     }
 
     pub(super) fn on_data_device(&mut self, e: &Incoming) {
         let (c, data) = (&self.c, &mut self.data);
-        if data.device != Some(e.object) {
+        if data.clipboard.device != Some(e.object) {
             return;
         }
         match e.opcode {
-            wl_data_device::ON_DATA_OFFER => {
-                data.offers.extend(e.object(0).map(|proxy| Offer {
-                    proxy,
-                    types: Vec::new(),
-                }));
-            }
-            wl_data_device::ON_SELECTION => {
-                let old = std::mem::replace(&mut data.selection, e.object(0));
-                if old != data.selection {
-                    data.forget_offer(c, old);
-                }
-                if let Some(copy) = &mut data.copy {
-                    copy.settled = copy.asked.is_none();
-                }
-            }
+            wl_data_device::ON_DATA_OFFER => data.clipboard.on_offer(e),
+            wl_data_device::ON_SELECTION => data.clipboard.on_selection(c, e),
             wl_data_device::ON_ENTER => {
                 let offer = e.object(4);
                 let Some(w) = self.windows.iter().find(|w| Some(w.surface) == e.object(1)) else {
                     // Over a title bar, or gone.
-                    data.forget_offer(c, offer);
+                    data.clipboard.forget_offer(c, offer);
                     return;
                 };
                 let drag = Drag {
@@ -566,7 +512,7 @@ impl Wayland {
             }
             wl_data_device::ON_LEAVE => {
                 if let Some(drag) = data.drag.take() {
-                    data.forget_offer(c, drag.offer);
+                    data.clipboard.forget_offer(c, drag.offer);
                     self.common.event(drag.window, Event::Drop(Drop::Left));
                 }
             }
@@ -580,12 +526,13 @@ impl Wayland {
                             offer,
                             content: *content,
                         };
+                        let offer = (offer, wl_data_offer::RECEIVE);
                         data.receive(c, offer, kind, purpose)
                     }
                     _ => false,
                 };
                 if !asked {
-                    data.forget_offer(c, drag.offer);
+                    data.clipboard.forget_offer(c, drag.offer);
                     self.common.event(drag.window, Event::Drop(Drop::Left));
                 }
             }
@@ -602,7 +549,7 @@ mod tests {
         Read {
             pipe,
             bytes: Vec::new(),
-            purpose: Purpose::Clipboard(RequestId(1)),
+            purpose: Purpose::Paste(RequestId(1)),
             deadline: now() + 50.0,
         }
     }

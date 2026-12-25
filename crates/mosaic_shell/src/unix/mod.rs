@@ -73,6 +73,15 @@ fn restore_time(low: u32, now: f64) -> f64 {
     }
 }
 
+/// Where text is pasted from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// What was copied by a command.
+    Clipboard,
+    /// What was selected with the mouse, for its middle button.
+    Primary,
+}
+
 /// What the loop has to tell the program.
 pub(crate) enum Item {
     Event(WindowId, Event),
@@ -126,6 +135,15 @@ impl Common {
 
     fn event(&mut self, window: WindowId, event: Event) {
         self.queue.push_back(Item::Event(window, event));
+    }
+
+    fn notice(&mut self, notice: Notice) {
+        self.queue.push_back(Item::Notice(notice));
+    }
+
+    /// Whether the user pastes with the middle button. GNOME has a switch for it.
+    fn pastes_primary(&self) -> bool {
+        !self.portal.settings.no_primary
     }
 
     /// Reads what arrived from the message buses.

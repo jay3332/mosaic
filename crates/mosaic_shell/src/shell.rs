@@ -5,10 +5,14 @@ use std::fmt;
 use mosaic_abi::Address;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+use crate::event::Notice;
 use crate::event::{Appearance, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{Cursor, Dialog, Edge, Presentation, TextInput, WindowId, WindowOptions};
 use crate::platform;
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+use crate::reactor::{self, Item};
 
 /// Why something didn't work, in words for a log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,6 +88,13 @@ pub(crate) trait Backend {
     fn set_text_input(&mut self, window: WindowId, input: Option<TextInput>);
     fn read_clipboard(&mut self, request: RequestId);
     fn write_clipboard(&mut self, text: &str);
+    /// Only X11 and Wayland have this and the next one.
+    fn read_primary(&mut self, request: RequestId) {
+        #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+        reactor::queue(Item::Notice(Notice::Clipboard(request, None)));
+        let _ = request;
+    }
+    fn write_primary(&mut self, _text: &str) {}
     fn open_url(&mut self, url: &str) -> bool;
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog);
     fn appearance(&self) -> Appearance;
@@ -245,6 +256,29 @@ impl Shell {
     /// Puts text on the clipboard.
     pub fn write_clipboard(&mut self, text: &str) {
         self.backend.write_clipboard(text);
+    }
+
+    /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux. It arrives as
+    /// [`Notice::Clipboard`](crate::Notice::Clipboard).
+    ///
+    /// The text is none when nothing is selected, when the user has turned this off (GNOME), and on Windows, macOS, iOS and Android, which don't have
+    /// it. In Wayland, also when none of the program's windows has the keyboard. A program takes no part in this until it calls this method or
+    /// [`write_primary_selection`](Self::write_primary_selection).
+    pub fn read_primary_selection(&mut self) -> RequestId {
+        let request = self.request();
+        self.backend.read_primary(request);
+        request
+    }
+
+    /// Lets the middle button of the mouse paste this text, on Linux. Programs call it when the user has selected something: once, when the button is
+    /// released, or when the selection has changed by a key. What is on the clipboard stays.
+    ///
+    /// Where nothing is selected any more, programs leave what was there, so an empty text does nothing. The other systems don't have this, and there it
+    /// does nothing, too.
+    pub fn write_primary_selection(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.backend.write_primary(text);
+        }
     }
 
     /// Opens an address in the program the user prefers for it. Only `http`, `https`, `mailto`, `tel` and `sms` are allowed, because content may
