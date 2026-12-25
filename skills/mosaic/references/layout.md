@@ -75,7 +75,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 **A window in parts.** These four cover nearly every screen, and [`screens/`](../screens) has them in full:
 
 - A page that scrolls: `Scroll(width: .fill, height: .fill) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
-- A bar, and what scrolls below it: `Column(width: .fill, height: .fill) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. Inside a `SidebarLayout` or a `DetailLayout`, the column has `height: 100%`: with `.fill` it gets as high as its content, and everything scrolls. The same holds for a `SplitPane` there.
+- A bar, and what scrolls below it: `Column(width: .fill, height: .fill) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. Inside a `SidebarLayout` or a `DetailLayout`, the column has `height: 100%`: with `.fill` it gets as high as its content, and everything scrolls.
 - Something small in the middle, such as signing in: in the `Scroll`, `Column(width: .fill, min_height: self.height, justify: .center, align: .center) { Column(width: .fill, max_width: 360px) { … } }`.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 

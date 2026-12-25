@@ -74,7 +74,8 @@ export component SplitPane {
     }
   }
 
-  Box(width: .fill, height: .fill) {
+  // Without `min_height` it would be as high as the longest of what is in it, and nothing in it would scroll.
+  Box(width: .fill, height: .fill, min_height: least) {
     PaneParts(
       kept: kept,
       keep: keep,
@@ -164,6 +165,28 @@ test "a split pane goes back to its size, and no part gets too small" {
   expect view.by_id("second").bounds.width == 680px
   view.find(.separator).double_click()
   expect view.by_id("second").bounds.width == 200px
+}
+
+component LongParts {
+  property axis: Axis = .horizontal
+  Column(height: 100%) {
+    Box(height: 50px)
+    SplitPane(
+      id: "pane",
+      axis: axis,
+      first: Scroll(id: "first") {
+        for i in 1..100 { Text("$i") }
+      },
+      second: Text("Second"),
+    )
+  }
+}
+
+test "a split pane isn't higher than its room, so what is in it can scroll" {
+  let view = render LongParts()
+  view.resize(width: 801px, height: 400px)
+  expect view.by_id("pane").bounds.height == 350px
+  expect view.by_id("first").bounds.height == 350px
 }
 
 /// The line takes 1px, and lies in the middle of a wider part that can be grabbed.
