@@ -386,8 +386,18 @@ fn lamps(scene: &Scene, origin: Vec3, visible: &[Draw]) -> Vec<(Lamp, bool)> {
         strengths.push(vec3(x, y, z).largest() * falls);
     }
     if out.len() > LAMPS {
-        let strongest = order(strengths.iter().map(|s| -s));
-        out = strongest[..LAMPS].iter().map(|&i| out[i]).collect();
+        // Of those that are equally bright, the ones that are nearest to the viewer.
+        let nearest = order(out.iter().map(|(lamp, _)| {
+            let [x, y, z, _] = lamp.at;
+            if lamp.kind[0] == SUN {
+                0.0
+            } else {
+                vec3(x, y, z).length()
+            }
+        }));
+        let strongest = order(nearest.iter().map(|&i| -strengths[i]));
+        let chosen = strongest[..LAMPS].iter();
+        out = chosen.map(|&i| out[nearest[i]]).collect();
     }
     out
 }
