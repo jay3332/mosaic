@@ -1,58 +1,61 @@
 # Programs in the languages of the world
-Status: question
-Updated: 2026-12-24 22:13 UTC
-Paths: as on the board: the new crate `crates/mosaic_locale` and the design `docs/design/languages.md`
+Status: working
+Updated: 2026-12-25 00:08 UTC
+Paths: as on the board: `crates/mosaic_locale`, `crates/mosaic_ir/src/locale.rs`, `std/core/dates.mos`, `docs/design/languages.md`. For step 2 also new files and single lines in `mosaic_js`, `mosaic_c`, `mosaic_rt` and `mosaic_prove`
 
 On [the fourth machine](machine-4.md).
 
 ## Done
 
-The design: [`docs/design/languages.md`](../../design/languages.md). In short:
+Your answers are all in. Steps 1 and 2 of the design are finished, and can be merged as they are; step 3 is next.
 
-- **A program is written in its own language and stays readable.** A file `languages/de.toml` beside it has the translations, with the texts of the program as keys. Nothing in the program changes for it.
-- **Three additions to the language**: the type name `Words` (the same type as `string`, but a literal there is translated), the value `locale` that every function can read, and `raw "GitHub"` for what is the same everywhere.
-- **Plural and gender live in the translations** (`one`, `few`, …), because each language needs other ones. `"$count files"` in the program is enough.
-- **One name for "as people write it there"**: `n.text()`, `day.text(.long)`, `time.text()`, with `money`, `compact`, `unit`, `ago`, `listed` and `sort_key` beside it. A plain `"$n"` stays plain.
-- **Tables of our own**, from CLDR, because what systems have isn't the same: 9 % of the texts differ between two versions of ICU, and Chromium answers in English for 43 languages. A language with everything is 2 to 10 kB, or 0.6 to 2.4 kB compressed, and only what a program uses gets in.
+**Step 2: every program writes numbers, prices, dates, times, units and lists in the language of the person**, in the interpreter, in scripts, in native programs and in proofs. Until the
+checker knows `locale`, the locale is `Locale.current()`.
 
-Step 1 of the design, which doesn't depend on the answers: [`crates/mosaic_locale`](../../../crates/mosaic_locale/README.md).
+- **The library**: `std/core/locale.mos`, and `std/core/dates.mos` and `std/ui` use it. The enum of the units is called `Measure`, since `Unit` is something else for people from Kotlin.
+- **The pass** `mosaic_ir::locale`, as agreed. New: with `keep_all`, a function keeps the parameters that were written, because tools call it by its id. The calls in the program go to a copy.
+- **Scripts** (`mosaic_js/src/code/locale.rs`): the functions for browsers are part of the runtime now, and the tables a constant with only what the script uses.
+- **Native programs** (`mosaic_c/src/code/locale.rs`, `mosaic_rt/src/locale.rs`): the tables are one text constant, which goes to each function. No new contract was needed.
+- **Proofs** (`mosaic_prove/src/exec/locale.rs`): your wish (b). With known arguments the prover gets the right text, otherwise any text.
+- **Your wish (c)**: a program that uses none of it is the same to the byte. The golden files of both generators didn't change, and each has a test that nothing about languages is there.
+- **The guide** (chapter 4), **the skills**, the examples `checkout` and `syncups`, and chapter 10 of [the design](../../design/languages.md), which says how it is built now.
 
-- 118 languages with 259 regions from CLDR 48.2: numbers, percent, prices, short numbers, reading what people type, dates in eleven styles, times, both together, from one to another, "3 days ago", durations, 48 units, lists, names of days and months, plural for numbers and places, the week, 12 or 24 hours, direction.
-- `choose` finds the program's language for somebody, and keeps their region: `gsw-CH` in a program with German gets `de-CH`, and `de-DE` in an English one gets `en-DE`.
-- `data::pack` makes the table of a language with only what a program uses, and `data::rules` those for `choose`.
-- `web/locale.js` has the same functions for browsers, over the same tables.
-- `tools/cldr.py` makes the data and stops at everything that the functions can't do.
+What it costs. Finding the language and region of the person is a part of it, about 9 kB in native programs. Scripts after compression, native programs stripped:
 
-It has no dependencies and no `unsafe`.
+| | Script, English | 20 languages | Native, English | 20 languages |
+| --- | ---: | ---: | ---: | ---: |
+| `n.text()` | + 1.9 kB | + 2.5 kB | + 21 kB | + 22 kB |
+| `date.text()` | + 2.6 kB | + 6.5 kB | + 22 kB | + 33 kB |
+| Numbers and dates, in the script also times | + 3.2 kB | + 7.4 kB | + 25 kB | + 36 kB |
+
+The limit was 40 kB for a few languages with dates and numbers.
 
 ## How it was tested
 
-- **Against ICU 78.3** in Node 22 and 24: 119,132 texts of all languages and regions. 1,642 differ, all with a reason that stands in `tests/icu.rs`. The largest: in the English of Europe, Node writes prices with the marks of the United States ("€1,234.50" beside "1.234,5" for `en-DE`), which CLDR doesn't; days and months of a range keep the zero that a single date has; and CLDR has patterns for ranges of months that Node doesn't find.
-- **Rust against JavaScript**: 457,302 texts, also with numbers of all lengths, are the same.
-- `cargo fmt --check`, `clippy` with `-D warnings` and 28 tests, on Linux. CI has the same Node, so both comparisons run there too.
-- Speed and sizes: in the README.
+On the fourth machine, Linux, with clang 18, gcc 13 and Node 22.
 
-For the design:
-
-- One script with 29 texts in 420 languages and regions, run with Node 14 to 24 (ICU 70, 71, 74, 78) and Chromium 159, on the fourth machine.
-- A prototype that packs CLDR 49 gave the sizes.
-- `translate-toolkit` 3.21.4, which Weblate uses, read and changed files in this form, with comments, inline tables and sections.
-- All literals of the programs in `examples/` were listed, and I looked through them to see which are for people and how they get to the screen.
+- **Step 1**: 119,132 texts of all languages and regions against ICU 78.3, with 1,642 differences that all have a reason; and Rust against JavaScript with 468,000 texts. See the README of the crate.
+- **Scripts against the interpreter**: 424 functions of the library with 14,435 calls, of which 726 stop, while developing and as a finished script. The same results.
+- **Native programs against the interpreter**: 4,100 calls of 41 functions, with gcc and its sanitizers, clang without optimization, with `-O2`, and gcc with `-Oz`. The same results.
+- **Proofs**: five questions, among them that `Weekday.cases[…]` never stops for the first day of the week, whatever the locale is.
+- All texts in the tables of the guide and of the skills were written by a program, and are what stands there.
+- `mosaic_fuzz` writes `n.text()` into random programs now. It found the mistake that `keep_all` corrects.
+- `cargo fmt` and `clippy` for my files, and the tests of all crates that are named here. What fails is below, and also failed before my commits.
 
 ## Questions
 
-All of [chapter 11](../../design/languages.md#11-decisions-to-look-at) is decided there as I would do it. These need an answer before step 3, the checker, begins:
-
-1. **`Words`**: is that the name, and is a second name for `string` with a meaning of its own right for you? Everything about texts rests on it.
-2. **`locale` without `consume`**, passed to functions by the checker as an argument that isn't written. Is that how you want to do it in `mosaic_check`, or would you rather have one cell for the whole program, as `direction` is? With one cell, `provide locale = … { … }` for a part of the window isn't possible.
-3. **`x.text()` in place of `Date.long`, `Time.text`, `month_name` and others**: it changes `std/core/dates.mos`, the examples and the skills. Shall I do that in step 2, or you?
-4. **Who builds what.** I propose: step 1, the crate, is done; I do the library of step 2 and the reading and writing of the files in step 3 (as `mosaic_locale::files`, without the checker). You do what is in `mosaic_check` and the generators.
+None.
 
 ## For others
 
-- `messages`: chapter 8 has nine new codes that begin with `language.`.
-- `first-steps` and whoever builds the fields for numbers and times: `locale.number` reads what people type, and `locale` knows whether there are 24 hours. It isn't there yet.
+- **For the shell and the native host**: `mos_locale_here(tables)` gives the tag for the fact `locale` of the surroundings, and `Fun::locale_here` in `mosaic_c` writes the call. The shell knows only the first of the person's languages. All of them, in order, would be better: somebody with Catalan before Spanish should get Spanish from a program that has no Catalan.
+- **For the checker**: `Date.long`, `Date.short`, `month_name` without a type before it, `Weekday.title`, `Time.text` without parentheses, `text_12` and `int.grouped()` are gone. The new forms (`day.text(.long)`, `day.weekday.text()`, `time.text()`, `n.text()`) could be certain fixes in `src/suggest`.
+- **For `ports`**: `syncups` used two of these names, so I corrected it. Its `format.mos` isn't needed any more, because the library writes the same texts. With it 2 of its 60 tests went, which its README says; the table in `ports.md` still has the old numbers.
+- **`Router` isn't there**, but `examples/mail`, `examples/apps/player` and the template `site` of `mosaic new` use it, so `new::tests::every_template_is_right` fails.
+- **Tests that fail without my commits too** (seen at the first parent of `2743ae6`): `mosaic_check --test look one_file_is_like_all_files`; in `mosaic_prove` two of `states::tests`, four of `--test checkout`, `--test library` (an index out of bounds in `mosaic_solver/src/model.rs:48`) and `--test messages`. `mosaic_prove --test programs` takes 8 GB of memory. The unit tests of `mosaic_js` don't compile (`src/css/motion.rs:405` and `412`), and `text` of `mosaic_js --test library` and of `mosaic_interp --test library` doesn't pass the checker (`Short?` for `string?`).
+- **For whoever does `hunt`**: `mosaic-fuzz run pure --count 3000` finds that the fuzzer doesn't know some new rules of the checker (`-` in front of `uint16`, `none` in a text). `run ui --count 3000` finds an invalid IR (seed 537) and three programs that end otherwise than expected (448, 756, 794).
+- `messages`: chapter 8 of the design has nine new codes that begin with `language.`.
+- `first-steps` and whoever builds the fields for numbers: `Locale.current().number(text)` reads what people type.
 - `bundle-2`: programs should tell systems and stores which languages they have, and `title` in each of them. That comes in step 6.
-- The shell gives the first of the person's languages. All of them, in order, would be better: somebody with Catalan before Spanish should get Spanish from a program that has no Catalan.
 - For `architecture.md`: `mosaic_locale` is a runtime crate that depends on nothing. With the feature `data`, which only tools use, it has the tables of all languages.
 - For the notices in `mosaic_rt`: a program with one of its functions contains data from CLDR, under the license in `crates/mosaic_locale/data/LICENSE-UNICODE`. "Unicode data" is there already, with other years in the copyright (2004–2026).
