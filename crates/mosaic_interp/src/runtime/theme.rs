@@ -384,7 +384,6 @@ fn theme_moved(item: &Item) {
 pub(super) fn scope_moved(scope: &Rc<Scope>) {
     if scope.inst.is_some() {
         super::changes::mark(scope, &scope.plan.theme_readers);
-        super::changes::touch(scope);
     } else {
         expect_theme(scope);
     }

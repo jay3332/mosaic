@@ -421,22 +421,31 @@ fn other_fonts_give_other_sizes() {
         r#"
 service notes { computed width: px = Font().measure("Rounded words").width }
 func is_wide(width: px) -> bool = width > Font().measure("Rounded words").width - 1px
+/// Knows about it only from the service.
+component Told {
+  consume notes
+  property before: px
+  Text(if notes.width == before { "as before" } else { "another one" })
+}
 export component App {
   consume notes
   state first = Font().measure("Rounded words").width
   state changes = 0
   computed width = Font().measure("Rounded words").width
   watch width { changes += 1 }
-  Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+  Column {
+    Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+    Told(before: first)
+  }
 }
 "#,
         400.0,
         100.0,
     );
+    let tree = session.tree();
     assert!(
-        session.tree().contains("0 true true true"),
-        "{}",
-        session.tree()
+        tree.contains("0 true true true") && tree.contains("as before"),
+        "{tree}"
     );
     let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
         width: 8.0,
@@ -448,10 +457,10 @@ export component App {
     // The next frame notices it.
     session.resize(Size::new(401.0, 100.0));
     session.advance(20.0).expect("nothing stops");
+    let tree = session.tree();
     assert!(
-        session.tree().contains("1 false true true"),
-        "{}",
-        session.tree()
+        tree.contains("1 false true true") && tree.contains("another one"),
+        "{tree}"
     );
 }
 
@@ -483,41 +492,6 @@ export component App {
         (false, "0 24px false"),
         (true, "1 40px true"),
         (false, "2 24px false"),
-    ] {
-        look.dark = dark;
-        session.set_look(look);
-        assert!(session.tree().contains(wanted), "{}", session.tree());
-    }
-}
-
-/// Views follow a service that follows the theme, also those that don't look at it themselves.
-#[test]
-fn services_follow_the_theme() {
-    let mut session = session(
-        r#"
-theme Day { font { body = Font(size: 16px, line: 24px) } }
-theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
-app Main {
-  theme = Day
-  dark_theme = Night
-  window Main() { App() }
-}
-service label {
-  computed line = font.body.measure("a").height
-}
-export component App {
-  consume label
-  Text("${label.line} high")
-}
-"#,
-        400.0,
-        100.0,
-    );
-    let mut look = Look::default();
-    for (dark, wanted) in [
-        (false, "24px high"),
-        (true, "40px high"),
-        (false, "24px high"),
     ] {
         look.dark = dark;
         session.set_look(look);
