@@ -651,7 +651,9 @@ impl<'p> Gen<'p> {
         self.frame().is_owner = true;
         let outer = self.frame().owner;
         let made = self.call("child", vec![outer.into()], Span::default());
+        let is_late = self.frame().is_loud();
         let p = self.made("p", made);
+        self.frame().late_owners.extend(is_late.then_some(p));
         self.frame().owner = p;
         outer
     }

@@ -322,7 +322,7 @@ impl<'p> Gen<'p> {
         };
         let open = self.call(open, vec![owner.into(), n, at], node.span);
         // The values that are set later have to be there when the layer opens, which is after the layout.
-        self.once(vec![Stmt::expr(open)]);
+        self.once_owned(vec![Stmt::expr(open)]);
     }
 
     /// A layer that is only there while the pointer rests on what is around it, which is `parent`, or not known if it is the outermost view of a block.
@@ -583,7 +583,7 @@ impl<'p> Gen<'p> {
         if bits == 0 {
             let gone = self.call("gone", vec![owner.into(), share], Span::default());
             stmts.push(Stmt::expr(gone));
-            self.once(stmts);
+            self.once_owned(stmts);
             return;
         }
         let end = self.changing_var("end");
@@ -600,7 +600,7 @@ impl<'p> Gen<'p> {
         let call = js::Expr::call(end.into(), Vec::new(), Span::default());
         let f = js::Func::arrow(Vec::new(), vec![Stmt::expr(call)]);
         let gone = self.call("gone", vec![owner.into(), f.into()], Span::default());
-        self.once(vec![Stmt::expr(gone)]);
+        self.once_owned(vec![Stmt::expr(gone)]);
     }
 
     /// The motion of the theme for transitions that don't say their own.
