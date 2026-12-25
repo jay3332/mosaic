@@ -1,0 +1,88 @@
+//! The rectangle that is drawn to choose notes, and which part of a note a pointer is on.
+
+import note_editing.{highest_note}
+import track.{Note}
+
+/// A place in the piano roll. A key is one high: number 60 goes from 60 down to just above 59.
+export struct Spot {
+  tick: float
+  key: float
+}
+
+/// Ticks from left to right, and keys from the top down to just above the bottom.
+export struct Region {
+  from: int
+  to: int
+  top: int
+  bottom: int
+
+  /// The smallest region of whole keys with both spots in it. It may reach one below the lowest key.
+  static func between(a: Spot, b: Spot) -> Region = Region(
+    from: max(min(a.tick, b.tick).floor(), 0),
+    to: max(max(a.tick, b.tick).floor(), 0),
+    top: max(a.key, b.key).ceil().clamp(-1, highest_note),
+    bottom: min(a.key, b.key).floor().clamp(-1, highest_note),
+  )
+
+  computed is_empty: bool = from == to || top == bottom
+  computed length: int = to - from
+
+  func moved(ticks: int, keys: int) -> Region =
+    Region(from: from + ticks, to: to + ticks, top: top + keys, bottom: bottom + keys)
+
+  /// Notes that are only partly inside count too.
+  func holds(note: Note) -> bool =
+    from < note.end && note.tick < to && bottom < note.number && note.number - 1 < top
+
+  func contains(spot: Spot) -> bool =
+    float(from) <= spot.tick && spot.tick <= float(to) && float(bottom) <= spot.key && spot.key <= float(top)
+}
+
+/// Where something is taken hold of: at one of its ends, or between them.
+export enum Edge {
+  case left
+  case center
+  case right
+}
+
+/// How far an edge reaches inwards. A finger covers more than a mouse.
+export const edge_reach: float = 8.0
+export const touch_reach: float = 16.0
+
+/// The part of something from `x` on that a pointer is on. Of something short, a third is left for its middle.
+export func edge_at(pointer: float, x: float, width: float, reach: float = edge_reach) -> Edge {
+  let size = min(width / 3.0, reach)
+  if pointer < x + size { return .left }
+  return if pointer < x + width - size { .center } else { .right }
+}
+
+test "a region has whole keys" {
+  let region = Region.between(Spot(tick: 100.0, key: 60.3), Spot(tick: 20.0, key: 58.7))
+  expect region == Region(from: 20, to: 100, top: 61, bottom: 58)
+  expect !region.is_empty
+  expect Region.between(Spot(tick: 5.0, key: 60.5), Spot(tick: 5.0, key: 60.5)).is_empty
+}
+
+test "a region stays in the song" {
+  let region = Region.between(Spot(tick: -50.0, key: 140.0), Spot(tick: 10.0, key: -9.0))
+  expect region == Region(from: 0, to: 10, top: 127, bottom: -1)
+}
+
+test "a region holds notes that are partly in it" {
+  let region = Region(from: 100, to: 200, top: 62, bottom: 60)
+  let note = (tick: int, duration: int, number: int) => Note(tick: tick, duration: duration, number: number)
+  expect region.holds(note(50, 51, 61))
+  expect !region.holds(note(50, 50, 61))
+  expect region.holds(note(199, 10, 62))
+  expect !region.holds(note(200, 10, 62))
+  expect !region.holds(note(150, 10, 60))
+  expect !region.holds(note(150, 10, 63))
+}
+
+test "the ends of a note" {
+  expect [100.0, 107.0, 108.0, 191.0, 192.0].map(x => edge_at(x, 100.0, 100.0))
+    == [Edge.left, .left, .center, .center, .right]
+  // 12 wide: 4 for each part.
+  expect [3.0, 4.0, 7.0, 8.0].map(x => edge_at(x, 0.0, 12.0)) == [Edge.left, .center, .center, .right]
+  expect edge_at(12.0, 0.0, 100.0, touch_reach) == .left
+}

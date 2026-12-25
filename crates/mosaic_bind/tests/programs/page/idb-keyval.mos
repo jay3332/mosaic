@@ -1,0 +1,26 @@
+import idb_keyval.{ createStore, del, get, js_json, js_value, set, JsValue }
+
+async func run_store() -> string needs { } {
+  let store = createStore("test", "values")
+  let _ = await set("a", js_value("""{"b": 1}"""), store)
+  let there = shown(await get("a", store))
+  let _ = await del("a", store)
+  let after = shown(await get("a", store))
+  return "$there $after"
+}
+
+func shown(it: Result<JsValue?, string>) -> string {
+  return match it {
+    case ok(value) => json(value)
+    case error(problem) => problem
+  }
+}
+
+func json(value: JsValue?) -> string {
+  return match value {
+    case none => "none"
+    case it => js_json(it) ?? ""
+  }
+}
+
+// run_store: {"b":1} none

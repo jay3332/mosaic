@@ -14,11 +14,11 @@ The articles, the people and the comments of the demo are written for this port,
 | --- | --- | --- | --- |
 | Original, app | 33 `.elm` files in `src/` | 5,794 | 3,726 |
 | Original, tests | `tests/RoutingTests.elm` | 100 | 72 |
-| Mosaic, app | 26 files in `src/`, without the `test` blocks | | 2,330 |
+| Mosaic, app | 26 files in `src/`, without the `test` blocks | | 2,318 |
 | Mosaic, demo server and its articles | `demo.mos`, `demo_server.mos`, `demo_articles.mos`, `demo_people.mos` | | 743 |
-| Mosaic, tests | `markdown_tests.mos`, `server_tests.mos`, `screen_tests.mos`, and the `test` blocks in the other files | | 750 |
+| Mosaic, tests | `markdown_tests.mos`, `server_tests.mos`, `screen_tests.mos`, and the `test` blocks in the other files | | 779 |
 
-All files of `src/` together have 4,552 lines. About 600 lines of the app read and show Markdown, for which the original uses a package.
+All files of `src/` together have 4,573 lines. About 600 lines of the app read and show Markdown, for which the original uses a package.
 
 ## Try it
 
@@ -105,10 +105,10 @@ Kept, although it surprises:
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes, `use` and `app` yet.
-- There are 71 tests. **57 have run and pass.** 12 of them send what the app sends to the demo server and read the answers as the app does: accounts, lists, pages, hearts, following, articles, comments and settings. 13 are about Markdown.
-- **14 haven't run, because they render, and nothing can run those yet.** Names and types in them were checked as far as possible in a copy where each test is a function.
-- The nine tests of the original are one here, "addresses". The original reads addresses, and this app writes them, so it is the other direction. Reading is the work of the router, which has no test here.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
+- There are 72 tests, and all of them pass. 12 of them send what the app sends to the demo server and read the answers as the app does: accounts, lists, pages, hearts, following, articles, comments and settings. 13 are about Markdown.
+- 15 of them render: the lists and their tabs, an article with its heart and its comments, deleting an article, signing in, what strangers see, the signs of waiting and of failing, and what Markdown looks like.
+- The nine tests of the original read addresses. "every address leads to its screen" does that here: it opens the app at each address and looks at what the window is called. "addresses" is the other direction, in which the app writes them.
 - The app was painted by a tool of this repository that isn't finished, with clicks and typing. All screens were looked at in a width of 1280 and 390 pixels, in light and in dark, and the first screen and the form for signing in at 320 as well. What was tried there: signing in with wrong and right passwords, a new account, tags, pages, hearts, following, comments, publishing, changing and deleting an article, the settings, unknown addresses, a server that is slow or refuses, no articles, 1,000 articles, and names of 80 letters.
 - That tool painted all text without serifs, so nobody has seen the titles and the articles in the letters that the theme asks for.
 - The app hasn't run in a browser or as a program of its own.

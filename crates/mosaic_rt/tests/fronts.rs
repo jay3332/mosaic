@@ -344,8 +344,8 @@ fn a_terminal() {
         .env("MOSAIC_DATA", &data);
     // There is no display, so nothing has to be said.
     let (mut terminal, mut running) = Terminal::new(&mut command);
+    // The first field has the focus from the beginning.
     terminal.until("What needs doing?");
-    terminal.press("\t");
     terminal.press("Feed the cat");
     terminal.until("cat");
     terminal.press("\r");

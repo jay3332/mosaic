@@ -1,0 +1,154 @@
+enum Status {
+  case open
+  case waiting
+  case solved
+  computed title: string = match self {
+    case open => "Open"
+    case waiting => "Waiting"
+    case solved => "Solved"
+  }
+}
+
+struct Reply { who: string, text: string }
+
+struct Ticket {
+  id: string
+  title: string
+  who: string
+  age: string
+  status: Status
+  text: string
+  replies: List<Reply> = []
+}
+
+export component Main {
+  state tickets: List<Ticket> = [
+    Ticket(
+      id: "318",
+      title: "The invoice shows the old address",
+      who: "Ana de Vries",
+      age: "12 min",
+      status: .open,
+      text: "We moved in March, and invoice 2041 still goes to Prinsengracht. Can you send it again?",
+      replies: [Reply("Tom Okafor", "I changed the address. The new invoice is on its way.")],
+    ),
+    Ticket(
+      id: "317",
+      title: "Can’t sign in after the update",
+      who: "Jonas Weber",
+      age: "1 h",
+      status: .open,
+      text: "It says that my key isn’t known. It worked yesterday.",
+    ),
+    Ticket(
+      id: "312",
+      title: "Export of all orders as a spreadsheet",
+      who: "Mira Schulz",
+      age: "Yesterday",
+      status: .waiting,
+      text: "The tax office wants one line for each item.",
+    ),
+  ]
+  state status: Status = .open
+  state query = ""
+  state chosen = ""
+  state draft = ""
+
+  computed shown = tickets.filter(t => t.status == status && t.title.lower().contains(query.trim().lower()))
+  computed at = tickets.find_index(t => t.id == chosen)
+
+  func reply() {
+    if let i = at, draft.trim() != "" {
+      tickets[i].replies.push(Reply("You", draft.trim()))
+      tickets[i].status = .waiting
+      status = .waiting
+      draft = ""
+    }
+  }
+
+  SidebarLayout(
+    title: "Help desk",
+    navigation: Column(gap: space.xxs) {
+      NavItem("Tickets", href: "/", icon: .inbox, count: tickets.filter(t => t.status == .open).count)
+      NavItem("Customers", href: "/customers", icon: .users)
+      NavItem("Answers", href: "/answers", icon: .book_open)
+    },
+  ) {
+    DetailLayout(
+      title: if let i = at { "Ticket ${tickets[i].id}" } else { "" },
+      open: at != none,
+      details: details(),
+      actions: Column(width: .fill) {
+        TextArea(
+          label: "Your reply",
+          hide_label: true,
+          placeholder: "Write a reply",
+          rows: 2,
+          enter_submits: true,
+          value: bind draft,
+          on submit => reply(),
+        )
+      },
+      on close => chosen = "",
+    ) {
+      Column(width: .fill, height: 100%) {
+        Bar(title: "Tickets") {
+          Segments(label: "Which tickets", options: Status.cases, name: s => s.title, value: bind status)
+        }
+        Scroll(fill: true) {
+          Column(pad: space.lg, gap: space.lg) {
+            SearchField(label: "Search tickets", value: bind query)
+            RowList(
+              label: "Tickets",
+              items: shown,
+              key: t => t.id,
+              row: t => ListRow(title: t.title, text: t.who, lead: Avatar(name: t.who)) { Text(t.age) },
+              empty: EmptyState(
+                title: "Nothing here",
+                text: "No ticket fits what you are looking for.",
+                icon: .inbox,
+              ),
+              selectable: true,
+              selected: chosen,
+              on select(t) => chosen = t.id,
+            )
+          }
+        }
+      }
+    }
+  }
+
+  func details() -> View {
+    if let i = at {
+      let t = tickets[i]
+      Column(gap: space.lg) {
+        Heading(t.title, level: 3)
+        message(t.who, t.text)
+        for r in t.replies { message(r.who, r.text) }
+      }
+    }
+  }
+
+  func message(who: string, text: string) -> View = Row(gap: space.md, align: .start) {
+    Avatar(name: who)
+    Column(fill: true, gap: space.xxs) {
+      Text(who, font: font.label)
+      Text(text)
+    }
+  }
+}
+
+test "an answer lets the ticket wait" {
+  let view = render Main() at (1280px, 800px)
+  view.find_all(.option)[0].click()
+  view.find(.text_field, "Your reply").type("It is on its way again")
+  view.press(.enter)
+  expect view.text.contains("It is on its way again")
+  expect view.find(.radio, "Waiting").checked
+}
+
+test "finds a ticket by its title" {
+  let view = render Main()
+  view.find(.search_field, "Search tickets").type("sign in")
+  expect view.find_all(.option).count == 1
+}

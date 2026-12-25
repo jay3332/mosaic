@@ -1,0 +1,77 @@
+//! What a monitor says after a check: whether it is down at once or asked again first, who wants to know, and when the next check is.
+
+import checks.{Answer}
+import monitor.{Monitor}
+import status.{Beat, Status}
+import words.{under_maintenance}
+
+/// A beat, and what follows from it.
+export struct Outcome {
+  beat: Beat
+  /// The person is told.
+  notifies: bool
+  /// Until the next check, from the moment this one began.
+  wait: Duration
+}
+
+/// True for beats that belong in the table of events. Going to and coming from "pending" is no news, but falling from there is.
+export func is_important(previous: Status?, now: Status) -> bool = match (previous, now) {
+  case (none, _) => true
+  case (.pending, .down) => true
+  case (.pending, _) | (_, .pending) => false
+  case (before, after) => before != after
+}
+
+/// True for beats that somebody is told about: never when maintenance begins, or when it ends well.
+export func is_worth_telling(previous: Status?, now: Status) -> bool = match (previous, now) {
+  case (none, _) => true
+  case (.up, .down) | (.down, .up) | (.pending, .down) | (.maintenance, .down) => true
+  case _ => false
+}
+
+/// The next beat. `answer` is none while the monitor is under maintenance, because nobody is asked then.
+export func next_beat(monitor: Monitor, previous: Beat?, answer: Answer?, at: Instant) -> Outcome {
+  let (status, message, retries) = settle(monitor, answer, previous?.retries ?? 0)
+  return conclude(
+    monitor,
+    previous,
+    Beat(status, at: at, message: message, ping: answer?.ping, retries: retries),
+  )
+}
+
+func settle(monitor: Monitor, answer: Answer?, retries: int) -> (Status, string, int) {
+  let found = answer else { return (.maintenance, under_maintenance, 0) }
+  let status = if monitor.is_upside_down { found.status.flipped } else { found.status }
+  if !(status is .down) { return (status, found.message, 0) }
+  let message = if monitor.is_upside_down { "Flip UP to DOWN" } else { found.message }
+  if found.is_final { return (.down, message, 0) }
+  // The tries go on being counted while it is down
+  return (if retries < monitor.pace.max_retries { .pending } else { .down }, message, retries + 1)
+}
+
+/// Whether a new beat is important, who is told, and how long to wait after it.
+export func conclude(monitor: Monitor, previous: Beat?, new: Beat) -> Outcome {
+  let pace = monitor.pace
+  var beat = new.with(important: is_important(previous?.status, new.status), downs: previous?.downs ?? 0)
+  var notifies = false
+  if beat.important {
+    // Nobody has to hear that something new works
+    notifies = is_worth_telling(previous?.status, beat.status) && (previous != none || beat.status is .down)
+    beat.downs = 0
+  } else if beat.status is .down && pace.resend_every > 0 {
+    beat.downs += 1
+    if beat.downs >= pace.resend_every {
+      notifies = true
+      beat.downs = 0
+    }
+  }
+  let seconds =
+    if beat.status is .pending && pace.retry_interval > 0 { pace.retry_interval } else { pace.interval }
+  return Outcome(beat, notifies: notifies, wait: 1s * seconds)
+}
+
+/// The words of a notification.
+export func notice(monitor: Monitor, beat: Beat) -> (string, string) = (
+  "[${monitor.name}] [${if beat.status is .up { "✅ Up" } else { "🔴 Down" }}]",
+  if beat.message == "" { "N/A" } else { beat.message },
+)

@@ -22,7 +22,7 @@ func f(length: px) -> float = length
 >>   note: `radians()` gives the number of radians
 >>   fix (likely): divide by a unit: the number of `deg`: 2:29 `float(y.asin())` -> `y.asin() / 1deg`
 >> type.operator 3:27 `y.acos() + float.pi`: `+` doesn't work between a `deg` and a `float`
->>   fix (likely): make the number a `deg`: 3:38 `float.pi` -> `deg(float.pi)`
+>>   fix (likely): make an angle of the radians: 3:38 `float.pi` -> `deg.radians(float.pi)`
 >> type.unknown_member 4:37 `radians`: `float` has no member `radians`
 >> type.mismatch 5:31 `90deg`: this is a `deg`, and a `float` is expected
 >>   note: `radians()` gives the number of radians

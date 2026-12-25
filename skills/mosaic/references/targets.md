@@ -31,7 +31,8 @@ A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii
 
 - Only what depends on a changed value runs again. There is nothing to memoize.
 - Long lists: `Scroll { Column(lazy: true) { for … key … } }` makes only what is near the visible part. Items far away lose their state, so keep what the user did to an item (expanded, typed, chosen) outside of it.
-- Put heavy work into a `computed`: it runs once per change.
+- Put heavy work into a `computed`: it runs once per change. A large value that is only handed on is a `func`, because a `computed` is compared after each change.
+- Writing an equal struct or list to a `state` still works out all that reads it. In a loop write `if next != smoke { smoke = next }`.
 - `animate`, `enter` and `when` rules don't run program code. Don't animate with `clock.frame()` what they can do.
 - For hot loops there is `kernel`: a simple `reference`, and faster versions that are checked against it.
 

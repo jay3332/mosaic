@@ -1,0 +1,198 @@
+//! JSON of a form that nobody knows beforehand. The library reads JSON only into types that were written for it.
+
+import json
+
+export enum Json {
+  case nothing
+  case truth(bool)
+  case number(float)
+  case text(string)
+  case list(List<Json>)
+  /// In the order of the text.
+  case object(List<(string, Json)>)
+
+  /// Reads a whole text.
+  static func parse(text: string) -> Result<Json, string> {
+    var reader = Reader(text.chars())
+    let value = reader.value(0)?
+    reader.skip_spaces()
+    return if reader.at < reader.chars.count { .error(reader.surprise()) } else { .ok(value) }
+  }
+
+  func get(name: string) -> Json? = match self {
+    // The last one counts, as in JavaScript
+    case object(fields) => fields.filter(f => f.0 == name).last.map(f => f.1)
+    case _ => none
+  }
+
+  /// On one line.
+  computed compact: string = match self {
+    case nothing => "null"
+    case truth(yes) => "$yes"
+    case number(n) => "$n"
+    case text(t) => json.encode(t)
+    case list(items) => "[${items.map(i => i.compact).join(",")}]"
+    case object(fields) => "{${fields.map(f => "${json.encode(f.0)}:${f.1.compact}").join(",")}}"
+  }
+
+  /// With a line for each value, four spaces further in than what it is in.
+  func pretty(depth: int = 0) -> string {
+    let (outer, inner) = ("    ".repeated(depth), "    ".repeated(depth + 1))
+    let block = (open: string, lines: List<string>, close: string) =>
+      "$open\n${lines.map(l => "$inner$l").join(",\n")}\n$outer$close"
+    return match self {
+      case list(items) if !items.is_empty => block("[", items.map(i => i.pretty(depth + 1)), "]")
+      case object(fields) if !fields.is_empty =>
+        block("{", fields.map(f => "${json.encode(f.0)}: ${f.1.pretty(depth + 1)}"), "}")
+      case _ => compact
+    }
+  }
+}
+
+struct Reader {
+  chars: List<char>
+  at: int = 0
+
+  computed next: char? = chars.get(at)
+
+  func surprise() -> string =
+    if let c = next { "Unexpected \"$c\" at position $at" } else { "The text ends too early" }
+
+  mutating func skip_spaces() {
+    while next == ' ' || next == '\n' || next == '\r' || next == '\t' { at += 1 }
+  }
+
+  mutating func take(word: string) -> bool {
+    if string.from_chars(chars.slice(at, at + word.count)) != word { return false }
+    at += word.count
+    return true
+  }
+
+  mutating func value(depth: int) -> Result<Json, string> {
+    if depth > 200 { return .error("There are too many lists in lists") }
+    skip_spaces()
+    if take("null") { return .ok(.nothing) }
+    if take("true") { return .ok(.truth(true)) }
+    if take("false") { return .ok(.truth(false)) }
+    if take("[") { return items(depth) }
+    if take("{") { return fields(depth) }
+    if next == '"' { return .ok(.text(text()?)) }
+    return .ok(.number(number()?))
+  }
+
+  mutating func items(depth: int) -> Result<Json, string> {
+    var found: List<Json> = []
+    skip_spaces()
+    if take("]") { return .ok(.list(found)) }
+    while true {
+      found.push(value(depth + 1)?)
+      skip_spaces()
+      if take("]") { return .ok(.list(found)) }
+      if !take(",") { return .error(surprise()) }
+    }
+  }
+
+  mutating func fields(depth: int) -> Result<Json, string> {
+    var found: List<(string, Json)> = []
+    skip_spaces()
+    if take("}") { return .ok(.object(found)) }
+    while true {
+      skip_spaces()
+      if next != '"' { return .error(surprise()) }
+      let name = text()?
+      skip_spaces()
+      if !take(":") { return .error(surprise()) }
+      found.push((name, value(depth + 1)?))
+      skip_spaces()
+      if take("}") { return .ok(.object(found)) }
+      if !take(",") { return .error(surprise()) }
+    }
+  }
+
+  /// A text in quotes. What stands behind a backslash is read by the library.
+  mutating func text() -> Result<string, string> {
+    let start = at
+    at += 1
+    while let c = next, c != '"' {
+      if c.code < 32 { return .error(surprise()) }
+      at += if c == '\\' { 2 } else { 1 }
+    }
+    if next == none { return .error(surprise()) }
+    at += 1
+    return json.decode<string>(string.from_chars(chars.slice(start, at))).map_error(e => e.message)
+  }
+
+  mutating func number() -> Result<float, string> {
+    let start = at
+    if next == '-' { at += 1 }
+    let first = at
+    let whole = digits()
+    // `01` is no number, and neither is `.5`
+    if whole == 0 || (whole > 1 && chars[first] == '0') {
+      at = first
+      return .error(surprise())
+    }
+    if next == '.' {
+      at += 1
+      if digits() == 0 { return .error(surprise()) }
+    }
+    if next == 'e' || next == 'E' {
+      at += 1
+      if next == '+' || next == '-' { at += 1 }
+      if digits() == 0 { return .error(surprise()) }
+    }
+    return float.parse(string.from_chars(chars.slice(start, at))).ok_or(surprise())
+  }
+
+  mutating func digits() -> int {
+    let start = at
+    while next?.is_digit() ?? false { at += 1 }
+    return at - start
+  }
+}
+
+test "every kind of value can be read and written" {
+  for text in [
+    "null",
+    "true",
+    "false",
+    "21",
+    "-0.5",
+    "\"a\\n\\\"b\\\"\"",
+    "[]",
+    "{}",
+    "[1,[2,3],{\"a\":null}]",
+  ] {
+    expect Json.parse(text).map(j => j.compact) == .ok(text)
+  }
+  expect Json.parse(" { \"a\" : [ 1e3 , \"\\u00e9\" ] } ").map(j => j.compact) == .ok("{\"a\":[1000,\"é\"]}")
+}
+
+test "what is no JSON says where" {
+  expect Json.parse("{\"a\": 1,}") is .error("Unexpected \"}\" at position 8")
+  expect Json.parse("not json") is .error("Unexpected \"n\" at position 0")
+  expect Json.parse("[1") is .error("The text ends too early")
+  for text in ["", "01", ".5", "1.", "[1 2]", "{a: 1}", "\"a", "1 2", "'a'", "tru"] {
+    expect Json.parse(text) is .error(_)
+  }
+}
+
+test "beautified as with four spaces" {
+  let value = Json.parse("{\"a\":[1,{\"b\":[]}],\"c\":\"d\"}")
+  expect value.map(v => "${v.pretty()}\n")
+    == .ok("""
+      {
+          "a": [
+              1,
+              {
+                  "b": []
+              }
+          ],
+          "c": "d"
+      }
+      """)
+}
+
+test "the last of two fields with one name counts" {
+  expect Json.parse("{\"a\":1,\"a\":2}").map(v => v.get("a")) == .ok(.number(2.0))
+}

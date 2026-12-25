@@ -1,0 +1,715 @@
+// Puts the page together: the program on the left, what is known about it on the right, and the compiler behind both.
+import { start } from '../compiler/index.js';
+import { bytes as allBytes, web } from '../made/about.js';
+import { examples } from '../made/programs.js';
+import { AddressError, pack, unpack } from './address.js';
+import { drawIcons, get, make, say, setIcon, withCode } from './dom.js';
+import { Editor, moveMarks } from './editor.js';
+import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setItem } from './keep.js';
+import { Preview, wasStuck } from './preview.js';
+import { ProblemList, summary } from './problems.js';
+import { ProgramMenu } from './programs.js';
+import { showFormatted, showOutline, showOutput } from './result.js';
+import { makeSplit } from './split.js';
+
+/** @typedef {import('../compiler/index.js').Problem} Problem */
+/** @typedef {import('../compiler/index.js').Problems} Problems */
+/** @typedef {{ from: number, to: number, text: string }} Change */
+
+/** The name of the file for the compiler. */
+const FILE = 'main.mos';
+/** So long after the last key, what is found is shown. Before that, half a word would be a mistake again and again. */
+const PAUSE = 400;
+/** Milliseconds after which a stop in the loading is worth a word. */
+const PATIENCE = 15_000;
+
+const theme = /** @type {any} */ (window).theme;
+const isMac = /Mac|iP(hone|ad)/.test(navigator.platform), hasFinger = matchMedia('(pointer: coarse)'), isNarrow = matchMedia('(max-width: 59.99em)');
+
+drawIcons(document);
+
+// ---- The program
+
+/**
+ * What is open. `id` is there if it is kept in this browser, and `example` if it began as one of ours.
+ * @type {{ title: string, original: string, id?: string, example?: string, isForeign?: boolean, isFresh?: boolean }}
+ */
+let now = { title: '', original: '' };
+let isOpening = false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let keeping;
+
+/** @param {typeof now & { text?: string }} program */
+const open = ({ text, ...program }) => {
+  keep();
+  now = program;
+  isOpening = true;
+  editor.open(text ?? program.original);
+  isOpening = false;
+  check();
+  preview.stop();
+  shown.clear();
+  waitForResult();
+  showName();
+  if (!program.isForeign) setItem('last', program.id ?? `example:${program.example ?? ''}`);
+};
+const showName = () => {
+  const { title, id, isForeign } = now;
+  get('name').replaceChildren(title || 'Program', id ? make('small', {}, ' yours') : isForeign ? make('small', {}, ' from a link') : '');
+};
+/** The page has another program in its address than the one that is open. */
+const clearAddress = () => {
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+};
+
+/** @param {string} name */
+const openExample = name => {
+  const example = examples.find(example => example.name === name) ?? examples[0];
+  open({ title: example.title, original: example.text, example: example.name });
+};
+/** @param {string} id */
+const openKept = id => {
+  const program = getProgram(id);
+  if (!program) return false;
+  open({ title: program.title, original: program.text, id });
+  return true;
+};
+
+/** Once is enough. */
+let isWarned = false;
+/** Keeps the program in this browser, once somebody has changed it. */
+const keep = () => {
+  clearTimeout(keeping);
+  keeping = undefined;
+  const { text } = editor;
+  if (!now.id || text === now.original && !now.isFresh) return;
+  if (now.isFresh && (text === now.original || !text.trim())) {
+    // It is what it was again, so there is nothing to keep.
+    dropProgram(now.id);
+    now.id = undefined;
+    if (now.example) setItem('last', `example:${now.example}`);
+  } else {
+    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
+    setItem('last', now.id);
+  }
+  showName();
+};
+const edited = () => {
+  if (!now.id && editor.text !== now.original) {
+    now.id = newId();
+    now.isFresh = true;
+    // From here on it is somebody's own.
+    if (now.isForeign || !now.title) now.title = titleOf(editor.text);
+    clearAddress();
+    showName();
+  }
+  clearTimeout(keeping);
+  keeping = setTimeout(keep, 300);
+};
+/** What a program is called that has no name: how it describes itself, or its first component. @param {string} text */
+const titleOf = text => {
+  const [, about] = /^\/\/! *(.+?)[.:]?\s*$/.exec(text.split('\n', 1)[0]) ?? [], [, name] = /\bcomponent\s+(\p{Lu}[\p{L}\p{N}_]*)/u.exec(text) ?? [];
+  return about && about.length <= 40 ? about : about ? `${about.slice(0, 38).trimEnd()}…` : name && name !== 'App' ? name : 'Program';
+};
+addEventListener('pagehide', keep);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && keeping) keep();
+});
+
+const menu = new ProgramMenu({
+  open: ({ name }) => {
+    clearAddress();
+    openExample(name);
+    editorFirst();
+  },
+  openKept: id => {
+    clearAddress();
+    openKept(id);
+    editorFirst();
+  },
+  drop: id => {
+    const program = getProgram(id);
+    dropProgram(id);
+    if (now.id === id) now.id = undefined, showName();
+    if (program) notice(`${program.title} was deleted.`, { name: 'Undo', do: () => keepProgram(program) });
+  },
+  empty: () => {
+    clearAddress();
+    open({ title: '', original: '' });
+    editorFirst();
+  },
+  now: () => {
+    // What was written just now is in the list too.
+    keep();
+    return now;
+  },
+});
+/** After a choice the program is what counts, but on a phone the keyboard stays away. */
+const editorFirst = () => {
+  if (isNarrow.matches) choose('program');
+  if (!hasFinger.matches) editor.area.focus({ preventScroll: true });
+};
+
+// ---- What is said once
+
+/** @param {string} text @param {{ name: string, do: () => void }} [action] */
+const notice = (text, action) => {
+  const place = get('notice'), [words] = place.children;
+  words.replaceChildren(text, ...action ? [' ', make('button.small', { onclick: () => {
+    place.hidden = true;
+    action.do();
+  } }, action.name)] : []);
+  place.hidden = false;
+  say(text);
+};
+get('notice').lastElementChild.onclick = () => get('notice').hidden = true;
+
+// ---- The compiler
+
+/** @type {ReturnType<typeof start>} */
+let mosaic;
+/** Why there is no compiler. */
+let failure = '';
+let isLoaded = false;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let patience;
+
+const load = () => {
+  const bar = get('loading');
+  failure = '';
+  isLoaded = false;
+  /** @param {number} bytes */
+  const progress = bytes => {
+    if (failure || isLoaded) return;
+    bar.hidden = false;
+    bar.value = Math.min(bytes / allBytes, 1);
+    headline(`Loading the compiler, ${Math.floor(bar.value * 100)} %`);
+    get('again').hidden = true;
+    clearTimeout(patience);
+    patience = setTimeout(() => {
+      headline('The compiler is still loading');
+      get('again').hidden = false;
+    }, PATIENCE);
+  };
+  const compiler = mosaic = start({ progress });
+  progress(0);
+  const done = () => {
+    clearTimeout(patience);
+    bar.hidden = true;
+  };
+  compiler.ready.then(() => {
+    if (compiler !== mosaic) return;
+    done();
+    isLoaded = true;
+    get('again').hidden = true;
+  }, error => {
+    if (compiler !== mosaic) return;
+    done();
+    failure = error.message[0].toUpperCase() + error.message.slice(1);
+    headline(failure);
+    get('again').hidden = false;
+    say(failure);
+    waitForResult();
+  });
+};
+get('again').onclick = () => {
+  mosaic.close();
+  load();
+  waitForResult();
+  check();
+};
+
+const files = () => ({ [FILE]: editor.text });
+/** Asks something about the program. Gives nothing if there is a newer program by then. @template T @param {(files: Record<string, string>) => Promise<T>} question */
+const ask = async question => {
+  const { text } = editor, compiler = mosaic;
+  try {
+    const answer = await question(files());
+    return text === editor.text && compiler === mosaic ? answer : undefined;
+  } catch (/** @type {any} */ error) {
+    if (compiler !== mosaic || error.kind === 'start' || error.kind === 'closed') return;
+    if (text === editor.text) {
+      headline(`No answer: ${error.message}`);
+      say(`The compiler gave no answer: ${error.message}`);
+    }
+  }
+};
+
+// ---- Problems
+
+const nothing = /** @type {Problems} */ ({ ok: true, errors: 0, warnings: 0, fixable: 0, diagnostics: [] });
+/** What is shown. */
+let found = nothing;
+/** An answer that waits until nobody types any more. @type {{ answer: Problems, text: string } | undefined} */
+let waiting;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let pause;
+let typed = -Infinity;
+/** What was said last about problems. */
+let told = '';
+
+const check = async () => {
+  const answer = await ask(files => mosaic.check(files));
+  if (!answer) return;
+  waiting = { answer, text: editor.text };
+  settle();
+};
+const settle = () => {
+  clearTimeout(pause);
+  const left = typed + PAUSE - performance.now();
+  if (left > 0) pause = setTimeout(settle, left);
+  else if (waiting && waiting.text === editor.text) {
+    const { answer } = waiting;
+    waiting = undefined;
+    show(answer);
+  }
+};
+
+/** @param {Problems} answer */
+const show = answer => {
+  found = answer;
+  list.show(answer, editor.text);
+  editor.mark(list.problems.map(({ from, to, severity }) => ({ from, to, kind: severity })).reverse());
+  const { errors, diagnostics, fixable } = answer, all = summary(answer), badge = get('tab-count');
+  headline(all);
+  badge.hidden = !diagnostics.length;
+  badge.textContent = String(diagnostics.length + (answer.omitted ?? 0));
+  badge.classList.toggle('warning', !errors);
+  get('fix-all').hidden = !fixable;
+  get('fix-all').textContent = fixable === 1 ? 'Fix 1' : `Fix all ${fixable}`;
+  get('fix-all').title = 'Make every fix that is certain';
+  get('previous').hidden = get('next').hidden = !diagnostics.length;
+  if (all !== told) say(all);
+  told = all;
+  select();
+  refresh();
+};
+/** The words above the list. With the list closed they are about the problem at the caret. @param {string} text */
+const headline = text => {
+  if (text !== headline.text) hideTip();
+  headline.text = text;
+  tellAtCaret();
+};
+headline.text = '';
+const tellAtCaret = () => {
+  const here = isListOpen() ? undefined : problemAt(editor.selection.start), place = get('problems-text');
+  const text = here && editor.isFocused ? here.message : headline.text;
+  if (place.dataset.text === text) return;
+  place.dataset.text = text;
+  place.replaceChildren(.../** @type {any[]} */ (withCode(text)));
+};
+
+/** @param {number} at */
+const problemAt = at => list.problems.find(({ from, to }) => from <= at && at <= to);
+
+const list = new ProblemList({
+  go: ({ from, to }) => goTo(from, to),
+  explain: code => mosaic.explain(code),
+  fix: async (problem, fix) => {
+    const answer = await ask(files => mosaic.apply(files, fix));
+    if (answer) change(answer.changed, `Done: ${fix.title}`);
+  },
+});
+/** @param {number} from @param {number} [to] */
+const goTo = (from, to = from) => {
+  if (isNarrow.matches) choose('program');
+  // On a phone the keyboard would hide half of what somebody wants to see.
+  if (hasFinger.matches && !editor.isFocused) editor.point(from);
+  else editor.go(from, to);
+};
+
+/** Puts what the compiler has changed into the editor. @param {{ file: string, changes: Change[] }[]} changed @param {string} words */
+const change = (changed, words) => {
+  const [{ changes } = { changes: [] }] = changed.filter(({ file }) => file === FILE);
+  editor.change(changes);
+  say(words.replaceAll('`', ''));
+};
+get('fix-all').onclick = async () => {
+  const answer = await ask(files => mosaic.fix(files));
+  if (!answer) return;
+  change(answer.changed, `Made ${answer.fixed.length === 1 ? 'one fix' : `${answer.fixed.length} fixes`}`);
+  (get('fix-all').hidden ? get('problems-toggle') : get('fix-all')).focus();
+};
+const format = async () => {
+  const answer = await ask(files => mosaic.format(files));
+  if (!answer) return;
+  if (answer.changed.length) change(answer.changed, 'Formatted');
+  else say(answer.errors ? "The program can't be formatted, because it can't be read" : 'The program is formatted already');
+  if (!answer.changed.length && answer.errors) notice("The program can't be formatted, because it can't be read. The problems below say where.");
+};
+get('format').onclick = format;
+
+/** @param {1 | -1} way */
+const step = way => {
+  const { problems } = list, at = editor.selection.start;
+  if (!problems.length) return say(headline.text);
+  const next = way > 0 ? problems.find(({ from }) => from > at) ?? problems[0] : problems.findLast(({ from }) => from < at) ?? problems[problems.length - 1];
+  if (isNarrow.matches) choose('program');
+  editor.go(next.from);
+  showTip([next], next.from);
+  const { line, message } = next;
+  say(`Problem ${problems.indexOf(next) + 1} of ${problems.length}, line ${line}: ${message}`.replaceAll('`', ''));
+};
+get('next').onclick = () => step(1);
+get('previous').onclick = () => step(-1);
+
+const isListOpen = () => !get('program').classList.contains('closed');
+/** @param {boolean} isOpen */
+const openList = isOpen => {
+  get('program').classList.toggle('closed', !isOpen);
+  get('problems-toggle').ariaExpanded = String(isOpen);
+  get('split-problems').tabIndex = isOpen ? 0 : -1;
+  tellAtCaret();
+};
+get('problems-toggle').onclick = () => {
+  openList(!isListOpen());
+  if (!isNarrow.matches) setItem('list', isListOpen() ? undefined : 'closed');
+};
+get('problems-list').addEventListener('keydown', (/** @type {KeyboardEvent} */ event) => {
+  if (event.key === 'Escape') editor.area.focus();
+});
+
+// ---- The message next to a place
+
+const tip = get('tip');
+/** Where the shown one is about. @type {{ from: number, to: number } | undefined} */
+let tipped;
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let resting;
+
+/** @param {Problem[]} problems @param {number} at */
+const showTip = (problems, at) => {
+  tip.replaceChildren(...problems.map(({ message }) => make('p', {}, withCode(message))));
+  tip.hidden = false;
+  tipped = problems[0];
+  const frame = tip.parentElement.getBoundingClientRect(), { left, top, bottom } = editor.rectOf(at), { width, height } = tip.getBoundingClientRect();
+  const isAbove = bottom + height + 8 > frame.bottom && top - height - 4 > frame.top;
+  tip.style.left = `${Math.max(Math.min(left - frame.left - 12, frame.width - width - 12), 12)}px`;
+  tip.style.top = `${isAbove ? top - frame.top - height - 4 : bottom - frame.top + 4}px`;
+};
+const hideTip = () => {
+  clearTimeout(resting);
+  tip.hidden = true;
+  tipped = undefined;
+};
+tip.parentElement.addEventListener('pointermove', (/** @type {PointerEvent} */ event) => {
+  if (event.pointerType !== 'mouse') return;
+  const { clientX, clientY, target } = event;
+  clearTimeout(resting);
+  // The pointer may go into it, to select its words.
+  if (tip.contains(target)) return;
+  resting = setTimeout(() => {
+    const at = event.buttons ? undefined : editor.placeAt(clientX, clientY), here = at === undefined ? [] : list.problems.filter(({ from, to }) => from <= at && (at < to || from === to && at === from));
+    if (!here.length) hideTip();
+    else if (tipped !== here[0]) showTip(here, here[0].from);
+  }, tip.hidden ? 300 : 150);
+});
+tip.parentElement.addEventListener('pointerleave', () => {
+  clearTimeout(resting);
+  if (!tip.hidden) resting = setTimeout(hideTip, 150);
+});
+get('editor').addEventListener('scroll', hideTip, { passive: true });
+
+// ---- The editor
+
+let lastAt = -1;
+const select = () => {
+  const { start } = editor.selection;
+  if (start !== lastAt && tipped && !(tipped.from <= start && start <= tipped.to)) hideTip();
+  lastAt = start;
+  list.highlight(editor.isFocused ? problemAt(start) : undefined);
+  tellAtCaret();
+};
+const editor = new Editor(get('editor'), {
+  change: (change, isTyped) => {
+    typed = isTyped ? performance.now() : -Infinity;
+    list.problems = moveMarks(list.problems, change);
+    hideTip();
+    if (isOpening) return;
+    edited();
+    check();
+  },
+  select,
+});
+
+// ---- The right side
+
+const panes = ['preview', 'outline', 'formatted', 'output'];
+/** The one on the right, and the only one on a phone if it isn't the program. */
+let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getItem('pane')) : web ? 'preview' : 'outline';
+let isProgram = true;
+/** The texts that each pane shows. @type {Map<string, string>} */
+const shown = new Map;
+/** The last program without errors that was made for the preview. @type {import('../compiler/index.js').Page | undefined} */
+let made;
+let isAllowed = false;
+/** Nothing begins by itself after the page has stopped, until somebody wants it to. */
+let isCareful = wasStuck;
+
+const tabs = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[role=tab]')]);
+/** @param {string} name @param {boolean} [isFocused] */
+const choose = (name, isFocused) => {
+  if (name === 'program') isProgram = true;
+  else {
+    isProgram = false;
+    pane = name;
+    setItem('pane', name);
+  }
+  arrange();
+  if (isFocused) get(`tab-${name}`).focus();
+  refresh();
+};
+/** Shows what is chosen, with one pane or two. */
+const arrange = () => {
+  const one = isNarrow.matches, chosen = one && isProgram ? 'program' : pane;
+  document.querySelector('main')?.setAttribute('data-pane', chosen);
+  for (const tab of tabs) {
+    const { pane: name = '' } = tab.dataset, isChosen = name === chosen;
+    tab.ariaSelected = String(isChosen);
+    tab.tabIndex = isChosen ? 0 : -1;
+    tab.setAttribute('aria-controls', name);
+    if (name !== 'program') get(name).hidden = name !== pane;
+  }
+  const program = get('program');
+  if (one) program.setAttribute('role', 'tabpanel'), program.setAttribute('aria-labelledby', 'tab-program'), program.removeAttribute('aria-label');
+  else program.removeAttribute('role'), program.removeAttribute('aria-labelledby'), program.setAttribute('aria-label', 'Program');
+};
+const row = /** @type {HTMLElement} */ (document.querySelector('[role=tablist]'));
+row.addEventListener('click', ({ target }) => {
+  const tab = /** @type {HTMLElement} */ (target).closest('[role=tab]');
+  if (tab instanceof HTMLElement) choose(tab.dataset.pane ?? '');
+});
+row.addEventListener('keydown', event => {
+  const all = tabs.filter(tab => tab.offsetParent), at = all.indexOf(/** @type {any} */ (document.activeElement)), { key } = event;
+  const next = key === 'ArrowRight' ? at + 1 : key === 'ArrowLeft' ? at - 1 : key === 'Home' ? 0 : key === 'End' ? all.length - 1 : undefined;
+  if (next === undefined || at < 0) return;
+  event.preventDefault();
+  choose(all[(next + all.length) % all.length].dataset.pane ?? '', true);
+});
+isNarrow.addEventListener('change', () => {
+  arrange();
+  openList(isNarrow.matches ? false : getItem('list') !== 'closed');
+  refresh();
+});
+get('tab-output').hidden = !web;
+if (!web && pane === 'output') pane = 'outline';
+
+const preview = new Preview({
+  go: (line, column) => {
+    const lines = editor.text.split('\n'), at = lines.slice(0, line - 1).join('\n').length + (line > 1 ? 1 : 0) + column - 1;
+    goTo(Math.min(at, editor.text.length));
+  },
+  again: () => runAgain(),
+});
+
+/** Before there is anything to show. */
+const waitForResult = () => {
+  made = undefined;
+  isAllowed = false;
+  const words = failure ? 'There is nothing to show without the compiler.' : isLoaded ? '' : 'Waits for the compiler.';
+  preview.explain(words, undefined, true);
+  for (const name of panes.slice(1)) {
+    get(name).className = 'pane';
+    get(name).replaceChildren(make('p.quietly', {}, words));
+  }
+};
+
+/** Brings what somebody looks at up to date. */
+const refresh = async () => {
+  const { text } = editor;
+  if (!isLoaded || isNarrow.matches && isProgram || shown.get(pane) === text || waiting) return;
+  const name = pane, element = get(name);
+  if (name === 'outline') {
+    const outline = await ask(files => mosaic.outline(files));
+    if (outline) showOutline(element, outline, ({ from, to }) => goTo(from, to));
+    else return;
+  } else if (name === 'formatted') {
+    const answer = await ask(files => mosaic.format(files));
+    if (!answer) return;
+    showFormatted(element, { text, changed: answer.changed[0], isWrong: !answer.changed.length && !answer.ok && answer.diagnostics.some(({ code }) => code.startsWith('syntax')) }, format);
+  } else {
+    // The one that runs can say where something went wrong. The one to look at is what people would get.
+    const answer = await ask(files => mosaic.compile(files, { dev: name === 'preview' }));
+    if (!answer) return;
+    if (name === 'preview') showProgram(answer);
+    else if (answer.ok) showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer));
+    // With errors, what was there stays until they are gone.
+    else if ('reason' in answer || !element.querySelector('.listing')) element.className = 'pane', element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
+  }
+  shown.set(name, text);
+};
+/** @param {any} answer */
+const sentence = ({ reason, missing }) => {
+  const what = missing.map((/** @type {any} */ { what, line }) => line ? `${what} in line ${line}` : what).join(', ');
+  return `${reason[0].toUpperCase()}${reason.slice(1)}${what ? `: ${what}` : ''}.`;
+};
+
+/** @param {import('../compiler/index.js').Page | import('../compiler/index.js').NotYet | Problems} answer */
+const showProgram = answer => {
+  if (answer.ok) {
+    const { page } = made = /** @type {import('../compiler/index.js').Page} */ (answer);
+    if (preview.isRunning && preview.page === page) preview.state('');
+    // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
+    // read what it is. It could also look like something that it isn't.
+    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain }, true);
+    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain }, true);
+    else run();
+  } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
+  else if (preview.isRunning) preview.state('As it was before the errors');
+  else preview.explain('The program runs here when it has no errors.', undefined, true);
+};
+const run = () => {
+  if (!made) return;
+  // Before anything can go wrong.
+  keep();
+  // A function shows nothing but what it prints.
+  if ('run' in made && made.run) preview.openConsole(true);
+  preview.run(made.page, theme.isDark);
+};
+const runAgain = () => {
+  if (!made) return;
+  isAllowed = true;
+  isCareful = false;
+  run();
+};
+
+// ---- The address
+
+/** Opens what is in the address. Gives whether there was something. */
+const openAddress = async () => {
+  const packed = decodeURIComponent(location.hash.slice(1));
+  if (!packed) return false;
+  if (examples.some(({ name }) => name === packed)) {
+    openExample(packed);
+    return true;
+  }
+  try {
+    const text = await unpack(packed), own = getPrograms().find(program => program.text === text), example = examples.find(example => example.text === text);
+    if (own) openKept(own.id);
+    else if (example) openExample(example.name);
+    else open({ title: titleOf(text), original: text, isForeign: true });
+    return true;
+  } catch (/** @type {any} */ error) {
+    if (!(error instanceof AddressError)) throw error;
+    notice(error.message);
+    return false;
+  }
+};
+addEventListener('hashchange', openAddress);
+
+/** @type {ReturnType<typeof setTimeout> | undefined} */
+let copied;
+const share = async () => {
+  const button = get('share-text');
+  try {
+    const address = new URL(`#${await pack(editor.text)}`, location.href).href;
+    keep();
+    history.replaceState(null, '', address);
+    const long = address.length > 4000 ? ` It has ${address.length.toLocaleString('en')} characters, and some apps cut off long ones.` : '';
+    try {
+      await navigator.clipboard.writeText(address);
+      say(`The link is copied.${long}`);
+      if (long) notice(`The link is copied.${long}`);
+    } catch {
+      return notice(`This browser doesn't let the page copy. The link is in the address bar now.${long}`);
+    }
+    button.textContent = 'Copied';
+    setIcon(get('share'), 'check');
+    clearTimeout(copied);
+    copied = setTimeout(() => {
+      button.textContent = 'Copy link';
+      setIcon(get('share'), 'link');
+    }, 2000);
+  } catch (/** @type {any} */ error) {
+    if (!(error instanceof AddressError)) throw error;
+    notice(error.message);
+  }
+};
+get('share').onclick = share;
+
+// ---- Light and dark
+
+const looks = /** @type {const} */ ({ system: ['monitor', 'as on this device', 'light'], light: ['sun', 'light', 'dark'], dark: ['moon', 'dark', 'system'] });
+const showTheme = () => {
+  const [picture, words] = looks[/** @type {keyof typeof looks} */ (theme.now)];
+  setIcon(get('theme'), picture);
+  get('theme').ariaLabel = get('theme').title = `Colors: ${words}`;
+  preview.setDark(theme.isDark);
+};
+get('theme').onclick = () => {
+  theme.set(looks[/** @type {keyof typeof looks} */ (theme.now)][2]);
+  showTheme();
+  say(get('theme').title);
+};
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', showTheme);
+showTheme();
+
+// ---- Keys
+
+get('help-button').onclick = () => get('help').showModal();
+if (isMac) {
+  for (const key of document.querySelectorAll('kbd')) key.textContent = (key.textContent ?? '').replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧');
+  get('format').title = '⌘ S';
+}
+addEventListener('keydown', event => {
+  const { key, shiftKey, altKey } = event, command = (event.ctrlKey || event.metaKey) && !altKey && !shiftKey;
+  if (key === 'F8') step(shiftKey ? -1 : 1);
+  else if (command && key === 's') format();
+  else if (command && key === 'Enter' && !event.isComposing) {
+    if (web) choose('preview'), runAgain();
+  } else if (command && key === '.') {
+    const at = editor.selection.start, line = editor.lineAt(at), here = problemAt(at) ?? list.problems.find(({ from }) => editor.lineAt(from) === line);
+    if (here) {
+      openList(true);
+      list.focusOn(here);
+    } else say('There is no problem in this line');
+  } else if (key === 'Escape' && !tip.hidden) hideTip();
+  else return;
+  event.preventDefault();
+});
+
+// ---- Room
+
+/** @param {string} name */
+const percent = name => {
+  const [first, second] = name === 'result' ? [get('program').offsetWidth, document.querySelector('.result')?.clientWidth ?? 0] : [document.querySelector('.editor-frame')?.clientHeight ?? 0, get('problems').offsetHeight];
+  return Math.round(first / (first + second) * 1000) / 10 || 50;
+};
+const { style } = document.documentElement;
+makeSplit(get('split-result'), {
+  name: 'result',
+  look: () => ({ at: percent('result'), from: 25, to: 75 }),
+  move: at => {
+    style.setProperty('--left', `${at}fr`);
+    style.setProperty('--right', `${100 - at}fr`);
+  },
+  reset: () => ['--left', '--right'].forEach(name => style.removeProperty(name)),
+});
+makeSplit(get('split-problems'), {
+  name: 'problems',
+  look: () => ({ at: percent('problems'), from: 20, to: 88 }),
+  move: at => style.setProperty('--problems', `${100 - at}%`),
+  reset: () => style.removeProperty('--problems'),
+});
+
+// Safari covers the page with the keyboard and only tells it how much can still be seen. Others make the page smaller, as `interactive-widget` says.
+const { visualViewport } = window;
+const fit = () => {
+  if (!visualViewport || visualViewport.scale > 1.01) return;
+  const { height } = visualViewport;
+  if (innerHeight - height > 60) style.setProperty('--seen', `${height}px`), scrollTo(0, 0);
+  else style.removeProperty('--seen');
+};
+visualViewport?.addEventListener('resize', fit);
+visualViewport?.addEventListener('scroll', fit);
+
+// ---- Begin
+
+arrange();
+openList(isNarrow.matches ? false : getItem('list') !== 'closed');
+load();
+waitForResult();
+if (!await openAddress()) {
+  const last = getItem('last') ?? '';
+  if (!last || last.startsWith('example:') || !openKept(last)) openExample(last.slice(8));
+}

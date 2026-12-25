@@ -6,9 +6,9 @@ use mosaic_ir::const_intrinsics as shared;
 use mosaic_ir::{BinaryOp, Dim};
 use mosaic_scene::Str;
 
-use crate::code::{Step, Text, V};
+use crate::code::{Class, Path, Step, Text, V};
 use crate::value::{compare, room_for};
-use crate::{List, Trap, Value};
+use crate::{List, Map, Trap, Value};
 
 /// Lists with fewer items than this always have room for one more.
 pub(super) const CHECKED_ITEMS: usize = 1 << 24;
@@ -88,111 +88,199 @@ fn decimal(digits: &mut [u8; 20], value: i64) -> &str {
     str::from_utf8(&digits[at..]).unwrap_or_default()
 }
 
+/// Nothing without such an item.
+#[cold]
+#[inline(never)]
+fn outside(list: &List, index: i64) -> Trap {
+    Trap::index(index, list.len())
+}
+
+/// The item of a list, unless it is kept as a byte.
+#[inline]
+pub(super) fn item(list: &List, index: i64) -> Result<&Value, Trap> {
+    // A negative position is far behind the end.
+    list.item(index as usize)
+        .ok_or_else(|| outside(list, index))
+}
+
+/// A number that isn't kept as a value: a byte, if there is one.
+#[inline(never)]
+pub(super) fn byte(list: &List, index: i64) -> Result<u64, Trap> {
+    match list.as_bytes().and_then(|bytes| bytes.get(index as usize)) {
+        Some(byte) => Ok(u64::from(*byte)),
+        None => Err(outside(list, index)),
+    }
+}
+
+/// An item for changing it.
+#[inline]
+pub(super) fn item_mut(list: &mut List, index: i64) -> Result<&mut Value, Trap> {
+    list.item_mut(index as usize)
+        .map_err(|count| Trap::index(index, count))
+}
+
 pub(super) fn set_item(list: &mut List, index: i64, value: Value) -> Result<(), Trap> {
-    if index < 0 || index as usize >= list.len() {
-        return Err(Trap::index(index, list.len()));
+    if index as usize >= list.len() {
+        return Err(outside(list, index));
     }
     list.set(index as usize, value);
     Ok(())
 }
 
-/// A field of a struct or tuple for changing it.
-pub(super) fn field_mut(value: &mut Value, field: u32) -> &mut Value {
-    match value {
-        Value::Struct(parts) => &mut parts.make_mut()[field as usize],
-        other => panic!("{} instead of a struct", other.kind()),
+/// Puts a number into a list.
+#[inline]
+pub(super) fn set_number(list: &mut List, index: i64, class: Class, bits: u64) -> Result<(), Trap> {
+    match list.item_mut(index as usize) {
+        Ok(item) => {
+            class.write(bits, item);
+            Ok(())
+        }
+        Err(_) => set_item(list, index, class.value(bits)),
     }
 }
 
-/// Reads along a path.
-pub(super) fn get(from: &Value, steps: &[Step], n: &[u64], v: &[Value]) -> Result<Value, Trap> {
-    let mut at = from.clone();
-    for step in steps {
-        at = match step {
-            Step::Field(field) => at.as_struct()[*field as usize].clone(),
+/// Goes along a path and shows `f` what is there.
+#[inline]
+pub(super) fn get<R>(
+    from: &Value,
+    path: &Path,
+    n: &[u64],
+    v: &[Value],
+    f: impl FnOnce(&Value) -> R,
+) -> Result<R, Trap> {
+    // What isn't in memory as a value: a byte, or an optional of an optional.
+    let mut made;
+    let mut at = from;
+    for (number, step) in path.steps.iter().enumerate() {
+        at = match *step {
+            Step::Field(field) => at.part(field as usize),
             Step::Index(i) => {
-                let (index, list) = (n[*i as usize] as i64, at.as_list());
-                let item = usize::try_from(index).ok().and_then(|i| list.get(i));
-                item.ok_or_else(|| Trap::index(index, list.len()))?
+                let (index, list) = (n[i as usize] as i64, at.as_list());
+                match list.item(index as usize) {
+                    Some(item) => item,
+                    None => match usize::try_from(index).ok().and_then(|i| list.get(i)) {
+                        Some(byte) => {
+                            made = byte;
+                            &made
+                        }
+                        None => {
+                            let trap = outside(list, index);
+                            return Err(match path.spans.get(number) {
+                                Some(span) => trap.at(*span),
+                                None => trap,
+                            });
+                        }
+                    },
+                }
             }
-            Step::Key(key) => Value::option(at.as_map().get(&v[*key as usize]).cloned()),
+            Step::Key(key) => {
+                made = Value::option(at.as_map().get(&v[key as usize]).cloned());
+                &made
+            }
         };
     }
-    Ok(at)
+    Ok(f(at))
 }
 
 /// Writes along a path. A key that isn't there is added at the end of the path.
-pub(super) fn set(v: &mut [Value], n: &[u64], target: V, s: V, steps: &[Step]) -> Result<(), Trap> {
-    let value = v[s as usize].take();
+pub(super) fn set(
+    v: &mut [Value],
+    n: &[u64],
+    target: V,
+    value: Value,
+    path: &Path,
+) -> Result<(), Trap> {
     let mut root = v[target as usize].take();
-    let result = change(&mut root, steps, n, v, &mut |place| {
-        *place = value.clone();
+    let result = change(&mut root, &path.steps, n, v, |place| place.put(value));
+    v[target as usize].put(root);
+    result
+}
+
+/// The same for a number.
+pub(super) fn set_bits(
+    v: &mut [Value],
+    n: &[u64],
+    target: V,
+    (class, bits): (Class, u64),
+    path: &Path,
+) -> Result<(), Trap> {
+    let mut root = v[target as usize].take();
+    let result = change(&mut root, &path.steps, n, v, |place| {
+        class.write(bits, place)
     });
-    v[target as usize] = root;
+    v[target as usize].put(root);
     result
 }
 
 /// Takes a value out along a path, and leaves nothing there.
-pub(super) fn take(
-    v: &mut [Value],
-    n: &[u64],
-    target: V,
-    d: V,
-    steps: &[Step],
-) -> Result<(), Trap> {
+pub(super) fn take(v: &mut [Value], n: &[u64], target: V, d: V, path: &Path) -> Result<(), Trap> {
     let mut root = v[target as usize].take();
     let mut taken = Value::Void;
-    let result = change(&mut root, steps, n, v, &mut |place| taken = place.take());
-    v[target as usize] = root;
-    v[d as usize] = taken;
+    let result = change(&mut root, &path.steps, n, v, |place| taken = place.take());
+    v[target as usize].put(root);
+    v[d as usize].put(taken);
     result
 }
 
+#[inline]
 fn change(
     root: &mut Value,
     steps: &[Step],
     n: &[u64],
-    v: &mut [Value],
-    f: &mut dyn FnMut(&mut Value),
+    v: &[Value],
+    f: impl FnOnce(&mut Value),
 ) -> Result<(), Trap> {
-    let Some((step, rest)) = steps.split_first() else {
-        f(root);
-        return Ok(());
-    };
-    match step {
-        Step::Field(field) => change(field_mut(root, *field), rest, n, v, f),
-        Step::Index(i) => {
-            let index = n[*i as usize] as i64;
-            let list = root.list_mut();
-            let count = list.len();
-            if index < 0 || index as usize >= count {
-                return Err(Trap::index(index, count));
-            }
-            let index = index as usize;
-            if list.as_bytes().is_some() {
-                let mut item = list.get(index).unwrap_or_default();
-                change(&mut item, rest, n, v, f)?;
-                // What was taken out is written back later.
-                if !matches!(item, Value::Void) {
-                    list.set(index, item);
+    let mut at = root;
+    for (number, step) in steps.iter().enumerate() {
+        match *step {
+            Step::Field(field) => at = at.part_mut(field as usize),
+            Step::Index(i) => {
+                let index = n[i as usize] as i64;
+                let list = at.list_mut();
+                if index as usize >= list.len() {
+                    return Err(outside(list, index));
                 }
-                return Ok(());
+                if list.as_bytes().is_some() {
+                    // The end of the path, because a byte has no parts.
+                    let mut item = list.get(index as usize).unwrap_or_default();
+                    f(&mut item);
+                    // What was taken out is written back later.
+                    if !matches!(item, Value::Void) {
+                        list.set(index as usize, item);
+                    }
+                    return Ok(());
+                }
+                at = item_mut(list, index)?;
             }
-            match list.get_mut(index) {
-                Some(item) => change(item, rest, n, v, f),
-                None => Err(Trap::index(index as i64, count)),
+            Step::Key(key) => {
+                let (key, map) = (&v[key as usize], at.map_mut());
+                let mut f = Some(f);
+                return change_entry(map, key, &steps[number + 1..], n, v, &mut |place| {
+                    if let Some(f) = f.take() {
+                        f(place);
+                    }
+                });
             }
-        }
-        Step::Key(key) => {
-            let key = v[*key as usize].clone();
-            let map = root.map_mut();
-            if let Some(value) = map.get_mut(&key) {
-                return change(value, rest, n, v, f);
-            }
-            let mut value = Value::Void;
-            change(&mut value, rest, n, v, f)?;
-            map.insert(key, value);
-            Ok(())
         }
     }
+    f(at);
+    Ok(())
+}
+
+/// Changes something in the value of a key, or in a new one.
+fn change_entry(
+    map: &mut Map,
+    key: &Value,
+    rest: &[Step],
+    n: &[u64],
+    v: &[Value],
+    f: &mut dyn FnMut(&mut Value),
+) -> Result<(), Trap> {
+    if let Some(value) = map.get_mut(key) {
+        return change(value, rest, n, v, f);
+    }
+    let mut value = Value::Void;
+    change(&mut value, rest, n, v, f)?;
+    map.insert(key.clone(), value);
+    Ok(())
 }

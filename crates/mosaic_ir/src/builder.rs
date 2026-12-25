@@ -223,6 +223,7 @@ impl Builder {
             .collect(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: Span::default(),
         })
     }
@@ -307,6 +308,7 @@ impl Builder {
             locals: b.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 }

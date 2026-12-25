@@ -17,13 +17,15 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 3] = [
+const KNOWN: [(&str, &str); 4] = [
     // It has a hairline below it, in place of an outline.
     ("CommandPalette", "The outline of TextInput"),
     // Only one day of a calendar is reached with Tab. This one alone isn't it.
-    ("DayCell", "Box button \"3 March 2024\" listens to `click`"),
+    ("DateCell", "Box button \"Label\" listens to `click`"),
     // The arrow keys do the same in the field around it.
     ("StepButton", "Box button listens to `click`"),
+    // Drawing by hand needs something to point with.
+    ("App", "Box image \"Drawing with 0 lines\" listens to"),
 ];
 
 fn compile(project: &Project) -> Rc<Program> {
@@ -62,10 +64,11 @@ fn services(program: &Program) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Whether a problem comes from showing something alone, with values that are made up: it has no content or no name, and touches the edge
-/// of the window.
+/// Whether a problem comes from showing something alone, with values that are made up: it has no content or no name, its links are words, and
+/// it touches the edge of the window.
 fn is_from_showing_alone(problem: &Problem) -> bool {
-    matches!(problem.kind, ProblemKind::Empty | ProblemKind::NoName)
+    use ProblemKind::{Empty, Link, NoName};
+    matches!(problem.kind, Empty | NoName | Link)
         || problem.message.starts_with("the window cuts off")
 }
 
@@ -96,6 +99,10 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
             let platform = Box::new(Memory::default());
             let mut session = match Session::start(program.clone(), platform, setup, options()) {
                 Ok(session) => session,
+                // What takes things of any kind needs functions, which can't be made up. The tests of the library show it.
+                Err(why) if comp.name.as_str().contains('<') && why.0.contains("needs a value") => {
+                    break;
+                }
                 Err(why) => {
                     wrong.push(format!("{name}: {why}"));
                     break;

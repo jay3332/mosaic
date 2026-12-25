@@ -1,0 +1,29 @@
+//! One of several things, and a `match` that forgets none.
+
+enum Weather {
+  case sun
+  case rain(hours: int)
+  case snow
+}
+
+// Take a case away, and the compiler says that it is missing.
+func advice(weather: Weather) -> string = match weather {
+  case sun => "Take a hat"
+  case rain(hours) if hours > 3 => "Stay at home"
+  case rain(hours) => "Take a coat, it rains for $hours h"
+  case snow => "Take the sledge"
+}
+
+export component App {
+  state weather: Weather = .sun
+
+  Column(pad: space.xl, gap: space.lg, align: .start) {
+    Text(advice(weather), font: font.heading)
+    Row(gap: space.sm) {
+      Button(on click => weather = .sun) { "Sun" }
+      Button(on click => weather = .rain(hours: 2)) { "Some rain" }
+      Button(on click => weather = .rain(hours: 8)) { "Much rain" }
+      Button(on click => weather = .snow) { "Snow" }
+    }
+  }
+}

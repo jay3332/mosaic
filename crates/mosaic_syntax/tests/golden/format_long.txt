@@ -266,6 +266,8 @@ func g() {
 }
 
 === lists of short values fill the lines
+const words = ["abort", "action", "add", "after", "all", "alter", "always", "analyze", "and", "as", "autoincrement", "attach", "before", "begin"]
+const sentences = ["A sentence that is longer", "yes", "no", "Another one that is longer", "maybe", "A third sentence for the list"]
 const primes: List<int> = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149]
 const signs = [-1, 1,
   -1, 1, 1]
@@ -279,6 +281,18 @@ const colors = [
   #0000ff, #FFFFFF,
 ]
 ---
+const words = [
+  "abort", "action", "add", "after", "all", "alter", "always", "analyze", "and", "as", "autoincrement",
+  "attach", "before", "begin",
+]
+const sentences = [
+  "A sentence that is longer",
+  "yes",
+  "no",
+  "Another one that is longer",
+  "maybe",
+  "A third sentence for the list",
+]
 const primes: List<int> = [
   2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103,
   107, 109, 113, 127, 131, 137, 139, 149,

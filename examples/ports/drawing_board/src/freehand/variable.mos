@@ -1,0 +1,180 @@
+//! The outline of a freehand line that gets thinner with less pressure, from perfect-freehand. Without a pen, a slow
+//! hand presses harder.
+
+import vec.{Vec}
+
+/// A little more than π, so that no cap ends exactly where it began.
+const turn = float.pi + 0.0001
+
+/// How a line is drawn.
+export struct Pen {
+  size: float
+  thinning: float = 0.6
+  smoothing: float = 0.5
+  streamline: float = 0.5
+  /// Works the pressure out from the speed.
+  simulates: bool = true
+
+  /// Half of the thickness at a pressure.
+  func radius(pressure: float) -> float = size * ((0.5 - thinning * (0.5 - pressure)) * float.pi / 2.0).sin()
+
+  /// The pressure after moving on by `distance`.
+  func pressed(before: float, distance: float) -> float {
+    let speed = min(1.0, distance / size)
+    return min(1.0, before + (min(1.0, 1.0 - speed) - before) * (speed * 0.275))
+  }
+}
+
+struct Stop {
+  place: Vec
+  pressure: float
+  /// Back to the stop before it.
+  back: Vec
+  distance: float = 0.0
+  /// From the start to here.
+  length: float = 0.0
+}
+
+func stops(places: List<Vec>, pressures: List<float>, pen: Pen) -> List<Stop> {
+  var input = places
+  if input.count == 2 {
+    // Two points alone would look like a dash.
+    let (from, to) = (places[0], places[1])
+    input = [from, from.toward(to, 0.25), from.toward(to, 0.5), from.toward(to, 0.75), to]
+  }
+  if input.count == 1 { input = [places[0], places[0].plus(Vec(1.0, 1.0))] }
+  let t = 0.15 + (1.0 - pen.streamline) * 0.85
+  var out = [Stop(input[0], pressures.first ?? 0.25, Vec(1.0, 1.0))]
+  var length = 0.0
+  var is_long = false
+  let last = input.count - 1
+  var before = input[0]
+  for i in 1..last {
+    let place = if i == last { input[i] } else { before.toward(input[i], t) }
+    if place == before { continue }
+    let distance = place.distance(before)
+    length += distance
+    if i < last && !is_long {
+      if length < pen.size { continue }
+      is_long = true
+    }
+    let pressure =
+      if places.count == 1 { pressures.first } else if places.count == 2 { none } else { pressures.get(i) }
+    out.push(Stop(place, pressure ?? 0.5, before.minus(place).unit(), distance, length))
+    before = place
+  }
+  out[0].back = out.get(1)?.back ?? .zero
+  return out
+}
+
+/// Around `center`, from the first part of `turns` on.
+func cap(start: Vec, center: Vec, parts: int, turns: float) -> List<Vec> {
+  var out: List<Vec> = []
+  let by = 1.0 / float(parts)
+  var t = by
+  while t <= 1.0 {
+    out.push(start.turned(center, turn * turns * t))
+    t += by
+  }
+  return out
+}
+
+export func variable_outline(places: List<Vec>, pressures: List<float>, pen: Pen) -> List<Vec> {
+  if places.is_empty || pen.size <= 0.0 { return [] }
+  let points = stops(places, if pen.simulates { [] } else { pressures }, pen)
+  let count = points.count
+  let total = points[count - 1].length
+  let apart = (pen.size * pen.smoothing) * (pen.size * pen.smoothing)
+
+  // Lines begin slowly, and would begin thick otherwise.
+  var pressure = points[0].pressure
+  for p in points.take(10) {
+    let here = if pen.simulates { pen.pressed(pressure, p.distance) } else { p.pressure }
+    pressure = (pressure + here) / 2.0
+  }
+
+  var left: List<Vec> = []
+  var right: List<Vec> = []
+  var radius = pen.radius(points[count - 1].pressure)
+  var first_radius: float? = none
+  var before = points[0].back
+  var last_left = points[0].place
+  var last_right = points[0].place
+  var was_corner = false
+  for (i, p) in points.enumerated() {
+    let is_last = i == count - 1
+    // The end of a line is often a tremble.
+    if !is_last && total - p.length < 3.0 { continue }
+    let here = if pen.simulates { pen.pressed(pressure, p.distance) } else { p.pressure }
+    radius = pen.radius(here)
+    if first_radius == none { first_radius = radius }
+    radius = max(0.01, radius)
+
+    let next = points[if is_last { i } else { i + 1 }].back
+    let along = if is_last { 1.0 } else { p.back.dot(next) }
+    let turns_back = along < 0.0
+    if (p.back.dot(before) < 0.0 && !was_corner) || turns_back {
+      let off = before.left.times(radius)
+      var t = 0.0
+      while t <= 1.0 {
+        last_left = p.place.minus(off).turned(p.place, turn * t)
+        last_right = p.place.plus(off).turned(p.place, -turn * t)
+        left.push(last_left)
+        right.push(last_right)
+        t += 1.0 / 13.0
+      }
+      if turns_back { was_corner = true }
+      continue
+    }
+    was_corner = false
+    if is_last {
+      let off = p.back.left.times(radius)
+      left.push(p.place.minus(off))
+      right.push(p.place.plus(off))
+      continue
+    }
+    let off = next.toward(p.back, along).left.times(radius)
+    let (one, other) = (p.place.minus(off), p.place.plus(off))
+    if i <= 1 || last_left.distance_squared(one) > apart {
+      left.push(one)
+      last_left = one
+    }
+    if i <= 1 || last_right.distance_squared(other) > apart {
+      right.push(other)
+      last_right = other
+    }
+    pressure = here
+    before = p.back
+  }
+
+  let (first, end) = (points[0].place, points[count - 1])
+  if count == 1 {
+    let start = first.minus(Vec(-1.0, 1.0).unit().times(first_radius ?? radius))
+    return cap(start, first, 13, 2.0)
+  }
+  // Goes around one and a half times, for lines that end in a sharp turn.
+  let end_start = end.place.plus(end.back.right.times(radius))
+  let end_cap = cap(end_start, end.place, 29, 3.0)
+  return left.concat(end_cap).concat(right.reversed()).concat(cap(right[0], first, 13, 1.0))
+}
+
+test "a line gets thinner when the hand is fast" {
+  let pen = Pen(size: 10.0)
+  let slow = variable_outline((0..60).map(i => Vec(float(i), 0.0)), [], pen)
+  let fast = variable_outline((0..12).map(i => Vec(float(i) * 30.0, 0.0)), [], pen)
+  let thick = (line: List<Vec>) => line.map(p => p.y).max()
+  expect thick(slow) > thick(fast)
+}
+
+test "pressure of a pen decides the thickness" {
+  let pen = Pen(size: 10.0, simulates: false)
+  let places = (0..20).map(i => Vec(float(i) * 10.0, 0.0))
+  let light = variable_outline(places, List.filled(21, 0.1), pen)
+  let hard = variable_outline(places, List.filled(21, 0.9), pen)
+  expect hard.map(p => p.y).max() > 2.0 * light.map(p => p.y).max()
+}
+
+test "nothing and a single point" {
+  expect variable_outline([], [], Pen(size: 10.0)).is_empty
+  expect variable_outline([Vec(3.0, 3.0)], [], Pen(size: 10.0)).count > 10
+}

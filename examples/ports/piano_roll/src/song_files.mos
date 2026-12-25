@@ -1,0 +1,122 @@
+//! Opening and saving songs, and the copy that is kept while someone works.
+
+import editor.{editor}
+import file_names.{file_name, name_of_file}
+import song.{empty_song}
+import song_file.{song_from_midi, song_to_midi}
+
+/// What waits for an answer, because edits would be lost.
+export enum Waiting {
+  case new_song
+  case open_song
+  case dropped(name: string, data: Bytes)
+}
+
+/// A song in the storage: the bytes of its file, and when it was kept.
+struct Kept {
+  midi: Bytes
+  time: float
+}
+
+const kept_key: string = "piano_roll.song"
+
+export service song_files {
+  consume editor
+  consume files
+  consume storage
+  consume clock
+  consume toasts
+
+  state waiting: Waiting? = none
+  /// When the song was kept that the window finds at its start.
+  state found: Instant? = kept(storage.get(kept_key)).map(k => Instant(k.time))
+
+  /// How long ago that was, in words.
+  state found_ago: string = ""
+
+  // Every 10 seconds, but only what isn't saved.
+  mount {
+    if let time = found {
+      found_ago = ago(time, clock.now(), clock.utc_offset(at: time))
+    }
+    while true {
+      await clock.sleep(10s)
+      if !editor.is_saved && found == none {
+        let kept = Kept(midi: song_to_midi(editor.song), time: clock.now().ms)
+        storage.set(kept_key, json.encode(kept))
+      }
+    }
+  }
+
+  func new_song() { ask(.new_song) }
+  func open_song() { ask(.open_song) }
+  func take(name: string, data: Bytes) { ask(.dropped(name: name, data: data)) }
+
+  /// Goes on at once when nothing would be lost.
+  func ask(what: Waiting) {
+    waiting = what
+    if editor.is_saved { go_on() }
+  }
+
+  func cancel() { waiting = none }
+
+  func go_on() {
+    let what = waiting else { return }
+    waiting = none
+    match what {
+      case new_song {
+        forget_kept()
+        editor.open(empty_song())
+      }
+      case open_song => choose()
+      case dropped(name, data) => read(name, data)
+    }
+  }
+
+  async func choose() {
+    for item in await files.choose(types: ["mid", "midi"]) {
+      if let .file(name, data) = item { read(name, data) }
+    }
+  }
+
+  func read(name: string, data: Bytes) {
+    match song_from_midi(data) {
+      case ok(song) {
+        forget_kept()
+        editor.open(if song.name == "" { song.with(name: name_of_file(name)) } else { song }, from_file: name)
+      }
+      case error(problem) => toasts.show("$name can't be opened: ${problem.message}", tone: .danger)
+    }
+  }
+
+  async func save() {
+    let name = file_name(editor.song.name, editor.file)
+    if await files.save_as(name, song_to_midi(editor.song)) {
+      editor.mark_saved(name)
+      forget_kept()
+      toasts.show("Song saved", tone: .success)
+    }
+  }
+
+  // The kept copy
+
+  /// Closes the question. The kept copy stays until something else is kept.
+  func leave() { found = none }
+
+  func forget_kept() {
+    found = none
+    storage.remove(kept_key)
+  }
+
+  func restore() {
+    let bytes = kept(storage.get(kept_key))?.midi ?? []
+    if let .ok(song) = song_from_midi(bytes) {
+      editor.open(song)
+      // It is only in the storage, so it stays there until it is saved.
+      editor.mark_unsaved()
+    }
+    found = none
+  }
+}
+
+func kept(text: string?) -> Kept? = json.decode<Kept>(text ?? "").value

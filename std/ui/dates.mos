@@ -12,6 +12,8 @@ export component Calendar {
   property week_starts: Weekday? = none
   /// Marks days, for example those with events.
   property marked: (Date) -> bool = _ => false
+  /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
+  property allowed: (Date) -> bool = _ => true
   event change(value: Date)
 
   MonthView(
@@ -21,6 +23,7 @@ export component Calendar {
     latest: latest,
     week_starts: week_starts,
     marked: marked,
+    allowed: allowed,
     on change(day) => change(day),
   )
 }
@@ -39,6 +42,7 @@ component MonthView {
   /// The day in the first column. Without it, the one that weeks begin with where the person lives.
   property week_starts: Weekday? = none
   property marked: (Date) -> bool = _ => false
+  property allowed: (Date) -> bool = _ => true
   property takes_focus: bool = false
   event change(value: Date)
   /// Tab goes on to what comes after the calendar.
@@ -48,7 +52,7 @@ component MonthView {
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
   state place: Date = value ?? today
   /// The day the arrow keys start from. Tab reaches it, so it is always one that can be chosen.
-  computed cursor = nearest(place)
+  computed cursor = free(nearest(place))
   computed month = cursor.first_of_month
   computed title = if needs_year { "Choose a year" } else { month.text(.month) }
   computed first_weekday: Weekday = week_starts ?? Locale.current().first_weekday
@@ -99,6 +103,26 @@ component MonthView {
       if day > last { return last }
     }
     return day
+  }
+  func is_free(day: Date) -> bool = day == nearest(day) && allowed(day)
+  /// The day itself, or the next one that can be chosen, or the one before. Where there is none within a year, nothing can be done.
+  func free(day: Date) -> Date {
+    if allowed(day) { return day }
+    for i in 1..366 {
+      if is_free(day.plus_days(i)) { return day.plus_days(i) }
+      if is_free(day.plus_days(-i)) { return day.plus_days(-i) }
+    }
+    return day
+  }
+  /// Goes on in the same direction to a day that can be chosen, and stays if there is none.
+  func move(days: int) {
+    var day = cursor.plus_days(days)
+    for _ in 1..366 {
+      if nearest(day) != day { break }
+      if allowed(day) { return go(day) }
+      day = day.plus_days(if days < 0 { -1 } else { 1 })
+    }
+    if is_free(nearest(day)) { go(nearest(day)) }
   }
   /// Nobody looks for a day around today, as in a date of birth.
   func is_far_back() -> bool {
@@ -178,13 +202,13 @@ component MonthView {
         if !k.is(.escape) || needs_year { return false }
         flip()
       } else if k.is(.left) {
-        go(cursor.plus_days(-1))
+        move(-1)
       } else if k.is(.right) {
-        go(cursor.plus_days(1))
+        move(1)
       } else if k.is(.up) {
-        go(cursor.plus_days(-7))
+        move(-7)
       } else if k.is(.down) {
-        go(cursor.plus_days(7))
+        move(7)
       } else if k.is(.home) {
         go(cursor.plus_days(-(cursor.weekday.number - first_weekday.number).modulo(7)))
       } else if k.is(.end) {
@@ -401,7 +425,7 @@ component MonthView {
               takes_focus: brings_focus && cursor == day,
               outside: day.month != month.month,
               marked: marked(day),
-              disabled: day != nearest(day),
+              disabled: !is_free(day),
               on choose => choose(day),
             )
           }
@@ -473,21 +497,25 @@ component Shown {
   property text: string
   property icon: IconData
   property empty: bool
-  Flow(fill: true, height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between) {
+  Flow(height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between) {
     Text(text, overflow: .ellipsis, color: if empty { color.text_muted } else { color.text })
     Icon(icon, size: control.icon, color: color.text_muted)
   }
 }
 
-/// A date, chosen from a calendar that opens.
+/// A date, chosen from a calendar that opens. With `hide_label` it is only as wide as it has to be, for a toolbar or the end of a `ListRow`.
 export component DateField {
   property label: string
   property value: Date?
   /// As in a `Calendar`. With both of them a date of birth begins with the years.
   property earliest: Date? = none
   property latest: Date? = none
+  /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
+  property allowed: (Date) -> bool = _ => true
   /// The day in the first column. Without it, the one that weeks begin with where the person lives.
   property week_starts: Weekday? = none
+  /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
+  property clear: (() -> void)? = none
   property placeholder: string = "Choose"
   property hint: string = ""
   property error: string = ""
@@ -502,14 +530,15 @@ export component DateField {
     hint: hint,
     error: error,
     named: true,
+    width: if hide_label { .auto } else { .fill },
     on label_click => focus.to("choice"),
   ) {
-    Row(
+    Column(
       id: "choice",
       use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
-      gap: space.sm,
+      justify: .center,
       role: .button,
       label: label,
       hint: if error == "" { hint } else { error },
@@ -531,20 +560,30 @@ export component DateField {
             earliest: earliest,
             latest: latest,
             week_starts: week_starts,
+            allowed: allowed,
             takes_focus: true,
-            on leave => open = false,
+            on leave => if clear == none || value == none { open = false },
             on change(day) {
               change(day)
               open = false
             },
           )
+          if let take_away = clear, value != none {
+            ClearButton(
+              on leave => open = false,
+              on click {
+                take_away()
+                open = false
+              },
+            )
+          }
         }
       }
     }
   }
 }
 
-/// A time of day, chosen from hours and minutes that open.
+/// A time of day, chosen from hours and minutes that open. With `hide_label` it is only as wide as it has to be.
 export component TimeField {
   property label: string
   property value: Time?
@@ -553,6 +592,8 @@ export component TimeField {
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
+  /// Takes the time away. With it, there is a button for that below the times: `clear: () => reminder = none`.
+  property clear: (() -> void)? = none
   property placeholder: string = "Choose"
   property hint: string = ""
   property error: string = ""
@@ -574,14 +615,15 @@ export component TimeField {
     hint: hint,
     error: error,
     named: true,
+    width: if hide_label { .auto } else { .fill },
     on label_click => focus.to("choice"),
   ) {
-    Row(
+    Column(
       id: "choice",
       use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
-      gap: space.sm,
+      justify: .center,
       role: .button,
       label: label,
       hint: if error == "" { hint } else { error },
@@ -623,7 +665,7 @@ export component TimeField {
           TimeCells(
             label: "Minutes",
             on key(k) {
-              if k.is(.tab) && !k.modifiers.shift { open = false }
+              if k.is(.tab) && !k.modifiers.shift && clear == none { open = false }
               return false
             },
           ) {
@@ -640,9 +682,38 @@ export component TimeField {
               )
             }
           }
+          if let take_away = clear, value != none {
+            ClearButton(
+              on leave => open = false,
+              on click {
+                take_away()
+                open = false
+              },
+            )
+          }
         }
       }
     }
+  }
+}
+
+/// Below what a field opens, at its end.
+component ClearButton {
+  event click()
+  /// Tab goes on to what comes after the field.
+  event leave()
+  Column(gap: space.sm) {
+    Divider()
+    Button(
+      use Quiet,
+      use Small,
+      align_self: .end,
+      on click => click(),
+      on key(k) {
+        if k.is(.tab) && !k.modifiers.shift { leave() }
+        return false
+      },
+    ) { "Clear" }
   }
 }
 
@@ -773,4 +844,30 @@ test "a calendar of one month has nothing to open" {
   let view =
     render Calendar(value: none, earliest: Date(2027, 5, 3), latest: Date(2027, 5, 28)) with { clock }
   expect view.text.contains("May 2027") && !view.has(.button, "May 2027")
+}
+
+test "days that can't be chosen are skipped" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view = render Calendar(value: Date(2026, 12, 25), allowed: d => !d.weekday.is_weekend) with { clock }
+  expect view.find(.button, "Saturday, December 26, 2026").disabled
+  view.find(.button, "Friday, December 25, 2026").focus()
+  view.press(.right)
+  expect view.find(.button, "Monday, December 28, 2026").focused
+  view.press(.left)
+  expect view.find(.button, "Friday, December 25, 2026").focused
+}
+
+component DueDate {
+  state due: Date? = Date(2026, 12, 24)
+  DateField(label: "Due", value: bind due, clear: () => due = none)
+}
+
+test "a date can be taken away where that is asked for" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view = render DueDate() with { clock }
+  view.find(.button, "Due").click()
+  view.press(.tab)
+  expect view.find(.button, "Clear").focused
+  view.press(.enter)
+  expect view.find(.button, "Due").value == "No date" && !view.has(.button, "Clear")
 }

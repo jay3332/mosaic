@@ -29,10 +29,12 @@ bad_fraction: extern.result: the foreign function `echo` gave 1.5, which isn't a
 bad_mode: extern.result
 bad_percent: extern.result
 bad_range: extern.result
+ok_arguments: 1 2 3
 ok_constants: 41 now 0
 ok_counter: 7
 ok_each: 11 12 13
 ok_error: "x" has no digits
+ok_fields: a1 b1 a3!
 ok_percent: 100
 ok_result: 12
 ok_text: a"b|bigint|9007199254740994|slow|ff880080|👩
@@ -40,6 +42,7 @@ ok_values: 5 1.5 b,a 2 nothing <5> true 366 2.5
 xc 0
 -b 0
 ok_visit: true 99 1
+ok_walk: 3 30
 ok_whole: 5
 12
 too late

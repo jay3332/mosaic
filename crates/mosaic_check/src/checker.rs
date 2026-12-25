@@ -354,6 +354,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -361,6 +362,9 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,
