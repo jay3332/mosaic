@@ -677,6 +677,9 @@ impl Reader<'_> {
             let wrong = match part {
                 Part::Open(n) if !known.contains(n) => format!("the text has no `<{n}>`"),
                 Part::Open(n) if seen.contains(n) => format!("`<{n}>` is there twice"),
+                Part::Open(n) if let Some(last) = open.last() => {
+                    format!("`<{n}>` stands inside of `<{last}>`, and a part has one style")
+                }
                 Part::Open(n) => {
                     open.push(*n);
                     seen.push(*n);

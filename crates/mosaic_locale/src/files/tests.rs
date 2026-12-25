@@ -400,7 +400,10 @@ fn marks_are_closed() {
         );
     };
     check("de", &terms, &of("<2>Das</2> und <1>dies</1> lesen"), &[]);
-    check("de", &terms, &of("<2>Das und <1>dies</1></2> lesen"), &[]);
+    say(
+        "<2>Das und <1>dies</1></2> lesen",
+        "`<1>` stands inside of `<2>`, and a part has one style",
+    );
     say("<1>Das</2>", "`<1>` has to be closed before `</2>`");
     say("<1>Das", "`<1>` isn't closed: `</1>` is missing");
     say("Das</1>", "`</1>` closes nothing");

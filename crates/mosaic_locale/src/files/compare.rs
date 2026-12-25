@@ -61,11 +61,27 @@ fn chain<'a>(file: &'a File, files: &'a [File]) -> Vec<&'a File> {
 /// The translation that a place in the program gets in a language, from its file or from those that stand above it. Nothing if the text of
 /// the program is shown.
 pub fn translation<'a>(files: &'a [File], tag: &str, used: &Used) -> Option<&'a Said> {
-    let file = files.iter().find(|file| file.tag == tag)?;
-    chain(file, files)
-        .into_iter()
-        .find_map(|file| file.translation(used))
-        .map(|entry| &entry.said)
+    said(&files_for(files, tag), used)
+}
+
+/// The files that a language takes translations from, the nearest first. It needs none of its own: a library may have only `de.toml`, and
+/// the program speaks `de-AT`.
+pub fn files_for<'a>(files: &'a [File], tag: &str) -> Vec<&'a File> {
+    let plain = data::plain(tag);
+    let own = files.iter().find(|file| data::plain(&file.tag) == plain);
+    let near = || {
+        let tags: Vec<&str> = files.iter().map(|file| file.tag.as_str()).collect();
+        let near = data::above(tag, &tags)?;
+        files.iter().find(|file| file.tag == near)
+    };
+    own.or_else(near)
+        .map_or_else(Vec::new, |file| chain(file, files))
+}
+
+/// The first translation for a place in the program that one of [`files_for`] a language has.
+pub fn said<'a>(files: &[&'a File], used: &Used) -> Option<&'a Said> {
+    let mut found = files.iter().filter_map(|file| file.translation(used));
+    found.next().map(|entry| &entry.said)
 }
 
 /// Compares a file with the texts of a program. `files` are all of them, because `de-AT` has only what differs from `de`.

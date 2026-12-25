@@ -14,7 +14,8 @@ mod tests;
 mod texts;
 
 pub use compare::{
-    Near, State, TagProblem, Unused, compare, names, problems, tag_problem, translation,
+    Near, State, TagProblem, Unused, compare, files_for, names, problems, said, tag_problem,
+    translation,
 };
 pub use edit::{New, remove, set};
 pub use message::{Hole, Message, Part, Unclosed};
