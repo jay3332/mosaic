@@ -21,7 +21,7 @@
 //!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
 //!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
-//!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext`.
+//!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -770,7 +770,8 @@ impl App for Probe {
                 // Phones have no standard input, so there these come as addresses.
                 if let Some(line) = addresses[0].strip_prefix("mosaic:tell/") {
                     let line = line.replace('+', " ").replace("%7C", "|");
-                    self.obey(cx, &line.replace("%3C", "<").replace("%3E", ">"));
+                    let line = line.replace("%3C", "<").replace("%3E", ">");
+                    line.split("%0A").for_each(|line| self.obey(cx, line));
                     return;
                 }
                 self.text = addresses.join(" ");

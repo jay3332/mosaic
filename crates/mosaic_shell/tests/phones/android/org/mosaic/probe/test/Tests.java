@@ -963,13 +963,12 @@ public final class Tests extends Instrumentation {
     private void notifications() throws Exception {
         shell("pm clear " + PROBE);
         probe("");
-        tell("notify+Hello%7C%3Cb%3Ebold%3C/b%3E");
+        // The second is gone before the user has answered. All in one address: another one would close the question.
+        tell("notify+Hello%7C%3Cb%3Ebold%3C/b%3E%0Anotify+Early%7C%0Awithdraw+2");
         if (Build.VERSION.SDK_INT >= 33) {
             // Only now.
             until("the system asks", () -> anywhere("Allow") != null);
             picture("question");
-            tell("notify+Early%7C");
-            tell("withdraw+2");
             tapOn("Allow");
         }
         waitFor("notice Notification(RequestId(1), Shown)");
@@ -979,8 +978,7 @@ public final class Tests extends Instrumentation {
         tapOn("Hello");
         waitFor("notice Notification(RequestId(1), Clicked)");
         waitFor("Focus(true)");
-        // API 24 has had no second one.
-        String number = Build.VERSION.SDK_INT >= 33 ? "3" : "2";
+        String number = "3";
         tell("notify+Buttons%7Ctext%7CYes%7CNo");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
         tell("renotify+" + number + "+Others%7Ctext%7CLeft%7CRight");
@@ -991,11 +989,11 @@ public final class Tests extends Instrumentation {
         waitFor("notice Notification(RequestId(" + number + "), Action(1))");
         waitFor("Focus(true)");
         // The same number, again.
-        tell("renotify+" + number + "+Back%7Ctext");
+        tell("renotify+" + number + "+Third%7Ctext");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
-        openShade("back");
+        openShade("third");
         check(anywhere("Others") == null, "the one with the button is there");
-        Rect place = place(anywhere("Back"));
+        Rect place = place(anywhere("Third"));
         shell("input swipe " + place.left + " " + place.centerY() + " " + (screen().x - 10) + " " + place.centerY() + " 150");
         waitFor("notice Notification(RequestId(" + number + "), Closed)");
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
