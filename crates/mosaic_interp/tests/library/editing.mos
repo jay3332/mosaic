@@ -326,71 +326,40 @@ test "what was saved is compared" {
 func held(shift: bool = false, control: bool = false, alt: bool = false, meta: bool = false) -> Modifiers =
   Modifiers(shift: shift, control: control, alt: alt, meta: meta)
 
+/// A letter that is pressed together with the shortcut key: Control, or Command.
+func pressed(
+  text: string,
+  base: string,
+  shift: bool = false,
+  control: bool = false,
+  alt: bool = false,
+  meta: bool = false,
+) -> Key =
+  Key(named: .character, text: text, base: base, command: true, modifiers: held(shift, control, alt, meta))
+
 test "a letter with the shortcut key" {
   let save = Shortcut("s")
-  expect save.fits(Key(
-    named: .character,
-    text: "s",
-    base: "s",
-    command: true,
-    modifiers: held(control: true),
-  ))
+  expect save.fits(pressed("s", "s", control: true))
   expect save.fits(Key(named: .character, text: "s", base: "s", command: true, modifiers: held(meta: true)))
   // Without the shortcut key, or with Shift or Alt as well, it is another one.
   expect !save.fits(Key(named: .character, text: "s", base: "s"))
-  expect !save.fits(Key(
-    named: .character,
-    text: "S",
-    base: "s",
-    command: true,
-    modifiers: held(shift: true, control: true),
-  ))
-  expect !save.fits(Key(
-    named: .character,
-    text: "ß",
-    base: "s",
-    command: true,
-    modifiers: held(alt: true, control: true),
-  ))
+  expect !save.fits(pressed("S", "s", shift: true, control: true))
+  expect !save.fits(pressed("ß", "s", alt: true, control: true))
   // Control and Command together are for the system.
-  expect !save.fits(Key(
-    named: .character,
-    text: "s",
-    base: "s",
-    command: true,
-    modifiers: held(control: true, meta: true),
-  ))
+  expect !save.fits(pressed("s", "s", control: true, meta: true))
 }
 
 test "Shift has to be as it is written" {
   let redo = Shortcut("z", shift: true)
-  expect redo.fits(Key(
-    named: .character,
-    text: "Z",
-    base: "z",
-    command: true,
-    modifiers: held(shift: true, control: true),
-  ))
-  expect !redo.fits(Key(
-    named: .character,
-    text: "z",
-    base: "z",
-    command: true,
-    modifiers: held(control: true),
-  ))
+  expect redo.fits(pressed("Z", "z", shift: true, control: true))
+  expect !redo.fits(pressed("z", "z", control: true))
 }
 
 test "a letter alone" {
   let new = Shortcut.types("n")
   expect new.fits(Key(named: .character, text: "n", base: "n"))
   expect !new.fits(Key(named: .character, text: "N", base: "n", modifiers: held(shift: true)))
-  expect !new.fits(Key(
-    named: .character,
-    text: "n",
-    base: "n",
-    command: true,
-    modifiers: held(control: true),
-  ))
+  expect !new.fits(pressed("n", "n", control: true))
   expect !new.fits(Key(named: .character, text: "n", base: "n", modifiers: held(meta: true)))
 }
 
@@ -414,13 +383,7 @@ test "keys with a name" {
 
 test "a command has all of its keys" {
   let find = Command("Find", keys: Shortcut("f"), more_keys: [Shortcut.types("/")], run: () => {})
-  expect find.fits(Key(
-    named: .character,
-    text: "f",
-    base: "f",
-    command: true,
-    modifiers: held(control: true),
-  ))
+  expect find.fits(pressed("f", "f", control: true))
   expect find.fits(Key(named: .character, text: "/", base: "7", modifiers: held(shift: true)))
   expect !find.fits(Key(named: .character, text: "f", base: "f"))
   expect !Command("Leave", run: () => {}).fits(Key(named: .escape))
