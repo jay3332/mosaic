@@ -7,8 +7,6 @@ use std::thread;
 use std::time::Duration;
 use std::{fs, process};
 
-use mosaic_base::obj;
-
 use crate::door::{Asked, Door};
 use crate::place::{self, Places};
 use crate::wire;
@@ -283,16 +281,16 @@ fn strange_guests_go_away() {
     // One that goes without a word, one that has another language, and one that asks for too much memory.
     drop(line());
     let mut other = line();
-    wire::write(&mut other, &obj! { "GET" => "/" }, &[]).expect("somebody reads");
+    wire::write(&mut other, r#"{"GET": "/"}"#, &[]).expect("somebody reads");
     assert!(wire::read(&mut other, wire::ANSWER, None).is_err());
     let mut greedy = line();
     std::io::Write::write_all(&mut greedy, &[0xff; 8]).expect("somebody reads");
     assert!(wire::read(&mut greedy, wire::ANSWER, None).is_err());
     // A question that isn't one is answered, and never gets to the program.
     let mut wrong = line();
-    wire::write(&mut wrong, &obj! { "words" => 1 }, &[]).expect("somebody reads");
+    wire::write(&mut wrong, r#"{"words": 1}"#, &[]).expect("somebody reads");
     wire::read(&mut wrong, wire::ANSWER, None).expect("the hello");
-    wire::write(&mut wrong, &obj! { "explode" => true }, &[]).expect("somebody reads");
+    wire::write(&mut wrong, r#"{"explode": true}"#, &[]).expect("somebody reads");
     let (answer, _) = wire::read(&mut wrong, wire::ANSWER, None).expect("an answer");
     assert!(matches!(Lost::read(&answer), Some(Lost::Broken(_))));
     assert!(door.next().is_none());
