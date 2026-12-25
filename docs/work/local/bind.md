@@ -1,7 +1,7 @@
 # Declarations for foreign libraries
 Status: working
 Updated: 2026-12-25 09:22 UTC
-Paths: as on the board: new crate `crates/mosaic_bind`
+Paths: new crate `crates/mosaic_bind`; `crates/mosaic_tools/src/bind.rs`, `crates/mosaic_cli/src/commands/bind.rs` and their tests
 
 ## Done
 
@@ -9,7 +9,7 @@ Paths: as on the board: new crate `crates/mosaic_bind`
 
 - By hand first: declarations for sqlite3.h, zlib.h, marked, date-fns and maplibre-gl, in `tests/by_hand/`. The rules come from these.
 - What both sides share: the model of a library, what chapter 18 allows, names, documentation made shorter, options, problems with a place, and the writer. The formatter leaves its text as it is.
-- `examples/bind.rs` has the options that `mosaic bind` will have, and shows doubts and mistakes as it would.
+- **The command**: `mosaic bind sqlite3.h` and `mosaic bind marked`. It prints the declarations or writes them with `--out`, says how many there are, how many are left out and how many have to be checked, and looks for a package in the project's `node_modules`. The options are the ones of `examples/bind.rs`, and `--json` gives the same for programs.
 
 **C**
 
@@ -103,7 +103,9 @@ Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has ca
 
 ## For others
 
-**For `architecture.md`**: `mosaic_bind` | Declarations for C headers and npm packages | base, syntax
+**For `architecture.md`**: `mosaic_bind` | Declarations for C headers and npm packages | base, syntax. And `mosaic_tools` uses it.
+
+**For the table in `tools.md`**, after `mosaic docs`: `mosaic bind <header or package>` | Writes the `extern` declarations for a C header or a package from npm, and says what is left out and why. `--out <file>` writes a file
 
 **The library**: `std/ui/overlays.mos:97` (`Box(pad_top: 100px)`) gives the warning `style.literal` in each project that is checked. The tests of this crate therefore leave out warnings about files of `std`.
 
@@ -132,6 +134,6 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 
 ## To go on
 
-- **Finished**: both halves, with their tests, and the command `mosaic bind` in `mosaic_cli`.
+- **Finished**: both halves, with their tests, and the command `mosaic bind`.
 - **Next**: names behind `export * from` older code (`all_names` in `src/js/code.rs` gives up there; vue shows it), then what the README has under "Not built yet". Then `foreign`, for which the list above says what chapter 18 lacks.
 - **Waits for an answer**: questions 1 to 4 above. What is built does what stands behind "Meanwhile".
