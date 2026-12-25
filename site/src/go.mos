@@ -1,0 +1,48 @@
+//! Round links to where one can go next.
+
+import theme.{letters}
+
+/// How large it is: `.small` in the bar at the top, `.wide` where it takes all the room that there is.
+export enum GoSize { case small  case usual  case wide }
+
+export component Go {
+  property text: string
+  /// Where it leads. Without it, it does what `click` says, and has no arrow.
+  property to: string = ""
+  /// Only a line around it: for what isn't the main thing.
+  property quiet: bool = false
+  property size: GoSize = .usual
+  event click?()
+  computed is_link = to != ""
+  // The colors of the text depend on the pointer too, and `hovered` is only about the view itself.
+  state inside = false
+  computed ground = if inside { color.text_accent } else if quiet { .clear } else { color.text }
+  computed front = if inside {
+    if look.dark { #10112a } else { #ffffff }
+  } else if quiet {
+    color.text
+  } else {
+    color.surface
+  }
+
+  Row(
+    role: if is_link { .link } else { .button },
+    href: to,
+    gap: raw 10px,
+    justify: if size == .wide { .between } else { .center },
+    width: if size == .wide { .fill } else { .hug },
+    min_height: raw match size { case small => 44px  case usual => 48px  case wide => 54px },
+    pad_x: raw if size == .small { 16px } else { 20px },
+    pad_y: raw 4px,
+    radius: radius.full,
+    border: Border(if inside { color.text_accent } else { color.text }, 2px),
+    background: ground,
+    cursor: .pointer,
+    animate: motion.quick,
+    on hover(now) => inside = now,
+    on click => click(),
+  ) {
+    Text(text, font: letters(if size == .small { 16px } else { 17px }, 1.2, weight: 600), color: front)
+    if is_link { Icon(.chevron_right, size: 20px, color: front) }
+  }
+}

@@ -370,11 +370,11 @@ const plain_text = n => (typeof n === 'string' ? n : n.children.map(plain_text).
 
 // --- The first page
 
-/** Its programs and what the command says about one of them, as `landing.mjs` shows them, and how far the pieces are. */
+/** Its programs and what the command says about one of them, as `landing.mjs` shows them. */
 function first({ root, command, highlight }) {
   const folder = join(root, 'site/programs');
   const invite = readFileSync(join(folder, 'invite.mos'), 'utf8').trimEnd().split('\n');
-  const [from, to] = ['Row(', 'spec {'].map(start => invite.findIndex(line => line.trim().startsWith(start)));
+  const promised = invite.findIndex(line => line.trim() === 'spec {');
   /** Each line alone, because it goes on under its own beginning where the window is too narrow. */
   const color = lines => lines.map(line => short({ indent: /^ */.exec(line)[0], words: colored(highlight(line.trimStart(), 'mosaic')) }));
   const answer = spawnSync(command, ['check', 'save.mos'], { cwd: folder, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } }).stdout.trimEnd();
@@ -387,13 +387,11 @@ function first({ root, command, highlight }) {
   };
   const themed = readFileSync(join(root, 'site/previews/src/base.mos'), 'utf8');
   return {
-    head: color(invite.slice(0, from - 1)),
-    body: color(invite.slice(from, to - 1)),
-    promise: color(invite.slice(to)),
-    answer: answer.split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
+    program: color([...invite.slice(0, promised - 1), invite.at(-1)]),
+    promise: color(invite.slice(promised, -1).map(line => line.replace(/^ {2}/, ''))),
+    answer: answer.split('\n\n')[0].split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
     dashboard: readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length,
     orchard: color(/^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n')),
     looks: looks(join(root, 'site/files'), { name: 'base', looks: /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ') }),
-    pieces: JSON.parse(readFileSync(join(root, 'site/pages/pieces.json'), 'utf8')).map(p => short({ name: p.name, says: p.says, is_done: !!p.done })),
   };
 }

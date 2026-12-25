@@ -89,10 +89,10 @@ ${POSTER.map(text => `  ${text}`).join('\n')}
 <div class=four>${looks(join(root, 'site/files'), 'base', themes, 'The same program', href)}</div>
 </section>
 <section class="ink today" id=today>
-<div class=says><h2>It runs today, in a terminal.</h2>
-<p>Change the program while it runs, and it goes on where it was. The first ones run in browsers, and windows come next. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
+<div class=says><h2>It runs today.</h2>
+<p>Change the program while it runs, and it goes on where it was: in a window, in a browser or in a terminal. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
 <p class=acts>${go('status', 'What works and what doesn’t', ' quiet')}</p></div>
-<pre>${['cargo install --path crates/mosaic_cli', 'mosaic new garden --template app', 'mosaic run garden --target terminal'].map(text => line(text, 2)).join('')}</pre>
+<pre>${['cargo install --path crates/mosaic_cli', 'mosaic new garden --template app', 'mosaic run garden'].map(text => line(text, 2)).join('')}</pre>
 </section>
 <section class="t doors" aria-label="How to go on">
 ${go('guide/', 'Read the guide')}${go('examples/', 'See real programs', ' quiet')}${go('agents/', 'Teach your coding agent', ' quiet')}

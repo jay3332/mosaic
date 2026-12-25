@@ -9,7 +9,7 @@ export theme Site {
     font = "Familjen Grotesk"
     code_font = "Reddit Mono"
     formula_font: string = "STIX Two Math"
-    /// Gray tiles between wide joints, as on the first page.
+    /// Gray grounds between wide joints, as on the first page.
     is_bold: bool = false
     /// How strong the words of the language are in a program.
     keyword_weight: int = 400
@@ -20,6 +20,8 @@ export theme Site {
     line = if look.is_bold { either(#ffffff, #05060c) } else { either(#dfe2eb, #262a3e) }
     surface = if look.is_bold { either(#edeff4, #161826) } else { either(#ffffff, #11131f) }
     surface_raised = color.surface
+    /// The bar at the top and what is at the bottom, which are white on the first page too.
+    surface_bar: Color = if look.is_bold { either(#ffffff, #0b0c18) } else { color.surface }
     /// Behind programs.
     surface_sunken = either(#f6f7fa, #171a29)
 
@@ -70,7 +72,7 @@ export theme SiteDark: Site {
   look { dark = true }
 }
 
-/// The first page: the same floor, with wide joints between gray tiles.
+/// The first page: the same floor, with wide joints between large grounds.
 theme First: Site {
   look { is_bold = true }
 }
@@ -85,6 +87,7 @@ theme Ink: Site {
     surface = #14152e
     text = #ffffff
     text_body = #d9dbee
+    text_muted = #b4b8d4
     text_keyword = #5ccde6
   }
 }
@@ -110,6 +113,23 @@ export theme Promise: Site {
     text_danger = #ffffff
     text_success = #ffffff
     text_warning = #ffffff
+  }
+}
+
+/// Dark on the color of the sky, for where programs run.
+export theme Sky: Site {
+  color {
+    surface = color.cyan
+    text = #10112a
+    text_body = #10112a
+    text_muted = #10112a
+    text_accent = #2a2c9a
+    text_danger = #8d000a
+    text_success = #004f25
+    text_warning = #613b00
+    text_string = #004f20
+    text_number = #6d2275
+    text_wrong = #850752
   }
 }
 

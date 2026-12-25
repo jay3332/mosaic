@@ -64,7 +64,7 @@ export draw Pieces(picture: Picture, joint: Stroke, faint: List<int> = []) {
   }
 }
 
-/// The logo: four columns and three and a half rows, thirteen pieces. They are in the order of `site/pages/pieces.json`.
+/// The logo: four columns and three and a half rows, thirteen pieces.
 export const logo: Picture = Picture(
   columns: 4,
   rows: 3.5,
@@ -99,21 +99,6 @@ export const logo: Picture = Picture(
     [(4, 2.5), (3, 3.5)],
   ],
 )
-
-/// One piece of a picture alone, in the middle of a square that is just large enough for it.
-export func alone(piece: Piece) -> Picture {
-  let across = piece.corners.map(c => c.0)
-  let down = piece.corners.map(c => c.1)
-  let width = across.max() - across.min()
-  let height = down.max() - down.min()
-  let side = max(width, height)
-  return Picture(
-    columns: side,
-    rows: side,
-    start: (across.min() - (side - width) / 2, down.min() - (side - height) / 2),
-    pieces: [piece],
-  )
-}
 
 /// The cut beside the title of a page. The same number always gives the same one, and neighbors differ in form and color.
 export func cut_of(number: int) -> Picture {
