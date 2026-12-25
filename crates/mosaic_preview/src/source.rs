@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 
 use mosaic_base::source::is_code_at;
@@ -15,7 +15,7 @@ use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
 use mosaic_tools::run::system::folder_for;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
-use mosaic_tools::watch::Watcher;
+use mosaic_tools::watch::{Waker, Watcher};
 use mosaic_tools::{Answer, Failure, Workspace};
 
 use crate::preview::PATIENCE;
@@ -76,12 +76,20 @@ pub enum Order {
 
 /// The way to the thread that knows the files.
 #[derive(Clone)]
-pub struct Orders(Sender<Order>);
+pub struct Orders {
+    orders: Sender<Order>,
+    /// That thread sleeps while no file changes. This is there once it has files to wait for.
+    waker: Arc<Mutex<Option<Waker>>>,
+}
 
 impl Orders {
     pub fn give(&self, order: Order) {
         // It has ended if nobody watches.
-        let _ = self.0.send(order);
+        let _ = self.orders.send(order);
+        let waker = self.waker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(waker) = &*waker {
+            waker.wake();
+        }
     }
 }
 
@@ -100,6 +108,8 @@ pub fn ring(bell: &Bell) {
 pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     let (sender, receiver) = channel();
     let (orders, orders_here) = channel();
+    let waker = Arc::new(Mutex::new(None));
+    let wakes = waker.clone();
     let bell = Bell::default();
     let window = bell.clone();
     let send = move |news| {
@@ -115,6 +125,7 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             around,
         } = source;
         let mut watcher = Watcher::for_sources(workspace.watched());
+        *wakes.lock().unwrap_or_else(PoisonError::into_inner) = Some(watcher.waker());
         let mut is_first = true;
         // Pictures and fonts matter as much as the code that names them.
         let mut assets = HashMap::new();
@@ -157,7 +168,7 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     };
     let thread = thread::Builder::new().stack_size(STACK).spawn(work);
     thread.expect("the system gives a thread");
-    (receiver, Orders(orders), bell)
+    (receiver, Orders { orders, waker }, bell)
 }
 
 /// The files of the program that shows what is wrong.
