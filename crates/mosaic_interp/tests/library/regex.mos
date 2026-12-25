@@ -262,7 +262,8 @@ test "plain text is found as any other pattern" {
   ]
   for pattern in patterns {
     for text in texts {
-      for ignore_case in [false, true] { expect finds_the_same(pattern, text, ignore_case) }
+      expect finds_the_same(pattern, text, false)
+      expect finds_the_same(pattern, text, true)
     }
   }
 }
