@@ -158,12 +158,24 @@ export func spring(
   mass: float = 1.0,
   delay: Duration = 0ms,
 ) -> Motion = .spring(stiffness, damping, mass, delay)
+/// A curve of one's own, as `cubic-bezier` in CSS: `curve(400ms, 0.2, 0.0, 0.0, 1.0)`.
+export func curve(
+  duration: Duration,
+  x1: float,
+  y1: float,
+  x2: float,
+  y2: float,
+  delay: Duration = 0ms,
+) -> Motion = .curve(duration, x1, y1, x2, y2, delay)
 /// Starts fast and settles. The usual choice for things that react to people.
 export func ease_out(duration: Duration, delay: Duration = 0ms) -> Motion =
   .curve(duration, 0.16, 1.0, 0.3, 1.0, delay)
 /// Starts and ends gently. For things that move across the screen.
 export func ease_in_out(duration: Duration, delay: Duration = 0ms) -> Motion =
   .curve(duration, 0.65, 0.0, 0.35, 1.0, delay)
+/// Starts quickly and ends gently, like `ease` in CSS. For designs that were made with it.
+export func ease(duration: Duration, delay: Duration = 0ms) -> Motion =
+  .curve(duration, 0.25, 0.1, 0.25, 1.0, delay)
 /// Constant speed. For progress and loops.
 export func linear(duration: Duration, delay: Duration = 0ms) -> Motion =
   .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
@@ -224,6 +236,16 @@ export struct IconData {
   path: string
   /// Drawn as a line of this thickness; 0 fills the path.
   stroke: float = 2.0
+  /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
+  fill_rule: FillRule = .nonzero
+}
+
+/// What is inside a path that goes around something more than once, as in SVG. (abi)
+export enum FillRule {
+  /// All it goes around, except where another part of it goes the other way round.
+  case nonzero
+  /// What it goes around an odd number of times: a shape in another one is a hole.
+  case evenodd
 }
 
 /// abi

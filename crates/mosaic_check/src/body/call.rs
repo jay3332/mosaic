@@ -70,9 +70,19 @@ impl<'a> Body<'_, 'a> {
             }
             Target::Value(value) => self.call_value(value, given, want),
             Target::Func { func, known, this } => self.call_func(func, known, this, given, want),
-            Target::Several { funcs, this } => {
+            Target::Several {
+                funcs,
+                this,
+                object,
+                mutating,
+            } => {
                 let (func, known) = self.choose(&funcs, given);
-                self.call_func(func, known, this, given, want)
+                match (this, object) {
+                    (Some(this), Some(object)) if mutating.contains(&func) => {
+                        self.call_mutating(func, known, *this, object, given, want)
+                    }
+                    (this, _) => self.call_func(func, known, this, given, want),
+                }
             }
             Target::Mutating {
                 func,

@@ -39,7 +39,15 @@ pub fn expected(program: &Rc<Program>, funcs: &[FuncId]) -> Vec<Option<Ran>> {
             .map(|world| std::mem::take(&mut world.printed))
             .unwrap_or_default();
         let end = match result {
-            Ok(value) => End::Value(show(program, program.funcs[*func].ret, &value)),
+            Ok(value) => {
+                let text = show(program, program.funcs[*func].ret, &value);
+                // The program in C writes it out as one text, too, for which the memory may not be enough.
+                if text.len() > 64 << 20 {
+                    out.push(None);
+                    continue;
+                }
+                End::Value(text)
+            }
             Err(trap) => {
                 let code = trap.code().name().to_owned();
                 if matches!(

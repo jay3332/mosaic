@@ -101,7 +101,7 @@ const types = {
   uint8: [(v, p) => j.readInt(v, p, 0, 255), String],
   uint64: [(v, p) => j.readInt64(v, p, 0n, 2n * I64 - 1n), String],
   float: [j.readNumber, j.writeNumber],
-  float32: [(v, p) => Math.fround(j.readNumber(v, p)), j.writeNumber],
+  float32: [(v, p) => Math.fround(j.readNumber(v, p)), j.writeFloat32],
   char: [j.readChar, x => j.writeText(String.fromCodePoint(x))],
   string: [j.readString, j.writeText],
   Color: [(v, p) => c.parseColor(j.readString(v, p)) ?? j.bad(p, 'not a color'), x => j.writeText(c.hex(x))],
@@ -140,7 +140,7 @@ test('JSON: both ways', () => {
     same(written, text, type);
     for (const t of [text, j.pretty(text)]) same(read(type, t), { _tag: 0, _0: value }, t);
   }
-  same(j.writeNumber(-Infinity), 'null'), same(read('float32', '0.1')._0, Math.fround(.1));
+  same(j.writeNumber(-Infinity), 'null'), same(j.writeFloat32(Math.fround(.1)), '0.1'), same(j.writeFloat32(NaN), 'null'), same(read('float32', '0.1')._0, Math.fround(.1));
 });
 test('JSON: with line breaks', () => {
   const value = { a: [1, 2, { x: 'he:"llo, {\\', e: {}, f: [] }, []], b: { c: null }, 2: true };

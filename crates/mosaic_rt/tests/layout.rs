@@ -125,7 +125,16 @@ fn structs_are_the_same_in_c() {
         with_parent
     );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
-    same!(out, abi::Icon, "mos_icon", name, size, path, stroke);
+    same!(
+        out,
+        abi::Icon,
+        "mos_icon",
+        name,
+        size,
+        path,
+        stroke,
+        fill_rule
+    );
     same!(
         out,
         abi::Modifiers,

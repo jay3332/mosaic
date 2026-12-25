@@ -14,7 +14,8 @@ impl<'p> Fun<'_, 'p> {
             Ty::Str => "MOS_S",
             Ty::Int(IntTy::U64) => "MOS_U",
             Ty::Int(_) => "MOS_I",
-            Ty::Float | Ty::Float32 => "MOS_F",
+            Ty::Float => "MOS_F",
+            Ty::Float32 => "MOS_F32",
             Ty::Bool => "MOS_B",
             Ty::Char => "MOS_C",
             Ty::Dim(dim) => match dim {

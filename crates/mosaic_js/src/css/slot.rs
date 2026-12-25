@@ -73,6 +73,8 @@ pub enum Part {
     IconSize,
     /// `stroke` of an `IconData`.
     IconStroke,
+    /// `fill_rule` of an `IconData`.
+    IconRule,
 }
 
 /// A part of a value as text.
@@ -91,6 +93,7 @@ impl Part {
             Self::Payload => "._0",
             Self::IconSize => ".$size",
             Self::IconStroke => ".$stroke",
+            Self::IconRule => ".$fill_rule",
         }
     }
 
@@ -102,6 +105,7 @@ impl Part {
             Self::Payload => case(e).and_then(|(_, parts)| parts.first()),
             Self::IconSize => value::parts(e).get(1),
             Self::IconStroke => value::parts(e).get(3),
+            Self::IconRule => value::parts(e).get(4),
         };
         part.map_or(e, bare)
     }

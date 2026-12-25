@@ -1,7 +1,7 @@
 //! Arithmetic, comparisons and conversions, in the cheapest form that is right.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::const_intrinsics::float_to_string;
+use mosaic_ir::const_intrinsics::{float_to_string, float32_to_string};
 use mosaic_ir::proofs::Range;
 use mosaic_ir::{BinaryOp, Conversion, Dim, Expr, IntTy, Ty, TyId, UnaryOp};
 
@@ -357,6 +357,10 @@ impl<'p> Gen<'p> {
                     js::Expr::str(c.encode_utf8(&mut [0; 4]))
                 }
                 value => js::Expr::method(js::Expr::global("String"), "fromCodePoint", vec![value]),
+            },
+            Ty::Float32 => match value {
+                js::Expr::Num(x) => js::Expr::str(&float32_to_string(x as f32)),
+                value => self.call("float32Text", vec![value], Span::default()),
             },
             Ty::Color => self.call("hex", vec![value], Span::default()),
             Ty::Dim(Dim::Ratio) => self.call("percent", vec![value], Span::default()),

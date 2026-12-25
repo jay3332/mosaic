@@ -46,6 +46,8 @@ pub enum Shown {
     Int,
     /// A `float`.
     Float,
+    /// A `float32`.
+    Float32,
     /// A dimension, with its unit.
     Dim(Dim),
     /// The character with this number.
@@ -236,6 +238,7 @@ impl Shown {
         Some(match self {
             Self::Int | Self::Dim(Dim::Bytes) => value.to_string(),
             Self::Float => const_intrinsics::float_to_string(value.to_f64()),
+            Self::Float32 => const_intrinsics::float32_to_string(value.to_f64() as f32),
             Self::Dim(dim) => const_intrinsics::dimension_to_string(dim, value.to_f64()),
             Self::Char => char::from_u32(value.to_i64()?.try_into().ok()?)?.to_string(),
             Self::Color => const_intrinsics::color_hex(value.to_i64()?.try_into().ok()?),
@@ -451,7 +454,9 @@ impl Texts {
         }
         match (a, b) {
             (Key::Const(_), Key::Const(_)) => return Formula::FALSE,
-            (Key::Number(a, x), Key::Number(b, y)) if x == y && *x != Shown::Float => {
+            (Key::Number(a, x), Key::Number(b, y))
+                if x == y && !matches!(x, Shown::Float | Shown::Float32) =>
+            {
                 return cx.eq(a, b);
             }
             (Key::Joined(parts), other) | (other, Key::Joined(parts)) => {

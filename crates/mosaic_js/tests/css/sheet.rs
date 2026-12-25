@@ -2,7 +2,7 @@
 
 use mosaic_abi::{Interaction, NodeKind, PropId};
 use mosaic_base::Symbol;
-use mosaic_ir::builder::{boolean, color, float, make};
+use mosaic_ir::builder::{boolean, color, float, make, string};
 use mosaic_ir::style::{Cond, Style, StyleRule, StyleValue};
 use mosaic_ir::{Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, TypeTable};
 use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, ViewCss};
@@ -172,6 +172,39 @@ fn transition(opacity: f64, scale: f64, rotate: f64, repeats: u32, with_parent: 
         boolean(with_parent),
     ]);
     structure(parts)
+}
+
+#[test]
+fn icons_are_filled_by_their_rule() {
+    let icon = |stroke: f64, rule: u32| {
+        let name = || string("x");
+        let data = structure(vec![
+            name(),
+            float(24.0),
+            name(),
+            float(stroke),
+            variant(rule, vec![]),
+        ]);
+        let base = vec![(PropId::Data, value(&data))];
+        let style = Style {
+            base,
+            rules: Vec::new(),
+        };
+        (NodeKind::Icon, style)
+    };
+    let look = |stroke, rule| {
+        let program = Program::default();
+        let sheet = sheet(&program, Options::default(), &[icon(stroke, rule)]);
+        own(&sheet).to_owned()
+    };
+    assert!(
+        look(0.0, 1).contains("fill-rule:evenodd"),
+        "{}",
+        look(0.0, 1)
+    );
+    assert!(look(0.0, 0).contains("fill:currentColor"));
+    // Nothing is written where it changes nothing.
+    assert!(!look(0.0, 0).contains("fill-rule") && !look(2.0, 1).contains("fill-rule"));
 }
 
 #[test]

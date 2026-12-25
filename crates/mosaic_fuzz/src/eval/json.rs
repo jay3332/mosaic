@@ -82,7 +82,10 @@ impl Writer<'_> {
             Value::Float(_) | Value::Float32(_) | Value::Dim(..) => {
                 let x = value.as_float();
                 self.out.push_str(&if x.is_finite() {
-                    float_text(x)
+                    match value {
+                        Value::Float32(_) => value.describe().expect("it has a text"),
+                        _ => float_text(x),
+                    }
                 } else {
                     "null".into()
                 });
