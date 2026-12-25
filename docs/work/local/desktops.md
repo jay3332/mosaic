@@ -1,6 +1,6 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 01:14 UTC
+Updated: 2026-12-25 02:09 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 ## Done
@@ -126,6 +126,12 @@ What has a test is in `tests/exchange.rs`, `writing.rs`, `access.rs`, `desktop.r
    - `notify(id, title, text, actions)` and `Notice::Notification(id, action)`, through `org.freedesktop.portal.Notification`, else `org.freedesktop.Notifications`. A badge is only possible for docks that know `com.canonical.Unity.LauncherEntry`.
    - `Notice::Sleep` and `Notice::Wake` from `PrepareForSleep` of logind, and `Notice::Ending` from the session manager, so that a program can save.
 2. **Accent color and text size** aren't in `Appearance`, so programs can't follow them. The portal has both (`accent-color` in `org.freedesktop.appearance`, `text-scaling-factor` of GNOME), Windows, macOS, iOS and Android have them, too. Proposal: `accent: Option<[u8; 3]>` and `text_scale: f32`. It changes the interface on all systems, so nothing is built until there is an answer.
+
+**Jay has answered both with yes, "if requested by the programmer of course"**, and the board has the order. It comes on a branch of its own, `local/desktops-2`, so that this one can be merged before. What his condition means there:
+
+- A program that doesn't use one of these pays nothing: no code in it, no connection, no thread, no other program that is started, and nobody is asked for a permission. The system asks the user about notifications when the program sends its first one, or when it says so, and never at the start.
+- The accent color and the text size are told to programs, and change nothing by themselves. A program looks as its author made it until it uses them.
+- Dragging out of a window is part of the yes. It waits for the language, as the board says.
 
 ## For others
 
