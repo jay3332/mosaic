@@ -449,5 +449,3 @@ component Page {
   state scale = 1.0
   Box(label: "Map", use Zoom(bind scale))
 }
->> warning name.unused 4:14 `w`: nothing uses the parameter `w`
->>   fix (certain): use `_` where a value isn't needed: 4:14 `w` -> `_`
