@@ -146,6 +146,11 @@ fn from_wide(text: &[u16]) -> String {
     String::from_utf16_lossy(&text[..end])
 }
 
+/// The user's first language.
+pub(crate) fn language() -> Option<String> {
+    settings::language()
+}
+
 /// Milliseconds on the performance counter.
 pub(crate) fn now() -> f64 {
     from_counter(counter())

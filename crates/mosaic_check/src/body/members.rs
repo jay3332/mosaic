@@ -10,6 +10,8 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
+use super::better::ICON;
+use super::meant::{COLORS, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -17,9 +19,9 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{Use, foreign, look_value};
+use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
 use crate::syms::sym;
-use crate::text::{is_inside, similar};
+use crate::text::{is_inside, list_of_names, similar};
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -322,6 +324,8 @@ impl<'a> Body<'_, 'a> {
                         name.span,
                         better,
                     );
+                } else if service == "clock" && self.test.is_some() {
+                    diagnostic = diagnostic.note(TIME);
                 } else if !names.is_empty() {
                     let list = crate::text::list_of_names(names.iter());
                     diagnostic = diagnostic.note(format!("it has {list}"));
@@ -411,6 +415,9 @@ impl<'a> Body<'_, 'a> {
                 return Target::Error;
             }
             if self.is_line_of_its_own(name) || self.report_box(object, value.ty, name) {
+                return Target::Error;
+            }
+            if self.lacks_call(value.ty, object.span, name) {
                 return Target::Error;
             }
             let needs_value =
@@ -847,17 +854,13 @@ impl<'a> Body<'_, 'a> {
         }
         let Some(want) = want else {
             if !self.quiet_implied {
-                self.report(
-                    Diagnostic::error(
-                        "type.unknown",
-                        name.span,
-                        format!("nothing here says which type `.{}` belongs to", name.name),
-                    )
-                    .note(format!(
-                        "write the type before it: `Direction.{}`",
-                        name.name
-                    )),
+                let diagnostic = Diagnostic::error(
+                    "type.unknown",
+                    name.span,
+                    format!("nothing here says which type `.{}` belongs to", name.name),
                 );
+                let diagnostic = self.with_type_before(diagnostic, name);
+                self.report(diagnostic);
             }
             return Target::Error;
         };
@@ -903,9 +906,60 @@ impl<'a> Body<'_, 'a> {
             names.retain(|name| *name != "cases");
         }
         let text = name.name.as_str();
-        let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
-        if let Some(corner) = corner {
-            diagnostic = diagnostic.note(corner.hint);
+        if let Some((token, status)) = self.token_for(ty, text) {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            self.report(diagnostic.fix(status, format!("use `{token}`"), whole, token));
+            return;
+        }
+        if matches!(self.c.kind(ty), Ty::Int(_))
+            && let Some(weight) = font_weight(text)
+        {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            let title = format!("write `{weight}`");
+            self.report(
+                diagnostic
+                    .note(WEIGHT)
+                    .fix(FixStatus::Likely, title, whole, weight),
+            );
+            return;
+        }
+        let gone = match shown.as_str() {
+            "Anchor" => foreign(text, Use::Member)
+                .filter(|f| f.write.is_empty())
+                .map(|f| f.hint),
+            "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
+            _ => None,
+        };
+        let icons = match shown == ICON {
+            true => self.icons_for(text),
+            false => Vec::new(),
+        };
+        if let Some(gone) = gone {
+            diagnostic = diagnostic.note(gone);
+        } else if let Some((better, note)) = self.icon_with_old_name(&shown, text) {
+            diagnostic = diagnostic.note(note).fix(
+                FixStatus::Likely,
+                format!("use `.{better}`"),
+                name.span,
+                better,
+            );
+        } else if let [first, others @ ..] = &icons[..] {
+            diagnostic = match others {
+                [] => diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("use `.{first}`, which shows it"),
+                    name.span,
+                    *first,
+                ),
+                _ => {
+                    let shown = icons.iter().take(4).map(|icon| format!(".{icon}"));
+                    let shown = list_of_names(shown).replace(" and ", " or ");
+                    let command = text.replace('_', " ");
+                    diagnostic.note(format!(
+                        "for this there is {shown}; `mosaic icons {command}` shows them all"
+                    ))
+                }
+            };
         } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
             .or_else(|| similar(text, names.iter().copied()))
         {
@@ -927,6 +981,11 @@ impl<'a> Body<'_, 'a> {
                     Span::new(name.span.file, name.span.start - 1, name.span.start),
                     format!("{other}."),
                 );
+        } else if shown == ICON {
+            diagnostic = diagnostic.note(format!(
+                "`mosaic icons {}` looks for icons by what they show or mean",
+                text.replace('_', " ")
+            ));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
         } else {

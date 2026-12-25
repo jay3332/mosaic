@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 8 // changes whenever something here changes
+#define MOS_INTERFACE 10 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -150,7 +150,7 @@ typedef struct mos_prop {
   uint8_t prop; // MOS_P_…
   uint8_t from; // MOS_CONST, …
   uint8_t tag;  // for extents: MOS_EXTENT_…
-  uint8_t unused;
+  uint8_t more; // 0
   union { float f32; int32_t i32; uint32_t u32; } as; // `bool`, enums and colors are u32, extents f32
 } mos_prop;
 enum {
@@ -244,6 +244,10 @@ void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count
 // change of the other alone is no new size. Several can ask for the same node, each for something else, and are told in the order in which they did.
 void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
 
+// `focus.to` of this instance can find the node by its `id`: the instance has made it, or it is the root view of a component that the instance uses.
+// Only needed when the node may have an `id`.
+void mos_node_named(mos_node node, const void *instance);
+
 // `claim()` in a gesture that the node has, given as the `cx` of its handlers: from now on what is pressed on the node belongs to it alone.
 void mos_node_claim(mos_node node, const void *gesture);
 // Whether a press that this gesture has claimed goes on. If so, `pointer_cancel` is about another one, and the gesture keeps what it knows.
@@ -253,12 +257,16 @@ bool mos_node_has_press(mos_node node, const void *gesture);
 #define MOS_NO_THEME UINT32_MAX
 void mos_node_theme(mos_node node, uint32_t theme);
 
-// A Column with `lazy`: during layout the library calls `items` for the part of its items that must exist, then mos_settle.
-void mos_node_lazy(mos_node node, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx);
+// A Column with `lazy`: during layout the library calls `items` for those of its items that must exist, then mos_settle. They are in ranges `from` up
+// to, but not including, `to`, in order: the ones near the visible part, and any others that have the focus, a press, a gesture or the start of a drag.
+typedef struct mos_range {
+  uint32_t from, to;
+} mos_range;
+void mos_node_lazy(mos_node node, void (*items)(void *cx, const mos_range *ranges, uint32_t count), void *cx);
 // `taken` of the items were taken out at `at`, and `put` others put in their place.
 void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put);
-// The views in it are now those of the items `from` up to, but not including, `to`. After mos_node_splice, once they are there.
-void mos_node_exist(mos_node node, uint32_t from, uint32_t to);
+// The views in it are now those of these items, in order. After mos_node_splice, once they are there.
+void mos_node_exist(mos_node node, const uint32_t *items, uint32_t count);
 
 // `draw`. Called while painting, and only looks at the program.
 typedef struct mos_canvas mos_canvas;
@@ -315,10 +323,13 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
-void mos_window_set_title(mos_str title);
-void mos_window_close(void);
+// These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
+void mos_window_set_title(mos_node inside, mos_str title);
+void mos_window_close(mos_node inside);
 void mos_window_open_url(mos_str url);
-void mos_focus_to(mos_node inside, mos_str id); // looks inside this node, the root of the calling component; 0 is the whole window
+// Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
+// the whole window, and null means every node.
+void mos_focus_to(mos_node inside, const void *instance, mos_str id);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
@@ -435,7 +446,7 @@ typedef struct mos_app {
   const char *const *files;     // names of source files, by the number in a mos_at
   const void *const *constants; // what MOS_LARGE refers to
   const mos_theme *themes;
-  const mos_window *windows;    // the first one opens at the start
+  const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme;
   uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background
@@ -449,8 +460,8 @@ typedef struct mos_app {
   // The same for `color.text`, `font.body` and `color.focus`: the color, font and focus ring of everything in a window that says nothing else.
   uint16_t color_token, font_token, focus_token;
   // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
-  void (*push)(mos_str path); // `router.push`: a link leads to a place in the program. The path is lent
-  void (*travelled)(void);    // `time_zone.travelled`: this place has other clocks now, as in another time zone
+  void (*push)(struct mos_frame *window, mos_str path); // `router.push`: a link in this window leads to a place in the program. The path is lent
+  void (*travelled)(void);                              // `time_zone.travelled`: this place has other clocks now, as in another time zone
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

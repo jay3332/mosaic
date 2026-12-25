@@ -2,8 +2,10 @@
 
 export component Preview {
   state at = 1
-  Column(gap: space.lg) {
-    Steps(titles: ["Dates", "Bike", "Payment"], current: at)
+  computed titles = ["Dates", "Bike", "Payment"]
+  Column(gap: space.xl) {
+    Steps(titles: titles, current: at)
+    Steps(titles: titles, current: at, numbered: true, selectable: true, on select(i) => at = i)
     Row(gap: space.sm, justify: .end) {
       Button(disabled: at == 0, on click => at -= 1) { "Back" }
       Button(use Primary, disabled: at == 2, on click => at += 1) { "Continue" }

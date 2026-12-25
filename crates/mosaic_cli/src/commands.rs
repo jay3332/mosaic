@@ -3,6 +3,8 @@
 
 mod about;
 mod agents;
+mod bind;
+mod build;
 mod check;
 mod dependencies;
 mod languages;
@@ -10,6 +12,7 @@ mod lsp;
 mod package;
 mod run;
 mod seeing;
+mod test;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -79,6 +82,61 @@ pub const COMMANDS: &[Command] = &[
         run: run::run,
     },
     Command {
+        name: "build",
+        about: "Makes something to ship",
+        details: "Builds for each target of the `app` that can be built on this computer: the web, its own system and terminals. The result \
+                  goes into `dist` in the package, with a folder for each. A single file gets a folder with its name in there. What was built before is \
+                  replaced at the end, and only if everything worked. Files that somebody else has put there stay.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "target",
+                letter: Some('t'),
+                about: "What to build for. Without it, all targets of the app that can be built",
+                value: Some(Value::Choice(mosaic_tools::build::TARGETS)),
+            },
+            Opt {
+                name: "optimize",
+                letter: None,
+                about: "What matters most. Without it, what the app says",
+                value: Some(Value::Choice(mosaic_tools::build::LEVELS)),
+            },
+            Opt {
+                name: "out",
+                letter: Some('o'),
+                about: "The folder for the result, which has to be new, empty or from an earlier build. Without `--target`, each \
+                        target gets a folder in it",
+                value: Some(Value::Folder),
+            },
+            Opt {
+                name: "develop",
+                letter: None,
+                about: "For looking for mistakes: readable, with a map to the source",
+                value: None,
+            },
+            Opt {
+                name: "base",
+                letter: None,
+                about: "The path of the page on its server, if it isn't `/`: `/shop/`",
+                value: Some(Value::Word("path", Vec::new)),
+            },
+            Opt {
+                name: "explain-size",
+                letter: None,
+                about: "Say what takes the space",
+                value: None,
+            },
+        ],
+        example: "mosaic build examples/mail --target web",
+        run: build::build,
+    },
+    Command {
         name: "check",
         about: "Reports problems, with fixes",
         details: "Checks all of a package, with what it depends on. For a file of a package, its problems come first.",
@@ -107,6 +165,38 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic check examples/mail --watch",
         run: check::check,
+    },
+    Command {
+        name: "test",
+        about: "Runs the tests of a program",
+        details: "Runs the `test` blocks of a package, each in a program of its own that has no window, no network and no files, and whose \
+                  clock stands still. For each that fails, it says where, what both sides of a comparison were, what was printed, \
+                  and what was on the screen. A program with errors isn't tested.\n\n\
+                  If what stands first isn't a file or folder, it is the filter: `mosaic test \"adds a row\"`.",
+        arguments: &[
+            Argument {
+                name: "path",
+                about: "A package, or a file or folder in one, for only the tests in there. Without it, the package around the current folder",
+                value: Value::Path,
+                needed: false,
+                many: false,
+            },
+            Argument {
+                name: "filter",
+                about: "Only tests that have this in their name",
+                value: Value::Word("filter", Vec::new),
+                needed: false,
+                many: false,
+            },
+        ],
+        options: &[Opt {
+            name: "watch",
+            letter: Some('w'),
+            about: "Tests again whenever a file changes. With `--json`, each answer is one line",
+            value: None,
+        }],
+        example: "mosaic test examples/todo.mos",
+        run: test::test,
     },
     Command {
         name: "fix",
@@ -224,6 +314,25 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic update charts --newest",
         run: dependencies::update,
+    },
+    Command {
+        name: "bind",
+        about: "Writes the declarations for a C library or a package from npm",
+        details: "A library is a header, such as `sqlite3.h`, or a package that is in `node_modules`, such as `marked`. What isn't certain \
+                  gets a comment that begins with `Check:` and says what to look at. Without `--out`, the declarations go to standard \
+                  output. A file that is there already stays as it is.\n\n\
+                  In names, `*` stands for any characters. Headers are read with the C compiler of the system. Nothing is downloaded, and \
+                  nothing of the library is run.",
+        arguments: &[Argument {
+            name: "library",
+            about: "`sqlite3.h`, a header of your own such as `native/tiny.h`, or `marked`",
+            value: Value::PathOr("library", Vec::new),
+            needed: true,
+            many: false,
+        }],
+        options: &bind::OPTIONS,
+        example: "mosaic bind zlib.h --link z --only 'crc32,gz*' --out src/zlib.mos",
+        run: bind::bind,
     },
     Command {
         name: "languages",
@@ -347,7 +456,9 @@ pub const COMMANDS: &[Command] = &[
         about: "Runs the server for coding agents, which they start by themselves",
         details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
                   keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
-                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.",
+                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.\n\n\
+                  With `--http` it is for agents on this computer that can only connect to an address. Who has the address can use the \
+                  server, so give it to nobody else.",
         arguments: &[Argument {
             name: "folder",
             about: "The project. Without it, the current folder, or the package around it",
@@ -355,12 +466,20 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: false,
         }],
-        options: &[Opt {
-            name: "http",
-            letter: None,
-            about: "Serves everybody on this computer over HTTP at this port instead. 0 takes a free one",
-            value: Some(Value::Word("port", Vec::new)),
-        }],
+        options: &[
+            Opt {
+                name: "http",
+                letter: None,
+                about: "Serves over HTTP at this port instead, and prints the address. 0 takes a free port",
+                value: Some(Value::Word("port", Vec::new)),
+            },
+            Opt {
+                name: "key",
+                letter: None,
+                about: "The end of the address, so that it stays the same. Without it, it is a new random word each time",
+                value: Some(Value::Word("word", Vec::new)),
+            },
+        ],
         example: "mosaic mcp",
         run: agents::mcp,
     },

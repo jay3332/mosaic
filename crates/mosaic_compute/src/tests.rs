@@ -21,8 +21,8 @@ struct Fate {
     buffers: Cell<i32>,
     work: Cell<i32>,
     runs: Cell<u32>,
-    /// The value that takes the card too long.
-    long: Cell<Option<u32>>,
+    /// The value for which only the card stops, and the reason that it gives.
+    unfit: Cell<Option<(u32, u32)>>,
     written: Cell<usize>,
     read: Cell<usize>,
 }
@@ -107,9 +107,9 @@ impl Card for Fake {
             ..Answer::default()
         };
         for i in first..first + run.count() {
-            if self.fate.long.get() == Some(x[i]) {
+            if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x[i]) {
                 answer.stopped = Some(i);
-                answer.words = vec![5 << 3 | 7];
+                answer.words = vec![why];
                 break;
             }
             match step(x[i], run.numbers[4]) {
@@ -299,11 +299,7 @@ fn stops_are_the_same_after_a_loss() {
     let there = expected(2);
     let stops = [NEVER, NEVER, there[777]];
     let at = there.iter().position(|x| *x == there[777]).unwrap();
-    let expected = Err(Error::Stopped {
-        at,
-        code: 7,
-        place: Place::Processor,
-    });
+    let expected = Err(Error::Stopped { at, code: 7 });
     for lost_at in 0..40 {
         let fate = Rc::new(Fate::default());
         fate.lost_at.set(Some(lost_at));
@@ -331,36 +327,38 @@ fn a_card_that_is_always_lost_is_given_up() {
     assert_eq!(fate.connected.get(), 3);
 }
 
-/// The processor computes what takes the card too long, and the card isn't asked again.
+/// The processor computes what takes the card too long or stops only there, and the card isn't asked again.
 #[test]
-fn long_items_are_for_the_processor() {
+fn what_the_card_cannot_do_is_for_the_processor() {
     let there = inputs();
-    // Before the long item, one stops, or after it, or none does.
-    for (stop, error) in [
-        (NEVER, None),
-        (there[900], Some(900)),
-        (there[300], Some(300)),
+    let (too_long, other) = (5 << 3 | 7, 5 << 3 | 4);
+    // Before that item, one stops, or after it, or none does.
+    for (stop, error, why) in [
+        (NEVER, None, too_long),
+        (there[900], Some(900), too_long),
+        (there[300], Some(300), too_long),
+        (NEVER, None, other),
+        (there[900], Some(900), other),
+        (there[300], Some(300), other),
     ] {
         for wait in [true, false] {
             let fate = Rc::new(Fate::default());
-            fate.long.set(Some(there[777]));
+            fate.unfit.set(Some((there[777], why)));
             let mut compute = compute(&fate);
             compute.only(Some(Place::Card));
             let kernel = kernel();
             let expected = match error {
                 None => Ok(expected(1)),
-                Some(at) => Err(Error::Stopped {
-                    at,
-                    code: 7,
-                    place: Place::Processor,
-                }),
+                Some(at) => Err(Error::Stopped { at, code: 7 }),
             };
             assert_eq!(chain(&mut compute, &kernel, &[stop], wait), expected);
             let runs = fate.runs.get();
             assert!(runs > 0);
             assert_eq!(chain(&mut compute, &kernel, &[stop], wait), expected);
             assert_eq!(fate.runs.get() == runs, error != Some(300));
-            assert!(compute.reports().is_empty());
+            // It is only worth a line that the card is wrong.
+            let is_wrong = why == other && error != Some(300);
+            assert_eq!(compute.reports().len(), usize::from(is_wrong));
             drop(compute);
             assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0));
         }

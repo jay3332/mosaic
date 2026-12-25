@@ -37,11 +37,13 @@ test "stops at the last page" {
 mosaic test
 ```
 
+`mosaic test "next page"` runs only the tests that have these words in their name, and `mosaic test --watch` runs them again after each change.
+
 - `render App()` makes the component, on a screen that nobody sees.
 - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.
 - `expect` says what must be true. If it isn't, you see both sides of the comparison.
 
-Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either.
+Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either. `mosaic tree` shows the role and the name of everything on the screen.
 
 | On the screen | On a view that was found |
 |---|---|
@@ -51,6 +53,8 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `spoken`, what is read aloud | `bounds`, where it is without motion |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
+
+`mosaic docs TestView` and `mosaic docs Found` have the rest.
 
 ## What a component says
 
@@ -94,21 +98,22 @@ Why 5 and then 3, and not 4? The component only asks for a change. Nobody in the
 In a test no time passes, unless you say so. So a test for something that takes an hour is as fast as any other, and has the same result every time:
 
 ```mosaic
-const all = ["Emma", "Dune", "Kindred", "Beloved"]
+const titles = ["Emma", "Dune", "Kindred", "Beloved"]
+
+async func search(words: string) -> List<string> needs { clock } {
+  if words == "" { return titles }
+  await clock.sleep(300ms)
+  return titles.filter(title => title.lower().contains(words.lower()))
+}
 
 export component Search {
   consume clock
   state query = ""
-  state found = all
+  async computed found = search(query)
 
   Column(pad: space.xl, gap: space.md) {
     SearchField(value: bind query)
-    for title in found { Text(title) }
-  }
-
-  watch query {
-    await clock.sleep(300ms)
-    found = all.filter(title => title.lower().contains(query.lower()))
+    for title in found.value ?? [] { Text(title) }
   }
 }
 
@@ -199,9 +204,37 @@ test "says when there is no connection" {
 
 `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
 
-You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
-
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
+
+## What was kept the last time
+
+Storage, files and the clipboard need no other service. A test has its own, which are empty at the beginning and gone at the end, so it never touches those of your computer. If the program should find something there, put it in before `render`:
+
+```mosaic
+struct Book { title: string }
+
+export component Shelf {
+  consume storage
+  state books = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+
+  Column(pad: space.xl, gap: space.md) {
+    for book in books { Text(book.title) }
+    Button(disabled: books.is_empty, on click => books = []) { "Remove all" }
+  }
+
+  watch books { storage.set("books", json.encode(books)) }
+}
+
+test "still has the books of yesterday" {
+  storage.set("books", json.encode([Book(title: "Emma")]))
+  let view = render Shelf()
+  expect view.text.contains("Emma")
+  view.find(.button, "Remove all").click()
+  expect storage.get("books") == "[]"
+}
+```
+
+A test may use services directly, without `consume`.
 
 ## Other sizes
 
@@ -209,7 +242,7 @@ Test what is hard to see when you try the program yourself: no connection, an em
 
 ## What not to test
 
-- **Not the look.** `mosaic diff` compares pictures and layout with the last version that you saved in Git, and shows what has changed. A test for "the title is 28 pixels high" only says that you have written 28.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.

@@ -10,7 +10,9 @@ mod range;
 use std::collections::HashMap;
 
 use mosaic_base::Span;
-use mosaic_solver::{BoolVar, Definition, Formula, Rational, Relation, Solver, Sort, Term, Var};
+use mosaic_solver::{
+    BoolVar, Definition, Formula, Outcome, Rational, Relation, Solver, Sort, Term, Var,
+};
 
 pub(crate) use cone::{is_false, is_larger_than, is_true};
 use curve::Curve;
@@ -59,6 +61,12 @@ pub struct Cx {
 
 /// How many steps a question may take that only makes an answer more precise.
 const QUICK: u64 = 5_000;
+
+/// How many steps a question may take that is asked again with all facts if it has no answer.
+const NEAR: u64 = 100_000;
+
+/// The same for one with more facts.
+const BESIDE: u64 = 300_000;
 
 /// Most constants that a value may stand for in [`Cx::choices`].
 const MOST_CHOICES: usize = 24;
@@ -178,10 +186,23 @@ impl Cx {
         if let Formula::Const(holds) = goal {
             return *holds;
         }
-        self.at_most(QUICK);
-        let holds = self.solver.prove(goal).is_unsat();
-        self.at_most(u64::MAX);
-        holds
+        self.solver.prove_near(goal, QUICK).is_some()
+    }
+
+    /// Whether something can't be, whatever scope the solver is in. `false` if the solver doesn't know.
+    pub(crate) fn never(&mut self, when: &Formula) -> bool {
+        if let Formula::Const(is_so) = when {
+            return !is_so;
+        }
+        self.ask(&!when).is_unsat()
+    }
+
+    /// Decides whether something always holds, whatever scope the solver is in. In an example, products may be wrong.
+    pub(crate) fn ask(&mut self, goal: &Formula) -> Outcome {
+        match self.prove_near(goal) {
+            Some(proof) => Outcome::Unsat(proof),
+            None => self.solver.prove(goal),
+        }
     }
 
     /// Says how many steps the solver may take for each of the next questions, if that is fewer than usual.

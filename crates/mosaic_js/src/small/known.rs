@@ -68,7 +68,10 @@ pub fn take_apart(stmts: &mut Vec<Stmt>, counts: &mut Counts, vars: &mut Vars) -
     let mut changed = Vec::new();
     let mut i = 0;
     while i + 1 < stmts.len() {
-        if let Some(tag) = has_known(&stmts[i..], counts) {
+        if let Some(tag) = has_known(&stmts[i..], counts)
+            && let Some((var, _)) = constant(&stmts[i], counts)
+            && (stmts[..i].iter()).all(|s| Mentions::count(var, s).0 == 0)
+        {
             split(stmts, i, tag, counts, vars);
             changed.push(i);
         }

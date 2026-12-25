@@ -13,6 +13,7 @@ mod loops;
 mod stmt;
 mod suffix;
 mod types;
+mod uses;
 mod view;
 
 use mosaic_base::diagnostic::closest;

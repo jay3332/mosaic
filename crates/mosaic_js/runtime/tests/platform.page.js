@@ -191,6 +191,8 @@ test('layout: how wide it is among others, and how high', () => {
   const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
   const [, line] = at('width:500px;align-items:start', '', high);
   same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
+  // Also if it leaves something free.
+  same(at('width:500px;align-items:start', '', (children, l) => (high(children, l), { $width: 60, $height: l.$height - 100 })), [60, line]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });
@@ -283,6 +285,8 @@ test('files and values that other pages change', async () => {
   other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
   other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
   wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  // It wasn't there when it was read.
+  await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
   told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });

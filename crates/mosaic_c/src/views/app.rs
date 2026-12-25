@@ -14,8 +14,10 @@ use super::plan::Plan;
 use super::text::Text;
 use crate::code::quoted;
 use crate::context::Cx;
+use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
+use crate::testing::Tests;
 
 /// What a program is written for.
 #[derive(Clone, Debug, Default)]
@@ -26,6 +28,10 @@ pub struct Roots {
     pub main: Option<CompId>,
     /// Functions that are called from outside.
     pub funcs: Vec<FuncId>,
+    /// Runs these tests instead of opening windows.
+    pub tests: Option<Tests>,
+    /// Other programs use these, and nothing opens windows by itself.
+    pub exports: Option<Exports>,
 }
 
 impl Roots {
@@ -39,6 +45,34 @@ impl Roots {
                 .then(|| main_component(program))
                 .flatten(),
             funcs: Vec::new(),
+            tests: None,
+            exports: None,
+        }
+    }
+
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave.
+    pub fn tests_of(tests: Tests) -> Self {
+        let funcs = tests
+            .all
+            .iter()
+            .flat_map(|test| [Some(test.func), test.around]);
+        Self {
+            is_app: true,
+            main: None,
+            funcs: funcs.flatten().collect(),
+            tests: Some(tests),
+            exports: None,
+        }
+    }
+
+    /// A library for other programs.
+    pub fn library_of(exports: Exports) -> Self {
+        Self {
+            is_app: true,
+            main: None,
+            funcs: exports.funcs.clone(),
+            tests: None,
+            exports: Some(exports),
         }
     }
 
@@ -49,7 +83,7 @@ impl Roots {
 
     /// The components of windows, each with its place in the `app`.
     fn windows(&self, program: &Program) -> Vec<(CompId, Option<usize>)> {
-        if !self.is_app {
+        if !self.is_app || self.exports.is_some() {
             return Vec::new();
         }
         if let Some(comp) = self.main {
@@ -68,7 +102,12 @@ impl Roots {
     }
 
     pub(super) fn comps(&self, program: &Program) -> impl Iterator<Item = CompId> {
-        self.windows(program).into_iter().map(|(comp, _)| comp)
+        let exported = self
+            .exports
+            .iter()
+            .flat_map(|exports| exports.comps.clone());
+        let windows = self.windows(program).into_iter().map(|(comp, _)| comp);
+        windows.chain(exported.collect::<Vec<_>>())
     }
 
     /// Services in which the library calls something by itself, when the program uses them.
@@ -163,6 +202,7 @@ impl<'c, 'p> Views<'c, 'p> {
     pub(super) fn define_app(&self, out: &mut Pieces) {
         let program = self.cx.program;
         let app = self.roots.app(program);
+        let has_tests = self.define_tests(out).is_some();
         let windows = self.define_windows(out);
         self.define_themes(out, app);
         out.push(crate::file::FILES);
@@ -224,6 +264,11 @@ impl<'c, 'p> Views<'c, 'p> {
             "(const void *const *)constants",
         );
         let themes = or_null(!program.themes.is_empty(), "themes");
+        let main = if has_tests {
+            "mos_test_main(&app, &all_tests"
+        } else {
+            "mos_main(&app"
+        };
         let windows = or_null(windows > 0, "windows");
         _ = write!(
             text,
@@ -232,7 +277,6 @@ impl<'c, 'p> Views<'c, 'p> {
   .files = source_files, .constants = {constants}, .themes = {themes}, .windows = {windows},
   {}{calls}
 }};
-int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
 ",
             quoted(id),
             quoted(name),
@@ -241,6 +285,12 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
             super::style::wrapped(&numbers),
         );
         out.push(&text);
+        match &self.roots.exports {
+            Some(exports) => self.define_exports(out, exports),
+            None => out.push(&format!(
+                "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
+            )),
+        }
     }
 
     /// Functions for what the library calls in services by itself.
@@ -252,7 +302,7 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
                 "router",
                 "push",
                 "push",
-                "mos_str path",
+                "mos_frame *window, mos_str path",
                 ["path"].as_slice(),
             ),
             ("time_zone", "travelled", "travelled", "void", &[]),
@@ -268,7 +318,13 @@ int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
                 .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
-            let Some(pointer) = self.whole(&mut needs, id) else {
+            // Each window of a test can have its own.
+            let place = if field == "push" {
+                "window, 0"
+            } else {
+                "NULL, 0"
+            };
+            let Some(pointer) = self.found(&mut needs, id, place) else {
                 continue;
             };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {

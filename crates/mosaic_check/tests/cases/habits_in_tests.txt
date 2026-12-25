@@ -1,0 +1,117 @@
+## expect with a matcher
+component Counter { state n = 0; Button("$n", on click => n += 1) }
+test "a" { let v = render Counter(); expect(v.text).to_be("0") }
+test "b" { let v = render Counter(); expect(v.text).toBe("0") }
+test "c" { let v = render Counter(); assert(v.text == "0") }
+test "d" { let v = render Counter(); assert_eq(v.text, "0") }
+test "e" { let v = render Counter(); expect(v.text, "0") }
+test "f" { let v = render Counter(); expect(v.text).toEqual("0"); expect(1).to_equal(1) }
+test "h" { let v = render Counter(); expect(v.find(.button)).to_be_visible(); expect v.find(.button).is_visible() }
+>> type.unknown_member 2:53 `to_be`: `string` has no member `to_be`
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> type.unknown_member 3:53 `toBe`: `string` has no member `toBe`
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> name.unknown 4:38 `assert`: there is no name `assert` here
+>>   note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+>> name.unknown 5:38 `assert_eq`: there is no name `assert_eq` here
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> type.mismatch 6:44 `(v.text, "0")`: `expect` takes one condition, and these are two values
+>>   fix (likely): compare them: 6:44 `(v.text, "0")` -> ` v.text == "0"`
+>> type.unknown_member 7:53 `toEqual`: `string` has no member `toEqual`
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> type.unknown_member 7:77 `to_equal`: `int` has no member `to_equal`
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> type.unknown_member 8:62 `to_be_visible`: `Found` has no member `to_be_visible`
+>>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
+>> type.unknown_member 8:102 `is_visible`: `Found` has no member `is_visible`
+>>   note: `view.has(.button, "Save")` tells whether there is such a view, and `find` fails the test if there is none.
+
+## finding by other things
+component Page { state name = ""; Column { TextField(label: "Name", value: bind name); Button("Save", on click => name = ""); Text("Hello") } }
+test "a" { let v = render Page(); v.get_by_text("Save").click(); v.getByRole("button").click(); v.find_by_label("Name").type("x"); v.query("button"); v.find("button", "Save").click() }
+test "b" { let v = render Page(); v.find(.button, name: "Save").click(); v.find(.button, label: "Save").tap(); v.find(.text_field, "Name").fill("x"); v.find(.text_field).input("x"); v.find(.text_field).value; v.find(.text_field).set_value("x") }
+test "c" { let v = render Page(); v.find(.input, "Name").type("x"); v.find(.link).press(); v.find(.button).text(); v.find_all(.button).length; v.find_all(.button)[0].click(); v.wait(300ms); v.snapshot() }
+>> type.unknown_member 2:37 `get_by_text`: `TestView<Page.Event>` has no member `get_by_text`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
+>> type.unknown_member 2:68 `getByRole`: `TestView<Page.Event>` has no member `getByRole`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
+>> type.unknown_member 2:99 `find_by_label`: `TestView<Page.Event>` has no member `find_by_label`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
+>> type.unknown_member 2:134 `query`: `TestView<Page.Event>` has no member `query`
+>>   note: A test looks for a view by its role, and by its label if there are several: `view.find(.button, "Save")`. `view.by_id("save")` goes by an `id`.
+>> type.mismatch 2:158 `"button"`: this is a `string`, and a `Role` is expected
+>>   fix (certain): use `.button`: 2:158 `"button"` -> `.button`
+>> call.unknown_name 3:51 `name`: `find` has no parameter `name`
+>>   note: the one that isn't given yet is `label`
+>> type.unknown_member 3:105 `tap`: `Found` has no member `tap`
+>>   fix (certain): use `click`: 3:105 `tap` -> `click`
+>> type.unknown_member 3:140 `fill`: `Found` has no member `fill`
+>>   fix (certain): use `type`: 3:140 `fill` -> `type`
+>> type.unknown_member 3:171 `input`: `Found` has no member `input`
+>>   fix (certain): use `type`: 3:171 `input` -> `type`
+>> warning statement.unused 3:183 `v.find(.text_field).value`: nothing uses this value, and making it does nothing else
+>> type.unknown_member 3:230 `set_value`: `Found` has no member `set_value`
+>>   fix (certain): use `type`: 3:230 `set_value` -> `type`
+>> type.unknown_implied 4:43 `input`: `Role` has nothing named `.input`
+>>   fix (likely): use `.text_field`: 4:43 `input` -> `text_field`
+>> type.unknown_member 4:83 `press`: `Found` has no member `press`
+>>   fix (certain): use `click`: 4:83 `press` -> `click`
+>> call.not_callable 4:108 `text`: `text` is a `string`, not a function
+>>   fix (certain): remove the parentheses: 4:112 `()` -> ``
+>> type.unknown_member 4:136 `length`: `List<Found>` has no member `length`
+>>   fix (certain): use `count`: 4:136 `length` -> `count`
+>> type.unknown_member 4:178 `wait`: `TestView<Page.Event>` has no member `wait`
+>>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
+>> type.unknown_member 4:193 `snapshot`: `TestView<Page.Event>` has no member `snapshot`
+>>   note: `expect view.matches_picture("name")` compares the screen with a picture beside the test, and makes it the first time.
+
+## time in tests
+component Page { consume clock; state n = 0; mount { while true { await clock.sleep(1s); n += 1 } }; Text("$n") }
+test "a" { let clock = TestClock(); let v = render Page() with { clock }; clock.advance(3s); expect v.text == "3" }
+test "b" { let v = render Page(); clock.advance(3s); expect v.text == "3" }
+test "c" { let v = render Page() with { clock: TestClock() }; v.advance(3s); expect v.text == "3" }
+test "d" { let clock = FakeClock(); let v = render Page() with { clock }; await clock.sleep(3s); sleep(3s) }
+>> type.unknown_member 3:41 `advance`: the service `clock` has no member `advance`
+>>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
+>> type.unknown_member 4:65 `advance`: `TestView<Page.Event>` has no member `advance`
+>>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
+>> name.unknown 5:24 `FakeClock`: there is no name `FakeClock` here
+>>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
+>> warning name.unused 5:41 `v`: nothing uses the name `v`
+>>   fix (certain): use `_` where a value isn't needed: 5:41 `v` -> `_`
+>> name.unknown 5:98 `sleep`: there is no name `sleep` here
+>>   note: `await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.
+
+## render with other things
+component Card2 { property title: string; event close(); Button(title, on click => close()) }
+test "a" { let v = render Card2(title: "a"); v.find(.button).click(); expect v.events == [.close] }
+test "b" { let v = render Card2; }
+test "c" { let v = render Card2("a") at (300px, 200px); }
+test "d" { let v = render Card2(title: "a", on close => print("x")); }
+test "e" { let v = Card2(title: "a"); v.find(.button).click() }
+test "g" { let v = render(Card2(title: "a")); expect v.events.count == 0 }
+test "h" { let v = render Button("a"); v.find(.button).click(); expect v.events == [.click] }
+test "i" { let v = mount(Card2(title: "a")); screen.find(.button) }
+test "j" { expect render Card2(title: "a").text == "a" }
+>> view.type 3:27 `Card2`: `render` shows a component, as in `render Counter()`
+>>   note: `Card2(…)` with what it needs makes one
+>> warning name.unused 4:16 `v`: nothing uses the name `v`
+>>   fix (certain): use `_` where a value isn't needed: 4:16 `v` -> `_`
+>> warning name.unused 5:16 `v`: nothing uses the name `v`
+>>   fix (certain): use `_` where a value isn't needed: 5:16 `v` -> `_`
+>> event.unhandled 6:20 `Card2`: nothing here handles the event `close` of `Card2`
+>>   1:49 `close`: declared here
+>>   fix (likely): handle it: 6:36 `` -> `, on close { }`
+>> type.unknown_member 6:41 `find`: `View` has no member `find`
+>>   note: a view is only shown; in a `test`, `render` makes one that can be looked at
+>> name.unknown 7:20 `render`: there is no name `render` here
+>>   note: In a `test`, `let view = render Counter(start: 3)` shows a component where nobody sees it, without parentheses around it.
+>> name.unknown 9:20 `mount`: there is no name `mount` here
+>>   note: In a `test`, `let view = render Counter(start: 3)` shows a component where nobody sees it, without parentheses around it.
+>> name.unknown 9:46 `screen`: there is no name `screen` here
+>>   note: In a `test`, `let view = render Counter(start: 3)` shows a component where nobody sees it, without parentheses around it.
+>> event.unhandled 10:26 `Card2`: nothing here handles the event `close` of `Card2`
+>>   1:49 `close`: declared here
+>>   fix (likely): handle it: 10:42 `` -> `, on close { }`
+>> type.unknown_member 10:44 `text`: `View` has no member `text`
+>>   note: a view is only shown; in a `test`, `render` makes one that can be looked at

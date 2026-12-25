@@ -14,7 +14,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
 use crate::exec::{Issue, IssueKind, Limits, Machine, all_languages};
-use crate::math::{Cx, is_false};
+use crate::math::Cx;
 use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
@@ -43,6 +43,9 @@ const MOST_REASONS: usize = 4;
 
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
+
+/// All parts of a statement together may take as many steps as this many that are too hard.
+const HARD_PARTS: u64 = 8;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]
@@ -88,25 +91,34 @@ pub(crate) struct Assumed {
     /// height of its own: a `Scroll` or something that fills the height could make the component as high as the window, however low that is.
     /// The component itself is as high as it asks to be, unless it scrolls or fills the height.
     pub used_well: bool,
-    /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
+    /// The window is one that somebody reads in, and the component gets a width that is usual there: see [`Assumed::window_is_usual`].
     pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
     /// is for finding examples that a person takes seriously.
     pub usual_texts: bool,
 }
 
-/// The least size of a window in px in which people read: 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
-const LEAST_WINDOW: [i64; 2] = [320, 256];
+/// The least and the greatest width in px that a component gets if nobody says otherwise. The least one, and [`LEAST_HEIGHT`], are 1280 by
+/// 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
+pub(crate) const WIDTHS: [i64; 2] = [320, 7680];
+
+/// The least height of a window in px in which people read.
+const LEAST_HEIGHT: i64 = 256;
 
 impl Assumed {
-    /// Whether the window is at least [`LEAST_WINDOW`], and at least as large as what the component gets.
+    /// Whether what the component gets is as wide as [`WIDTHS`] says and at least [`LEAST_HEIGHT`] high, and the window is at least as large.
+    /// This is about the room for the component. Its root can have a width of its own.
     fn window_is_usual(window: [&Term; 2], given: [&Term; 2]) -> Formula {
-        let [width, height] = LEAST_WINDOW;
+        let [least, most] = WIDTHS;
+        // What follows from the others is said as well: `Solver::prove_near` doesn't look for facts about what came later.
         Formula::and([
-            window[0].ge(width),
+            given[0].ge(least),
+            given[0].le(most),
             window[0].ge(given[0]),
+            window[0].ge(least),
             window[1].ge(given[1]),
-            given[1].ge(height),
+            window[1].ge(LEAST_HEIGHT),
+            given[1].ge(LEAST_HEIGHT),
         ])
     }
 }
@@ -534,26 +546,46 @@ impl<'p> Prover<'p> {
         let goal = asked.holds.clone() & !&any;
         let mut steps = 0;
         let mut is_too_hard = false;
-        let mut is_wrong = false;
-        // Many small questions are easier than a large one.
-        for part in parts_of(&goal) {
-            match cx.prove(&part) {
+        let mut wrong = None;
+        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
+        let mut parts = parts_of(&goal);
+        parts.retain(|part| match cx.prove_near(part) {
+            Some(proof) => {
+                steps += proof.len();
+                false
+            }
+            None => true,
+        });
+        let most = self.options.steps.saturating_mul(HARD_PARTS);
+        let end = cx.solver.steps_taken().saturating_add(most);
+        for part in parts {
+            if cx.solver.steps_taken() >= end {
+                is_too_hard = true;
+                break;
+            }
+            if let Some(proof) = cx.prove_beside(&part) {
+                steps += proof.len();
+                continue;
+            }
+            match cx.prove_with_all(&part) {
                 Outcome::Unsat(proof) => steps += proof.len(),
                 Outcome::Unknown(_) => is_too_hard = true,
-                Outcome::Sat(_) => {
-                    is_wrong = true;
+                Outcome::Sat(model) => {
+                    wrong = Some(model);
                     break;
                 }
             }
         }
-        if !is_wrong {
+        let Some(model) = wrong else {
             return if is_too_hard {
                 Err(too_hard())
             } else {
                 Ok(stats(cx, steps))
             };
-        }
-        if is_false(&any) {
+        };
+        let is_in_the_way = |issue: &&&Issue| model.holds(&issue.when);
+        let in_the_way: Vec<_> = outside.iter().filter(is_in_the_way).collect();
+        if in_the_way.is_empty() {
             return Err(None);
         }
         // Is it only wrong where the model doesn't follow the program?
@@ -562,16 +594,8 @@ impl<'p> Prover<'p> {
             Outcome::Sat(_) => return Err(None),
             Outcome::Unknown(_) => return Err(too_hard()),
         }
-        let mut reasons = Vec::new();
-        for issue in outside {
-            if reasons.len() == MOST_REASONS {
-                break;
-            }
-            if !matches!(cx.solver.prove(&!&issue.when), Outcome::Unsat(_)) {
-                reasons.push(reason_of(issue));
-            }
-        }
-        Err(Some(reasons))
+        let reasons = in_the_way.into_iter().take(MOST_REASONS);
+        Err(Some(reasons.map(|issue| reason_of(issue)).collect()))
     }
 }
 

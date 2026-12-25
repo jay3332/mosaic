@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+mod areas;
 mod attacks;
 mod bytes;
 mod contrast;

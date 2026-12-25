@@ -121,7 +121,7 @@ css-mapping.md says when the children of a container change its classes (*When t
 | `.conic` | `conic-gradient(from <angle> at <x> <y>, …)` |
 | `.layers` | several backgrounds, the first in front. A color that isn't the last is `linear-gradient(<color> 0 0)` |
 | `.picture` | `url(…) center/cover`, with `pictureAddress(…)` in a program with `image.pixels` |
-| `border` | `border: 1px solid #abc`; edges `border-top`, `border-bottom`, `border-inline-start`, `border-inline-end`. Styles `solid`, `dashed`, `dotted` |
+| `border` | `border: 1px solid #abc`; edges `border-block-width: <top> <bottom>`, `border-inline-width: <start> <end>`, and the same for `-color` and `-style`. Styles `solid`, `dashed`, `dotted` |
 | `radius` | `border-radius`; corners of a program that can be mirrored `border-start-start-radius` and so on |
 | `shadow` | `box-shadow: [inset] <x> <y> <blur> <spread> <color>, …` |
 | `opacity`, `blur` | `opacity`, `filter: blur()` |
@@ -224,7 +224,8 @@ Safari on phones uses `:active` only on pages that listen to `touchstart`, so a 
 | `enter`, `exit` once | `el._enter`, `el._exit`. `_look` is what the view looks like then: `opacity` is multiplied with its own. If that isn't the same in all states, the view has it as `--fade`, and the look has `opacity: 'calc(var(--fade)*.4)'`. So has every view whose transition is computed, for `transitionOf`. `transform` comes before the view's own `scale` and `rotate`, so its distance is written the other way round by these. What leaves without collapsing gets the class `leaves` and is placed in its parent. So the element around blocks with `exit` or `animate` has the class `rel`; without it the runtime sets `position: relative` |
 | `enter` with `with_parent`, or one that repeats | `animation: a .12s cubic-bezier(…) [delay] backwards` with `@keyframes a{0%{opacity:0;transform:…}}`; repeating `a 1s linear infinite`, with `alternate` for `.back_and_forth`. In `@media(prefers-reduced-motion:no-preference)`; under `reduce` one that has only the opacity, if it changes and doesn't repeat |
 | `enter` with `with_parent` and `collapse` | the same with `height: 0` (or `width`, in a `Row`), `padding`, `border-width` and `overflow: clip` in the keyframes, in `@supports(interpolate-size:allow-keywords)` |
-| `exit` with `with_parent` | `el._exit`, and the attribute `data-leave` |
+| `exit` with `with_parent` | `el._exit`, and the attribute `data-leave`. If the program computes `with_parent`, the attribute is always there, and `_exit` says each time if the view goes alone |
+| `exit` that depends on something | `el._goes = () => { el._exit = … }`. The generated code calls it at the start and when something in it has changed, and the runtime once more when the view leaves. Properties of a component that leaves are those of its last update then, as in the interpreter: its call doesn't run again |
 | `shared` | `gone(b, shareView(el, name, motion))` |
 
 `@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}` belongs into the sheet of every program with `animate`. The runtime looks at it for everything that it plays.

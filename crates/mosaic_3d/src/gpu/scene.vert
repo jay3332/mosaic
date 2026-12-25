@@ -23,6 +23,13 @@ flat out vec4 v_glow;
 flat out vec4 v_coat;
 flat out uvec2 v_bits;
 
+// With length 1, or without any if there is no direction. The largest part first, so that squares neither vanish nor become
+// infinite: normals are whole numbers here, times the square of the scale.
+vec3 direction(vec3 v) {
+    float k = max(abs(v.x), max(abs(v.y), abs(v.z)));
+    return k > 0.0 ? normalize(v / k) : vec3(0.0);
+}
+
 void main() {
     vec4 p = vec4(at, 1.0);
     v_at = vec3(dot(row_x, p), dot(row_y, p), dot(row_z, p));
@@ -34,9 +41,9 @@ void main() {
         dot(cross(row_x.xyz, row_y.xyz), n)
     );
     float mirrored = (bits.y & 2u) != 0u ? -1.0 : 1.0;
-    v_normal = normalize(n) * mirrored;
+    v_normal = direction(n) * mirrored;
     vec3 t = tangent.xyz;
-    v_tangent = vec4(normalize(vec3(dot(row_x.xyz, t), dot(row_y.xyz, t), dot(row_z.xyz, t))), sign(tangent.w) * mirrored);
+    v_tangent = vec4(direction(vec3(dot(row_x.xyz, t), dot(row_y.xyz, t), dot(row_z.xyz, t))), sign(tangent.w) * mirrored);
     v_uv = uv;
     v_color = color / 32767.0 * tint;
     v_kind = kind;

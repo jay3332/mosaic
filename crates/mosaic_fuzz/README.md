@@ -26,6 +26,14 @@ cargo run --release -p mosaic_fuzz -- shrink pure 42
 
 Without arguments it lists everything. `run` ends with 0 if nothing was found; otherwise it lists each kind of finding once, with how often it came and the first seed. `--shrink` makes these programs small, and `--save folder` writes them as files for the corpus. `--size`, `--depth`, `--mixing` and `--stops` say how large programs are and how much is in them; `--only` and `--without` choose features, whose names are in `make::Features`.
 
+`hunt` does the same as `run` with as many processes as the machine has cores, for hours. A program can end its process, by asking for all memory for example; then the programs of that process are looked at again in halves until one is left. Each new kind of finding is told at once, and every minute how many programs there were since the last one:
+
+```sh
+cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --memory 6 --without unsigned_minus
+```
+
+A mistake that random programs come upon all the time hides others, so features can be switched off. For now that is `-` before unsigned numbers, for which the checker finds no type sometimes (`corpus/open/unsigned_minus.mos`).
+
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
 
 ## Parts
@@ -47,6 +55,8 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev` | C of a release by GCC, and C for development by clang |
+
+The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 
 They run programs without an interface: the generators can say so for more, and what they can't run yet is left out and not a finding.
 

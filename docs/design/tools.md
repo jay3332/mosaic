@@ -16,8 +16,8 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
 | `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
-| `mosaic test [path] [filter]` | Runs `test` blocks |
-| `mosaic build [--target …] [--optimize …] [--lib]` | Makes something to ship, and says how large each part is |
+| `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
@@ -126,6 +126,30 @@ $ mosaic log 1 --since 30s
 **Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. What stands in a field for a password (`secure`) is told as `•••`, and so is the state that is bound to it: neither leaves the program. While something is attached, the title of the window says so, and the person can end it there. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
 
 **Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. While nothing is attached, a program that could be attached to does nothing for it.
+
+## Testing: `test`
+
+`mosaic test` runs the `test` blocks of the package around the current folder, `mosaic test src/cart.mos` those of a file, and `mosaic test src "adds a row"` only those with these words in their name. If the only word isn't a path, it is the filter. A program with errors isn't tested: the answer is that of `mosaic check`.
+
+A failure has the place that was reached, both sides of a comparison (of long ones the part around the first difference), what was printed, and the tree of each window at that moment:
+
+```
+failed: adds two
+error[test.expect]: this isn't true
+  --> src/main.mos:19:3
+19 |   expect view.find_all(.text).count == 5
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  left:  2
+  right: 5
+  on the screen:
+    …
+
+1 test failed, 1 passed in small, 1 file, 0.02 s
+```
+
+Tests that pass are only counted. If the failure is outside of the block, the block is marked too. A test that never ends is stopped after a number of steps that is the same on every machine. Exit codes: 0 also without any tests, 1 if one failed, 2 if the filter fits none.
+
+`--json` gives `{"ok": false, "passed": 1, "failed": 1, "left_out": 0, "ms": 21, "failures": […]}`. Each failure has the form of a problem, and with it `test`, `test_at`, and where there are some `left`, `right`, `after` (what it ran because of), `pictures`, `printed` and `screens`. `new_pictures` names those that `matches_picture` has written for the first time.
 
 ## What changed: `diff`
 

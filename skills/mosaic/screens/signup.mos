@@ -28,8 +28,8 @@ export component Main {
     failed = "There is an account with this address already."
   }
 
-  Scroll(width: .fill, height: .fill) {
-    Column(width: .fill, min_height: self.height, pad: space.lg, justify: .center, align: .center) {
+  Scroll(width: .fill, height: 100%) {
+    Box(fill: true, pad: space.lg, align: .center) {
       Column(width: .fill, max_width: 360px, gap: space.xl) {
         Column(gap: space.xs) {
           Heading("Make an account", level: 1)

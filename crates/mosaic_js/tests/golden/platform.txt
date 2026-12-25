@@ -1,0 +1,8 @@
+["start",[["meter10","new",{"amount":10,"marks":[{"at":1,"name":"one"}],"tint":4278190335},true],["meter5","new",{"amount":5,"marks":[],"tint":4278190335},true]],["level 10","log"],[[120,30],[120,30],"How much"],[[300,40],[300,40],"Wide"],[]]
+["two properties in one update",[["meter10","update",{"amount":11,"marks":[{"at":1,"name":"one"},{"at":11}]},true],["meter10","update",{"amount":100},true]],["level 100","log m100"],[[120,30],[120,30],"How much"],[[300,40],[300,40],"Wide"],[]]
+["an event",[["meter10","update",{"amount":105},true]],["level 105","log m100 m105"],[[120,35],[120,35],"How much"],[[300,40],[300,40],"Wide"],[]]
+["nothing changed for it",[],["level 105","log m100 m105 c"],[[120,35],[120,35],"How much"],[[300,40],[300,40],"Wide"],[]]
+["it removes itself",[["meter10","remove",null,true]],["level 105","log m100 m105 c"],null,[[300,40],[300,40],"Wide"],[]]
+["a new one",[["meter105","new",{"amount":105,"marks":[{"at":1,"name":"one"},{"at":11}],"tint":4278190335},true]],["level 105","log m100 m105 c"],[[120,35],[120,35],"How much"],[[300,40],[300,40],"Wide"],[]]
+["less room",[],["level 105","log m100 m105 c"],[[120,35],[120,35],"How much"],[[200,40],[200,40],"Wide"],[]]
+["an event that is not there",[],["level 105","log m100 m105 c"],[[120,35],[120,35],"How much"],[[200,40],[200,40],"Wide"],["Error: extern.result: `Meter` sent \"nonsense\", which isn't one of its events"]]

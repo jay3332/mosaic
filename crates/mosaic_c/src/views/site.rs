@@ -3,12 +3,12 @@
 use std::fmt::Write;
 use std::sync::Mutex;
 
-use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use super::Views;
 use super::plan::{FrameKind, How, LinkTo, Plan, Source};
 use crate::code::Fun;
-use crate::code::value::{Fx, Own, Stops, Val, member, prec};
+use crate::code::value::{Fx, Own, Stops, Val};
 use crate::file::Pieces;
 use crate::host::{Host, Instance};
 use crate::items::{Item, Needs};
@@ -55,6 +55,17 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     /// Takes the values that patterns gave to cells since this was last called.
     pub fn take_bound(&self) -> Vec<(CellId, Val, TyId)> {
         std::mem::take(&mut *self.bound.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// What a pattern gave to a cell earlier in the same condition. The cell itself has it only once all of the condition is true.
+    fn given(&self, cell: CellId) -> Option<Val> {
+        let bound = self.bound.lock().unwrap_or_else(|e| e.into_inner());
+        let (_, val, _) = bound.iter().find(|(c, ..)| *c == cell)?;
+        let own = match val.own {
+            Own::Given | Own::Slot(_) => Own::Lent,
+            own => own,
+        };
+        Some(val.clone().owned_by(own))
     }
 
     /// `self->rows`
@@ -277,7 +288,10 @@ impl Host for Site<'_, '_, '_> {
     fn expr<'q>(&self, fun: &mut Fun<'_, 'q>, e: &'q Expr) -> Option<Val> {
         let plan = self.plan;
         Some(match &e.kind {
-            ExprKind::Cell(cell) => self.read(&mut fun.needs, *cell),
+            ExprKind::Cell(cell) => match self.given(*cell) {
+                Some(val) => val,
+                None => self.read(&mut fun.needs, *cell),
+            },
             ExprKind::Token(token) => (self.views).token(fun, *token, &plan.around(self.spot)),
             ExprKind::ServiceCell(service, n) => {
                 self.service_cell(&mut fun.needs, *service, *n, e.ty)
@@ -307,7 +321,7 @@ impl Host for Site<'_, '_, '_> {
                 );
                 Val::constant("0", Own::Plain)
             }
-            ExprKind::ViewBlock(block) => return self.views.view_block(self, fun, *block),
+            ExprKind::ViewBlock(block) => return self.views.view_block(self, fun, *block, e.ty),
             ExprKind::CallValue(callee, args) => {
                 let ExprKind::ViewBlock(block) = callee.kind else {
                     return None;
@@ -316,7 +330,7 @@ impl Host for Site<'_, '_, '_> {
             }
             ExprKind::MakeView(usage) => return self.views.make_view(fun, usage),
             ExprKind::MakeService(comp, props) => {
-                return self.views.make_service(fun, *comp, props);
+                return self.views.make_service(Some(self), fun, *comp, props);
             }
             ExprKind::Field(of, field) => return self.views.service_field(fun, of, *field, e),
             _ => return None,
@@ -357,6 +371,9 @@ impl Host for Site<'_, '_, '_> {
     fn instance(&self, _: &mut Fun<'_, '_>, func: FuncId) -> Option<String> {
         if self.views.cx.services.is_themed(func) {
             return Some(self.plan.around(self.spot));
+        }
+        if self.views.cx.services.is_placed(func) {
+            return Some("&self->inst".into());
         }
         let (comp, block) = self.views.cx.program.funcs[func].owner?;
         (comp == self.plan.id).then(|| {
@@ -461,9 +478,18 @@ impl Site<'_, '_, '_> {
 impl Plan<'_> {
     /// What has to be written after a cell was changed, if anybody wants to know.
     pub fn changed(&self, cell: CellId) -> Option<String> {
-        let source = Source::Cell(cell);
-        let (dirty, stale) = (self.dirty_of(source), self.stales(source));
-        if dirty == 0 && stale == 0 && !self.seen.contains(&source) {
+        self.changed_all(&[cell])
+    }
+
+    /// The same for several cells that change at the same time.
+    pub fn changed_all(&self, cells: &[CellId]) -> Option<String> {
+        let (mut dirty, mut stale, mut is_seen) = (0, 0, false);
+        for source in cells.iter().map(|cell| Source::Cell(*cell)) {
+            dirty |= self.dirty_of(source);
+            stale |= self.stales(source);
+            is_seen |= self.seen.contains(&source);
+        }
+        if dirty == 0 && stale == 0 && !is_seen {
             return None;
         }
         Some(format!(
@@ -519,9 +545,4 @@ impl Plan<'_> {
             _ => format!("0x{bits:X}"),
         }
     }
-}
-
-/// Whether a cell is a property.
-pub(crate) fn is_prop(kind: &CellKind) -> bool {
-    matches!(kind, CellKind::Prop)
 }

@@ -114,6 +114,11 @@ pub(crate) struct Simplex {
 }
 
 impl Simplex {
+    /// How many cells the table has.
+    pub(crate) fn cell_count(&self) -> usize {
+        self.cells.len()
+    }
+
     /// Adds a variable without bounds.
     pub(crate) fn add_variable(&mut self) -> Quantity {
         let column = self.columns.len();

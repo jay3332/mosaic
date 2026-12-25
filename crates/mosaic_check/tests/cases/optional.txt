@@ -95,8 +95,7 @@ func f(given: Counter?, pages: List<Page>) {
 >> assign.mutating 8:18 `counter`: this changes `self`, and only a `mutating func` can do that
 >>   fix (likely): make `press` mutating: 8:3 `` -> `mutating `
 >> assign.mutating 14:3 `own`: `own` is a `let`, so it can't be changed by `up`
->>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
->> assign.target 15:3 `own?.n`: `own` is a `let`, so it can't be assigned to
+>>   15:3 `own?.n`: `own` is a `let`, so it can't be assigned to
 >>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
 >> assign.target 16:3 `given?.n`: `given` is a parameter, so it can't be assigned to
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = given`
@@ -291,6 +290,21 @@ component App {
 >>   5:37 `await load()`: this waits
 >>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
 
+## `??` in front of a comparison
+func grown(items: List<float>) -> bool = items.last ?? 0.0 > 1.0
+func same(name: string?) -> bool = name ?? "" == "Ana"
+func in_order(open: bool?, n: int) -> bool = open ?? n > 1
+func with_parentheses(items: List<float>) -> bool = items.last ?? (0.0 > 1.0)
+func after(name: string?) -> int = if name ?? "" != "a" { 1 } else { 2 }
+>> type.mismatch 1:56 `0.0 > 1.0`: `??` takes all of this as the other value, which is a `bool` and not a `float`
+>>   fix (certain): replace `none` first: 1:42 `` -> `(`, 1:59 `` -> `)`
+>> type.mismatch 2:44 `"" == "Ana"`: `??` takes all of this as the other value, which is a `bool` and not a `string`
+>>   fix (certain): replace `none` first: 2:36 `` -> `(`, 2:46 `` -> `)`
+>> type.mismatch 4:53 `items.last ?? (0.0 > 1.0)`: this is a `float`, and a `bool` is expected
+>> type.mismatch 4:67 `(0.0 > 1.0)`: this is a `bool`, and a `float` is expected
+>> type.mismatch 5:47 `"" != "a"`: `??` takes all of this as the other value, which is a `bool` and not a `string`
+>>   fix (certain): replace `none` first: 5:39 `` -> `(`, 5:49 `` -> `)`
+
 ## what `!` and `??` belong to
 
 enum Mode { case light case dark }
@@ -335,11 +349,7 @@ component Page {
 >> type.not_comparable 3:19 `a > 3`: values of type `int?` have no order, because it isn't `Comparable`
 >>   3:19 `a`: this can be `none`
 >>   3:6 `a != none`: this doesn't change the type of `a`
->>   note: `if let a = a { … }` gives the value itself a name
->>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
->> type.operator 3:34 `a + 1`: `+` doesn't work between an `int?` and a number
->>   3:34 `a`: this can be `none`
->>   3:6 `a != none`: this doesn't change the type of `a`
+>>   3:34 `a + 1`: `+` doesn't work between an `int?` and a number
 >>   note: `if let a = a { … }` gives the value itself a name
 >>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
 >> type.optional 5:12 `count`: this is a `string?`, which can be `none` and then has no `count`
@@ -360,3 +370,80 @@ component Page {
 >> type.optional 17:82 `title`: this is a `Mail?`, which can be `none` and then has no `title`
 >>   17:38 `selected == none`: this doesn't change the type of `selected`
 >>   note: `let selected = selected else { … }` leaves if there is none, and gives the value itself a name
+
+## an optional on the right of `??`, or behind branches there
+func parse(text: string) -> int? = int.parse(text)
+
+func from_branches(text: string, other: string) -> int? = parse(text) ?? if text == "a" { parse(other) } else { none }
+
+func from_arms(text: string) -> int? = parse(text) ?? (match text.count { case 1 => parse("1"); case _ => 4 })
+
+func always(text: string, is_big: bool) -> int = parse(text) ?? if is_big { 10 } else { 1 }
+
+// `U` is what the lambda gives, not what is expected at the end.
+func inside(text: string?, n: int?) -> int? = text.map(_ => n) ?? 5
+
+func same<T>(make: () -> T) -> T = make()
+
+func none_in_some() -> int?? = same(() => none)
+
+func made<T>() -> T? = none
+
+func from_place() -> List<int> = made() ?? []
+
+func wrong(text: string) -> int = parse(text) ?? if text == "a" { parse("1") } else { 2 }
+
+func unknown(text: string) {
+  match parse(text) ?? nothing {
+    case n => print("$n")
+    case _ => print("none")
+  }
+}
+>> type.optional 20:35 `parse(text) ?? if text == "a" { parse("1") } else { 2 }`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> name.unknown 23:24 `nothing`: there is no name `nothing` here
+
+## a mistake on the right side of `??` says nothing about the left side
+func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
+func b(n: int?, on: bool) -> int = n ?? (if on {} else {})
+func c(n: int?) -> string { return "${n ?? unknown}" }
+>> type.missing_else 1:41 `(if on { 1 })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.void 2:48 `{}`: this block has no value, because its last statement has none
+>>   note: an `int?` is expected
+>> type.void 2:56 `{}`: this block has no value, because its last statement has none
+>>   note: an `int?` is expected
+>> name.unknown 3:44 `unknown`: there is no name `unknown` here
+
+## a lambda that gives an optional on the right of `??`
+func main() {
+  let first: List<int?> = [none, 2]
+  let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
+  print("${found ?? 0}")
+}
+
+## a mistake far inside of many `??`
+func main() { print("${([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? missing))))))))))))))))))))))))))))))))))))))))}") }
+>> name.unknown 1:584 `missing`: there is no name `missing` here
+
+## something without a type far inside of many `??`
+func p<T>(a: T?) -> T? = none
+func f() -> int = p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(none) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1
+
+## what follows `?.` on something that is there
+struct Page2 { title: string? = none  count: int = 0 }
+func a(p: Page2) -> int = p?.count ?? 0
+func b(p: Page2) { if let n = p?.count { print("$n") } }
+func c(p: Page2) -> int? = p?.count
+func d(p: Page2) -> string = p?.title?.upper() ?? "none"
+
+## `??` after a comparison
+func below(target: float?, warm: float) -> bool = warm < target ?? 0.0
+func both(target: float?, warm: float) -> bool = target != none && warm < target ?? 0.0
+func same(name: string?) -> bool = "Ana" == name ?? ""
+>> type.not_optional 1:51 `warm < target`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (certain): replace `none` first: 1:58 `` -> `(`, 1:71 `` -> `)`
+>> type.not_optional 2:50 `target != none && warm < target`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (certain): replace `none` first: 2:75 `` -> `(`, 2:88 `` -> `)`
+>> type.not_optional 3:36 `"Ana" == name`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (likely): replace `none` first: 3:45 `` -> `(`, 3:55 `` -> `)`

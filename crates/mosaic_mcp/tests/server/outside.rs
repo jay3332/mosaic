@@ -10,7 +10,10 @@ const SECRET: &str = "secret_word_4711";
 fn beside() -> Folder {
     let folder = Folder::new(&[
         ("project/mosaic.toml", MANIFEST),
-        ("project/src/main.mos", "func f() {}\n"),
+        (
+            "project/src/main.mos",
+            "func f() {}\n\nexport component Shown {\n  \"shown\"\n}\n",
+        ),
         (
             "other/mosaic.toml",
             "name = \"other\"\nversion = \"1.0.0\"\n",
@@ -25,6 +28,9 @@ fn beside() -> Folder {
     folder
 }
 
+/// The call that has no path. Those before it have one.
+const DOCS: i32 = 6;
+
 /// Uses every tool with a path, and gives what they say. None of it may have the secret.
 #[track_caller]
 fn all(folder: &Folder, path: Option<&str>) -> Vec<(bool, String)> {
@@ -34,15 +40,17 @@ fn all(folder: &Folder, path: Option<&str>) -> Vec<(bool, String)> {
         call(1, "check", arguments()),
         call(2, "outline", arguments()),
         call(3, "fix", arguments()),
-        call(4, "docs", words),
+        call(4, "tree", arguments()),
+        call(5, "render", arguments()),
+        call(DOCS, "docs", words),
     ];
     let answers = talk(folder.project_in("project"), lines(&calls));
-    let found = (1..=4).map(|id| {
+    let found = (1..=DOCS).map(|id| {
         let (failed, text) = said(answer(&answers, id));
         // Asking for a word brings the word back.
-        assert!(id == 4 || !text.contains(SECRET), "{text}");
+        assert!(id == DOCS || !text.contains(SECRET), "{text}");
         assert!(
-            id != 4 || !text.contains(&format!("func {SECRET}")),
+            id != DOCS || !text.contains(&format!("func {SECRET}")),
             "{text}"
         );
         (failed, text.to_owned())
@@ -66,12 +74,12 @@ fn paths() {
         "/etc/passwd",
         &absolute,
     ] {
-        for (failed, text) in &all(&folder, Some(path))[..3] {
+        for (failed, text) in &all(&folder, Some(path))[..DOCS as usize - 1] {
             assert!(failed & text.contains("is outside of"), "{path}: {text}");
         }
     }
     // Nobody learns either whether something is there.
-    for (_, text) in &all(&folder, Some("../nowhere"))[..3] {
+    for (_, text) in &all(&folder, Some("../nowhere"))[..DOCS as usize - 1] {
         assert!(text.contains("is outside of"), "{text}");
     }
     let inside = folder.path().join("project/src/main.mos");
@@ -83,12 +91,39 @@ fn paths() {
     assert!(all(&folder, Some("a\0b"))[0].0);
 }
 
+/// `component` can come with a file, too.
+#[test]
+fn components() {
+    let folder = beside();
+    folder.write(
+        "secret.mos",
+        &format!("export component Secret {{\n  \"{SECRET}\"\n}}\n"),
+    );
+    let absolute = folder.path().join("secret.mos");
+    for component in [
+        "../secret.mos",
+        "../secret.mos:Secret",
+        "src/../../secret.mos:Secret",
+        &absolute.to_string_lossy(),
+        "/etc/passwd",
+        "../other:Secret",
+    ] {
+        let arguments = || obj! { "component" => component };
+        let calls = [call(1, "tree", arguments()), call(2, "render", arguments())];
+        let answers = talk(folder.project_in("project"), lines(&calls));
+        for id in [1, 2] {
+            let (failed, text) = said(answer(&answers, id));
+            assert!(failed && !text.contains(SECRET), "{component}: {text}");
+        }
+    }
+}
+
 #[test]
 fn dependencies() {
     let folder = beside();
     let manifest = format!("{MANIFEST}\n[dependencies]\nother = {{ path = \"../other\" }}\n");
     folder.write("project/mosaic.toml", &manifest);
-    for (failed, text) in &all(&folder, None)[..3] {
+    for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
         assert!(failed & text.contains("outside"), "{text}");
     }
     // A wider folder has both.
@@ -120,8 +155,12 @@ fn manifests() {
             folder.write("other/mosaic.toml", other);
         }
         folder.write("project/mosaic.toml", &format!("{MANIFEST}{project}"));
-        for (failed, text) in &all(&folder, None)[..3] {
-            assert!(!failed || text.contains("outside"), "{project}: {text}");
+        for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
+            let has_errors = text.starts_with("nothing is shown as long as the program has errors");
+            assert!(
+                !failed || has_errors || text.contains("outside"),
+                "{project}: {text}"
+            );
         }
     }
 }
@@ -143,7 +182,7 @@ fn a_linked_lock() {
     );
     std::os::unix::fs::symlink(secret, link).expect("a link");
     let before = folder.read("secret.mos");
-    for (failed, text) in &all(&folder, None)[..3] {
+    for (failed, text) in &all(&folder, None)[..DOCS as usize - 1] {
         assert!(failed & text.contains("is outside of"), "{text}");
     }
     assert_eq!(folder.read("secret.mos"), before);
@@ -172,7 +211,7 @@ fn links() {
         let folder = beside();
         symlink(folder.path().join(from), folder.path().join(to)).expect("a link");
         let path = to.strip_prefix("project/");
-        for (failed, text) in &all(&folder, path)[..3] {
+        for (failed, text) in &all(&folder, path)[..DOCS as usize - 1] {
             assert!(failed & text.contains("is outside of"), "{to}: {text}");
         }
         // As a part of the program, too.
@@ -186,10 +225,10 @@ fn links() {
         folder.path().join("project/mosaic.toml"),
     )
     .expect("a link");
-    for (failed, _) in &all(&folder, None)[..3] {
+    for (failed, _) in &all(&folder, None)[..DOCS as usize - 1] {
         assert!(failed);
     }
-    for (failed, _) in &all(&folder, Some("src/main.mos"))[..3] {
+    for (failed, _) in &all(&folder, Some("src/main.mos"))[..DOCS as usize - 1] {
         assert!(failed);
     }
 }

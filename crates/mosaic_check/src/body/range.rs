@@ -15,6 +15,15 @@ use crate::decl::Structural;
 use crate::text::char_as_text;
 
 impl<'a> Body<'_, 'a> {
+    /// The type that the items of a list, or what can be in something else, have by themselves.
+    fn items_of(&mut self, s: &'a ast::Expr) -> Want {
+        let place = self.type_alone(s)?;
+        match *self.c.kind(self.c.underlying(place)) {
+            Ty::List(item) | Ty::Set(item) | Ty::Map(item, _) => Some(item),
+            _ => None,
+        }
+    }
+
     pub(super) fn contained_in(&mut self, x: &'a ast::Expr, s: &'a ast::Expr, span: Span) -> Expr {
         let failed = Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         let mut inner = s;
@@ -33,7 +42,14 @@ impl<'a> Body<'_, 'a> {
         let mut found = None;
         let mut want = None;
         if self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x)) {
-            let value = self.value(x, None);
+            let value = self.first_right(
+                x.span,
+                &[&|b| b.value(x, None), &|b| {
+                    // Or the other way round, if what is looked for has no type of its own.
+                    let item = b.items_of(s);
+                    b.value(x, item)
+                }],
+            );
             want = Some(if self.c.has_error(value.ty) {
                 TypeTable::ERROR
             } else {

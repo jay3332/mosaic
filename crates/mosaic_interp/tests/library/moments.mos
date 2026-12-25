@@ -66,5 +66,5 @@ test "a drag that takes its time has a speed" {
   let view = render Pulled() with { clock }
   view.by_id("handle").drag(by: Point(80px, 0px), over: 160ms)
   expect clock.now() - Instant(0.0) == 160ms
-  if view.events.get(0) is .let_go(speed) { expect speed > 400.0 && speed < 600.0 } else { expect false }
+  if let .let_go(speed) = view.events.get(0) { expect speed > 400.0 && speed < 600.0 } else { expect false }
 }

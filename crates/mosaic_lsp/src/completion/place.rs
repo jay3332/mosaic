@@ -13,6 +13,7 @@ use mosaic_syntax::ast::{
 };
 use mosaic_syntax::token::{Token, TokenKind};
 
+use super::next::Next;
 use crate::question::Question;
 use crate::walk::{Node, path_to};
 
@@ -102,35 +103,12 @@ pub enum Fixed {
     Platform,
     /// `verify exhaustive`
     Proof,
-}
-
-/// What has begun before a place, and goes on there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Next {
-    /// `for x`
-    For,
-    /// `for x in all`, in a component.
-    Key,
-    /// `if a { … }`, on the same line.
-    If {
-        /// It gives a value in the middle of something.
-        is_value: bool,
-    },
-    /// `async`
-    Async,
-    /// `func f() -> T`
-    Signature,
-    /// `service A` and `template A`
-    Name,
-    /// `render A()` and `test "a"`
-    Rendered {
-        /// Services can still be given. They stand before the size.
-        with: bool,
-        /// A size can be given.
-        at: bool,
-    },
-    /// `budget a <= b`
+    /// `budget self.memory <= 1mb`
     Budget,
+    /// `on .mid_android`
+    Profile,
+    /// `keep if self.speedup >= 1.2x`
+    Speedup,
 }
 
 /// The declaration around a member.
@@ -225,12 +203,15 @@ impl Probe {
         })
     }
 
-    fn parsed(&self) -> &Parsed {
+    pub(super) fn parsed(&self) -> &Parsed {
         self.project.parsed(self.name.file)
     }
 
     /// Where the name stands.
     pub fn place(&self) -> Place {
+        if let Some(fixed) = self.measured() {
+            return Place::Fixed(fixed);
+        }
         if let Some(next) = self.next() {
             return Place::Next(next);
         }
@@ -249,6 +230,34 @@ impl Probe {
         place.unwrap_or_else(|| self.in_tokens())
     }
 
+    /// What only a `budget` and `keep if` ask about.
+    fn measured(&self) -> Option<Fixed> {
+        let tokens = &self.parsed().tokens;
+        let at = tokens.partition_point(|token| token.span.start < self.name.start);
+        // From the start of the statement.
+        let first = tokens[..at].iter().rposition(|token| {
+            token.newline_before || matches!(token.kind, TokenKind::LBrace | TokenKind::Semi)
+        });
+        let kinds = tokens[first.unwrap_or(0)..at]
+            .iter()
+            .map(|token| token.kind);
+        let kinds = kinds.skip_while(|kind| matches!(kind, TokenKind::LBrace | TokenKind::Semi));
+        let kinds: Vec<TokenKind> = kinds.collect();
+        Some(match kinds.as_slice() {
+            [TokenKind::Budget] => Fixed::Budget,
+            [TokenKind::Budget, .., TokenKind::On] => Fixed::Profile,
+            [TokenKind::Budget, .., TokenKind::On, TokenKind::Dot] => Fixed::Profile,
+            [TokenKind::Keep, TokenKind::If] => Fixed::Speedup,
+            [
+                TokenKind::Keep,
+                TokenKind::If,
+                TokenKind::SelfWord,
+                TokenKind::Dot,
+            ] => Fixed::Speedup,
+            _ => return None,
+        })
+    }
+
     /// The item around the name.
     pub fn item_around(&self) -> Option<&ItemKind> {
         let mut items = self.parsed().module.items.iter();
@@ -260,97 +269,6 @@ impl Probe {
     /// Whether the name is in a test.
     pub fn is_in_test(&self) -> bool {
         matches!(self.item_around(), Some(ItemKind::Test(_)))
-    }
-
-    fn next(&self) -> Option<Next> {
-        let tokens = &self.parsed().tokens;
-        let at = tokens.partition_point(|token| token.span.start < self.name.start);
-        let before = &tokens[..at];
-        let last = before.last()?.kind;
-        if last == TokenKind::Async {
-            return Some(Next::Async);
-        }
-        // `private` is a name, too, but a member goes on behind it.
-        if self.around.starts_line || last == TokenKind::Private {
-            return None;
-        }
-        let ends_value = last.is_name()
-            || matches!(
-                last,
-                TokenKind::RParen
-                    | TokenKind::RBracket
-                    | TokenKind::Number
-                    | TokenKind::Str
-                    | TokenKind::StrEnd
-            );
-        if last != TokenKind::RBrace && !ends_value {
-            return None;
-        }
-        let mut depth = 0;
-        let (mut has_in, mut has_if) = (false, false);
-        // What can still be given to something that is rendered: first services, then a size.
-        let (mut with, mut at_size) = (true, true);
-        for (i, token) in before.iter().enumerate().rev() {
-            match token.kind {
-                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
-                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket if depth > 0 => {
-                    depth -= 1;
-                }
-                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => return None,
-                _ if depth > 0 => {}
-                TokenKind::If if last == TokenKind::RBrace => {
-                    let above = i.checked_sub(1).map(|i| before[i].kind);
-                    if above != Some(TokenKind::Else) {
-                        let is_first = token.newline_before
-                            || matches!(above, None | Some(TokenKind::LBrace | TokenKind::Semi));
-                        let is_value = !is_first;
-                        return Some(Next::If { is_value });
-                    }
-                    has_if = true;
-                }
-                TokenKind::Else if !has_if => return None,
-                TokenKind::Semi
-                | TokenKind::Comma
-                | TokenKind::Key
-                | TokenKind::Eq
-                | TokenKind::FatArrow
-                | TokenKind::Needs => return None,
-                // After the name come parentheses, and then this.
-                TokenKind::Func if i + 2 < before.len() => return Some(Next::Signature),
-                TokenKind::Service | TokenKind::Template if i + 2 == before.len() => {
-                    return Some(Next::Name);
-                }
-                TokenKind::With => with = false,
-                TokenKind::At => (with, at_size) = (false, false),
-                TokenKind::Render if i + 1 < before.len() && (with || at_size) => {
-                    return Some(Next::Rendered { with, at: at_size });
-                }
-                TokenKind::Test if i + 1 < before.len() && with => {
-                    return Some(Next::Rendered { with, at: false });
-                }
-                TokenKind::Budget if i + 1 < before.len() => return Some(Next::Budget),
-                TokenKind::In => has_in = true,
-                TokenKind::For | TokenKind::Forall | TokenKind::Given
-                    if last == TokenKind::RBrace || i + 1 == before.len() =>
-                {
-                    return None;
-                }
-                TokenKind::For | TokenKind::Forall | TokenKind::Given if !has_in => {
-                    return Some(Next::For);
-                }
-                TokenKind::Forall | TokenKind::Given => return None,
-                TokenKind::For => {
-                    let item = self.item_around();
-                    let is_view = matches!(item, Some(ItemKind::Component(_)));
-                    return is_view.then_some(Next::Key);
-                }
-                _ => {}
-            }
-            if depth == 0 && token.newline_before {
-                return None;
-            }
-        }
-        None
     }
 
     fn in_tree(&self, path: &[Node]) -> Option<Place> {
@@ -411,8 +329,14 @@ impl Probe {
                         }
                     }
                 }
-                // `struct A { count }`: a field without its type can be anything.
-                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                // `struct A { count }`: a field without its type can be anything. Behind another one it needs a line of its own, or a comma.
+                ItemKind::Struct(it)
+                    if it.name.span != ident.span
+                        && (self.starts_statement()
+                            || self.around.before.map(|t| t.kind) == Some(TokenKind::Comma)) =>
+                {
+                    Place::Member(Inside::Struct)
+                }
                 // Without `case` before it, this is going to be that word.
                 ItemKind::Enum(it)
                     if it.name.span != ident.span
@@ -732,7 +656,13 @@ fn explored(path: &[Node]) -> Option<Fixed> {
     {
         return Some(Fixed::Measure);
     }
-    (rest.len() == 1 && dimensions.any(|(what, _)| what.span == e.span)).then_some(Fixed::Dimension)
+    // Also the start of `self.width`.
+    let (_, around) = rest.split_last()?;
+    let is_start = around.iter().all(|node| match node {
+        Node::Expr(e) => matches!(e.kind, ExprKind::Member { .. }),
+        _ => false,
+    });
+    (is_start && dimensions.any(|(what, _)| what.span == e.span)).then_some(Fixed::Dimension)
 }
 
 /// What stands before the dot, if an `explore` changes what comes after it: `theme.color` or `self`.

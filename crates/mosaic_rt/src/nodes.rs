@@ -56,10 +56,12 @@ pub(crate) struct More {
     pub presses: Vec<Press>,
     /// The styles after the first one.
     pub layers: Vec<u32>,
-    /// How many of these are gestures, which hear everything before the others.
+    /// How many of the listeners are gestures, which hear everything before the others.
     pub gestures: usize,
     /// Who asks for the size: components whose root it is, and what paints or arranges in it.
     pub watchers: Vec<Cx>,
+    /// Instances that find the node with `focus.to`.
+    pub named: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,
@@ -165,6 +167,23 @@ impl Nodes {
             && self.places[window][place(node)] == number
         {
             self.places[window][place(node)] = 0;
+        }
+    }
+
+    /// Forgets all nodes of a window.
+    #[cfg(feature = "embed")]
+    pub fn clear(&mut self, window: u16) {
+        let Some(places) = self.places.get_mut(usize::from(window)) else {
+            return;
+        };
+        for number in std::mem::take(places)
+            .into_iter()
+            .filter(|number| *number != 0)
+        {
+            let entry = &mut self.all[number as usize];
+            entry.node = None;
+            entry.more = None;
+            self.free.push(number);
         }
     }
 
