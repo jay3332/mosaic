@@ -50,7 +50,13 @@ The sixth machine is switched off, so whoever reads this goes on:
 
 The others fail on the shared branch in the same way: 20 previews that find no file in `/tmp`, `gallery::marked_things` in `Command`, `problems_are_told_in_these_words` in `Prover`, `rules_between_the_parts` in `Web`, and two cases of `golden`. Of `Native`, all tests that ran passed there and here, but one is left out, which counts as a failure: `with_a_graphics_processor` has no library. The board says that some of these are corrected since.
 
-**After that run** came the shared branch of 18:32, the two corrections, the rule for `column_span`, and apps without a window. LATER
+**Then all jobs once more** ([51831145861](https://github.com/jay3332/mosaic/actions/runs/51831145861)), with the shared branch of 18:14, both corrections, the rule for `column_span`, and apps without a window. Compared with that state of the shared branch ([51827584302](https://github.com/jay3332/mosaic/actions/runs/51827584302)), `Checker` passes whole, and one test was new:
+
+- `shrinking_leaves_what_matters` in `Random programs` made five programs small and allowed one of them to stay above 450 characters. The random programs are others since they use the new parts of the library, and now it was two. Shrinking is as good as before: of 200 programs, 34 stay above 450 characters and 35 did, with medians of 348 and 349. So the test asked for luck. It looks at twenty programs now, and most of them have to get small.
+
+**What is still red is red on the shared branch too**: `gallery::marked_things` in `Command`, `problems_are_told_in_these_words` and `what_is_offered_helps` in `Prover`, `rules_between_the_parts` in `Web`, the 20 previews, and `Native` because of `with_a_graphics_processor`, which has no library.
+
+**After that run** came the shared branch of 18:49, with the fonts of a package. It collided in `crates/mosaic_check/src/assets.rs` and `crates/mosaic_tools/src/watch.rs`, where both sides are needed and both are in. LATER
 
 **Before**, in two other runs of `Whole` with all jobs ([51805598867](https://github.com/jay3332/mosaic/actions/runs/51805598867), [51812570668](https://github.com/jay3332/mosaic/actions/runs/51812570668)), and for each large part in one of its own. A second person read each part after it was built, and found mistakes in all of them. The worst, all corrected, with tests: icons that follow the line never turned in a real page; children of a grid lost their rules when its columns came from a theme; a change of `storage` that waited was lost when there was no room for a newer one; and with several windows in a test, one that wasn't in front lost its motion.
 
