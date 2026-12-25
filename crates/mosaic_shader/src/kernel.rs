@@ -433,7 +433,7 @@ fn web(module: &Module, params: &[Param]) -> String {
     let keep = if module.text.contains("mo_keep();") {
         format!(
             "fn mo_keep() {{ if ({} != 0u) {{ mo_o[0] = 0u; }} }}\n",
-            number(2)
+            number(Language::Wgsl, 2)
         )
     } else {
         String::new()
