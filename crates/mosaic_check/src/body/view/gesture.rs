@@ -123,6 +123,7 @@ impl<'a> Body<'_, 'a> {
         let handlers = self.handlers(&call, &bounds);
         self.must_have(&call, false);
         self.unhandled(&call, &handlers);
+        self.c.uses_comp(comp);
         Some(CompUse {
             comp,
             type_args: Vec::new(),
