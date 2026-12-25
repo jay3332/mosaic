@@ -53,6 +53,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "CommandPalette",
         "launcher spotlight quick open keyboard search",
     ),
+    ("Countdown", "timer clock deadline time left"),
     ("Date.at", "today current now"),
     ("Date.days_since", "difference between"),
     ("Date.text", "format"),
@@ -119,6 +120,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Page", "screen container content main scaffold"),
     ("Pagination", "pager pages next previous"),
     ("Path", "svg shape curve bezier"),
+    (
+        "PhotoViewer",
+        "lightbox gallery slideshow carousel swipe zoom pinch image",
+    ),
     ("Popover", "popup flyout bubble"),
     (
         "Progress",
@@ -145,11 +150,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Row.justify",
         "arrangement justifycontent mainaxisalignment",
     ),
-    ("RowList", "listbox items listview selectable"),
+    ("RowList", "listbox items listview selectable multiselect"),
     ("Scroll", "scrollable scrollview overflow infinite"),
     ("SearchField", "search input filter"),
     ("Segments", "segmented control toggle button group"),
     ("Select", "dropdown picker choice option"),
+    (
+        "SelectionBar",
+        "bulk actions batch multiselect several toolbar contextual",
+    ),
     ("Shadow", "elevation drop depth"),
     ("Sheet", "drawer panel slide bottom side modal"),
     (
@@ -180,6 +189,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "TextField",
         "input textbox entry form texteditingcontroller textformfield",
+    ),
+    (
+        "TileList",
+        "gridview gallery photos thumbnails icons multiselect",
     ),
     ("TextInput.secure", "password secret"),
     ("Time.text", "format"),

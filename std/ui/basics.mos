@@ -141,8 +141,8 @@ export enum Tone {
   case danger
 }
 
-/// A short status, such as "New" or "Overdue". What is behind it shines through, so on a picture it takes
-/// `background: color.surface_raised`.
+/// A short status, such as "New" or "Overdue". It is never cut off: where there is too little room, its words go on in the next line.
+/// What is behind it shines through, so on a picture it takes `background: color.surface_raised`.
 export component Badge {
   /// One or two words, or a number.
   property text: Words
@@ -152,10 +152,13 @@ export component Badge {
   property icon: IconData? = none
   Row(
     width: .hug,
-    height: 22px,
+    min_height: 22px,
     // A single digit gets a circle.
     min_width: 22px,
     justify: .center,
+    // Several lines begin below each other beside an icon.
+    text_align: if icon == none { .center } else { .start },
+    pad_y: raw 3px,
     gap: space.xs,
     // Round ends leave more room beside an icon than beside a letter.
     pad_start: raw if icon == none { space.sm } else { 6px },
@@ -180,8 +183,21 @@ export component Badge {
     },
   ) {
     if let mark = icon { Icon(mark, size: 12px) }
-    Text(text, overflow: .ellipsis)
+    text
   }
+}
+
+component BadgeInRoom {
+  property room: px
+  Column(width: room, align: .start) { Badge("Waiting for approval", id: "badge") }
+}
+
+test "a badge that has too little room gets another line" {
+  let wide = render BadgeInRoom(room: 300px)
+  let narrow = render BadgeInRoom(room: 90px)
+  expect wide.by_id("badge").bounds.height == 22px
+  expect narrow.by_id("badge").bounds.height == 38px
+  expect narrow.by_id("badge").bounds.width == 90px
 }
 
 /// A small dot with a meaning, always next to words that say the same.

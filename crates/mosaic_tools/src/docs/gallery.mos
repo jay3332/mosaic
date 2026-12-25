@@ -18,7 +18,8 @@ component Gallery {
   state tab = "Days"
   state stars = 4
   state page = 1
-  state chosen = "home"
+  state chosen = "inbox"
+  state picked: Set<string> = ["Ana"]
   state pictures: List<DropItem> = []
   state is_open = false
   state is_asking = false
@@ -166,8 +167,25 @@ component Gallery {
     // Pagination
     Pagination(page: bind page, count: 12)
 
+    // SelectionBar
+    SelectionBar(chosen: bind picked, all: people.map(p => p.name)) {
+      Button(on click => people.remove_where(p => picked.contains(p.name))) { "Delete" }
+    }
+
+    // TileList
+    TileList(
+      items: people,
+      key: p => p.name,
+      tile: p => Column(pad: space.lg, align: .center) { Avatar(name: p.name) },
+      name: p => p.name,
+      chosen: bind picked,
+    )
+
     // Steps
     Steps(titles: ["Address", "Payment", "Done"], current: 1)
+
+    // Countdown
+    Countdown(label: "The sale ends", from: 26h, tiles: true)
 
     // Rating
     Rating(label: "Your rating", value: bind stars)
@@ -224,6 +242,20 @@ component Gallery {
         actions: Button(use Danger, on click => people = []) { "Delete" },
         on close => is_asking = false,
       ) { "It can't be brought back." }
+    }
+
+    // PhotoViewer
+    if is_open {
+      PhotoViewer(
+        photos: [
+          Photo(
+            image.url("https://example.com/lake.jpg"),
+            label: "The lake at noon",
+            caption: "On the second day",
+          ),
+        ],
+        on close => is_open = false,
+      )
     }
 
     // CommandPalette
