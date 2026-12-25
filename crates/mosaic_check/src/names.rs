@@ -174,6 +174,9 @@ impl<'a> Checker<'a> {
             && !after.starts_with(" {");
         let accepted = |names: &Map<Symbol, Entry>| {
             let names = names.iter().filter(|(_, e)| is_wanted(e.def));
+            // A function that isn't called can't be shown in a text.
+            let names =
+                names.filter(|(_, e)| !(is_in_text && is_alone && matches!(e.def, Def::Func(_))));
             let names = names.map(|(n, _)| n.as_str());
             let names = names.filter(|n| !is_alone || !n.starts_with(char::is_uppercase));
             names.collect::<Vec<_>>()
