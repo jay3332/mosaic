@@ -810,6 +810,7 @@ static mos_str map_case(mos_str s, bool upper) {
   for (const char *p = s->text, *end = p + s->bytes; p < end;) {
     mos_char c = mos_char_next(&p);
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
+    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
     mos_chars_push(&out, cased(c, upper));
   }

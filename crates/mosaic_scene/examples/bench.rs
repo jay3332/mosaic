@@ -12,8 +12,9 @@ use std::time::Instant;
 use mosaic_abi::{Anchor, EventId, Extent, Interaction, NodeKind, PropId};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, Checks, Cond, EventData, Host, Input, Key, Modifiers, Motion, NamedKey,
-    NodeId, Point, PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Checks, Cond, EventData, Heard, Host, Input, Key, Modifiers, Motion,
+    NamedKey, NodeId, Point, PointerAction, Scene, Size, StyleDef, StyleId, StyleRule, StyleValue,
+    Value,
 };
 use mosaic_text::FontDb;
 
@@ -55,7 +56,9 @@ impl Host for Program {
         Size::default()
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
         let Some(styles) = self.styles else { return };
         let old: Vec<NodeId> = scene.children(node).collect();

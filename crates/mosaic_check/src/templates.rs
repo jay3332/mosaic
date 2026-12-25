@@ -408,7 +408,10 @@ impl<'a> Checker<'a> {
             );
         } else if !near.is_empty() && near.len() <= 8 {
             let names: Vec<String> = near.iter().map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(format!("there are {}", names.join(", ")));
+            diagnostic = diagnostic.note(match &names[..] {
+                [one] => format!("there is only {one}"),
+                _ => format!("there are {}", names.join(", ")),
+            });
         }
         self.report(diagnostic);
     }

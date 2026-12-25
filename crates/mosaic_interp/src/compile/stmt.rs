@@ -24,8 +24,15 @@ impl<'p> Compiler<'p> {
             _ => self.fresh(self.repr(ty)),
         };
         let mark = self.top;
-        for stmt in stmts {
-            self.stmt(stmt);
+        let mut rest = stmts;
+        while let [stmt, after @ ..] = rest {
+            rest = match self.on_one_item(rest) {
+                0 => {
+                    self.stmt(stmt);
+                    after
+                }
+                count => &rest[count..],
+            };
         }
         if let Some(value) = value {
             if d == Register::None {
@@ -46,6 +53,11 @@ impl<'p> Compiler<'p> {
             self.span = stmt.span;
         }
         let mark = self.top;
+        let is_loop = matches!(stmt.kind, StmtKind::While(..) | StmtKind::For { .. });
+        let is_outermost = is_loop && self.pinned.is_none();
+        if is_outermost {
+            self.pin();
+        }
         match &stmt.kind {
             StmtKind::Let(local, value) => {
                 let d = self.registers[*local];
@@ -128,6 +140,9 @@ impl<'p> Compiler<'p> {
                 self.defers.push(self.every_defer.len() as u32 - 1);
             }
             StmtKind::Expect(e) => self.expect(e),
+        }
+        if is_outermost {
+            self.unpin();
         }
         self.top = mark;
         self.span = outer;

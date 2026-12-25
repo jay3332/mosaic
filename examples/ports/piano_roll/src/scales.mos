@@ -1,0 +1,67 @@
+//! Scales, and the names of keys.
+
+export struct Scale {
+  name: string
+  /// Which of the 12 keys above the first one belong to it.
+  steps: List<int>
+}
+
+export const scales: List<Scale> = [
+  Scale(name: "Major", steps: [0, 2, 4, 5, 7, 9, 11]),
+  Scale(name: "Minor", steps: [0, 2, 3, 5, 7, 8, 10]),
+  Scale(name: "Harmonic Major", steps: [0, 2, 4, 5, 7, 8, 11]),
+  Scale(name: "Harmonic Minor", steps: [0, 2, 3, 5, 7, 8, 11]),
+  Scale(name: "Melodic Minor", steps: [0, 2, 3, 5, 7, 9, 11]),
+  Scale(name: "Ionian", steps: [0, 2, 4, 5, 7, 9, 11]),
+  Scale(name: "Dorian", steps: [0, 2, 3, 5, 7, 9, 10]),
+  Scale(name: "Phrygian", steps: [0, 1, 3, 5, 7, 8, 10]),
+  Scale(name: "Lydian", steps: [0, 2, 4, 6, 7, 9, 11]),
+  Scale(name: "Mixolydian", steps: [0, 2, 4, 5, 7, 9, 10]),
+  Scale(name: "Aeolian", steps: [0, 2, 3, 5, 7, 8, 10]),
+  Scale(name: "Locrian", steps: [0, 1, 3, 5, 6, 8, 10]),
+  Scale(name: "Major Pentatonic", steps: [0, 2, 4, 7, 9]),
+  Scale(name: "Minor Pentatonic", steps: [0, 3, 5, 7, 10]),
+  Scale(name: "Major Blues", steps: [0, 2, 3, 4, 7, 9]),
+  Scale(name: "Minor Blues", steps: [0, 3, 5, 6, 7, 10]),
+  Scale(name: "Half-whole Diminished", steps: [0, 1, 3, 4, 6, 7, 9, 10]),
+  Scale(name: "Whole-half Diminished", steps: [0, 2, 3, 5, 6, 8, 9, 11]),
+  Scale(name: "Whole Tone", steps: [0, 2, 4, 6, 8, 10]),
+]
+
+/// A scale from a certain key on, which is 0 for C.
+export struct KeySignature {
+  key: int = 0
+  scale: int = 0
+
+  computed keys: List<int> = scales[scale].steps.map(s => (s + key) % 12)
+  computed name: string = "${key_names[key]} ${scales[scale].name}"
+}
+
+export const key_names: List<string> = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+/// "C4" for 60, the C in the middle of a piano.
+export func note_name(number: int) -> string = "${key_names[number % 12]}${number / 12 - 1}"
+
+export func is_black(number: int) -> bool = [1, 3, 6, 8, 10].contains(number % 12)
+
+test "names of notes" {
+  expect [0, 21, 60, 61, 108, 127].map(note_name) == ["C-1", "A0", "C4", "C#4", "C8", "G9"]
+}
+
+test "the black keys" { expect (60..<72).filter(is_black) == [61, 63, 66, 68, 70] }
+
+test "a scale from another key" {
+  expect KeySignature().keys == [0, 2, 4, 5, 7, 9, 11]
+  // D major has F# and C#.
+  expect KeySignature(key: 2).keys == [2, 4, 6, 7, 9, 11, 1]
+  expect KeySignature(key: 2).name == "D Major"
+}
+
+test "every scale begins at its key and goes up" {
+  expect scales.count == 19
+  for scale in scales {
+    expect scale.steps[0] == 0
+    expect scale.steps == scale.steps.sorted()
+    expect scale.steps == scale.steps.unique()
+  }
+}

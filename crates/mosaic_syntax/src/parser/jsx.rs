@@ -90,9 +90,9 @@ impl Parser<'_> {
             text: self.text,
             pos: start as usize,
             simple: true,
+            space: 2 * self.text.len() + 10_000,
         };
-        let line = self.text[..start as usize].rfind('\n').map_or(0, |i| i + 1);
-        let indent = self.text[line..].bytes().take_while(|b| *b == b' ').count();
+        let indent = self.indent(start);
         let message = "views are written `Name(argument: value) { … }`, not as tags";
         // Each failed conversion may read to the end of the file.
         let converted = if self.recovery.broken_tags < 16 {
@@ -141,6 +141,9 @@ struct Converter<'t> {
     pos: usize,
     /// Everything was converted one to one.
     simple: bool,
+    /// How much white space can still be written at the start of lines. Each line of the result gets that of the line
+    /// with the tag, which can be long.
+    space: usize,
 }
 
 /// An argument or child, or `None` when it was understood but can't be converted.
@@ -246,6 +249,10 @@ impl<'t> Converter<'t> {
                 None => usable = false,
             }
         }
+        let Some(space) = self.space.checked_sub((children.len() + 1) * (indent + 2)) else {
+            return Some(None);
+        };
+        self.space = space;
         if !usable {
             return Some(None);
         }
@@ -437,7 +444,14 @@ impl<'t> Converter<'t> {
             && value[at + 1..].starts_with(|c: char| c.is_alphabetic() || c == '>')
         {
             self.simple = false;
-            let text = Self::nested(value, at, indent, depth)?;
+            let mut inner = Converter {
+                text: value,
+                pos: at,
+                simple: true,
+                space: self.space.checked_sub(4 * indent)?,
+            };
+            let text = inner.nested(indent, depth)?;
+            self.space = inner.space;
             return Some(Some(Child { text, piece: None }));
         }
         let name = !value.starts_with(|c: char| c.is_ascii_digit())
@@ -463,17 +477,13 @@ impl<'t> Converter<'t> {
         }))
     }
 
-    /// `{c && <A/>}`, `{c ? <A/> : <B/>}` and `{xs.map(x => <A/>)}`. `at` is the first `<`.
-    fn nested(value: &str, at: usize, indent: usize, depth: usize) -> Option<String> {
-        let mut inner = Converter {
-            text: value,
-            pos: at,
-            simple: true,
-        };
+    /// `{c && <A/>}`, `{c ? <A/> : <B/>}` and `{xs.map(x => <A/>)}`, at the first `<`.
+    fn nested(&mut self, indent: usize, depth: usize) -> Option<String> {
+        let (value, at) = (self.text, self.pos);
         let pad = " ".repeat(indent);
-        let first = inner.element(indent + 2, depth + 1)??;
+        let first = self.element(indent + 2, depth + 1)??;
         let before = value[..at].trim_end().trim_end_matches('(').trim_end();
-        let after = inner
+        let after = self
             .rest()
             .trim_start()
             .trim_start_matches(')')
@@ -494,8 +504,8 @@ impl<'t> Converter<'t> {
             if rest == "null" {
                 return Some(format!("if {cond} {}", block(&first)));
             }
-            inner.pos = value.len() - rest.len();
-            let second = inner.element(indent + 2, depth + 1)??;
+            self.pos = value.len() - rest.len();
+            let second = self.element(indent + 2, depth + 1)??;
             return Some(format!(
                 "if {cond} {} else {}",
                 block(&first),

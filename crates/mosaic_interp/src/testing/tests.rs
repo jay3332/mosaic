@@ -1,7 +1,7 @@
 use mosaic_abi::{Anchor, EventId, Extent, InputKind, NodeKind, PropId, Role, Tristate};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size, StyleDef,
-    StyleValue, Value,
+    ArrangeCx, Canvas, EventData, Heard, Host, Modifiers, NamedKey, NodeId, Point, Scene, Size,
+    StyleDef, StyleValue, Value,
 };
 use mosaic_text::FontDb;
 
@@ -34,7 +34,9 @@ impl Host for Log {
         cx.place(self, 0, 0.0, 0.0, None, None)
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
     fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}

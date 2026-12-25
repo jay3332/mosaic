@@ -8,34 +8,9 @@ use super::naming::to_upper;
 use crate::ast::{Block, Call, Expr, ExprKind, Ident, If, Type};
 use crate::token::TokenKind as T;
 
-/// Components of the standard library, for guessing what a lower-case name means.
+/// Views of the library with children, whose names nobody gives to a value in front of a `{`.
 const VIEWS: &[&str] = &[
-    "Row",
-    "Column",
-    "Box",
-    "Grid",
-    "Flow",
-    "Scroll",
-    "Text",
-    "Span",
-    "TextInput",
-    "Image",
-    "Icon",
-    "Layer",
-    "Button",
-    "TextField",
-    "Card",
-    "Dialog",
-    "Spacer",
-    "Divider",
-    "Toggle",
-    "Checkbox",
-    "Tabs",
-    "Menu",
-    "List",
-    "Select",
-    "Slider",
-    "Link",
+    "Row", "Column", "Box", "Grid", "Flow", "Scroll", "Layer", "Button", "Card", "Dialog",
 ];
 
 impl Parser<'_> {
@@ -87,7 +62,7 @@ impl Parser<'_> {
                     self.pointer_access();
                     expr = self.member_access(expr);
                 }
-                T::Colon if self.touching() && self.second_touches(T::Colon) => {
+                T::Colon if self.at_double_colon() => {
                     if !self.double_colon() {
                         break;
                     }
@@ -140,9 +115,18 @@ impl Parser<'_> {
         let dot = self.prev.span;
         let word = self.tok.span;
         self.bump();
+        // `await a.b` waits for `a.b`.
+        let goes_on = matches!(self.tok.kind, T::Dot | T::QuestionDot)
+            || matches!(self.tok.kind, T::LParen | T::LBracket) && self.touching()
+            || self.at(T::Question) && matches!(self.nth(1), T::Dot);
+        let (before, after) = if goes_on {
+            ("(await ", ")")
+        } else {
+            ("await ", "")
+        };
         let edits = vec![
-            self.edit(object.span.start, object.span.start, "await "),
-            self.edit(dot.start, word.end, ""),
+            self.edit(object.span.start, object.span.start, before),
+            self.edit(dot.start, word.end, after),
         ];
         self.report(
             Diagnostic::error("syntax.keyword", word, "`await` is written before the call")
@@ -327,9 +311,22 @@ impl Parser<'_> {
             format!("only names in UpperCamelCase take children, so `{{` can't follow `{text}`"),
         );
         let upper = to_upper(text);
-        if VIEWS.contains(&upper.as_str()) {
+        let called = match &callee.kind {
+            ExprKind::Call(call) => &call.callee.kind,
+            kind => kind,
+        };
+        let is_member = matches!(called, ExprKind::Member { .. });
+        let is_view = VIEWS.contains(&upper.as_str());
+        if is_member && !is_view {
+            return self.trailing_closure(callee, self.implied_closure());
+        }
+        if is_view {
             diagnostic = diagnostic.fix(
-                FixStatus::Certain,
+                if is_member {
+                    FixStatus::Likely
+                } else {
+                    FixStatus::Certain
+                },
                 format!("write `{upper}`"),
                 name,
                 upper.clone(),
@@ -402,6 +399,11 @@ impl Parser<'_> {
         let first = self.nth_token(1);
         if self.touching() && first.kind == T::LParen && first.span.start == self.tok.span.end {
             // `Track?(id: 0)`
+            return false;
+        }
+        let spaced = first.span.start > self.tok.span.end;
+        if self.touching() && first.kind == (if spaced { T::Dot } else { T::LBracket }) {
+            // `a? .b`, whose line break the formatter has taken away, and `a?[0]`
             return false;
         }
         let operand = starts_operand(first.kind)
@@ -620,10 +622,14 @@ impl Parser<'_> {
         self.tok.kind = T::Dot;
     }
 
+    pub(super) fn at_double_colon(&self) -> bool {
+        self.at(T::Colon) && self.touching() && self.second_touches(T::Colon)
+    }
+
     /// `A::b` and `f::<T>(x)`, from Rust and C++. Leaves the current token at `.` or `<`.
     #[cold]
     #[inline(never)]
-    fn double_colon(&mut self) -> bool {
+    pub(super) fn double_colon(&mut self) -> bool {
         let span = self.tok.span.to(self.nth_token(1).span);
         let after = self.nth(2);
         let better = match after {

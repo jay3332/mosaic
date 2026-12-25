@@ -25,7 +25,6 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
-    "Layer.at",
     "ago_text",
     "asset",
     "char.code",
@@ -105,6 +104,7 @@ const TOTAL: &[&str] = &[
     "lanes.wrapping_add",
     "lanes.wrapping_mul",
     "lanes.wrapping_sub",
+    "layer.at",
     "list.concat",
     "list.count",
     "list.get",

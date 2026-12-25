@@ -227,6 +227,8 @@ The #term[inputs] of an `async computed` are the cells that its call can read, a
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
 
+As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
+
 A value of an input differs from another as in #sec("execution-cells"), except that functions and views in it never differ.
 
 #note[The last two exceptions keep a run from being the reason for the next one: a function that counts its tries, or a service that remembers answers, would otherwise run forever. The functions are left out because most are made anew whenever the owner's views are updated.]

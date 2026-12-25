@@ -1,0 +1,207 @@
+//! How an element is painted. Each one is a view of its own, so that only what has changed is painted again.
+
+import elements.board.{Board}
+import elements.colors.{ink}
+import elements.element.{Element}
+import elements.marks.{Ink, Mark, marks_of}
+import elements.text.{Family}
+import sloppy.sketcher.{Op}
+import vec.{Bounds, Vec}
+
+export func point(place: Vec) -> Point = Point(1px * place.x, 1px * place.y)
+
+export func rect(box: Bounds) -> Rect =
+  Rect(x: 1px * box.left, y: 1px * box.top, width: 1px * box.width, height: 1px * box.height)
+
+export func degrees(angle: float) -> deg = 1deg * (angle * 180.0 / float.pi)
+
+export func path_of(ops: List<Op>, closes: bool = false) -> Path {
+  var path = Path()
+  var is_first = true
+  for op in ops {
+    match op {
+      case move(p) {
+        if closes && !is_first { path.close() }
+        path.move_to(point(p))
+        is_first = false
+      }
+      case line(p) => path.line_to(point(p))
+      case curve(a, b, p) => path.cubic_to(point(a), point(b), point(p))
+    }
+  }
+  if closes { path.close() }
+  return path
+}
+
+/// The strokes of one element. `corner` is where the corner of the element is in this view.
+export draw Strokes(
+  marks: List<Mark>,
+  corner: Vec,
+  pivot: Vec,
+  angle: float,
+  stroke: Color,
+  background: Color,
+  paper: Color,
+  hole: Bounds?,
+) {
+  func color_of(ink: Ink) -> Color = match ink {
+    case stroke => stroke
+    case background => background
+    case paper => paper
+  }
+
+  func paint_all(canvas: Canvas) {
+    canvas.translate(point(corner))
+    if angle != 0.0 {
+      canvas.translate(point(pivot))
+      canvas.rotate(degrees(angle))
+      canvas.translate(point(pivot.times(-1.0)))
+    }
+    for mark in marks {
+      if mark.is_filled {
+        canvas.fill_path(path_of(mark.ops, closes: true), color_of(mark.ink))
+      } else {
+        canvas.stroke_path(
+          path_of(mark.ops),
+          Stroke(
+            1px * mark.width,
+            color_of(mark.ink),
+            cap: .round,
+            dash: if let (dash, gap) = mark.dash { [1px * dash, 1px * gap] } else { [] },
+          ),
+        )
+      }
+    }
+  }
+
+  func paint(canvas: Canvas, size: Size) {
+    let hole = hole else {
+      canvas.save()
+      paint_all(canvas)
+      canvas.restore()
+      return
+    }
+    // Around a label the arrow is left out. Nothing can be cut out of a clip, so it is painted in four parts.
+    let far = 100000.0
+    for part in [
+      Bounds(-far, -far, far, hole.top),
+      Bounds(-far, hole.bottom, far, far),
+      Bounds(-far, hole.top, hole.left, hole.bottom),
+      Bounds(hole.right, hole.top, far, hole.bottom),
+    ] {
+      canvas.save()
+      canvas.clip(rect(part))
+      paint_all(canvas)
+      canvas.restore()
+    }
+  }
+}
+
+/// All texts are set in this size and then scaled. Many fonts have other widths when they are large, and the board
+/// knows only one width for each letter.
+export const letter_size = 20px
+
+/// How much a text is scaled.
+export func text_scale(element: Element) -> float = element.words.size * 1px / letter_size
+
+export func font_of(element: Element) -> Font {
+  let words = element.words
+  return Font(family: Family.of(words.font).face, size: letter_size, line: letter_size * words.line_height)
+}
+
+export func align_of(element: Element) -> TextAlign = match element.words.across {
+  case start => .start
+  case center => .center
+  case end => .end
+}
+
+/// A text, with the line breaks that it already has.
+component Lettering {
+  property element: Element
+  property color: Color
+  computed font: Font = font_of(element)
+  computed scale: float = text_scale(element)
+  /// Room for a line that is a little wider than the sum of its letters. It must never be cut or broken again.
+  let spare = 30px
+  Box(
+    offset_x: 1px * element.x,
+    offset_y: 1px * element.y,
+    width: 1px * element.width,
+    height: 1px * element.height,
+    rotate: degrees(element.angle),
+    opacity: 1% * element.look.opacity,
+    align: .top_start,
+  ) {
+    Column(
+      scale: self.scale,
+      transform_origin: .top_start,
+      offset_x: spare
+        * self.scale
+        * match element.words.across { case start => 0.0  case center => -0.5  case end => -1.0 },
+      width: 1px * element.width / self.scale + spare,
+      font: self.font,
+      color: self.color,
+      text_align: align_of(element),
+    ) {
+      for line in element.words.lines {
+        Text(line, height: self.font.line, width: .fill, max_lines: 1, overflow: .clip)
+      }
+    }
+  }
+}
+
+/// An element where it lies, with everything that its picture needs to know of the others. A picture that knew the
+/// board would be worked out again with every change of another element.
+export struct Sight {
+  element: Element
+  box: Bounds
+  /// What it turns around, from its corner.
+  pivot: Vec
+  /// The place of the text on an arrow.
+  label: Bounds? = none
+
+  static func of(element: Element, board: Board) -> Sight = Sight(
+    board.placed(element),
+    board.bounds(element),
+    pivot: if element.angle == 0.0 { .zero } else { board.center(element).minus(element.at) },
+    label: if element.kind == .arrow { board.label_of(element).map(l => board.placed(l).box) } else { none },
+  )
+}
+
+/// One element of the board, at its place.
+export component Picture {
+  property sight: Sight
+  property paper: string
+  property is_dark: bool
+  property is_doomed: bool = false
+  computed element: Element = sight.element
+  computed box: Bounds = sight.box
+  computed opacity: float = element.look.opacity * if is_doomed { 0.2 } else { 1.0 }
+
+  /// Moving an element doesn't draw it anew: its strokes are those of the same one in the corner.
+  computed still: Element = element.with(x: 0.0, y: 0.0)
+  computed marks: List<Mark> = marks_of(still)
+
+  if element.kind == .text {
+    Lettering(
+      element: element.with(look: element.look.with(opacity: opacity)),
+      color: ink(element.look.stroke, is_dark),
+    )
+  } else {
+    Strokes(
+      offset_x: 1px * box.left,
+      offset_y: 1px * box.top,
+      width: 1px * max(box.width, 1.0),
+      height: 1px * max(box.height, 1.0),
+      opacity: 1% * opacity,
+      marks: marks,
+      corner: element.at.minus(Vec(box.left, box.top)),
+      pivot: sight.pivot,
+      angle: element.angle,
+      stroke: ink(element.look.stroke, is_dark),
+      background: ink(element.look.background, is_dark),
+      paper: ink(paper, is_dark),
+      hole: sight.label.map(l => l.grown(5.0).moved(Vec(-box.left, -box.top))),
+    )
+  }
+}

@@ -114,6 +114,7 @@ impl Wayland {
             };
             bind(interface).ok_or_else(error)
         };
+        let has = |name| found.iter().any(|f| f.1 == name);
         let globals = Globals {
             compositor: need(&WL_COMPOSITOR)?,
             shm: need(&WL_SHM)?,
@@ -132,7 +133,8 @@ impl Wayland {
             tablets: bind(&ZWP_TABLET_MANAGER_V2),
             activation: bind(&XDG_ACTIVATION_V1),
             exporter: bind(&ZXDG_EXPORTER_V2),
-            mutter: found.iter().any(|f| f.1 == "gtk_shell1"),
+            // Phoc and Wayfire know the first of these, too, but Mutter doesn't know the second.
+            mutter: has("gtk_shell1") && !has("zwlr_layer_shell_v1"),
         };
         ignore_broken_pipes();
         let mut this = Self {

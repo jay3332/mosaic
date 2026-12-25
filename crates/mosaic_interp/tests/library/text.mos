@@ -93,3 +93,21 @@ func cells_near(a: int, b: int, c: int) -> string {
   let chars = codes.map(code => char.from_code(code) ?? '-')
   return "${chars.map(c => "${"$c".cells}").join(" ")} ${string.from_chars(chars).cells}"
 }
+
+test "texts in which nothing is special" {
+  let b = 2
+  expect #"\d+ "quoted" $5 ${b}"# == "\\d+ \"quoted\" \$5 \${b}"
+  expect ##"a "# b"## == "a \"# b"
+  expect #""# == ""
+  expect "${#"$b"#}$b" == "\$b2"
+  expect #"\u{41}"#.count == 6
+  let lines = #"""
+    {
+      "path": "C:\new"
+
+    }
+    """#
+  expect lines == "{\n  \"path\": \"C:\\new\"\n\n}\n"
+  let found = match "\\d" { case #"\d"# => true  case _ => false }
+  expect found
+}

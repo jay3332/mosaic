@@ -1,4 +1,4 @@
-//! The screens with the demo server behind them. These tests wait for views, so they can't run before there is something that shows them.
+//! The screens with the demo server behind them.
 
 import accounts.{SignInScreen}
 import article.{ArticleScreen}
@@ -29,7 +29,7 @@ service Server for http {
   consume clock
   state backend = Backend.sample(noon)
   async func send(request: Request) -> Result<Response, HttpError> {
-    await clock.sleep(delay)
+    if delay > 0ms { await clock.sleep(delay) }
     if refuses && !(request.method is .get) { return .error(.offline) }
     return backend.answer(request, now: noon)
   }
@@ -44,6 +44,36 @@ service Way for router {
   func push(path: string) { history.push(path) }
   func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
   func back(to: string? = none) { history = if let place = to { [place] } else { history.take(history.count - 1) } }
+}
+
+/// Remembers what the window is called.
+service Named for window {
+  state name: string = ""
+  func set_title(title: string) { name = title }
+}
+
+test "every address leads to its screen" {
+  let storage = Memory(store: ana)
+  for (path, title) in [
+    ("/", "Home"),
+    ("/login", "Login"),
+    ("/settings", "Settings"),
+    ("/profile/ruth", "Profile — ruth"),
+    ("/register", "Register"),
+    ("/article/how-to-read-a-tide-table", "How to read a tide table"),
+    ("/editor", "New Article"),
+    ("/editor/how-to-read-a-tide-table", "Edit Article - how-to-read-a-tide-table"),
+    ("/profile/In%C3%AAs%20Duarte", "Profile — Inês Duarte"),
+    ("/nowhere", "Page Not Found"),
+    // The last one, because it signs out.
+    ("/logout", "Home"),
+  ] {
+    let window = Named()
+    let router = Way(start: path)
+    let _ = render Router() with { clock: TestClock(), http: Server(), storage, router, window }
+    expect window.name == "$title - Commonplace"
+  }
+  expect storage.texts["store"] == none
 }
 
 test "strangers see all articles and no hearts" {
@@ -78,8 +108,11 @@ test "a heart shows at once and stays" {
 
 test "a heart that the server refuses goes back" {
   let clock = TestClock()
-  let server = Server(refuses: true, delay: 1s)
-  let view = render ArticleScreen(tides) with { clock, http: server, storage: Memory(store: ana) }
+  let view = render ArticleScreen(tides) with {
+    clock,
+    http: Server(refuses: true, delay: 1s),
+    storage: Memory(store: ana),
+  }
   clock.advance(1s)
   view.find_all(.button).find(b => b.label == "Favorite Article (33)")?.click()
   expect view.text.contains("Unfavorite Article (34)")

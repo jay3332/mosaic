@@ -1,0 +1,434 @@
+//! What the panel shows and changes: the looks of what is selected, and of what is drawn next.
+
+import editor.editor.{Editor}
+import editor.style.{Thickness, round_for, thickness_of}
+import elements.board.{Board}
+import elements.element.{Arrowhead, Dash, Element, Kind, Look, Side, Words, is_transparent}
+import elements.selection.{Selection}
+import elements.text.{Family, line_height_of}
+import sloppy.sketcher.{Fill}
+import vec.{Vec}
+
+/// The value that all have. If they differ, there is none.
+export func shared<T: Equatable>(values: List<T>) -> T? {
+  let first = values.first else { return none }
+  return if values.all(v => v == first) { first } else { none }
+}
+
+/// Something that the panel can change.
+export enum Setting {
+  case stroke(string)
+  case background(string)
+  case fill(Fill)
+  case thickness(Thickness)
+  case dash(Dash)
+  case roughness(float)
+  case opacity(float)
+  case round(bool)
+  case round_arrows(bool)
+  case start_head(Arrowhead?)
+  case end_head(Arrowhead?)
+  case pressed(bool)
+  case size(float)
+  case family(Family)
+  case across(Side)
+  case down(Side)
+  case canvas(string)
+}
+
+export extend Editor {
+  /// The elements that the panel is about: what is selected, or the text that is being written.
+  computed styled: List<Element> = if let text = board.get(writing?.id) { [text] } else { selected }
+
+  /// The texts among them, also those inside of shapes.
+  computed styled_texts: List<Element> =
+    styled.compact_map(e => if e.kind == .text { e } else { board.label_of(e) })
+
+  /// The kinds that the panel is about. With a drawing tool, it is what comes next.
+  computed styled_kinds: List<Kind> = if styled.is_empty {
+    if let kind = tool.kind { [kind] } else { [] }
+  } else {
+    styled.map(e => e.kind).unique()
+  }
+
+  computed shows_panel: bool = !styled_kinds.is_empty && styled_kinds != [Kind.unknown]
+  computed shows_background: bool = styled_kinds.any(k => k.has_background)
+  computed shows_fill: bool = if styled.is_empty {
+    shows_background && !is_transparent(style.look.background)
+  } else {
+    styled.any(e => e.has_fill)
+  }
+  computed shows_width: bool = styled_kinds.any(k => k != .text && k != .unknown)
+  computed shows_dash: bool = styled_kinds.any(k => k.has_dashes)
+  computed shows_pressure: bool = styled_kinds.contains(.freehand)
+  computed shows_edges: bool = styled_kinds.any(k => k.has_edges && k != .arrow)
+  computed shows_polygon: bool = styled.count > 0 && styled.all(e => e.kind == .line && can_close(e.points))
+  computed shows_heads: bool = styled_kinds.contains(.arrow)
+  computed shows_words: bool = tool == .text || !styled_texts.is_empty
+  /// Only a text in a shape can go up and down.
+  computed shows_down: bool = styled_texts.any(t => t.is_label && board.container_of(t)?.kind != .arrow)
+
+  // What the panel shows
+
+  computed look_now: Look? = if styled.is_empty { style.look } else { none }
+  computed stroke_now: string? = look_now?.stroke ?? shared(styled.map(e => e.look.stroke))
+  computed background_now: string? =
+    look_now?.background ?? shared(styled.filter(e => e.kind.has_background).map(e => e.look.background))
+  computed fill_now: Fill? = look_now?.fill ?? shared(styled.filter(e => e.has_fill).map(e => e.look.fill))
+  computed dash_now: Dash? =
+    look_now?.dash ?? shared(styled.filter(e => e.kind.has_dashes).map(e => e.look.dash))
+  computed roughness_now: float? =
+    look_now?.roughness ?? shared(styled.filter(e => e.kind.has_dashes).map(e => e.look.roughness))
+  computed opacity_now: float? = look_now?.opacity ?? shared(styled.map(e => e.look.opacity))
+  computed thickness_now: Thickness? = if styled.is_empty {
+    style.thickness
+  } else {
+    let all = shared(styled.filter(e => e.kind != .text).map(e => thickness_of(e)?.label ?? ""))
+    Thickness.cases.find(t => t.label == all)
+  }
+  computed round_now: bool? = if styled.is_empty {
+    style.is_round
+  } else {
+    shared(styled.filter(e => e.kind.has_edges && e.kind != .arrow).map(e => e.roundness != none))
+  }
+  computed round_arrow_now: bool? = if styled.is_empty {
+    style.has_round_arrows
+  } else {
+    shared(styled.filter(e => e.kind == .arrow && !e.is_elbow).map(e => e.roundness != none))
+  }
+  computed pressed_now: bool? = if styled.is_empty {
+    style.is_pressed
+  } else {
+    shared(styled.filter(e => e.kind == .freehand).map(e => !e.pressing.is_constant))
+  }
+  computed size_now: float? =
+    if styled_texts.is_empty { style.size } else { shared(styled_texts.map(t => t.words.size)) }
+  computed family_now: Family? = if styled_texts.is_empty {
+    Family.of(style.font)
+  } else {
+    shared(styled_texts.map(t => Family.of(t.words.font)))
+  }
+  computed across_now: Side? =
+    if styled_texts.is_empty { style.across } else { shared(styled_texts.map(t => t.words.across)) }
+  computed down_now: Side? = shared(styled_texts.filter(t => t.is_label).map(t => t.words.down))
+
+  /// The head at one end of the arrows, if they all have the same.
+  func head_now(at_start: bool) -> Arrowhead? {
+    if styled.is_empty {
+      return if at_start { style.start_head } else { style.end_head }
+    }
+    let heads =
+      styled.filter(e => e.kind == .arrow).map(e => if at_start { e.start_head } else { e.end_head })
+    return if heads.all(h => h == heads[0]) { heads[0] } else { none }
+  }
+
+  // What the panel changes
+
+  mutating func set(setting: Setting) {
+    match setting {
+      case stroke(color) => set_stroke(color)
+      case background(color) => set_background(color)
+      case fill(fill) => set_fill(fill)
+      case thickness(thickness) => set_thickness(thickness)
+      case dash(dash) => set_dash(dash)
+      case roughness(roughness) => set_roughness(roughness)
+      case opacity(opacity) => set_opacity(opacity)
+      case round(is_round) => set_round(is_round)
+      case round_arrows(is_round) => set_round_arrows(is_round)
+      case start_head(head) => set_head(head, at_start: true)
+      case end_head(head) => set_head(head, at_start: false)
+      case pressed(is_pressed) => set_pressed(is_pressed)
+      case size(size) => set_size(size)
+      case family(family) => set_family(family)
+      case across(side) => set_across(side)
+      case down(side) => set_down(side)
+      case canvas(color) => set_canvas(color)
+    }
+  }
+
+  /// Changes the looks of everything that is meant, and makes a step.
+  mutating func restyle(with_texts: bool = false, change: (Element) -> Element) {
+    let texts = if with_texts { styled_texts } else { [] }
+    for id in styled.concat(texts).map(e => e.id).unique() { board.change(id, change) }
+    if writing == none { commit() }
+  }
+
+  mutating func set_stroke(color: string) {
+    style.look = style.look.with(stroke: color)
+    restyle(with_texts: true, change: e => e.with(look: e.look.with(stroke: color)))
+  }
+
+  /// A line that gets a background is closed first, if it can be.
+  mutating func set_background(color: string) {
+    style.look = style.look.with(background: color)
+    let closes = shows_polygon && !is_transparent(color)
+    restyle(change: e => {
+      let next = if closes { e.made_polygon(true) } else { e }
+      return next.with(look: next.look.with(background: color))
+    })
+  }
+
+  /// What a click with Alt sets: zigzag, if everything has hachure lines already.
+  func other_fill(fill: Fill) -> Fill =
+    if fill == .hachure && styled.all(e => !e.kind.has_background || e.look.fill == .hachure) {
+      .zigzag
+    } else {
+      fill
+    }
+
+  mutating func set_fill(fill: Fill) {
+    style.look = style.look.with(fill: fill)
+    restyle(change: e => e.with(look: e.look.with(fill: fill)))
+  }
+
+  mutating func set_thickness(thickness: Thickness) {
+    style.thickness = thickness
+    restyle(change: e => e.with(look: e.look.with(width: thickness.width(e.kind))))
+    follow_styled()
+  }
+
+  mutating func set_dash(dash: Dash) {
+    style.look = style.look.with(dash: dash)
+    restyle(change: e => e.with(look: e.look.with(dash: dash)))
+  }
+
+  /// Another roughness is another drawing, so it also gets a new seed.
+  mutating func set_roughness(roughness: float) {
+    style.look = style.look.with(roughness: roughness)
+    for e in styled {
+      let seed = dice.seed()
+      board.change(e.id, e => e.with(seed: seed, look: e.look.with(roughness: roughness)))
+    }
+    if writing == none { commit() }
+  }
+
+  mutating func set_opacity(opacity: float) {
+    style.look = style.look.with(opacity: opacity)
+    restyle(with_texts: true, change: e => e.with(look: e.look.with(opacity: opacity)))
+  }
+
+  mutating func set_round(is_round: bool) {
+    style.is_round = is_round
+    restyle(change: e => if e.kind.has_edges && !e.is_elbow {
+      e.with(roundness: if is_round { round_for(e.kind) } else { none })
+    } else {
+      e
+    })
+    follow_styled()
+  }
+
+  mutating func set_round_arrows(is_round: bool) {
+    style.has_round_arrows = is_round
+    restyle(change: e => if e.kind == .arrow && !e.is_elbow {
+      e.with(roundness: if is_round { round_for(e.kind) } else { none })
+    } else {
+      e
+    })
+  }
+
+  mutating func set_head(head: Arrowhead?, at_start: bool) {
+    if at_start { style.start_head = head } else { style.end_head = head }
+    restyle(change: e => if e.kind != .arrow {
+      e
+    } else {
+      if at_start { e.with(start_head: head) } else { e.with(end_head: head) }
+    })
+  }
+
+  mutating func set_pressed(is_pressed: bool) {
+    style.is_pressed = is_pressed
+    restyle(change: e => e.with(pressing: e.pressing.with(is_constant: !is_pressed)))
+  }
+
+  /// Changes how texts are set, and breaks their lines again.
+  mutating func change_words(keeps_middle: bool = false, change: (Words) -> Words) {
+    let fixed = writing
+    for old in styled_texts {
+      board.change(old.id, e => e.with(words: change(e.words)))
+      board.relabel(old.id, height: if fixed?.id == old.id { fixed?.height } else { none })
+      if let shape = old.words.container {
+        board.follow(shape)
+      } else {
+        if keeps_middle && old.words.is_loose {
+          keep_side(old.id, old.width)
+          board.change(old.id, e => e.with(y: e.y + (old.height - e.height) / 2.0))
+        }
+        board.follow(old.id)
+      }
+    }
+    if writing == none { commit() }
+  }
+
+  mutating func set_size(size: float) {
+    style.size = size
+    change_words(keeps_middle: true, change: w => w.with(size: size))
+  }
+
+  /// Makes texts a tenth larger or smaller.
+  mutating func scale_size(is_up: bool) {
+    let next = (size: float) => max(((if is_up { size * 1.1 } else { size / 1.1 }) + 0.5).floored(), 1.0)
+    if styled_texts.is_empty { return }
+    change_words(keeps_middle: true, change: w => w.with(size: next(w.size)))
+    if let size = size_now { style.size = size }
+  }
+
+  mutating func set_family(family: Family) {
+    let font = family.number
+    style.font = font
+    change_words(change: w => w.with(font: font, line_height: line_height_of(font)))
+  }
+
+  mutating func set_across(side: Side) {
+    style.across = side
+    change_words(change: w => w.with(across: side))
+  }
+
+  mutating func set_down(side: Side) {
+    change_words(change: w => if w.container == none { w } else { w.with(down: side) })
+  }
+
+  mutating func set_canvas(color: string) {
+    background = color
+    if writing == none { commit() }
+  }
+
+  /// Arrows keep their distance to a shape that got another outline.
+  mutating func follow_styled() {
+    for e in styled { board.follow(e.id) }
+    if writing == none { commit() }
+  }
+
+  // Copying a look
+
+  mutating func copy_style() {
+    if let first = selected.first {
+      copied = if let label = board.label_of(first) { [first, label] } else { [first] }
+    }
+  }
+
+  mutating func paste_style() {
+    let from = copied.first else { return }
+    let from_label = copied.get(1)
+    let has_round = from.roundness != none
+    for e in selected {
+      board.change(
+        e.id,
+        e => e.with(
+          look: from.look,
+          roundness: if has_round && e.kind.has_edges { round_for(e.kind) } else { none },
+          start_head: if e.kind == .arrow && from.kind == .arrow { from.start_head } else { e.start_head },
+          end_head: if e.kind == .arrow && from.kind == .arrow { from.end_head } else { e.end_head },
+        ),
+      )
+      let source = if e.kind == .text { from } else { from_label ?? from }
+      let text = if e.kind == .text { e } else { board.label_of(e) } else { continue }
+      if e.kind != .text && from_label == none { continue }
+      let words = source.words
+      board.change(
+        text.id,
+        t => t.with(
+          look: source.look,
+          words: t.words.with(
+            size: words.size,
+            font: words.font,
+            across: words.across,
+            line_height: words.line_height,
+          ),
+        ),
+      )
+      board.relabel(text.id)
+      board.follow(e.id)
+    }
+    commit()
+  }
+}
+
+/// Three places aren't enough if the last one is the first one again.
+func can_close(points: List<Vec>) -> bool =
+  points.count > 3 || (points.count == 3 && points.first != points.last)
+
+func styling(elements: List<Element>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(elements))
+  editor.select(Selection.of(elements.filter(e => !e.is_label).map(e => e.id)))
+  return editor
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+
+test "should set the colors of what is selected and of what comes next" {
+  var editor = styling([card, card.with(id: "b")])
+  editor.set_stroke("#e03131")
+  expect editor.board.all.all(e => e.look.stroke == "#e03131") && editor.style.look.stroke == "#e03131"
+  expect editor.history.past.count == 1
+  editor.board.change("b", e => e.with(look: e.look.with(stroke: "#1971c2")))
+  expect editor.stroke_now == none
+  editor.select_none()
+  expect editor.stroke_now == "#e03131"
+}
+
+test "the panel shows what the kinds have" {
+  let text = Element(id: "t", kind: .text, x: 0.0, y: 0.0, width: 40.0, height: 25.0)
+  expect !styling([text]).shows_background && !styling([text]).shows_width && styling([text]).shows_words
+  expect styling([card]).shows_edges && !styling([card]).shows_fill && !styling([card]).shows_heads
+  let arrow = card.with(kind: .arrow, points: [.zero, Vec(100.0, 100.0)])
+  expect styling([arrow]).shows_heads && !styling([arrow]).shows_edges && !styling([arrow]).shows_background
+  var editor = styling([])
+  expect !editor.shows_panel
+  editor.take(.freehand)
+  expect editor.shows_pressure && editor.shows_background && !editor.shows_dash
+}
+
+test "a click with Alt changes hachure to zigzag" {
+  let filled = card.with(look: card.look.with(background: "#ffc9c9"))
+  var editor = styling([filled])
+  editor.set_fill(.hachure)
+  expect editor.other_fill(.hachure) == .zigzag && editor.other_fill(.solid) == .solid
+  editor.set_fill(.solid)
+  expect editor.other_fill(.hachure) == .hachure
+  editor.select_none()
+  expect editor.other_fill(.hachure) == .zigzag
+}
+
+test "there and back is no polygon" {
+  let line = card.with(kind: .line, points: [.zero, Vec(100.0, 0.0), .zero])
+  expect !styling([line]).shows_polygon
+  expect styling([line.with(points: [.zero, Vec(100.0, 0.0), Vec(50.0, 50.0)])]).shows_polygon
+}
+
+test "another roughness is drawn with another seed" {
+  var editor = styling([card.with(seed: 7)])
+  editor.set_roughness(2.0)
+  expect editor.board.all[0].seed != 7 && editor.roughness_now == 2.0
+}
+
+test "a line with a background is closed, and one that is opened has none" {
+  let points = [Vec.zero, Vec(100.0, 0.0), Vec(100.0, 100.0)]
+  var editor = styling([card.with(kind: .line, points: points)])
+  editor.set_background("#ffc9c9")
+  expect editor.board.all[0].is_polygon && editor.board.all[0].points.count == 4
+  editor.toggle_polygon()
+  expect !editor.board.all[0].is_polygon && editor.background_now == "transparent"
+}
+
+test "a larger text keeps its middle" {
+  let words = Words(text: "Hello", original: "Hello", across: .center)
+  var editor = styling([Element(id: "t", kind: .text, x: 0.0, y: 0.0, words: words)])
+  editor.board.relabel("t")
+  let before = editor.board.all[0].box.center
+  editor.set_size(40.0)
+  expect editor.board.all[0].box.center.distance(before) < 0.0001 && editor.board.all[0].height == 50.0
+  editor.scale_size(is_up: true)
+  expect editor.size_now == 44.0
+}
+
+test "copy styles, paste styles" {
+  let look = Look(stroke: "#e03131", background: "#ffc9c9", width: 4.0, roughness: 2.0, opacity: 60.0)
+  var editor =
+    styling([card.with(look: look, roundness: .adaptive(none)), card.with(id: "b", kind: .diamond)])
+  editor.select_one("a")
+  editor.copy_style()
+  editor.select_one("b")
+  editor.paste_style()
+  expect editor.board.get("b")?.look == look && editor.board.get("b")?.roundness == .proportional
+}

@@ -1,0 +1,120 @@
+//! Dialogs for a track: its name and channel, and its color.
+
+import desk.{desk}
+import editor.{editor}
+import playback.{playback}
+import track.{Track, TrackColor}
+import track_colors.{track_colors}
+import track_names.{track_name}
+
+export component TrackDialog {
+  property id: int
+  consume desk
+  consume editor
+  consume playback
+
+  computed track: Track = editor.song.track(id) ?? Track()
+
+  state name: string? = none
+  state channel: int? = none
+
+  func finish() {
+    let name = name ?? track.name ?? ""
+    let channel = channel ?? track.channel
+    // Otherwise a note that sounds would never end on the old channel.
+    if channel != track.channel { playback.silence_channel(track.channel ?? 0) }
+    editor.begin()
+    editor.edit(id, track => {
+      var changed = track.with(channel: channel)
+      changed.set_name(name)
+      return changed
+    })
+    desk.close_question()
+  }
+
+  Dialog(
+    title: "Track: ${track_name(track)}",
+    width: 400px,
+    on close => desk.close_question(),
+    actions: Button(use Primary, on click => finish()) { "OK" },
+  ) {
+    TextField(
+      label: "Track Name",
+      value: name ?? track.name ?? "",
+      autofocus: true,
+      on change(t) => name = t,
+      on submit => finish(),
+    )
+    Select(
+      label: "Channel",
+      options: (0..<16).map(i => i),
+      name: i => if i == 9 { "10 (Rhythm Track)" } else { "${i + 1}" },
+      value: channel ?? track.channel ?? 0,
+      on change(i) => channel = i,
+    )
+  }
+}
+
+export component ColorDialog {
+  property id: int
+  consume desk
+  consume editor
+
+  computed now: TrackColor? = editor.song.track(id)?.color
+
+  func choose(to: TrackColor?) {
+    editor.begin()
+    editor.edit(id, track => {
+      var changed = track
+      changed.set_color(to)
+      return changed
+    })
+    desk.close_question()
+  }
+
+  Dialog(
+    title: "Change Track Color",
+    width: 400px,
+    cancel: "Close",
+    on close => desk.close_question(),
+    actions: Button(on click => choose(none)) { "Reset" },
+  ) {
+    Column(gap: space.xs, pad: space.xs, role: .group, label: "Colors") {
+      for (row, colors) in track_colors.chunked(8).enumerated() key row {
+        Row(gap: space.xs, width: .fill) {
+          for (column, tint) in colors.enumerated() key column {
+            Swatch(
+              tint: Color.from_channels(tint.red, tint.green, tint.blue, 255),
+              name: "Color ${row * 8 + column + 1} of ${track_colors.count}",
+              is_on: tint == now,
+              fill: true,
+              on click => choose(tint),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+component Swatch {
+  property tint: Color
+  property name: string
+  property is_on: bool
+  event click()
+
+  Box(
+    height: 32px,
+    align: .center,
+    background: tint,
+    color: tint.readable(),
+    radius: radius.sm,
+    role: .button,
+    label: name,
+    cursor: .pointer,
+    when hovered { set scale = 1.08 },
+    on click => click(),
+  ) {
+    if is_on { Icon(.check, size: control.icon) }
+  }
+}

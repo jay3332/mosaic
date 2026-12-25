@@ -419,6 +419,7 @@ pub(crate) fn wrappers(
                 locals: f.locals.clone(),
                 expr,
                 deps: mosaic_base::BitSet::new(),
+                needs_size: false,
             },
         );
     }

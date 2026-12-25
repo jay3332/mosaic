@@ -156,7 +156,7 @@ impl<'a> Body<'a> {
             StmtKind::Expr(mut e) => {
                 self.expr(&mut e);
                 splice(&mut e, out);
-                if !self.droppable(&e) || self.cx.facts.is_mark(self.cx.comp, &e) {
+                if !self.droppable(&e) {
                     out.push(Stmt {
                         kind: StmtKind::Expr(e),
                         span,

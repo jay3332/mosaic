@@ -113,13 +113,17 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
-    /// `claim()`
-    pub(super) fn claims(&mut self, name: Span) {
-        if self.gesture().is_some() {
+    /// `claim()`. Gives whether it can stand here.
+    pub(super) fn claims(&mut self, name: Span) -> bool {
+        let fits = self.gesture().is_some();
+        if fits {
             self.effect(EffectKind::Claim, name);
         } else {
+            // Without the call there is no effect either.
+            self.frame().effects.retain(|e| e.span != name);
             self.not_in_gesture(name);
         }
+        fits
     }
 
     fn not_in_gesture(&mut self, name: Span) {

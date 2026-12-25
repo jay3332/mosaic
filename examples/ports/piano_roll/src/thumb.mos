@@ -1,0 +1,60 @@
+//! Where the thumb of a scroll bar is, and what a drag of it means.
+
+export struct Thumb {
+  /// Of the bar without its buttons.
+  length: float
+  view: float
+  content: float
+  offset: float
+
+  /// How far it can be scrolled.
+  computed last: float = max(content - view, 0.0)
+  computed can_scroll: bool = last > 0.0
+  /// It never gets too small to be taken.
+  computed size: float = max(17.0, length * (view / max(content, 1.0)).clamp(0.0, 1.0))
+  computed start: float = if can_scroll {
+    float(((length - size) * (offset / last).clamp(0.0, 1.0)).floor())
+  } else {
+    0.0
+  }
+
+  func is_at(place: float) -> bool = place >= start && place <= start + size
+  func scrolled(by: float) -> float = (offset + by).clamp(0.0, last)
+  /// The offset after the thumb was dragged so far.
+  func dragged(by: float) -> float {
+    let room = length - size
+    return if room <= 0.0 { offset } else { scrolled(by * last / room) }
+  }
+}
+
+test "the thumb is as large as what is seen" {
+  let thumb = Thumb(length: 200.0, view: 100.0, content: 400.0, offset: 150.0)
+  expect thumb.size == 50.0
+  expect thumb.start == 75.0
+  expect thumb.dragged(75.0) == 300.0
+  expect thumb.dragged(-500.0) == 0.0
+}
+
+test "a page goes on until the thumb is at the pointer" {
+  var thumb = Thumb(length: 200.0, view: 100.0, content: 400.0, offset: 0.0)
+  expect thumb.is_at(50.0) && !thumb.is_at(51.0)
+  // 80 at once. The thumb is 50 long and goes half as far as the content.
+  for _ in 0..<10 {
+    if !thumb.is_at(120.0) { thumb.offset = thumb.scrolled(80.0) }
+  }
+  expect thumb.offset == 160.0
+  expect thumb.start == 80.0
+}
+
+test "a thumb has a least size" {
+  let thumb = Thumb(length: 200.0, view: 100.0, content: 100000.0, offset: 99900.0)
+  expect thumb.size == 17.0
+  expect thumb.start == 183.0
+}
+
+test "nothing to scroll" {
+  let thumb = Thumb(length: 200.0, view: 100.0, content: 100.0, offset: 0.0)
+  expect !thumb.can_scroll
+  expect thumb.start == 0.0
+  expect thumb.dragged(20.0) == 0.0
+}

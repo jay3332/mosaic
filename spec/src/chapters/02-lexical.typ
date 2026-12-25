@@ -206,7 +206,7 @@ A character literal holds exactly one character or one escape, and has the type 
 == Strings <lexical-strings>
 
 ```lexical
-string        = "\"\"\"" long-text? "\"\"\"" | !"\"\"\"" "\"" short-text? "\""
+string        = raw-string | "\"\"\"" long-text? "\"\"\"" | !"\"\"\"" "\"" short-text? "\""
 interpolated  = "\"\"\"" (long-text | string-name | "${" inside* "}")* "\"\"\""
               | "\"" (short-text | string-name | "${" inside* "}")* "\""
 inside        = "{" inside* "}" | space | !"}" token
@@ -217,12 +217,37 @@ string-name   = "$" !(hard-keyword !xid-continue) word
 long-text     = (escape | plain-dollar | !("\"\"\"" | [\\$]) any-character)+
 short-text    = (escape | plain-dollar | ![\"\\$\n\r] any-character)+
 plain-dollar  = "$" !(xid-start | "_" | "{")
+raw-string    = ? marks, text and the same marks, as described below ?
 ```
 
 A string literal stands between `"` and `"` on one line, or between `"""` and `"""` on any number of lines.
 A literal between `"` and `"` that contains no interpolation is one token, #nt("string"). One with interpolation is several: #nt("string-start"), then for each part a #nt("string-text"), a #nt("string-name"), or `${` with the tokens inside and `}`, then #nt("string-end").
 
-#error-rule("syntax.unclosed_string")[A string isn't closed: a literal that starts with `"` before the end of its line, one that starts with `"""` before the end of the file, or the `${` of an interpolation before the end of its string.]
+#error-rule("syntax.unclosed_string")[A string isn't closed: a literal that starts with `"` before the end of its line, one that starts with `"""` before the end of the file, one with `#` before its closing marks, or the `${` of an interpolation before the end of its string.]
+
+=== Raw strings <lexical-raw>
+
+In a #term("raw string")[raw string] nothing is special: a backslash and a `$` stand for themselves, and it has no interpolations.
+A #nt("raw-string") is
+
++ one or more `#`, and right after them `"""` or, if that isn't there, `"`;
++ the text: as few characters as possible, without a line feed or carriage return if it started with `"`;
++ the same quotes, and right after them as many `#`.
+
+So the text can hold any `"` that isn't followed by that many `#`, and one more `#` on both sides lets it hold everything.
+It is a string literal wherever one can stand.
+
+#example[Four strings: `\d+ "quoted" $5`, `a "# b`, the empty text, and `{` and `}` on lines of their own with a line between them.
+```mosaic
+let a = #"\d+ "quoted" $5"#
+let b = ##"a "# b"##
+let c = #""#
+let d = #"""
+  {
+    "path": "C:\new"
+  }"""#
+```
+]
 
 === Interpolation <lexical-interpolation>
 
@@ -246,7 +271,7 @@ A `"` inside `${…}` starts a string of its own and doesn't end the outer one.
 
 === Strings on several lines <lexical-multiline>
 
-The text of a `"""` literal that contains a line break is changed before escapes are read, so that it can be indented like the code around it.
+The text of a `"""` literal that contains a line break, also of a raw one, is changed before escapes are read, so that it can be indented like the code around it.
 A literal without a line break is taken as it is.
 
 #algorithm("Removing indentation", takes: [what is between the quotes], gives: [it, moved to the left])[
@@ -279,6 +304,7 @@ let b = """
 
 The value is made after indentation is removed: escapes are replaced by the characters they stand for, and interpolations by the text that #sec("expressions-interpolation") gives.
 White space that an escape stands for is never removed.
+A raw string has neither escapes nor interpolations, so its value is its text.
 A line break in a literal is always the one character U+000A, whatever the file uses.
 
 == Colors <lexical-colors>

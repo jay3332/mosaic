@@ -1,0 +1,62 @@
+//! Light of three colors. It has no upper end: what is brighter than 1 makes the smoke glow.
+
+import field.{Amount}
+
+export struct Light {
+  red: float
+  green: float
+  blue: float
+
+  /// The strongest of the three.
+  computed peak: float = max(red, max(green, blue))
+  computed length: float = (red * red + green * green + blue * blue).sqrt()
+}
+
+extend Light: Summable {
+  static func zero() -> Light = Light(0.0, 0.0, 0.0)
+  func adding(other: Light) -> Light = Light(red + other.red, green + other.green, blue + other.blue)
+}
+
+export extend Light: Amount {
+  func multiplied(factor: float) -> Light = Light(red * factor, green * factor, blue * factor)
+  func mixed(with: Light, by: float) -> Light =
+    Light(red + (with.red - red) * by, green + (with.green - green) * by, blue + (with.blue - blue) * by)
+}
+
+/// `hsv_to_rgb` of the original: a hue, how colorful and how bright, all from 0 to 1.
+export func light(hue: float, saturation: float, value: float) -> Light {
+  let sector = (hue * 6.0).floor()
+  let rest = hue * 6.0 - float(sector)
+  let p = value * (1.0 - saturation)
+  let q = value * (1.0 - rest * saturation)
+  let t = value * (1.0 - (1.0 - rest) * saturation)
+  return match sector % 6 {
+    case 0 => Light(value, t, p)
+    case 1 => Light(q, value, p)
+    case 2 => Light(p, value, t)
+    case 3 => Light(p, q, value)
+    case 4 => Light(t, p, value)
+    case _ => Light(value, p, q)
+  }
+}
+
+/// A lively color, dim enough for many layers of it.
+export func smoke_color(hue: float) -> Light = light(hue, 1.0, 1.0).multiplied(0.15)
+
+test "each sixth of the circle goes from one color to the next" {
+  expect light(0.0, 1.0, 1.0) == Light(1.0, 0.0, 0.0)
+  expect light(0.25, 1.0, 1.0) == Light(0.5, 1.0, 0.0)
+  expect light(0.375, 1.0, 1.0) == Light(0.0, 1.0, 0.25)
+  expect light(0.5, 1.0, 1.0) == Light(0.0, 1.0, 1.0)
+  expect light(0.75, 1.0, 1.0) == Light(0.5, 0.0, 1.0)
+  expect light(0.875, 1.0, 1.0) == Light(1.0, 0.0, 0.75)
+  expect light(1.0, 1.0, 1.0) == Light(1.0, 0.0, 0.0)
+}
+
+test "less saturation is paler, and less value is darker" {
+  expect light(0.25, 0.5, 1.0) == Light(0.75, 1.0, 0.5)
+  expect light(0.25, 1.0, 0.5) == Light(0.25, 0.5, 0.0)
+  expect light(0.25, 0.0, 0.5) == Light(0.5, 0.5, 0.5)
+}
+
+test "a color of the smoke is a pure hue at 15 percent" { expect smoke_color(0.5) == Light(0.0, 0.15, 0.15) }

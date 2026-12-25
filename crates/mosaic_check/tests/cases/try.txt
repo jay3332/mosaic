@@ -92,7 +92,7 @@ func c(n: int) -> int {
 >> statement.else_continues 3:28 `}`: the block after `else` must leave, because the names before it have no value then
 >>   fix (likely): use this value in place of `none`: 3:18 ` else { 5 }` -> ` ?? 5`
 >> match.always 15:7 `x`: this matches every `int`, so the block after `else` never runs
->>   fix (certain): remove the `else`: 15:12 ` else { return 0 }` -> ``
+>>   fix (likely): remove the `else`: 15:12 ` else { return 0 }` -> ``
 
 ## results without a value, as in Rust
 func check(age: int) -> Result<void, string> {
@@ -111,3 +111,66 @@ func third(names: List<string>) -> string {
 >>   fix (certain): write `else { return "none" }`: 2:27 `?? ` -> `else { `, 2:43 `` -> ` }`
 >> syntax.expected 3:35 `return`: `??` needs another value, and `return` gives none
 >>   note: `return` can stand in the `else` of a `let`: `let x = … else { return }`
+
+## an item of a list is never none
+func f(names: List<string>, i: int) -> string? {
+  if let n = names[i] { return n }
+  let x = names[i] else { return none }
+  let y = names[i]?
+  let z = names[i]?.count ?? 0
+  if (names[i]) != none { return names[i + 1] ?? "$x$y$z" }
+  return none
+}
+func g(rows: List<List<int>>, i: int) -> int { let a = rows[i]?; return a[0] ?? rows[0]?.sum() ?? 0 }
+>> match.always 2:10 `n`: this matches every `string`, so there is nothing to test
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i)`: 2:19 `[i]` -> `.get(i)`
+>> match.always 3:7 `x`: this matches every `string`, so the block after `else` never runs
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i)`: 3:16 `[i]` -> `.get(i)`
+>> try.type 4:19 `?`: this is a `string`, which always has its value, so `?` has nothing to do
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i)`: 4:16 `[i]` -> `.get(i)`
+>> type.not_optional 5:11 `names[i]`: this is a `string`, which is never `none`
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i)`: 5:16 `[i]` -> `.get(i)`
+>> type.not_optional 6:6 `(names[i])`: this is a `string`, which is never `none`
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i)`: 6:12 `[i]` -> `.get(i)`
+>> type.not_optional 6:34 `names[i + 1]`: this is a `string`, which is never `none`, so `??` has nothing to replace
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(i + 1)`: 6:39 `[i + 1]` -> `.get(i + 1)`
+>> try.type 9:63 `?`: this is a `List<int>`, which always has its value, so `?` has nothing to do
+>>   fix (likely): remove the `?`: 9:63 `?` -> ``
+>> type.not_optional 9:73 `a[0]`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(0)`: 9:74 `[0]` -> `.get(0)`
+>> type.not_optional 9:81 `rows[0]`: this is a `List<int>`, which is never `none`
+>>   note: `items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then
+>>   fix (certain): use `.get(0)`: 9:85 `[0]` -> `.get(0)`
+
+## a question mark behind a result
+func read(t: string) -> Result<List<int>, string> = .ok([t.count])
+func a(t: string) -> Result<int, string> = .ok(read(t)?.sum())
+func b(t: string) -> int { let x = read(t)?.sum(); return x ?? 0 }
+func c(t: string) -> Result<int, int> { return .ok(read(t)?.count) }
+func d(t: string) -> Result<int, string> {
+  let x = read(t)
+    ?.count
+  let y = read(t) ?? []
+  return .ok(x + y.count)
+}
+>> type.not_optional 2:48 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
+>>   note: `?.` goes on if there is a value, and `?` alone passes an error on
+>>   fix (certain): write `(read(t)?)`: 2:48 `` -> `(`, 2:55 `?` -> `?)`
+>> type.not_optional 3:36 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
+>>   fix (likely): use the value, which is `none` after an error: 3:43 `` -> `.value`
+>> type.not_optional 4:52 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
+>>   fix (likely): use the value, which is `none` after an error: 4:59 `` -> `.value`
+>> type.optional 4:52 `read(t)?.count`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.not_optional 6:11 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
+>>   note: `?.` goes on if there is a value, and `?` alone passes an error on
+>>   fix (certain): write `(read(t)?)`: 6:11 `` -> `(`, 6:18 `…` -> `?)`
+>> type.not_optional 8:11 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): use the value, which is `none` after an error: 8:18 `` -> `.value`

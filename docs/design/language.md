@@ -53,6 +53,7 @@ static mutating as at out close`. Names start with an upper-case letter for type
 | Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
 | String | `"Hi $name, ${a + b}"` | `string` |
 | Multi-line string | `"""` … `"""` | `string`; common indentation (that of the closing quotes counts, blank lines don't) and the first newline are removed |
+| Text in which nothing is special | `#"\d+ "quoted" $5"#`, `#"""` … `"""#` | `string`; no escapes, and no values can stand in it. With `"#` inside: one more `#` on both sides |
 | Char | `'a'` `'\u{1F600}'` | `char` |
 | Color | `#2bc0de` `#2bc0dec0` | `Color` |
 | Bool, empty | `true` `false` `none` | `bool`, `T?` |
@@ -308,7 +309,7 @@ component TrackList {
 
 | Member | Meaning |
 |---|---|
-| `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required |
+| `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required, except for a `View`, which is empty then |
 | `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site. Only `click()` needs no handler where `href` is given |
 | `event name?(p: T)` | Optional event; calling it with no handler does nothing |
 | `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
@@ -549,7 +550,8 @@ platform MapView {
 }
 ```
 
-A `layout` needs `arrange` and a `draw` needs `paint`, with exactly these types (`layout.function`). Other functions in them are helpers.
+A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly these types (`layout.function`). Other functions in them are helpers.
+`func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.

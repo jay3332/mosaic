@@ -106,7 +106,7 @@ const d = first([1, 2], "a")
 const e = first([], 3)
 >> type.mismatch 5:18 `1`: this is an `int`, and a `string` is expected
 >>   5:21 `2`: here too
->>   fix (certain): write it as a text: 5:18 `1` -> `"1"`, 5:21 `2` -> `"2"`
+>>   fix (likely): write it as a text: 5:18 `1` -> `"1"`, 5:21 `2` -> `"2"`
 >> type.unknown 6:17 `[]`: nothing here says which type the items of `[]` have
 >>   note: write the type where the value goes, as in `let names: List<string> = []`
 
@@ -129,7 +129,7 @@ func plain(x: int) -> int = x
 const e = plain<int>(3)
 >> type.arguments 4:16 `int, int`: `same` has 1 type parameter, and is given 2
 >> type.mismatch 5:24 `3`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 5:24 `3` -> `"3"`
+>>   fix (likely): write it as a text: 5:24 `3` -> `"3"`
 >> type.arguments 7:17 `int`: `plain` has no type parameters, and is given 1
 
 ## bounds
@@ -165,7 +165,7 @@ const f = [1, 2].map(3)
 >>   fix (certain): add `_` for what isn't used: 2:22 `() ` -> `_ `
 >> type.mismatch 3:30 `x`: this is an `int`, and a `bool` is expected
 >> type.mismatch 4:26 `string`: this parameter is an `int` here
->>   fix (certain): write `int`: 4:26 `string` -> `int`
+>>   fix (likely): write `int`: 4:26 `string` -> `int`
 >> type.unknown 5:11 `x`: nothing here says which type `x` has
 >>   note: write it: `(x: int) => …`
 >> type.mismatch 6:22 `3`: `change` must be a `(int) -> U`, and this is an `int`
@@ -422,3 +422,107 @@ func d() -> string = show([1], 2, x => "$x")
 >> type.mismatch 4:34 `x =>`: this is a function, and a `px` is expected
 >> call.arguments 5:32 `x => "$x"`: without a name, this is for `limit`, which isn't a function
 >>   fix (likely): name it `name`: 5:32 `` -> `name: `
+
+## a line of its own that goes on with the one above
+enum Shape { case ball(size: float)  case box }
+func shape(size: float) -> Shape {
+  let x = 3
+  .ball(size)
+}
+func whole(text: string) -> Result<int, string> {
+  let n = text.count
+  .ok(n)
+}
+func nested(text: string) -> Shape? {
+  if text == "a" {
+    let n = text.count
+    .ball(float(n))
+  }
+  return none
+}
+func plain() -> Shape {
+  print("a")
+  // the result
+  .box
+}
+func chain(xs: List<int>) -> Result<int, string> {
+  let n = xs
+    .filter(x => x > 1)
+    .conut
+  return .ok(n)
+}
+func dropped(text: string) -> int {
+  text.lenght
+}
+>> type.unknown_member 4:4 `ball`: a line that begins with a dot goes on with the line above
+>>   note: `ball` is a case of `Shape`, so it needs something in front of it
+>>   fix (certain): write `return .ball`: 4:3 `` -> `return `
+>> type.unknown_member 8:4 `ok`: a line that begins with a dot goes on with the line above
+>>   note: `ok` is a case of `Result`, so it needs something in front of it
+>>   fix (certain): write `return .ok`: 8:3 `` -> `return `
+>> type.unknown_member 13:6 `ball`: a line that begins with a dot goes on with the line above
+>>   note: `ball` is a case of `Shape`, so it needs something in front of it
+>>   fix (likely): write `return .ball`: 13:5 `` -> `return `
+>> type.unknown_member 20:4 `box`: a line that begins with a dot goes on with the line above
+>>   note: `box` is a case of `Shape`, so it needs something in front of it
+>>   fix (certain): write `return .box`: 20:3 `` -> `return `
+>> type.unknown_member 25:6 `conut`: `List<int>` has no member `conut`
+>>   fix (likely): use `count`: 25:6 `conut` -> `count`
+>> function.missing_return 29:3 `text.lenght`: `dropped` must give an `int`, but this value is dropped
+>>   note: the result of a block is what stands after `return`
+>>   fix (likely): return it: 29:3 `` -> `return `
+>> type.unknown_member 29:8 `lenght`: `string` has no member `lenght`
+
+## a result that can be none, of a function that takes its type from what is expected
+struct Pair {
+  a: int? = none
+  b: int? = none
+  computed sum: int? = run(() => {
+    let x = a else { return none }
+    let y = b else { return none }
+    return x + y
+  })
+  computed either: int? = run(() => a)
+  computed right: int? = run<int?>(() => a)
+  computed fine: int? = run(() => 3)
+}
+func f(xs: List<int?>) -> int? = run(() => { return xs[0] + 1 })
+>> type.mismatch 5:29 `none`: `run` gives an `int` here, which can't be `none`
+>>   note: `run<int?>(…)` can give `none`, too
+>>   fix (likely): write `run<int?>`: 4:27 `` -> `<int?>`
+>> type.mismatch 9:37 `a`: `run` gives an `int` here, which can't be `none`
+>>   note: `run<int?>(…)` can give `none`, too
+>>   fix (likely): write `run<int?>`: 9:30 `` -> `<int?>`
+>> type.operator 13:53 `xs[0] + 1`: `+` doesn't work between an `int?` and a number
+>>   13:53 `xs[0]`: this can be `none`
+>>   note: `??` gives another value in that case, and `if let` tests it
+
+## arguments in the order of another language
+func area(name: string, size: px, count: int, on: bool) -> px = size
+func other(a: string, b: string, c: int) -> int = c
+func many<T>(value: T, name: string, count: int) -> T = value
+const a = area(3, "a", 2px, true)
+const b = other("a", 1, "b")
+const c = many(true, 3, "a")
+const d = area("a", 3, 2px, "a")
+component B {
+  Column {
+    Text("a", border: Border(2px, color.text))
+    Text("b", border: Border("solid", 2px, color.text))
+  }
+}
+>> type.mismatch 4:16 `3`: `area` takes `name`, `size`, `count` in this order
+>>   fix (certain): put them in this order: 4:16 `3` -> `"a"`, 4:19 `"a"` -> `2px`, 4:24 `2px` -> `3`
+>> type.mismatch 5:22 `1`: `other` takes `b` before `c`
+>>   fix (certain): put them in this order: 5:22 `1` -> `"b"`, 5:25 `"b"` -> `1`
+>> type.mismatch 6:22 `3`: `many` takes `name` before `count`
+>>   fix (certain): put them in this order: 6:22 `3` -> `"a"`, 6:25 `"a"` -> `3`
+>> type.mismatch 7:21 `3`: this is an `int`, and a `px` is expected
+>>   fix (likely): give it the unit `px`: 7:22 `` -> `px`
+>> type.mismatch 7:24 `2px`: this is a `px`, and an `int` is expected
+>>   fix (likely): divide by `1px`, and round: 7:24 `2px` -> `((2px) / 1px).round()`
+>> type.mismatch 7:29 `"a"`: this is a `string`, and a `bool` is expected
+>> type.mismatch 10:30 `2px`: `Border` takes `color` before `width`
+>>   fix (certain): put them in this order: 10:30 `2px` -> `color.text`, 10:35 `color.text` -> `2px`
+>> type.mismatch 11:30 `"solid"`: this is a `string`, and a `Color` is expected
+>> type.mismatch 11:44 `color.text`: this is a `Color`, and a `LineStyle` is expected

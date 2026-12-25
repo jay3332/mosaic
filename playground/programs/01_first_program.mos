@@ -1,0 +1,11 @@
+//! A text that says hello to whoever writes a name.
+
+// Change something: mistakes show up below while you type.
+export component App {
+  state name = "world"
+
+  Column(pad: space.xl, gap: space.lg, max_width: 360px) {
+    Text("Hello, $name!", font: font.title)
+    TextField(label: "Your name", value: bind name)
+  }
+}

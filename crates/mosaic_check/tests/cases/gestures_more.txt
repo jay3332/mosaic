@@ -200,6 +200,19 @@ component Pad {
 >> gesture.go 17:3 `go`: `go` changes the phase of a gesture, and this isn't one
 >> gesture.go 21:43 `go`: `go` changes the phase of a gesture, and this isn't one
 
+## a gesture's words in other places say one thing
+trait Held { func hold() -> int }
+extend int: Held { func hold() -> int { claim(); return 1 } }
+func a() { go idle; print("a") }
+func b() { if true { break; print("b") }; print("c") }
+component C { "c"; mount { claim(); print("d") } }
+>> gesture.claim 2:41 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+>> gesture.go 3:12 `go`: `go` changes the phase of a gesture, and this isn't in one
+>> statement.no_loop 4:22 `break`: there is no loop here for `break`
+>> gesture.claim 5:28 `claim`: `claim` takes a press for a gesture, and this isn't in one
+>>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+
 ## claim in other places
 
 func helper() needs {} = claim()

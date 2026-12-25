@@ -26,7 +26,7 @@ export service FakeSpeech for speech {
   async func request_authorization() { authorization = answer }
 
   async func transcribe(heard: (string) -> void) -> Result<void, SpeechError> {
-    await clock.sleep(after)
+    if after > 0s { await clock.sleep(after) }
     if says != "" { heard(says) }
     return if fails { .error(.failed) } else { .ok }
   }

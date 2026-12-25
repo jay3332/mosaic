@@ -1,0 +1,67 @@
+//! The colors of the picker by keys: a letter for each color, and Shift with a digit for its shades.
+
+import elements.board.{Board}
+import elements.colors.{Swatch, palette}
+import elements.element.{Element, is_transparent}
+
+/// The keys lie as the colors do: three rows of five.
+export const color_keys: List<string> =
+  ["q", "w", "e", "r", "t", "a", "s", "d", "f", "g", "z", "x", "c", "v", "b"]
+
+/// The color of the palette that a text is, and which of its shades.
+export func swatch_of(color: string) -> (Swatch, int)? {
+  for swatch in palette {
+    if let shade = swatch.shades.index_of(color) { return (swatch, shade) }
+  }
+  return none
+}
+
+/// The shade of a color. Those without shades have only one.
+export func shade_of(swatch: Swatch, shade: int) -> string =
+  swatch.shades[min(shade, swatch.shades.count - 1)]
+
+/// The color that a key means. `used` are the colors of the drawing that aren't in the palette.
+export func color_for(
+  key: string,
+  is_shifted: bool,
+  now: string?,
+  shade: int,
+  used: List<string>,
+) -> string? {
+  if let digit = "12345!@#$%".index_of(key) {
+    if is_shifted {
+      let known = swatch_of(now ?? "") else { return none }
+      return if known.0.shades.count > 1 { shade_of(known.0, digit % 5) } else { none }
+    }
+    return used.get(digit)
+  }
+  let at = color_keys.index_of(key) else { return none }
+  return palette.get(at).map(s => shade_of(s, shade))
+}
+
+/// Colors of the drawing that aren't in the palette, the most used first.
+export func used_colors(board: Board, of_background: bool) -> List<string> {
+  let all = board.all
+    .map(e => if of_background { e.look.background } else { e.look.stroke })
+    .filter(c => !is_transparent(c) && swatch_of(c) == none)
+  return all.unique().sorted(by: c => -all.count_where(o => o == c)).take(5)
+}
+
+test "keys choose colors and shades" {
+  let choose =
+    (key: string, is_shifted: bool, now: string?) => color_for(key, is_shifted, now, 4, ["#123456"])
+  expect choose("q", false, none) == "transparent" && choose("d", false, none) == "#6741d9"
+  expect choose("1", true, "#1971c2") == "#e7f5ff" && choose("@", true, "#1971c2") == "#a5d8ff"
+  expect choose("1", false, none) == "#123456"
+    && choose("2", false, none) == none
+    && choose("y", false, none) == none
+}
+
+test "colors that aren't in the palette are listed by how often they are used" {
+  let one = (id: string, color: string) => {
+    let e = Element(id: id, kind: .rectangle, x: 0.0, y: 0.0)
+    return e.with(look: e.look.with(stroke: color))
+  }
+  let board = Board.of([one("a", "#111111"), one("b", "#222222"), one("c", "#222222"), one("d", "#1971c2")])
+  expect used_colors(board, of_background: false) == ["#222222", "#111111"]
+}
