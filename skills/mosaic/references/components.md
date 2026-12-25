@@ -45,7 +45,7 @@
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom, …)` | A `Row` with a height and a border |
 
-**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone, `Steps`, `Tree` for folders.
+**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone (`keep: .second` or `.share` when the first part should not be the one that keeps its size), `Steps`, `Tree` for folders.
 
 **Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
 
