@@ -34,11 +34,7 @@ impl Checker<'_> {
             span,
         };
         let cell = self.new_cell(comp, cell, CellInfo::done(self.comps[comp].module));
-        let no = Expr::new(
-            ExprKind::Const(Const::Bool(false)),
-            TypeTable::BOOL,
-            span,
-        );
+        let no = Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span);
         self.program.comps[comp].props.push(Prop {
             cell,
             default: Some(Code::constant(no)),
@@ -125,13 +121,15 @@ fn only_sends(code: &Expr) -> Option<u32> {
     }
 }
 
+/// The caller, what is called, and its events with their handlers.
+type Call = (Option<CompId>, CompId, Vec<(u32, FuncId)>);
+
 /// Finds all calls of components that handle events.
 #[derive(Default)]
 struct Calls {
     /// The component around the code.
     caller: Option<CompId>,
-    /// The caller, what is called, and its events with their handlers.
-    found: Vec<(Option<CompId>, CompId, Vec<(u32, FuncId)>)>,
+    found: Vec<Call>,
     /// Handlers that only send an event of the component around them.
     sends: Map<FuncId, u32>,
 }

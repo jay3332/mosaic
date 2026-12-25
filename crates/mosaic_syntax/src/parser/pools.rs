@@ -2,7 +2,9 @@
 //! holds exactly what it needs.
 
 use super::Parser;
-use crate::ast::{Arg, Arm, CasePart, Expr, Ident, ImportName, Param, Pattern, Stmt, StrPart, Type};
+use crate::ast::{
+    Arg, Arm, CasePart, Expr, Ident, ImportName, Param, Pattern, Stmt, StrPart, Type,
+};
 
 /// Something the tree has lists of.
 pub(super) trait Pooled: Sized {

@@ -96,10 +96,7 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 ///
 /// `generic.infinite` when something generic needs itself with ever larger type arguments, and `generic.missing` when a type doesn't
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
-pub fn mono_with(
-    mut program: Program,
-    options: &MonoOptions,
-) -> Result<Program, Box<Diagnostic>> {
+pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
     if let Some(target) = options.target {
         target::settle(&mut program, target);
     }

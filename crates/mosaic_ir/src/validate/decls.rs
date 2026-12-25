@@ -77,7 +77,12 @@ impl<'a> Validator<'a> {
                 }
                 self.ensure(
                     case.defaults.is_empty() || case.defaults.len() == case.payload.len(),
-                    || format!("has another number of defaults than parts in `{}`", case.name),
+                    || {
+                        format!(
+                            "has another number of defaults than parts in `{}`",
+                            case.name
+                        )
+                    },
                 );
             }
         }

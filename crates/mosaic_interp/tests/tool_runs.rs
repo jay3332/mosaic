@@ -374,5 +374,8 @@ test "locks" { expect [Lock(code: 1)] == [] }
     let text = report.to_text();
     assert!(text.contains("Token(id: 1, …)"), "{text}");
     assert!(text.contains("[Lock(…)]"), "{text}");
-    assert!(!text.contains("uses:") && !text.contains("code: 1)]\n"), "{text}");
+    assert!(
+        !text.contains("uses:") && !text.contains("code: 1)]\n"),
+        "{text}"
+    );
 }

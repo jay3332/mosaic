@@ -21,11 +21,7 @@ impl<'a> Body<'_, 'a> {
         if self.c.program.comps[comp].events[number as usize].optional {
             let cell = self.c.heard_cell(comp, number);
             self.effect(EffectKind::Read(sig.name), span);
-            return Some(Expr::new(
-                ExprKind::Cell(cell),
-                TypeTable::BOOL,
-                value.span,
-            ));
+            return Some(Expr::new(ExprKind::Cell(cell), TypeTable::BOOL, value.span));
         }
         let (name, of) = (sig.name, self.c.comps[comp].name);
         let declared = self.c.index.definitions[event.def].span;

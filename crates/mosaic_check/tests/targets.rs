@@ -79,10 +79,7 @@ fn has(program: &Program) -> String {
 #[test]
 fn only_what_runs_there() {
     for (target, expected) in [
-        (
-            None,
-            "Web Phone Desk Other on_web on_phone elsewhere",
-        ),
+        (None, "Web Phone Desk Other on_web on_phone elsewhere"),
         (Some("web"), "Web on_web"),
         (Some("ios"), "Phone Other on_phone"),
         (Some("android"), "Phone on_phone"),

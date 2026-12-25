@@ -132,7 +132,11 @@ impl<'a> Body<'_, 'a> {
                 };
                 for &edge in edges {
                     set(rank, P::BORDER_WIDTHS[edge], px(1));
-                    set(rank, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
+                    set(
+                        rank,
+                        P::BORDER_COLORS[edge],
+                        part(whole, 0, TypeTable::COLOR),
+                    );
                     set(rank, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
             }

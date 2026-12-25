@@ -644,7 +644,9 @@ impl<'a> Body<'_, 'a> {
                 if types.contains(&TypeTable::VOID) {
                     known = found;
                     let bits = types.iter().take(64).enumerate();
-                    void = bits.fold(0, |all, (i, ty)| all | u64::from(*ty == TypeTable::VOID) << i);
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
                     sig = Rc::new(Sig {

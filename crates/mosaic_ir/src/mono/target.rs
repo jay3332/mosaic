@@ -139,10 +139,12 @@ impl Settle {
                 Some(value) => boolean(!value),
                 None => return,
             },
-            ExprKind::Binary(op @ (BinaryOp::Eq | BinaryOp::Ne), a, b) => match (text(a), text(b)) {
-                (Some(a), Some(b)) => boolean((a == b) == (*op == BinaryOp::Eq)),
-                _ => return,
-            },
+            ExprKind::Binary(op @ (BinaryOp::Eq | BinaryOp::Ne), a, b) => {
+                match (text(a), text(b)) {
+                    (Some(a), Some(b)) => boolean((a == b) == (*op == BinaryOp::Eq)),
+                    _ => return,
+                }
+            }
             ExprKind::Is(value, pattern) => match text(value).map(|text| fits(pattern, text)) {
                 Some(Some(value)) => boolean(value),
                 _ => return,
