@@ -96,9 +96,8 @@ impl Scene {
                 line.states.push("behind");
             }
             lines.push(line);
-            // Things in space have no place in the window, but the picture shows them.
-            let is_shown =
-                self.geometry().is_shown(ix, When::Now) || self.nodes[ix].kind.is_thing();
+            // The picture of a scene shows the things in it.
+            let is_shown = self.geometry().is_shown(ix, When::Now) || self.nodes[ix].is_thing();
             if closed || !is_shown {
                 continue;
             }
@@ -192,7 +191,7 @@ impl Scene {
             Place::Inline
         } else if !node.has(Flags::ATTACHED) {
             Place::Away
-        } else if node.kind.is_thing() {
+        } else if node.is_thing() {
             Place::Space
         } else if self.geometry().is_shown(ix, When::Now) {
             let r = self.geometry().window_rect(ix, When::Now);

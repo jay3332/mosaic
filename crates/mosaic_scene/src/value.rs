@@ -309,7 +309,8 @@ impl PartialEq for Value {
             (Self::Tracks(a), Self::Tracks(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Image(a), Self::Image(b)) => a == b,
             (Self::Icon(a), Self::Icon(b)) => Rc::ptr_eq(a, b) || a == b,
-            (Self::Numbers(a), Self::Numbers(b)) => {
+            // Only things in space have them.
+            (Self::Numbers(a), Self::Numbers(b)) if cfg!(feature = "space") => {
                 Rc::ptr_eq(a, b)
                     || a.iter()
                         .map(|v| v.to_bits())

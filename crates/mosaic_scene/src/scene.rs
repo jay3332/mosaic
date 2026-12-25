@@ -543,8 +543,7 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
-            if node.kind.is_thing() {
-                // It has a place in space, and none in the window.
+            if node.is_thing() {
                 node.cache = NodeCache::hidden();
                 node.is_painted();
             }

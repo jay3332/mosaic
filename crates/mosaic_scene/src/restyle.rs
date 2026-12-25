@@ -219,7 +219,7 @@ impl Scene {
         }
         if what & dirty::LOOK != 0 {
             self.update_look(ix);
-            if self.nodes[ix].kind.is_thing() {
+            if self.nodes[ix].is_thing() {
                 // How large it is, is a part of its place.
                 what |= dirty::CONTENT;
             }

@@ -74,6 +74,11 @@ impl SpaceNode {
 }
 
 impl Node {
+    /// Whether it is a thing in a scene. Those have a place in space, and none in the window.
+    pub fn is_thing(&self) -> bool {
+        cfg!(feature = "space") && self.kind.is_thing()
+    }
+
     fn thing(&mut self) -> Option<&mut ThingNode> {
         match &mut self.content {
             Content::Space(space) => Some(&mut space.thing),
