@@ -99,7 +99,10 @@ pub(super) fn of_tree(scene: &Scene, program: &Program) -> Result<(), String> {
         }
     }
     let sorted = layers.is_sorted_by_key(|&ix| scene.z_of_layer(ix));
-    check!(sorted || !scene.is_settled(), "layers aren't in the order of `z`");
+    check!(
+        sorted || !scene.is_settled(),
+        "layers aren't in the order of `z`"
+    );
     Ok(())
 }
 
