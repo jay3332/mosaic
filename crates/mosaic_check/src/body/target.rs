@@ -43,7 +43,9 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
-                if self.is_out_of_place(func, span) {
+                if self.is_out_of_place(func, span)
+                    || this.is_none() && self.is_uncalled(func, function, span)
+                {
                     return self.error(span);
                 }
                 self.func_value(
@@ -202,6 +204,33 @@ impl<'a> Body<'_, 'a> {
         self.effect(EffectKind::Call(func), span);
         self.mention(Mention::Func(func), span);
         Expr::new(ExprKind::Call(func, args, Vec::new()), ty, span)
+    }
+
+    /// Reports a function such as `Motions.spring` that stands where what it gives is expected.
+    fn is_uncalled(&mut self, func: FuncId, want: Want, span: Span) -> bool {
+        let Some(want) = want else {
+            return false;
+        };
+        let sig = self.c.sig(func);
+        let is_made = matches!(self.c.kind(want), Ty::Struct(..)) && sig.ret == want;
+        if !is_made || sig.params.is_empty() {
+            return false;
+        }
+        let made = self.show(want);
+        let shown = self.c.show_params(&sig);
+        self.report(
+            Diagnostic::error(
+                "name.not_a_value",
+                span,
+                format!(
+                    "`{}` makes a `{made}` out of what it is given, so it needs that here",
+                    sig.name
+                ),
+            )
+            .label(sig.params[0].span, "declared here")
+            .note(format!("it takes {shown}")),
+        );
+        true
     }
 
     /// A case that is used without parentheses.

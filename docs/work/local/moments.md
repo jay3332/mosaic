@@ -1,6 +1,6 @@
 # Moments of a motion, and `Motions`
-Status: working
-Updated: 2026-12-25 10:15 UTC
+Status: ready
+Updated: 2026-12-25 11:21 UTC
 Paths: `std`, `crates/mosaic_check`, `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_rt`, `crates/mosaic_abi`, `crates/mosaic_ir`, `crates/mosaic_fuzz`, `crates/mosaic_js/runtime`, the parts of `spec`, `docs/guide` and `skills` about this
 
 Steps 1 and 2 of [motion.md](../../design/motion.md), section 17.
@@ -54,8 +54,8 @@ On this Mac, and with Try on Linux. The failures of the shared branch are from i
 | Interpreter | all but `locale_in_views`, which fails on the shared branch too |
 | Checker | `golden` and `hints_are_written_in_mosaic` fail, as on the shared branch and with the same cases. The new case for `Motions` passes |
 | Web, generator | `there_and_back`, `scenarios` and `test_blocks` (`notes`, `board`) fail, all as on the shared branch |
-| Web, runtime | all pass but `leak.page.js`, which passes in one run and fails in the next, on the shared branch too: 260 to 360 kB more where 225 are allowed, on a busy computer |
-| Native | the same tests fail as on the shared branch, see `whole.md`. `moments` and `rest` failed there and pass now |
+| Web, runtime | `motion.page.js` failed on the shared branch too and is corrected here. All others pass but `leak.page.js`, which passes in one run and fails in the next, on the shared branch too: 260 to 360 kB more where 225 are allowed, on a busy computer |
+| Native | the same tests fail as on the shared branch, see `whole.md`. `moments` failed there and passes now, with the sanitizer and optimized. `rest` passed too, until the names of views came in, see below |
 | Prover, editor, tools, bindings, random programs | the same tests fail as on the shared branch |
 | Clippy | nothing in changed lines |
 
@@ -63,7 +63,19 @@ Fail only on a Mac, and have nothing to do with motion: `headers` and `zlib` of 
 
 Looked at in a browser: a view with `Motions(motion.settle, color: motion.quick)` has 120 ms for its color and 330 ms for its opacity and place, and an `enter` with `Motions` has an animation for each part.
 
-Not run: `tests/fronts.rs` of the runtime library, which opens windows.
+Not run here: `tests/fronts.rs` of the runtime library, which opens windows. It passes on Linux.
+
+CI of the branch (51772670596) is red with the shared branch at `dcc1c2a2` in it, everywhere for the same reasons as there:
+
+| Job | Cause | |
+| --- | --- | --- |
+| Browser runtime | `a4e3d5b3` puts the animation of a test at 80 ms, and the runtime counts from `_start`, so it had no speed yet | corrected here, in a commit of its own |
+| Runtime library | `order`, line 276: `order.c:2101` expects that a frame is 16 ms after its start, and finds 0. New in `a4e3d5b3`, together with changes of `services/clock.rs` | open |
+| Format and lint | `mosaic_check/src/names.rs:219` and `250`: a large `Err` | open |
+| Guide and skills | `export.private_type` for `Book` in four pages for people from other frameworks | open |
+| Test | `mosaic_compute`: `negated_less`, `negated_most` and `negated_more` with NaN in OpenGL | open |
+
+Native programs also say "undeclared identifier `self`" for `mos_node_named` (`views/nodes.rs:260`): the frames of an `if` or `for` have no `self`. It stops `rest` and `sheet`. Open, and in the part of others.
 
 ## Questions
 
@@ -87,7 +99,7 @@ None. The three from before are answered: small commits in the generators are fi
 
 **On the web**, `crates/mosaic_js/src/css/{look,motion,slot}.rs` and `runtime/src/motion.js` changed. `transition` names the properties of each part with its motion, `animation` has keyframes for each part with a motion of its own, and the runtime plays one animation for each. A program without `Motions` gets the same text as before. A computed `Motions` has a custom property for each part.
 
-**A message has changed:** where `animate` gets something else, it says "a `Motions` is expected" and not "a `Motion`" (three lines in `habits.txt`, under "animations").
+**A message has changed:** where `animate` gets something else, it says "a `Motions` is expected" and not "a `Motion`" (four lines in `habits.txt`), and `.spring` without its numbers says "`spring` makes a `Motions` out of what it is given, so it needs that here". The same is said now for every function of a type that stands where the type is expected.
 
 **How step 2 is made**, also in motion.md now:
 

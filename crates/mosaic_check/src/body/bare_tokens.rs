@@ -30,7 +30,7 @@ impl Body<'_, '_> {
             "Paint" | "Border" => "color",
             "Font" => "font",
             "Shadow" => "shadow",
-            "Motion" => "motion",
+            "Motion" | "Motions" => "motion",
             "Corners" => "radius",
             "Insets" => "space",
             _ => return None,

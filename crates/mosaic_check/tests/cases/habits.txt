@@ -641,7 +641,7 @@ component Page { Column(gap: .md, pad: .lg, radius: .lg, shadow: .md, background
 >>   fix (likely): use `color.accent`: 1:151 `.primary` -> `color.accent`
 >> type.unknown_implied 1:168 `headline`: `Font` has nothing named `.headline`
 >>   fix (likely): use `font.heading`: 1:167 `.headline` -> `font.heading`
->> name.not_a_value 1:192 `.spring`: the case `spring` of `Motion` has a payload, so it needs one here
+>> name.not_a_value 1:192 `.spring`: `spring` makes a `Motions` out of what it is given, so it needs that here
 >>   style.mos `stiffness`: declared here
 >>   note: it takes `stiffness: float`, `damping: float`, `mass: float`, `delay: Duration`
 >> type.unknown_implied 1:210 `accent`: `Border` has nothing named `.accent`
@@ -663,7 +663,7 @@ component Page { Column(gap: "md", pad: "lg", radius: "lg", shadow: "md", backgr
 >>   fix (certain): use `font.title`: 1:115 `"title"` -> `font.title`
 >> type.mismatch 1:131 `"muted"`: this is a `string`, and a `Color` is expected
 >>   fix (likely): use `color.text_muted`: 1:131 `"muted"` -> `color.text_muted`
->> type.mismatch 1:154 `"spring"`: this is a `string`, and a `Motion` is expected
+>> type.mismatch 1:154 `"spring"`: this is a `string`, and a `Motions` is expected
 >>   fix (likely): use `motion.settle`: 1:154 `"spring"` -> `motion.settle`
 >> type.mismatch 1:172 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
