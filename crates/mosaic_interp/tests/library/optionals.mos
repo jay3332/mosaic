@@ -13,7 +13,9 @@ test "a function that gives an optional" {
   expect line.get(2).map(parsed) == none
   expect line.get(9).map(parsed) == none
   expect (line.get(1).map(parsed) ?? 0) + 1 == 3
-  if let n = line.get(1).map(parsed) { expect n * 2 == 4 } else { panic("there is one") }
+  if let n = line.get(1).map(parsed) {
+    expect n * 2 == 4
+  } else { panic("there is one") }
 }
 
 test "a function that gives a value" {
