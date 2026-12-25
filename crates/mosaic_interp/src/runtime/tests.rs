@@ -6,7 +6,6 @@ use mosaic_ir::{CompId, FuncId, ServiceId};
 use mosaic_scene::Size;
 
 use super::time::TestTime;
-use super::time::Timer;
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
@@ -158,15 +157,13 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known()
-                || {
-                    let finished = self.platform.finished();
-                    finished.is_some_and(|(id, answer)| {
-                        self.finished(id, answer);
-                        true
-                    })
-                }
-                || self.fire_due_timers();
+            let answered = self.go_on_with_known() || {
+                let finished = self.platform.finished();
+                finished.is_some_and(|(id, answer)| {
+                    self.finished(id, answer);
+                    true
+                })
+            };
             if answered {
                 answers += 1;
                 frames = 0;
@@ -200,21 +197,6 @@ impl Runtime {
                 (window.next, window.is_stale) = (frame.next, false);
             }
         }
-    }
-
-    /// Lets those timers go on that wait for no time, such as `clock.sleep(0ms)`, whatever clock they go by. True if there was one.
-    fn fire_due_timers(&mut self) -> bool {
-        let is_due = |timer: &&Timer| timer.due <= self.time_of(timer.clock.as_ref());
-        let clock = self
-            .timers
-            .all()
-            .find(is_due)
-            .map(|timer| timer.clock.clone());
-        let Some(clock) = clock else {
-            return false;
-        };
-        self.fire_timers(clock.as_ref());
-        true
     }
 
     fn endless<T>(&mut self, message: &str) -> Result<T, Trap> {
