@@ -1,6 +1,6 @@
 # Builds for the web that grow with the size of the project
 Status: ready
-Updated: 2026-12-25 19:31 UTC
+Updated: 2026-12-25 21:29 UTC
 Paths: `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code`, `crates/mosaic_js/src/small`, `crates/mosaic_js/src/first`, `crates/mosaic_js/src/js`, `crates/mosaic_js/tests/growth.rs`, `crates/mosaic_ir/src/uses`, `crates/mosaic_check/src/comps/rules/sizes.rs`
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
@@ -37,6 +37,16 @@ Byte for byte against the command of the shared branch, `--develop` and release,
 - The bytes, again after the merge, against a command of the shared branch: 76 builds of 38 programs, all of `examples/` and `crates/mosaic_js/tests/programs` that are made for the web, `--develop` and release, are the same. So are the messages of 12 programs that aren't. `piano_roll` and `uptime` were left out, because they take minutes.
 - The shape `filled` of `growth.rs`, `mosaic build --target web --develop`, processor time of a command without optimization: 240 components 1.0 s, 480 2.1 s, 960 4.8 s. The command of the shared branch, built in the same way, wasn't done with 240 after 100 s.
 
+**The shared branch still needs this.** Its command of 20:55 UTC (`a43b25713`), measured in the same way with `filled`, while tests in a browser ran beside it:
+
+| components | shared branch | this branch |
+|---|---|---|
+| 60 | 3.9 s | 0.27 s |
+| 120 | 27.8 s | 0.43 s |
+| 240 | not done after 100 s | 1.1 s |
+| 480 | not done after 100 s | 2.1 s |
+| 960 | not done after 100 s | 5.0 s |
+
 **That shape was red when it ran for the first time**, from 60 to 240 components. Its test begins at 260 now, and this is why: a condition of a view names each call that fills it, up to 256 of them (`MOST` in `css/when.rs`). Until then, each call makes the condition of all others longer, and that grows with the square, up to about a second. After that it is linear.
 
 ## Questions
@@ -50,5 +60,10 @@ None.
 
 ## For others
 
+- **It doesn't join by itself any more.** The shared branch of 20:55 UTC has `attack-fix-layout` and another way with very many conditions (`f572dad95`). I tried the merge and undid it, because the second is a choice and not a matter of lines. Seven files collide:
+  - *Two answers to one question*, in `css/cascade.rs` (5 places), `css/web.rs` (6) and `css/selector.rs` (1). Here, `Web::sets` remembers the sets of conditions, and `Combined` with `times` looks once at calls that differ only in their name. There, `sets_to_see`, `is_cut` and `Web::give_up` leave out sets that others hide, so that the rules are right with more than `MOST_SETS` conditions, and say `too_much` where they can't be. I would keep the rules from there, because they are about what is right, and put the tables from here below them: `Web::sets` around `sets` and `sets_to_see`, with `is_hidden` as a part of what is remembered. Then run `growth.rs`, which says at once whether the time is still right.
+  - *Both stay*: `by_size` in `css/web.rs` beside `themed` and the tables; `HashSet` for `window` and `BTreeSet` for `roots` from here.
+  - `put_where` in `css/mod.rs`: `ways` from there, and the table `places` from here in place of its search through all children.
+  - `mosaic_check/src/comps/rules/sizes.rs` (3 places): it is written anew there, with `paths`. Take it as it is, and look with `bench/large` whether it still goes through everything for each component.
+  - `code/tasks.rs` and `code/view/special.rs`: a line each.
 - **`browsers`** changes `css/setting.rs` and `code/view/plan.rs` too, and collides in `css/mod.rs`. What to keep there: `Setting::moves` is a list of names (`would_move` is gone), and `write_styles` puts each view of a call into its parent with the count and the choices of `Plan::shown`. The tables from here stay as they are. After joining both, run `growth.rs`: `shown` goes through the roots of components again and could cost more than it has to.
-- **`attack-fix-layout`** collides in `css/web.rs` (`by_size` beside the new tables, both stay) and in `mosaic_check/src/comps/rules/sizes.rs`.
