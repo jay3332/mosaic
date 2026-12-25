@@ -1,6 +1,6 @@
 # Certain fixes that changed what a right program computes
 Status: ready
-Updated: 2026-12-25 14:29 UTC
+Updated: 2026-12-25 15:46 UTC
 Paths: `crates/mosaic_syntax/src/parser` (`foreign/own.rs` is new), `crates/mosaic_check/src/body` (`mod.rs`, `pattern.rs`, `variables.rs`), `crates/mosaic_check/src/checker.rs`, their tests, one sentence in `spec/src/chapters/06-statements.typ`, and this report
 
 On `ab4539ea9`. These are the findings that the board wants before all others, by themselves. The rest of `mosaic_syntax` comes on `local/attack-fix-syntax`, which contains the first two commits too.
@@ -20,7 +20,12 @@ On `ab4539ea9`. These are the findings that the board wants before all others, b
 **Speed.** `own.rs` goes through the tokens of a file at most once, and not at all in a file without one of these words. This wasn't measured.
 
 ## How it was tested
-On GitHub, [`Try`](https://github.com/jay3332/mosaic/actions/runs/51798960531) with `mosaic_syntax mosaic_check` at `0d6a8ad25`: `cargo fmt --check` and clippy with `-D warnings` have nothing to say, all tests of `mosaic_syntax` pass, and so do those of `mosaic_check` except three. The [`Whole`](https://github.com/jay3332/mosaic/actions/runs/51796421911) of `ab4539ea9` is the shared branch without this change.
+On GitHub, two runs of `Try`:
+
+- [51797928868](https://github.com/jay3332/mosaic/actions/runs/51797928868) with `mosaic_syntax mosaic_check` at `1113ea339`: `cargo fmt --check` and clippy with `-D warnings` have nothing to say, and all tests of `mosaic_syntax` pass. `0d6a8ad25` changes nothing in `mosaic_syntax` after that.
+- [51798960531](https://github.com/jay3332/mosaic/actions/runs/51798960531) with `mosaic_check` alone at `0d6a8ad25`: `cargo fmt --check` and clippy have nothing to say, and all tests pass except three. The [`Whole`](https://github.com/jay3332/mosaic/actions/runs/51796421911) of `ab4539ea9` is the shared branch without this change.
+
+The first version of this report said that the second run had both crates. That was wrong.
 
 | Test of `mosaic_check` | Message | On the shared branch |
 | --- | --- | --- |
