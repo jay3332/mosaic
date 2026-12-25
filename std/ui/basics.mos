@@ -141,7 +141,12 @@ component CodeText {
         if part.kind is .plain {
           part.text
         } else if let address = address_of(part, link) {
-          Span(part.text, color: shade(part.kind), href: address, when hovered { set underline = true })
+          Span(
+            part.text,
+            color: shade(part.kind),
+            href: address,
+            when hovered || focus_visible { set underline = true },
+          )
         } else {
           Span(part.text, color: if is_change { shade_of_change(part.kind) } else { shade(part.kind) })
         }
