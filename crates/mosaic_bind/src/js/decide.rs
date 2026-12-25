@@ -798,7 +798,33 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
             }
             if !object.news.is_empty() {
-                let wish = names_of(&format!("new_{}", snake(&names_of(name))));
+                // `Big.Big`, which is `Big`.
+                if let Head::Named(symbol, _) = seen.head
+                    && depth > 0
+                    && self.inside.contains(&symbol)
+                {
+                    return;
+                }
+                // `declare const Big: BigConstructor; export = Big;`
+                let called = match own {
+                    Some(own) if is_main => {
+                        let result = object.news[0].sig.result.as_ref();
+                        let made = match (result, object.class) {
+                            (Some(it), _) => Some(self.types.see(&object.news[0].ty(it)).head),
+                            (None, class) => class.map(|class| Head::Named(class, Vec::new())),
+                        };
+                        let own = self.default_name(own);
+                        match made {
+                            // `const MarkdownItCallable: new (…) => MarkdownIt`
+                            Some(Head::Named(made, _)) if own.starts_with(&self.name_of(made)) => {
+                                self.name_of(made)
+                            }
+                            _ => own,
+                        }
+                    }
+                    _ => name.to_owned(),
+                };
+                let wish = names_of(&format!("new_{}", snake(&names_of(&called))));
                 let forms = with_docs(&object.news, docs);
                 // `const Mark: typeof MarkClass & ((text: string) => MarkClass)`
                 // `interface JSZip { new (): this }`
@@ -1155,7 +1181,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 inherited.extend(object.props.iter().map(|prop| prop.name.clone()));
             }
         }
-        if !object.calls.is_empty() {
+        if !object.calls.is_empty() && object.news.is_empty() {
             let target = Target {
                 wish: format!("{prefix}_call"),
                 foreign: name.clone(),

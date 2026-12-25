@@ -663,13 +663,48 @@ impl<'a, 'w> Types<'a, 'w> {
                     seen.name = Some(symbol);
                     return seen;
                 }
-                DeclKind::Interface(_) | DeclKind::Class(_) | DeclKind::Enum(..) => {
+                DeclKind::Interface(it) => {
+                    let base = self.namesake(symbol, it, &args);
+                    return base.unwrap_or_else(|| Head::Named(symbol, args).into());
+                }
+                DeclKind::Class(_) | DeclKind::Enum(..) => {
                     return Head::Named(symbol, args).into();
                 }
                 _ => {}
             }
         }
         Head::Computed.into()
+    }
+
+    /// `interface Editor extends original.Editor, Additions {}` is only a way to give the same type again.
+    fn namesake(
+        &self,
+        symbol: Symbol<'a>,
+        it: &'a Members<'a>,
+        args: &[T<'a>],
+    ) -> Option<Seen<'a>> {
+        if !it.members.is_empty() || self.world.decls(symbol).len() > 1 {
+            return None;
+        }
+        let env = self.bind(symbol.scope, &it.generics, args);
+        let mut out = None;
+        for base in &it.extends {
+            let Ty::Name(path, _) = base else {
+                return None;
+            };
+            let seen = self.see(&T::Written(base, env.clone()));
+            let Head::Named(other, _) = seen.head else {
+                return None;
+            };
+            if path.rest.last().is_some_and(|last| *last == symbol.name) && out.is_none() {
+                out = Some(seen);
+            } else if !self.world.decls(other).iter().all(|decl| {
+                matches!(&decl.kind, DeclKind::Interface(it) if it.members.is_empty() && it.extends.is_empty())
+            }) {
+                return None;
+            }
+        }
+        out
     }
 
     /// Whether something is a `type`, and no interface or class.

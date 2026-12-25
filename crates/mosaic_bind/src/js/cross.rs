@@ -2507,7 +2507,9 @@ pub(super) fn number_called(name: &str) -> Type {
     );
     // `closestIndexTo`, `lastIndexOf`
     let is_place = ["IndexOf", "IndexTo"].iter().any(|end| name.ends_with(end));
-    if is_date || is_place || ends.iter().any(|end| name.ends_with(end)) {
+    // `liveMaxLatencyDurationCount` is infinite if nobody sets it.
+    let is_time = name.ends_with("DurationCount");
+    if is_date || is_place || !is_time && ends.iter().any(|end| name.ends_with(end)) {
         Type::Int(Int::Int32)
     } else {
         Type::Float
