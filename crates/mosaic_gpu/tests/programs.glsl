@@ -228,6 +228,12 @@ struct mo_Run {
   uint rounds;
 };
 mo_Run run;
+uint mo_straight(vec4 c) {
+  float alpha = floor((c.w * 255.0) + 0.5);
+  if (alpha <= 0.0) { return 0u; }
+  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
+  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+}
 vec4 mo_texel(ivec2 p) { return texelFetch(t0, p, 0); }
 uint mo_behind(float x, float y) {
   vec2 q = vec2(floor(clamp((x * u[3].w) + (y * u[4].y) + u[4].w - 0.5, u[5].y, u[5].w) * 256.0 + 0.5) / 256.0, floor(clamp((x * u[4].x) + (y * u[4].z) + u[5].x - 0.5, u[5].z, u[6].x) * 256.0 + 0.5) / 256.0);
@@ -236,11 +242,7 @@ uint mo_behind(float x, float y) {
   ivec2 b = min(a + 1, ivec2(vec2(u[5].w, u[6].x)));
   vec4 above = mix(mo_texel(a), mo_texel(ivec2(b.x, a.y)), part.x);
   vec4 below = mix(mo_texel(ivec2(a.x, b.y)), mo_texel(b), part.x);
-  vec4 c = mix(above, below, part.y);
-  float alpha = floor((c.w * 255.0) + 0.5);
-  if (alpha <= 0.0) { return 0u; }
-  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
-  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+  return mo_straight(mix(above, below, part.y));
 }
 int mo_clamp(int x, int least, int most) {
   if (x < least) { return least; }
@@ -319,6 +321,12 @@ struct mo_Run {
   uint rounds;
 };
 mo_Run run;
+uint mo_straight(vec4 c) {
+  float alpha = floor((c.w * 255.0) + 0.5);
+  if (alpha <= 0.0) { return 0u; }
+  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
+  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+}
 vec4 mo_texel(ivec2 p) { return texelFetch(t0, p, 0); }
 uint mo_behind(float x, float y) {
   vec2 q = vec2(floor(clamp((x * u[3].w) + (y * u[4].y) + u[4].w - 0.5, u[5].y, u[5].w) * 256.0 + 0.5) / 256.0, floor(clamp((x * u[4].x) + (y * u[4].z) + u[5].x - 0.5, u[5].z, u[6].x) * 256.0 + 0.5) / 256.0);
@@ -327,11 +335,7 @@ uint mo_behind(float x, float y) {
   ivec2 b = min(a + 1, ivec2(vec2(u[5].w, u[6].x)));
   vec4 above = mix(mo_texel(a), mo_texel(ivec2(b.x, a.y)), part.x);
   vec4 below = mix(mo_texel(ivec2(a.x, b.y)), mo_texel(b), part.x);
-  vec4 c = mix(above, below, part.y);
-  float alpha = floor((c.w * 255.0) + 0.5);
-  if (alpha <= 0.0) { return 0u; }
-  vec4 v = floor((min(c / c.w, vec4(1.0)) * 255.0) + 0.5);
-  return (uint(v.x) << 24u) | (uint(v.y) << 16u) | (uint(v.z) << 8u) | uint(alpha);
+  return mo_straight(mix(above, below, part.y));
 }
 
 S0_Point make_S0_Point(float x_0, float y_1) {

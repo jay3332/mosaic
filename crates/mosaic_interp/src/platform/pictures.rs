@@ -4,8 +4,10 @@ use std::io::{Error, ErrorKind, Result};
 use std::path::{Component, Path};
 
 use mosaic_image::{Options, Pixels, decode};
-use mosaic_paint::{Image, Pixmap, png};
+use mosaic_paint::{Image, Numbers, Pixmap, png};
 use mosaic_scene::Picture;
+
+use crate::value::List;
 
 /// Compares a picture with `name.png` in a folder: true if all pixels are the same. If there is no such file, it is made from the picture,
 /// which is right then. If the file is different, the picture is written to `name.new.png`.
@@ -69,6 +71,13 @@ pub fn picture_from(width: i32, colors: &[u8]) -> Option<Picture> {
     let height = u32::try_from(colors.len() / 4 / width as usize).ok()?;
     let pixmap = Pixmap::from_straight(width, height, colors).filter(|_| height > 0)?;
     Some(Picture::new(Image::new(pixmap)))
+}
+
+/// The picture of `image.values`: rows of `width` numbers. Nothing if these aren't whole rows.
+pub fn picture_of_values(width: i32, values: &List) -> Option<Picture> {
+    let values = values.iter().map(|value| value.as_float() as f32);
+    let numbers = Numbers::new(u32::try_from(width).ok()?, values.collect())?;
+    Some(Picture::of_numbers(numbers))
 }
 
 fn pixels(file: &[u8]) -> Result<Pixels> {

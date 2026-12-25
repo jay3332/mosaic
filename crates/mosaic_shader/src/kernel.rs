@@ -228,7 +228,7 @@ pub(crate) fn get(ty: &Type, word: &mut dyn FnMut() -> String) -> String {
             format!("make_{name}({})", parts.join(", "))
         }
         Type::Bool => format!("({} != 0u)", word()),
-        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer => word(),
+        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer | Type::Picture => word(),
         Type::Int(_) => format!("int({})", word()),
         Type::Float => format!("native_as_float({})", word()),
         // Parameters have no lists but these.
@@ -247,7 +247,9 @@ fn put(ty: &Type, value: &str, out: &mut String, flags: &mut usize, words: &mut 
             *out += &format!("uint {name} = 0u;\nif ({value}) {{ {name} = 1u; }}\n");
             words.push(name);
         }
-        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer => words.push(value.into()),
+        Type::Int(IntTy::U32) | Type::Color | Type::Case | Type::Layer | Type::Picture => {
+            words.push(value.into())
+        }
         Type::Int(_) => words.push(format!("uint({value})")),
         Type::Float => words.push(format!("native_as_uint({value})")),
         Type::Struct { fields, .. } => {

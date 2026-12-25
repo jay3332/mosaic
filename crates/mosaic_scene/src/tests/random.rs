@@ -325,6 +325,7 @@ fn picture() -> Picture {
     Picture {
         image: Rc::new(image),
         size: Size::new(40.0, 40.0),
+        numbers: None,
     }
 }
 

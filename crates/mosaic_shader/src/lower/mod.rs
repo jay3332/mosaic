@@ -55,6 +55,9 @@ struct Origin<'a> {
     changes_self: bool,
 }
 
+/// For everything that is computed and its inputs: more members of `mo_Run`, and functions such as `mo_behind`, both in the language.
+pub(crate) type Sight<'a> = &'a dyn Fn(&str, &[Input]) -> [String; 2];
+
 /// Something can't be on a graphics card. `what` names it, and `why` is a sentence.
 pub(crate) fn unsupported(span: Span, what: &str, why: &str) -> Diagnostic {
     let message = format!("{what} can't be used on a graphics card");
@@ -76,16 +79,16 @@ pub(crate) struct Lower<'a> {
     pub(super) ops_made: HashSet<String>,
     pub(crate) sites: Vec<Site>,
     inputs: Vec<(Source, String, Shape)>,
-    /// Whether there can be something behind.
-    has_behind: bool,
+    /// Whether there can be something behind, and pictures.
+    has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
 }
 
 impl<'a> Lower<'a> {
-    pub fn new(program: &'a Program, has_behind: bool) -> Self {
+    pub fn new(program: &'a Program, has_sight: bool) -> Self {
         Self {
-            has_behind,
+            has_sight,
             has_buffers: false,
             program,
             shapes: Shapes::default(),
@@ -207,10 +210,16 @@ impl<'a> Lower<'a> {
             Ty::View => ("a `View`", "Views belong to the processor."),
             Ty::Service(..) => ("a service", "It can only compute."),
             Ty::Opaque(id) if program.opaques[*id].name.as_str() == "Layer" => {
-                if self.has_behind {
+                if self.has_sight {
                     return Shape::Layer;
                 }
                 ("`Layer`", "Only an effect has something behind it.")
+            }
+            Ty::Opaque(id) if program.opaques[*id].name.as_str() == "image" => {
+                if self.has_sight {
+                    return Shape::Picture;
+                }
+                ("a picture", "Only `pixel` can read one.")
             }
             Ty::Opaque(id) => {
                 let what = format!("`{}`", program.opaques[*id].name);
@@ -416,8 +425,8 @@ impl<'a> Lower<'a> {
 
     /// Everything, in a language. Loops may take so many rounds together.
     ///
-    /// `behind` has what `mo_behind` needs: more members of `mo_Run`, and the function, both in the language.
-    pub fn text(&self, language: Language, rounds: u32, behind: [&str; 2]) -> String {
+    /// `sight` gives what the functions need that see what is behind, or pictures.
+    pub fn text(&self, language: Language, rounds: u32, sight: Option<Sight>) -> String {
         let buffers = 0..self.shapes.buffers.len();
         let readers: String = buffers.map(|n| self.reader(n, language)).collect();
         let functions = self.shapes.makers() + &readers + &self.ops + &self.functions;
@@ -430,10 +439,9 @@ impl<'a> Lower<'a> {
         }
         let rest = library::needed(&functions, language, rounds) + &functions;
         let spell = |text: &str| language.spell(&indented(text));
-        let behind = if rest.contains("mo_behind(") {
-            behind
-        } else {
-            [""; 2]
+        let sight = match sight {
+            Some(sight) => sight(&rest, &self.inputs()),
+            None => Default::default(),
         };
         // The last structure is that of `run`, where the rest of its members go before the end.
         let types = spell(&(types + "};\n"));
@@ -448,11 +456,11 @@ impl<'a> Lower<'a> {
         [
             language.head(),
             types,
-            behind[0],
+            &sight[0],
             &buffers,
             end,
             language.run(),
-            behind[1],
+            &sight[1],
             &spell(&rest),
         ]
         .concat()

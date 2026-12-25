@@ -90,7 +90,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
@@ -551,6 +551,7 @@ platform MapView {
 
 A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly these types (`layout.function`). Other functions in them are helpers.
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
+It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells, and `picture.value(x, y)` for a picture of numbers from `image.values`. Only `pixel` and what it calls can read them.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
 

@@ -22,6 +22,8 @@ pub(crate) enum Shape {
     Case,
     /// What is behind an effect. There is only one, so the value says nothing.
     Layer,
+    /// A picture to read, as its number among those that a shader gets.
+    Picture,
     /// A list of any length in the memory of the card, by its number in [`Shapes`]. The value says nothing.
     Buffer(u32),
     /// A structure, by its number in [`Shapes`].
@@ -152,12 +154,12 @@ impl Shapes {
         }
     }
 
-    /// Whether it is or has a list in the memory of the card.
-    pub fn has_buffer(&self, shape: Shape) -> bool {
+    /// Whether it is or has something of which only the place is known: a list in the memory of the card, or a picture.
+    pub fn has_reference(&self, shape: Shape) -> bool {
         match self.get(shape).map(|made| &made.kind) {
-            Some(Kind::Struct(_, parts)) => parts.iter().any(|part| self.has_buffer(*part)),
-            Some(Kind::List(item, _)) => self.has_buffer(*item),
-            None => matches!(shape, Shape::Buffer(_)),
+            Some(Kind::Struct(_, parts)) => parts.iter().any(|part| self.has_reference(*part)),
+            Some(Kind::List(item, _)) => self.has_reference(*item),
+            None => matches!(shape, Shape::Buffer(_) | Shape::Picture),
         }
     }
 
@@ -170,6 +172,7 @@ impl Shapes {
             | Shape::Color
             | Shape::Case
             | Shape::Layer
+            | Shape::Picture
             | Shape::Buffer(_) => "uint",
             Shape::Int(_) => "int",
             Shape::Float => "float",
@@ -186,6 +189,7 @@ impl Shapes {
             | Shape::Color
             | Shape::Case
             | Shape::Layer
+            | Shape::Picture
             | Shape::Buffer(_) => "0u".into(),
             Shape::Int(_) => "0".into(),
             Shape::Float => "0.0".into(),
@@ -267,6 +271,7 @@ impl Shapes {
             Shape::Color => Type::Color,
             Shape::Case => Type::Case,
             Shape::Layer => Type::Layer,
+            Shape::Picture => Type::Picture,
             Shape::Buffer(number) => Type::Buffer {
                 item: Box::new(self.public(self.buffers[number as usize])),
             },

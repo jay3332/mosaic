@@ -507,9 +507,15 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
 - When something behind an effect changes, the effect is painted again.
 - In a terminal, an effect shows nothing, and what is behind it stays.
 
+`pixel` can read pictures: parameters of the `draw` with the type `image`, also inside of structs and tuples.
+
+- `picture.at(x, y)` is the color at a place, where `x` and `y` are parts of the width and the height of the picture, from 0 to 1. Beyond its edges, its outermost pixels go on. The color is mixed from those of the four pixels whose middles are nearest, in proportion to their distances, and with `smooth: false` it is that of the pixel at the place. Of a picture made with `image.values`, it is a gray, from 0 for black to 1 for white.
+- `picture.value(x, y)` is the number at a place of a picture made with `image.values`, found in the same way. Of other pictures it is the red of `at`, divided by 255.
+- As long as a picture isn't loaded, and if it can't be, `at` is clear and `value` is 0. When it is loaded, the view is painted again.
+
 `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
 
-#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer or a color takes two. Or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
+#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, pictures, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer, a color or a picture takes two, or there are more than 4 pictures. It makes a picture, or compares some. Or `at` or `value` of a picture is used anywhere else than in such functions, or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
 
 A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
 

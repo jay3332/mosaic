@@ -282,7 +282,7 @@ In words: the two sides must have a common type, and its values must be comparab
   [enums], [the cases are the same, and all parts of the payload are equal],
   [`List`], [the counts are the same, and the items at each position are equal],
   [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
-  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels in rows of the same width],
+  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels or identical numbers in rows of the same width],
 )
 
 `e == none` and `e != none` work for every optional, also if the values below can't be compared.
