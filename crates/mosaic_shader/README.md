@@ -12,12 +12,14 @@ let why = module.stop(number);                                        // what st
 ```
 
 Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, numbers below 1.2e-38 and whether arithmetic
-gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere.
+gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a
+kernel whose floating-point numbers are all `float32` gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
 
 ## How it works
 
 `lower` writes one text in a dialect that looks like C, and `dialect.rs` spells it in each language. `library.txt` has the functions that a shader may need,
-such as `a + b` that notices an overflow, and only those that it uses become part of it.
+such as `a + b` that notices an overflow, and only those that it uses become part of it. `cuda.txt` has those that CUDA gets in its own words: they are
+faster there, or give the same bits as the processor. Compile what is made for CUDA with `CUDA_OPTIONS`.
 
 A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
 they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so
@@ -40,13 +42,28 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
 
+One mistake isn't worked around yet: NVIDIA's compiler for Vulkan, driver 580.159.04, can compute wrong numbers around a short `if`, without any message.
+This gives `y` as if `z` had been added twice:
+
+```swift
+if d {
+  s = s.wrapping_add(z)
+  y = s.wrapping_add(5)
+}
+return y.wrapping_mul(4) ^ s
+```
+
+It concerns WebGPU in Chrome, and SPIR-V from naga and from glslang, with whole numbers and with `float`. Of 600 random functions with one such `if`, 15 were
+wrong in WebGPU, and none in WebGL 2. With checked arithmetic (`s + z`) none of 600 was wrong through WGSL, and 1 through glslang.
+
 Dividing by 0 is undefined in most of these languages, even where the result doesn't count. Compilers may then do it before the check that guards it, and drop
 the check. So nothing is ever divided by 0 here: after a check that fails, the divisor is 1.
 
 ## Tests
 
 `cargo test -p mosaic_shader` needs no graphics card, except on a Mac, where it uses Metal and OpenGL. `naga` reads all WGSL and GLSL, and a C++ compiler runs
-the texts for HLSL and CUDA on the processor if there is one. WebGL 2 and WebGPU need Chrome:
+the texts for HLSL and CUDA on the processor if there is one. Where Linux has a card of NVIDIA, and NVRTC or `nvcc`, `tests/cuda.rs` runs the text for CUDA there,
+and otherwise says what is missing. WebGL 2 and WebGPU need Chrome:
 
 ```sh
 cargo test --release -p mosaic_shader --test browser -- --ignored --nocapture
@@ -62,3 +79,12 @@ Each runs the functions of `tests/cases.mos` and random ones, and compares resul
 | `MOSAIC_CASES` | How many arguments each function gets: 400 |
 | `MOSAIC_WRITE` | A folder for the texts |
 | `MOSAIC_CHROME`, `MOSAIC_CHROME_ARGS` | The browser, and more arguments for it, such as those that choose a driver |
+| `MOSAIC_NVRTC`, `MOSAIC_NVCC`, `MOSAIC_CLANG` | The compilers for CUDA, if they aren't in the usual place. Clang is only used if this says where it is |
+| `MOSAIC_CUDA_OPTIONS` | More options for them, such as `-arch=compute_75` |
+| `MOSAIC_ALL` | With 1, `float32.sin`, `exp` and `pow` are compared for all numbers with CUDA, and not for every 251st |
+
+How far the functions of a card of NVIDIA are off, and how long they take:
+
+```sh
+cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1
+```

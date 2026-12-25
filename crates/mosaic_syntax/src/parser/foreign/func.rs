@@ -103,9 +103,10 @@ impl Parser<'_> {
             }
             // Nobody writes more, and each of them is looked up.
             let mut generics = generics.iter_mut().take(64);
-            match generics.find(|g| g.name.name == name.name) {
-                Some(generic) if generic.bounds.is_empty() => {
-                    let text = &self.text[first as usize..self.prev.span.end as usize];
+            // Without a type after the `:`, the last token is before it.
+            let text = self.text.get(first as usize..self.prev.span.end as usize);
+            match generics.find(|g| g.name.name == name.name).zip(text) {
+                Some((generic, text)) if generic.bounds.is_empty() => {
                     let at = generic.name.span.end;
                     edits.push(self.edit(at, at, format!(": {text}")));
                     generic.bounds = bounds;
@@ -128,14 +129,13 @@ impl Parser<'_> {
         self.report(diagnostic);
     }
 
-    /// `needs { a } -> T`, after the type.
+    /// `needs { a } -> T`, after the type. The `arrow` can also be a `:`.
     #[cold]
-    pub(in super::super) fn needs_before_result(&mut self, needs: Span) {
+    pub(in super::super) fn needs_before_result(&mut self, needs: Span, arrow: Span) {
         let end = self.prev.span.end;
-        let arrow = self.text[needs.end as usize..].find("->").unwrap_or(0) as u32;
         let text = format!(" {}", self.slice(needs));
         let edits = vec![
-            self.edit(needs.start, needs.end + arrow, ""),
+            self.edit(needs.start, arrow.start, ""),
             self.edit(end, end, text),
         ];
         self.report(
@@ -276,10 +276,10 @@ impl Parser<'_> {
             _ => return,
         };
         let name = func.name.span;
-        let modifier = self.tokens[..self.pos]
+        let before = self.tokens.partition_point(|t| t.span.start < name.start);
+        let modifier = self.tokens[..before]
             .iter()
             .rev()
-            .skip_while(|t| t.span.start >= name.start)
             .take_while(|t| t.span.start >= func.span.start)
             .filter(|t| self.slice(t.span) == word)
             .last()
@@ -399,7 +399,7 @@ impl Parser<'_> {
     /// At `int x`, `List<int> xs` or `x int` where `x: int` belongs.
     pub(in super::super) fn at_type_then_name(&self) -> bool {
         self.tok.kind.is_name()
-            && (self.same_line_name(1)
+            && (self.same_line_name(1) && self.nth(2) != T::LParen
                 || (matches!(self.nth(1), T::Lt | T::Question)
                     && self.scan_type(self.pos, 0).is_some_and(|end| {
                         let name = self.tokens[end];
@@ -422,7 +422,9 @@ impl Parser<'_> {
             let name = self.ident();
             return self.param_rest(is_out, name);
         }
-        let type_first = is_type_name(a) || !is_type_name(b);
+        // Go has fields such as `Name string`.
+        let from_go = TYPE_WORDS.contains(&b) && !TYPE_WORDS.contains(&a);
+        let type_first = !from_go && (is_type_name(a) || !is_type_name(b));
         let (name, ty) = if type_first {
             let ty = self.beside(Self::ty);
             (self.ident(), ty)

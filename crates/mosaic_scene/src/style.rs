@@ -44,6 +44,8 @@ pub enum Cond {
     Dark,
     /// The person asked for less motion.
     ReducedMotion,
+    /// The main pointer can hover.
+    CanHover,
     /// The width of the node's component is in this range: at least, below. The component's root is the nearest node
     /// from here outward that was created with [`crate::Scene::watch_size`], or else the window.
     SelfWidth(f32, f32),
@@ -67,6 +69,8 @@ pub trait Facts {
     fn dark(&self) -> bool;
     /// Less motion.
     fn reduced_motion(&self) -> bool;
+    /// A pointer that can hover.
+    fn can_hover(&self) -> bool;
     /// Width of the node's component.
     fn self_width(&self) -> f32;
     /// Width of the window.
@@ -82,6 +86,7 @@ impl Cond {
             Self::Interaction(what) => facts.interaction(*what),
             Self::Dark => facts.dark(),
             Self::ReducedMotion => facts.reduced_motion(),
+            Self::CanHover => facts.can_hover(),
             Self::SelfWidth(from, below) => (*from..*below).contains(&facts.self_width()),
             Self::WindowWidth(from, below) => (*from..*below).contains(&facts.window_width()),
             Self::Slot(index) => facts.slot(*index),
@@ -141,6 +146,9 @@ mod tests {
         }
         fn reduced_motion(&self) -> bool {
             false
+        }
+        fn can_hover(&self) -> bool {
+            true
         }
         fn self_width(&self) -> f32 {
             600.0

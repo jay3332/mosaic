@@ -17,8 +17,9 @@ fn try_one(name: &str, kind: Kind, stops: &[&str]) {
         .unwrap_or_else(|why| panic!("{why}"));
     let (found, end) = made.run(&expected).unwrap_or_else(|why| panic!("{why}"));
     let close = Close {
-        most: 2,
-        leaves_out_stops: kind != Kind::Develop,
+        // A graphics processor also has its own way to paint the edges of everything else.
+        most: if kind == Kind::Gpu { 4 } else { 2 },
+        leaves_out_stops: !matches!(kind, Kind::Develop | Kind::Gpu),
     };
     if let Err(why) = compare(&expected, &found, &end, made.folder(), close) {
         panic!("{name}, {kind:?}: {why}");
@@ -36,15 +37,28 @@ fn try_one(name: &str, kind: Kind, stops: &[&str]) {
     }
 }
 
+const STOPS: [&str; 2] = [
+    "int.divide_by_zero: `pixel` stops here for some pixels, which are magenta, at shapes.mos:28",
+    "program.panic: `pixel` stops here for some pixels, which are magenta: \"too low\", at shapes.mos:27",
+];
+
 #[test]
 fn pixels_that_stop() {
-    let stops = [
-        "int.divide_by_zero: `pixel` stops here for some pixels, which are magenta, at shapes.mos:28",
-        "program.panic: `pixel` stops here for some pixels, which are magenta: \"too low\", at shapes.mos:27",
-    ];
-    try_one("shapes", Kind::Develop, &stops);
+    try_one("shapes", Kind::Develop, &STOPS);
     try_one("shapes", Kind::Release, &[]);
     try_one("shapes", Kind::Checked, &[]);
+}
+
+/// The same with a graphics processor, whose shader says where it stops. It paints without a window. Needs a library with the features
+/// `headless,bundled-fonts,shaping,images,gpu`.
+#[test]
+fn with_a_graphics_processor() {
+    if !Native::new(&root()).has_gpu() {
+        return eprintln!("skipped: MOSAIC_GPU_LIBRARY names no library");
+    }
+    try_one("shapes", Kind::Gpu, &STOPS);
+    try_one("behind", Kind::Gpu, &[]);
+    try_one("layers", Kind::Gpu, &[]);
 }
 
 #[test]

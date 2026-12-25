@@ -178,6 +178,7 @@ impl<'p> Scan<'p> {
             open.push(test.func);
             params(&program.funcs[test.func]).for_each(|ty| self.open_type(ty));
         }
+        open.extend(program.app.iter().filter_map(|app| app.on_stop));
         for func in open {
             self.open_funcs[func.index()] = true;
         }
