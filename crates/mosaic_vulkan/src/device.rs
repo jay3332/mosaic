@@ -263,12 +263,9 @@ impl Device {
     /// Whether the submission with this number is done.
     ///
     /// # Errors
-    /// If the card is lost.
+    /// As [`wait`](Self::wait).
     pub fn is_done(&mut self, number: u64) -> Result<bool, Error> {
-        if self.done() < number {
-            self.look()?;
-        }
-        Ok(self.done() >= number)
+        self.wait_for(number, Duration::ZERO)
     }
 
     /// Waits until the submission with this number is done.
@@ -276,14 +273,30 @@ impl Device {
     /// # Errors
     /// If the card is lost, also if it is only suspected of that because something takes ten seconds.
     pub fn wait(&mut self, number: u64) -> Result<(), Error> {
+        self.wait_for(number, Duration::MAX).map(drop)
+    }
+
+    /// Whether the submission with this number is done, after waiting for it so long at most.
+    ///
+    /// # Errors
+    /// As [`wait`](Self::wait).
+    pub fn wait_for(&mut self, number: u64, most: Duration) -> Result<bool, Error> {
         let start = Instant::now();
         while self.done() < number.min(self.submitted) {
             self.check()?;
-            let sleeps = start.elapsed() >= AWAKE;
-            self.ask(if sleeps { MOST } else { Duration::ZERO })?;
+            let waited = start.elapsed();
+            let left = most.saturating_sub(waited);
+            let sleep = if waited < AWAKE {
+                Duration::ZERO
+            } else {
+                left.min(MOST)
+            };
+            if !self.ask(sleep)? && left.is_zero() {
+                break;
+            }
         }
         self.clean();
-        Ok(())
+        Ok(self.done() >= number)
     }
 
     /// Looks which submissions are done.

@@ -8,6 +8,7 @@ use std::ptr::null;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use mosaic_vulkan::{Buffer as Memory, Card as Found, Device, Error, Place, vk};
 
@@ -27,11 +28,11 @@ const LEAST: usize = 256;
 const REASON: usize = LEAST + 4;
 
 /// How many bytes of a list come here together, and how many such parts are on their way at most. New memory for all of a long list would take longer
-/// than everything else: the 33 MB of a picture in 4K need 62 ms with it, and 3 without.
-const PART: usize = 4 << 20;
+/// than everything else: the 33 MB of a picture in 4K need 62 ms with it, and 2 without. With parts of 1 MB they need 3.4.
+const PART: usize = 2 << 20;
 const PARTS: usize = 2;
-/// How long one question may be busy with parts, in nanoseconds. The program perhaps paints, too.
-const BUSY: f64 = 3_000_000.0;
+/// How long one question may be busy with parts. The program perhaps paints, too.
+const BUSY: Duration = Duration::from_millis(3);
 
 /// The number of the instruction in SPIR-V that asks for an ability, with its length.
 const CAPABILITY: u32 = 2 << 16 | 17;
@@ -727,12 +728,11 @@ impl Card for Vulkan {
     }
 
     fn answer(&mut self, ticket: Ticket, wait: bool) -> Result<Option<Answer>, Trouble> {
-        let start = clock();
+        let start = Instant::now();
+        let mut most = if wait { Duration::MAX } else { Duration::ZERO };
         loop {
             let work = self.work.get(ticket.0).ok_or_else(|| gone("some work"))?;
-            if wait {
-                self.device.wait(work.number)?;
-            } else if !self.device.is_done(work.number)? || clock() - start > BUSY {
+            if !self.device.wait_for(work.number, most)? {
                 return Ok(None);
             }
             match &mut work.what {
@@ -759,6 +759,13 @@ impl Card for Vulkan {
                         Some(next) => work.number = next,
                         None => break,
                     }
+                }
+            }
+            if !wait {
+                // What follows is there within microseconds, and nobody knows when the next question comes.
+                most = BUSY.saturating_sub(start.elapsed());
+                if most.is_zero() {
+                    return Ok(None);
                 }
             }
         }

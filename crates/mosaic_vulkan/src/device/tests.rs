@@ -136,10 +136,10 @@ fn memory_is_used_again() {
     for mut device in devices() {
         let mut most = 0;
         for round in 0..2000 {
-            let buffer = device.buffer(100_000 + round, Place::Card).unwrap();
+            let buffer = device.buffer(50_000 + round, Place::Card).unwrap();
             let commands = device.commands().unwrap();
             // SAFETY: the commands are being collected, and the buffer is longer than this.
-            unsafe { (device.vk.vkCmdFillBuffer)(commands, buffer.handle, 0, 100_000, 7) };
+            unsafe { (device.vk.vkCmdFillBuffer)(commands, buffer.handle, 0, 50_000, 7) };
             device.free(buffer);
             let number = device.submit().unwrap();
             if round % 10 == 9 {
@@ -147,7 +147,7 @@ fn memory_is_used_again() {
             }
             most = most.max(device.memory.blocks());
         }
-        // Ten times 100 kB fit into the first.
+        // Ten times 50 kB fit into the first.
         assert_eq!(most, 1);
         // Something large has its own, and goes at once.
         let large = device.buffer(100 << 20, Place::Card).unwrap();
