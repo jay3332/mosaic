@@ -27,7 +27,7 @@ mod manifest;
 mod names;
 mod problem;
 mod resolve;
-mod sha256;
+pub mod sha256;
 mod store;
 #[cfg(test)]
 mod tests;
