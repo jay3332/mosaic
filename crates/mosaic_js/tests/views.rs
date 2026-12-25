@@ -151,6 +151,8 @@ const EXACT: &[&str] = &[
     "the days of a week have the same width, also in a window that was wider",
     "whatever goes by the width, there is as much room beside it",
     "in a scroll, which has no height of its own, there is none",
+    "padding counts, and the columns of a grid don't",
+    "what is as high as its content gets nothing from what goes by its height",
 ];
 
 /// The same without a browser, where nothing has an exact place.
