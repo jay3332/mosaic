@@ -403,6 +403,27 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
+## `map` gives one optional
+func parsed(text: string) -> int? = int.parse(text)
+func a(words: List<string>) -> int? = words.get(1).map(parsed)
+func b(words: List<string>) -> int? = words.get(1).map(word => parsed(word))
+func c(words: List<string>) -> int? = words.get(1).map(_ => none)
+func d(words: List<string>) -> int = words.get(1).map(parsed) ?? 0
+func e(words: List<string>) -> int? = words.get(1).map(word => word.count)
+func f<T, U>(value: T?, change: (T) -> U?) -> U? = value.map(change)
+
+## `map` with something else than what is expected
+func a(words: List<string>) -> int? = words.get(1).map(word => word.count > 2)
+func b(words: List<string>) -> int = words.get(1).map(word => int.parse(word))
+func c(n: int?) -> string? = n.map(int.parse)
+func d(words: List<string>) -> string? = words.get(1).map(int.parse)
+>> type.mismatch 1:64 `word.count > 2`: this is a `bool`, and an `int?` is expected
+>> type.optional 2:38 `words.get(1).map(word => int.parse(word))`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 3:36 `int.parse`: `change` must be a `(int) -> U`, and this is a `(string) -> int?`
+>>   collections.mos `change`: declared here
+>> type.mismatch 4:42 `words.get(1).map(int.parse)`: this is an `int?`, and a `string?` is expected
+
 ## a mistake on the right side of `??` says nothing about the left side
 func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
 func b(n: int?, on: bool) -> int = n ?? (if on {} else {})
@@ -419,8 +440,51 @@ func c(n: int?) -> string { return "${n ?? unknown}" }
 func main() {
   let first: List<int?> = [none, 2]
   let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
-  print("${found ?? 0}")
+  print("$found")
 }
+
+## a mistake far inside of many `??`
+func main() { print("${([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? ([1].first ?? missing))))))))))))))))))))))))))))))))))))))))}") }
+>> name.unknown 1:584 `missing`: there is no name `missing` here
+
+## something without a type far inside of many `??`
+func p<T>(a: T?) -> T? = none
+func f() -> int = p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(p(none) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1) ?? 1
+
+## what follows `?.` on something that is there
+struct Page2 { title: string? = none  count: int = 0 }
+func a(p: Page2) -> int = p?.count ?? 0
+func b(p: Page2) { if let n = p?.count { print("$n") } }
+func c(p: Page2) -> int? = p?.count
+func d(p: Page2) -> string = p?.title?.upper() ?? "none"
+>> type.not_optional 2:27 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone and no `??`: 2:28 `?` -> ``, 2:35 ` ?? 0` -> ``
+>> match.always 3:27 `n`: this matches every `int`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+>> type.not_optional 3:31 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 3:32 `?` -> ``
+>> type.not_optional 4:28 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 4:29 `?` -> ``
+>> type.not_optional 5:30 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 5:31 `?` -> ``
+
+## another value for something that loads
+async func load(id: int) -> string needs { clock } { await clock.sleep(1s); return "$id" }
+component Card {
+  property id: int
+  async computed title = load(id)
+  computed first = title ?? "…"
+  computed length = (title ?? "").count
+  Text(first + " $length")
+}
+>> needs.missing 4:26 `load`: `load` needs `clock`, and the component `Card` doesn't have it
+>>   fix (certain): let `Card` use `clock`: 3:3 `` -> `consume clock\n  `
+>> type.not_optional 5:20 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 5:25 `` -> `.value`
+>> type.not_optional 6:22 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 6:27 `` -> `.value`
 
 ## `??` after a comparison
 func below(target: float?, warm: float) -> bool = warm < target ?? 0.0

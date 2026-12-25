@@ -1,0 +1,50 @@
+//! Random numbers that a seed decides.
+
+/// Random numbers that are the same ones each time for the same `seed`: a level of a game that others can play too, a picture that
+/// can be painted again, or data for a test.
+///
+/// ```mosaic
+/// var random = Random(seed: 7)
+/// let dice = [random.int(1, 6), random.int(1, 6)]
+/// ```
+///
+/// Each number changes it, so it is a `var` or a `state`. A copy goes on with the same numbers, and it can be saved with
+/// `json.encode`. For numbers that nobody can predict there is the service `random`, which has the same functions. `TestRandom` gives
+/// the same numbers to the program in a test.
+export struct Random {
+  seed: int
+  /// How many numbers it has given. `Random(seed: 7, taken: 100)` goes on behind the first hundred.
+  taken: int = 0
+
+  /// 0 up to but not including 1.
+  mutating func float() -> float {
+    taken = taken.wrapping_add(1)
+    return seeded_number(seed, taken)
+  }
+  /// A whole number from `low` to `high`, both possible.
+  mutating func int(low: int, high: int) -> int =
+    (float(low) + (self.float() * (float(high) - float(low) + 1.0)).floored()).floor()
+  /// Twelve letters and digits, such as `f3k9x2m7q1ab`. The same seed gives the same ones again, so they aren't good for identifiers
+  /// that must be the only ones in the world: `random.id()` gives those.
+  mutating func id() -> string {
+    var out = ""
+    for _ in 1..12 {
+      out += "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)
+    }
+    return out
+  }
+}
+
+/// The number at a place of the row that a seed begins, by SplitMix64 as chapter 19 of the specification has it. The first one is 1.
+func seeded_number(seed: int, place: int) -> float {
+  // The factors of the specification, as the `int64` with the same bits.
+  let steps = (int64(place) & 0xffffffff).wrapping_mul(-7046029254386353131)
+  var z = steps.wrapping_add(int64(seed))
+  z = mixed(z, 30).wrapping_mul(-4658895280553007687)
+  z = mixed(z, 27).wrapping_mul(-7723592293110705685)
+  // The 53 highest bits, divided by 2^53.
+  return ((mixed(z, 31) >> 11) & 0x1fffffffffffff).to_float() / 9007199254740992.0
+}
+
+/// `z ^ z >> by`, where zeros come from the left.
+func mixed(z: int64, by: int) -> int64 = z ^ ((z >> by) & (int64.greatest >> (by - 1)))

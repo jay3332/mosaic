@@ -7,6 +7,7 @@ use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
 use super::component::{Bound, Maker, Shape};
+use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
 use crate::code::{Gen, Missing, Order, Want};
@@ -26,6 +27,11 @@ pub(in crate::code) enum End {
         reading: Reading,
         unset: Option<&'static str>,
     },
+}
+
+/// Whether what a component is given depends on locals of the code around it.
+fn is_given_locals(usage: &CompUse) -> bool {
+    usage.props.iter().any(|(_, code)| reads_locals(code))
 }
 
 impl<'p> Gen<'p> {
@@ -260,20 +266,22 @@ impl<'p> Gen<'p> {
 
     /// A block of views, or an instance of a component, as a value.
     pub(in crate::code) fn view_value(&mut self, e: &'p Expr) -> js::Expr {
-        if let Some(made) = self.views.made.get(&address(e)) {
+        let mut frames = self.views.frames.iter().rev();
+        if let Some(made) = frames.find_map(|frame| frame.made.get(&address(e))) {
             return made.clone();
         }
-        match &e.kind {
-            ExprKind::ViewBlock(id) => {
-                let value = self.block_value_of(*id, e.ty);
-                if self.is_in_views() {
-                    self.views.made.insert(address(e), value.clone());
-                }
-                value
+        let value = match &e.kind {
+            ExprKind::ViewBlock(id) => self.block_value_of(*id, e.ty),
+            ExprKind::MakeView(usage) if !self.is_in_views() || is_given_locals(usage) => {
+                return self.given_view(usage);
             }
             ExprKind::MakeView(usage) => self.made_view(usage),
             _ => unreachable!("one of the two"),
+        };
+        if self.is_in_views() {
+            self.frame().made.insert(address(e), value.clone());
         }
+        value
     }
 
     /// Whether views of the component are being generated, and not a function in between.
@@ -342,24 +350,24 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `Row(todo)` as a value.
+    /// `Row(todo)` as a value in the frame of the views.
     fn made_view(&mut self, usage: &'p CompUse) -> js::Expr {
-        if self.is_in_views() {
-            let var = self.var("view");
-            let id = self.frame().block;
-            let (comp, plan) = (self.current_comp(), self.plan());
-            let is_root = plan.is_root(comp, What::Use(plan.use_at(usage)));
-            let maker = self.as_value(is_root, |g| {
-                g.maker_of(id, Bound::default(), |g, b| {
-                    let parts = vec![g.comp_use(usage, None)];
-                    g.finish_parts(b, parts)
-                })
-            });
-            self.show_view(var, maker);
-            self.views.made.insert(address(usage), var.into());
-            return var.into();
-        }
-        // With the values that everything has now.
+        let var = self.var("view");
+        let id = self.frame().block;
+        let (comp, plan) = (self.current_comp(), self.plan());
+        let is_root = plan.is_root(comp, What::Use(plan.use_at(usage)));
+        let maker = self.as_value(is_root, |g| {
+            g.maker_of(id, Bound::default(), |g, b| {
+                let parts = vec![g.comp_use(usage, None)];
+                g.finish_parts(b, parts)
+            })
+        });
+        self.show_view(var, maker);
+        var.into()
+    }
+
+    /// `Row(todo)` with the values that everything has now: in a function, or after `let`s of the code around it.
+    fn given_view(&mut self, usage: &'p CompUse) -> js::Expr {
         let values = self.use_arguments(usage);
         let count = values.len();
         let view = match self.views.calls.get(&address(usage)) {
@@ -450,6 +458,10 @@ impl<'p> Gen<'p> {
             return self.call(function, args, at);
         }
         if let Some(function) = in_test(name) {
+            let mut args = args;
+            if name == "testview.restart" {
+                args.push(self.names_of_stand_ins());
+            }
             return self.call(function, args, at);
         }
         let mut args = args.into_iter();
@@ -506,6 +518,21 @@ impl<'p> Gen<'p> {
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
+    }
+
+    /// The names of the services that a test has in place of the usual ones.
+    fn names_of_stand_ins(&mut self) -> js::Expr {
+        let services = self.program.services.iter_enumerated();
+        let others: Vec<_> = services
+            .filter(|(id, service)| self.defaults[*id] != service.default)
+            .map(|(id, _)| id)
+            .collect();
+        let names = others.into_iter();
+        js::Expr::Array(
+            names
+                .map(|id| js::Expr::Str(self.service_name(id).text))
+                .collect(),
+        )
     }
 
     /// `render Panel(open: true) with { … } at (300px, 200px)`
@@ -577,10 +604,11 @@ impl<'p> Gen<'p> {
             body.push(Stmt::expr(serve));
         }
         body.extend(around.into_iter().map(Stmt::expr));
-        // The component, whose events go into a list.
+        // The component, whose events go into a list. It is made again by a `restart`.
         let events = self.var("events");
         let mut args: Vec<js::Expr> = vec![up.into()];
-        args.extend(self.props_outside(of, &mut body, |prop| {
+        let mut again: Vec<Stmt> = Vec::new();
+        args.extend(self.props_outside(of, &mut again, |prop| {
             let at = render.props.iter().position(|(cell, _)| *cell == prop)?;
             Some(given[at].clone())
         }));
@@ -601,10 +629,12 @@ impl<'p> Gen<'p> {
         }
         let maker = self.component_maker(render.comp);
         let made = js::Expr::call(maker.into(), args, at);
-        body.push(Stmt::new(Js::Return(Some(made))));
-        let make = js::Func::arrow(vec![up, events], body);
+        again.push(Stmt::new(Js::Return(Some(made))));
+        let again = js::Func::arrow(Vec::new(), again);
+        body.push(Stmt::new(Js::Return(Some(again.into()))));
+        let prepare = js::Func::arrow(vec![up, events], body);
         let owner = self.owner();
-        let mut all = vec![owner, make.into()];
+        let mut all = vec![owner, prepare.into()];
         all.extend(size);
         self.call("renderTest", all, at)
     }
@@ -719,7 +749,8 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",
-        "canvas.clip" => "clipTo",
+        "canvas.clip_rect" => "clipTo",
+        "canvas.clip_path" => "clipPath",
         _ => return None,
     })
 }
@@ -740,6 +771,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.spoken" => "spokenBy",
         "testview.matches_picture" => "matchesPicture",
         "testview.settle" => "settleAll",
+        "testview.restart" => "restart",
         "found.click" => "clickOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",

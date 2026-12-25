@@ -8,16 +8,16 @@ What agents need that people don't is in the design from the start: answers that
 
 | Command | Does |
 |---|---|
-| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs |
+| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
-| `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely |
+| `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
 | `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
-| `mosaic build [path] [--target …] [--optimize …] [--out …] [--develop] [--lib]` | Makes something to ship, and says how large each part is |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
@@ -55,11 +55,11 @@ What agents need that people don't is in the design from the start: answers that
  "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
 ```
 
-`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
 
 ## Dependencies: `add`, `remove` and `update`
 
-They change `mosaic.toml` and `mosaic.lock` of the package around the current folder, or of the one that `--in <folder>` names. Everything else in `mosaic.toml` stays as somebody wrote it. If the new packages can't be found or have a mistake, nothing changes. What they did is one line for each package, also for those that only other packages need, because they become part of the program too:
+They change `mosaic.toml` and `mosaic.lock` of the package around the current folder, or of the one that `--in <folder>` names. Everything else in `mosaic.toml` stays as somebody wrote it. If the new packages can't be found or have a mistake, nothing changes. Several of these commands at once wait for each other, so none undoes what another did. What they did is one line for each package, also for those that only other packages need, because they become part of the program too:
 
 ```
 updated charts 2.0.0 to 2.1.0. There is 3.0.0, which isn't compatible: mosaic update charts --newest
@@ -174,7 +174,7 @@ Ranking is by measurable things only: contrast, alignment (how few different edg
 ## Servers
 
 - `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). Descriptions are short, because they are in every request.
-- `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover, signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
+- `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover (also on the words of the language), signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
 - Both keep the program checked in memory, so an answer after an edit takes milliseconds.
 
 ## Skills

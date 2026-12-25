@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::lang::{IMPORTED, is_known_everywhere};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -456,28 +457,28 @@ impl<'a> Checker<'a> {
     }
 
     fn fill_prelude(&mut self) {
-        let json = sym().json;
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
-            if !module.is_std {
+            if !module.is_std || !is_known_everywhere(&module.path) {
                 continue;
             }
-            let is_json = module.path == "core.json";
-            if is_json {
+            let own = name_of_module(&module.path);
+            if let Some(name) = own {
                 let entry = Entry {
                     def: Def::Module(id),
                     exported: true,
                     span: Span::new(module.file, 0, 0),
                     import: None,
                 };
-                self.prelude.insert(json, entry);
+                self.prelude.insert(name, entry);
             }
+            // `json.encode` is only there with its module.
+            let is_hidden =
+                |name: &Symbol| own.is_some() && [sym().encode, sym().decode].contains(name);
             let mut names: Vec<(Symbol, Entry)> = module
                 .names
                 .iter()
-                .filter(|(name, e)| {
-                    e.exported && !(is_json && [sym().encode, sym().decode].contains(name))
-                })
+                .filter(|(name, e)| e.exported && !is_hidden(name))
                 .map(|(name, e)| (*name, *e))
                 .collect();
             names.sort_by_key(|(_, entry)| entry.span);
@@ -581,11 +582,16 @@ impl<'a> Checker<'a> {
         {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
-        if path.len() == 1 && first == sym().json {
+        if path.len() == 1 && [sym().json, sym().url].contains(&first) {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
                 _ => None,
             };
+        }
+        if first.as_str() == "std" {
+            let found = find(STD_PACKAGE, &path[1..])?;
+            let path = self.modules[found].path.as_str();
+            return IMPORTED.contains(&path).then_some(found);
         }
         None
     }
@@ -634,6 +640,7 @@ impl<'a> Checker<'a> {
             );
             return;
         }
+        let mut is_folder = false;
         if tree.tops.contains(&(package, import.path[0].name)) {
             let folder = format!("{}.", import.path[0].name);
             let inside = self.modules.iter().filter(|m| m.package == package);
@@ -643,12 +650,21 @@ impl<'a> Checker<'a> {
                 .collect();
             inside.sort_unstable();
             inside.truncate(5);
-            if text == import.path[0].name.as_str() && !inside.is_empty() {
+            is_folder = text == import.path[0].name.as_str() && !inside.is_empty();
+            if is_folder {
                 diagnostic = diagnostic.note(format!(
                     "`{text}` is a folder with the modules {}",
                     crate::text::list_of_names(inside.iter())
                 ));
             }
+        }
+        let first = import.path[0].name;
+        if first.as_str() == "std" && !tree.tops.contains(&(package, first)) {
+            self.report(diagnostic.note(format!(
+                "of the standard library only `std.{}` is imported; everything else is known without an import",
+                IMPORTED.join("`, `std.")
+            )));
+            return;
         }
         let paths = self
             .modules
@@ -675,6 +691,8 @@ impl<'a> Checker<'a> {
                 whole,
                 better.to_string(),
             );
+        } else if is_folder {
+            // That says it.
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
@@ -693,7 +711,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         count: usize,
     ) -> Def {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         if let Some(entry) = self.modules[target].names.get(&name.name).copied()
             && entry.import.is_none()
         {
@@ -747,7 +765,7 @@ impl<'a> Checker<'a> {
 
     /// Reports the use of an item that its module keeps to itself.
     pub fn not_exported(&mut self, name: Ident, target: ModuleId, entry: Entry) {
-        let path = self.modules[target].path.clone();
+        let path = self.modules[target].written_path();
         let mut diagnostic = Diagnostic::error(
             "import.not_exported",
             name.span,
@@ -760,8 +778,11 @@ impl<'a> Checker<'a> {
                 && i.span.start <= entry.span.start
                 && entry.span.end <= i.span.end
         });
+        // The files of other packages are changed by those who write them.
+        let from = self.modules.iter().find(|m| m.file == name.span.file);
+        let is_own = from.is_some_and(|m| m.package == self.modules[target].package);
         if let Some(item) = item
-            && !self.modules[target].is_std
+            && is_own
         {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
@@ -918,6 +939,15 @@ impl<'a> Checker<'a> {
             Def::Context(id) => self.contexts[id].def,
             Def::Other(id) => self.others[id].def,
         })
+    }
+}
+
+/// The name of a module of the library whose functions stand behind it: `json.encode(value)`, `url.encode(text)`.
+fn name_of_module(path: &str) -> Option<Symbol> {
+    match path {
+        "core.json" => Some(sym().json),
+        "core.url" => Some(sym().url),
+        _ => None,
     }
 }
 

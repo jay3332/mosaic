@@ -9,6 +9,7 @@ use mosaic_scene::Str;
 
 use super::{
     Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
+    StorageProblem,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -24,8 +25,12 @@ pub struct Memory {
     pub files: Files,
     /// What `storage` works with.
     pub storage: BTreeMap<String, Str>,
+    /// Why nothing can be stored or removed, if that is so.
+    pub storage_problem: Option<StorageProblem>,
     /// The text on the clipboard.
     pub clipboard: Option<Str>,
+    /// The program may not write to the clipboard, as in a browser where nobody has pressed anything.
+    pub clipboard_is_closed: bool,
     /// Every line that was printed.
     pub printed: Vec<String>,
     /// Every operation that was started, in order.
@@ -80,7 +85,9 @@ impl Default for Memory {
         Self {
             files: Files::default(),
             storage: BTreeMap::new(),
+            storage_problem: None,
             clipboard: None,
+            clipboard_is_closed: false,
             printed: Vec::new(),
             requests: Vec::new(),
             opened: Vec::new(),
@@ -107,7 +114,7 @@ impl Default for Memory {
 
 impl Memory {
     /// Prepares an answer to requests with a method such as `GET` and an address. Several are given one after the other, and then the last one
-    /// again and again.
+    /// again and again. An answer without an address is from the one that was asked.
     pub fn answer_http(
         &mut self,
         method: &str,
@@ -133,7 +140,7 @@ impl Memory {
         self.choices.push_back(files);
     }
 
-    /// Prepares the result of the next `save_as`, message of the system or sharing.
+    /// Prepares the result of the next `save_as`, message of the system, question whether there may be some, or sharing.
     pub fn decide(&mut self, agreed: bool) {
         self.decisions.push_back(agreed);
     }
@@ -203,9 +210,14 @@ impl Memory {
         } else {
             script.answers.front().cloned()
         };
-        Ok(Answer::Http(
-            answer.expect("a script has at least one answer"),
-        ))
+        let mut answer = answer.expect("a script has at least one answer");
+        if let Ok(response) = &mut answer
+            && response.url.is_empty()
+        {
+            // As a server's answer has it: what stands behind `#` isn't sent.
+            response.url = Str::new(url.split('#').next().unwrap_or_default());
+        }
+        Ok(Answer::Http(answer))
     }
 }
 
@@ -250,7 +262,7 @@ impl Platform for Memory {
                 }
                 Answer::Files(files)
             }
-            Request::SaveAs(..) | Request::Notify { .. } => {
+            Request::SaveAs(..) | Request::AskToNotify | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
@@ -291,14 +303,24 @@ impl Platform for Memory {
     }
 
     fn store(&mut self, key: &str, value: Option<&Str>) {
+        if self.storage_problem.is_some() {
+            return;
+        }
         match value {
             Some(value) => self.storage.insert(key.to_owned(), value.clone()),
             None => self.storage.remove(key),
         };
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.clipboard = Some(Str::new(text));
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        if !self.clipboard_is_closed {
+            self.clipboard = Some(Str::new(text));
+        }
+        !self.clipboard_is_closed
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -606,6 +628,7 @@ mod tests {
             headers: vec![],
             body: Str::default(),
             timeout: 30_000.0,
+            redirects: true,
         }
     }
 
@@ -631,6 +654,7 @@ mod tests {
                 status: 200,
                 headers: vec![],
                 body: Str::new(body),
+                url: Str::new("https://a.example/"),
             })
         };
         memory.answer_http("GET", "https://a.example/", page("one"));
@@ -642,6 +666,36 @@ mod tests {
                 Answer::Http(page("one")),
                 Answer::Http(Err(HttpFailure::Offline)),
                 Answer::Http(Err(HttpFailure::Offline))
+            ]
+        );
+    }
+
+    #[test]
+    fn an_answer_says_its_address() {
+        let mut memory = Memory::default();
+        let answer = |url: &str| {
+            Ok(HttpResponse {
+                status: 200,
+                headers: vec![],
+                body: Str::default(),
+                url: Str::new(url),
+            })
+        };
+        memory.answer_http("GET", "https://a.example/?b=1#c", answer(""));
+        memory.answer_http(
+            "GET",
+            "https://a.example/old",
+            answer("https://a.example/new"),
+        );
+        let requests = vec![
+            get("https://a.example/?b=1#c"),
+            get("https://a.example/old"),
+        ];
+        assert_eq!(
+            answers(&mut memory, requests),
+            [
+                Answer::Http(answer("https://a.example/?b=1")),
+                Answer::Http(answer("https://a.example/new"))
             ]
         );
     }

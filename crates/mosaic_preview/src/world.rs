@@ -13,8 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, OperationId, Platform, Request, Sharing, decode_picture, picture_from,
-    picture_of_values,
+    Answer, FileFailure, OperationId, Platform, Request, Sharing, StorageProblem, decode_picture,
+    picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -68,6 +68,7 @@ pub struct World {
     /// The folder with what the program keeps. Without one it changes nothing on this computer.
     data: Option<PathBuf>,
     storage: BTreeMap<String, String>,
+    storage_problem: Option<StorageProblem>,
     pub assets: HashMap<String, PathBuf>,
     /// Where paths of pictures start.
     pub folder: PathBuf,
@@ -95,6 +96,7 @@ impl World {
             count: Cell::new(0),
             data,
             storage: BTreeMap::new(),
+            storage_problem: None,
             assets: HashMap::new(),
             folder: PathBuf::new(),
             wishes: Vec::new(),
@@ -127,16 +129,18 @@ impl World {
         }
     }
 
-    fn write_storage(&self) {
+    fn write_storage(&mut self) {
         let Some(file) = self.storage_file() else {
             return;
         };
         let entries = self.storage.iter();
         let entries = entries.map(|(key, text)| (key.clone(), Json::Str(text.clone())));
         let text = Json::Obj(entries.collect()).to_string();
-        if let Err(why) = write(&file, text.as_bytes()) {
+        let written = write(&file, text.as_bytes());
+        if let Err(why) = &written {
             say(&format!("{}: {why}\n", file.display()));
         }
+        self.storage_problem = written.err().map(|why| StorageProblem::of(&why));
     }
 
     /// Where a file of the program is. A path without a start is one in the folder of the program.
@@ -293,6 +297,7 @@ impl Platform for World {
                 headers,
                 body,
                 timeout,
+                redirects,
             } => {
                 let call = http::Call {
                     method,
@@ -300,6 +305,7 @@ impl Platform for World {
                     headers: headers.iter().map(|(n, v)| (text(n), text(v))).collect(),
                     body: text(&body),
                     timeout,
+                    redirects,
                 };
                 self.work(move || {
                     let reply = http::send(&call);
@@ -361,6 +367,10 @@ impl Platform for World {
                 self.wishes.push(Wish::Paste(id));
                 return Ok(());
             }
+            Request::AskToNotify => {
+                say("A preview shows no notifications.\n");
+                Answer::Agreed(false)
+            }
             Request::Notify { title, text } => {
                 say(&format!(
                     "A preview shows no notifications: {title}: {text}\n"
@@ -396,17 +406,25 @@ impl Platform for World {
     }
 
     fn store(&mut self, key: &str, value: Option<&Str>) {
-        match value {
-            Some(value) => self
-                .storage
-                .insert(key.to_owned(), value.as_str().to_owned()),
-            None => self.storage.remove(key),
+        let put = |all: &mut BTreeMap<String, String>, value: Option<String>| match value {
+            Some(value) => all.insert(key.to_owned(), value),
+            None => all.remove(key),
         };
+        let text = value.map(|value| value.as_str().to_owned());
+        let before = put(&mut self.storage, text);
         self.write_storage();
+        if self.storage_problem == Some(StorageProblem::Full) {
+            put(&mut self.storage, before);
+        }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage_problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
         self.wishes.push(Wish::Copy(text.to_owned()));
+        true
     }
 
     fn set_title(&mut self, window: u32, title: &str) {

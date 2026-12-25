@@ -31,6 +31,15 @@ const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     about: "Also says where each view is in the source",
     value: None,
 }]);
+/// How much `check` and `fix` say.
+const LIMIT: Opt = Opt {
+    name: "limit",
+    letter: None,
+    about: "How many problems to show, or `all`. Without it, 50",
+    value: Some(Value::Word("number", || {
+        vec![("all".into(), String::new())]
+    })),
+};
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -120,6 +129,18 @@ pub const COMMANDS: &[Command] = &[
                 about: "For looking for mistakes: readable, with a map to the source",
                 value: None,
             },
+            Opt {
+                name: "base",
+                letter: None,
+                about: "The path of the page on its server, if it isn't `/`: `/shop/`",
+                value: Some(Value::Word("path", Vec::new)),
+            },
+            Opt {
+                name: "explain-size",
+                letter: None,
+                about: "Say what takes the space",
+                value: None,
+            },
         ],
         example: "mosaic build examples/mail --target web",
         run: build::build,
@@ -142,14 +163,7 @@ pub const COMMANDS: &[Command] = &[
                 about: "Checks again whenever a file changes. With `--json`, each answer is one line",
                 value: None,
             },
-            Opt {
-                name: "limit",
-                letter: None,
-                about: "How many problems to show, or `all`. Without it, 50",
-                value: Some(Value::Word("number", || {
-                    vec![("all".into(), String::new())]
-                })),
-            },
+            LIMIT,
         ],
         example: "mosaic check examples/mail --watch",
         run: check::check,
@@ -198,12 +212,15 @@ pub const COMMANDS: &[Command] = &[
             needed: false,
             many: false,
         }],
-        options: &[Opt {
-            name: "all",
-            letter: Some('a'),
-            about: "Also makes fixes that are only likely. Look at the changes afterwards",
-            value: None,
-        }],
+        options: &[
+            Opt {
+                name: "all",
+                letter: Some('a'),
+                about: "Also makes fixes that are only likely. Look at the changes afterwards",
+                value: None,
+            },
+            LIMIT,
+        ],
         example: "mosaic fix",
         run: check::fix,
     },

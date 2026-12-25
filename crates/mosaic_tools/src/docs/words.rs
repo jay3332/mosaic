@@ -91,6 +91,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Heading", "title h1 h2 header headline"),
     ("Icon", "svg symbol glyph"),
     ("IconButton", "toolbar"),
+    ("IconData", "iconpicker icons choose list"),
     ("Image", "img picture photo asyncimage"),
     ("Image.label", "alt"),
     ("Key.shortcut", "keyboard hotkey"),
@@ -257,6 +258,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "app",
         "materialapp navhost navigationstack routerview gorouter param params parameters",
     ),
+    ("asset.names", "list folder directory files readdir glob"),
+    ("asset.text", "read file include embed raw content"),
     ("async", "promise future concurrent"),
     (
         "async computed",

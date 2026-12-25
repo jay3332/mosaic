@@ -21,11 +21,10 @@ use crate::abi::{self, Surroundings};
 ))]
 use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, FrameWait};
 use crate::runtime::{Window, at_work, with};
 use crate::services::clock;
 
@@ -126,6 +125,8 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -183,7 +184,7 @@ pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
         // SAFETY: the window was open, and nothing of the program runs.
-        unsafe { mos_window_closed(frame) };
+        unsafe { crate::core::mos_window_closed(frame) };
         crate::host::turn_is_over();
     }
 }
@@ -246,6 +247,36 @@ pub(crate) fn appearance(new: Appearance) {
     }
 }
 
+/// Tells the program if texts have other sizes in a window than before, because it has other fonts. That is a turn.
+fn notice_fonts(window: usize) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        if !this.is_open() || !this.has_other_fonts() {
+            return None;
+        }
+        this.around.fonts = this.around.fonts.wrapping_add(1);
+        Some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// Tells the program whether values can be stored. Each window has a turn.
+pub(crate) fn storage_problem() {
+    for window in 0..with(|rt| rt.windows.len()) {
+        let changed = with(|rt| {
+            let now = rt.storage_problem as u8;
+            let this = &mut rt.windows[window];
+            let before = std::mem::replace(&mut this.around.storage_problem, now);
+            (this.is_open() && before != now).then_some((this.frame, this.around))
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+}
+
 /// Something happened to a window. False if nothing in it had a use for it.
 pub(crate) fn input(window: usize, input: Input) -> bool {
     if !is_open(window) {
@@ -274,25 +305,32 @@ pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> 
         (result, scene.take_places())
     });
     for place in places {
-        open_place(&place);
+        open_place(window, &place);
     }
     with(|rt| rt.tidy());
     result
 }
 
-/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
-/// program has no routes.
-pub(crate) fn open_place(address: &str) -> bool {
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
+/// place, or the program has no routes.
+pub(crate) fn open_place(window: usize, address: &str) -> bool {
     let Some(Address::Inside(path)) = Address::read(address) else {
         return false;
     };
-    let Some(push) = with(|rt| rt.app.push) else {
+    let (push, frame) = with(|rt| {
+        let shown = rt.windows.get(window);
+        (
+            rt.app.push,
+            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
+        )
+    });
+    let Some(push) = push else {
         return false;
     };
     let path = give_new(path);
     // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
     unsafe {
-        push(path);
+        push(frame, path);
         drop(take(path));
     }
     settle();
@@ -345,15 +383,15 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
     let now = with(|rt| rt.time);
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
-    let waiting = with(|rt| {
-        let all = std::mem::take(&mut rt.ops.frames);
-        let (due, rest) = all.into_iter().partition(|(_, since)| *since < now);
+    let waiting: Vec<FrameWait> = with(|rt| {
+        rt.last_frame = now;
+        let (due, rest) =
+            (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
-        let due: Vec<_> = due;
         due
     });
-    for (ticket, since) in waiting {
-        ops::finish(ticket, &Answer::Frame(now - since));
+    for wait in waiting {
+        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
     }
     timers();
     layout(window, now)
@@ -361,6 +399,7 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
 
 /// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
 pub(crate) fn layout(window: usize, now: f64) -> Frame {
+    notice_fonts(window);
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
@@ -398,6 +437,7 @@ pub(crate) fn arrivals() {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(window, position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();

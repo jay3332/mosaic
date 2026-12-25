@@ -70,7 +70,7 @@ RowGroup {
 
 A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`.
 
-**Icons.** In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`.
+**Icons.** In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`. For a picker, `import std.icons.all.{icons}` is a `List<IconData>` of all of them, with `icon.name`.
 
 **Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left, so no `Spacer()` stands beside it.
 

@@ -16,6 +16,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `look.rs`, `restyle.rs` | Computed values, and computing only those that changed |
 | `frame.rs` | `Scene::frame`: the order of everything, and calls to the host |
 | `tree.rs`, `text.rs`, `picture.rs`, `canvas.rs` | What `mosaic_layout` sees; paragraphs; images and icons; `draw` |
+| `ruler.rs` | `Scene::ruler`: how large a text is, for a program that asks before it shows one |
 | `scroll.rs`, `lazy.rs`, `layer.rs` | Offsets and sticky views; items made on demand; what lies above the window |
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
@@ -211,7 +212,7 @@ A scene whose fonts are `FontDb::cells` is one for a terminal, and everything el
   rounds to cells where it rounds to device pixels otherwise. What is in the middle between two cells goes into the first. `Frame::damage` and `Frame::moves` stay in px.
 - **Painting** goes through `Scene::paint_cells` in place of `paint`. It walks the same nodes in the same order and tells a `CellPainter` what they
   mean: a box with a border, letters, an icon with its name, a scroll bar. Which characters show that is up to the painter. What a painter gets for a
-  part of the window is the same as for all of it, apart from its clip.
+  part of the window is the same as for all of it, apart from its clip. What has an opacity of its own or a `blend` comes between `open` and `close`.
 - **Editing** has no caret or handles of its own there (`edit/cells.rs`): `Ask::TextInput` says where the terminal puts its cursor.
 
 A program that is only for terminals leaves out the features `shaping`, `fonts` and `picture-emoji`, which is most of the size of text. It wants `bidi`.

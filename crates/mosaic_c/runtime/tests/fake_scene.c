@@ -236,8 +236,9 @@ typedef struct {
   listener *listens;
   watcher watcher[5]; // the first is for `resize`
   void *painter, *arranger, *lister;
-  void (*items)(void *cx, uint32_t from, uint32_t to);
-  uint32_t total, from, to; // items
+  void (*items)(void *cx, const mos_range *ranges, uint32_t count);
+  mos_range ranges[FAKE_RANGES]; // of items
+  uint32_t range_count, total;
   void (*paint)(void *cx, mos_canvas *canvas, mos_size size);
   mos_size (*arrange)(void *cx, mos_children children, mos_limits limits);
 } node;
@@ -431,17 +432,18 @@ void mos_node_theme(mos_node n, uint32_t theme) {
   at(n);
   if (fake_log) theme == MOS_NO_THEME ? printf("  %u: the theme around it\n", n) : printf("  %u: theme %s\n", n, mos_program->themes[theme].name);
 }
-void mos_node_lazy(mos_node n, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx) { at(n)->items = items, at(n)->lister = cx; }
+void mos_node_lazy(mos_node n, void (*items)(void *cx, const mos_range *ranges, uint32_t count), void *cx) { at(n)->items = items, at(n)->lister = cx; }
 void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
   node *x = at(n);
   if (from + taken > x->total) wrong("there are not so many items", n);
   x->total = x->total - taken + put;
   if (fake_log) printf("  %u: items at %u: %u taken out, %u put in\n", n, from, taken, put);
 }
-void mos_node_exist(mos_node n, uint32_t from, uint32_t to) {
-  if (from > to || to > at(n)->total) wrong("there are not so many items", n);
+void mos_node_exist(mos_node n, const uint32_t *items, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++)
+    if (items[i] >= at(n)->total || (i && items[i - 1] >= items[i])) wrong("there is no such item, or they aren't in order", n);
 }
-void fake_scroll(mos_node n, uint32_t from, uint32_t to) { at(n)->from = from, at(n)->to = to; }
+void fake_ranges(mos_node n, const mos_range *ranges, uint32_t count) { memcpy(at(n)->ranges, ranges, count * sizeof *ranges), at(n)->range_count = count; }
 uint32_t fake_total(mos_node n) { return at(n)->total; }
 void mos_node_draw(mos_node n, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx) { at(n)->paint = paint, at(n)->painter = cx; }
 void mos_node_redraw(mos_node n) {
@@ -572,6 +574,7 @@ void fake_tree(mos_node root, bool styles) {
 // Drawing -------------------------------------------------------------------------------------------------------------
 
 struct mos_canvas { int depth; };
+static float fake_first(mos_image image);
 static void draws(mos_canvas *c, const char *what, const double *x, int n) {
   printf("%*s%s", c->depth * 2 + 2, "", what);
   for (int i = 0; i < n; i++) printf(" "), out_number(x[i]);
@@ -589,8 +592,42 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
 }
+// Letters are half as wide as they are high, and lines break anywhere.
+void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size) {
+  double letter = font->size / 2, whole = text->chars * letter;
+  int32_t in_line = width.has && width.value < whole ? (int32_t)(width.value / letter) : (int32_t)text->chars;
+  if (in_line < 1) in_line = 1;
+  int32_t lines = ((int32_t)text->chars + in_line - 1) / in_line;
+  if (lines < 1) lines = 1;
+  if (max_lines > 0 && lines > max_lines) lines = max_lines;
+  *size = (mos_text_size){in_line < (int32_t)text->chars ? in_line * letter : whole, lines * font->line, lines};
+}
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+// Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
+// those that are made of numbers.
+struct mos_sight { const mos_image *pictures; };
+mos_color mos_sight_behind(const mos_sight *s, float x, float y) { return MOS_UNUSED(s), mos_color_from_channels((int32_t)x, (int32_t)y, 0, 255); }
+float mos_sight_value(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  return MOS_UNUSED(x), MOS_UNUSED(y), MOS_UNUSED(is_smooth), fake_first(s->pictures[picture]);
+}
+mos_color mos_sight_picture(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  int32_t gray = (int32_t)(mos_sight_value(s, picture, x, y, is_smooth) * 255);
+  return mos_color_from_channels(gray, gray, gray, 255);
+}
+void mos_canvas_pixels(mos_canvas *c, const mos_shader *shader, mos_size size, const float *numbers, const mos_image *pictures) {
+  static const char *const reasons[] = {"", "int.overflow", "int.divide_by_zero", "int.shift", "float.to_int", "list.index", "program.panic", "gpu.too_long"};
+  draws(c, shader->is_effect ? "effect" : "pixels", NULL, 0);
+  mos_sight sight = {pictures};
+  for (int i = 0; i < 4; i++) {
+    uint32_t stop;
+    mos_point at = {size.width * (i % 2 ? 0.75 : 0.25), size.height * (i / 2 ? 0.75 : 0.25)};
+    printf(" "), out_color(shader->color(numbers, &sight, at, size, &stop));
+    if (stop) printf(" (%s)", reasons[stop & 7]);
+    if (stop && shader->stops) printf(" at line %u", shader->stops[stop >> 3].line);
+  }
+  printf("\n");
+}
 void mos_canvas_save(mos_canvas *c) { draws(c, "save\n", NULL, 0), c->depth++; }
 void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL, 0); }
 void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
@@ -614,6 +651,7 @@ typedef struct waiting {
   mos_op *op;
   enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
+  double since; // for a frame
   struct waiting *next;
 } waiting;
 static waiting *pending;
@@ -622,7 +660,7 @@ static mos_str clipboard;
 
 static void later(mos_op *op, int what, mos_str a, mos_str b) {
   waiting *w = more(NULL, sizeof *w), **last = &pending;
-  *w = (waiting){op, what, mos_str_keep_some(a), mos_str_keep_some(b), NULL};
+  *w = (waiting){op, what, mos_str_keep_some(a), mos_str_keep_some(b), fake_time, NULL};
   while (*last) last = &(*last)->next;
   *last = w;
 }
@@ -660,7 +698,7 @@ static void finish_one(waiting **p) {
   const mos_str *found = w->a && w->what >= FILE_TEXT ? mos_dict_get(dict(&files), w->a) : NULL;
   switch (w->what) {
     case FRAME: {
-      double ms = 16;
+      double ms = fake_time - w->since;
       finish(p, &ms);
       break;
     }
@@ -729,6 +767,8 @@ static void finish_one(waiting **p) {
 double mos_time(void) { return fake_time; }
 double mos_clock_now(void) { return 1700000000000 + fake_time; }
 double mos_clock_utc_offset(double when) { return MOS_UNUSED(when), 3600000; }
+// A frame comes this long after somebody asks for it, as with a TestClock.
+enum { FRAME_TIME = 16 };
 void mos_clock_frame(mos_op *op) { later(op, FRAME, NULL, NULL); }
 double mos_random_float(void) {
   static uint32_t x = 1;
@@ -749,45 +789,58 @@ void mos_storage_remove(mos_str key) {
   if (dict(&storage) && mos_dict_remove(&storage, key, &old)) mos_str_drop(old);
 }
 void mos_clipboard_read_text(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
-void mos_clipboard_write_text(mos_str text) {
+void mos_clipboard_write_text(mos_op *op, mos_str text) {
   mos_str_drop_some(clipboard);
   clipboard = mos_str_keep(text);
-  printf("  clipboard: %.*s\n", FAKE_TEXT(text));
+  printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
-void mos_focus_to(mos_node inside, uint32_t component, mos_str id) {
-  MOS_UNUSED(component);
-  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside); }
+void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
+void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
+  MOS_UNUSED(instance);
+  printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside);
+}
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
-typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; uint8_t data[]; } fake_image;
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
 static mos_image new_image(int32_t width, const void *data, uint32_t count) {
   fake_image *i = mos_alloc(sizeof *i + count);
-  *i = (fake_image){{1}, width, count};
+  *i = (fake_image){{1}, width, count, false};
   if (count) memcpy(i->data, data, count);
   return &i->shared;
 }
 mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_values(const mos_list *data, int32_t width) {
+  mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
+  ((fake_image *)image)->is_values = true;
+  return image;
+}
+static float fake_first(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  float first = 0;
+  if (i->is_values && i->count >= sizeof first) memcpy(&first, i->data, sizeof first);
+  return first;
+}
 bool mos_image_eq(mos_image a, mos_image b) {
   const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
-  return x->width == y->width && x->count == y->count && !memcmp(x->data, y->data, x->count);
+  return x->width == y->width && x->is_values == y->is_values && x->count == y->count && !memcmp(x->data, y->data, x->count);
 }
 uint32_t mos_image_hash(mos_image image) {
   const fake_image *i = (const fake_image *)image;
   uint32_t hash = (uint32_t)i->width;
   for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
-  return hash;
+  return hash ? hash : 1;
 }
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
-  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
+  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
   later(op, HTTP, NULL, NULL);
 }
@@ -805,6 +858,7 @@ void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, C
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
+void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
@@ -833,6 +887,7 @@ static mos_str map_case(mos_str s, bool upper) {
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
     if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
+    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307;
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);
@@ -960,8 +1015,14 @@ static void draw_frame(void) {
     for (uint32_t i = 1; i < node_count; i++) {
       if (!nodes[i].alive || !nodes[i].items) continue;
       node *x = &nodes[i];
-      uint32_t to = x->to ? x->to : 20;
-      x->items(x->lister, x->from < x->total ? x->from : x->total, to < x->total ? to : x->total);
+      mos_range ranges[FAKE_RANGES] = {{0, 20}};
+      uint32_t count = x->range_count ? x->range_count : 1;
+      if (x->range_count) memcpy(ranges, x->ranges, sizeof ranges);
+      for (uint32_t r = 0; r < count; r++) {
+        if (ranges[r].from > x->total) ranges[r].from = x->total;
+        if (ranges[r].to > x->total) ranges[r].to = x->total;
+      }
+      x->items(x->lister, ranges, count);
       mos_settle();
     }
     found_count = 0, found_later = false;
@@ -1028,12 +1089,15 @@ void fake_wait(double ms) {
   for (int round = 0;; round++) {
     if (round == 100) mos_stop_text("turn.endless", "no time passes", 0);
     waiting **p = &pending;
-    while (*p && (*p)->what == HTTP) p = &(*p)->next;
+    double next = mos_wake_at();
+    for (; *p; p = &(*p)->next) {
+      if ((*p)->what == FRAME && (*p)->since + FRAME_TIME > fake_time) next = fmin(next, (*p)->since + FRAME_TIME);
+      else if ((*p)->what != HTTP) break;
+    }
     if (*p) {
       finish_one(p);
       continue;
     }
-    double next = mos_wake_at();
     if (!(next <= until)) break;
     if (next > fake_time) fake_time = next, round = 0;
     mos_wake(fake_time);
@@ -1166,7 +1230,7 @@ static bool run_line(char *line) {
     if (*what == 'a') {
       int status = atoi(word(&line));
       mos_str body = mos_str_utf8(line, strlen(line));
-      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body};
+      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body, MOS_EMPTY};
       else r.as.error.tag = 2, r.as.error.as.status.code = status, r.as.error.as.status.body = body;
     }
     finish(p, &r);

@@ -1,4 +1,4 @@
-//! Programs that write dates and numbers in the language of somebody can still be proved.
+//! Programs that write dates and numbers in the language of somebody, or choose colors with the functions of the library, can still be proved.
 
 #![allow(missing_docs)]
 
@@ -28,6 +28,14 @@ func seconds_have_two_digits(seconds: int) -> bool = seconds.clamp(0, 59).padded
 func numbers_have_two_digits(number: int) -> bool = number.padded(2).count == 2
 // refuted
 func every_day_is_written_alike(day: int) -> bool = Date(2026, 12, day).text() == "24.12.2026"
+enum Tint {
+  case navy  case sand  case poppy
+  computed main: Color = match self { case navy => #001441  case sand => #c29b7e  case poppy => #ff5e5e }
+}
+// proved
+func words_can_be_read(tint: Tint) -> bool = tint.main.contrast(tint.main.readable()) >= 4.5
+// refuted
+func white_can_be_read(tint: Tint) -> bool = tint.main.contrast(#ffffff) >= 4.5
 "#;
 
 #[test]
@@ -63,5 +71,5 @@ fn questions_get_the_expected_answers() {
         assert_eq!(verdict.name(), answer, "{name}: {verdict}");
         count += 1;
     }
-    assert_eq!(count, 5);
+    assert_eq!(count, 9);
 }

@@ -1,4 +1,6 @@
 //! How long a frame with an effect takes, with `examples/glass.mos` in a window of 1920 × 1080: `cargo run --release -p mosaic_gpu --example effect`.
+//!
+//! The processor takes many seconds for everything, so it paints that only twice, or as often as the first argument says.
 
 use std::rc::Rc;
 use std::time::Instant;
@@ -14,23 +16,16 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::Size;
 
+mod measure;
+
+use measure::{Samples, Short, Timer, since};
+
 const SOURCE: &str = include_str!("../../../examples/glass.mos");
 
-/// The least and the middle time of some runs, in ms.
-fn time(what: &str, count: usize, mut run: impl FnMut()) {
-    let mut times: Vec<f64> = (0..count)
-        .map(|_| {
-            let start = Instant::now();
-            run();
-            start.elapsed().as_secs_f64() * 1e3
-        })
-        .collect();
-    times.sort_by(f64::total_cmp);
-    println!(
-        "{what:50} {:9.3} ms {:9.3} ms",
-        times[0],
-        times[times.len() / 2]
-    );
+/// The least time, and the middle with where most are, in ms.
+fn show(what: &str, times: &Samples, card: &Samples) {
+    let least = Short(times.least());
+    println!("{what:45} {least:>8}   {times:26} {card}");
 }
 
 fn main() {
@@ -55,44 +50,64 @@ fn main() {
     let all = IRect::new(0, 0, 1920, 1080);
     // Around the round glass, which is what a movement of it paints.
     let glass = IRect::new(50, 66, 192, 192);
-    println!("{:50} {:>12} {:>12}", "", "least", "middle");
+    println!(
+        "{:45} {:>8}   {:26} by the clock of the card",
+        "ms", "least", "middle"
+    );
+    let count = std::env::args().nth(1).and_then(|count| count.parse().ok());
     let mut pixels = Pixmap::new(1920, 1080);
     let mut renderer = Renderer::new();
-    for (what, area, count) in [("everything", all, 2), ("the round glass", glass, 5)] {
-        time(&format!("processor, {what}"), count, || {
+    for (what, area, count) in [
+        ("everything", all, count.unwrap_or(2)),
+        ("the round glass", glass, 10),
+    ] {
+        let mut times = Samples::default();
+        for _ in 0..count {
+            let start = Instant::now();
             session
                 .scene()
                 .paint(&mut renderer.paint(&mut pixels, area), area);
-        });
+            times.add(since(start));
+        }
+        show(&format!("processor, {what}"), &times, &Samples::default());
     }
 
     let gpu = match Gpu::offscreen() {
         Ok(gpu) => gpu,
         Err(why) => return println!("no graphics card: {why}"),
     };
-    println!("{:?}", gpu.info());
+    println!("{} ({})", gpu.info().name, gpu.info().driver);
+    let timer = Timer::new(&gpu);
     gpu.with_renderer(|r| {
         let info = TextureInfo::new(1920, 1080, Format::Rgba8);
         let target = Target::Texture(r.device().texture(&info));
-        let mut frame = |area: IRect, waits: bool| {
-            let mut parts = vec![area];
-            r.record(1920, 1080, &mut parts, &mut |p| {
-                session.scene().paint(p, area);
-            });
-            r.finish(target, &parts, Load::Keep);
-            if waits {
+        let mut frames = |what: &str, area: IRect, count: usize| {
+            let (mut times, mut card) = (Samples::default(), Samples::default());
+            for _ in 0..count {
+                let start = Instant::now();
+                if let Some(timer) = &timer {
+                    timer.start();
+                }
+                let mut parts = vec![area];
+                r.record(1920, 1080, &mut parts, &mut |p| {
+                    session.scene().paint(p, area);
+                });
+                r.finish(target, &parts, Load::Keep);
+                if let Some(timer) = &timer {
+                    timer.stop();
+                }
                 // One pixel, which is there when everything before it is.
                 r.device().read(target, IRect::new(0, 0, 1, 1));
+                times.add(since(start));
+                if let Some(time) = timer.as_ref().and_then(Timer::wait) {
+                    card.add(time);
+                }
             }
+            show(&format!("card, {what}"), &times, &card);
         };
-        time("card, the first frame with its shaders", 1, || {
-            frame(all, true)
-        });
-        for (what, area) in [("everything", all), ("the round glass", glass)] {
-            time(&format!("card, {what}, until it is painted"), 200, || {
-                frame(area, true)
-            });
-        }
+        frames("the first frame with its shaders", all, 1);
+        frames("everything, until it is painted", all, 200);
+        frames("the round glass, until it is painted", glass, 200);
     })
     .expect("the card is there");
 }

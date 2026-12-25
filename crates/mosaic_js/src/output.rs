@@ -1,5 +1,6 @@
 //! What goes in and what comes out.
 
+use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
@@ -147,7 +148,7 @@ pub fn generate(
     if options.prerender && options.entry == Entry::App {
         return with_screens(program, sources, options);
     }
-    let (mut script, page) = script(program, options)?;
+    let (mut script, page) = script(program, sources, options)?;
     make_small(&mut script, options);
     let mut output = files(&script, sources, options);
     if let Some(page) = page {
@@ -167,9 +168,14 @@ const START: &str = "<script type=module src=app.js></script>";
 const TESTS_START: &str = "<script type=module>import * as program from './app.js'; globalThis.program = program</script>";
 
 /// The script, which isn't small yet, and what all pages have.
-fn script(program: &Program, options: &Options) -> Result<(Script, Option<Page>), Vec<Missing>> {
+fn script(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    options: &Options,
+) -> Result<(Script, Option<Page>), Vec<Missing>> {
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
+    g.sources = sources;
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
@@ -187,6 +193,12 @@ fn script(program: &Program, options: &Options) -> Result<(Script, Option<Page>)
     Ok((g.linked()?, page))
 }
 
+/// Empties the page before it is shown to somebody for whom it isn't right. `</` would end the script.
+fn check(conditions: &[String]) -> String {
+    let all = conditions.join("&&").replace("</", "<\\/");
+    format!("<script>{all}?document.currentScript.remove():document.body.textContent=''</script>")
+}
+
 fn make_small(script: &mut Script, options: &Options) {
     if options.is_release() {
         crate::small::make_small(script);
@@ -199,7 +211,7 @@ fn with_screens(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
-    let (mut script, page) = script(program, options)?;
+    let (mut script, page) = script(program, sources, options)?;
     let page = page.expect("an app has pages");
     let routes = program.app.iter().flat_map(|app| &app.routes);
     let has_names = |route: &str| route.contains(['*', ':']);
@@ -245,11 +257,13 @@ fn with_screens(
         html.push_str(&page.body);
         if let Ok(screen) = screen {
             html.push_str(&screen.html);
+            let mut conditions = screen.conditions;
             if is_shared {
-                let home = mosaic_base::json::Json::Str(format!("{home}/")).to_string();
-                html.push_str(&format!(
-                    "<script>location.pathname=={home}?document.currentScript.remove():document.body.textContent=''</script>"
-                ));
+                let home = Json::Str(format!("{home}/")).to_string();
+                conditions.insert(0, format!("location.pathname=={home}"));
+            }
+            if !conditions.is_empty() {
+                html.push_str(&check(&conditions));
             }
         }
         let folder = place.trim_matches('/');

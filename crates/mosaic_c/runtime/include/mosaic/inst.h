@@ -16,9 +16,11 @@ typedef struct mos_inst mos_inst;
 typedef struct mos_kind {
   const char *name; // for tools
   uint32_t size;    // of the whole struct
-  uint32_t number;  // of the component, for `focus.to`: see MOS_PROP_ID
   // Runs the code that reads one of the changed cells. Bits are numbered by the component whose code it is.
   void (*update)(mos_frame *f, uint32_t dirty);
+  // Computes the `exit` of every view in it once more and sets it, in the order of the tree. Runs before it is taken away while what is around it
+  // stays. Null when there is no such code.
+  void (*leave)(mos_frame *f);
   // Removes the contents, last to first, with mos_frame_remove(content, false). The nodes are gone already.
   void (*remove)(mos_frame *f);
   // Releases the cells. Runs when nothing refers to the frame any more, which can be long after it was removed.
@@ -88,6 +90,10 @@ typedef struct mos_block {
 void *mos_frame_new(const mos_kind *kind, uint8_t flags, mos_frame *up, uint32_t pos, mos_node parent);
 // A mos_block for item `index` of a `for` at `pos`.
 void *mos_item_new(const mos_kind *kind, mos_frame *up, uint32_t pos, mos_node parent, void *self, uint32_t index);
+// Before a frame is removed because of an `if`, a `match`, a `for` or a slot, and before anything else that goes with it: see `leave`. May be null.
+MOS_INLINE void mos_frame_leave(mos_frame *f) {
+  if (f && f->kind->leave) f->kind->leave(f);
+}
 // Takes it away with everything in it. `nodes` is false when a node around its nodes is removed too. Null does nothing.
 void mos_frame_remove(mos_frame *f, bool nodes);
 void mos_frame_free(mos_frame *f); // it has no owner any more
@@ -108,7 +114,7 @@ bool mos_appeared(mos_frame **wait);
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
-  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i->frame.kind->number, id);
+  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i, id);
 }
 // `claim()` in a gesture, which is an instance with its node as `parent`.
 MOS_INLINE void mos_claim(const mos_inst *gesture) {
@@ -132,6 +138,7 @@ MOS_INLINE void mos_changed(mos_inst *i, uint32_t cells, uint32_t computed) {
 // In `update`: an `if`, `match`, `for`, slot or component at `pos` is going to make, remove or update something. What changed by itself and comes
 // before it in the tree is updated first. Everything that can be observed happens in the order of the tree in this way.
 void mos_walk(mos_frame *f, uint32_t pos);
+void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index); // the same for an item of a list
 
 // Before a `watch` or `async computed` starts, `at` its place: stops the program when the turn has had its 100 rounds.
 void mos_due(mos_at at);
@@ -148,7 +155,7 @@ void mos_prop_str(mos_inst *i, mos_str *slot, mos_str given, uint32_t cell, uint
 typedef struct mos_each {
   mos_frame **items;
   uint32_t count, room;
-  uint32_t from; // the number of the first one: 0, except in a mos_lazy
+  bool is_part;  // of a mos_lazy: `index` of an item says which one it is
   bool repeated; // some keys are equal
 } mos_each;
 // `cx` is a struct of the caller with the new items and whatever is needed to make them.
@@ -160,6 +167,7 @@ typedef struct mos_each_kind {
   mos_at at;                                           // for builds with MOS_DEVELOP, which report equal keys
 } mos_each_kind;
 void mos_each_update(mos_each *each, const mos_each_kind *kind, void *cx, uint32_t count, mos_frame *up, uint32_t pos);
+void mos_each_leave(const mos_each *each); // mos_frame_leave for each item
 void mos_each_remove(mos_each *each, bool nodes);
 mos_node mos_each_at(const mos_each *each, uint32_t index); // the first node from this item on, or 0
 void mos_each_nodes(const mos_each *each, void (*visit)(mos_node));
@@ -177,8 +185,8 @@ typedef struct mos_lazy {
 } mos_lazy;
 // The items may be others: updates those that exist, and tells the library through mos_node_splice.
 void mos_lazy_update(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32_t count, mos_frame *up, uint32_t pos, mos_node node);
-// The library asks for the items `from` up to, but not including, `to`, through the function given to mos_node_lazy.
-void mos_lazy_ask(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32_t from, uint32_t to, mos_frame *up, uint32_t pos);
+// The library asks for these items, and no others, through the function given to mos_node_lazy.
+void mos_lazy_ask(mos_lazy *lazy, const mos_each_kind *kind, void *cx, const mos_range *ranges, uint32_t range_count, mos_frame *up, uint32_t pos);
 void mos_lazy_remove(mos_lazy *lazy, bool nodes);
 
 // View values ---------------------------------------------------------------------------------------------------------
@@ -309,9 +317,13 @@ MOS_INLINE void mos_look(mos_link *link) { link->to->told = 0; }
 
 // What is provided for a service or context to views at `pos` of `up`, or null when nothing is.
 const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
-// A default implementation, made when first needed. `slot` is the address of the global of the
-// program that points to it, which is null again after mos_end. It can be null.
+// A service of the whole program, made when first needed. Called when it is complete, at the end of the function that makes it: then it takes its place
+// in the tree, after the services that it uses and before the windows. `slot` is the address of the global of the program that points to it, which is
+// null again after mos_end. It can be null.
 void mos_global_add(mos_inst *service, void *slot);
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service); // before all others, when a test closes a window. It has no slot
+#endif
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
 // A view with a theme of its own has other ones for all that is in it, where only the theme is different.
 typedef struct mos_around {
@@ -341,6 +353,9 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
   if (link->to) mos_follow_end(link), link->to = NULL;
   mos_around_drop(*a), *a = NULL;
 }
-enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME };
+enum {
+  MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_FONTS,
+  MOS_AROUND_STORAGE_PROBLEM
+};
 
 #endif

@@ -24,7 +24,7 @@ use mosaic_abi::Address;
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_new, keep};
-use crate::nodes::Number;
+use crate::nodes::{Cx, Number};
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
 use crate::ops::{Answer, Sharing, finish};
@@ -40,7 +40,10 @@ pub(crate) enum Wish {
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
-    Copy(String),
+    Copy {
+        ticket: Ticket,
+        text: String,
+    },
     Paste(Ticket),
     /// The user chooses files with one of these endings.
     Choose {
@@ -53,6 +56,8 @@ pub(crate) enum Wish {
         name: String,
         data: Vec<u8>,
     },
+    /// The user says whether messages may be shown.
+    AskToNotify(Ticket),
     Notify {
         ticket: Ticket,
         title: String,
@@ -98,11 +103,14 @@ pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
         Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
-        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } => {
+        Wish::Copy { ticket, .. }
+        | Wish::SaveAs { ticket, .. }
+        | Wish::AskToNotify(ticket)
+        | Wish::Notify { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
         Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Copy(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => {}
     }
 }
 
@@ -129,9 +137,10 @@ pub extern "C" fn mos_clipboard_read_text(op: *mut Op) {
 /// # Safety
 /// `text` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_clipboard_write_text(text: TextRef) {
+pub unsafe extern "C" fn mos_clipboard_write_text(op: *mut Op, text: TextRef) {
     // SAFETY: the caller promises it.
-    wish(Wish::Copy(unsafe { borrow(text) }.to_owned()));
+    let text = unsafe { borrow(text) }.to_owned();
+    wish_for(op, |ticket| Wish::Copy { ticket, text });
 }
 
 /// The place of the window that a node is in, or of the first one that is open.
@@ -177,12 +186,12 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
 /// `focus.to`: when the turn is over. The last one counts.
 ///
 /// # Safety
-/// `id` is a string of the program.
+/// `id` is a string of the program. `instance` is only compared.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_focus_to(inside: Number, component: u32, id: TextRef) {
+pub unsafe extern "C" fn mos_focus_to(inside: Number, instance: Cx, id: TextRef) {
     // SAFETY: the caller promises it.
     let id = unsafe { keep(id) };
-    with(|rt| rt.focus = Some(Focus::To(inside, component as u16, id)));
+    with(|rt| rt.focus = Some(Focus::To(inside, instance, id)));
 }
 
 /// `focus.clear`
@@ -241,6 +250,12 @@ pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *co
     // SAFETY: the caller promises it.
     let (name, data) = unsafe { (borrow(name).to_owned(), List::items(data).to_vec()) };
     wish_for(op, |ticket| Wish::SaveAs { ticket, name, data });
+}
+
+/// `notifications.ask`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_notifications_ask(op: *mut Op) {
+    wish_for(op, Wish::AskToNotify);
 }
 
 /// `notifications.show`

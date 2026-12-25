@@ -397,7 +397,11 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: TyId,
     ) -> Code {
+        let reported = self.c.diagnostics.len();
         let code = self.code(|b| b.check(value, ty));
+        if self.is_template() {
+            self.c.unfit_value(value, reported, "template.property");
+        }
         if raw {
             self.c.notes.raw(value);
         } else {
@@ -570,12 +574,18 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn style_cond(&mut self, e: &'a ast::Expr) -> StyleCond {
         if !self.has_interaction(e) {
             let outer = std::mem::replace(&mut self.in_rule, true);
+            let reported = self.c.diagnostics.len();
             let code = self.code(|b| {
                 let value = b.condition(e);
                 b.assume(&value, true);
                 value
             });
             self.in_rule = outer;
+            // `hovered == pressed` is one mistake.
+            let mut found = self.c.diagnostics.split_off(reported);
+            let mut is_first = true;
+            found.retain(|d| d.code != "style.condition" || std::mem::take(&mut is_first));
+            self.c.diagnostics.append(&mut found);
             return self.c.native(self.here().0, code);
         }
         match &e.kind {

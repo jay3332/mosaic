@@ -49,6 +49,8 @@ pub(crate) enum EffectKind {
     Token(TokenId),
     /// Changes a variable of the function itself.
     Local,
+    /// Waits where nothing can wait, which was reported. Other effects would only repeat it.
+    Refused,
 }
 
 impl EffectKind {
@@ -555,6 +557,10 @@ impl<'a> Checker<'a> {
                 format!("add {what} to `needs`"),
                 vec![edit],
             );
+        } else if matches!(self.funcs[id].source, Source::Value(_)) {
+            diagnostic = diagnostic.note(
+                "a `computed` value has no `needs`; a `func` can say that it needs something",
+            );
         }
         self.report(diagnostic);
         true
@@ -675,5 +681,6 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Token(_) => "uses a token",
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
+        EffectKind::Refused => "waits where nothing can wait",
     }
 }

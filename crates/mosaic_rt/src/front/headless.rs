@@ -104,6 +104,7 @@ impl Headless {
             (Size::new(or(width, 800.0), or(height, 600.0)), 1.0)
         });
         turns::open(super::new_scene(), resize(size), appearance);
+        super::places::show();
         let mut this = Self {
             now: 0.0,
             appearance,
@@ -123,6 +124,13 @@ impl Headless {
         let used = turns::input(0, input);
         self.settle();
         used
+    }
+
+    /// Somebody wants to see this place. False if the program has none like it.
+    pub fn open_place(&mut self, place: &str) -> bool {
+        let is_place = turns::open_place(0, place);
+        self.settle();
+        is_place
     }
 
     pub fn resize(&mut self, size: (Size, f32)) {
@@ -175,7 +183,12 @@ impl Headless {
     /// Lets time pass, with a frame whenever the program or the scene wants one.
     pub fn wait(&mut self, ms: f64) {
         let until = self.now + ms;
-        while !self.is_closed {
+        loop {
+            // How long another thread needs for a picture has nothing to do with this clock.
+            self.wait_for_pictures();
+            if self.is_closed {
+                break;
+            }
             let next = [self.next, turns::wake_at()].into_iter().flatten();
             let next = next.fold(f64::INFINITY, f64::min);
             // What wants the next picture gets it after the time of one.
@@ -205,16 +218,31 @@ impl Headless {
                 return;
             }
             if ops::has_arrivals() {
-                turns::arrivals();
-                self.settle();
                 last = Instant::now();
-            } else if start.elapsed() > PATIENCE {
-                crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+            }
+            if !self.look(start) {
                 return;
-            } else {
-                std::thread::sleep(Duration::from_millis(1));
             }
         }
+    }
+
+    fn wait_for_pictures(&mut self) {
+        let start = Instant::now();
+        while with(|rt| rt.images.are_coming()) && !self.is_closed && self.look(start) {}
+    }
+
+    /// Takes what other threads have finished, or else gives them a moment. False when they have needed too long.
+    fn look(&mut self, start: Instant) -> bool {
+        if ops::has_arrivals() {
+            turns::arrivals();
+            self.settle();
+        } else if start.elapsed() > PATIENCE {
+            crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+            return false;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
     }
 
     pub fn picture(&self) -> Vec<u8> {
@@ -232,9 +260,10 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
-                Wish::Copy(text) => {
+                Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
+                    answer(ticket, Answer::Done(true));
                 }
                 Wish::Paste(ticket) => {
                     let text = Some(self.clipboard.clone()).filter(|text| !text.is_empty());
@@ -252,6 +281,10 @@ impl Headless {
                 }
                 Wish::SaveAs { ticket, name, data } => {
                     done(format!("saves {name}: {} bytes", data.len()));
+                    answer(ticket, Answer::Done(true));
+                }
+                Wish::AskToNotify(ticket) => {
+                    done("asks whether it may show notifications".to_owned());
                     answer(ticket, Answer::Done(true));
                 }
                 Wish::Notify {

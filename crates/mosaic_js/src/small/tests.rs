@@ -37,6 +37,11 @@ fn check(all: &[(&str, &str)]) {
 #[test]
 fn values_move() {
     check(&[
+        // Functions that come first use them later.
+        (
+            "a => { const f = () => c; const b = g(a); const c = b; return h(f, b) }",
+            "a=>{let f=()=>b,b=g(a);return h(f,b)}",
+        ),
         ("a => { const b = g(a); return b + 1 }", "a=>g(a)+1"),
         (
             "(a, b) => { const c = g(a); const d = g(b); return h(c, d) }",
@@ -119,6 +124,9 @@ fn results_are_taken_apart() {
         format!("a => {{ const r = h(a) ? {ok} : {error}; if (r._tag === 1) k(); return r }}");
     let wanted = "a=>{let r=h(a)?{_tag:0,_0:g(a)}:{_tag:1,_0:`${a}`};return r._tag===1&&k(),r}";
     assert_eq!(small(&twice), wanted);
+    // Conditions of styles ask for the case of a value that is made only for that.
+    let asked = "(a, b) => a ? { _tag: 3, _0: b.c }?._tag === 3 : false";
+    assert_eq!(small(asked), "a=>!!a");
 }
 
 #[test]
