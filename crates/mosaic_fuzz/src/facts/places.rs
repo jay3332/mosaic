@@ -80,7 +80,7 @@ impl Refined {
     pub fn literal(self, n: i64) -> String {
         match self.base {
             Base::Float => format!("{:?}", n as f64 / 2.0),
-            Base::Char => format!("'{}'", char::from_u32(n as u32).unwrap_or('?')),
+            Base::Char => format!("{:?}", char::from_u32(n as u32).unwrap_or('?')),
             _ => n.to_string(),
         }
     }

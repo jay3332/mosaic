@@ -50,6 +50,10 @@ pub(super) struct Writer {
     pub foci: Vec<Focus>,
     pub facts: Facts,
     pub flags: Vec<Flag>,
+    /// The names of functions, computed values and conditions, with the variables that they read.
+    pub readers: Vec<(String, Vec<usize>)>,
+    /// How many calls may have changed any state.
+    pub calls: u32,
     pub tests: u32,
     /// The expression around each expression, and the one that is written now.
     pub parents: Vec<u32>,
@@ -151,6 +155,8 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         foci: Vec::new(),
         facts: Vec::new(),
         flags: Vec::new(),
+        readers: Vec::new(),
+        calls: 0,
         tests: 0,
         parents: vec![0],
         expression: 0,
@@ -176,6 +182,13 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         rng,
     };
     writer.declare_variables();
+    if writer.home == Home::State {
+        // The checker takes properties for something that can change with any state.
+        let states = writer.all_at(Home::State);
+        for number in ["a", "b"] {
+            writer.readers.push((number.to_string(), states.clone()));
+        }
+    }
     for _ in 0..writer.rng.range(1, 3) {
         writer.add_focus();
     }
@@ -262,21 +275,25 @@ impl Writer {
                 place = place.read_by(|_| format!("{name}()"));
                 place.vars.retain(|var| self.vars[*var].home == Home::State);
                 place.is_function_value = !place.vars.is_empty();
+                self.readers.push((name, place.vars.clone()));
             }
-            12..22 if is_own => {
+            // In a component, the checker takes every call of a function as one that can change the states (4.41).
+            12..22 if is_own && self.home == Home::Field => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
                 self.members.push_str(&member);
                 place = place.read_by(|_| format!("{name}()"));
-                // The checker doesn't see that a function which reads a state gives the same value twice.
-                place.is_same &= self.home == Home::Field;
+                self.readers.push((name, place.vars.clone()));
             }
+            // For the checker, a computed value may read any state.
             22..30 if is_own && self.home == Home::State => {
                 let name = self.fresh("whole");
                 let member = format!("  computed {name} = {}\n", place.text);
                 self.members.push_str(&member);
-                place = place.read_by(|_| name);
+                place = place.read_by(|_| name.clone());
+                place.vars = self.all_at(Home::State);
+                self.readers.push((name, place.vars.clone()));
             }
             30..36 if place.base == Base::Int => {
                 let (name, other) = (format!("pick_{}", self.seed), ty.bad(&mut self.rng));
@@ -294,6 +311,12 @@ impl Writer {
         let (ty, name_of) = (self.type_of(ty), None);
         self.foci.push(Focus { place, ty, name_of });
         self.facts.push(Known::No);
+    }
+
+    /// All variables that are declared in the same place.
+    pub fn all_at(&self, home: Home) -> Vec<usize> {
+        let vars = 0..self.vars.len();
+        vars.filter(|var| self.vars[*var].home == home).collect()
     }
 
     /// The position of a refinement type, which is declared if it is a new one.

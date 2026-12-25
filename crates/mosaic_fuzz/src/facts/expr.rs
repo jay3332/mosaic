@@ -43,13 +43,13 @@ impl Condition {
     }
 }
 
-/// A name for a condition.
+/// A name for a condition, which stands for it as long as nothing in it has changed.
 pub(super) struct Flag {
     name: String,
     yes: Facts,
     no: Facts,
-    /// How often each value had changed then.
-    changes: Vec<u32>,
+    /// How often its variables had changed then.
+    changes: u32,
 }
 
 /// The type that a change gives, so that it fits where it stands.
@@ -304,24 +304,23 @@ impl Writer {
     /// The name of a condition that was evaluated before.
     fn flagged(&mut self) -> Condition {
         let flag = &self.flags[self.rng.below(self.flags.len())];
-        let (name, changes) = (flag.name.clone(), flag.changes.clone());
-        let [yes, no] = [flag.yes.clone(), flag.no.clone()].map(|said| {
-            let mut facts = self.facts.clone();
-            for (focus, known) in said.into_iter().enumerate() {
-                let is_same = changes[focus] == self.changes_of(focus);
-                facts[focus] = match (known, &facts[focus]) {
-                    (Known::No, now) => now.clone(),
-                    (_, now @ Known::Yes { .. }) => now.clone(),
-                    (known, _) if is_same => known,
-                    (Known::Perhaps(doubt), _) => Known::Perhaps(doubt),
-                    (_, Known::No) => Known::Perhaps(Doubt::default()),
-                    (_, now) => now.clone(),
-                };
-            }
+        let is_same = flag.changes == self.changes_in(&self.read_in(&flag.name));
+        let [yes, no] = [&flag.yes, &flag.no].map(|said| {
+            let both = said.iter().zip(&self.facts);
+            let mut facts: Facts = both
+                .map(|(said, now)| match (said, now) {
+                    (Known::No, _) | (_, Known::Yes { .. }) => now.clone(),
+                    (Known::Yes { .. }, Known::No) if !is_same => Known::Perhaps(Doubt::default()),
+                    (Known::Yes { .. }, _) if !is_same => now.clone(),
+                    _ => said.clone(),
+                })
+                .collect();
+            // Values that have a name only since then.
+            facts.extend_from_slice(&self.facts[said.len()..]);
             facts
         });
         Condition {
-            text: name,
+            text: flag.name.clone(),
             yes,
             no,
             is_long: false,
@@ -330,8 +329,9 @@ impl Writer {
 
     /// Gives a condition a name.
     pub fn named(&mut self, name: String, condition: Condition) {
-        let changes = (0..self.foci.len()).map(|focus| self.changes_of(focus));
-        let changes = changes.collect();
+        let vars = self.read_in(&condition.text);
+        let changes = self.changes_in(&vars);
+        self.readers.push((name.clone(), vars));
         self.facts = joined(&condition.yes, &condition.no);
         self.flags.push(Flag {
             name,
@@ -401,13 +401,28 @@ impl Writer {
         let written = self.apart(write);
         self.here = here;
         self.facts = facts;
+        self.may_call();
         written
     }
 
     /// Nothing is known about states where a lambda runs.
     pub fn forget_states(&mut self) {
+        self.calls += 1;
         let homes: Vec<Home> = self.vars.iter().map(|var| var.home).collect();
         self.forget(|var| homes[var] == Home::State, Ways::NONE);
+    }
+
+    /// For the checker, a call that gets a lambda may change every state, also if the lambda has no effects.
+    fn may_call(&mut self) {
+        self.calls += 1;
+        for focus in 0..self.foci.len() {
+            let vars = &self.foci[focus].place.vars;
+            let is_state = |var: &usize| self.vars[*var].home == Home::State;
+            let is_known = matches!(self.facts[focus], Known::Yes { .. });
+            if is_known && vars.iter().any(is_state) {
+                self.facts[focus] = Known::Perhaps(Doubt::default());
+            }
+        }
     }
 
     /// A value whose condition is known, or was known, to give it where its type is asked for.

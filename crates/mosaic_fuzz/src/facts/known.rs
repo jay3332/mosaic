@@ -1,7 +1,7 @@
 //! What is known about a value at one point of a program, after the section "What is known" of the specification.
 
 use super::Ways;
-use super::places::Place;
+use super::places::Home;
 use super::write::Writer;
 
 /// Whether a condition holds.
@@ -88,12 +88,33 @@ impl Writer {
 
     /// How often something may have changed a value in the text so far.
     pub fn changes_of(&self, focus: usize) -> u32 {
-        self.changes_in(&self.foci[focus].place)
+        self.changes_in(&self.foci[focus].place.vars)
     }
 
-    pub fn changes_in(&self, place: &Place) -> u32 {
-        let vars = place.vars.iter();
-        vars.map(|var| self.vars[*var].changes).sum()
+    /// How often something may have changed one of these variables.
+    pub fn changes_in(&self, vars: &[usize]) -> u32 {
+        let own: u32 = vars.iter().map(|var| self.vars[*var].changes).sum();
+        let is_state = |var: &usize| self.vars[*var].home == Home::State;
+        let calls = if vars.iter().any(is_state) {
+            self.calls
+        } else {
+            0
+        };
+        own + calls
+    }
+
+    /// The variables that an expression reads, also by the names of other things.
+    pub fn read_in(&self, text: &str) -> Vec<usize> {
+        let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        let mut vars = Vec::new();
+        for word in words {
+            vars.extend(self.vars.iter().position(|var| var.name == word));
+            let named = self.readers.iter().filter(|(name, _)| name == word);
+            vars.extend(named.flat_map(|(_, vars)| vars));
+        }
+        vars.sort_unstable();
+        vars.dedup();
+        vars
     }
 
     /// Something may have changed a variable here, or in one of these ways.

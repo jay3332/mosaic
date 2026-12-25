@@ -20,7 +20,7 @@ impl Writer {
 
     /// Writes the statements of a block. Says whether its end is never reached.
     fn block(&mut self, least: i64, most: i64) -> bool {
-        let names = (self.foci.len(), self.flags.len());
+        let names = (self.foci.len(), self.flags.len(), self.readers.len());
         let around = std::mem::take(&mut self.deferred);
         self.indent += 1;
         let mut leaves = false;
@@ -38,6 +38,7 @@ impl Writer {
         self.foci.truncate(names.0);
         self.facts.truncate(names.0);
         self.flags.truncate(names.1);
+        self.readers.truncate(names.2);
         leaves
     }
 
@@ -269,7 +270,16 @@ impl Writer {
             _ => format!("{name}{part} = {}", self.spoil(kind)),
         };
         self.line(&text);
-        self.changed(var, Ways::NONE);
+        self.assigned(var);
+    }
+
+    /// An assignment has changed a variable. A field is a part of `self`, so it changes with all others.
+    fn assigned(&mut self, var: usize) {
+        if self.vars[var].home == Home::Field {
+            self.effect(var, Ways::NONE);
+        } else {
+            self.changed(var, Ways::NONE);
+        }
     }
 
     /// Gives a place a value that fits.
@@ -286,22 +296,27 @@ impl Writer {
         let ty = self.types[self.foci[focus].ty];
         let place = self.foci[focus].place.clone();
         let [good, other] = [(); 2].map(|()| ty.value(ty.good(&mut self.rng)));
-        let value = if self.rng.chance(20) {
+        // The two numbers of a component are properties, which end what is known with them when a state changes.
+        let value = if self.home != Home::State && self.rng.chance(20) {
             format!("if {} > 3 {{ {good} }} else {{ {other} }}", self.number())
         } else {
             good
         };
         self.line(&format!("{} = {value}", place.text));
         for var in place.vars {
-            self.changed(var, Ways::NONE);
+            self.assigned(var);
         }
-        self.holds(focus);
         if place.is_own_index {
             let ways = Ways {
                 own_index: true,
                 ..Ways::NONE
             };
             self.facts[focus] = self.just_known(Some(ways));
+        } else if matches!(ty.base, Base::List | Base::Stock) {
+            // Nothing says how many values a list has, or what is in the fields of a struct.
+            self.fails(focus);
+        } else {
+            self.holds(focus);
         }
     }
 
@@ -363,7 +378,7 @@ impl Writer {
     fn range(&mut self, may: Option<usize>) -> Rounds {
         let i = self.fresh("i");
         let lower = self.end();
-        let before = self.changes_in(&lower);
+        let before = self.changes_in(&lower.vars);
         let upper = if self.rng.chance(25) {
             Err(self.int(1))
         } else {
@@ -376,7 +391,7 @@ impl Writer {
         };
         let sign = if is_open { "..<" } else { ".." };
         let head = format!("for {i} in {}{sign}{text} {{", lower.text);
-        let is_changed = before != self.changes_in(&lower);
+        let is_changed = before != self.changes_in(&lower.vars);
         let from_lower = lower.read_by(|lower| format!("({i} - {lower})"));
         let mut foci = vec![self.counted(from_lower, 0, may, is_changed)];
         if let Ok(upper) = upper {
@@ -552,6 +567,8 @@ impl Writer {
     /// `defer { … }`, which runs at the end of the block around it.
     fn deferred(&mut self) {
         let (facts, here) = (self.facts.clone(), self.here.clone());
+        // It runs at another time, when nothing is known.
+        let flags = std::mem::take(&mut self.flags);
         for focus in 0..self.foci.len() {
             self.doubt(focus, Ways::NONE);
         }
@@ -569,6 +586,7 @@ impl Writer {
         self.line("}");
         self.here = here;
         self.facts = facts;
+        self.flags = flags;
         let ways = Ways {
             hidden_in_loops: hides,
             ..Ways::NONE
