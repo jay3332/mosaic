@@ -12,7 +12,7 @@ use std::{env, fs};
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
 use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Version};
-use mosaic_check::{Checked, Project};
+use mosaic_check::{Checked, Project, Seen};
 
 use crate::answer::Failure;
 use crate::report::{Report, View, count};
@@ -54,8 +54,8 @@ pub struct Workspace {
 #[derive(Debug, Default)]
 struct Found {
     checked: OnceCell<Checked>,
-    /// What is wrong, where nobody has asked for more than that.
-    problems: OnceCell<Vec<Diagnostic>>,
+    /// What is wrong, where nobody has asked for more than that, and the files that this depends on besides the modules.
+    problems: OnceCell<(Vec<Diagnostic>, Vec<Seen>)>,
     /// The program for a stage.
     scripts: RefCell<Vec<Arc<Script>>>,
 }
@@ -190,14 +190,32 @@ impl Workspace {
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
     /// needs both asks for that first.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        let problems = match self.found.checked.get() {
-            Some(checked) => &checked.diagnostics,
-            None => {
-                let problems = &self.found.problems;
-                problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
-            }
-        };
-        self.loaded.diagnostics.iter().chain(problems)
+        self.loaded.diagnostics.iter().chain(self.problems().0)
+    }
+
+    /// What is wrong in the modules, and the other files that matter to them.
+    fn problems(&self) -> (&[Diagnostic], &[Seen]) {
+        if let Some(checked) = self.found.checked.get() {
+            return (&checked.diagnostics, &checked.seen);
+        }
+        let (problems, seen) = self.found.problems.get_or_init(|| {
+            let checked = mosaic_check::diagnose(&self.loaded.project);
+            (checked.diagnostics, checked.seen)
+        });
+        (problems, seen)
+    }
+
+    /// The files and folders besides the modules that the program depends on, such as those that `asset` names.
+    pub fn seen(&self) -> &[Seen] {
+        self.problems().1
+    }
+
+    /// Whether what is known is out of date, because of a file that isn't a module.
+    fn is_outdated(&self) -> bool {
+        let checked = self.found.checked.get().map(|checked| &checked.seen);
+        let problems = self.found.problems.get().map(|(_, seen)| seen);
+        let mut seen = checked.into_iter().chain(problems).flatten();
+        seen.any(Seen::has_changed)
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -373,7 +391,7 @@ impl Workspace {
             return Ok(true);
         }
         // Then the syntax trees of files that are as they were can stay.
-        let mut has_changed = old.diagnostics != self.loaded.diagnostics;
+        let mut has_changed = old.diagnostics != self.loaded.diagnostics || self.is_outdated();
         let mut project = old.project;
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {
@@ -390,7 +408,7 @@ impl Workspace {
         Ok(has_changed)
     }
 
-    /// Folders and files whose changes matter to this program.
+    /// Folders and files whose changes matter to this program. Also [`Self::seen`] does.
     pub fn watched(&self) -> Vec<PathBuf> {
         let mut places = Vec::new();
         for package in &self.loaded.packages {
