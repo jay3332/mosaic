@@ -261,3 +261,32 @@ fn dashes_belong_to_their_side() {
     let gaps = (12..44).filter(|&x| at(x, 8)[3] == 0.0).count();
     assert!((8..24).contains(&gaps), "{gaps}");
 }
+
+/// A border that is moved by whole pixels, for example in a list that scrolls, keeps its dashes. Some of them end exactly between two pixels.
+#[test]
+fn dashes_move_with_their_border() {
+    let mut r = Renderer::new();
+    let mut top = |x: u16, style, width: u16, length: u16| {
+        let mut pixmap = Pixmap::new(480, 1);
+        let area = pixmap.bounds();
+        let shape = RRect::from(Rect::new(x.into(), 0.0, length.into(), 24.0));
+        let widths = [width.into(); 4];
+        let mut canvas = r.paint(&mut pixmap, area);
+        canvas.border(&shape, &Border { widths, style }, &Color::BLACK.into());
+        drop(canvas);
+        pixmap.pixels()[usize::from(x)..usize::from(x + length)].to_vec()
+    };
+    let mut wrong = Vec::new();
+    for style in [LineStyle::Dashed, LineStyle::Dotted] {
+        for width in 1..=4 {
+            for length in 10..400 {
+                let right = top(0, style, width, length);
+                let others = [1, 10, 37, 64].map(|x| top(x, style, width, length));
+                if others.iter().any(|is| *is != right) {
+                    wrong.push((style, width, length));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} change: {wrong:?}", wrong.len());
+}
