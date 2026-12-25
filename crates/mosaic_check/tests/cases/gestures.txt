@@ -242,6 +242,7 @@ gesture Silent() {
 >> statement.return 8:23 `true`: this is a `bool`, and a handler has no result
 >> function.missing_return 14:8 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 14:46 `` -> `; return true`
 
 ## claim outside of a gesture
 component Pad {
