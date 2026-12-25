@@ -386,8 +386,10 @@ impl<'p> Split<'p> {
         }
         let optional = matches!(self.program.types.get(expr.ty), Ty::Optional(_));
         let may_miss = optional && !replaces;
+        // A scene has one value for each token, by its type. Numbers are made from values of any type, so they get a slot.
         if let ExprKind::Token(id) = expr.kind
             && !may_miss
+            && attr.prop.kind() != ValueKind::Numbers
         {
             return Given::Value(StyleValue::Token(id));
         }

@@ -104,6 +104,12 @@ fn dot(world: &World, x: u32, y: u32) -> u32 {
 }
 
 #[test]
+fn equal_numbers_are_not_new() {
+    assert_eq!(numbers(&[1.0, f32::NAN]), numbers(&[1.0, f32::NAN]));
+    assert_ne!(numbers(&[1.0, 2.0]), numbers(&[1.0]));
+}
+
+#[test]
 fn things_are_told_once_and_in_order() {
     let mut world = world();
     let inside = view(NodeKind::Group).with([mesh(1.0), mesh(2.0)]);

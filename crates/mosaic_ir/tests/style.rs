@@ -136,6 +136,24 @@ $1 as Bool = @open";
     shows(&f, &node, same, same);
 }
 
+/// A scene has one value for each token, by its type, and any type can give numbers.
+#[test]
+fn a_token_for_numbers_has_a_slot() {
+    let f = fixture();
+    let node = bare(
+        vec![
+            attr(PropId::Color, f.accent.clone()),
+            attr(PropId::Material, f.accent.clone()),
+        ],
+        vec![],
+    );
+    let same = "\
+color: color.accent
+material: $0
+$0 as Numbers = color.accent";
+    shows(&f, &node, same, same);
+}
+
 #[test]
 fn optionals() {
     let mut f = fixture();

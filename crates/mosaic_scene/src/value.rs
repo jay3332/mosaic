@@ -369,9 +369,6 @@ mod tests {
     fn unset_numbers_are_equal() {
         assert_eq!(Value::F32(f32::NAN), Value::F32(f32::NAN));
         assert_ne!(Value::F32(0.0), Value::F32(-0.0));
-        let numbers = |list: &[f32]| Value::Numbers(list.into());
-        assert_eq!(numbers(&[1.0, f32::NAN]), numbers(&[1.0, f32::NAN]));
-        assert_ne!(numbers(&[1.0, 2.0]), numbers(&[1.0]));
         assert_ne!(Value::Color(0), Value::I32(0));
     }
 

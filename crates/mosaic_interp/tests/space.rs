@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use mosaic_check::Project;
-use mosaic_interp::Options;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Outcome, Session, Setup, TestOptions, run_tests};
+use mosaic_interp::{Look, Options};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
@@ -184,6 +184,38 @@ fn what_is_not_said_has_its_default() {
         assert!(seen.clone().all(|[short, long]| short == long), "{shape}");
         assert!(seen.any(|[short, _]| short != 0xff00_0000), "{shape}");
     }
+}
+
+/// They are those of flat views beside it, when the look changes too, and where a part has a theme of its own.
+#[test]
+fn colors_come_from_the_theme() {
+    let source = r#"
+component Pair {
+  Row {
+    Box(size: 40px, background: color.data_1)
+    Scene3D(.decorative, camera: front, size: 40px) { Mesh(.panel(4, 4), material: Material(color.data_1, lit: false)) }
+  }
+}
+component App {
+  Column(align: .start) {
+    Pair()
+    Box(theme: BaseDark) { Pair() }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(80.0, 80.0));
+    let mut colors = |dark: bool| {
+        let look = session.setup().look;
+        session.set_look(Look { dark, ..look });
+        let picture = session.picture();
+        [20, 60].map(|y| {
+            assert_eq!(picture.get(20, y), picture.get(60, y));
+            picture.get(20, y)
+        })
+    };
+    let [light, dark] = colors(false);
+    assert_ne!(light, dark);
+    assert_eq!(colors(true), [dark, dark]);
+    assert_eq!(colors(false), [light, dark]);
 }
 
 /// Things in things, given by a slot and by a function, at the places that all of them have together.
