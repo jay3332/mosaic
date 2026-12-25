@@ -1,6 +1,6 @@
 # The site
 Status: working
-Updated: 2026-12-25 04:56 UTC
+Updated: 2026-12-25 05:04 UTC
 Paths: as on the board: `site/` and `.github/workflows/pages.yml`
 
 On [the sixth machine](machine-6.md).
@@ -36,6 +36,7 @@ For whoever takes this over. What is on the branch is whole: every page is built
 
 - `node site/check.mjs`: 240,000 links and their places, the structure of the HTML, one title and description each, nothing from other servers, the budgets.
 - `npm test` in `site`: 30 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit: 142 of 145 passed and none failed. Three don't apply, because only Chromium measures layout shift, and Safari reaches links with another key. Here only in Chromium: 79 tests, all pass. The two pages of large programs are new in it, and found two mistakes that are corrected: names of files that ran into their numbers and out of the page at 1920 px, and an empty heading in a table.
+- All 1,201 pages at 320 and 1920 px, whether one is wider than the window: seven kinds of long names and paths were, and are corrected.
 - I looked at 24 kinds of pages at all five widths, at some in light and at the others in dark. The last time, that showed tables that were hard to read on a phone, and a row of four things that stood three and one.
 - The workflow also checks the tutorials, the previews and the site in Mosaic with the command.
 - The site in Mosaic was only painted by the interpreter. It hasn't run in a browser.
