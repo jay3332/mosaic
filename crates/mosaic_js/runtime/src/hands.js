@@ -2,18 +2,20 @@
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop } from './stop.js';
-import { untilIdle } from './outside.js';
+import { inside, untilIdle } from './outside.js';
+import { advance } from './test.js';
 import { child, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, nearest } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
-import { playNow } from './motion.js';
+import { surroundings } from './env.js';
+import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed } from './scroll.js';
 
-/** `_view`: the window that a test looks at. `_over`: what the mouse is on. */
-export const hands = { _view: undefined, _over: undefined };
+/** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
+export const hands = { _view: undefined, _over: undefined, _time: 0 };
 
 /** Names of the std's `Role`, by number. */
 export const ROLES = [
@@ -41,6 +43,7 @@ export const rest = () => {
   for (let round = 0, old; ; round++) {
     untilIdle();
     playNow();
+    holdMotion();
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
       scrolls = all.filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY));
     checkSizes(measured);
@@ -52,12 +55,94 @@ export const rest = () => {
     if (round === 100) stop('turn.endless', 'the program needs one frame after the other, without an end');
   }
 };
-/** The page of a test shows nothing but what is rendered, without movements, which a test would have to wait for. */
+
+// Motion. In a window with `motion: true`, all that moves goes by the clock of the test: the browser's animations stand still, and are put to where they are by
+// then. In all others there is none, because a test would have to wait for it.
+
+/** Every animation that is known, with the time at which it began. */
+export const plays = new Map;
+export const endOf = a => a.effect.getComputedTiming().endTime;
+/** On their way to an end. What repeats forever isn't. */
+export const onTheirWay = () => [...plays.keys()].filter(a => a.playState === 'paused' && a.effect.target?.isConnected && endOf(a) < Infinity);
+/** Takes what has begun since the last look out of the hands of the browser. */
+export const holdMotion = () => {
+  let isNew = false;
+  for (const a of document.getAnimations?.() || []) if (!plays.has(a)) {
+    isNew = true;
+    // The browser tells it later.
+    if (a.transitionProperty) onTransition({ target: a.effect.target, propertyName: a.transitionProperty });
+    a.pause();
+    a.currentTime = 0;
+    plays.set(a, hands._view._moves ? hands._time : -Infinity);
+  }
+  if (isNew) passMotion(0);
+};
+export const passMotion = ms => {
+  hands._time += ms;
+  plays.forEach((start, a) => {
+    if (a.playState === 'idle') return plays.delete(a);
+    if (a.playState !== 'paused') return;
+    const at = hands._time - start, end = endOf(a);
+    if (at < end) a.currentTime = at;
+    else end < Infinity ? a.finish() : a.cancel();
+  });
+  // Those that have gone away.
+  const isGoing = a => a.playState === 'paused' && a.effect.getTiming().fill === 'forwards';
+  document.querySelectorAll('[inert]').forEach(el => el._leaves && el._over && !el.getAnimations({ subtree: true }).some(isGoing) && el._over());
+};
+/** Lets time pass for the program and for what moves. */
+export const passTime = ms => {
+  const clocks = [...inside._clocks];
+  clocks.forEach(([o, at], i) => advance(o, at, ms, i > 0));
+  if (clocks[0]) return;
+  inside._passed += ms;
+  passMotion(ms);
+  rest();
+};
+/** Until nothing moves but what repeats forever. */
+export const settleAll = view => {
+  using(view);
+  rest();
+  for (let left = 10000; onTheirWay()[0]; left -= 16) {
+    if (left <= 0) stop('test.waits', `after 10s, something still moves: ${[...new Set(onTheirWay().map(a => nameOf(a.effect.target)))].sort().join(', ')}`);
+    passTime(16);
+  }
+};
+/** Looks at a window with everything where it is without motion. What repeats is at its start. */
+export const atRest = look => {
+  const all = [...plays.keys()].filter(a => a.playState === 'paused').map(a => [a, a.currentTime]);
+  all.forEach(([a]) => { a.currentTime = endOf(a) < Infinity ? endOf(a) : 0 });
+  const seen = look();
+  all.forEach(([a, at]) => { a.currentTime = at });
+  return seen;
+};
+/** Media queries can't be told what a test has said about less motion, so they get another condition: one that is always true, or never. */
+export const followLess = () => {
+  const less = surroundings._less, look = rules => {
+    for (const rule of rules) {
+      if (rule.media) {
+        rule._media ??= rule.media.mediaText;
+        const text = less === undefined ? rule._media
+          : rule._media.replace(/\(prefers-reduced-motion:\s*([\w-]+)\)/g, (_, want) => want === 'reduce' === less ? '(min-width:0)' : '(max-width:0)');
+        if (rule.media.mediaText !== text) rule.media.mediaText = text;
+      }
+      if (rule.cssRules) look(rule.cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets || []) look(sheet.cssRules);
+};
+
+/** The page of a test shows nothing but what is rendered. */
 export const prepareTest = () => {
-  if (document.hidden !== true) Object.defineProperty(document, 'hidden', { get: () => true, configurable: true });
-  document.head.insertAdjacentHTML('beforeend', '<style>*,::before,::after{transition:none!important;animation:none!important}</style>');
-  // What the browser tells later was told at once, by `rest` and `scrollWith`.
-  ['scroll', 'resize'].forEach(name => addEventListener(name, e => { if (e.isTrusted) e.stopImmediatePropagation() }, true));
+  const { matchMedia } = globalThis, define = (of, name, get) => Object.defineProperty(of, name, { get, configurable: true });
+  define(document, 'hidden', () => !hands._view?._moves);
+  define(document, 'timeline', () => ({ currentTime: hands._time }));
+  if (matchMedia) globalThis.matchMedia = query => query === '(prefers-reduced-motion:reduce)' && surroundings._less !== undefined
+    ? { matches: surroundings._less, addEventListener() {} } : matchMedia(query);
+  const still = ['', ' *', ' ::before', ' ::after'].map(part => '[data-still]' + part);
+  document.head.insertAdjacentHTML('beforeend', `<style>html,body,${still}{transition:none!important;animation:none!important}</style>`);
+  // What the browser tells later was told at once, by `rest`, `scrollWith` and `holdMotion`.
+  ['scroll', 'resize', 'transitionrun'].forEach(name => addEventListener(name, e => { if (e.isTrusted) e.stopImmediatePropagation() }, true));
 };
 /** The size of the page is that of the frame that it is in. */
 export const setSize = (width, height) => {
@@ -69,14 +154,20 @@ export const setSize = (width, height) => {
 export const renderTest = (o, make, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
-  const view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height] };
+  const view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false }, usual = inside._moves;
   view._el.className = 'C';
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
     const made = view._root = top._root = make(child(o), view._events);
+    view._moves = inside._moves;
+    view._el.toggleAttribute('data-still', !view._moves);
+    freshNodes().add(view._el);                                //?ENTER
     placeNodes(made, view._el, null);
   });
+  inside._moves = usual;
+  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
+  followLess();
   rest();
   return view;
 };
@@ -231,9 +322,25 @@ export const isSelected = el => describe(viewOf(el))._selected;
 export const isOff = el => isDisabled(viewOf(el));
 export const isFocused = el => document.activeElement === viewOf(el);
 export const boundsOf = el => {
-  const { x, y, width, height } = viewOf(el).getBoundingClientRect();
-  if (!isShown(el)) stop('test.gone', "this view isn't shown, so it has no bounds");
+  if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
+  return atRest(() => rectOf(el));
+};
+export const rectOf = el => {
+  const { x, y, width, height } = el.getBoundingClientRect();
   return { $x: x, $y: y, $width: width, $height: height };
+};
+/** How a view is painted at the moment, also while it goes away. The opacity is that of all around it, up to its layer. */
+export const shownOf = el => {
+  const { transform, scale, rotate } = getComputedStyle(viewOf(el)), { a, b } = new DOMMatrix(transform);
+  if (!el.checkVisibility({ visibilityProperty: true })) stop('test.gone', "this view isn't shown");
+  let opacity = 1;
+  for (let n = el; n; n = n._layer ? null : n.parentElement) opacity *= getComputedStyle(n).opacity;
+  return {
+    $box: rectOf(el),
+    $opacity: opacity,
+    $scale: Math.hypot(a, b) * (scale === 'none' ? 1 : parseFloat(scale)),
+    $rotate: Math.atan2(b, a) * 180 / Math.PI + (parseFloat(rotate) || 0),
+  };
 };
 
 // What a person does.
@@ -269,7 +376,12 @@ export const isInside = (n, el) => {
   while (n && n !== el) n = n._layer ? null : n.parentElement;
   return !!n;
 };
-export const dispatch = (target, Kind, type, more) => target.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, composed: true, view: globalThis.window, ...more }));
+export const dispatch = (target, Kind, type, more) => {
+  const e = new Kind(type, { bubbles: true, cancelable: true, composed: true, view: globalThis.window, ...more });
+  // The speed of a pointer goes by the clock of the test.
+  Object.defineProperty(e, 'timeStamp', { value: hands._time });
+  return target.dispatchEvent(e);
+};
 /** The mouse: `at` is `[x, y, element]`. */
 export const mouse = (type, [x, y, target], more) => dispatch(target, globalThis.PointerEvent, type, {
   clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, ...more,
@@ -320,12 +432,14 @@ export const clickTimes = (el, times) => {
 };
 export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
-export const dragBy = (el, by) => {
-  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1;
+/** With `ms`, this takes as long, with a step for each frame. */
+export const dragBy = (el, by, ms) => {
+  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
   let at = from;
   pressAt(from, 1);
-  for (let i = 1; i <= 10; i++) {
-    const x = from[0] + by.$x * sign * i / 10, y = from[1] + by.$y * i / 10;
+  for (let i = 1; i <= steps; i++) {
+    if (ms > 0) passTime(ms / steps);
+    const x = from[0] + by.$x * sign * i / steps, y = from[1] + by.$y * i / steps;
     at = [x, y, document.elementFromPoint?.(x, y) || document.documentElement];
     mouse('pointermove', at, { button: -1, buttons: 1 });
     rest();
