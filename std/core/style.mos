@@ -58,7 +58,7 @@ export struct Border {
 /// The name of a view for assistive technology.
 export enum Label {
   /// Write a string.
-  case text(string)
+  case text(Words)
   /// Carries no information, and is skipped.
   case decorative
 }
@@ -248,7 +248,7 @@ export enum FillRule {
   /// All it goes around, except where another part of it goes the other way round.
   case nonzero
   /// What it goes around an odd number of times: a shape in another one is a hole.
-  case evenodd
+  case even_odd
 }
 
 /// abi
@@ -483,4 +483,14 @@ export extend image {
   /// alpha, not multiplied with each other. `image.pixels([255, 0, 0, 255, 0, 0, 255, 255], width: 2)` is a red pixel beside
   /// a blue one. If `data` isn't a number of whole rows, there is nothing to see, as with a file that is broken.
   static intrinsic func pixels(data: Bytes, width: int) -> image
+  /// A picture with one number for each pixel, row by row from the top: heights, temperatures, light that is brighter than
+  /// white. `pixel` reads them with [value]. Where the picture is shown, it is gray, from 0 for black to 1 for white.
+  static intrinsic func values(data: List<float32>, width: int) -> image
+  /// The color at a place of the picture, which `pixel` reads. `x` and `y` are parts of its width and height, from 0 to 1,
+  /// and beyond its edges the outermost pixels go on. It is mixed from the pixels around the place, or with `smooth: false`
+  /// it is that of the pixel there. A picture that isn't loaded yet is clear.
+  intrinsic func at(x: float, y: float, smooth: bool = true) -> Color
+  /// The number at a place of a picture made with [values], read in the same way as [at]. For other pictures it is how much
+  /// red there is, from 0 to 1, which for a gray is how light it is.
+  intrinsic func value(x: float, y: float, smooth: bool = true) -> float32
 }

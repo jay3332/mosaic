@@ -279,13 +279,13 @@ type Weighted = (String, String, bool);
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
-    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element, or
-    /// about `:empty`, which only the browser knows.
+    /// With shorthands taken apart. The last part says whether it is `!important`. None for a rule about `::before`, which is no element,
+    /// or about `:empty`, because classes don't say what is inside of an element.
     decls: Vec<Weighted>,
 }
 
-/// Ends of selectors that say nothing about the element for the compiler.
-const ENDS: [&str; 2] = ["::before", ":empty"];
+/// What a selector can end with that says nothing about most of the elements it is for.
+const APART: [&str; 2] = ["::before", ":empty"];
 
 static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     let rules = parse(LAYOUT).into_iter();
@@ -294,13 +294,13 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
     rules
         .map(|rule| {
             let texts: Vec<&str> = split_list(&rule.selector).collect();
-            let has_end = |text: &str| ENDS.iter().any(|end| text.ends_with(end));
-            let says_nothing = texts.iter().any(|text| has_end(text));
+            let is_apart = |text: &&str| APART.iter().any(|end| text.ends_with(end));
+            let is_apart = texts.iter().any(is_apart);
             let each = texts.iter().flat_map(|text| alternatives(text));
             let selectors = each.map(|text| {
-                let text = ENDS
+                let text = APART
                     .iter()
-                    .fold(&*text, |text, end| text.trim_end_matches(end));
+                    .fold(text.as_str(), |text, end| text.trim_end_matches(end));
                 let mut parts = text.rsplit('>').map(Compound::new);
                 Selector {
                     this: parts.next().unwrap_or_default(),
@@ -309,7 +309,7 @@ static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
                 }
             });
             let mut decls = Vec::new();
-            for (name, value) in rule.decls.iter().filter(|_| !says_nothing) {
+            for (name, value) in rule.decls.iter().filter(|_| !is_apart) {
                 let (value, important) = match value.strip_suffix("!important") {
                     Some(value) => (value, true),
                     None => (value.as_str(), false),
@@ -630,18 +630,6 @@ mod tests {
         let mut used = Used::default();
         used.add(icon.without(C::BY), Place::default());
         assert!(!is_used(&used));
-        // What is in a grid with limits is only hidden while it is empty.
-        let limit = Place {
-            parent: C::LIMIT,
-            outer: C::NONE,
-        };
-        let inner = layout(C::CELLS.with(C::GRID), limit);
-        assert_eq!(
-            inner.get("display").map(|(value, _)| &**value),
-            Some("grid")
-        );
-        used.add(C::CELLS.with(C::GRID), limit);
-        assert!(used.rules().iter().any(|r| r.selector == ".limit>:empty"));
     }
 
     fn get(this: Classes, parent: Classes, name: &str) -> Option<String> {

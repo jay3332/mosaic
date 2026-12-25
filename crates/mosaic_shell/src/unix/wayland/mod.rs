@@ -22,7 +22,7 @@ use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
 };
 
-use super::{Canvas, Common, Desktop, event_time, now};
+use super::{Canvas, Common, Desktop, Settings, event_time, now};
 use crate::app::App;
 use crate::event::{Appearance, Event, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Size};
@@ -138,7 +138,7 @@ impl Wayland {
         };
         ignore_broken_pipes();
         let mut this = Self {
-            common: Common::new(options)?,
+            common: Common::new(options, Settings::default())?,
             windows: Vec::new(),
             globals,
             registry,

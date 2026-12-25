@@ -584,7 +584,9 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let params = frame.params as usize;
         let captures = frame.captures.len();
+        // Without parameters a block is a view, and no function that gives one.
         if captures == 0
+            && params > 0
             && ret == TypeTable::VIEW
             && !shape.is_async
             && let Some(block) = self.only_views(&frame, &code)

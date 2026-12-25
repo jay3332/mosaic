@@ -18,6 +18,8 @@ mod table;
 mod words;
 
 #[cfg(feature = "data")]
+pub mod compile;
+#[cfg(feature = "data")]
 pub mod data;
 #[cfg(feature = "files")]
 pub mod files;

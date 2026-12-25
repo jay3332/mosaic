@@ -194,6 +194,9 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fixes.push(fix);
             return diagnostic;
         }
+        if let Some(id) = self.vector(x) {
+            return self.about_vectors(diagnostic, op, id, [(x, a), (y, b)]);
+        }
         let place = self.c.text(a.span);
         let value = self.c.text(b.span);
         // What finds the place would run twice.

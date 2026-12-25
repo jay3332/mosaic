@@ -148,9 +148,9 @@ fn name_of(kind: &ItemKind) -> Symbol {
 impl Lower {
     fn common_types(&mut self) {
         let named = [
-            ("int", Ty::Int(mosaic_ir::IntTy::I32)),
             ("float", Ty::Float),
             ("string", Ty::Str),
+            ("Words", Ty::Str),
             ("char", Ty::Char),
             ("bool", Ty::Bool),
             ("void", Ty::Void),
@@ -164,7 +164,9 @@ impl Lower {
             ("fr", Ty::Dim(Dim::Fr)),
             ("ByteSize", Ty::Dim(Dim::Bytes)),
         ];
-        for (name, ty) in named {
+        use mosaic_ir::IntTy::{I8, I16, I32, I64, U8, U16, U32, U64};
+        let integers = [I8, I16, I32, I64, U8, U16, U32, U64].map(|ty| (ty.name(), Ty::Int(ty)));
+        for (name, ty) in named.into_iter().chain(integers) {
             let ty = self.b.ty(ty);
             self.types.insert(name.into(), ty);
         }
@@ -399,6 +401,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                is_private: field.is_private,
             });
             if let Some(default) = &field.default {
                 self.defaults.insert((name, i), default.clone());
@@ -634,10 +637,21 @@ impl Lower {
                 }
                 let cell = self.infos[id].cells[&decl.name.name];
                 // What is loaded can depend on what else is loaded.
-                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind)
-                    && let ast::ExprKind::Name(name) = call.callee.kind
-                {
-                    let result = self.b.program.funcs[self.infos[id].funcs[&name]].ret;
+                if let (1, ast::ExprKind::Call(call)) = (kind, &decl.value.kind) {
+                    let result = match &call.callee.kind {
+                        ast::ExprKind::Name(name) => {
+                            self.b.program.funcs[self.infos[id].funcs[name]].ret
+                        }
+                        // From a service
+                        _ => {
+                            let called =
+                                self.expr(&mut Env::new(Some(id), T::VOID), &decl.value, None);
+                            let Ty::Task(ret) = self.kind(called.ty) else {
+                                panic!("nothing to wait for")
+                            };
+                            ret
+                        }
+                    };
                     let ty = self.load(result, T::NEVER);
                     self.comp(id).cells[cell].ty = ty;
                     continue;

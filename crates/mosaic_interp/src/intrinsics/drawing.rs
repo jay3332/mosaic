@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::TextAlign;
+use mosaic_scene::FillRule;
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -38,14 +39,21 @@ pub(super) const TABLE: &Table = &[
         "canvas.arc",
         draw!(|c, a| c.arc(point(&a[1]), px(&a[2]), px(&a[3]), px(&a[4]), stroke(&a[5]))),
     ),
-    ("canvas.clip", draw!(|c, a| c.clip(rect(&a[1]), px(&a[2])))),
+    (
+        "canvas.clip_path",
+        draw!(|c, a| c.clip_path(path(&a[1]), rule(&a[2]))),
+    ),
+    (
+        "canvas.clip_rect",
+        draw!(|c, a| c.clip(rect(&a[1]), px(&a[2]))),
+    ),
     (
         "canvas.fill_circle",
         fill!(3, |c, a, with| c.fill_circle(point(&a[1]), px(&a[2]), with)),
     ),
     (
         "canvas.fill_path",
-        fill!(2, |c, a, with| c.fill_path(path(&a[1]), with)),
+        fill!(2, |c, a, with| c.fill_path(path(&a[1]), with, rule(&a[3]))),
     ),
     (
         "canvas.fill_rect",
@@ -109,6 +117,13 @@ pub(super) const TABLE: &Table = &[
 /// A number as the scene keeps it.
 fn px(value: &Value) -> f32 {
     value.as_float() as f32
+}
+
+fn rule(value: &Value) -> FillRule {
+    match value.as_case() {
+        1 => FillRule::EvenOdd,
+        _ => FillRule::NonZero,
+    }
 }
 
 fn align(value: &Value) -> TextAlign {

@@ -341,7 +341,9 @@ fn components_without_an_app() {
         1
     );
     let third = compile(obj! { "component" => "Third" });
-    assert_eq!(string(&third, "diagnostics.0.code"), "app.missing");
+    assert!(string(&third, "reason").contains("`app`"), "{third}");
+    assert!(string(&third, "missing.0.what").contains("property `name`"));
+    assert_eq!(number(&third, "missing.0.line"), 5);
     let fourth = compile(obj! { "component" => "Fourth" });
     assert!(string(&fourth, "reason").contains("no such component"));
     let nothing = about(

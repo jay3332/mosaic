@@ -256,7 +256,11 @@ impl Play {
             index: Default::default(),
             assets: Vec::new(),
         };
-        mosaic_check::start(self.workspace.project(), &mut checked).map_err(NoPage::Wrong)?;
+        // Checking alone finds nothing wrong with it, so it isn't an error here.
+        mosaic_check::start(self.workspace.project(), &mut checked).map_err(|why| {
+            let what = vec![(why.message.clone(), why.span)];
+            NoPage::NotYet("an `app` has to say what is shown", what)
+        })?;
         Ok(checked.program)
     }
 

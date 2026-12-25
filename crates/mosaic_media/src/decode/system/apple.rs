@@ -106,6 +106,8 @@ struct Recording {
     file: File,
     reader: Reader,
     channels: u8,
+    /// How many there are in all, as far as the file says.
+    frames: i64,
     /// The next frame.
     at: i64,
 }
@@ -131,6 +133,7 @@ pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
         file: null_mut(),
         reader: null_mut(),
         channels: 0,
+        frames: 0,
         at: 0,
     };
     // SAFETY: the pointers are valid, and what the functions get lives until the file is closed.
@@ -186,6 +189,7 @@ pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
     }
     // SAFETY: this is the type of the property.
     let frames = unsafe { recording.get::<i64>(LENGTH) };
+    recording.frames = frames.unwrap_or(0);
     let frames = frames.and_then(|frames| u64::try_from(frames).ok());
     stream(recording, rate, channels, frames)
 }
@@ -219,27 +223,50 @@ impl Recording {
 impl Parts for Recording {
     fn pull(&mut self) -> Result<Option<Part>, Error> {
         const COUNT: u32 = 4096;
+        /// How many frames are left out at once where something is damaged: a packet of AAC.
+        const STEP: i64 = 1024;
+        /// How often in a row. After that, the rest counts as gone.
+        const TIMES: usize = 500;
         let channels = u32::from(self.channels);
         let mut samples = vec![0.0_f32; (COUNT * channels) as usize];
-        let mut count = COUNT;
-        let mut list = BufferList {
-            count: 1,
-            first: Buffer {
-                channels,
-                size: COUNT * channels * size_of::<f32>() as u32,
-                place: samples.as_mut_ptr().cast(),
-            },
-        };
-        // SAFETY: the reader lives, and the list has memory of the size that it says.
-        let status = unsafe { ExtAudioFileRead(self.reader, &mut count, &mut list) };
-        // A damaged end is an end.
-        if status != 0 || count == 0 {
-            return self.problem().map_or(Ok(None), Err);
+        let start = self.at;
+        for _ in 0..TIMES {
+            let mut count = COUNT;
+            let mut list = BufferList {
+                count: 1,
+                first: Buffer {
+                    channels,
+                    size: COUNT * channels * size_of::<f32>() as u32,
+                    place: samples.as_mut_ptr().cast(),
+                },
+            };
+            // SAFETY: the reader lives, and the list has memory of the size that it says.
+            let status = unsafe { ExtAudioFileRead(self.reader, &mut count, &mut list) };
+            if status == 0 && count > 0 {
+                samples.truncate((count.min(COUNT) * channels) as usize);
+                // What is damaged is silent, so that everything after it is where it belongs.
+                let missing = (self.at - start) as usize * channels as usize;
+                samples.splice(0..0, std::iter::repeat_n(0.0, missing));
+                self.at += i64::from(count);
+                return Ok(Some(Part {
+                    frame: start,
+                    samples,
+                }));
+            }
+            if let Some(problem) = self.problem() {
+                return Err(problem);
+            }
+            // After a damaged part it may also say that this is the end, although it isn't.
+            let next = self.at.saturating_add(STEP);
+            if next >= self.frames || self.jump(next).is_err() {
+                break;
+            }
         }
-        samples.truncate(count.min(COUNT) as usize * usize::from(self.channels));
-        let frame = self.at;
-        self.at += i64::from(count);
-        Ok(Some(Part { frame, samples }))
+        // A damaged end is an end, and stays one for whoever asks again.
+        if self.at != start {
+            let _ = self.jump(start);
+        }
+        Ok(None)
     }
 
     fn jump(&mut self, frame: i64) -> Result<(), Error> {
