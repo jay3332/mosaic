@@ -331,7 +331,7 @@ fn give_answer() -> bool {
         match came {
             Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, &answer),
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
-            Some(Arrival::Picture(number, pixels)) => crate::images::came(number, pixels),
+            Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             #[cfg(feature = "desktop")]
             Some(Arrival::Drop(..)) => {}
             None if first.is_some() || with(|rt| rt.images.are_coming()) => {
