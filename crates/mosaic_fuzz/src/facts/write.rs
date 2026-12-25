@@ -35,6 +35,8 @@ pub(super) struct Here {
     pub can_leave: bool,
     /// How many loops are around it in the same function.
     pub loops: u32,
+    /// In a `defer`: how many of the values are from around it.
+    pub outside: usize,
     /// The statement that leaves the function.
     pub leave: String,
 }
@@ -175,6 +177,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
             is_async,
             can_leave: true,
             loops: 0,
+            outside: 0,
             leave: "return 0".to_string(),
         },
         seed,

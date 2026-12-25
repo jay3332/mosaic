@@ -394,24 +394,29 @@ impl Writer {
         let flag = &self.flags[self.rng.below(self.flags.len())];
         let vars = self.read_in(&flag.name);
         let is_same = flag.changes == self.changes_in(&vars);
+        let is_in = |all: &[usize]| all.iter().all(|var| vars.contains(var));
         let [yes, no] = [&flag.yes, &flag.no].map(|said| {
-            let both = said.iter().zip(&self.facts);
+            let both = said.iter().zip(&self.facts).zip(&self.foci);
             let mut facts: Facts = both
-                .map(|(said, now)| match (said, now) {
+                .map(|((said, now), focus)| match (said, now) {
                     (Known::No, _) | (_, Known::Yes { .. }) => now.clone(),
+                    // The condition says nothing about it, though it was known then.
+                    _ if !is_in(&focus.place.vars) => now.clone(),
                     (
                         Known::Yes {
-                            test, expression, ..
+                            test,
+                            expression,
+                            vars: tested,
                         },
                         _,
-                    ) if is_same => Known::Yes {
+                    ) if is_same && is_in(tested) => Known::Yes {
                         test: *test,
                         expression: *expression,
                         vars: vars.clone(),
                     },
                     (Known::Yes { .. }, Known::No) => Known::Perhaps(Doubt::default()),
-                    (Known::Yes { .. }, _) => now.clone(),
-                    _ => said.clone(),
+                    (_, Known::No) => said.clone(),
+                    _ => now.clone(),
                 })
                 .collect();
             // Values that have a name only since then.

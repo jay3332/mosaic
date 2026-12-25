@@ -745,6 +745,7 @@ impl Writer {
         };
         self.here.route = Some(route);
         self.here.loops = 0;
+        self.here.outside = self.foci.len();
         let changes = |w: &Self| -> Vec<u32> { w.vars.iter().map(|var| var.changes).collect() };
         let before = changes(self);
         self.line("defer {");

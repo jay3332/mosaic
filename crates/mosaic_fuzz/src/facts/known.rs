@@ -63,25 +63,29 @@ impl Writer {
     /// changed the value after it was read, they are two different ones, but they look the same.
     pub fn holds(&mut self, focus: usize) {
         self.tests += 1;
-        let known = Known::Yes {
-            test: self.tests,
-            expression: self.expression,
-            vars: self.foci[focus].place.vars.clone(),
-        };
-        let (value, is_old) = self.stands_for(focus);
+        let (value, doubt) = self.stands_for(focus);
         for other in 0..self.foci.len() {
-            let (other_value, other_is_old) = self.stands_for(other);
+            let (other_value, other_doubt) = self.stands_for(other);
             if other_value != value || self.is_certain(other) {
                 continue;
             }
-            if other == focus || !(is_old || other_is_old) {
-                self.facts[other] = known.clone();
-            } else if !matches!(self.facts[other], Known::Yes { .. }) {
-                self.facts[other] = Known::Perhaps(Doubt::of(Ways {
-                    same_expression: true,
-                    ..Ways::NONE
-                }));
+            let mut vars = self.foci[focus].place.vars.clone();
+            if other != focus {
+                let doubts = [doubt, other_doubt].into_iter().flatten();
+                if let Some(ways) = doubts.reduce(Ways::or) {
+                    if !matches!(self.facts[other], Known::Yes { .. }) {
+                        self.facts[other] = Known::Perhaps(Doubt::of(ways));
+                    }
+                    continue;
+                }
+                // It is known only through the value that both stand for.
+                vars.extend(&self.foci[value].place.vars);
             }
+            self.facts[other] = Known::Yes {
+                test: self.tests,
+                expression: self.expression,
+                vars,
+            };
         }
     }
 
@@ -92,16 +96,23 @@ impl Writer {
         }
     }
 
-    /// What a name stands for, as long as nothing in that has changed since, and whether the expression of a name has changed it.
-    fn stands_for(&self, mut focus: usize) -> (usize, bool) {
-        let mut is_old = false;
+    /// What a name stands for, as long as nothing in that has changed since. If that isn't sure, says in which ways it may not: the
+    /// expression of the name may have changed the value, and in a `defer` the checker of today forgets what names around it stand for.
+    fn stands_for(&self, mut focus: usize) -> (usize, Option<Ways>) {
+        let mut doubt = None;
         while let Some((of, changes)) = self.foci[focus].name_of
             && changes == self.changes_of(of)
         {
-            is_old |= self.foci[focus].is_old;
+            let is_old = self.foci[focus].is_old;
+            if is_old || focus < self.here.outside {
+                doubt = Some(Ways {
+                    same_expression: is_old || doubt.is_some_and(|ways: Ways| ways.same_expression),
+                    ..Ways::NONE
+                });
+            }
             focus = of;
         }
-        (focus, is_old)
+        (focus, doubt)
     }
 
     /// How often something may have changed a value in the text so far.
