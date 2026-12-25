@@ -22,7 +22,7 @@ func demo() -> string {
 | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
 | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `#"\d+ "$5""#` where nothing is special, `'x'`, `true` |
 | `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb`, `0kb` (`0b…` begins a binary number) |
-| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
+| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")`; `asset.text("notes.md")` is the text of a file of the package |
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 

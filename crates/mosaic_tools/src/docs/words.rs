@@ -190,6 +190,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "app",
         "materialapp navhost navigationstack routerview gorouter",
     ),
+    ("asset.names", "list folder directory files readdir glob"),
+    ("asset.text", "read file include embed raw content"),
     ("async", "promise future concurrent"),
     (
         "async computed",

@@ -1,6 +1,6 @@
 //! The server: takes messages in the order in which they come, answers them, and checks packages when they have changed.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
+use mosaic_check::{LOOK_STACK, Seen};
 
 use crate::analysis::{Background, Done, Job};
 use crate::completion::Offered;
@@ -28,6 +28,9 @@ const PAUSE: Duration = Duration::from_millis(25);
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
+
+/// What clients are asked for to hear of files.
+const WATCHING: &str = "workspace/didChangeWatchedFiles";
 
 /// Something that the server has to do.
 pub(crate) enum Event {
@@ -105,6 +108,7 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
+        watched: BTreeSet::new(),
     };
     server.run(&incoming)
 }
@@ -169,6 +173,8 @@ pub(crate) struct Server<W> {
     state: State,
     /// Packages for which others are being fetched, or were.
     fetching: HashSet<u64>,
+    /// Patterns for the files that `asset` names, which the client watches.
+    watched: BTreeSet<String>,
 }
 
 impl<W: Write> Server<W> {
@@ -435,15 +441,12 @@ impl<W: Write> Server<W> {
             .filter(is_new)
             .filter_map(|u| uri::to_path(u))
             .collect();
-        if changed.is_empty() {
-            return;
-        }
         for package in self.packages.iter_mut() {
             let folders = package.workspace().map(|w| w.loaded().packages.iter());
             let is_inside = folders.is_some_and(|mut folders| {
                 folders.any(|p| p.git.is_none() && changed.iter().any(|c| c.starts_with(&p.folder)))
             });
-            if is_inside {
+            if is_inside || package.is_outdated() {
                 package.refresh();
                 self.fetching.remove(&package.number);
             }
@@ -456,18 +459,51 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
-        let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }],
-        };
+        self.watch_files("mosaic-files", [files])
+    }
+
+    fn watch_files<'g>(
+        &mut self,
+        id: &str,
+        patterns: impl IntoIterator<Item = &'g str>,
+    ) -> io::Result<()> {
+        let patterns = patterns.into_iter();
+        let watchers: Vec<_> = patterns
+            .map(|pattern| obj! { "globPattern" => pattern })
+            .collect();
         let registration = obj! {
-            "id" => "mosaic-files",
-            "method" => "workspace/didChangeWatchedFiles",
-            "registerOptions" => watchers,
+            "id" => id,
+            "method" => WATCHING,
+            "registerOptions" => obj! { "watchers" => watchers },
         };
         self.ask(
             "client/registerCapability",
             obj! { "registrations" => vec![registration] },
         )
+    }
+
+    /// Lets the client watch the files that `asset` names, when they are other ones than before.
+    fn watch_assets(&mut self) -> io::Result<()> {
+        if !self.client.watches_files {
+            return Ok(());
+        }
+        let packages = self.packages.iter();
+        let patterns: BTreeSet<String> = packages.flat_map(|p| p.seen()).map(pattern).collect();
+        if patterns == self.watched {
+            return Ok(());
+        }
+        let id = "mosaic-assets";
+        if !self.watched.is_empty() {
+            let registration = obj! { "id" => id, "method" => WATCHING };
+            // The protocol writes it like that.
+            let registrations = obj! { "unregisterations" => vec![registration] };
+            self.ask("client/unregisterCapability", registrations)?;
+        }
+        if !patterns.is_empty() {
+            self.watch_files(id, patterns.iter().map(String::as_str))?;
+        }
+        self.watched = patterns;
+        Ok(())
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
@@ -543,6 +579,10 @@ impl<W: Write> Server<W> {
         if let Some(old) = package.set_full(done.changes, analysis) {
             self.background.free(old);
         }
+        if package.is_outdated() {
+            // A file has changed while it was checked.
+            package.refresh();
+        }
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
@@ -550,6 +590,7 @@ impl<W: Write> Server<W> {
             self.published
                 .update(&self.packages, done.package, &self.documents, &self.client);
         self.publish(messages)?;
+        self.watch_assets()?;
         let documents = self.documents.values();
         let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
         if !is_current || !is_other && own.count() < 2 {
@@ -570,4 +611,22 @@ impl<W: Write> Server<W> {
         }
         Ok(())
     }
+}
+
+/// A pattern for the changes of a file, or of the files in a folder. It ends like the path does, so there are few others that it fits.
+fn pattern(seen: &Seen) -> String {
+    let parts: Vec<_> = seen.place().iter().rev().take(2).collect();
+    let mut pattern = "**".to_owned();
+    for part in parts.into_iter().rev() {
+        pattern.push('/');
+        // What has a meaning in a pattern becomes one character that fits everything.
+        pattern.extend(part.to_string_lossy().chars().map(|c| match c {
+            '*' | '?' | '[' | ']' | '{' | '}' | '\\' | '/' => '?',
+            c => c,
+        }));
+    }
+    if seen.is_folder() {
+        pattern.push_str("/*");
+    }
+    pattern
 }
