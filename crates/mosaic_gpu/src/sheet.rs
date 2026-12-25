@@ -38,6 +38,8 @@ struct Room {
     texture: Option<Texture>,
     width: u32,
     height: u32,
+    /// For how many frames it has been much larger than what they needed.
+    idle: u32,
 }
 
 impl Room {
@@ -61,8 +63,6 @@ struct Page {
     rest: u32,
     /// What this frame needs.
     needs: (u32, u32),
-    /// How long that has been much less than there is.
-    idle: u32,
 }
 
 /// Textures that are filled from the top in rows.
@@ -138,12 +138,12 @@ impl Sheet {
             let room = &mut page.room;
             let (has, needs) = (room.width * room.height, width * height);
             let fits = room.fits(page.needs);
-            page.idle = if fits && has > needs.saturating_mul(4).max(256 * 256) {
-                page.idle + 1
+            room.idle = if fits && has > needs.saturating_mul(4).max(256 * 256) {
+                room.idle + 1
             } else {
                 0
             };
-            if fits && page.idle < PATIENCE {
+            if fits && room.idle < PATIENCE {
                 continue;
             }
             // What fitted before may come again. But something wide after something tall must not need both.
@@ -157,7 +157,6 @@ impl Sheet {
             room.free(device);
             let round = |v: u32| v.next_multiple_of(64).min(self.limit);
             (room.width, room.height) = (round(width), round(height));
-            page.idle = 0;
             if needs > 0 {
                 let info = TextureInfo::new(room.width, room.height, format);
                 room.texture = Some(device.texture(&info));
@@ -206,8 +205,8 @@ mod tests {
             frame(2800, 120, &mut device);
             frame(500, 1800, &mut device);
         }
-        assert_eq!(device.made, 2);
-        assert!(device.bytes() < 4 * (2816 * 128 + 512 * 1856 + 1));
+        let both = 4 * (2816 * 128 + 512 * 1856);
+        assert_eq!((device.made, device.bytes()), (2, both));
         // One of them is closed.
         for _ in 0..PATIENCE {
             frame(500, 1800, &mut device);
@@ -218,6 +217,24 @@ mod tests {
             frame(500 + 10 * i, 1800 - 10 * i, &mut device);
         }
         assert!(device.made < 20, "{}", device.made);
+    }
+
+    /// A window that was large doesn't keep that because another one needs something else in between.
+    #[test]
+    fn each_texture_becomes_smaller_by_itself() {
+        let mut device = Fake::new();
+        let mut sheet = Sheet::default();
+        let mut frame = |width: usize, height: usize, device: &mut Fake| {
+            sheet.begin(width as u32, 16384);
+            sheet.place(width, height);
+            sheet.prepare(Format::Rgba8, device);
+        };
+        for i in 0..2 * PATIENCE {
+            let (width, height) = if i < 10 { (3800, 1000) } else { (800, 60) };
+            frame(width, height, &mut device);
+            frame(500, 1800, &mut device);
+        }
+        assert!(device.bytes() < 4 * 1024 * 2048, "{}", device.bytes());
     }
 
     #[test]

@@ -22,23 +22,32 @@ struct Counting;
 
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    /// What this thread has now. Other tests run at the same time, so the memory of the process says little.
+    static BYTES: Cell<isize> = const { Cell::new(0) };
+}
+
+fn count(more: usize, less: usize) {
+    BYTES.with(|n| n.set(n.get() + more as isize - less as isize));
 }
 
 // SAFETY: the system's allocator does the work.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         ALLOCATIONS.with(|n| n.set(n.get() + 1));
+        count(layout.size(), 0);
         // SAFETY: the caller promises the same.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
+        count(0, layout.size());
         // SAFETY: the caller promises the same.
         unsafe { System.dealloc(p, layout) }
     }
 
     unsafe fn realloc(&self, p: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         ALLOCATIONS.with(|n| n.set(n.get() + 1));
+        count(size, layout.size());
         // SAFETY: the caller promises the same.
         unsafe { System.realloc(p, layout, size) }
     }
@@ -336,4 +345,31 @@ fn a_lost_context_says_so() {
     assert_eq!(gpu.with_renderer(|_| ()), Err(Lost));
     let again = common::gpu().unwrap();
     assert!(again.picture(9, 9, |p| things.draw(p, 1.0)).is_ok());
+}
+
+/// Whoever stops in the middle of each picture doesn't collect what was meant for the graphics processor.
+#[test]
+fn pictures_that_are_never_finished_leave_nothing() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let mut things = Things::new();
+    let all = IRect::new(0, 0, WIDTH as i32, HEIGHT as i32);
+    let mut marks = Vec::new();
+    for i in 0..450 {
+        // Something new in each of them.
+        let mut letter = Path::new();
+        letter.move_to(Point::new(0.0, 0.0));
+        letter.line_to(Point::new(90.0, i as f32 * 0.2));
+        letter.line_to(Point::new(45.0, 60.0));
+        letter.close();
+        things.letter = letter;
+        gpu.with_renderer(|r| things.draw(&mut r.paint(WIDTH, HEIGHT, all), 1.0))
+            .unwrap();
+        if i % 150 == 149 {
+            marks.push(BYTES.get() >> 10);
+        }
+    }
+    println!("kilobytes of this thread: {marks:?}");
+    assert!(marks[2] < marks[0] + 200, "{marks:?}");
 }
