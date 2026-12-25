@@ -76,7 +76,7 @@ export component Panel {
           let shown = if fill == .hachure && editor.fill_now == .zigzag { Fill.zigzag } else { fill }
           Choice(
             name: shown.name.replace("_", with: "-").capitalized(),
-            keys: if fill == .hachure {
+            hint: if fill == .hachure {
               "${if is_apple { "⌥" } else { "Alt" }}+click"
             } else {
               ""

@@ -137,7 +137,25 @@ export struct Stroke {
   shift: bool = false
   alt: bool = false
 
-  /// How it is written, as in "Ctrl+Shift+G".
+  /// The same for menus and tooltips, which write it as the system does.
+  computed shortcut: Shortcut = run(() => {
+    let named: NamedKey = match key {
+      case "Up" => .up
+      case "Down" => .down
+      case "Left" => .left
+      case "Right" => .right
+      case "Enter" => .enter
+      case "Escape" => .escape
+      case "Delete" => .delete
+      case "Backspace" => .backspace
+      case "PageUp" => .page_up
+      case "PageDown" => .page_down
+      case _ => return Shortcut(key, command: control, shift: shift, alt: alt)
+    }
+    return .key(named, command: control, shift: shift, alt: alt)
+  })
+
+  /// How it is written in the help, as in "Ctrl+Shift+G".
   func text(is_apple: bool) -> string {
     let name = match key {
       case "Up" => "↑"
@@ -275,11 +293,11 @@ export func command_for(stroke: Stroke, is_apple: bool) -> Command? {
   return shortcuts(is_apple).find(s => s.1.plain == wanted || s.1 == wanted)?.0
 }
 
-/// How the keys of a command are written, for menus.
-export func keys_of(command: Command, is_apple: bool) -> string = if let .tool(tool) = command {
-  tool.letters[0]
+/// The keys of a command, for menus and tooltips.
+export func keys_of(command: Command, is_apple: bool) -> Shortcut? = if let .tool(tool) = command {
+  .types(tool.letters[0].lower())
 } else {
-  shortcuts(is_apple).find(s => s.0 == command)?.1.text(is_apple) ?? ""
+  shortcuts(is_apple).find(s => s.0 == command)?.1.shortcut
 }
 
 func on_pc(stroke: Stroke) -> Command? = command_for(stroke, is_apple: false)
@@ -315,7 +333,10 @@ test "no two commands have the same keys" {
 }
 
 test "keys are written as people know them" {
-  expect keys_of(.to_front, is_apple: false) == "Ctrl+Shift+]"
-  expect keys_of(.ungroup, is_apple: true) == "⌘⇧G"
-  expect keys_of(.align_top, is_apple: false) == "Ctrl+Shift+↑" && keys_of(.bind_text, is_apple: false) == ""
+  expect Stroke("]", control: true, shift: true).text(is_apple: false) == "Ctrl+Shift+]"
+  expect Stroke("g", control: true, shift: true).text(is_apple: true) == "⌘⇧G"
+  expect keys_of(.to_front, is_apple: false) == Shortcut("]", shift: true)
+  expect keys_of(.align_top, is_apple: false) == .key(.up, command: true, shift: true)
+  expect keys_of(.tool(.rectangle), is_apple: false) == .types("r")
+    && keys_of(.bind_text, is_apple: false) == none
 }
