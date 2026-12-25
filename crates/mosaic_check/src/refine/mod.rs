@@ -66,6 +66,7 @@
 mod answer;
 mod constant;
 mod encode;
+mod example;
 mod facts;
 mod interval;
 mod look;

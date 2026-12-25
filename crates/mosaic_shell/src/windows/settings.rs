@@ -76,7 +76,7 @@ fn is_dark() -> bool {
     result == 0 && light == 0
 }
 
-fn language() -> Option<String> {
+pub(super) fn language() -> Option<String> {
     let (mut count, mut len) = (0, 0);
     // SAFETY: first asks for the length, then gives as much room.
     let list = unsafe {

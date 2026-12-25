@@ -1,5 +1,6 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
+use super::testing::{RENDER, TIME};
 use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
@@ -140,6 +141,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("useId", "random.id()", ""),
     near("useRouter", "router", PAGES),
     near("useNavigate", "router", PAGES),
+    near("navigate", "router.push(\"…\")", PAGES),
     near(
         "useQuery",
         "async computed",
@@ -282,6 +284,11 @@ pub(super) const VALUES: &[Foreign] = &[
     near("format", "\"$x\"", TEXT),
     near("sprintf", "\"$x\"", TEXT),
     near("range", "0..<n", RANGE),
+    near(
+        "stride",
+        "0..<n",
+        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 … }`.",
+    ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),
     near("sorted", "items.sorted()", ""),
@@ -308,6 +315,17 @@ pub(super) const VALUES: &[Foreign] = &[
     like("abort", "panic"),
     near("todo", "panic(\"not written yet\")", ""),
     near("assert", "expect x == 1", CHECK),
+    near("assertEq", "expect x == 1", EXPECT),
+    near("assertEqual", "expect x == 1", EXPECT),
+    near("assertEquals", "expect x == 1", EXPECT),
+    near("assertTrue", "expect x == 1", EXPECT),
+    near("XCTAssertEqual", "expect x == 1", EXPECT),
+    near("render", "render Counter()", RENDER),
+    near("mount", "render Counter()", RENDER),
+    near("shallow", "render Counter()", RENDER),
+    near("screen", "render Counter()", RENDER),
+    near("FakeClock", "TestClock()", TIME),
+    near("useFakeTimers", "TestClock()", TIME),
     near("precondition", "panic(\"…\")", CHECK),
     near("require", "panic(\"…\")", CHECK),
     near("Ok", ".ok(value)", OK),

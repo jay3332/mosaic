@@ -244,7 +244,7 @@ fn read_appearance(mtm: MainThreadMarker) -> Appearance {
             dark: best.is_some_and(|b| *b == *NSAppearanceNameDarkAqua),
             reduced_motion: msg_send![&workspace, accessibilityDisplayShouldReduceMotion],
             high_contrast: msg_send![&workspace, accessibilityDisplayShouldIncreaseContrast],
-            language: language(),
+            language: language().unwrap_or_else(|| "en".into()),
             // TODO: `accent`, from `NSColor.controlAccentColor`.
             ..Appearance::default()
         }
