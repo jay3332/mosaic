@@ -9,7 +9,7 @@ use crate::js::Stmt;
 use crate::js::tree::{Prop, StmtKind};
 
 /// Contexts that stand for settings of the window.
-const SETTINGS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
+const SETTINGS: [&str; 5] = ["dark", "motion", "reduced_motion", "direction", "theme"];
 
 impl<'p> Gen<'p> {
     /// Exports the tests as a list of `[name, function, with]`, and what runs one: `runTest(test[1], test[2])`.
