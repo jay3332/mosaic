@@ -672,7 +672,7 @@ def others(files):
     yield node("runtime in browsers", files, "bench/web", ["node", ROOT / "crates/mosaic_js/runtime/tests/run.mjs"])
     yield node(
         "benchmark in browsers", files, "bench/web", ["node", "run.mjs", "--only", "size,check", "--out", KEPT / "benchmark"],
-        before=[["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
+        before=[["mkdir", "-p", KEPT / "benchmark"], ["node", ROOT / "crates/mosaic_js/runtime/build.mjs"]],
     )
     yield node("client of the server for agents", files, "crates/mosaic_mcp/tests/client", [*test, "client.test.mjs"], server)
     yield script("css", files, ["node", "tests/css/compare.js"])
@@ -735,7 +735,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=3, help="how many parts run beside each other (3)")
     parser.add_argument("--show", metavar="CASE", help="only show all that a case of the chosen parts said")
     arguments = parser.parse_args()
-    if arguments.show:
+    if arguments.show is not None:
         return show(arguments.parts, arguments.show)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
