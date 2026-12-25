@@ -114,7 +114,7 @@ const g: int = .dot
 >> type.unknown 7:12 `dot`: nothing here says which type `.dot` belongs to
 >>   note: write the type before it: `Direction.dot`
 >> type.unknown_implied 8:17 `dot`: `int` has nothing named `.dot`
->>   note: it has `.from`, `.greatest`, `.least`, `.parse` and `.zero`
+>>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
 
 ## cases and name
 enum Color2 { case red  case green }

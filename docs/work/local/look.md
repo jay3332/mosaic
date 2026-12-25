@@ -49,6 +49,7 @@ What a program can write differently after this. Everything old stays right, unl
 
 - `hide_label: bool = false` for each control with a `label`, for where the name can already be seen, such as in a `ListRow` or a table. It is still said to screen readers (site 11).
 - `NumberField` can be typed into: a value of 48 took 46 presses. It has `hint` and `error`, as `TextField` does.
+- `Slider` takes a `float`, an `int` or a `px`: `Slider(label: "Guests", low: 1, high: 12, value: bind guests)` (49). For that there is the trait `Steppable`.
 - `Field` has `named`, for a control that says the same name itself, and `label_click`, for what should happen when the label is pressed.
 - `DateField` has `week_starts`, `DateField` and `TimeField` have `placeholder`. The keys of a `Calendar` stay on days that can be chosen (ports 133).
 
@@ -57,6 +58,7 @@ What a program can write differently after this. Everything old stays right, unl
 - `Button` has `icon_end`. `icon_size` and `room` are set by `use Small` and `use Large`, so that the room beside an icon is right in each size.
 - `IconButton(active:)` is `bool?`. Only a button that can be on or off says so to screen readers. There is a `use Large` for it.
 - `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` shows only its icon.
+- `MenuButton` takes `use Primary`, `use Quiet`, `use Small` and `use Large`, and `shows:` puts something else into it than its label, such as the picture of a person (96).
 - `MenuItem(checked:)` is `bool?` for the same reason.
 
 **In front of the page**

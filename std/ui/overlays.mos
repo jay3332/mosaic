@@ -66,7 +66,10 @@ export component Popover {
         font: font.small,
         color: color.text,
         text_align: .start,
-      ) { children }
+      ) {
+        // Lists reach out as they do in a `Card`.
+        provide card_pad = space.lg { children }
+      }
     }
   }
 }
@@ -272,14 +275,23 @@ export component MenuLine {
   Box(pad_y: space.xs, pad_x: space.sm) { Divider() }
 }
 
-/// A `Button` that opens a menu with its children.
+/// A `Button` that opens a menu with its children. It takes the looks of a `Button`, but for `Danger`.
 ///
 /// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
 export component MenuButton {
+  /// What it says. With `shows`, only assistive technology says it.
   property label: string
   property icon: IconData? = none
   /// Shows only the icon, for toolbars and rows.
   property hide_label: bool = false
+  /// Stands in it instead of the label, such as the picture of a person.
+  property shows: View? = none
+  /// `use Small` and `use Large` set it.
+  property height: px = control.height
+  /// `use Small` and `use Large` set it.
+  property icon_size: px = control.icon
+  /// As in a `Button`. `use Small` and `use Large` set it.
+  property room: px = space.lg
   property children: View
   state open = false
   state width = 0px
@@ -295,6 +307,9 @@ export component MenuButton {
       IconButton(
         icon: icon ?? .ellipsis,
         label: label,
+        size: height,
+        // One that is alone is a little larger than one beside words.
+        icon_size: if height < control.height { icon_size } else { icon_size + 2px },
         expanded: open,
         when open { set background = color.hover  set color = color.text },
         on click => open = !open,
@@ -307,13 +322,17 @@ export component MenuButton {
     Button(
       icon: icon,
       icon_end: .chevron_down,
+      height: height,
+      icon_size: icon_size,
+      room: room,
+      label: if shows == none { "" } else { label },
       expanded: open,
       when open { set background = color.surface_raised.covered(color.hover) },
       on click => open = !open,
       on key(k) => open_by_key(k),
       on resize(size) => width = size.width,
     ) {
-      label
+      if let view = shows { view } else { label }
       if open {
         // What the menu keeps free at its end comes on top.
         Menu(label: label, min_width: width + space.sm, on close => open = false) { children }
@@ -409,7 +428,10 @@ component Panel {
           gap: space.lg,
           font: font.small,
           on resize(size) => length = size.height,
-        ) { children }
+        ) {
+          // Lists reach out as they do in a `Card`.
+          provide card_pad = space.xl { children }
+        }
       }
       if let buttons = actions {
         Endings(
@@ -559,7 +581,8 @@ export service toasts {
   }
 }
 
-/// Where messages from the `toasts` service appear. Put it once in the main view.
+/// Where messages from the `toasts` service appear. Put it once in the main view. Where the main button of an app stands at the bottom,
+/// `Toasts(offset_y: -(control.large + space.xl))` keeps its place free.
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {

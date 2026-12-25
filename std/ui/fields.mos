@@ -526,35 +526,57 @@ export component Segments<T: Equatable> {
   }
 }
 
-/// A number chosen by position.
-export component Slider {
+/// Numbers that a `Slider` can choose.
+export trait Steppable {
+  func as_float() -> float
+  static func from_float(value: float) -> Self
+}
+extend float: Steppable {
+  func as_float() -> float = self
+  static func from_float(value: float) -> float = value
+}
+extend int: Steppable {
+  func as_float() -> float = float(self)
+  static func from_float(value: float) -> int = value.round()
+}
+extend px: Steppable {
+  func as_float() -> float = self / 1px
+  static func from_float(value: float) -> px = value * 1px
+}
+
+/// A number chosen by position: a `float`, an `int` or a `px`.
+export component Slider<T: Steppable> {
   property label: string
-  property value: float
-  property low: float = 0.0
-  property high: float = 100.0
+  property value: T
+  property low: T = T.from_float(0.0)
+  property high: T = T.from_float(100.0)
   /// Distance between values; 0 allows any.
-  property step: float = 1.0
+  property step: T = T.from_float(1.0)
   /// The words for a value.
-  property name: (float) -> string = v => "${v.round()}"
+  property name: (T) -> string = v => "${v.as_float().round()}"
   /// Shows only the track. The label and the value are still said to assistive technology.
   property hide_label: bool = false
-  event change(value: float)
+  event change(value: T)
   state held = false
   /// It has the focus, and was last used with a key.
   state by_key = false
 
-  computed part = 1x * ((value - low) / max(high - low, 0.000001)).clamp(0.0, 1.0)
+  computed least = low.as_float()
+  computed most = high.as_float()
+  computed pace = step.as_float()
+  computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
 
   /// Goes to the nearest value that is possible.
   func put(v: float) {
-    var near = v.clamp(low, high)
-    if step > 0.0 {
-      near = (low + float(((near - low) / step).round()) * step).clamp(low, high)
+    var near = v.clamp(least, most)
+    if pace > 0.0 {
+      near = (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
     }
-    if near != value { change(near) }
+    let next = T.from_float(near)
+    if next.as_float() != value.as_float() { change(next) }
   }
   func move(by: float) {
-    put(value + by * if step > 0.0 { step } else { (high - low) / 100.0 })
+    put(value.as_float() + by * if pace > 0.0 { pace } else { (most - least) / 100.0 })
   }
 
   Column(gap: raw 6px, color: color.text, text_align: .start, when disabled { set opacity = 50% }) {
@@ -567,9 +589,9 @@ export component Slider {
     Row(
       role: .slider,
       label: label,
-      value_now: value,
-      value_min: low,
-      value_max: high,
+      value_now: value.as_float(),
+      value_min: least,
+      value_max: most,
       value_text: name(value),
       focusable: true,
       height: control.track,
@@ -584,7 +606,7 @@ export component Slider {
       on drag(d) {
         held = d.phase is .started | .moved
         by_key = false
-        put(low + (high - low) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)))
+        put(least + (most - least) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)))
       },
       on increment => move(1.0),
       on decrement => move(-1.0),
@@ -598,9 +620,9 @@ export component Slider {
         } else if k.is(.page_down) {
           move(-10.0)
         } else if k.is(.home) {
-          put(low)
+          put(least)
         } else if k.is(.end) {
-          put(high)
+          put(most)
         } else {
           return false
         }

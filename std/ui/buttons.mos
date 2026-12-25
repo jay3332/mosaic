@@ -172,3 +172,35 @@ export template Large for IconButton {
   set size = control.large
   set icon_size = 20px
 }
+
+// A `MenuButton` looks like a `Button`.
+export template Primary for MenuButton {
+  set background = color.accent
+  set color = color.on_accent
+  set border = .off
+  when hovered && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
+  when pressed && !disabled { set background = color.accent_strong  set color = color.on_accent_strong }
+}
+
+export template Quiet for MenuButton {
+  set background = .clear
+  set border = .off
+  set shadow = .off
+  when hovered && !disabled { set background = color.hover }
+  when pressed && !disabled { set background = color.press }
+}
+
+export template Small for MenuButton {
+  set height = control.small
+  set room = space.md
+  set font = font.label.with(size: 13px, line: 18px)
+  set radius = radius.sm
+  set icon_size = 14px
+}
+
+export template Large for MenuButton {
+  set height = control.large
+  set room = space.xl
+  set font = font.label.with(size: 16px, line: 24px)
+  set icon_size = 18px
+}
