@@ -98,7 +98,8 @@ impl Compiler {
                 flags.push("-flto".into());
             }
             if matches!(self.target.system, System::Linux { .. } | System::Android) {
-                let code = if options.library.is_some() {
+                // Android loads programs as libraries.
+                let code = if options.library.is_some() || self.target.system == System::Android {
                     "-fPIC"
                 } else {
                     "-fPIE"

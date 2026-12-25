@@ -137,12 +137,13 @@ impl Build<'_> {
         made: &Path,
         args: &mut Vec<String>,
     ) -> Result<(), Error> {
-        let empty = Vec::new();
+        // A program for Android is a library, too, and this is what the Java in it calls.
+        let of_android = vec!["Java_dev_mosaic_MosaicActivity_main".to_owned()];
         let names = self
             .output
             .header
             .as_ref()
-            .map_or(&empty, |header| &header.symbols);
+            .map_or(&of_android, |header| &header.symbols);
         let write = |name: &str, text: String| {
             let path = folder.join(name);
             std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
@@ -193,7 +194,7 @@ impl Build<'_> {
                     "exports.map",
                     format!("{{\nglobal:\n{}local:\n  *;\n}};\n", lines("  ", ";")),
                 )?;
-                args.retain(|arg| arg != "-shared");
+                args.retain(|arg| arg != "-shared" && arg != "-pie");
                 args.extend([
                     "-shared".to_owned(),
                     format!("-Wl,--version-script={list}"),
