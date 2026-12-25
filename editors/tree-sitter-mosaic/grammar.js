@@ -30,8 +30,10 @@ const PREC = {
   add: 8,
   multiply: 9,
   unary: 10,
-  postfix: 11,
-  pattern: 12,
+  try: 11,
+  wait: 12,
+  postfix: 13,
+  pattern: 14,
 };
 
 const HARD_KEYWORDS = [
@@ -86,7 +88,7 @@ export default grammar({
 
   supertypes: $ => [$.declaration, $.member, $.statement, $.expression, $.pattern, $.type],
 
-  inline: $ => [$._name, $._lower_name, $._any_name, $._path, $._operand],
+  inline: $ => [$._name, $._lower_name, $._any_name, $._path, $._new_type, $._operand, $._waiting],
 
   conflicts: $ => [
     // `(a, b)` is a tuple, or the parameters of a lambda when `=>` follows.
@@ -97,12 +99,7 @@ export default grammar({
 
   rules: {
     // Declarations and members come first. Statements are allowed too, so that snippets in documentation parse.
-    source_file: $ => repeat(seq(
-      choice($.declaration, $.member, $.statement),
-      optional($._end),
-    )),
-
-    _end: $ => choice($._line_break, ';'),
+    source_file: $ => lines($, choice($.declaration, $.member, $.statement)),
 
     // Names
 
@@ -120,6 +117,9 @@ export default grammar({
     scoped_identifier: $ => seq(field('scope', $._path), '.', field('name', $._any_name)),
 
     // Declarations
+
+    // Many scripts have no capital letters, and the library has structs with a small one: `float2`.
+    _new_type: $ => choice($.type_identifier, alias($.identifier, $.type_identifier)),
 
     declaration: $ => choice(
       $.import_declaration,
@@ -194,19 +194,19 @@ export default grammar({
     struct_declaration: $ => seq(
       optional($.modifiers),
       'struct',
-      // The library has some with a small letter: `float2`.
-      field('name', choice($.type_identifier, alias($.identifier, $.type_identifier))),
+      field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.struct_body),
     ),
     struct_body: $ => seq(
       '{',
-      repeat(seq(choice($.field_declaration, $._type_member), optional(choice(',', $._end)))),
+      lines($, choice($.field_declaration, $._type_member), ','),
       '}',
     ),
     field_declaration: $ => seq(
       optional('private'),
-      field('name', $._lower_name),
+      // Foreign structs have some with a capital letter.
+      field('name', $._any_name),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
     ),
@@ -215,13 +215,13 @@ export default grammar({
     enum_declaration: $ => seq(
       optional($.modifiers),
       'enum',
-      field('name', $.type_identifier),
+      field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.enum_body),
     ),
     enum_body: $ => seq(
       '{',
-      repeat(seq(choice($.enum_case, $._type_member), optional(choice(',', $._end)))),
+      lines($, choice($.enum_case, $._type_member), ','),
       '}',
     ),
     enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
@@ -247,7 +247,7 @@ export default grammar({
     trait_declaration: $ => seq(
       optional($.modifiers),
       'trait',
-      field('name', $.type_identifier),
+      field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.declaration_body),
     ),
@@ -262,7 +262,7 @@ export default grammar({
     /** What `trait`, `extend`, `layout` and `draw` hold. */
     declaration_body: $ => seq(
       '{',
-      repeat(seq(choice($._type_member, $.spec_block), optional($._end))),
+      lines($, choice($._type_member, $.spec_block)),
       '}',
     ),
 
@@ -274,20 +274,25 @@ export default grammar({
       optional($._initializer),
     ),
 
-    test_declaration: $ => seq('test', field('name', $.string), optional($.with_clause), field('body', $.block)),
+    test_declaration: $ => seq(
+      'test',
+      field('name', choice($.string, $.multiline_string)),
+      optional($.with_clause),
+      field('body', $.block),
+    ),
 
     // Components and what is like them
 
     component_declaration: $ => seq(
       optional($.modifiers),
       'component',
-      field('name', $.type_identifier),
+      field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.component_body),
     ),
     component_body: $ => seq(
       '{',
-      repeat(seq(choice($.member, $.function_declaration, $.statement), optional($._end))),
+      lines($, choice($.member, $.function_declaration, $.statement)),
       '}',
     ),
 
@@ -352,7 +357,7 @@ export default grammar({
     semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
     page_declaration: $ => seq('page', field('arguments', $.arguments)),
 
-    spec_block: $ => seq('spec', '{', repeat(seq($._spec_clause, optional($._end))), '}'),
+    spec_block: $ => seq('spec', '{', lines($, $._spec_clause), '}'),
     _spec_clause: $ => choice($.given_clause, $.assert_clause, $.budget_clause),
     given_clause: $ => seq('given', field('condition', $.expression)),
     assert_clause: $ => seq('assert', field('condition', $.expression)),
@@ -375,7 +380,7 @@ export default grammar({
     ),
     style_block: $ => seq(
       '{',
-      repeat(seq(choice($.set_rule, $.use_clause, $.when_rule), optional($._end))),
+      lines($, choice($.set_rule, $.use_clause, $.when_rule)),
       '}',
     ),
     set_rule: $ => seq('set', field('name', $._lower_name), '=', field('value', $.expression)),
@@ -395,10 +400,7 @@ export default grammar({
     ),
     theme_body: $ => seq(
       '{',
-      repeat(seq(
-        choice($.token_group, $.token_declaration, $.theme_use, $.function_declaration),
-        optional($._end),
-      )),
+      lines($, choice($.token_group, $.token_declaration, $.theme_use, $.function_declaration)),
       '}',
     ),
     token_group: $ => seq(field('name', $._lower_name), field('body', $.theme_body)),
@@ -437,7 +439,7 @@ export default grammar({
       'when',
       field('name', $._lower_name),
       '{',
-      repeat(seq($.event_handler, optional($._end))),
+      lines($, $.event_handler),
       '}',
     ),
 
@@ -456,10 +458,7 @@ export default grammar({
       field('source', $.string),
       repeat($.extern_option),
       '{',
-      repeat(seq(
-        choice($.type_declaration, $.struct_declaration, $.const_declaration, $.function_declaration),
-        optional($._end),
-      )),
+      lines($, choice($.type_declaration, $.struct_declaration, $.const_declaration, $.function_declaration)),
       '}',
     ),
     extern_option: $ => seq(field('name', $._lower_name), field('value', choice($.string, $._literal))),
@@ -471,10 +470,7 @@ export default grammar({
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $.type))),
       '{',
-      repeat(seq(
-        choice($.kernel_reference, $.kernel_impl, $.kernel_verify, $.kernel_keep, $.function_declaration),
-        optional($._end),
-      )),
+      lines($, choice($.kernel_reference, $.kernel_impl, $.kernel_verify, $.kernel_keep, $.function_declaration)),
       '}',
     ),
     kernel_reference: $ => seq('reference', choice(seq('=', field('body', $.expression)), field('body', $.block))),
@@ -492,7 +488,7 @@ export default grammar({
       'explore',
       field('component', $._path),
       '{',
-      repeat(seq(choice($.vary_clause, $.across_clause, $.judge_clause), optional($._end))),
+      lines($, choice($.vary_clause, $.across_clause, $.judge_clause)),
       '}',
     ),
     vary_clause: $ => seq('vary', $.expression),
@@ -504,10 +500,7 @@ export default grammar({
       'app',
       field('name', $.type_identifier),
       '{',
-      repeat(seq(
-        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler),
-        optional($._end),
-      )),
+      lines($, choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler)),
       '}',
     ),
     app_setting: $ => seq(
@@ -562,7 +555,7 @@ export default grammar({
 
     // Statements
 
-    block: $ => seq('{', repeat(seq($.statement, optional($._end))), '}'),
+    block: $ => seq('{', lines($, $.statement), '}'),
 
     statement: $ => choice(
       $.expression,
@@ -610,7 +603,7 @@ export default grammar({
       field('value', $.expression),
       field('body', $.block),
     ),
-    defer_statement: $ => prec.right(seq('defer', choice($.expression, $.assignment, $.block))),
+    defer_statement: $ => prec.right(seq('defer', choice($.statement, $.block))),
     expect_statement: $ => prec.right(seq('expect', $.expression)),
     go_statement: $ => seq('go', field('state', $._lower_name)),
 
@@ -629,8 +622,7 @@ export default grammar({
       $.range_expression,
       $.is_expression,
       $.unary_expression,
-      $.await_expression,
-      $.spawn_expression,
+      $._waiting,
     ),
 
     /** What can be followed by `.name`, `(…)`, `[…]` and `?`. */
@@ -643,6 +635,7 @@ export default grammar({
       $._literal,
       $.string,
       $.multiline_string,
+      alias($._raw_text, $.raw_expression),
       $.implied_member,
       $.member_expression,
       $.index_expression,
@@ -684,7 +677,8 @@ export default grammar({
       field('index', $.expression),
       ']',
     )),
-    try_expression: $ => prec(PREC.postfix, seq($._operand, '?')),
+    // `await f()?` is `(await f())?`.
+    try_expression: $ => prec(PREC.try, seq(choice($._operand, $._waiting), '?')),
 
     call_expression: $ => choice(
       prec(PREC.head, $._component_call),
@@ -717,12 +711,15 @@ export default grammar({
       alias($.when_rule, $.when_clause),
     ),
     named_argument: $ => seq(
-      field('name', $._name),
+      // Fields of foreign structs are named like this, too.
+      field('name', choice($._name, $.type_identifier)),
       ':',
       field('value', choice($.expression, $.bind_expression)),
     ),
     bind_expression: $ => seq('bind', field('target', $.expression)),
     raw_expression: $ => prec.right(seq('raw', field('value', $.expression))),
+    /** Only the text itself: `raw "a" + b` is `(raw "a") + b`. */
+    _raw_text: $ => prec(PREC.name, seq('raw', field('value', choice($.string, $.multiline_string)))),
 
     event_handler: $ => prec.right(seq(
       'on',
@@ -782,7 +779,7 @@ export default grammar({
     )),
 
     match_expression: $ => seq('match', field('value', $.expression), field('body', $.match_body)),
-    match_body: $ => seq('{', repeat(seq($.match_arm, optional($._end))), '}'),
+    match_body: $ => seq('{', lines($, $.match_arm), '}'),
     match_arm: $ => prec.right(seq(
       'case',
       field('pattern', $.pattern),
@@ -794,8 +791,9 @@ export default grammar({
       field('operator', choice('!', '-')),
       field('operand', $.expression),
     )),
-    await_expression: $ => prec(PREC.unary, seq('await', $.expression)),
-    spawn_expression: $ => prec(PREC.unary, seq('spawn', $.expression)),
+    _waiting: $ => choice($.await_expression, $.spawn_expression),
+    await_expression: $ => prec(PREC.wait, seq('await', choice($._operand, $._waiting))),
+    spawn_expression: $ => prec(PREC.wait, seq('spawn', choice($._operand, $._waiting))),
 
     binary_expression: $ => {
       /** @type {[number, string[]][]} */
@@ -921,6 +919,16 @@ export default grammar({
     module_doc_comment: $ => seq('//!', alias($._doc_text, $.doc_content)),
   },
 });
+
+/**
+ * What stands on lines of its own or between `;`, also with `;` in front of it. The scanner's line break has no text, so
+ * it can't be repeated.
+ * @param {RuleOrLiteral} item
+ * @param {string[]} between What else can separate two of them.
+ */
+function lines($, item, ...between) {
+  return repeat(choice(';', seq(item, optional(choice($._line_break, ...between)))));
+}
 
 /** @param {RuleOrLiteral} rule */
 function commaSep(rule) {

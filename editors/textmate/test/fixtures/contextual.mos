@@ -15,6 +15,10 @@ func t(state: int, on: bool, raw: A) -> int {
   for on in on { }
   if on { use }
   if state is .on { }
+  for type in types { type.name }
+  if type is .bank { "a" }
+  for service in services { service.name }
+  let as = a + as
   let d = bind
   f(bind x, on: 2, on key(k) { }, when: 3, when hovered { set x = 1 }, use Tap(1), use: 2, raw: raw 4px, render)
   g(mount, spec, semantics, page)

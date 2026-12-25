@@ -79,3 +79,9 @@ func pick(on: int) -> bool {
   //                                                         ^ variable
   //                                                            ^ constructor
 }
+
+extern js "phase.js" { struct Phase { private Night: int } }
+//                                    ^ keyword.modifier
+//                                            ^ variable.member
+const night = Phase(Night: 3)
+//                  ^ property

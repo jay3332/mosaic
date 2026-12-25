@@ -141,3 +141,39 @@ kernel id(a: int) -> int { reference = a }
     (type_identifier)
     (kernel_reference
       (identifier))))
+
+================================================================================
+Capital letters in the names of fields
+================================================================================
+
+extern js "x" { struct Phase { Night: int } }
+const a = sanitize("b", Config(ALLOWED_TAGS: ["i"]))
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (extern_declaration
+    (identifier)
+    (string
+      (string_content))
+    (struct_declaration
+      (type_identifier)
+      (struct_body
+        (field_declaration
+          (type_identifier)
+          (type_identifier)))))
+  (const_declaration
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments
+        (string
+          (string_content))
+        (call_expression
+          (type_identifier)
+          (arguments
+            (named_argument
+              (type_identifier)
+              (list
+                (string
+                  (string_content))))))))))

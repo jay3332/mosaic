@@ -622,3 +622,41 @@ service session {
         (identifier)
         (parameters)
         (block)))))
+
+================================================================================
+Names in scripts without capital letters
+================================================================================
+
+component 名 { Text("a") }
+enum 名 { case a }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))))
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)))))
+
+================================================================================
+The name of a test over several lines
+================================================================================
+
+test """a""" { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (test_declaration
+    (multiline_string
+      (string_content))
+    (block)))

@@ -278,3 +278,28 @@ page?.press()
       (identifier)
       (identifier))
     (arguments)))
+
+================================================================================
+Every statement can wait for the end
+================================================================================
+
+func f() {
+  defer return
+  defer for x in xs { a }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (defer_statement
+        (return_statement))
+      (defer_statement
+        (for_statement
+          (identifier)
+          (identifier)
+          (block
+            (identifier)))))))

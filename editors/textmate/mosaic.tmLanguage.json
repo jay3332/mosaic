@@ -294,7 +294,7 @@
             },
             {
               "name": "meta.template.expression.mosaic",
-              "begin": "\\$\\{(?=(?<code>(?:[^\"(){}\\[\\]]|\"(?:[^\"\\\\$]|\\\\.|\\$(?!\\{)|\\$\\{\\g<code>\\})*\"|\\{\\g<code>\\}|\\(\\g<code>\\)|\\[\\g<code>\\])*)\\})",
+              "begin": "\\$\\{(?=(?<code>(?:[^\"'(){}\\[\\]/]|/(?!\\*)|/\\*.*?\\*/|'(?:[^'\\\\]|\\\\.)*'|\"(?:[^\"\\\\$]|\\\\.|\\$(?!\\{)|\\$\\{\\g<code>\\})*\"|\\{\\g<code>\\}|\\(\\g<code>\\)|\\[\\g<code>\\])*)\\})",
               "beginCaptures": {
                 "0": {
                   "name": "punctuation.definition.template-expression.begin.mosaic"
@@ -1045,7 +1045,7 @@
           }
         },
         {
-          "match": "(?<![\\w.$])(service)[ \\t]+(?:(\\p{Lu}\\w*)|((?!\\p{Lu})[\\p{L}_]\\w*))(?:[ \\t]+(for)[ \\t]+(\\p{Lu}\\w*))?",
+          "match": "(?<![\\w.$])(service)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?:(\\p{Lu}\\w*)|((?!\\p{Lu})[\\p{L}_]\\w*))(?:[ \\t]+(for)[ \\t]+(\\p{Lu}\\w*))?",
           "captures": {
             "1": {
               "name": "storage.type.service.mosaic"
@@ -1065,7 +1065,7 @@
           }
         },
         {
-          "begin": "(?<![\\w.$])(type)[ \\t]+([\\p{L}_]\\w*)(?!\\s*[.(:])",
+          "begin": "(?<![\\w.$])(type)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?!\\s*[.(:])",
           "beginCaptures": {
             "1": {
               "name": "storage.type.type.mosaic"

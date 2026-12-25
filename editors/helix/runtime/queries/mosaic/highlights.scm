@@ -63,7 +63,7 @@
   view: (type_identifier) @constructor)
 
 (named_argument
-  name: (identifier) @variable.other.member)
+  name: (_) @variable.other.member)
 
 (event_handler
   event: (identifier) @function)
@@ -101,6 +101,9 @@
 (lambda_parameter
   name: (identifier) @variable.parameter)
 
+(named_type
+  name: (identifier) @variable.parameter)
+
 (lambda
   parameter: (identifier) @variable.parameter)
 
@@ -111,7 +114,7 @@
   name: (_) @constant)
 
 (field_declaration
-  name: (identifier) @variable.other.member)
+  name: (_) @variable.other.member)
 
 (property_declaration
   name: (identifier) @variable.other.member)
@@ -277,6 +280,7 @@
 
 [
   "bind"
+  "private"
   "raw"
 ] @keyword.storage.modifier
 
