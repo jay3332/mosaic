@@ -93,3 +93,15 @@ component Wide {
 >>   29:57 `self.width / 2`: this needs `self.width`, and decides how much space the content takes
 >>   24:23 `Outer`: this shares a line with others, and gets at least the space that its content takes
 >>   fix (likely): let it be narrower than its content: 29:34 `` -> `, min_width: 0px`
+
+## one of two views at the root, both correct with one change
+component Either {
+  property is_wide: bool
+  if is_wide { Box(fill: true) { Box(width: self.width / 2, height: 20px) } }
+  else { Column(fill: true) { Box(width: self.width / 3, height: 20px) } }
+}
+component Page { Row { Either(is_wide: true); "a" } }
+>> layout.cyclic 3:45 `self.width`: `self.width` is only known if the width of `Either` doesn't depend on what it shows
+>>   3:45 `self.width / 2`: this needs `self.width`, and decides how much space the content takes
+>>   6:24 `Either`: this shares a line with others, and gets at least the space that its content takes
+>>   fix (likely): let it be narrower than its content: 3:30 `` -> `, min_width: 0px`, 4:27 `` -> `, min_width: 0px`

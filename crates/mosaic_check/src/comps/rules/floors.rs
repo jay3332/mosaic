@@ -2,7 +2,7 @@
 //! with `width: self.width / 2 + 10px` would keep the row's other children from ever getting their space back.
 
 use mosaic_abi::{NodeKind, PropId};
-use mosaic_base::{Diagnostic, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{
     Attr, CellId, Code, CompId, CompUse, Component, Expr, ExprKind, Node, Program, Rule, Ty, View,
 };
@@ -206,14 +206,19 @@ impl Content<'_> {
         })
     }
 
-    /// The same for the whole content. A root view with a least width of its own doesn't ask it.
-    fn whole(&self) -> Option<Span> {
+    /// The same for the whole content, with the root view that it is in. One with a least width of its own doesn't ask its content.
+    fn whole(&self) -> Vec<(Span, Span)> {
         let has_least = |attrs: &[Attr]| attrs.iter().any(|a| a.prop == PropId::MinWidth);
-        roots(self.comp).into_iter().find_map(|view| match view {
-            View::Node(node) if !has_least(&node.attrs) => self.inside(node),
-            View::Comp(usage) if !has_least(&usage.outer) => self.inside_call(usage),
+        let needs = |view: &View| match view {
+            View::Node(node) if !has_least(&node.attrs) => Some((self.inside(node)?, node.span)),
+            View::Comp(usage) if !has_least(&usage.outer) => {
+                Some((self.inside_call(usage)?, usage.span))
+            }
             _ => None,
-        })
+        };
+        let mut found: Vec<_> = roots(self.comp).into_iter().filter_map(needs).collect();
+        found.sort_by_key(|(at, _)| at.start);
+        found
     }
 }
 
@@ -354,7 +359,8 @@ impl Checker<'_> {
                     .iter()
                     .any(|d| d.code == "layout.cyclic" && d.span == at)
             };
-            if let Some(needs) = content.whole().filter(|_| !is_reported(*at)) {
+            let needs = content.whole();
+            if !needs.is_empty() && !is_reported(*at) {
                 wide.push((of, *at, needs));
             }
         }
@@ -384,7 +390,7 @@ impl Checker<'_> {
                     && is_open(program, usage.comp, of, false, &mut layers)
             });
             if let Some((_, usage)) = call {
-                found.push(self.widens(of, at, needs, usage.span));
+                found.push(self.widens(of, at, &needs, usage.span));
             }
         }
         found
@@ -392,25 +398,21 @@ impl Checker<'_> {
             .for_each(|diagnostic| self.report(diagnostic));
     }
 
-    fn widens(&self, of: CompId, at: Span, needs: Span, call: Span) -> Diagnostic {
+    fn widens(&self, of: CompId, at: Span, needs: &[(Span, Span)], call: Span) -> Diagnostic {
         let name = self.comps[of].name;
-        let diagnostic = Diagnostic::error(
+        let edits = needs
+            .iter()
+            .map(|(_, root)| self.one_more_argument(*root, "min_width: 0px"));
+        Diagnostic::error(
             "layout.cyclic",
             at,
             format!("`self.width` is only known if the width of `{name}` doesn't depend on what it shows"),
         )
-        .label(needs, "this needs `self.width`, and decides how much space the content takes")
+        .label(needs[0].0, "this needs `self.width`, and decides how much space the content takes")
         .label(
             self.name_at(call),
             "this shares a line with others, and gets at least the space that its content takes",
-        );
-        let root = roots(&self.program.comps[of]).into_iter().next();
-        let span = match root {
-            Some(View::Node(node)) => node.span,
-            Some(View::Comp(usage)) => usage.span,
-            _ => return diagnostic,
-        };
-        let title = "let it be narrower than its content";
-        self.with_argument(diagnostic, title, span, "min_width: 0px")
+        )
+        .fix_edits(FixStatus::Likely, "let it be narrower than its content", edits.collect())
     }
 }

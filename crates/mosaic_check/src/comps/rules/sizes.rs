@@ -1,7 +1,7 @@
 //! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
 
 use mosaic_abi::PropId;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
     Program, Rule, StyleCond, Ty, View, print,
@@ -462,20 +462,15 @@ impl Checker<'_> {
         match why.kind {
             Change::Value => diagnostic.fix(FixStatus::Likely, title, why.at, ".fill"),
             Change::Add => {
-                self.with_argument(diagnostic, &title, why.at, &format!("{word}: .fill"))
+                let edit = self.one_more_argument(why.at, &format!("{word}: .fill"));
+                diagnostic.fix_edits(FixStatus::Likely, title, vec![edit])
             }
             Change::None => diagnostic,
         }
     }
 
-    /// Offers to add an argument to a call.
-    pub(super) fn with_argument(
-        &self,
-        diagnostic: Diagnostic,
-        title: &str,
-        call: Span,
-        new: &str,
-    ) -> Diagnostic {
+    /// Adds an argument to a call.
+    pub(super) fn one_more_argument(&self, call: Span, new: &str) -> Edit {
         let name = self.name_at(call);
         let rest = &self.text(call)[name.len() as usize..];
         let (at, text) = match rest.strip_prefix('(') {
@@ -492,7 +487,7 @@ impl Checker<'_> {
             }
             None => (name.at_end(), format!("({new})")),
         };
-        diagnostic.fix(FixStatus::Likely, title, at, text)
+        Edit { span: at, text }
     }
 
     /// The end of the last argument in the parentheses that start before `from`.
