@@ -516,6 +516,12 @@ component Menu {
     Box(role: .group, label: "g", expanded: if is_open { .on } else { .off })
   }
 }
+>> type.unknown_implied 10:46 `mixed`: `bool` has nothing named `.mixed`
+>>   note: a `bool` has no cases or constants
+>> type.unknown_implied 11:59 `on`: `bool` has nothing named `.on`
+>>   note: a `bool` has no cases or constants
+>> type.unknown_implied 11:72 `off`: `bool` has nothing named `.off`
+>>   note: a `bool` has no cases or constants
 
 ## views that are told whether they are open
 component A {

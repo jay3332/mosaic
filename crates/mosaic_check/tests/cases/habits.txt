@@ -44,7 +44,7 @@ component Page { Box(width: "100%", height: "auto", opacity: "50%") { "a" } }
 >> type.mismatch 1:45 `"auto"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): use `.auto`: 1:45 `"auto"` -> `.auto`
 >> type.mismatch 1:62 `"50%"`: this is a `string`, and a `Ratio` is expected
->>   fix (likely): write it without quotes: 1:62 `"50%"` -> `50%`
+>>   fix (certain): write it without quotes: 1:62 `"50%"` -> `50%`
 
 ## enum values from CSS
 component Page { Row(justify: "space-between", align: "center") { "a" }  }
