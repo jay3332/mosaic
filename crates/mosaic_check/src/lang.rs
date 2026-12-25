@@ -10,7 +10,7 @@ use crate::decl::{
     Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
-use crate::library::ASSET_MEMBERS;
+use crate::library::{ASSET_MEMBERS, MARKDOWN};
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
@@ -34,6 +34,12 @@ pub(crate) struct Lang {
     image_url: Option<FuncId>,
     /// Looks up a path that is computed.
     pub asset_opened: Option<FuncId>,
+    /// Where a file that comes with the program is, as an address in a text.
+    pub asset_address: Option<FuncId>,
+    pub markdown_files: Option<FuncId>,
+    /// What the checker makes for `markdown.files`, and the function that goes on with it.
+    pub markdown_found: Option<FuncId>,
+    pub markdown_made: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -121,6 +127,13 @@ impl Checker<'_> {
             lang.asset_bytes = module.func(Symbol::new("bytes"));
             lang.asset_value = module.func(Symbol::new("value"));
             lang.asset_opened = module.func(Symbol::new("opened"));
+            lang.asset_address = module.func(Symbol::new("asset_address"));
+        }
+        let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == MARKDOWN) {
+            lang.markdown_files = module.func(Symbol::new("files"));
+            lang.markdown_found = module.func(Symbol::new("found"));
+            lang.markdown_made = module.func(Symbol::new("made"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

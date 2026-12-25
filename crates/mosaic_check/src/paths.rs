@@ -3,6 +3,9 @@
 //! Such a call stays in the program until all code is there. Then [`mosaic_ir::opt::paths`] finds out which paths come out, [`Opener`] opens
 //! them, and [`Checker::put_files_in`] writes what was found into the program: in place of the call if there is one path, and otherwise as a
 //! table with what each path gives, in which the program looks up the path. So nothing after the checker sees a path that isn't known.
+//!
+//! Files with values need the checker, which can't be asked while something is evaluated. Those are read between two rounds: in the first one it is
+//! found out which files are wanted, and in the next one they are known. That one can want others, such as one that is named in the first.
 
 mod unknown;
 
@@ -17,6 +20,7 @@ use mosaic_ir::{Code, Const, Expr, ExprKind, FuncId, Global, GlobalId, Ty, TyId,
 
 use crate::assets::{Asset, Seen, Wanted, Written, shipped};
 use crate::checker::Checker;
+use crate::decl::ModuleId;
 use crate::hash::{Map, Set};
 use crate::project::{PackageId, Project};
 
@@ -39,6 +43,9 @@ pub(crate) struct Computed {
     pub is_choice: bool,
 }
 
+/// What a call opens: its function, the type of what it gives, and the path in a package.
+type Key = (FuncId, TyId, PackageId, String);
+
 /// Opens files whose path is computed, and remembers what each call opened.
 pub(crate) struct Opener<'a> {
     project: &'a Project,
@@ -46,13 +53,19 @@ pub(crate) struct Opener<'a> {
     funcs: Vec<FuncId>,
     /// The calls, by their places.
     calls: Map<Span, Computed>,
+    /// Some text has the address of a picture in it, which is an address only while the program runs.
+    pub has_addresses: bool,
+    /// What the checker has read between two rounds. `None` if it is wrong, which was reported.
+    read: Map<Key, Option<Expr>>,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
     /// What each path gives. `None` if it is wrong.
-    known: Map<(FuncId, TyId, PackageId, String), Option<Expr>>,
+    known: Map<Key, Option<Expr>>,
+    /// What the checker has to read, with a call that wants it.
+    wanted: BTreeMap<Key, Wish>,
     /// What each call opened, by path.
     opened: Map<Span, BTreeMap<String, (PackageId, Expr)>>,
     /// How many paths of each call are wrong.
@@ -63,12 +76,23 @@ struct State {
     problems: Vec<(Option<Span>, Diagnostic)>,
 }
 
+/// A call that opens a file with values.
+#[derive(Clone, Copy)]
+struct Wish {
+    call: Span,
+    computed: Computed,
+    /// What is outside of the library and leads to the call.
+    place: Span,
+}
+
 impl<'a> Opener<'a> {
     pub fn new(project: &'a Project) -> Self {
         Self {
             project,
             funcs: Vec::new(),
             calls: Map::default(),
+            has_addresses: false,
+            read: Map::default(),
             state: Mutex::default(),
         }
     }
@@ -84,6 +108,11 @@ impl<'a> Opener<'a> {
     /// Whether every path in the program is written out.
     pub fn is_empty(&self) -> bool {
         self.calls.is_empty()
+    }
+
+    /// Whether some path has led to a file that the checker has to read.
+    pub fn wants_more(&self) -> bool {
+        !self.state().wanted.is_empty()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -113,7 +142,7 @@ impl Files for Opener<'_> {
         let package = self.project.package_of(place.file);
         let mut state = self.state();
         let key = (opening.func, computed.ty, package, opening.path.to_owned());
-        let found = match state.known.get(&key) {
+        let found = match self.read.get(&key).or_else(|| state.known.get(&key)) {
             Some(known) => known.clone(),
             None => {
                 let written = Written {
@@ -125,6 +154,20 @@ impl Files for Opener<'_> {
                     seen_from: None,
                 };
                 state.seen.extend(written.see());
+                if computed.wanted.has_type() && written.problem().is_none() {
+                    let call = opening.span;
+                    let wish = Wish {
+                        call,
+                        computed: *computed,
+                        place,
+                    };
+                    // The calls come in any order, and what is said about the files is the same each time.
+                    let first = state.wanted.entry(key).or_insert(wish);
+                    if (call.file, call.start) < (first.call.file, first.call.start) {
+                        *first = wish;
+                    }
+                    return None;
+                }
                 let made = read(opening.func, written, &mut state.assets);
                 let found = made.map(|made| Expr::new(made, computed.ty, computed.path));
                 let found = found.map_err(|problem| self.wrong(&mut state, *problem, opening));
@@ -182,8 +225,11 @@ fn is_around(outer: Span, inner: Span) -> bool {
 
 /// How the function is called that opens something.
 pub(crate) fn called(wanted: Wanted) -> String {
+    if wanted == Wanted::Texts {
+        return "markdown.files".to_owned();
+    }
     let member = match wanted {
-        Wanted::Picture | Wanted::Icon => "",
+        Wanted::Picture | Wanted::Icon | Wanted::Texts => "",
         Wanted::Text => ".text",
         Wanted::Bytes => ".bytes",
         Wanted::Names => ".names",
@@ -205,8 +251,11 @@ pub(crate) fn read(
     match place.wanted {
         Wanted::Text => Ok(ExprKind::Const(Const::Str(place.read_text()?))),
         Wanted::Bytes => Ok(ExprKind::Const(Const::Bytes(place.read_bytes()?.into()))),
-        // This needs the type that is wanted, so it is read where the call is, and its path is always written out.
-        Wanted::Value => Ok(ExprKind::Error),
+        // These need the checker, which says itself what is wrong in them.
+        Wanted::Value | Wanted::Texts => match place.problem() {
+            Some(problem) => Err(Box::new(problem)),
+            None => Ok(ExprKind::Error),
+        },
         Wanted::Names => {
             let names = place.read_names()?.into_iter().map(constant);
             Ok(ExprKind::List(names.collect()))
@@ -238,7 +287,7 @@ impl Checker<'_> {
     /// The evaluator for constants, which opens files if some path has to be computed.
     pub fn evaluator(&self) -> Evaluator<'_> {
         let evaluator = Evaluator::new(&self.program, crate::consts::STEPS);
-        match self.opener.is_empty() {
+        match self.opener.is_empty() && !self.opener.has_addresses {
             true => evaluator,
             false => evaluator.with_files(&self.opener),
         }
@@ -251,6 +300,41 @@ impl Checker<'_> {
         }
         let effects = mosaic_ir::effects::analyze(&self.program);
         find(evaluator, &self.opener, &effects)
+    }
+
+    /// Reads the files with values that some path has led to. Then [`Self::open_files`] has to be asked again, and what it said doesn't count.
+    pub fn read_wanted(&mut self) {
+        let mut state = self.opener.state();
+        let wanted = std::mem::take(&mut state.wanted);
+        // What is wrong is found again.
+        state.known.retain(|_, known| known.is_some());
+        state.problems.clear();
+        state.wrong.clear();
+        state.opened.clear();
+        drop(state);
+        for (key, wish) in wanted {
+            let (_, ty, package, path) = &key;
+            let file = Written {
+                project: self.project,
+                package: *package,
+                path,
+                literal: wish.computed.path,
+                wanted: wish.computed.wanted,
+                seen_from: None,
+            };
+            let module = self
+                .module_of(wish.place)
+                .or_else(|| self.module_of(wish.call));
+            let found = module.and_then(|module| self.read_typed(module, file, *ty, wish.place));
+            self.opener.read.insert(key, found);
+        }
+        self.used_code();
+    }
+
+    fn module_of(&self, place: Span) -> Option<ModuleId> {
+        let mut modules = self.modules.iter_enumerated();
+        let found = modules.find(|(_, module)| module.file == place.file);
+        found.map(|(id, _)| id)
     }
 
     /// Writes what was opened into the program, and reports what went wrong.

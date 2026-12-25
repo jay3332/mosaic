@@ -156,6 +156,8 @@ fn compare(name: &str, original: &Program) {
             // Those that aren't pure belong to services.
             let is_there = match &f.body {
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
+                // A page finds a file at another address than a program on a device, on purpose.
+                FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
                 FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
@@ -379,6 +381,22 @@ fn computed_paths() {
         project.add_asset(package, path, path);
     }
     check("computed", &project);
+}
+
+/// Folders of texts. The addresses of their pictures are others in a browser, and the program knows both.
+#[test]
+fn texts_in_folders() {
+    let source = functions_of_tests(include_str!(library!("texts/main.mos")));
+    let mut project = Project::single("texts.mos", source);
+    let package = project.root().expect("the program");
+    for file in include_str!(library!("texts/files.txt"))
+        .split("// file: ")
+        .skip(1)
+    {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check("texts", &project);
 }
 
 #[test]

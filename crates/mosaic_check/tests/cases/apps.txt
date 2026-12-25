@@ -547,7 +547,6 @@ func size() -> int = form.count + same.count
 >> asset.missing 5:23 `"https://example.com/form.pdf"`: an asset is a file of the package, and this is an address
 >>   note: `http.get(…)` loads something from the web
 >> asset.constant 7:11 `asset.bytes`: `asset.bytes` is called with a path, and can't be a value itself
->>   fix (likely): write `name => asset.bytes(name)`: 7:11 `asset.bytes` -> `name => asset.bytes(name)`
 >> type.mismatch 8:19 `asset.bytes("form.pdf")`: this is a `List<uint8>`, and a `string` is expected
 
 ## paths that are computed

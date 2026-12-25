@@ -324,8 +324,6 @@ name = "Rice"
 >> asset.missing 8:35 `"dishs.json"`: the package has no file `dishs.json`
 >>   fix (likely): write `dishes.json`: 8:35 `"dishs.json"` -> `"dishes.json"`
 >> asset.type 9:38 `value("dishes.json")`: what a file is read as has to be known here, and `T` depends on who calls this
->> asset.constant 10:51 `path`: the path of a file with a value is written out, as in `asset.value<Menu>("menu.toml")`
->>   note: its type is compared with the file here; `json.decode<T>(asset.text(path))` reads JSON whose path is computed
 
 ## many mistakes
 // file: main.mos

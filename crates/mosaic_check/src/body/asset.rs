@@ -1,16 +1,18 @@
-//! `asset("logo.png")`, `asset.text("notes.md")`, `asset.bytes("form.pdf")`, `asset.names("chapters")` and `asset.value<Menu>("menu.toml")`
+//! `asset("logo.png")`, `asset.text("notes.md")`, `asset.bytes("form.pdf")`, `asset.names("chapters")` and `asset.value<Menu>("menu.toml")`, and the
+//! folder of `markdown.files<Post>("posts")`
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::json::{JsonForm, JsonForms};
 use mosaic_ir::{Const, Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{self, ArgKind};
+use mosaic_syntax::ast;
 
-use super::Body;
 use super::infer::{Called, Given};
+use super::{Body, Ret};
 use crate::assets::data::{self, Format};
 use crate::assets::{Wanted, Written, path_in, shipped};
-use crate::checker::Mention;
-use crate::decl::Structural;
+use crate::checker::{Checker, Mention};
+use crate::decl::{ModuleId, Structural, TypeParams};
+use crate::members::Env;
 use crate::paths::Computed;
 
 impl<'a> Body<'_, 'a> {
@@ -23,6 +25,7 @@ impl<'a> Body<'_, 'a> {
             of if of == lang.asset_names => Some(Wanted::Names),
             of if of == lang.asset_bytes => Some(Wanted::Bytes),
             of if of == lang.asset_value => Some(Wanted::Value),
+            of if of == lang.markdown_files => Some(Wanted::Texts),
             _ => None,
         }
     }
@@ -45,10 +48,9 @@ impl<'a> Body<'_, 'a> {
         if value.ty != TypeTable::STR || super::has_errors(value) {
             return wrong;
         }
-        let ArgKind::Value { value: written, .. } = &given.args[0].kind else {
+        let Some(mut written) = super::texts::path_argument(given.args) else {
             return wrong;
         };
-        let mut written = written;
         while let ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) = &written.kind {
             written = inner;
         }
@@ -61,9 +63,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let Some(path) = path else {
-            if wanted == Wanted::Value {
-                self.report(Diagnostic::error("asset.constant", written.span, "the path of a file with a value is written out, as in `asset.value<Menu>(\"menu.toml\")`")
-                    .note("its type is compared with the file here; `json.decode<T>(asset.text(path))` reads JSON whose path is computed"));
+            if wanted.has_type() && !self.can_be_in_a_file(called.type_args[0], given.head()) {
                 return wrong;
             }
             return self.computed_asset(func, wanted, called, given.span, written.span);
@@ -78,8 +78,8 @@ impl<'a> Body<'_, 'a> {
             seen_from: None,
         };
         self.depends_on(place);
-        if wanted == Wanted::Value {
-            let value = self.value_of_file(place, called.type_args[0], given.head());
+        if wanted.has_type() {
+            let value = self.typed_asset(place, called.ret, given.head());
             return value.unwrap_or(wrong);
         }
         match crate::paths::read(func, place, &mut self.c.assets) {
@@ -91,22 +91,20 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// The value of type `ty` that a file with data has, as a constant. Nothing if something is wrong, which is reported.
+    /// What a file or folder gives as the type `ty`, which says how it is read. Nothing if something is wrong, which is reported.
     ///
     /// `call` is what asks for it in the program.
-    pub(super) fn value_of_file(
-        &mut self,
-        file: Written<'_>,
-        ty: TyId,
-        call: Span,
-    ) -> Option<Expr> {
-        if self.c.has_error(ty) {
-            return None;
+    pub(super) fn typed_asset(&mut self, place: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
+        match place.wanted {
+            Wanted::Texts => self.texts_in(place, ty, call),
+            _ => self.value_of_file(place, ty, call),
         }
-        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
-            let part = (part != ty).then_some(part);
-            self.not_codable(ty, part, call, "read from a file");
-            return None;
+    }
+
+    /// Whether a file can have values of a type that is known here. Otherwise it is reported.
+    pub(super) fn can_be_in_a_file(&mut self, ty: TyId, call: Span) -> bool {
+        if self.c.has_error(ty) {
+            return false;
         }
         if self.c.has_params(ty) {
             let message = format!(
@@ -114,6 +112,19 @@ impl<'a> Body<'_, 'a> {
                 self.show(ty)
             );
             self.report(Diagnostic::error("asset.type", call, message));
+            return false;
+        }
+        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
+            let part = (part != ty).then_some(part);
+            self.not_codable(ty, part, call, "read from a file");
+            return false;
+        }
+        true
+    }
+
+    /// The value of a file with data, as a constant.
+    fn value_of_file(&mut self, file: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
+        if !self.can_be_in_a_file(ty, call) {
             return None;
         }
         let id = match file.read_data() {
@@ -179,7 +190,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether an object in JSON can be a value of this type.
-    fn can_be_a_table(&self, ty: TyId) -> bool {
+    pub(super) fn can_be_a_table(&self, ty: TyId) -> bool {
         match self.c.kind(ty) {
             Ty::Struct(..) => {
                 JsonForms::of(&self.c.program).form(self.c.kind(ty)) == JsonForm::Parts
@@ -205,26 +216,7 @@ impl<'a> Body<'_, 'a> {
         let (func, name) = if is_whole || address.starts_with('/') {
             (self.c.image_url(), Symbol::new(address))
         } else {
-            let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
-            // A folder outside of the package is one by itself.
-            let least = usize::from(file.project.elsewhere(file.package, folder).is_some());
-            let path = match address {
-                "" => String::new(),
-                _ => path_in(folder, least, address),
-            };
-            let picture = Written {
-                path: &path,
-                literal: place,
-                wanted: Wanted::Picture,
-                seen_from: Some(folder),
-                ..file
-            };
-            self.depends_on(picture);
-            if let Some(problem) = picture.problem() {
-                return Err(Box::new(problem));
-            }
-            let name = shipped(self.c.project, file.package, &path, &mut self.c.assets);
-            (self.c.lang.asset, name)
+            (self.c.lang.asset, self.packed(file, address, place)?)
         };
         let Some(func) = func else {
             return Ok(Expr::new(ExprKind::Error, ty, call));
@@ -233,8 +225,37 @@ impl<'a> Body<'_, 'a> {
         Ok(Expr::new(kind, ty, call))
     }
 
+    /// Lets a picture come with the program that a file calls `path`, and gives its name there.
+    pub(super) fn packed(
+        &mut self,
+        file: Written<'_>,
+        path: &str,
+        place: Span,
+    ) -> Result<Symbol, Box<Diagnostic>> {
+        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        // A folder outside of the package is one by itself.
+        let least = usize::from(file.project.elsewhere(file.package, folder).is_some());
+        let path = match path {
+            "" => String::new(),
+            _ => path_in(folder, least, path),
+        };
+        let picture = Written {
+            path: &path,
+            literal: place,
+            wanted: Wanted::Picture,
+            seen_from: Some(folder),
+            ..file
+        };
+        self.depends_on(picture);
+        if let Some(problem) = picture.problem() {
+            return Err(Box::new(problem));
+        }
+        let project = self.c.project;
+        Ok(shipped(project, file.package, &path, &mut self.c.assets))
+    }
+
     /// Notes that the program is another one when this file changes, or is there one day.
-    fn depends_on(&mut self, file: Written<'_>) {
+    pub(super) fn depends_on(&mut self, file: Written<'_>) {
         if let Some(seen) = file.see()
             && !self.c.seen.contains(&seen)
         {
@@ -269,22 +290,36 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-fn constant(text: Symbol, span: Span) -> Expr {
+impl Checker<'_> {
+    /// What a file or folder gives as the type `ty`, for a call whose path was computed. `module` is where the call is.
+    pub(crate) fn read_typed(
+        &mut self,
+        module: ModuleId,
+        file: Written<'_>,
+        ty: TyId,
+        call: Span,
+    ) -> Option<Expr> {
+        let mut body = Body::new(self, Env::module(module), TypeParams::from([]), None);
+        body.enter(Ret::Nothing, false);
+        let found = body.typed_asset(file, ty, call);
+        body.leave();
+        found
+    }
+}
+
+pub(super) fn constant(text: Symbol, span: Span) -> Expr {
     Expr::new(ExprKind::Const(Const::Str(text)), TypeTable::STR, span)
 }
 
-/// For one of the functions without a path.
-pub(super) fn not_called(wanted: Wanted, span: Span) -> Diagnostic {
+/// For one of the functions without a path. Where something else says that a function is expected, one with a path helps.
+pub(super) fn not_called(wanted: Wanted, is_expected: bool, span: Span) -> Diagnostic {
     let name = crate::paths::called(wanted);
     let message = format!("`{name}` is called with a path, and can't be a value itself");
-    if wanted == Wanted::Value {
-        return Diagnostic::error("asset.constant", span, message);
+    let problem = Diagnostic::error("asset.constant", span, message);
+    if wanted.has_type() || !is_expected {
+        return problem;
     }
     let lambda = format!("name => {name}(name)");
-    Diagnostic::error("asset.constant", span, message).fix(
-        FixStatus::Likely,
-        format!("write `{lambda}`"),
-        span,
-        lambda,
-    )
+    let title = format!("write `{lambda}`");
+    problem.fix(FixStatus::Likely, title, span, lambda)
 }

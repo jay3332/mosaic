@@ -51,7 +51,8 @@ impl<'a> Body<'_, 'a> {
             return self.claim_as_value(span, function);
         }
         if let Some(wanted) = self.takes_asset(func) {
-            self.report(super::asset::not_called(wanted, span));
+            let is_expected = function.is_some();
+            self.report(super::asset::not_called(wanted, is_expected, span));
             return self.error(span);
         }
         if self.c.lang.in_background == Some(func) {

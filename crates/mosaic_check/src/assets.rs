@@ -2,6 +2,8 @@
 //! while compiling.
 
 pub(crate) mod data;
+pub(crate) mod head;
+pub(crate) mod markdown;
 mod reading;
 #[cfg(test)]
 mod tests;
@@ -57,16 +59,24 @@ pub(crate) enum Wanted {
     Names,
     /// `asset.value<Menu>("menu.toml")`
     Value,
+    /// `markdown.files<Post>("posts")`
+    Texts,
 }
 
 impl Wanted {
     /// What the path leads to.
     fn what(self) -> &'static str {
-        if self == Self::Names {
-            "folder"
-        } else {
-            "file"
-        }
+        if self.is_folder() { "folder" } else { "file" }
+    }
+
+    /// Whether the path leads to a folder.
+    pub fn is_folder(self) -> bool {
+        matches!(self, Self::Names | Self::Texts)
+    }
+
+    /// Whether the type that is wanted says how it is read.
+    pub fn has_type(self) -> bool {
+        matches!(self, Self::Value | Self::Texts)
     }
 
     /// Whether something else at this path could be meant.
@@ -74,7 +84,7 @@ impl Wanted {
         match self {
             Self::Picture | Self::Icon => !is_folder && kind(path).is_some(),
             Self::Text | Self::Bytes => !is_folder,
-            Self::Names => is_folder,
+            Self::Names | Self::Texts => is_folder,
             Self::Value => !is_folder && data::Format::of(path).is_some(),
         }
     }
@@ -233,6 +243,11 @@ impl Project {
             return path.to_owned();
         }
         format!("{}/{path}", self.packages[package].name)
+    }
+
+    /// Whether a package has a file, and not a folder, at a path.
+    pub(crate) fn has_file(&self, package: PackageId, path: &str) -> bool {
+        self.what_is_at(package, path) == There::File
     }
 
     fn what_is_at(&self, package: PackageId, path: &str) -> There {
@@ -472,9 +487,7 @@ impl Written<'_> {
                 Wanted::Picture | Wanted::Icon => {
                     diagnostic.note("`image.url(…)` is a picture from the web")
                 }
-                Wanted::Text | Wanted::Bytes | Wanted::Names | Wanted::Value => {
-                    diagnostic.note("`http.get(…)` loads something from the web")
-                }
+                _ => diagnostic.note("`http.get(…)` loads something from the web"),
             });
         }
         let better = self.path.replace('\\', "/");
@@ -514,7 +527,7 @@ impl Written<'_> {
 
     fn missing(self) -> Option<Diagnostic> {
         let path = self.path;
-        let is_folder = self.wanted == Wanted::Names;
+        let is_folder = self.wanted.is_folder();
         match self.project.what_is_at(self.package, path) {
             There::File if !is_folder => return None,
             There::Folder if is_folder => return None,

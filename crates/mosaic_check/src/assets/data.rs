@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_ir::const_intrinsics::parse_float;
 use mosaic_ir::json::tape::{self, Tape};
 use mosaic_package::toml;
 
@@ -14,6 +15,8 @@ pub(crate) const MARK: char = '\u{feff}';
 pub(crate) enum Format {
     Json,
     Toml,
+    /// The head of a text in Markdown. No ending says this one, because there is a text below it.
+    Head,
 }
 
 impl Format {
@@ -43,6 +46,8 @@ pub(crate) enum Kind<'t> {
     Text(Cow<'t, str>),
     /// A text with half of a character in it, which only JSON can say.
     HalfText,
+    /// What has no quotes in the head of a text. The type that is wanted says whether it is a text, a number, or `true` and `false`.
+    Plain(Cow<'t, str>),
     List(Vec<Data<'t>>),
     /// An object or a table.
     Object(Vec<Entry<'t>>),
@@ -64,6 +69,9 @@ impl Kind<'_> {
             Self::Bool(_) => "a boolean",
             Self::Number(_) => "a number",
             Self::Text(_) | Self::HalfText => "a text",
+            Self::Plain(text) if matches!(&**text, "true" | "false") => "a boolean",
+            Self::Plain(text) if parse_float(text).is_some() => "a number",
+            Self::Plain(_) => "a text",
             Self::List(_) => "a list",
             Self::Object(_) => "an object",
         }
@@ -85,6 +93,7 @@ pub(crate) fn read(format: Format, file: FileId, text: &str) -> Result<Data<'_>,
                 }
             }
         }
+        Format::Head => super::head::read(file, text),
         Format::Toml => {
             let (table, errors) = toml::read_data(file, text, "asset.content");
             if !errors.is_empty() {

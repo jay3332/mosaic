@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{Idx, IndexVec, Span, Symbol};
 
-use super::constants::{LARGEST, global_order, globals_of};
+use super::constants::{global_order, globals_of, is_small};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
@@ -186,7 +186,7 @@ impl<'a> Evaluator<'a> {
         let (outcome, value) = self.value(code);
         (
             outcome,
-            value.is_some_and(|value| value.size(LARGEST).is_some()),
+            value.is_some_and(|value| is_small(&value, &code.expr)),
         )
     }
 

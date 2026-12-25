@@ -11,6 +11,7 @@ use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
+use crate::assets::Wanted;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -396,8 +397,10 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if let Some(wanted) = self.takes_asset(func) {
-            return self.asset(func, wanted, called, given);
+        match self.takes_asset(func) {
+            Some(Wanted::Texts) => return self.text_files(func, called, given),
+            Some(wanted) => return self.asset(func, wanted, called, given),
+            None => {}
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {

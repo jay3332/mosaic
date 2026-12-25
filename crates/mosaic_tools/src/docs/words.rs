@@ -334,6 +334,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("let", "variable val assign deep clone copy"),
     ("log", "console debug print"),
     ("look.dark", "mode night"),
+    (
+        "markdown.files",
+        "blog posts articles folder frontmatter front matter yaml content collection pages md",
+    ),
     ("match", "switch pattern"),
     (
         "mount",

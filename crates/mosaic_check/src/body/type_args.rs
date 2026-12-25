@@ -107,6 +107,12 @@ impl<'a> Body<'_, 'a> {
             self.report(Diagnostic::error("asset.type", given.name, message).note(note));
             return;
         }
+        if matches!(direct, Direct::To(func) if self.c.lang.markdown_files == Some(func)) {
+            let message = "nothing says what the heads of these texts are read as";
+            let note = "write the type in `< >`, as in `markdown.files<Post>(…)`: a struct with a field for each name that can stand in a head";
+            self.report(Diagnostic::error("asset.type", given.name, message).note(note));
+            return;
+        }
         let name = sig.generics[missing].name;
         let mut diagnostic = Diagnostic::error(
             "type.unknown",

@@ -261,6 +261,45 @@ fn files_with_data_are_mended() {
     assert_eq!(codes(&workspace), Vec::<&str>::new());
 }
 
+/// The same for the texts of a folder. A new one is noticed, and so is a picture that was missing.
+#[test]
+fn folders_of_texts_are_mended_and_followed() {
+    let folder = TestFolder::package(
+        "import markdown\nexport struct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n",
+    );
+    folder.write(
+        "posts/a.md",
+        "---\norder:1\n---\n![A pot](../pots/pot.png)\n",
+    );
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let mut watcher = crate::watch::Watcher::for_workspace(&workspace);
+    assert_eq!(codes(&workspace), ["asset.content", "asset.missing"]);
+    crate::fix::fix(&mut workspace, true).unwrap();
+    let text = std::fs::read_to_string(folder.join("posts/a.md")).unwrap();
+    assert_eq!(text, "---\norder: 1\n---\n![A pot](../pots/pot.png)\n");
+    assert_eq!(codes(&workspace), ["asset.missing"]);
+    watcher.changes();
+    watcher.follow(&workspace);
+
+    let mut follow = |workspace: &mut Workspace, path: &str, text: &str, noticed: &str| {
+        folder.write(path, text);
+        assert_eq!(watcher.changes(), [folder.join(noticed)], "{path}");
+        assert!(workspace.refresh().unwrap(), "{path}");
+        watcher.follow(workspace);
+    };
+    follow(&mut workspace, "pots/pot.png", "one", "pots/pot.png");
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    follow(
+        &mut workspace,
+        "posts/more/b.md",
+        "---\nordr: 1\n---\n",
+        "posts",
+    );
+    assert_eq!(codes(&workspace), ["asset.content"]);
+    follow(&mut workspace, "posts/more/b.md", "Text", "posts/more/b.md");
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+}
+
 /// Whoever waits for changes hears of files that the program is made of, and of no others.
 #[test]
 fn files_that_are_read_while_compiling() {

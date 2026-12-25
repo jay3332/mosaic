@@ -4,12 +4,15 @@
 /// everywhere, such as `parse`, and nobody wants to be offered every icon twice.
 const IMPORTED: [(&str, &str); 3] = [
     ("code", "ui.code"),
-    ("markdown", "ui.markdown"),
+    ("markdown", MARKDOWN),
     ("std.icons.all", "icons.all"),
 ];
 
 /// The module with the members of the function `asset`, which are found through it.
 pub(crate) const ASSET_MEMBERS: &str = "core.asset";
+
+/// The module with `markdown.files`, which the checker does a part of.
+pub(crate) const MARKDOWN: &str = "ui.markdown";
 
 /// How a program gets at what a module of the library exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

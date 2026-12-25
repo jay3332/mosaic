@@ -8,7 +8,7 @@ use std::sync::Arc;
 use mosaic_base::{Span, Symbol};
 
 use crate::{
-    BinaryOp, Const, Conversion, Expr, ExprKind, FuncId, Program, Ty, TyId, TypeTable,
+    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, Program, Ty, TyId, TypeTable,
     const_intrinsics::int_compare, types_util::underlying,
 };
 pub(super) use keyed::Keyed;
@@ -233,7 +233,7 @@ impl Value {
 
     fn count(&self, left: &mut usize, deep: u32) -> bool {
         let own = match self {
-            Self::Str(s) => 1 + s.len() / 32,
+            Self::Str(s) => size_of_text(s),
             _ => 1,
         };
         let (Some(rest), Some(deep)) = (left.checked_sub(own), deep.checked_sub(1)) else {
@@ -255,16 +255,28 @@ impl Value {
     }
 }
 
+/// What a text counts in the size of a value.
+pub(super) fn size_of_text(text: &str) -> usize {
+    1 + text.len() / 32
+}
+
 /// The value of an expression made only of constants and function values.
 pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
     from_expr_with(program, e, &|_| None)
 }
 
-/// The value of what a file gives, which can also have calls in it that open others.
+/// The value of what a file gives, which can also have calls in it that open others, or that give the address of a picture.
 pub(super) fn from_file(program: &Program, e: &Expr) -> Option<Value> {
+    let is_address = |func: FuncId| match &program.funcs[func].body {
+        FuncBody::Intrinsic(name) => name.as_str() == "asset_address",
+        _ => false,
+    };
     from_expr_with(program, e, &|e| match &e.kind {
         ExprKind::Call(func, types, args) if types.is_empty() => match &args[..] {
             [path] => match &path.kind {
+                ExprKind::Const(Const::Str(path)) if is_address(*func) => {
+                    Some(Value::Str(path.as_str().into()))
+                }
                 ExprKind::Const(Const::Str(path)) => Some(Value::File(*func, path.as_str().into())),
                 _ => None,
             },
