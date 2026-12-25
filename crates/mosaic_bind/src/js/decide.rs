@@ -412,7 +412,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     let is_seen = found == code::Found::Itself;
                     let root = match found {
                         code::Found::Itself => root,
-                        code::Found::InDefault => &in_default,
+                        // With `export =`, all of it is the default export already.
+                        code::Found::InDefault if root == "module" => &in_default,
+                        code::Found::InDefault => root,
                         code::Found::Nowhere => {
                             let is_value = match it.entity {
                                 Entity::Symbol(symbol) => self.types.is_value(symbol),
