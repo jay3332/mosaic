@@ -62,7 +62,8 @@ xcrun simctl install "$phone" "$app"
 
 # By itself, with what it has drawn.
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
-grep -q '^saved ' "$out/alone.log"
+# On a busy machine the last lines don't always arrive when the program ends just after them, but the file does.
+grep -q '^saved ' "$out/alone.log" || [ -s "$out/drawn.png" ]
 
 # How much the program works meanwhile, and at what if it doesn't rest. A simulated program is one of the Mac.
 watch() {
