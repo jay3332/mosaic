@@ -514,6 +514,7 @@ fn words(program: &Program, comp: &Component, e: &Expr) -> String {
             Const::Str(value) => format!("{:?}", value.as_str()),
             Const::Color(value) => format!("#{value:08x}"),
             Const::Void => "void".into(),
+            Const::Bytes(value) => format!("{} bytes", value.len()),
         },
         ExprKind::Global(id) => program.globals[*id].name.to_string(),
         ExprKind::Cell(id) => comp.cells[*id].name.to_string(),

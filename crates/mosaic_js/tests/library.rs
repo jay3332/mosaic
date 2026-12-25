@@ -311,6 +311,57 @@ fn text() {
     check("text", &Project::single("text.mos", source));
 }
 
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  var bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
+";
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    project.add_asset(package, "texts/odd.txt", ODD);
+    project.add_asset(package, "texts/empty.txt", "");
+    project.add_asset(package, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(package, "files/every.dat", every);
+    project.add_asset(package, "files/few.dat", [0, 255, 7]);
+    check("files", &project);
+}
+
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    let mut project = Project::single("contents.mos", include_str!(library!("contents/main.mos")));
+    let package = project.root().expect("the program");
+    let articles = include_str!(library!("contents/articles.json"));
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!(library!("contents/settings.toml"));
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!(library!("contents/shelf.toml"));
+    project.add_asset(package, "shelf.toml", shelf);
+    check("contents", &project);
+}
+
 #[test]
 fn private_members() {
     let mut project = Project::new();

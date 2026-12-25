@@ -7,9 +7,10 @@ use mosaic_ir::{
 
 use crate::checker::Checker;
 use crate::decl::{
-    Def, Entry, FuncInfo, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
+    Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
+use crate::library::ASSET_MEMBERS;
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
@@ -23,6 +24,14 @@ pub(crate) struct Lang {
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
     pub asset: Option<FuncId>,
+    /// The module of `asset.text`, `asset.names` and others, which are found through the function `asset`.
+    pub asset_members: Option<ModuleId>,
+    pub asset_text: Option<FuncId>,
+    pub asset_names: Option<FuncId>,
+    pub asset_bytes: Option<FuncId>,
+    pub asset_value: Option<FuncId>,
+    /// `image.url`, when something has asked for it.
+    image_url: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -83,13 +92,8 @@ impl Checker<'_> {
                     lang.lanes = Some(id);
                 }
                 Def::Module(id) => {
-                    let names = &self.modules[id].names;
-                    let func = |name| match names.get(&name).map(|e: &Entry| e.def) {
-                        Some(Def::Func(id)) => Some(id),
-                        _ => None,
-                    };
-                    lang.encode = func(sym().encode);
-                    lang.decode = func(sym().decode);
+                    lang.encode = self.modules[id].func(sym().encode);
+                    lang.decode = self.modules[id].func(sym().decode);
                 }
                 _ => {}
             }
@@ -103,13 +107,17 @@ impl Checker<'_> {
         lang.layer = opaque("Layer");
         lang.canvas = opaque("Canvas");
         let mut library = self.modules.iter().filter(|module| module.is_std);
-        lang.paint_pixels =
-            library.find_map(
-                |module| match module.names.get(&Symbol::new("paint_pixels"))?.def {
-                    Def::Func(id) => Some(id),
-                    _ => None,
-                },
-            );
+        lang.paint_pixels = library.find_map(|module| module.func(Symbol::new("paint_pixels")));
+        let is_wanted = |module: &Module| module.is_std && module.path == ASSET_MEMBERS;
+        let mut members = self.modules.iter_enumerated();
+        if let Some((id, module)) = members.find(|(_, module)| is_wanted(module)) {
+            lang.asset_members = Some(id);
+            lang.asset_text = module.func(Symbol::new("text"));
+            lang.asset_names = module.func(Symbol::new("names"));
+            lang.asset_bytes = module.func(Symbol::new("bytes"));
+            lang.asset_value = module.func(Symbol::new("value"));
+        }
+        drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();
         lang.order = lang.enums.get(&Symbol::new("Order")).copied();
         // Every declaration of the library that a runtime may ask for, in a fixed order.
@@ -119,6 +127,23 @@ impl Checker<'_> {
         structs.sort_by_key(|(_, id)| *id);
         self.program.lang = mosaic_ir::Lang { structs, enums };
         self.indexing();
+    }
+
+    /// Whether a type is `image`.
+    pub fn is_picture(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), Ty::Opaque(id) if Some(self.opaques[*id].0) == self.lang.image)
+    }
+
+    /// `image.url`, which is a member of a type and so isn't found by its name.
+    pub fn image_url(&mut self) -> Option<FuncId> {
+        if self.lang.image_url.is_none() {
+            let mut funcs = self.program.funcs.iter_enumerated();
+            let found = funcs.find(|(_, func)| {
+                matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "image.url")
+            });
+            self.lang.image_url = found.map(|(id, _)| id);
+        }
+        self.lang.image_url
     }
 
     /// Declares what `list[i]` and `map[key]` call. The library can't, because no function there has an index in `[ ]`.

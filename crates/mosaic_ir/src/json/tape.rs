@@ -1,15 +1,21 @@
 //! The parts of a JSON text, in its order.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
-use super::DEEPEST;
+/// How deep lists and objects can be nested.
+pub const DEEPEST: usize = 1000;
 
 /// What a part of a text is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Kind {
+pub enum Kind {
+    /// `null`
     Null,
+    /// `true`
     True,
+    /// `false`
     False,
+    /// `4.2`
     Number,
     /// With the `bool` telling whether there are escapes in it.
     Text(bool),
@@ -21,7 +27,7 @@ pub(super) enum Kind {
 
 impl Kind {
     /// For people.
-    pub(super) fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::Null => "null",
             Self::True | Self::False => "a boolean",
@@ -43,16 +49,25 @@ struct Part {
     next: u32,
 }
 
+/// Why a text isn't JSON.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Wrong {
+    /// The byte that can't be there. At the end of the text when something is missing.
+    pub at: usize,
+    /// What is wrong, with the line and column of that place.
+    pub message: String,
+}
+
 /// A text that is known to be JSON.
 #[derive(Debug)]
-pub(super) struct Tape<'t> {
+pub struct Tape<'t> {
     text: &'t str,
     parts: Vec<Part>,
 }
 
 impl<'t> Tape<'t> {
     /// Reads a text, or says what is wrong.
-    pub(super) fn new(text: &'t str) -> Result<Self, String> {
+    pub fn new(text: &'t str) -> Result<Self, Wrong> {
         let mut parser = Parser {
             text,
             bytes: text.as_bytes(),
@@ -64,22 +79,28 @@ impl<'t> Tape<'t> {
                 text,
                 parts: parser.parts,
             }),
-            Err(Wrong::TooDeep) => Err("lists and objects are nested too deep".to_owned()),
-            Err(Wrong::Here) => Err(parser.complaint()),
+            Err(stop) => Err(Wrong {
+                at: parser.at,
+                message: match stop {
+                    Stop::TooDeep => "lists and objects are nested too deep".to_owned(),
+                    Stop::Here => parser.complaint(),
+                },
+            }),
         }
     }
 
-    pub(super) fn kind(&self, part: usize) -> Kind {
+    /// What a part is.
+    pub fn kind(&self, part: usize) -> Kind {
         self.parts[part].kind
     }
 
     /// The part after this one and all that is in it.
-    pub(super) fn after(&self, part: usize) -> usize {
+    pub fn after(&self, part: usize) -> usize {
         self.parts[part].next as usize
     }
 
     /// The parts directly inside of a list or object. For an object, these are keys and values by turns.
-    pub(super) fn inside(&self, part: usize) -> impl Iterator<Item = usize> + use<'_, 't> {
+    pub fn inside(&self, part: usize) -> impl Iterator<Item = usize> + use<'_, 't> {
         let end = self.after(part);
         let first = (part + 1 < end).then_some(part + 1);
         std::iter::successors(first, move |at| {
@@ -88,21 +109,31 @@ impl<'t> Tape<'t> {
     }
 
     /// Keys of an object, with the parts that hold their values.
-    pub(super) fn entries(
-        &self,
-        part: usize,
-    ) -> impl Iterator<Item = (usize, usize)> + use<'_, 't> {
+    pub fn entries(&self, part: usize) -> impl Iterator<Item = (usize, usize)> + use<'_, 't> {
         self.inside(part).step_by(2).map(|key| (key, key + 1))
     }
 
+    /// Where a part is in the text: a text with its quotes, and only the bracket of a list or object.
+    pub fn place(&self, part: usize) -> Range<usize> {
+        let Part {
+            kind, start, end, ..
+        } = self.parts[part];
+        let (start, end) = (start as usize, end as usize);
+        match kind {
+            Kind::Text(_) => start - 1..end + 1,
+            Kind::List | Kind::Object => start - 1..end,
+            _ => start..end,
+        }
+    }
+
     /// A number as it is written.
-    pub(super) fn number(&self, part: usize) -> &'t str {
+    pub fn number(&self, part: usize) -> &'t str {
         let Part { start, end, .. } = self.parts[part];
         &self.text[start as usize..end as usize]
     }
 
     /// The text that a part stands for, or `None` if half of a surrogate pair is in it, which is no character.
-    pub(super) fn string(&self, part: usize) -> Option<Cow<'t, str>> {
+    pub fn string(&self, part: usize) -> Option<Cow<'t, str>> {
         let written = self.number(part);
         match self.kind(part) {
             Kind::Text(true) => unescaped(written).map(Cow::Owned),
@@ -149,7 +180,7 @@ fn unescaped(mut rest: &str) -> Option<String> {
     Some(out)
 }
 
-enum Wrong {
+enum Stop {
     /// What stands at the current place can't be there.
     Here,
     TooDeep,
@@ -163,7 +194,7 @@ struct Parser<'t> {
 }
 
 impl Parser<'_> {
-    fn whole(&mut self) -> Result<(), Wrong> {
+    fn whole(&mut self) -> Result<(), Stop> {
         // Lists and objects that haven't ended.
         let mut open: Vec<usize> = Vec::new();
         self.blank();
@@ -182,7 +213,7 @@ impl Parser<'_> {
                 self.end(part);
             } else {
                 if open.len() == DEEPEST {
-                    return Err(Wrong::TooDeep);
+                    return Err(Stop::TooDeep);
                 }
                 open.push(part);
             }
@@ -194,7 +225,7 @@ impl Parser<'_> {
                     return if self.at == self.bytes.len() {
                         Ok(())
                     } else {
-                        Err(Wrong::Here)
+                        Err(Stop::Here)
                     };
                 };
                 let close = if self.parts[around].kind == Kind::Object {
@@ -208,7 +239,7 @@ impl Parser<'_> {
                 } else if self.eat(b',') {
                     inside = true;
                 } else {
-                    return Err(Wrong::Here);
+                    return Err(Stop::Here);
                 }
             }
             self.blank();
@@ -219,47 +250,47 @@ impl Parser<'_> {
     }
 
     /// Starts a list or object, and says whether it ends at once.
-    fn open(&mut self, kind: Kind, close: u8) -> Result<bool, Wrong> {
+    fn open(&mut self, kind: Kind, close: u8) -> Result<bool, Stop> {
         self.at += 1;
         self.part(kind, self.at, self.at);
         self.blank();
         Ok(self.eat(close))
     }
 
-    fn key(&mut self) -> Result<(), Wrong> {
+    fn key(&mut self) -> Result<(), Stop> {
         if self.peek() != Some(b'"') {
-            return Err(Wrong::Here);
+            return Err(Stop::Here);
         }
         self.string()?;
         self.blank();
         if !self.eat(b':') {
-            return Err(Wrong::Here);
+            return Err(Stop::Here);
         }
         self.blank();
         Ok(())
     }
 
-    fn plain(&mut self) -> Result<(), Wrong> {
+    fn plain(&mut self) -> Result<(), Stop> {
         match self.peek() {
             Some(b'"') => self.string(),
             Some(b'-' | b'0'..=b'9') => self.number(),
             Some(b'n') => self.word("null", Kind::Null),
             Some(b't') => self.word("true", Kind::True),
             Some(b'f') => self.word("false", Kind::False),
-            _ => Err(Wrong::Here),
+            _ => Err(Stop::Here),
         }
     }
 
-    fn word(&mut self, word: &str, kind: Kind) -> Result<(), Wrong> {
+    fn word(&mut self, word: &str, kind: Kind) -> Result<(), Stop> {
         if !self.bytes[self.at..].starts_with(word.as_bytes()) {
-            return Err(Wrong::Here);
+            return Err(Stop::Here);
         }
         self.part(kind, self.at, self.at + word.len());
         self.at += word.len();
         Ok(())
     }
 
-    fn number(&mut self) -> Result<(), Wrong> {
+    fn number(&mut self) -> Result<(), Stop> {
         let start = self.at;
         self.eat(b'-');
         if !self.eat(b'0') {
@@ -276,7 +307,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn digits(&mut self) -> Result<(), Wrong> {
+    fn digits(&mut self) -> Result<(), Stop> {
         let start = self.at;
         while self.peek().is_some_and(|b| b.is_ascii_digit()) {
             self.at += 1;
@@ -284,11 +315,11 @@ impl Parser<'_> {
         if self.at > start {
             Ok(())
         } else {
-            Err(Wrong::Here)
+            Err(Stop::Here)
         }
     }
 
-    fn string(&mut self) -> Result<(), Wrong> {
+    fn string(&mut self) -> Result<(), Stop> {
         self.at += 1;
         let start = self.at;
         let mut escapes = false;
@@ -306,16 +337,16 @@ impl Parser<'_> {
                             self.at += 1;
                             for _ in 0..4 {
                                 if !self.peek().is_some_and(|b| b.is_ascii_hexdigit()) {
-                                    return Err(Wrong::Here);
+                                    return Err(Stop::Here);
                                 }
                                 self.at += 1;
                             }
                         }
-                        _ => return Err(Wrong::Here),
+                        _ => return Err(Stop::Here),
                     }
                 }
                 Some(b' '..) => self.at += 1,
-                _ => return Err(Wrong::Here),
+                _ => return Err(Stop::Here),
             }
         }
         self.part(Kind::Text(escapes), start, self.at);

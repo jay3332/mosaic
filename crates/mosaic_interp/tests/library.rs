@@ -383,6 +383,21 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
+/// Values out of files, beside what the program reads from their texts.
+#[test]
+fn contents() {
+    let source = include_str!("library/contents/main.mos");
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program");
+    let articles = include_str!("library/contents/articles.json");
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!("library/contents/settings.toml");
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!("library/contents/shelf.toml");
+    project.add_asset(package, "shelf.toml", shelf);
+    check_in(&project, "main.mos", source, "");
+}
+
 #[test]
 fn markdown() {
     check_functions("markdown.mos", include_str!("library/markdown.mos"), "");

@@ -72,6 +72,8 @@ fn questions_find_what_they_mean() {
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),
         ("parse json", "json.decode"),
+        ("embed a file", "asset.text"),
+        ("list the files of a folder", "asset.names"),
         ("random number", "random"),
         ("upload", "DropZone"),
         ("drawer", "Sheet"),
@@ -817,6 +819,7 @@ fn an_overview_of_everything() {
         "List",
         "gradient",
         "json.decode",
+        "asset.text",
         "gesture",
         "Codable",
     ] {

@@ -362,8 +362,8 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if self.c.lang.asset == Some(func) {
-            return self.asset(func, called, given);
+        if let Some(wanted) = self.takes_asset(func) {
+            return self.asset(func, wanted, called, given);
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {
@@ -439,20 +439,25 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
+        let part = self.c.culprit(ty, Structural::Codable, &self.env);
+        self.not_codable(ty, part, given.name, "turned into JSON");
+    }
+
+    /// Reports that a value of a type can't become something, because the type or a part of it isn't `Codable`.
+    pub(super) fn not_codable(&mut self, ty: TyId, part: Option<TyId>, span: Span, what: &str) {
         let shown = self.show(ty);
         let mut diagnostic = Diagnostic::error(
             "generic.bound",
-            given.name,
-            format!("a `{shown}` can't be turned into JSON, because it isn't `Codable`"),
+            span,
+            format!("a `{shown}` can't be {what}, because it isn't `Codable`"),
         );
-        let part = self.c.culprit(ty, Structural::Codable, &self.env);
         if let Some(part) = part {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
         diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
             Some(diagnostic) => diagnostic,
-            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+            None => self.c.with_bound(diagnostic, part, "Codable", span),
         };
         self.report(diagnostic);
     }

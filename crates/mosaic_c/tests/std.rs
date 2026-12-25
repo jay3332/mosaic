@@ -336,6 +336,68 @@ fn drawing() {
     assert!(count >= source.matches("\ntest \"").count(), "{count}");
 }
 
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  var bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
+";
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", source);
+    project.add_asset(app, "texts/odd.txt", ODD);
+    project.add_asset(app, "texts/empty.txt", "");
+    project.add_asset(app, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(app, "files/every.dat", every);
+    project.add_asset(app, "files/few.dat", [0, 255, 7]);
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 5, "{count}");
+}
+
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    macro_rules! file {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../mosaic_interp/tests/library/contents/",
+                $name
+            ))
+        };
+    }
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", file!("main.mos"));
+    project.add_asset(app, "articles.json", file!("articles.json"));
+    project.add_asset(app, "settings.toml", file!("settings.toml"));
+    project.add_asset(app, "shelf.toml", file!("shelf.toml"));
+    let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 14, "{count}");
+}
+
 /// The interpreter has whole tables, and the C program what is packed for it.
 #[test]
 fn texts_in_many_languages() {

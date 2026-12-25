@@ -6,10 +6,10 @@ use mosaic_ir::const_intrinsics::{
     JsonNames, json_name, parse_color, parse_date, parse_instant, parse_int, parse_time,
     parse_whole,
 };
+use mosaic_ir::json::tape::{Kind, Tape};
 use mosaic_ir::json::{JsonCase, JsonForm, JsonForms};
 use mosaic_ir::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId, TypeTable};
 
-use super::tape::{Kind, Tape};
 use crate::foreign::holds;
 use crate::{Code, Cx, Fields, Map, Set, Trap, Value};
 
@@ -27,7 +27,7 @@ pub(super) fn decode(
             cx,
         }
         .value(ty, 0),
-        Err(message) => bad(message),
+        Err(wrong) => bad(wrong.message),
     };
     match read {
         Ok(value) => Ok(Value::ok(value)),

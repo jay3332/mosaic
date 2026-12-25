@@ -256,10 +256,27 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-A module of the library whose names are too common for that, `code` with its `parts` and `markdown` with its `parse`, has to be imported, and its parts, such as `ui.markdown_blocks`, can't be.
+Three parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
 Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
+
+**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, `asset.bytes("form.pdf")` its `Bytes`, `asset.value<Menu>("menu.toml")` the value in it, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All of them are constants, and their path is a string without computed parts. It starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. All but pictures are read while compiling and are part of the program, so nothing is read while it runs. A file that is read has at most 1 MB. A text is UTF-8; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
+
+**Values in files.** `asset.value<T>` reads a file that ends with `.json` or `.toml`, and gives what `json.decode<T>` gives for the same data. `T` is written or expected, and can't depend on a type parameter of a function: otherwise it is `asset.type`. As a `const` the value is made once, and in a function at each call, like a list that is written there. A mistake is `asset.content` at its place in the file, with the call as the second place, and up to 20 of them are reported at once. A name that `T` doesn't have, a name that is there twice, and items that nobody reads are warnings with the same code, because these files are written by hand. If a name is unknown and one that is most like it is missing, that is one error, with a fix. The rest holds for the form of the file:
+
+- Lists and objects are at most 100 levels deep. JSON has no comments and no comma after the last item.
+- A TOML file is a table, so it can't be read as a list, which is `asset.type`: write `[[dishes]]` before each item, and read a struct with `dishes: List<Dish>`. A date or time without quotes is the same as with them, for `Date`, `Time`, `Instant` and `string`.
+- Where `T` has an `image`, the file has a text. An address that has `://` in it, or begins with `data:` or with `/`, is the picture at this address, as `image.url` gives it. Every other text is the path of a picture of the package, seen from this file, so that `"photo": "mug.jpg"` in `menu/dishes.json` is `asset("menu/mug.jpg")`. It is checked like that one, and comes with the program. While the program runs, JSON has no pictures: `json.decode` and `json.encode` don't take a type with an `image` in it.
+
+**Folders outside of the package** have a name in `mosaic.toml`:
+
+```toml
+[assets]
+guide = "../docs/guide"
+```
+
+All paths that begin with `guide/` lead into this folder then, for all five functions, and can't lead out of it. The name can't be that of a file or folder beside `mosaic.toml`. Only the package that is built can have `[assets]`. In a package that another one uses, it is `asset.outside`, since that one comes without what is around it, and a stranger's package has nothing to look for there.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 

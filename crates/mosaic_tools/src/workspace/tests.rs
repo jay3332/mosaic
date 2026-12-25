@@ -231,3 +231,81 @@ fn translations_are_fixed() {
     let text = std::fs::read_to_string(folder.join("languages/ja.toml")).unwrap();
     assert_eq!(text, "# Greetings\n\"Hello $name\" = \"${name}さん\"\n");
 }
+
+/// A file that `asset.value` reads is shown and mended like the modules, also one in a folder outside of the package.
+#[test]
+fn files_with_data_are_mended() {
+    let folder = TestFolder::package(
+        "struct Dish { name: string; price: float = 0.0 }\nexport const inside: List<Dish> = asset.value(\"dishes.json\")\nexport const outside: Map<string, Dish> = asset.value(\"guide/dishes.toml\")\n",
+    );
+    let place = |path: &str| folder.join(path);
+    let manifest = std::fs::read_to_string(place("mosaic.toml")).unwrap();
+    let outside = TestFolder::new(&[]);
+    let name = outside.path().file_name().unwrap().to_str().unwrap();
+    folder.write(
+        "mosaic.toml",
+        format!("{manifest}\n[assets]\nguide = \"../{name}\"\n"),
+    );
+    folder.write("dishes.json", "[{ \"name\": \"Rice\", \"prise\": 4.5, }]");
+    outside.write("dishes.toml", "[rice]\nname = \"Rice\"\nprise = 4.5\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    assert_eq!(codes(&workspace), ["asset.content", "asset.content"]);
+    crate::fix::fix(&mut workspace, true).unwrap();
+    let text = std::fs::read_to_string(place("dishes.json")).unwrap();
+    assert_eq!(text, "[{ \"name\": \"Rice\", \"price\": 4.5 }]");
+    let text = std::fs::read_to_string(outside.join("dishes.toml")).unwrap();
+    assert_eq!(text, "[rice]\nname = \"Rice\"\nprice = 4.5\n");
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+}
+
+/// Whoever waits for changes hears of files that the program is made of, and of no others.
+#[test]
+fn files_that_are_read_while_compiling() {
+    let folder = TestFolder::package(
+        "export const notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
+    );
+    folder.write("notes.md", "one");
+    folder.write("other.md", "one");
+    folder.write("chapters/a.md", "one");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let mut watcher = crate::watch::Watcher::for_workspace(&workspace);
+    // This is what is missing, so it matters when it comes.
+    assert_eq!(codes(&workspace), ["asset.missing"]);
+    folder.write("logo.png", "one");
+    assert_eq!(watcher.changes(), [folder.join("logo.png")]);
+    assert!(workspace.refresh().unwrap());
+    watcher.follow(&workspace);
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    let checked: *const Checked = workspace.checked();
+
+    // Nothing of this is in the program.
+    folder.write("other.md", "three");
+    folder.write("chapters/a.md", "three");
+    assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+    assert!(!workspace.refresh().unwrap());
+    assert_eq!(checked, workspace.checked() as *const Checked);
+
+    let text = |workspace: &Workspace| {
+        let mut globals = workspace.checked().program.globals.iter();
+        let notes = globals.find(|global| global.name.as_str().ends_with("notes"));
+        format!("{:?}", notes.unwrap().value.expr.kind)
+    };
+    for (path, noticed) in [
+        ("notes.md", "notes.md"),
+        ("chapters/b.md", "chapters"),
+        ("chapters/more/c.md", "chapters"),
+        ("logo.png", "logo.png"),
+    ] {
+        folder.write(path, "three");
+        assert_eq!(watcher.changes(), [folder.join(noticed)]);
+        assert!(workspace.refresh().unwrap(), "{path}");
+        watcher.follow(&workspace);
+        assert!(text(&workspace).contains("three"));
+        assert!(!workspace.refresh().unwrap(), "{path}");
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+    }
+    std::fs::remove_file(folder.join("notes.md")).unwrap();
+    assert_eq!(watcher.changes(), [folder.join("notes.md")]);
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["asset.missing"]);
+}

@@ -75,6 +75,48 @@ version = "1.0.0"
 
 **How to split?** By what it is about, not by kind. A file with everything about books is easier to live with than one for all structs and one for all components.
 
+## Files that aren't code
+
+A program can have texts and pictures of its own. They lie anywhere beside `src`, and a path starts at the folder with `mosaic.toml`:
+
+- `asset("covers/dune.jpg")` is a picture, as you know from [chapter 2](02-views.md).
+- `asset.text("notes/dune.md")` is the text of a file.
+- `asset.names("notes")` is a sorted list of the files in a folder and in those below it, such as `["dune.md", "old/emma.md"]`.
+- `asset.bytes("order.pdf")` are the bytes of any file.
+- `asset.value("books.json")` is the value in a file with data.
+
+They are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
+
+The last one is for lists that don't belong between the code, and that somebody else may write. The books of the shelf can stand in `books.json`:
+
+```json books.json
+[
+  { "title": "Emma", "author": "Jane Austen", "pages": 474 },
+  { "title": "Dune", "author": "Frank Herbert", "pages": 612 }
+]
+```
+
+And `src/stock.mos` reads them, so that `import stock.{shelf}` is all that `src/main.mos` needs:
+
+```mosaic src/stock.mos
+import books.{Book}
+
+export const shelf: List<Book> = asset.value("books.json")
+
+test "each book has pages" { expect shelf.all(book => book.pages > 0) }
+```
+
+The type says what has to be in the file. If a book has no `pages`, or `"pages": "many"`, `mosaic check` shows the line in `books.json`, just as if it were code. Fields with a default can be left out. A file that ends with `.toml` works as well, and is nicer for settings. If a field is an `image`, the file has the path of the picture, seen from the file: `"cover": "covers/emma.jpg"`.
+
+Files that several packages share lie outside of yours. Give their folder a name in `mosaic.toml`, and paths can begin with that:
+
+```toml
+[assets]
+guide = "../docs/guide"
+```
+
+Then `asset.text("guide/start.md")` is the text of `../docs/guide/start.md`. Only the program itself can do that, and not a package that it uses.
+
 ## Use what others have made
 
 A folder with a `mosaic.toml` is a **package**. A package can use others, from the network or from a folder beside it. They stand in `mosaic.toml`:

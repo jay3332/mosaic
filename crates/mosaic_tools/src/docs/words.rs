@@ -255,6 +255,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "app",
         "materialapp navhost navigationstack routerview gorouter param params parameters",
     ),
+    ("asset.bytes", "read file binary include embed pdf download"),
+    ("asset.names", "list folder directory files readdir glob"),
+    ("asset.text", "read file include embed raw content"),
+    ("asset.value", "read file json toml data parse load import"),
     ("async", "promise future concurrent"),
     (
         "async computed",

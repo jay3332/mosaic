@@ -7,6 +7,7 @@ use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
 
+use crate::assets::Elsewhere;
 use crate::library::{Reach, reach};
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -33,8 +34,12 @@ pub(crate) struct Package {
     pub version: String,
     /// The folder with its `mosaic.toml`, on this machine.
     pub place: Option<PathBuf>,
-    /// Files that aren't modules, for packages without a place.
-    pub assets: Vec<String>,
+    /// The same as shown in messages, with a `/` at the end or empty.
+    pub shown: String,
+    /// Files that aren't modules with what is in them, for packages without a place.
+    pub assets: Vec<(String, Arc<[u8]>)>,
+    /// `[assets]` in its `mosaic.toml`.
+    pub elsewhere: Vec<Elsewhere>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
@@ -111,7 +116,9 @@ impl Project {
             name: "std".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             place: None,
+            shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: "std/".into(),
             dependencies: Vec::new(),
             language: None,
@@ -146,7 +153,9 @@ impl Project {
             name: name.into(),
             version: UNKNOWN_VERSION.into(),
             place: None,
+            shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: folder.into(),
             dependencies: Vec::new(),
             language: None,
@@ -267,6 +276,12 @@ impl Project {
         &self.sources
     }
 
+    /// Goes on with the files that [`check`](crate::check) has found for a project before this one, such as `menu.toml`, so that its messages can
+    /// still be shown.
+    pub fn go_on_after(&mut self, before: &Self) {
+        self.sources.go_on_with(before.sources.found());
+    }
+
     /// The file with this path as messages show it.
     pub fn find(&self, path: &str) -> Option<FileId> {
         self.sources.find(path)
@@ -308,7 +323,7 @@ impl Project {
 
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
-        self.files[FileIx(file.0)].package == STD_PACKAGE
+        !SourceMap::is_found(file) && self.files[FileIx(file.0)].package == STD_PACKAGE
     }
 
     /// Tokens, comments and syntax tree of a file.

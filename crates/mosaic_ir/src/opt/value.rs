@@ -91,6 +91,10 @@ impl Value {
         Self::List(items.into())
     }
 
+    pub fn bytes(bytes: &[u8]) -> Self {
+        Self::list(bytes.iter().map(|byte| Self::Int((*byte).into())).collect())
+    }
+
     /// The items of a set, of which equal ones count once.
     pub fn set(items: impl IntoIterator<Item = Self>) -> Self {
         let mut set = Keyed::default();
@@ -242,6 +246,7 @@ pub(super) fn from_const(program: &Program, c: &Const, ty: TyId) -> Value {
         Const::Str(s) => Value::text(s.as_str()),
         Const::Color(c) => Value::Color(*c),
         Const::Void => Value::Void,
+        Const::Bytes(bytes) => Value::bytes(bytes),
     }
 }
 
@@ -324,6 +329,7 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
 /// Whether this is a constant that costs nothing to repeat.
 pub(super) fn is_scalar(e: &Expr) -> bool {
     match &e.kind {
+        ExprKind::Const(Const::Bytes(_)) => false,
         ExprKind::Const(_) | ExprKind::None => true,
         ExprKind::Convert(Conversion::Refine, v) => is_scalar(v),
         ExprKind::Variant(_, parts) => parts.is_empty(),

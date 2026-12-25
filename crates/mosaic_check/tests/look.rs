@@ -358,15 +358,13 @@ fn how_files_are_imported() {
     assert_eq!(path(axis, own).as_deref(), Some("graphs.axis"));
     assert_eq!(path(itself, own).as_deref(), Some("graphs"));
     assert_eq!(path(own, axis), None);
-    let mut files = project.files();
-    let library = files.find(|file| project.is_std(*file)).expect("a library");
-    assert_eq!(path(library, own), None);
-    let markdown = project.find("std/ui/markdown.mos").expect("Markdown");
-    assert_eq!(path(markdown, own).as_deref(), Some("markdown"));
-    let blocks = project
-        .find("std/ui/markdown_blocks.mos")
-        .expect("a part of it");
-    assert_eq!(path(blocks, own), None);
+    let of_library = |path| project.find(path).expect("a file of the library");
+    assert_eq!(path(of_library("std/core/style.mos"), own), None);
+    let markdown = path(of_library("std/ui/markdown.mos"), own);
+    assert_eq!(markdown.as_deref(), Some("markdown"));
+    assert_eq!(path(of_library("std/ui/markdown_blocks.mos"), own), None);
+    let icons = path(of_library("std/icons/all.mos"), own);
+    assert_eq!(icons.as_deref(), Some("std.icons.all"));
 }
 
 #[test]
