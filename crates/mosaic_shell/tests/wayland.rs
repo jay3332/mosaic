@@ -112,13 +112,13 @@ fn keys_accents_and_repetition() {
     let line = probe.wait_for(&["Key", "pressed: true"]);
     assert!(
         line.contains(
-            r#"named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#
+            r#"named: Character, character: "a", base: "a", text: "a", physical: KeyA, repeat: false"#
         ),
         "{line}"
     );
     user.chord(SHIFT, A);
     probe.wait_for(&["named: Shift", "shift: true"]);
-    probe.wait_for(&[r#"character: "A", text: "A""#, "shift: true"]);
+    probe.wait_for(&[r#"character: "A", base: "a", text: "A""#, "shift: true"]);
     probe.wait_for(&["Modifiers { shift: false"]);
     // An accent and a letter make one character, shown while it is composed.
     user.tap(APOSTROPHE);
@@ -131,7 +131,8 @@ fn keys_accents_and_repetition() {
     user.chord(CONTROL, C);
     let line = probe.wait_for(&["Key", "physical: KeyC", "pressed: true"]);
     assert!(
-        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        line.contains(r#"character: "c", base: "c", text: "", "#)
+            && line.contains("shortcut: true"),
         "{line}"
     );
     // Sway repeats 25 times a second after 600 ms.

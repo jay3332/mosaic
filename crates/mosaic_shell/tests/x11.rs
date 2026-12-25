@@ -158,11 +158,11 @@ fn keys_accents_and_repetition() {
     output(x.command("setxkbmap").args(["us", "-variant", "intl"]));
     let mut probe = x.probe(&[("PROBE_TEXT", "1")]);
     x.hands(&["key", "a"]);
-    probe.wait_for(&[r#"pressed: true, named: Character, character: "a", text: "a", physical: KeyA, repeat: false"#]);
+    probe.wait_for(&[r#"pressed: true, named: Character, character: "a", base: "a", text: "a", physical: KeyA, repeat: false"#]);
     x.hands(&["key", "shift+a"]);
     probe.wait_for(&["named: Shift"]);
     probe.wait_for(&[
-        r#"character: "A", text: "A", physical: KeyA"#,
+        r#"character: "A", base: "a", text: "A", physical: KeyA"#,
         "shift: true",
     ]);
     // An accent and a letter make one character.
@@ -172,7 +172,8 @@ fn keys_accents_and_repetition() {
     x.hands(&["key", "ctrl+c"]);
     let line = probe.wait_for(&["pressed: true", "physical: KeyC"]);
     assert!(
-        line.contains(r#"character: "c", text: "", "#) && line.contains("shortcut: true"),
+        line.contains(r#"character: "c", base: "c", text: "", "#)
+            && line.contains("shortcut: true"),
         "{line}"
     );
     x.hands(&["key", "Return", "Left", "F5", "BackSpace"]);
