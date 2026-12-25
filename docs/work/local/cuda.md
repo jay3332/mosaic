@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: ready
-Updated: 2026-12-25 15:20 UTC
+Updated: 2026-12-25 15:16 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`, one line in `crates/mosaic_c/src/views/pixel.rs`
 
 ## Done
