@@ -3,6 +3,7 @@
 
 mod about;
 mod agents;
+mod build;
 mod check;
 mod dependencies;
 mod languages;
@@ -78,6 +79,49 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic run examples/files.mos --target terminal",
         run: run::run,
+    },
+    Command {
+        name: "build",
+        about: "Makes something to ship",
+        details: "Builds for each target of the `app` that can be built so far, which is the web, and puts the result into `dist` in the \
+                  package, with a folder for each. A single file gets a folder with its name in there. What was built before is \
+                  replaced at the end, and only if everything worked. Files that somebody else has put there stay.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "target",
+                letter: Some('t'),
+                about: "What to build for. Without it, all targets of the app that can be built",
+                value: Some(Value::Choice(mosaic_tools::build::TARGETS)),
+            },
+            Opt {
+                name: "optimize",
+                letter: None,
+                about: "What matters most. Without it, what the app says",
+                value: Some(Value::Choice(mosaic_tools::build::LEVELS)),
+            },
+            Opt {
+                name: "out",
+                letter: Some('o'),
+                about: "The folder for the result, which has to be new, empty or from an earlier build. Without `--target`, each \
+                        target gets a folder in it",
+                value: Some(Value::Folder),
+            },
+            Opt {
+                name: "develop",
+                letter: None,
+                about: "For looking for mistakes: readable, with a map to the source",
+                value: None,
+            },
+        ],
+        example: "mosaic build examples/mail --target web",
+        run: build::build,
     },
     Command {
         name: "check",
