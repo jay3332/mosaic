@@ -1,13 +1,14 @@
 //! Values of tokens, as far as they can be known without running the program: enough to show their colors.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{FileId, Span, Symbol};
 use mosaic_check::Project;
 use mosaic_ir::const_intrinsics::color;
 use mosaic_syntax::ast::{
-    Arg, ArgKind, BinaryOp, Block, ConditionPart, Expr, ExprKind, Func, FuncBody, ItemKind,
-    NumberValue, PatternKind, StmtKind, Theme, ThemeEntry, UnaryOp, Unit,
+    Arg, ArgKind, BinaryOp, Block, ConditionPart, Expr, ExprKind, Func, FuncBody, If, ItemKind,
+    NumberValue, PatternKind, Stmt, StmtKind, Theme, ThemeEntry, UnaryOp, Unit,
 };
 
 /// Calls inside of calls, and tokens that are made from others, end somewhere.
@@ -21,11 +22,18 @@ pub struct Look<'a> {
     funcs: HashMap<Symbol, &'a Func>,
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 enum Value {
     Number(f64),
     Bool(bool),
     Color(u32),
+    Numbers(Rc<[f64]>),
+}
+
+/// How a statement ends.
+enum After {
+    Next,
+    Return(Value),
 }
 
 type Names = HashMap<Symbol, Value>;
@@ -33,13 +41,13 @@ type Names = HashMap<Symbol, Value>;
 impl<'a> Look<'a> {
     /// The theme that an app in the project uses, or the standard one.
     pub fn of(project: &'a Project) -> Self {
-        let mut themes: HashMap<Symbol, &'a Theme> = HashMap::new();
+        let mut themes: HashMap<Symbol, (&'a Theme, FileId)> = HashMap::new();
         let mut used = None;
         for file in project.files() {
             for item in &project.parsed(file).module.items {
                 match &item.kind {
                     ItemKind::Theme(theme) => {
-                        themes.entry(theme.name.name).or_insert(theme);
+                        themes.entry(theme.name.name).or_insert((theme, file));
                     }
                     ItemKind::App(app) => {
                         let theme = app.settings.iter().find(|(name, _)| name.name == "theme");
@@ -54,12 +62,12 @@ impl<'a> Look<'a> {
         let base = Symbol::new("Base");
         let mut chain = Vec::new();
         let mut next = Some(used.unwrap_or(base));
-        while let Some(theme) = next.and_then(|name| themes.get(&name)) {
+        while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {
             // A theme that extends itself is a mistake that others tell.
             if chain.len() > themes.len() {
                 break;
             }
-            chain.push(*theme);
+            chain.push((theme, file));
             next = match &theme.base {
                 Some(path) => path.parts.last().map(|name| name.name),
                 None => (theme.name.name != base).then_some(base),
@@ -70,7 +78,13 @@ impl<'a> Look<'a> {
             names: Vec::new(),
             funcs: HashMap::new(),
         };
-        for theme in chain.into_iter().rev() {
+        for (theme, file) in chain.into_iter().rev() {
+            // Functions of a theme can call those beside it.
+            for item in &project.parsed(file).module.items {
+                if let ItemKind::Func(func) = &item.kind {
+                    look.funcs.entry(func.name.name).or_insert(func);
+                }
+            }
             for entry in &theme.entries {
                 match entry {
                     ThemeEntry::Func(func) => {
@@ -130,17 +144,25 @@ impl<'a> Look<'a> {
             }
             ExprKind::Bool(value) => Value::Bool(*value),
             ExprKind::Color(color) => Value::Color(*color),
+            // The type isn't known here, but only colors are asked for.
+            ExprKind::Implied(name) => constant(name.name)?,
             ExprKind::Paren(e) => of(e)?,
-            ExprKind::Name(name) => *names.get(name)?,
+            ExprKind::Name(name) => names.get(name)?.clone(),
+            ExprKind::List(items) => {
+                let number = |e| match of(e)? {
+                    Value::Number(n) => Some(n),
+                    _ => None,
+                };
+                Value::Numbers(items.iter().map(number).collect::<Option<_>>()?)
+            }
+            ExprKind::Index(list, at) => match (of(list)?, of(at)?) {
+                (Value::Numbers(list), Value::Number(at)) => Value::Number(*list.get(at as usize)?),
+                _ => return None,
+            },
             ExprKind::Member { object, name, .. } => match &object.kind {
                 ExprKind::Name(group) if !names.contains_key(group) => {
                     if group.as_str() == "Color" {
-                        return Some(Value::Color(match name.name.as_str() {
-                            "white" => 0xffff_ffff,
-                            "black" => 0x0000_00ff,
-                            "clear" => 0,
-                            _ => return None,
-                        }));
+                        return constant(name.name);
                     }
                     let value = self.tokens.get(&(*group, name.name))?;
                     self.value(value, &Names::new(), depth + 1)?
@@ -154,13 +176,9 @@ impl<'a> Look<'a> {
             },
             ExprKind::Binary(op, a, b) => binary(*op, of(a)?, of(b)?)?,
             ExprKind::If(it) => {
-                let [ConditionPart::Expr(cond)] = it.cond.parts.as_slice() else {
-                    return None;
-                };
-                let branch = match of(cond)? {
-                    Value::Bool(true) => &it.then,
-                    Value::Bool(false) => it.or_else.as_ref()?,
-                    _ => return None,
+                let branch = match self.branch(it, names, depth + 1)? {
+                    true => &it.then,
+                    false => it.or_else.as_ref()?,
                 };
                 self.block(branch, names, depth + 1)?
             }
@@ -169,12 +187,15 @@ impl<'a> Look<'a> {
                 let args = call.args.as_deref().unwrap_or_default();
                 match &call.callee.kind {
                     ExprKind::Name(name) => self.call(*name, args, names, depth + 1)?,
-                    ExprKind::Member { object, name, .. } => {
-                        let Value::Color(on) = of(object)? else {
-                            return None;
-                        };
-                        self.method(on, name.name.as_str(), args, names, depth + 1)?
-                    }
+                    ExprKind::Member { object, name, .. } => match of(object)? {
+                        Value::Color(on) => {
+                            self.method(on, name.name.as_str(), args, names, depth + 1)?
+                        }
+                        Value::Number(on) => {
+                            self.of_number(on, name.name.as_str(), args, names, depth + 1)?
+                        }
+                        _ => return None,
+                    },
                     _ => return None,
                 }
             }
@@ -184,22 +205,115 @@ impl<'a> Look<'a> {
 
     fn block(&self, block: &Block, names: &Names, depth: usize) -> Option<Value> {
         let mut names = names.clone();
-        for stmt in &block.stmts {
-            match &stmt.kind {
+        let (last, before) = block.stmts.split_last()?;
+        if let After::Return(value) = self.run(before, &mut names, depth)? {
+            return Some(value);
+        }
+        if let StmtKind::Expr(value) = &last.kind {
+            return self.value(value, &names, depth);
+        }
+        match self.run(std::slice::from_ref(last), &mut names, depth)? {
+            After::Return(value) => Some(value),
+            After::Next => None,
+        }
+    }
+
+    /// Runs the forms of statements that functions of themes have.
+    fn run(&self, stmts: &[Stmt], names: &mut Names, depth: usize) -> Option<After> {
+        if depth > DEEPEST {
+            return None;
+        }
+        for stmt in stmts {
+            let after = match &stmt.kind {
                 StmtKind::Let { pattern, value, .. } => {
                     let PatternKind::Name(name) = pattern.kind else {
                         return None;
                     };
-                    let value = self.value(value, &names, depth)?;
+                    let value = self.value(value, names, depth)?;
                     names.insert(name, value);
+                    After::Next
                 }
-                StmtKind::Return(Some(value)) | StmtKind::Expr(value) => {
-                    return self.value(value, &names, depth);
+                StmtKind::Assign { target, op, value } => {
+                    let ExprKind::Name(name) = target.kind else {
+                        return None;
+                    };
+                    let mut value = self.value(value, names, depth)?;
+                    if let Some(op) = op {
+                        value = binary(*op, names.get(&name)?.clone(), value)?;
+                    }
+                    *names.get_mut(&name)? = value;
+                    After::Next
+                }
+                StmtKind::Return(Some(value)) => After::Return(self.value(value, names, depth)?),
+                StmtKind::Expr(e) => {
+                    let ExprKind::If(it) = &e.kind else {
+                        return None;
+                    };
+                    match (self.branch(it, names, depth)?, &it.or_else) {
+                        (true, _) => self.run(&it.then.stmts, names, depth + 1)?,
+                        (false, Some(block)) => self.run(&block.stmts, names, depth + 1)?,
+                        (false, None) => After::Next,
+                    }
+                }
+                StmtKind::For {
+                    pattern,
+                    iter,
+                    body,
+                    ..
+                } => {
+                    let PatternKind::Name(name) = pattern.kind else {
+                        return None;
+                    };
+                    let mut after = After::Next;
+                    for item in self.items(iter, names, depth)? {
+                        names.insert(name, Value::Number(item));
+                        after = self.run(&body.stmts, names, depth + 1)?;
+                        if matches!(after, After::Return(_)) {
+                            break;
+                        }
+                    }
+                    after
                 }
                 _ => return None,
+            };
+            if matches!(after, After::Return(_)) {
+                return Some(after);
             }
         }
-        None
+        Some(After::Next)
+    }
+
+    /// Whether the condition of an `if` holds.
+    fn branch(&self, it: &If, names: &Names, depth: usize) -> Option<bool> {
+        let [ConditionPart::Expr(cond)] = it.cond.parts.as_slice() else {
+            return None;
+        };
+        match self.value(cond, names, depth)? {
+            Value::Bool(is_true) => Some(is_true),
+            _ => None,
+        }
+    }
+
+    /// What a `for` goes through: the numbers of a short range or of a list.
+    fn items(&self, iter: &Expr, names: &Names, depth: usize) -> Option<Vec<f64>> {
+        let ExprKind::Range {
+            exclusive,
+            start,
+            end,
+        } = &iter.kind
+        else {
+            return match self.value(iter, names, depth)? {
+                Value::Numbers(numbers) => Some(numbers.to_vec()),
+                _ => None,
+            };
+        };
+        let bound = |e: &Expr| match self.value(e, names, depth)? {
+            Value::Number(n) => Some(n as i64),
+            _ => None,
+        };
+        let (start, end) = (bound(start)?, bound(end)? + i64::from(!exclusive));
+        let is_short = end.checked_sub(start)? <= 1000;
+        is_short.then(|| (start..end).map(|i| i as f64).collect())
     }
 
     fn call(&self, name: Symbol, args: &[Arg], names: &Names, depth: usize) -> Option<Value> {
@@ -240,6 +354,30 @@ impl<'a> Look<'a> {
             "float" => number(&["value"], 0).map(Value::Number),
             _ => None,
         }
+    }
+
+    /// A function of a number.
+    fn of_number(
+        &self,
+        on: f64,
+        name: &str,
+        args: &[Arg],
+        names: &Names,
+        depth: usize,
+    ) -> Option<Value> {
+        let number = |params: &[&str], i: usize| match self.arg(args, params, i, names, depth)? {
+            Value::Number(n) => Some(n),
+            _ => None,
+        };
+        Some(Value::Number(match name {
+            "abs" => on.abs(),
+            "rounded" => on.round(),
+            "clamp" => {
+                let params = ["low", "high"];
+                on.min(number(&params, 1)?).max(number(&params, 0)?)
+            }
+            _ => return None,
+        }))
     }
 
     fn method(
@@ -321,6 +459,16 @@ impl<'a> Look<'a> {
     }
 }
 
+/// The colors that the type itself has.
+fn constant(name: Symbol) -> Option<Value> {
+    Some(Value::Color(match name.as_str() {
+        "white" => 0xffff_ffff,
+        "black" => 0x0000_00ff,
+        "clear" => 0,
+        _ => return None,
+    }))
+}
+
 fn binary(op: BinaryOp, a: Value, b: Value) -> Option<Value> {
     Some(match (op, a, b) {
         (BinaryOp::Eq, a, b) => Value::Bool(a == b),
@@ -362,8 +510,9 @@ mod tests {
 
     #[test]
     fn themes_extend_each_other() {
-        let text = "theme Night: Red { look { dark = true } }\n\
-                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%)  own: Color = #abc } }\n\
+        let text = "theme Night: Red { look { dark = true } color { other: Color = shade() } }\n\
+                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%)  own: Color = #abc } func shade() -> Color = grey(3) }\n\
+                    func grey(part: int) -> Color = rgb(part, part, part)\n\
                     app A { theme = Night }";
         let project = Project::single("a.mos", text);
         let look = Look::of(&project);
@@ -373,6 +522,7 @@ mod tests {
         };
         assert_eq!(of("danger").as_deref(), Some("#01020380"));
         assert_eq!(of("own").as_deref(), Some("#aabbcc"));
+        assert_eq!(of("other").as_deref(), Some("#030303"));
         let surface = look
             .color(Symbol::new("color"), Symbol::new("surface"))
             .unwrap();
