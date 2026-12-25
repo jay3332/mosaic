@@ -237,6 +237,21 @@ fn leave_test() -> Result<(), Trap> {
     Ok(())
 }
 
+/// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
+fn follow_test() -> Result<(), Trap> {
+    // SAFETY: only looks.
+    if state(|state| state.is_busy) || unsafe { mos_test_is_settled() } {
+        return Ok(());
+    }
+    do_what_is_left().map(drop)
+}
+
+/// The same for what generated code looks at itself: the events that a view has heard.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_follow() {
+    follow_test().unwrap_or_else(|trap| trap.stop(state(|state| state.at)));
+}
+
 fn endless<T>(message: &str) -> Result<T, Trap> {
     Err(Trap::new(Code::TurnEndless, message))
 }
