@@ -26,6 +26,7 @@
 
 pub mod builder;
 pub mod const_intrinsics;
+mod direction;
 pub mod effects;
 pub mod expr;
 pub mod intrinsics;

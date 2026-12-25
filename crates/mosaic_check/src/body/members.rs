@@ -19,7 +19,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
+use crate::suggest::{DIRECTION, TIME, Use, font_weight, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, list_of_names, similar};
 
@@ -928,6 +928,11 @@ impl<'a> Body<'_, 'a> {
                 .filter(|f| f.write.is_empty())
                 .map(|f| f.hint),
             "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
+            // `direction: .column`
+            "TextDirection" => {
+                let ways = ["row", "column", "horizontal", "vertical"];
+                ways.contains(&text).then_some(DIRECTION)
+            }
             _ => None,
         };
         let icons = match shown == ICON {

@@ -333,7 +333,8 @@ const FONT: &str =
     "`font` holds everything about the text: `font: font.body.with(size: 18px, weight: 600)`.";
 const CLASS: &str = "Views have no classes. Looks are arguments, such as `background: color.surface`, and a `template` holds those that are used often.";
 const VARIANT: &str = "Variants are templates: `Button(use Primary) { … }`.";
-const DIRECTION: &str = "`Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.";
+/// What `flex-direction` is in other places.
+pub(crate) const DIRECTION: &str = "`Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.";
 const POSITION: &str =
     "A child of a `Box` finds its place with `align_self: .top_end`, `offset_x` and `offset_y`.";
 const SPACE_START: &str =
@@ -424,7 +425,8 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     ),
     same("baselineShift", "raise"),
     same("baselineOffset", "raise"),
-    same("dir", "text_direction"),
+    same("dir", "direction"),
+    same("layoutDirection", "direction"),
     same("writingDirection", "text_direction"),
     same("matchTextDirection", "mirror"),
     same("autoMirrored", "mirror"),
@@ -502,7 +504,6 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     like("arrangement", "justify"),
     like("horizontalArrangement", "justify"),
     like("verticalArrangement", "justify"),
-    gone("direction", DIRECTION),
     gone("flexDirection", DIRECTION),
     gone("flexWrap", DIRECTION),
     gone("display", DIRECTION),

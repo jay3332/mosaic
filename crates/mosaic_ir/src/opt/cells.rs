@@ -102,6 +102,11 @@ impl Visitor for Uses<'_> {
     }
 }
 
+/// `.left_to_right`
+fn left_to_right() -> Value {
+    Value::Variant(0, Vec::new().into())
+}
+
 /// Values of the cells that never change, for every component. Needs up-to-date effects.
 pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<Value>>> {
     let mut written: IndexVec<CompId, BitSet> =
@@ -145,7 +150,10 @@ pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<V
                     _ => None,
                 },
                 CellKind::Environment(name) if is_left_to_right && name == "direction" => {
-                    Some(Value::Variant(0, Vec::new().into()))
+                    Some(left_to_right())
+                }
+                CellKind::Context(id) if is_left_to_right && program.is_direction(*id) => {
+                    Some(Value::Some(left_to_right().into()))
                 }
                 _ => None,
             };

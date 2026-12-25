@@ -102,10 +102,10 @@ impl Body<'_, '_> {
             names: Vec::new(),
             locals: Default::default(),
         };
-        // The theme is in force for everything in the component, not only for its root view.
-        let (theme, attrs): (Vec<Attr>, Vec<Attr>) = std::mem::take(&mut usage.outer)
+        // The theme and the direction are in force for everything in the component, not only for its root view.
+        let (whole, attrs): (Vec<Attr>, Vec<Attr>) = std::mem::take(&mut usage.outer)
             .into_iter()
-            .partition(|a| a.prop == PropId::Theme);
+            .partition(|a| matches!(a.prop, PropId::Theme | PropId::Direction));
         let mut sheet = Sheet {
             attrs,
             rules: std::mem::take(&mut usage.outer_rules),
@@ -152,7 +152,7 @@ impl Body<'_, '_> {
             }
         };
         usage.comp = id;
-        usage.outer = theme;
+        usage.outer = whole;
         usage.props = props;
         let extras = taken.into_iter().enumerate();
         usage

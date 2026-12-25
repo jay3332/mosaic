@@ -605,3 +605,21 @@ component A {
 >>   fix (likely): use `i` to tell the items apart: 10:17 `` -> ` key i`
 >> view.key 11:5 `for i in Own().indices`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `i` to tell the items apart: 11:27 `` -> ` key i`
+
+## a direction for one view
+component Quote {
+  property way: TextDirection
+  property text: string
+  Column(direction: way, pad_start: if direction is .right_to_left { 8px } else { 16px }) {
+    Text(text)
+  }
+}
+component Page {
+  Column {
+    Quote(way: .right_to_left, text: "a", direction: .left_to_right)
+    Row(dir: .rtl)
+    Row(direction: .rtl)
+    Box(direction: .column)
+    Row(when dark { set direction = .right_to_left })
+  }
+}

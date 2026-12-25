@@ -1,0 +1,133 @@
+//! Views with a direction of their own.
+
+func short(way: TextDirection) -> string = match way {
+  case .left_to_right => "ltr"
+  case .right_to_left => "rtl"
+}
+
+/// Says which way it runs, wherever it is.
+component Way {
+  property name: string
+  computed way: string = short(direction)
+  Text("$name:$way")
+}
+
+/// Its code reads the direction in every way that there is.
+component Reads {
+  property inner: TextDirection? = none
+  state pressed = "nothing"
+  func own(name: string) -> string = "$name:${short(direction)}"
+  Column {
+    Way("outside")
+    Row(id: "part", direction: inner, focusable: true, on key(k) => pressed = "key:${short(direction)}") {
+      Text("block:${short(direction)}")
+      Way("inside")
+      Text(own("member"))
+      for n in 1..2 { if direction is .right_to_left { Way("item$n") } }
+      Button("Press", on click => pressed = "click:${short(direction)}")
+      Row(direction: .left_to_right) {
+        Way("nested")
+        Text(["a"].map(name => "$name:${short(direction)}").join(""))
+      }
+    }
+    Text("pressed:$pressed")
+  }
+}
+
+component Changes {
+  state inner: TextDirection? = none
+  Column {
+    Reads(inner: inner)
+    Button("Right", on click => inner = .right_to_left)
+    Button("Left", on click => inner = .left_to_right)
+    Button("Around", on click => inner = none)
+  }
+}
+
+/// Gives its children a direction, although somebody else has written them.
+component Turned {
+  property children: View
+  Column(direction: .right_to_left) { children }
+}
+
+component Slots {
+  Turned {
+    Text("written:${short(direction)}")
+    Way("shown")
+  }
+}
+
+/// A component that is called with a direction runs so as a whole.
+component Called {
+  Column {
+    Way("one", direction: .right_to_left)
+    Reads(direction: .right_to_left)
+  }
+}
+
+component Places {
+  property inner: TextDirection? = none
+  Row(id: "all", width: 300px, height: 100px, align: .start) {
+    Row(id: "part", direction: inner, width: 200px, height: 50px, pad_start: 10px, pad_end: 30px, align: .start) {
+      Box(id: "a", size: 20px)
+      Box(id: "b", size: 20px, offset_x: 5px)
+    }
+    Box(id: "after", size: 20px)
+  }
+}
+
+test "code in a view reads its direction" {
+  let view = render Changes()
+  for name in ["outside", "block", "inside", "member", "nested", "a"] { expect view.text.contains("$name:ltr") }
+  expect !view.text.contains("item1")
+  view.find(.button, "Right").click()
+  for name in ["block", "inside", "item1", "item2"] { expect view.text.contains("$name:rtl") }
+  // A function of the component runs where the component is, and not where it is called.
+  for name in ["outside", "member", "nested", "a"] { expect view.text.contains("$name:ltr") }
+  view.find(.button, "Press").click()
+  expect view.text.contains("pressed:click:rtl")
+  view.by_id("part").focus()
+  view.press(.left)
+  expect view.text.contains("pressed:key:rtl")
+  view.find(.button, "Left").click()
+  for name in ["block", "inside", "nested"] { expect view.text.contains("$name:ltr") }
+}
+
+test "a direction that is none is that of what is around the view" with { direction: .right_to_left } {
+  let view = render Changes()
+  for name in ["outside", "block", "inside", "member", "item1"] { expect view.text.contains("$name:rtl") }
+  for name in ["nested", "a"] { expect view.text.contains("$name:ltr") }
+  view.find(.button, "Left").click()
+  for name in ["block", "inside"] { expect view.text.contains("$name:ltr") }
+  for name in ["outside", "member"] { expect view.text.contains("$name:rtl") }
+  view.find(.button, "Around").click()
+  for name in ["block", "inside", "item2"] { expect view.text.contains("$name:rtl") }
+}
+
+test "what a component shows for somebody else has its direction" {
+  let view = render Slots()
+  expect view.text.contains("written:ltr") && view.text.contains("shown:rtl")
+}
+
+test "a component that is called with a direction runs so as a whole" {
+  let view = render Called()
+  for name in ["one", "outside", "block", "inside", "member"] { expect view.text.contains("$name:rtl") }
+  expect view.text.contains("nested:ltr")
+}
+
+test "a view with a direction lays out what is in it" {
+  // The way around, the way of the view, and where the left sides of the views are.
+  let ways: List<(TextDirection, TextDirection?, px, px, px, px)> = [
+    (.left_to_right, none, 0px, 200px, 10px, 35px),
+    // The view's own place goes by the direction around it.
+    (.left_to_right, .right_to_left, 0px, 200px, 170px, 145px),
+    (.right_to_left, .left_to_right, 100px, 80px, 110px, 135px),
+    (.right_to_left, none, 100px, 80px, 270px, 245px),
+  ]
+  for (direction, inner, part, after, a, b) in ways {
+    let view = render Places(inner: inner) with { direction }
+    let start = view.by_id("all").bounds.x
+    expect view.by_id("part").bounds.x - start == part && view.by_id("after").bounds.x - start == after
+    expect view.by_id("a").bounds.x - start == a && view.by_id("b").bounds.x - start == b
+  }
+}
