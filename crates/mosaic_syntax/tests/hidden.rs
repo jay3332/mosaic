@@ -303,22 +303,49 @@ fn names_in_the_composed_form() {
     );
 }
 
-/// Letters of two scripts in one name.
+/// Letters of two scripts in one name, where all of one look like those of the other.
 #[test]
 fn names_in_two_scripts() {
     for (name, script) in [
-        ("p\u{430}ypal", "Cyrillic ones, such as `\u{430}`, U+0430"),
-        ("\u{3bf}k", "Greek ones, such as `\u{3bf}`, U+03BF"),
-        ("é\u{3b1}", "Greek ones, such as `\u{3b1}`, U+03B1"),
+        (
+            "p\u{430}ypal",
+            "Cyrillic ones that look like them, such as `\u{430}`, U+0430",
+        ),
+        (
+            "\u{3bf}k",
+            "Greek ones that look like them, such as `\u{3bf}`, U+03BF",
+        ),
+        (
+            "é\u{3cc}",
+            "Greek ones that look like them, such as `\u{3cc}`, U+03CC",
+        ),
+        (
+            "s\u{430}f\u{435}",
+            "Cyrillic ones that look like them, such as `\u{430}`, U+0430",
+        ),
+        (
+            "na\u{457}ve",
+            "Cyrillic ones that look like them, such as `\u{457}`, U+0457",
+        ),
+        (
+            "a_\u{441}",
+            "Cyrillic ones that look like them, such as `\u{441}`, U+0441",
+        ),
     ] {
         let text = format!("const {name} = 1\nconst a = \"${name} ${{{name}}}\"\n");
         assert_eq!(
             warnings(&text),
-            [format!("this name has Latin letters and {script}")]
+            [format!("this name has Latin letters, and {script}")]
         );
     }
     for name in [
         "цена_1",
+        // One letter that no Latin one looks like tells what they are.
+        "\u{3b4}x",
+        "λ_max",
+        "цена_usd",
+        "\u{446}\u{430}t",
+        "\u{3bc}s",
         "цена\u{ff3f}",
         "λ",
         "ωμέγα",

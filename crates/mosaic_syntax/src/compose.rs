@@ -138,6 +138,15 @@ impl Tables {
     }
 }
 
+/// The letter that `c` is without its accents.
+pub(crate) fn without_accents(mut c: char) -> char {
+    let parts = &TABLES.parts;
+    while let Ok(i) = parts.binary_search_by_key(&c, |p| p.whole) {
+        c = parts[i].first;
+    }
+    c
+}
+
 /// The composed form of `text`, if that is another text.
 pub(crate) fn composed(text: &str) -> Option<String> {
     // The first sign that stands behind a letter. All before it are in the composed form already.

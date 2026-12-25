@@ -108,7 +108,7 @@ func fits(size: int) -> bool = 0 < size && size < 100
     error(
         "syntax.character",
         "The character has no meaning here",
-        "Outside of strings and comments, a program has only letters, digits and a few signs. Some of the others can't even be seen, such as a no-break space that was copied from a web page. Some characters make a program look like another one, also in strings and comments. A comment or string that turns the direction of the text, for example with U+202E, has to turn it back before it ends, and a `//` comment can't hold a carriage return or U+2028, where some editors begin a new line. A name gets a warning if it looks like another one: if it has Latin letters and Cyrillic or Greek ones, or if `é` in it is an `e` with an accent of its own.",
+        "Outside of strings and comments, a program has only letters, digits and a few signs. Some of the others can't even be seen, such as a no-break space that was copied from a web page. Some characters make a program look like another one, also in strings and comments. A comment or string that turns the direction of the text, for example with U+202E, has to turn it back before it ends, and a `//` comment can't hold a carriage return or U+2028, where some editors begin a new line. A name gets a warning if it looks like another one: if it has Latin letters and Cyrillic or Greek ones that all look like them, or if `é` in it is an `e` with an accent of its own.",
         r#"
 func sum(first: int, second: int) -> int = first + \
   second

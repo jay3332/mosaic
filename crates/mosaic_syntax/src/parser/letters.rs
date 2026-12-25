@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
 use crate::ast::{Item, ItemKind, Module};
-use crate::compose::composed;
+use crate::compose::{composed, without_accents};
 use crate::token::{Token, TokenKind as T};
 
 /// A name, with all its places in the file.
@@ -178,8 +178,16 @@ fn own_name(item: &Item) -> Option<Span> {
     })
 }
 
-/// The first letter of `text` that is Cyrillic or Greek, if others are Latin, and the name of its script. Some signs for
-/// the sounds of a language aren't in the ranges; none of them looks like an ordinary letter.
+/// Greek and Cyrillic letters that are drawn like a Latin one, or nearly so. Unicode's list of confusable characters has
+/// some more, such as `α`, `γ`, `σ` and `г`, whose shapes differ in the fonts that code is shown in.
+const LIKE_LATIN: [&str; 2] = [
+    "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧϜϹϺͿινορυϲϳ",
+    "АВЕКМНОРСТУХЅІЈҮӀԌԚԜѴЬӘӔаеорсухѕіјһүӏԁԛԝѵәӕ",
+];
+
+/// The first letter of `text` that is Cyrillic or Greek, if others are Latin and all like it look so too, and the name of
+/// its script. `Δx` and `λ_max` can't be taken for other names. Some signs for the sounds of a language aren't in the
+/// ranges; none of them looks like an ordinary letter.
 fn mixed(text: &str) -> Option<(char, &'static str)> {
     let is_latin = |c: char| {
         matches!(c, 'A'..='Z' | 'a'..='z' | 'ª' | 'º' | '\u{c0}'..='\u{2b8}' | '\u{1e00}'..='\u{1eff}'
@@ -196,8 +204,13 @@ fn mixed(text: &str) -> Option<(char, &'static str)> {
         | '\u{a640}'..='\u{a69f}' => Some("Cyrillic"),
         _ => None,
     };
-    let found = text.chars().find_map(|c| Some((c, script(c)?)));
-    found.filter(|_| text.chars().any(is_latin))
+    let looks_latin = |c: char| {
+        let letter = without_accents(c);
+        LIKE_LATIN.iter().any(|all| all.contains(letter))
+    };
+    let found = text.chars().find_map(|c| Some((c, script(c)?)))?;
+    let mut others = text.chars().filter(|c| script(*c).is_some());
+    (text.chars().any(is_latin) && others.all(looks_latin)).then_some(found)
 }
 
 impl Parser<'_> {
@@ -293,11 +306,11 @@ impl Parser<'_> {
                         "syntax.character",
                         *first,
                         format!(
-                            "this name has Latin letters and {script} ones, such as `{c}`, U+{:04X}",
+                            "this name has Latin letters, and {script} ones that look like them, such as `{c}`, U+{:04X}",
                             u32::from(c)
                         ),
                     )
-                    .note("Letters of these scripts can look the same, and names with them are different ones."),
+                    .note("It is another name than the one with Latin letters alone."),
                 );
             }
         }

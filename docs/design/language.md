@@ -29,9 +29,9 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or
 CRLF; a byte order mark is skipped. Text isn't normalized: names stay as they are written, with a warning for one that
-isn't in the composed form (NFC) or that mixes Latin letters with Cyrillic or Greek ones. A comment or string that
-turns the direction of what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it back before it ends, and a `//`
-comment can't hold a carriage return, U+0085, U+2028 or U+2029.
+isn't in the composed form (NFC) or that mixes Latin letters with Cyrillic or Greek ones that all look like Latin
+ones. A comment or string that turns the direction of what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it
+back before it ends, and a `//` comment can't hold a carriage return, U+0085, U+2028 or U+2029.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).

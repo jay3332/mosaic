@@ -1,6 +1,7 @@
 //! Real headers, as far as the system has them: what this reader understands is written as C again, and the compilers say
 //! whether it is the same.
 
+use crate::left_out::left_out;
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -347,7 +348,7 @@ fn all(headers: &[&str], compilers: &[&str]) {
     for line in headers.iter().filter(is_wanted) {
         for compiler in compilers {
             match judge(line, compiler) {
-                None => eprintln!("{line} with {compiler}: skipped"),
+                None => left_out(format_args!("{line} with {compiler}")),
                 Some(Ok(summary)) => eprintln!("{compiler} {summary}"),
                 Some(Err(said)) => wrong.push(format!("{compiler} {said}")),
             }
