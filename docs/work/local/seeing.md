@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 08:34 UTC
+Updated: 2026-12-25 09:02 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -100,8 +100,11 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.
 - `mosaic_cli`: 51 tests pass. 7 of them run `tree` in temporary folders, one on all 35 examples: each has a tree, or as many errors as `check` reports. 9 of the ports have errors on the shared branch.
 - By hand: every example, 16 components of `std/ui`, loops without an end, a list of 20,000 rows, a view that is a million px high.
-- **`try`**: 5 tests in `stage/trying/tests.rs`, and 8 that run `mosaic try` in `crates/mosaic_cli/tests/program/trying.rs`. One of these plays 12 stories of people on 11 examples: counter, todo, settings (two), sketch, pomodoro, chat, mail, board, sheet, player and notes. After the shared branch was taken in at 07:23 UTC, all 37 tests of `stage` pass, and 71 of 72 in `program`.
-- **Red, and not from this part**: `find::documentation_with_and_without_a_package` in `mosaic_cli`, and `a_component_has_everything_about_it`, `a_package_comes_before_the_library` and `every_component_can_be_shown` in `docs` of `mosaic_tools`, which were last run at 06:46 UTC. The first three want older sentences of `Button`: the library says "Does something when pressed, or leads somewhere" now, and another one about `busy`. The last wants `Calendar`, `DetailLayout` and `ListBox` in the gallery. This part changed neither `std` nor `docs`. They weren't run on the shared branch by itself.
+- **`try`**: 5 tests in `stage/trying/tests.rs`, and 8 that run `mosaic try` in `crates/mosaic_cli/tests/program/trying.rs`. One of these plays 12 stories of people on 11 examples: counter, todo, settings (two), sketch, pomodoro, chat, mail, board, sheet, player and notes. All pass.
+- **The joined state at `95c186f7`**, 08:55 UTC: `mosaic_cli` passes all 72 tests of `program` and 30 of 31 of `terminal`. `mosaic_tools` passes 160 of 164 and the 9 of the documentation. Clippy and the format of `mosaic_tools`, `mosaic_cli` and `mosaic_interp` are clean. `mosaic_interp` passed all its tests at `aa6dae1f`, and wasn't run after that.
+- **Red at `95c186f7`**, none of them about `try`, and none was run on the shared branch by itself:
+  - `gallery::sizes` in `terminal`: the text on the screen isn't as expected after the size changes. The parts for `run` and `render` changed `mosaic_tui` and these tests, so look there first.
+  - `a_component_has_everything_about_it` and `a_package_comes_before_the_library` in `docs`: they want older sentences about `Button`. `every_component_can_be_shown` in `docs`: `Calendar`, `DetailLayout` and `ListBox` aren't in the gallery. `certain_fixes_do_no_harm_together` in `fix`: "a link with href". This branch changed neither `docs`, `fix` nor `std`.
 - `every_example` allows a view without a place now if it can't be seen: the layout of the sections in jetsnack places only one of them.
 - `mosaic_check`: `golden`, `examples` and `lowered` fail. The shared branch at `2a2d88f` fails in `golden` with the same output and in `lowered` at the same place, which was tried there. `examples` was not run there; what it reports are errors in the ports.
 - `mosaic_scene`: 457 tests pass. `mosaic_interp`: all pass but `a_shader_is_painted_without_a_graphics_card` in `sessions`, which stops with "no type Layer". It does the same on the shared branch at `2a2d88f`.
@@ -112,8 +115,9 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 - `mosaic_tui` at 07:43 UTC: 31 of 31 in the library, 106 of 107 in `terminal`. `looks::other_colors` is red. It is red in the table of `effects.md` too, which was written without the changes from here. The cause wasn't looked for.
 - `mosaic_paint`: the 6 tests of `png` and the 3 of `golden` pass (08:12 UTC). Clippy finds two older places in `sides.rs` (`is_multiple_of`), which weren't touched.
 
-- `run`: 12 tests without a window in `crates/mosaic_preview`, TESTS_TERMINAL
+- `run`: 12 tests without a window in `crates/mosaic_preview`, and 31 in a pseudo terminal with the real command (`crates/mosaic_cli/tests/terminal`): changes that keep the state, mistakes, stops, files of a dependency, a new package, storage, the clipboard, and each example while somebody presses keys and the mouse at random (`everything`). That one takes three to four minutes on a busy machine.
 - `run` by hand: in Xvfb, `mosaic new garden` and `mosaic run` as somebody does it for the first time, with clicks, a change of words, two mistakes, a stop and its correction; in sway at a scale of 1.5, `todo.mos` with typing, a mistake and closing by the compositor. The pictures of both, and those of a terminal in dark and light, were looked at. `SIGTERM` ends it with 0.
+- All of `mosaic_cli`, `mosaic_preview`, `mosaic_tools` and `mosaic_tui` after the last merge (`65a64c61`): green but for five tests of `mosaic_tools`: `docs::tests::everything_with_other_words_exists`, `examples_of_the_language_are_right`, `the_gallery_is_right`, `fix::tests::certain_fixes_do_no_harm_together` and `stage::tests::components_of_the_library_are_whole` ("PhotoViewer: the checker has reported this as wrong"). They look at the library, its documentation and the fixes of the checker, which are as on the shared branch at that time but for a comment. They weren't run there. `gallery::sizes` was red too, was corrected, and passes.
 
 Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
 
@@ -143,5 +147,6 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
 - **The shared branch** (`mosaic_tools`, `mosaic_cli`): `crates/mosaic_tools/src/run/{terminal,sheet,source}.rs` are gone, `Watchdog` is public and has `forgive`, `system::folder_for` takes a name, `Workspace` has `forget`. Whoever changes these files there will get a conflict: what they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs` now, and `problems.mos` is what lies over a program.
 - **`mosaic_tui`**: `Screen` takes several scenes, each in front of the one before. `set_title("")` loses the title that the terminal had.
-- **Fields of one line** (`mosaic_scene`, `edit/change.rs`): line breaks in pasted text go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there, which is what people want.
+- **`mosaic check --watch`** can answer that a program is right while an editor or a shell writes a file: such a file is empty for a moment, and an empty file has no mistakes. The test `watch::every_change_gives_an_answer` failed once in this way on a busy machine, and passed 8 times in a row afterwards. The cause is likely and not proven. `mosaic run` waits a quarter of a second when a changed file is empty (`source.rs`).
+- **Fields of one line** (`mosaic_scene`, `edit/change.rs`): line breaks in pasted text go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there (tried), which is what people want.
 - **Three examples have no `app`** and need values: `checkout`, `invite_row`, `kernels`. `run` shows the first two with values that are made up; `checkout` also needs `--with payments=Bank`, which the message says.
