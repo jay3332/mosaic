@@ -262,6 +262,7 @@ fn around(name: &str) -> How {
         "window.height" => How::Around("window_height", 1),
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
+        "can_hover" => How::Around("can_hover", 6),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }

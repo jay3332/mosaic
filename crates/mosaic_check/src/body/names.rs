@@ -28,7 +28,7 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`, `direction`
+    /// `dark`, `reduced_motion`, `can_hover`, `direction`
     Fact(&'static str),
     /// `window`
     Window,

@@ -334,5 +334,6 @@ fn look_of(cx: &Shell) -> Look {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
         rtl: RIGHT_TO_LEFT.contains(&first),
+        can_hover: now.can_hover,
     }
 }

@@ -44,7 +44,7 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 - the program starts, or a window is opened or closed;
 - the scene sends an event to one node (#sec("input-events"));
 - a timer is due, or another operation has finished (#sec("async-await"));
-- the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`;
+- the size or a setting of the window has changed: `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`;
 - the person has followed a link to a place in the app (#sec("apps-routes")), or is in another time zone now (#sec("async-builtin"));
 - layout has found new sizes, or there are new instances to mount (#sec("execution-layout"));
 - a test calls something (#sec("tests-running")).
@@ -113,7 +113,7 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   [`consume` of a context], [What the provider's expression gives now],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
   [`self.width`, `self.height`], [The size of the root view, set in #sec("execution-layout"). #Sec("execution-size") says what holds before that],
-  [`window.width`, `window.height`, `dark`, `reduced_motion`, `direction`], [Set by the platform],
+  [`window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`], [Set by the platform],
 )
 
 *Changes.* A cell has a #term[version], which counts its changes. To set a cell to a value $v$ means:

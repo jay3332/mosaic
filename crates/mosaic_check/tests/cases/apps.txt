@@ -270,6 +270,7 @@ explore Card {
   across dark in [false, true]
   across direction in [.left_to_right, .right_to_left]
   across reduced_motion in [true]
+  across can_hover in [true, false]
   across theme in [Base]
   judge contrast && balance
 }

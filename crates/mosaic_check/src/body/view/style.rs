@@ -619,6 +619,7 @@ impl<'a> Body<'_, 'a> {
             StyleCond::ReducedMotion => {
                 bool_of(ExprKind::Cell(self.c.fact_cell(comp, "reduced_motion")))
             }
+            StyleCond::CanHover => bool_of(ExprKind::Cell(self.c.fact_cell(comp, "can_hover"))),
             StyleCond::SelfWidth(from, below) => {
                 let cell = self.c.fact_cell(comp, "self.width");
                 in_range(cell, *from, *below, span)

@@ -146,6 +146,7 @@ impl Runtime {
             Some(Environment::Height) => Value::Float(around.height),
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
+            Some(Environment::CanHover) => Value::Bool(around.can_hover),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
             None => Value::Void,

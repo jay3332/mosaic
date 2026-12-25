@@ -283,6 +283,21 @@ component A {
 >>   5:3 `Button`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 14:93 `` -> `, width: .fill`
 
+## whether the pointer can hover
+component Hint {
+  property text: string
+  computed is_open = !can_hover
+  Row(when can_hover && !hovered { set opacity = 50% }, when !can_hover { set pad_y = space.sm }) {
+    if can_hover { Text(text, opacity: 80%) } else { Text(text) }
+    if is_open { "?" }
+  }
+}
+component Wrong {
+  state own = can_hovr
+  Row(when can_hover == "yes" { set opacity = 50% }, on click => can_hover = false) { "$own" }
+}
+func outside() -> bool = can_hover
+
 ## mistakes in rules
 component A {
   property active: string

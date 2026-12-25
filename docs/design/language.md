@@ -457,7 +457,7 @@ component SaveBar {
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
-  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
+  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion`, `can_hover` with `&& || !`. Later rules win over earlier ones. A name of the component's own comes first, as everywhere, so after `state hovered` the pointer does nothing; there is a warning for this.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
 - `raw` marks deliberate exceptions so they are easy to find. It stands in front of the whole value, or in front of that of one branch: `pad: if wide { raw 7px } else { space.sm }`.
 

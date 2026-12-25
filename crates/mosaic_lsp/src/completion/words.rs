@@ -300,6 +300,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("dark", "bool"),
             ("direction", "TextDirection"),
             ("reduced_motion", "bool"),
+            ("can_hover", "bool"),
         ],
         Fixed::Measure => &[
             ("contrast", ""),

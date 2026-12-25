@@ -654,7 +654,7 @@ impl Maker<'_> {
             9 => StyleCond::Interaction(Interaction::Selected),
             10 => StyleCond::Interaction(Interaction::Checked),
             11 => StyleCond::Dark,
-            12 => StyleCond::ReducedMotion,
+            12 => self.rng.pick(&[StyleCond::ReducedMotion, StyleCond::CanHover]),
             13 | 14 => {
                 let width = f64::from(self.rng.pick(&WIDTHS));
                 match self.rng.below(2) {

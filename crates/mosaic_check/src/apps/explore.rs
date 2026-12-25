@@ -24,8 +24,9 @@ const MEASURES: [&str; 6] = [
 ];
 
 /// What can be changed around a component.
-const AROUND: [(&str, DimensionKind); 4] = [
+const AROUND: [(&str, DimensionKind); 5] = [
     ("dark", DimensionKind::Dark),
+    ("can_hover", DimensionKind::CanHover),
     ("direction", DimensionKind::Direction),
     ("reduced_motion", DimensionKind::ReducedMotion),
     ("theme", DimensionKind::Theme),
@@ -331,4 +332,4 @@ impl<'a> Checker<'a> {
     }
 }
 
-const HOW: &str = "what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`";
+const HOW: &str = "what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion`, `can_hover` or `theme`";

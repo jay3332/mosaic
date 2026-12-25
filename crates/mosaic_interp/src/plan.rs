@@ -579,6 +579,7 @@ pub(crate) enum Environment {
     Height,
     Dark,
     ReducedMotion,
+    CanHover,
     Direction,
     Locale,
 }
@@ -590,6 +591,7 @@ impl Environment {
             "window.height" => Self::Height,
             "dark" => Self::Dark,
             "reduced_motion" => Self::ReducedMotion,
+            "can_hover" => Self::CanHover,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
             _ => return None,

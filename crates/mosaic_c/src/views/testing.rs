@@ -86,12 +86,12 @@ impl<'p> Views<'_, 'p> {
             let at = contexts.iter().position(|(id, _)| name(*id) == fact)?;
             vals.get(at)
         };
-        let [dark, reduced, direction, theme] = FACTS.map(|fact| match of(fact) {
+        let [dark, reduced, direction, can_hover, theme] = FACTS.map(|fact| match of(fact) {
             Some(val) if fact == "direction" => format!("{} == 1", val.at(prec::LESS)),
             Some(val) => val.text.clone(),
             None => "-1".into(),
         });
-        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {theme}}}")
+        format!("(mos_test_look){{{dark}, {reduced}, {direction}, {can_hover}, {theme}}}")
     }
 
     /// The services that a component made for a test gives, and where it keeps the events.

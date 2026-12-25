@@ -456,7 +456,7 @@ int main(void) {
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
   mos_start(&app);
   for (int round = 0; round < 1000; round++) {
-    static const mos_surroundings around = {800, 600, false, false, false, 0};
+    static const mos_surroundings around = {800, 600, false, false, false, 0, true};
     app_now = (App *)mos_window_open(0, fake_window(), &around);
     expect_all();
     for (int step = 0; step < 20; step++) {

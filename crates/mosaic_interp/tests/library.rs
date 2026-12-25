@@ -373,6 +373,11 @@ fn handled_events() {
 }
 
 #[test]
+fn pointers_that_can_hover() {
+    check("can_hover.mos", include_str!("library/can_hover.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");

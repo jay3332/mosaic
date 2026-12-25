@@ -467,6 +467,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);

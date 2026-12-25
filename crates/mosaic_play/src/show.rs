@@ -85,6 +85,7 @@ impl<'a> Wanted<'a> {
                 dark: flag("dark")?,
                 reduced_motion: flag("reduced_motion")?,
                 rtl: flag("rtl")?,
+                can_hover: !flag("touch")?,
             },
             language: optional(request, "language", Json::as_str, "a string")?.unwrap_or("en"),
             seed: number("seed", 1.0)?.to_bits(),

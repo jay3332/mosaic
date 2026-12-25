@@ -22,7 +22,14 @@ use crate::text::similar;
 use crate::types::Wanted;
 
 /// Names after `with` that stand for settings of the window.
-pub(crate) const SETTINGS: [&str; 5] = ["dark", "reduced_motion", "direction", "theme", "motion"];
+pub(crate) const SETTINGS: [&str; 6] = [
+    "dark",
+    "reduced_motion",
+    "can_hover",
+    "direction",
+    "theme",
+    "motion",
+];
 
 /// Services that have another implementation in tests.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
@@ -88,6 +95,7 @@ impl<'a> Checker<'a> {
             "dark" | "reduced_motion" | "motion" => {
                 (TypeTable::BOOL, ExprKind::Const(Const::Bool(false)))
             }
+            "can_hover" => (TypeTable::BOOL, ExprKind::Const(Const::Bool(true))),
             "direction" => {
                 let id = *self.lang.enums.get(&Symbol::new("TextDirection"))?;
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))

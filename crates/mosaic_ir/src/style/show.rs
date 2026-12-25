@@ -98,6 +98,7 @@ fn cond(c: &Cond, inside: bool, out: &mut String) {
         Cond::Interaction(what) => out.push_str(what.name()),
         Cond::Dark => out.push_str("dark"),
         Cond::ReducedMotion => out.push_str("reduced_motion"),
+        Cond::CanHover => out.push_str("can_hover"),
         Cond::SelfWidth(range) => widths("self", *range, out),
         Cond::WindowWidth(range) => widths("window", *range, out),
         Cond::Slot(index) => {

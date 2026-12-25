@@ -218,11 +218,7 @@ impl Default for Options {
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: false,
-            },
+            look: Look::default(),
             shaders: None,
         }
     }
@@ -313,6 +309,7 @@ impl Runtime {
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
+                can_hover: look.can_hover,
                 rtl: look.rtl,
                 theme: None,
                 changed: 0,

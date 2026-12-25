@@ -219,6 +219,7 @@ impl Play {
                 dark: around.dark,
                 reduced_motion: around.reduced_motion,
                 rtl: around.is_rtl(),
+                can_hover: !around.touch,
             },
             // The app has it: see `use_theme`.
             theme: None,

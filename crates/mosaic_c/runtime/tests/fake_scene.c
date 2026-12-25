@@ -514,6 +514,7 @@ static const mos_cond *out_cond(const mos_cond *c) {
     case MOS_WHEN_INTERACTION: printf("%s", is_names[c->which]); break;
     case MOS_WHEN_DARK: printf("dark"); break;
     case MOS_WHEN_REDUCED_MOTION: printf("reduced motion"); break;
+    case MOS_WHEN_CAN_HOVER: printf("can hover"); break;
     case MOS_WHEN_SELF_WIDTH: case MOS_WHEN_WINDOW_WIDTH:
       out_number((double)c->from), printf(c->what == MOS_WHEN_SELF_WIDTH ? " <= self < " : " <= window < "), out_number((double)c->below);
       break;
@@ -893,7 +894,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0};
+static mos_surroundings around = {800, 600, false, false, false, 0, true};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

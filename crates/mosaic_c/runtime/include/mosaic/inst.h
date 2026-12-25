@@ -340,6 +340,6 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
   if (link->to) mos_follow_end(link), link->to = NULL;
   mos_around_drop(*a), *a = NULL;
 }
-enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME };
+enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER };
 
 #endif

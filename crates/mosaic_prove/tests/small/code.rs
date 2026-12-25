@@ -322,7 +322,7 @@ impl Small {
             if let Some(cell) = self.cell(name, env) {
                 return Some(at(ExprKind::Cell(cell), self.cell_ty(comp, cell), span));
             }
-            if matches!(name.as_str(), "dark" | "reduced_motion") {
+            if matches!(name.as_str(), "dark" | "reduced_motion" | "can_hover") {
                 let kind = CellKind::Environment(name);
                 let cell = self.made_cell(comp, name.as_str(), T::BOOL, kind);
                 return Some(at(ExprKind::Cell(cell), T::BOOL, span));

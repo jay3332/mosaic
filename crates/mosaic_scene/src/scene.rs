@@ -62,6 +62,7 @@ pub struct Scene {
     /// The first is that of the window.
     pub(crate) themes: Vec<Theme>,
     pub(crate) reduced_motion: bool,
+    pub(crate) can_hover: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
@@ -145,6 +146,7 @@ impl Scene {
             sheets: Sheets::default(),
             themes: vec![Theme::default()],
             reduced_motion: false,
+            can_hover: true,
             rtl: false,
             system: System::default(),
             backdrop: Some(0xffff_ffff),
@@ -218,6 +220,14 @@ impl Scene {
         if std::mem::replace(&mut self.reduced_motion, reduced) != reduced {
             self.dirty_stacks(|_, asks| if asks.reduced_motion { dirty::RULES } else { 0 });
             crate::motion::reduced(self);
+        }
+    }
+
+    /// Whether the main pointer can be over something without pressing it. It can unless somebody says that it can't. This is only for conditions: a
+    /// mouse that is there hovers all the same.
+    pub fn set_can_hover(&mut self, can: bool) {
+        if std::mem::replace(&mut self.can_hover, can) != can {
+            self.dirty_stacks(|_, asks| if asks.can_hover { dirty::RULES } else { 0 });
         }
     }
 

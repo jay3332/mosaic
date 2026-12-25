@@ -368,7 +368,7 @@ impl<'a> Checker<'a> {
         let (kind, ty) = match name {
             "self.width" => (CellKind::SelfWidth, TypeTable::PX),
             "self.height" => (CellKind::SelfHeight, TypeTable::PX),
-            "dark" | "reduced_motion" => {
+            "dark" | "reduced_motion" | "can_hover" => {
                 (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
             }
             "direction" => {

@@ -342,6 +342,8 @@ impl<'p> Page<'p> {
             Cond::Interaction(what) => state.facts[id].contains(what),
             Cond::Dark => self.theme(id, state) != ThemeId(0),
             Cond::ReducedMotion => state.less_motion,
+            // The browser of the tests has a mouse.
+            Cond::CanHover => true,
             Cond::WindowWidth(range) => range.contains(state.window),
             Cond::SelfWidth(range) => range.contains(width()),
             Cond::Slot(index) => {

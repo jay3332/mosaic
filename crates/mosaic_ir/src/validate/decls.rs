@@ -503,7 +503,7 @@ impl<'a> Validator<'a> {
                             "gives sizes that aren't lengths".into()
                         });
                     }
-                    DimensionKind::Dark | DimensionKind::ReducedMotion => {
+                    DimensionKind::Dark | DimensionKind::ReducedMotion | DimensionKind::CanHover => {
                         self.ensure(item == TypeTable::BOOL, || {
                             "gives a preference that isn't `true` or `false`".into()
                         });

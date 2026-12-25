@@ -505,6 +505,7 @@ impl<'a> Printer<'a> {
                     crate::DimensionKind::Dark => p.out.push_str("dark"),
                     crate::DimensionKind::Direction => p.out.push_str("direction"),
                     crate::DimensionKind::ReducedMotion => p.out.push_str("reduced_motion"),
+                    crate::DimensionKind::CanHover => p.out.push_str("can_hover"),
                     crate::DimensionKind::Property(cell) => p.cell_of(x.comp, *cell),
                 }
                 p.out.push_str(" in ");

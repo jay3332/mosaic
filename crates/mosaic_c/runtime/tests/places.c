@@ -66,7 +66,7 @@ static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
-  mos_surroundings around = {800, 600, false, false, false, 0};
+  mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_start(&app);
   App *main = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();

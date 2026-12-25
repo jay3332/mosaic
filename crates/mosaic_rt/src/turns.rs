@@ -51,11 +51,23 @@ pub(crate) fn is_rtl(language: &str) -> bool {
 }
 
 /// What the user wants from all programs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Appearance {
     pub dark: bool,
     pub reduced_motion: bool,
     pub right_to_left: bool,
+    pub can_hover: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            right_to_left: false,
+            can_hover: true,
+        }
+    }
 }
 
 /// Opens a window of the app, whose content has this size. Gives its place in the list of windows.
@@ -73,6 +85,7 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            can_hover: appearance.can_hover,
         }
     });
     open_with(scene, size, around, |root, around| {
@@ -118,6 +131,7 @@ impl crate::runtime::Runtime {
         let around = window.around;
         if let Some((scene, known)) = window.both() {
             scene.set_reduced_motion(around.reduced_motion);
+            scene.set_can_hover(around.can_hover);
             scene.set_rtl(around.right_to_left);
             self.sheet.use_theme(around.theme, known, scene);
         }
@@ -146,6 +160,7 @@ pub(crate) fn appearance(new: Appearance) {
                 reduced_motion: new.reduced_motion,
                 right_to_left: new.right_to_left,
                 theme,
+                can_hover: new.can_hover,
                 ..before
             };
             if this.around == before || !this.is_open() {

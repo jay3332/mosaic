@@ -89,15 +89,16 @@ fn read_size(json: &Json) -> Option<Size> {
 }
 
 fn look(look: Look) -> Json {
-    list([look.dark, look.reduced_motion, look.rtl].map(Json::from))
+    list([look.dark, look.reduced_motion, look.rtl, look.can_hover].map(Json::from))
 }
 
 fn read_look(json: &Json) -> Option<Look> {
     match all(json, Json::as_bool)?[..] {
-        [dark, reduced_motion, rtl] => Some(Look {
+        [dark, reduced_motion, rtl, can_hover] => Some(Look {
             dark,
             reduced_motion,
             rtl,
+            can_hover,
         }),
         _ => None,
     }

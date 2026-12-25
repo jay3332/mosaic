@@ -421,6 +421,8 @@ pub enum DimensionKind {
     Direction,
     /// Whether less motion is preferred.
     ReducedMotion,
+    /// Whether the main pointer can hover.
+    CanHover,
     /// A property.
     Property(CellId),
 }

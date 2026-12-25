@@ -357,7 +357,7 @@ impl Lower {
             if let Some(id) = in_block.or_else(|| self.infos[comp].cells.get(&name).copied()) {
                 return Some(cell(id, self.comp(comp).cells[id].ty));
             }
-            if matches!(name.as_str(), "dark" | "reduced_motion") {
+            if matches!(name.as_str(), "dark" | "reduced_motion" | "can_hover") {
                 let id = self
                     .b
                     .cell(comp, name.as_str(), T::BOOL, CellKind::Environment(name));

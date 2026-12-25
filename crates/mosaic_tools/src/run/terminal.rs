@@ -177,6 +177,7 @@ fn look_of(cx: &Shell) -> Look {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
         rtl: Locale::new("", &now.language).is_right_to_left(),
+        can_hover: false,
     }
 }
 

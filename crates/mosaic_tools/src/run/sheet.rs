@@ -414,7 +414,7 @@ mod tests {
         let look = Look {
             dark: true,
             reduced_motion: true,
-            rtl: false,
+            ..Look::default()
         };
         let size = Input::Resize {
             size: Size::new(480.0, 320.0),

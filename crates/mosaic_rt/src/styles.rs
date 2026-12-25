@@ -363,6 +363,7 @@ unsafe fn cond(at: &mut *const abi::Cond) -> Cond {
         // SAFETY: as above.
         6 => Cond::Not(Box::new(unsafe { cond(at) })),
         7 => Cond::All(parts(at)),
+        9 => Cond::CanHover,
         _ => Cond::Any(parts(at)),
     }
 }

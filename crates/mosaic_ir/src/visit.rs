@@ -449,6 +449,7 @@ macro_rules! visitor {
                     StyleCond::Interaction(_)
                     | StyleCond::Dark
                     | StyleCond::ReducedMotion
+                    | StyleCond::CanHover
                     | StyleCond::SelfWidth(..)
                     | StyleCond::WindowWidth(..) => {}
                     StyleCond::Code(code) => v.code(code),
