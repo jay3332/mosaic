@@ -103,7 +103,7 @@ The hash is the SHA-256 of a list with one line for each of the files, sorted by
 `import a.b.{X, y as z}` makes the items `X` and `y` of the module `a.b` known, `y` under the name `z`. The module itself isn't known by this.
 
 #algorithm("Find an imported module", takes: [a path $a_1 … a_n$], gives: [a module or an error])[
-  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package.
+  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package, unless that is the module with the import.
   + Otherwise, if $a_1$ is the name of a dependency, it is $a_2 … a_n$ in that package. For $n = 1$ it is the module there that has the name of the dependency.
   + Otherwise, if the path is the name of a standard module, it is this one (#sec("declarations-prelude")).
   + Otherwise there is no such module.
@@ -112,7 +112,7 @@ The hash is the SHA-256 of a list with one line for each of the files, sorted by
 So a new version of a dependency or of the library never changes which module an existing import means.
 
 - Modules may import each other in a circle.
-- A module can't import itself.
+- A module can't import itself. So `import markdown` in a file `markdown.mos` means the one of the library, and in all other files of the package it means this file.
 - An import isn't passed on: other modules don't see it.
 
 #error-rule("import.unknown_module")[There is no module with the path of an import.]

@@ -1,6 +1,6 @@
 //! Small building blocks: space, lines, text styles, marks and surfaces.
 
-import ui.code.{CodeKind, CodePart, parts, title}
+import ui.code.{CodeKind, CodePart, language_name, parts}
 
 /// Takes up free space, pushing what follows to the end.
 export component Spacer {
@@ -104,7 +104,7 @@ export component Code {
       radius: radius.md,
       pad: space.lg,
       role: .group,
-      label: if language == "" || title(language) == "" { "Code" } else { "Code in ${title(language)}" },
+      label: if language == "" || language_name(language) == "" { "Code" } else { "Code in ${language_name(language)}" },
       // With the focus, the arrow keys move it. Without anything to move, the focus would stop here for nothing.
       focusable: length > room,
       on resize(size) => room = size.width - 2 * space.lg,
@@ -137,13 +137,13 @@ export component Code {
 component CodeText {
   property text: string
   property language: string
-  property link: (string) -> string?
+  property link: (string) -> string? = _ => none
   property selectable: bool = false
   property overflow: Overflow = .wrap
   if language == "" {
     Text(text, font: font.code, selectable: selectable, overflow: overflow, max_lines: 0)
   } else {
-    let is_change = title(language) == "Diff"
+    let is_change = language_name(language) == "Diff"
     Text(font: font.code, color: code.plain, selectable: selectable, overflow: overflow, max_lines: 0) {
       for part in parts(text, language) {
         if part.kind is .plain {

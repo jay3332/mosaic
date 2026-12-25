@@ -186,7 +186,7 @@ func name_end(chars: List<char>, from: int) -> int {
 // What has been read so far
 
 /// Whether a `*` or a `[` means something is only known later, so they have a place in the list first.
-enum Node {
+enum Leaf {
   case text(string)
   case code(string)
   /// A place in the list of marks.
@@ -244,7 +244,7 @@ struct Scanner {
   at: int = 0
   /// Where the text begins that isn't a node yet.
   start: int = 0
-  nodes: List<Node> = []
+  nodes: List<Leaf> = []
   marks: List<Mark> = []
   /// The last mark that can still find a partner.
   last_mark: int = -1
@@ -739,7 +739,7 @@ func fit(opener: Mark, closer: Mark) -> bool {
 // From nodes to pieces
 
 /// Texts next to each other that look the same are one piece.
-func flat(nodes: List<Node>, marks: List<Mark>) -> List<Piece> {
+func flat(nodes: List<Leaf>, marks: List<Mark>) -> List<Piece> {
   var pieces: List<Piece> = []
   var texts: List<string> = []
   var style = Piece("")
@@ -802,7 +802,7 @@ func flat(nodes: List<Node>, marks: List<Mark>) -> List<Piece> {
 }
 
 /// The pictures of a paragraph in which nothing else is.
-func only_pictures(nodes: List<Node>, marks: List<Mark>) -> List<Block>? {
+func only_pictures(nodes: List<Leaf>, marks: List<Mark>) -> List<Block>? {
   var found: List<Block> = []
   var depth = 0
   var start = 0
