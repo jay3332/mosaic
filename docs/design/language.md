@@ -27,15 +27,18 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized. A comment or string that turns the direction of
-what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it back before it ends, and a `//` comment has no carriage return, U+0085, U+2028 or U+2029 in it.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized: names stay as they are written, with a warning for one
+that isn't in the composed form (NFC) or that mixes Latin letters with Cyrillic or Greek ones. A comment or string that
+turns the direction of what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it back before it ends, and a `//`
+comment can't hold a carriage return, U+0085, U+2028 or U+2029.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block.
+exactly one place: a name starting with an upper-case letter may be followed by a children block, except
+behind `self.`, because `self.Card` is a view that somebody gave and not a component.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.

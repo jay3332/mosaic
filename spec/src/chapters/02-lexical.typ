@@ -20,7 +20,11 @@ If the first character is U+FEFF, the byte order mark, it is left out.
 #limit("Size of a file", "4 GiB − 1 byte")[An implementation accepts files of up to 2#super[32] − 1 bytes, as far as its memory allows.]
 
 No character is changed or normalized.
-Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names.
+Two names are the same exactly if they have the same characters in the same order: `é` as one character and `é` as a letter with an accent after it are two names, and so are a name with a Latin `a` and one with a Cyrillic letter that looks the same.
+A name stays as it is written, because the tables that would change it grow with each version of Unicode. Where one looks like another, there is a warning.
+
+#error-rule("syntax.character", severity: "warning")[A name isn't in the composed form of Unicode, Normalization Form C. Or it has Latin letters and also Cyrillic or Greek ones. Or it has a character that nobody sees, such as U+200D, and that doesn't join two letters of a script that needs it.]
+#choice[An implementation may use any version of Unicode for these warnings. A letter that it doesn't know gives none.]
 
 == Reading characters <lexical-notation>
 
@@ -155,6 +159,7 @@ A `-` directly before an integer literal takes part in that check, so `-21474836
 *Other numbers.* A number with a fraction or an exponent and without a unit is a `float`. Its value is the binary64 number closest to what is written; if two are equally close, the one whose last bit is 0. It must be finite.
 
 *Units.* A unit makes the number a value of another type.
+A number without fraction and exponent must be less than 2#super[64] also in front of a unit: `99999999999999999999px` is the error `syntax.number`, and `1e20px` says the same on purpose.
 The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value. Bytes are counted exactly.
 
 #table(

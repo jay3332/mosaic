@@ -283,7 +283,7 @@ impl Printer {
     }
 
     #[cold]
-    fn comment(&mut self, text: &str, before: Before, after: After) {
+    fn comment<'t>(&mut self, text: &'t str, before: Before, after: After) {
         match (before, self.gap) {
             (Before::Code, Gap::None) => self.spaces(1),
             (Before::Line, gap) if !matches!(gap, Gap::Lines { .. }) => {
@@ -294,21 +294,29 @@ impl Printer {
         self.text("");
         let starts_line = self.column == self.line_indent;
         let mut line_indent = self.line_indent;
-        // Line breaks are `\n` whatever the file uses.
-        for (i, line) in text.split("\r\n").enumerate() {
+        let content = |line: &'t str| line.trim_start_matches([' ', '\t']);
+        // Stars at the start of all lines stay below the one of the first line. Any other text can be a drawing.
+        let stars = text
+            .split('\n')
+            .skip(1)
+            .all(|l| content(l).starts_with('*'));
+        let indent = self.column + 1;
+        for (i, line) in text.split('\n').enumerate() {
+            let line = if i > 0 && stars { content(line) } else { line };
             if i > 0 {
                 self.out.push('\n');
-            }
-            self.out.push_str(line);
-        }
-        match text.rfind('\n') {
-            Some(at) => {
-                let last = &text[at + 1..];
-                self.column = columns(last);
-                self.line_indent = columns(last) - columns(last.trim_start_matches(' '));
+                self.column = 0;
                 line_indent = 0;
+                if stars {
+                    self.out.extend(std::iter::repeat_n(' ', indent as usize));
+                    self.column = indent;
+                }
+                self.line_indent =
+                    self.column + columns(line) - columns(line.trim_start_matches(' '));
             }
-            None => self.column += columns(text),
+            // Line breaks are `\n` whatever the file uses. No comment ends with `\r`.
+            self.out.push_str(line.strip_suffix('\r').unwrap_or(line));
+            self.column += columns(line);
         }
         self.gap = match after {
             After::Code => Gap::Loose,

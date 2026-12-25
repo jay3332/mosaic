@@ -805,6 +805,12 @@ WRONG = [
     (None, "component A { private state b = 1 }"),
     (None, "service a { private consume b }"),
     (None, "private func f() {}"),
+    ("syntax.number", "const a = 99999999999999999999px"),
+    ("syntax.number", "const a = 18446744073709551616%"),
+    # A component is named by its path
+    (None, "component A { self.B { } }"),
+    (None, "component A { self.B(1) { \"c\" } }"),
+    (None, "component A { self.b.C { } }"),
     # Characters that make a program look like another one
     ("syntax.character", "// a \u202e b\nconst a = 1"),
     ("syntax.character", "/* a \u2067\u202e b \u2069\n */"),
@@ -874,6 +880,8 @@ RIGHT = [
     "struct A { is_b: int  c: int; d: int  static func is(e: int) -> bool = e.is(1) }",
     "func f(a: int = 1)\n  -> int\n  needs { b }\n{ return await await c()?.d()? }",
     "component A { state b = 1 property c: int func d() { } D() }",
+    "const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px",
+    "component A { self.B(1)\n self.B\n selfish.B { } }",
     "// a \u202e\u2067b\u2069\u202c c\r\n/* \u2068 a\n  \u2069 \u2028 */ const a = '\u202c'",
     "const a = \"\u202ba\u202c $b \\u{202e}\"",
     "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
