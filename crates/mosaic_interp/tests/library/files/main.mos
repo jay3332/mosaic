@@ -11,6 +11,7 @@ const names = asset.names("photos")
 const photos: List<image> = names.map(name => asset("photos/$name"))
 const pairs = names.map(name => (name, asset("photos/$name")))
 const texts = asset.names("texts").map(name => asset.text("texts/$name"))
+const bytes = asset.names("texts").map(name => asset.bytes("texts/$name"))
 const first = asset.text("texts/${asset.names("texts")[0]}")
 const second = asset.text(first.replace("a.md", with: "b.md"))
 
@@ -60,6 +61,7 @@ test "a list goes through a folder" {
   expect photos == [asset("photos/cat.png"), asset("photos/dog.png")]
   expect pairs[1].0 == "dog.png" && pairs[1].1 == asset("photos/dog.png")
   expect texts == ["texts/a.md", "texts/b.md"]
+  expect bytes == texts.map(text => text.bytes)
   expect names.filter(name => name.starts_with("d")).map(name => asset("photos/$name")) == [asset("photos/dog.png")]
 }
 
