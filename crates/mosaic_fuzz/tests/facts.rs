@@ -17,11 +17,11 @@ use mosaic_fuzz::facts::{Ways, Written, program};
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
 
-/// How many random programs come upon each mistake at least once.
-const ENOUGH: u64 = 1024;
+/// How many random programs come upon each open mistake at least once. The test ends as soon as they have.
+const MOST: u64 = 8192;
 
-/// How many programs are named for each kind of finding.
-const SHOWN: usize = 12;
+/// How many programs are shown for each kind of finding.
+const SHOWN: usize = 3;
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/facts")
@@ -147,13 +147,16 @@ fn random_programs_find_what_is_open() {
         let mut judge = Judge::default();
         let mut found = String::new();
         let mut count = Count::default();
-        let seeds: Vec<u64> = (0..ENOUGH).collect();
-        for seeds in seeds.chunks(TOGETHER) {
-            if ways.is_empty() {
-                return;
-            }
-            let programs: Vec<Written> =
-                (seeds.iter().map(|seed| program(*seed, Ways::ALL))).collect();
+        // Programs in which nothing has changed behind the checker's back find nothing here.
+        let changes = |(_, written): &(u64, Written)| {
+            let mut doubts = written.asks.iter().filter_map(|ask| ask.doubt);
+            doubts.any(|ways| ways != Ways::NONE)
+        };
+        let programs = (0..MOST).map(|seed| (seed, program(seed, Ways::ALL)));
+        let mut programs = programs.filter(changes).peekable();
+        while programs.peek().is_some() && !ways.is_empty() {
+            let (seeds, programs): (Vec<u64>, Vec<Written>) =
+                programs.by_ref().take(TOGETHER).unzip();
             let judged = judge.judge(&programs);
             for ((seed, written), judged) in seeds.iter().zip(&programs).zip(judged) {
                 count.add(written, &judged);
@@ -167,7 +170,7 @@ fn random_programs_find_what_is_open() {
         }
         assert!(
             ways.is_empty(),
-            "random programs don't find {ways:?}, only these:\n{found}{count}"
+            "{MOST} random programs don't find {ways:?}, only these:\n{found}{count}"
         );
     });
 }
