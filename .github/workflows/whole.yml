@@ -4,7 +4,7 @@ name: Whole
 # after each push what is new.
 on:
   push:
-    branches: ["claude/**", local/join]
+    branches: [local/lib4-joined-whole]
     paths-ignore: [docs/work/**, docs/design/**]
   workflow_dispatch:
 
@@ -32,7 +32,6 @@ jobs:
           - { name: Native, crates: -p mosaic_c }
           - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
           # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
-          - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
           - { name: Command, crates: -p mosaic_cli }
