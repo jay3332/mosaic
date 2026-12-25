@@ -296,3 +296,13 @@ test "bravo" with { clock: TestClock() } {
   a.settle()
 }
 test "charlie" with { motion: true } { expect true }
+>> warning name.unused 4:7 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 4:7 `a` -> `_`
+>> warning name.unused 5:7 `b`: nothing uses the name `b`
+>>   fix (likely): use `_` where a value isn't needed: 5:7 `b` -> `_`
+>> warning name.unused 6:7 `c`: nothing uses the name `c`
+>>   fix (likely): use `_` where a value isn't needed: 6:7 `c` -> `_`
+>> test.motion 6:33 `motion`: to look at a moment, the test has to move the time, and there is no `TestClock` here
+>>   fix (likely): give it a clock that the test can move: 6:33 `` -> `clock: TestClock(), `
+>> test.motion 12:23 `motion`: to look at a moment, the test has to move the time, and there is no `TestClock` here
+>>   fix (likely): give it a clock that the test can move: 12:23 `` -> `clock: TestClock(), `

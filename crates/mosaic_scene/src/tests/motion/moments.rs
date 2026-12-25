@@ -49,6 +49,8 @@ struct Stage {
     world: World,
     /// Each with its parent. Those at the front may be gone.
     nodes: Vec<(NodeId, NodeId)>,
+    /// What got a new child, or its children in another order, since the last frame.
+    changed: Vec<NodeId>,
 }
 
 impl Stage {
@@ -69,6 +71,7 @@ impl Stage {
         let before = self.world.scene.children(parent).nth(at);
         self.world.scene.insert(parent, node, before);
         self.nodes.push((node, parent));
+        self.changed.push(parent);
         node
     }
 
@@ -89,22 +92,33 @@ impl Stage {
         around.last() == Some(scene.root())
     }
 
+    /// Whether a view is another one or inside of it.
+    fn is_in(&self, node: NodeId, other: NodeId) -> bool {
+        let scene = &self.world.scene;
+        std::iter::successors(Some(node), |node| scene.parent(*node)).any(|node| node == other)
+    }
+
     fn change(&mut self, r: &mut Random) {
         let there: Vec<(NodeId, NodeId)> = (self.nodes.iter().copied())
             .filter(|(node, _)| self.is_there(*node))
             .collect();
         let Some(&(node, parent)) = there.get(r.below(there.len().max(1) as u32) as usize) else {
-            return drop(self.add(r, self.world.scene.root()));
+            self.add(r, self.world.scene.root());
+            return;
         };
         match r.below(8) {
-            0 => drop(self.add(r, parent)),
-            1 => drop(self.add(r, node)),
-            2 => self.world.scene.remove(node),
+            0 => _ = self.add(r, parent),
+            1 => _ = self.add(r, node),
+            // A program doesn't change what is in a view that it removes in the same turn.
+            2 if !self.changed.iter().any(|at| self.is_in(*at, node)) => {
+                self.world.scene.remove(node);
+            }
             3 => {
                 let first = self.world.scene.children(parent).next();
                 let before = first.filter(|first| *first != node);
                 if before.is_some() {
                     self.world.scene.insert(parent, node, before);
+                    self.changed.push(parent);
                 }
             }
             _ => {
@@ -157,6 +171,7 @@ fn nothing_jumps() {
         let mut stage = Stage {
             world: World::new(400.0, 400.0),
             nodes: Vec::new(),
+            changed: Vec::new(),
         };
         for _ in 0..3 {
             let root = stage.world.scene.root();
@@ -167,6 +182,7 @@ fn nothing_jumps() {
         for step in 0..80 {
             let by = f64::from(r.below(300));
             let before = stage.after(by);
+            stage.changed.clear();
             for _ in 0..=r.below(3) {
                 stage.change(r);
             }

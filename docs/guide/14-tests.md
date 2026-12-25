@@ -133,7 +133,7 @@ export component Notice {
   state is_open = true
 
   if is_open {
-    Column(id: "notice", exit: Transition(opacity: 0%, motion: .linear(200ms))) {
+    Column(id: "notice", exit: Transition(opacity: 0%, motion: linear(200ms))) {
       Text("Saved")
       Button(on click => is_open = false) { "Close" }
     }

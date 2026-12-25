@@ -1,6 +1,6 @@
 //! Tests that look at a motion before it is over.
 
-const steady: Motion = .linear(160ms)
+const steady: Motion = linear(160ms)
 
 component Moving {
   state is_far = false

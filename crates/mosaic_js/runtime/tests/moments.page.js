@@ -63,8 +63,8 @@ moments('enter, exit and those beside it', () => {
 moments('scale and turns', () => {
   const o = clock(), { el, turn } = show(true, '<div style="width:100px;height:100px;opacity:.5;transition:scale 160ms linear,rotate 160ms linear"><i style="opacity:.5"></i></div>');
   turn(() => { el.style.scale = 2, el.style.rotate = '90deg' }), advance(o, 80);
-  const { $scale, $rotate, $opacity } = m.shownOf(el);
-  near($scale, 1.5, .001), near($rotate, 45, .001), same([$opacity, m.shownOf(el.firstChild).$opacity], [.5, .25]);
+  const now = m.shownOf(el);
+  near(now.$scale, 1.5, .001), near(now.$rotate, 45, .001), same([now.$opacity, m.shownOf(el.firstChild).$opacity], [.5, .25]);
 });
 moments('less motion leaves the opacity', () => {
   m.setAround('reduced_motion', true);
@@ -78,11 +78,11 @@ moments('a drag that takes time has a speed', () => {
   same(o._moved, 200), near(told.at(-1).$velocity.$x, 500, 5);
 });
 moments('what never ends is no reason to wait', () => {
-  const { view, el } = show(true, '<div style="width:10px;height:10px;animation:turn 100ms linear infinite"></div>');
-  document.head.insertAdjacentHTML('beforeend', '<style>@keyframes turn{to{rotate:360deg}}</style>');
+  const { view, el } = show(true, '<div style="width:10px;height:10px;animation:moments-turn 100ms linear infinite"></div>');
+  document.head.insertAdjacentHTML('beforeend', '<style>@keyframes moments-turn{to{rotate:360deg}}</style>');
   m.rest(), m.settleAll(view), same(document.getAnimations().length, 1), m.passTime(25), near(m.shownOf(el).$rotate, 90, .01);
 });
 moments('one that takes too long', () => {
   const { view, el, turn } = show(true, '<button style="width:10px;transition:width 20s linear">Slow</button>');
-  turn(() => { el.style.width = '20px' }), stops(() => m.settleAll(view), 'after 10s, something still moves: the button "Slow"');
+  turn(() => { el.style.width = '20px' }), stops(() => m.settleAll(view), 'after 10s, something still moves: the button');
 });
