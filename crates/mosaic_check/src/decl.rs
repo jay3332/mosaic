@@ -1,6 +1,6 @@
 //! What is declared where: the tables that names, types and members are looked up in.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
@@ -201,7 +201,7 @@ pub(crate) enum AliasState {
 }
 
 /// The names of type parameters by position, with their definitions.
-pub(crate) type TypeParams = Rc<[(Symbol, DefinitionId)]>;
+pub(crate) type TypeParams = Arc<[(Symbol, DefinitionId)]>;
 
 /// Where a struct, enum, trait, service or context is declared.
 #[derive(Clone, Copy)]
@@ -362,7 +362,7 @@ pub(crate) struct FuncInfo<'a> {
     pub owner: Owner,
     pub def: Option<DefinitionId>,
     /// `None` until signatures are resolved, and for closures.
-    pub sig: Option<Rc<Sig>>,
+    pub sig: Option<Arc<Sig>>,
     /// What stands in `needs`; `None` when it isn't written.
     pub needs: Option<Vec<Need>>,
     /// What the body does besides giving a value.
@@ -413,7 +413,7 @@ impl<'a> FuncInfo<'a> {
             source: Source::Func(ast),
             def: Some(def),
             exported,
-            ..Self::made(module, owner, Rc::from([]))
+            ..Self::made(module, owner, Arc::from([]))
         }
     }
 

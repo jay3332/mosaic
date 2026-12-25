@@ -1,6 +1,6 @@
 //! Calls of everything that can be called.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
@@ -273,7 +273,7 @@ impl<'a> Body<'_, 'a> {
             is_async: false,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -579,7 +579,7 @@ impl<'a> Body<'_, 'a> {
             is_async,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -627,7 +627,7 @@ impl<'a> Body<'_, 'a> {
             let mut params = sig.params.iter().zip(&has);
             params.all(|(p, has)| *has || p.has_default)
         };
-        let sigs: Vec<Rc<Sig>> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
+        let sigs: Vec<Arc<Sig>> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
         let found = sigs.iter().position(|sig| fits(sig));
         if let Some(found) = found.filter(|_| sigs.len() > 1) {
             let labels = given.args.iter().filter_map(|arg| match &arg.kind {
@@ -637,13 +637,13 @@ impl<'a> Body<'_, 'a> {
             let labels: Vec<Symbol> = labels.collect();
             let sig = &sigs[found];
             // Also if this one doesn't fit: a function that is added elsewhere must not change what a call means.
-            let could_be = |other: &Rc<Sig>| {
+            let could_be = |other: &Arc<Sig>| {
                 sig.takes_as_many(other)
                     && (sig.has_own_label(other) || other.has_own_label(sig) && fits(other))
                     && labels.iter().all(|label| other.has_label(*label))
             };
             if sigs.iter().any(could_be) {
-                let meant = |s: &&Rc<Sig>| Rc::ptr_eq(*s, sig) || could_be(s);
+                let meant = |s: &&Arc<Sig>| Arc::ptr_eq(*s, sig) || could_be(s);
                 let meant: Vec<&Sig> = sigs.iter().filter(meant).map(|s| &**s).collect();
                 let fitting = meant.iter().copied().filter(|sig| fits(sig)).collect();
                 self.lacks_label(&meant, fitting, given);
@@ -651,7 +651,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         // With wrong arguments, one with a similar number of them is most likely meant.
-        let near = |sig: &Rc<Sig>| sig.params.len().abs_diff(given.args.len());
+        let near = |sig: &Arc<Sig>| sig.params.len().abs_diff(given.args.len());
         let nearest = || (0..sigs.len()).min_by_key(|i| near(&sigs[*i]));
         let found = funcs[found.or_else(nearest).unwrap_or(0)].clone();
         if let Some(def) = self.c.funcs[found.0].def {
@@ -695,7 +695,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn make_struct(
         &mut self,
         id: StructId,
-        sig: Rc<Sig>,
+        sig: Arc<Sig>,
         known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
@@ -745,7 +745,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
-                    sig = Rc::new(Sig {
+                    sig = Arc::new(Sig {
                         name: sig.name,
                         generics: sig.generics.clone(),
                         params: params.map(|(p, _)| p.clone()).collect(),
@@ -837,7 +837,7 @@ impl<'a> Body<'_, 'a> {
             })
             .collect();
         let callee = Callee {
-            sig: Rc::new(Sig {
+            sig: Arc::new(Sig {
                 name: sym().with,
                 generics: Vec::new(),
                 params,
