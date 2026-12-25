@@ -45,14 +45,30 @@ export struct CodePart {
 /// doesn't know, all is one part.
 ///
 /// It takes any text, also half of a program, and the time grows with its length alone.
-export func parts(text: string, language: string) -> List<CodePart> {
-  if text == "" { return [] }
-  let known = language_called(language) else { return [CodePart(text, .plain)] }
-  return read(text.chars(), known)
-}
+export func parts(text: string, language: string) -> List<CodePart> =
+  parts_of(text, language_called(language))
 
 /// The name of a language as people write it: `code.title("js")` is `"JavaScript"`. Of one that isn't known, it is the name itself.
-export func title(language: string) -> string = language_called(language)?.title ?? language
+export func title(language: string) -> string = match short_name(language) {
+  case "mosaic" => "Mosaic"
+  case "sh" => "Shell"
+  case "toml" => "TOML"
+  case "json" => "JSON"
+  case "yaml" => "YAML"
+  case "js" => "JavaScript"
+  case "ts" => "TypeScript"
+  case "swift" => "Swift"
+  case "kotlin" => "Kotlin"
+  case "c" => "C"
+  case "rust" => "Rust"
+  case "go" => "Go"
+  case "python" => "Python"
+  case "html" => "HTML"
+  case "css" => "CSS"
+  case "sql" => "SQL"
+  case "diff" => "Diff"
+  case _ => language
+}
 
 // What is known about the languages
 
@@ -101,7 +117,6 @@ struct Quote {
 }
 
 struct Language {
-  title: string
   shape: Shape = .program
   /// Words of the language, wherever they stand.
   words: string = ""
@@ -144,29 +159,48 @@ struct Language {
   inside: List<(string, Language)> = []
 }
 
-func language_called(name: string) -> Language? = match name.lower() {
-  case "mosaic" | "mos" => mosaic()
-  case "sh" | "bash" | "shell" | "zsh" | "console" => shell()
+/// The name of a language in the lists here, for each name that people use for it.
+func short_name(name: string) -> string = match name.lower() {
+  case "mos" => "mosaic"
+  case "bash" | "shell" | "zsh" | "console" => "sh"
+  case "jsonc" | "json5" => "json"
+  case "yml" => "yaml"
+  case "javascript" | "mjs" | "cjs" | "jsx" => "js"
+  case "typescript" | "mts" | "cts" | "tsx" => "ts"
+  case "kt" | "kts" => "kotlin"
+  case "h" => "c"
+  case "rs" => "rust"
+  case "golang" => "go"
+  case "py" | "python3" => "python"
+  case "htm" | "xml" | "svg" => "html"
+  case "patch" => "diff"
+  case other => other
+}
+
+/// The only way to the tables. A call with a constant name becomes the table of that language while the program is built, and the others are
+/// left out. That needs one function for each table, and only one place that calls this one.
+func language_called(name: string) -> Language? = match short_name(name) {
+  case "mosaic" => mosaic()
+  case "sh" => shell()
   case "toml" => toml()
-  case "json" | "jsonc" | "json5" => json_language()
-  case "yaml" | "yml" => yaml()
-  case "js" | "javascript" | "mjs" | "cjs" | "jsx" => javascript()
-  case "ts" | "typescript" | "mts" | "cts" | "tsx" => typescript()
+  case "json" => json_language()
+  case "yaml" => yaml()
+  case "js" => javascript()
+  case "ts" => typescript()
   case "swift" => swift()
-  case "kotlin" | "kt" | "kts" => kotlin()
-  case "c" | "h" => c()
-  case "rust" | "rs" => rust()
-  case "go" | "golang" => go()
-  case "python" | "py" | "python3" => python()
-  case "html" | "htm" | "xml" | "svg" => html()
+  case "kotlin" => kotlin()
+  case "c" => c()
+  case "rust" => rust()
+  case "go" => go()
+  case "python" => python()
+  case "html" => html()
   case "css" => css()
   case "sql" => sql()
-  case "diff" | "patch" => Language("Diff", .changes)
+  case "diff" => Language(.changes)
   case _ => none
 }
 
 func mosaic() -> Language = Language(
-  "Mosaic",
   words: """
     as async await break case const continue defer else enum export extend false for func if import in is let match none return self Self
     spawn struct trait true var while
@@ -189,14 +223,12 @@ func mosaic() -> Language = Language(
 )
 
 func shell() -> Language = Language(
-  "Shell",
   .shell,
   words: "case declare do done elif else esac export fi for function if local readonly return select then until while",
   quotes: [Quote('"', hole: .command, lines: true), Quote('\'', escapes: false, lines: true)],
 )
 
 func toml() -> Language = Language(
-  "TOML",
   .settings,
   line_comment: "#",
   has_block_comments: false,
@@ -208,11 +240,9 @@ func toml() -> Language = Language(
   ],
 )
 
-func json_language() -> Language =
-  Language("JSON", words: "false null true", quotes: [Quote('"')], has_keys: true)
+func json_language() -> Language = Language(words: "false null true", quotes: [Quote('"')], has_keys: true)
 
 func yaml() -> Language = Language(
-  "YAML",
   .outline,
   line_comment: "#",
   has_block_comments: false,
@@ -227,7 +257,6 @@ const javascript_words: string = """
 const javascript_quotes: List<Quote> = [Quote('`', hole: .template, lines: true), Quote('"'), Quote('\'')]
 
 func javascript() -> Language = Language(
-  "JavaScript",
   words: javascript_words,
   soft: "as from get of set",
   types: "JSON URL",
@@ -237,7 +266,6 @@ func javascript() -> Language = Language(
 )
 
 func typescript() -> Language = Language(
-  "TypeScript",
   words: javascript_words + " enum implements interface keyof private protected public readonly satisfies",
   soft: "abstract as asserts declare from get infer is module namespace of override set type unique",
   types: "JSON URL any bigint boolean never number object string symbol unknown void",
@@ -247,7 +275,6 @@ func typescript() -> Language = Language(
 )
 
 func swift() -> Language = Language(
-  "Swift",
   words: """
     actor any as associatedtype async await break case catch class continue default defer deinit do else enum extension fallthrough false
     fileprivate final for func guard if import in init inout internal is let nil operator private protocol public repeat rethrows return
@@ -268,7 +295,6 @@ func swift() -> Language = Language(
 )
 
 func kotlin() -> Language = Language(
-  "Kotlin",
   words: """
     as break catch class const continue do else enum false finally for fun if import in interface internal is lateinit null object override
     package private protected public return sealed super suspend this throw true try typealias val var when while
@@ -284,7 +310,6 @@ func kotlin() -> Language = Language(
 )
 
 func c() -> Language = Language(
-  "C",
   words: """
     NULL alignas alignof auto break case const constexpr continue default do else enum extern false for goto if inline nullptr register
     restrict return sizeof static static_assert struct switch thread_local true typedef typeof union volatile while
@@ -296,7 +321,6 @@ func c() -> Language = Language(
 )
 
 func rust() -> Language = Language(
-  "Rust",
   words: """
     as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self
     Self static struct super trait true type unsafe use where while
@@ -311,7 +335,6 @@ func rust() -> Language = Language(
 )
 
 func go() -> Language = Language(
-  "Go",
   words: """
     break case chan const continue default defer else fallthrough false for func go goto if import interface iota map nil package range
     return select struct switch true type var
@@ -325,7 +348,6 @@ func go() -> Language = Language(
 )
 
 func python() -> Language = Language(
-  "Python",
   words: """
     False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda
     nonlocal not or pass raise return self try while with yield
@@ -339,16 +361,14 @@ func python() -> Language = Language(
 )
 
 func html() -> Language = Language(
-  "HTML",
   .markup,
   quotes: [Quote('"', escapes: false, lines: true), Quote('\'', escapes: false, lines: true)],
   inside: [("style", css()), ("script", javascript())],
 )
 
-func css() -> Language = Language("CSS", .styles, line_comment: "", quotes: [Quote('"'), Quote('\'')])
+func css() -> Language = Language(.styles, line_comment: "", quotes: [Quote('"'), Quote('\'')])
 
 func sql() -> Language = Language(
-  "SQL",
   words: """
     add all alter and any as asc begin between by cascade case check column commit conflict constraint create cross default delete desc
     distinct do drop else end except exists explain extension false filter first for foreign from full function grant group having if
@@ -412,6 +432,12 @@ struct HereText {
   /// Whether tabs can stand in front of that.
   is_indented: bool
   has_names: bool
+}
+
+func parts_of(text: string, language: Language?) -> List<CodePart> {
+  if text == "" { return [] }
+  let known = language else { return [CodePart(text, .plain)] }
+  return read(text.chars(), known)
 }
 
 func read(chars: List<char>, language: Language) -> List<CodePart> {
@@ -1115,7 +1141,15 @@ struct Reader {
       }
       if end == at { return }
       end_part()
-      for part in read(chars.slice(at, end), inner) { parts.push(part) }
+      // Not with `read`: a function that calls itself keeps all that it can do in every program.
+      var inside = Reader(inner, chars.slice(at, end))
+      if inner.shape is .styles {
+        inside.read_styles()
+      } else {
+        inside.read_program()
+      }
+      inside.end_part()
+      for part in inside.parts { parts.push(part) }
       at = end
       start = end
     }
