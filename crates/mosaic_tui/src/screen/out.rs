@@ -1,11 +1,18 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed, stands_out};
+use crate::color::{
+    Depth, OWN, ansi, brightness, indexed, is_dark, is_tinted, readable, stands_out,
+};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
 /// A color of the 256 or 16 in a cell: its number, and this. Others end with `ff`.
 const NUMBERED: u32 = 1;
+
+/// Whether one of the 16 colors isn't black, gray or white.
+fn has_hue(n: u32) -> bool {
+    !matches!(n, 0 | 7 | 8 | 15)
+}
 
 /// What a cell looks like in the end, with the colors that the terminal has.
 pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
@@ -20,36 +27,45 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         Depth::Ansi => {
             out.fg = numbered(out.fg, ansi);
             out.bg = numbered(out.bg, ansi);
-            // Letters are easier to read on the darker form of a color, except in pictures.
-            if matches!(out.bg >> 8, 9..15) && out.text != '▀' as u32 {
+            if out.text == '▀' as u32 {
+                // A part of a picture.
+            } else if cell.attrs & attr::FADED != 0 && has_hue(out.bg >> 8) {
+                // The nearest color would be the same as if it wasn't faded.
+                let n = if is_dark(look.bg) { 8 } else { 7 };
+                out.bg = n << 8 | NUMBERED;
+            } else if matches!(out.bg >> 8, 9..15) {
+                // Letters are easier to read on the darker form of a color.
                 out.bg -= 8 << 8;
+            } else if out.bg >> 8 == 15 && is_tinted(cell.bg, look.surface) {
+                // What is chosen on white must not be white.
+                out.bg = 7 << 8 | NUMBERED;
             }
             let behind = if out.bg == OWN {
                 numbered(look.bg, ansi)
             } else {
                 out.bg
             };
-            if out.fg == OWN {
-                // It is made for what is behind it.
-            } else if out.fg == behind && cell.fg != cell.bg {
-                // Something that can hardly be told from what is behind it has to stay visible, but doesn't become loud.
+            if out.fg == OWN || cell.fg == cell.bg {
+                // It is made for what is behind it, or not meant to be seen.
+            } else if !is_block(out.text) {
+                out.fg =
+                    u32::from(readable((out.fg >> 8) as u8, (behind >> 8) as u8)) << 8 | NUMBERED;
+            } else if out.fg == behind {
+                // A line that can hardly be told from what is behind it has to stay visible, but doesn't become loud.
                 let n = match behind >> 8 {
-                    0 => 8,
-                    15 if is_block(out.text) => 7,
-                    7 | 15 => 8,
+                    0 | 7 => 8,
+                    15 => 7,
                     _ => 0,
                 };
                 out.fg = n << 8 | NUMBERED;
-            } else if is_tone(out.fg, behind) && out.text != text::BLANK && !is_block(out.text) {
-                let bg = if cell.bg == OWN { look.bg } else { cell.bg };
-                let is_lighter = brightness(cell.fg) > brightness(bg);
-                out.fg = if is_lighter { 15 << 8 } else { 0 } | NUMBERED;
             }
         }
         Depth::None => {
             let bg = if cell.bg == OWN { look.bg } else { cell.bg };
             let page = if page == OWN { look.bg } else { page };
-            if stands_out(bg, page) || cell.attrs & attr::MARK != 0 {
+            let is_chosen = cell.attrs & attr::MARK != 0
+                || cell.bg != OWN && !is_block(cell.text) && is_tinted(bg, look.surface);
+            if stands_out(bg, page) || is_chosen {
                 out.attrs |= attr::REVERSE;
             } else if cell.fg != OWN && (brightness(cell.fg) - brightness(bg)).abs() < 100 {
                 out.attrs |= attr::DIM;
@@ -65,11 +81,6 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         }
     }
     out
-}
-
-/// Whether two of the 16 colors are the light and the dark form of one, so that letters could hardly be read.
-fn is_tone(a: u32, b: u32) -> bool {
-    a.abs_diff(b) == 8 << 8 && !matches!(a >> 8 & 7, 0 | 7)
 }
 
 /// Whether a character is a line or an area, which doesn't have to be read.

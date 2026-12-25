@@ -26,8 +26,10 @@ mod collections;
 mod core;
 mod drawing;
 mod lanes;
+mod locale;
 mod look;
 mod numbers;
+pub(crate) use numbers::quick_math;
 mod services;
 mod test;
 mod text;
@@ -83,6 +85,7 @@ const TABLES: &[&Table] = &[
     crate::json::TABLE,
     crate::kernel::TABLE,
     lanes::TABLE,
+    locale::TABLE,
     look::TABLE,
     numbers::TABLE,
     services::TABLE,

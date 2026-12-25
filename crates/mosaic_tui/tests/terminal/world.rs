@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use mosaic_abi::EventId;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point, Scene,
-    Size, Value,
+    ArrangeCx, Canvas, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Picture, Point,
+    Scene, Size, Value,
 };
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Depth, Screen};
 
@@ -14,7 +14,7 @@ use super::kit::{Names, View};
 use super::picture::{self, Palette};
 
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
-type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnItems = Box<dyn FnMut(&mut Scene, NodeId, &[Range<u32>])>;
 
 /// A program that takes what is typed.
 #[derive(Default)]
@@ -41,10 +41,12 @@ impl Host for Fake {
             draw(node, canvas, size);
         }
     }
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
         if let Some(mut items) = self.items.take() {
-            items(scene, node, range);
+            items(scene, node, ranges);
             self.items = Some(items);
         }
     }

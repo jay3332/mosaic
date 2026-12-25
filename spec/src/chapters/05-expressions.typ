@@ -250,7 +250,29 @@ The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("ty
 
 #error-rule("type.operator")[An operator is used with types that it doesn't work on. For a text next to something else the message suggests an interpolation, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
 
-Operators can't be declared for other types.
+*Several numbers.* `Point`, `float2`, `float3` and `float4` (#sec("types-vectors")) have operators that work on their fields one by one. $V$ is one of these types, and $n$ an expression that fits `float`, as for dimensions.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [$v #code("+") v'$ #h(0.6em) $v #code("-") v'$ #h(0.6em) $#code("-") v$], [$V$], [each field is the operation on this field of the operands],
+  [$v #code("*") n$ #h(0.6em) $n #code("*") v$ #h(0.6em) $v #code("/") n$], [$V$], [each field is the operation on this field of $v$ and $n$],
+  [$v #code("*") v'$], [$V$], [as for `+`, if $V$ isn't `Point`],
+)
+
+Both operands are evaluated once, the left one first. An integer literal beside a $v$ is a `float`.
+
+#example[
+```mosaic
+func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+```mosaic-part
+func area(a: Point, b: Point) -> Point = a * b             // error type.operator
+func moved(a: Point) -> Point = a + 4px                    // error type.operator
+```]
+
+No other struct has operators, and none can be declared.
 
 === Bits and shifts <expressions-bits>
 
@@ -282,7 +304,7 @@ In words: the two sides must have a common type, and its values must be comparab
   [enums], [the cases are the same, and all parts of the payload are equal],
   [`List`], [the counts are the same, and the items at each position are equal],
   [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
-  [`image`], [both come from the same address, or from equal bytes],
+  [`image`], [both come from the same address, from files with equal bytes, or from equal pixels in rows of the same width],
 )
 
 `e == none` and `e != none` work for every optional, also if the values below can't be compared.
@@ -327,6 +349,8 @@ The first rule is tried first. The second one is for a `b` that is an optional i
 *`a?.m`* is `none` if `a` is, and otherwise the member `m` of the value in `a`. Everything that follows in the same chain of `.`, `( )` and `[ ]` belongs to it: in `a?.b.c(x)[0]`, nothing after `?.` is evaluated if `a` is `none`. The chain ends at a postfix `?` or at any other operator, and parentheses around it end it too.
 
 If the rest of the chain has the type $U$, the whole has the type $U#code("?")$; but if $U$ is an optional already, just $U$, and if it is `void`, then `void`.
+
+`a?.m = e` and a call `a?.f(x)` of a mutating function change the value in `a` (#sec("statements-assignment")).
 
 *`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it.
 
@@ -426,7 +450,15 @@ In words: a lambda fits a function type if its body gives the result type when t
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]
-#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, an assignment to it stands later in the text, and the lambda is kept. It isn't kept if it is called right where it stands, or is an argument of a call that isn't started as a task, whose function only calls it or gives it to other calls that don't keep it. A lambda with a name, one that is a part of a value or a result, and one in a view are always kept.]
+#error-rule("lambda.stale", severity: "warning")[A lambda that isn't used at once mentions a `var` from outside, and an assignment to it stands later in the text.]
+
+A lambda is _used at once_ if it is an argument of a call, and all of these hold. Every other lambda can be kept.
+
+- The parameter is declared with a function type, before type arguments are put in.
+- The function that is called is pure (#sec("statements-purity")). If it is `async`, `await` stands before the call.
+- Nothing that is left after the call can hold the lambda: neither the result type nor, for a `mutating` function, the type of the value that it is called on contains a function type or `View`.
+
+So the code of the function doesn't matter, only its head. `sizes.map(n => n * group.count)` uses its lambda at once. `jobs.push(() => n)`, `toasts.show("Gone", run: () => add(n))` and `let f = () => n` can keep it.
 
 #example[
 ```mosaic
@@ -457,7 +489,7 @@ If `e` is an optional, its value is opened first, as in a `match`: `if let track
 
 In words: the names from the pattern, $Delta$, are known in the first block only. The judgment for patterns is in #sec("expressions-patterns").
 
-#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test.]
+#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test, or `&&` stands behind the value instead of the comma that joins conditions.]
 
 *The value of an `if`.* With `else`, an `if` has the value of the block that runs (#sec("statements-blocks")).
 
@@ -587,7 +619,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   table.header[Type][Text],
   [integers], [the digits, with `-` in front of negative ones],
   [`float`], [as below],
-  [`float32`], [that of the `float` with the same value: `0.1` becomes `0.10000000149011612`],
+  [`float32`], [as below, but with the digits for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float32`: `0.1`],
   [`px` `fr` `deg`], [the number as for `float`, then the unit: `16px`],
   [`Duration`], [the number of milliseconds as for `float`, then `ms`: `1500ms`],
   [`Ratio`], [as below, then `%`],

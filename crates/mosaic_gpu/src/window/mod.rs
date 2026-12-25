@@ -333,6 +333,19 @@ impl Gpu {
         self.enter(None, work)
     }
 
+    /// Makes the context of OpenGL current for other code that uses it, such as kernels of `mosaic_compute`, and returns `false` if it is gone.
+    /// Everything that is bound has to be bound again afterwards. This isn't possible while something is painted.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub fn make_current(&self) -> bool {
+        self.enter(None, |_| ()).is_ok()
+    }
+
+    /// Finds a function of OpenGL that belongs to the context, or returns null.
+    #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
+    pub fn find(&self, name: &std::ffi::CStr) -> *const std::ffi::c_void {
+        self.0.borrow().context.find(name)
+    }
+
     fn enter<T>(
         &self,
         surface: Option<&Surface>,
@@ -460,6 +473,8 @@ impl Window {
         draw: &mut dyn FnMut(&mut Canvas),
     ) -> Result<Stats, Lost> {
         if width == 0 || height == 0 {
+            // Nobody will tell again what changes until there is something to see.
+            self.size = (0, 0);
             return Ok(Stats::default());
         }
         let (width, height) = if self.surface.has_ages() {
@@ -559,7 +574,7 @@ impl Window {
                 // Nothing is known about the pixels next to the picture. The next one will have the right size.
                 let device = renderer.device();
                 device.begin(&Pass {
-                    target: window,
+                    target: Some(window),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),

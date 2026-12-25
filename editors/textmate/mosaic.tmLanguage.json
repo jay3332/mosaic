@@ -55,7 +55,7 @@
           "name": "punctuation.section.block.begin.mosaic"
         }
       },
-      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.block.end.mosaic"
@@ -74,7 +74,7 @@
           "name": "punctuation.section.parens.begin.mosaic"
         }
       },
-      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.parens.end.mosaic"
@@ -102,7 +102,7 @@
           "name": "punctuation.section.brackets.begin.mosaic"
         }
       },
-      "end": "\\]|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": "\\]|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.brackets.end.mosaic"
@@ -198,6 +198,36 @@
     },
     "strings": {
       "patterns": [
+        {
+          "name": "string.quoted.other.raw.mosaic",
+          "begin": "(#+)\"\"\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.mosaic"
+            }
+          },
+          "end": "\"\"\"\\1",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.mosaic"
+            }
+          }
+        },
+        {
+          "name": "string.quoted.other.raw.mosaic",
+          "begin": "(#+)\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.mosaic"
+            }
+          },
+          "end": "\"\\1|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.mosaic"
+            }
+          }
+        },
         {
           "name": "string.quoted.triple.mosaic",
           "begin": "\"\"\"",
@@ -347,11 +377,11 @@
           "name": "constant.other.color.rgb-value.hex.mosaic"
         },
         {
-          "match": "(?<![\\w.$])0x[0-9a-fA-F][0-9a-fA-F_]*\\b",
+          "match": "(?<![\\w$])0x[0-9a-fA-F][0-9a-fA-F_]*\\b",
           "name": "constant.numeric.hex.mosaic"
         },
         {
-          "match": "(?<![\\w.$])0b[01][01_]*\\b",
+          "match": "(?<![\\w$])0b[01][01_]*\\b",
           "name": "constant.numeric.binary.mosaic"
         },
         {
@@ -379,7 +409,7 @@
               "name": "punctuation.definition.typeparameters.begin.mosaic"
             }
           },
-          "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "endCaptures": {
             "0": {
               "name": "punctuation.definition.typeparameters.end.mosaic"
@@ -398,7 +428,7 @@
               "name": "punctuation.section.parens.begin.mosaic"
             }
           },
-          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "endCaptures": {
             "0": {
               "name": "punctuation.section.parens.end.mosaic"
@@ -455,7 +485,7 @@
           "name": "punctuation.definition.typeparameters.begin.mosaic"
         }
       },
-      "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.definition.typeparameters.end.mosaic"
@@ -489,7 +519,7 @@
           "name": "punctuation.definition.parameters.begin.mosaic"
         }
       },
-      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.definition.parameters.end.mosaic"
@@ -555,7 +585,7 @@
               "name": "entity.name.function.mosaic"
             }
           },
-          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#comments"
@@ -581,7 +611,7 @@
               "name": "keyword.operator.optional.mosaic"
             }
           },
-          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#parameters"
@@ -598,7 +628,7 @@
               "name": "entity.name.type.$1.mosaic"
             }
           },
-          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#parameters"
@@ -626,7 +656,7 @@
               "name": "entity.name.type.struct.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#type-parameters"
@@ -638,7 +668,7 @@
                   "name": "punctuation.section.block.begin.mosaic"
                 }
               },
-              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.section.block.end.mosaic"
@@ -685,7 +715,7 @@
               "name": "entity.name.type.enum.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#type-parameters"
@@ -697,7 +727,7 @@
                   "name": "punctuation.section.block.begin.mosaic"
                 }
               },
-              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.section.block.end.mosaic"
@@ -717,7 +747,7 @@
                       "name": "variable.other.enummember.mosaic"
                     }
                   },
-                  "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+                  "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
                   "patterns": [
                     {
                       "begin": "\\(",
@@ -726,7 +756,7 @@
                           "name": "punctuation.definition.parameters.begin.mosaic"
                         }
                       },
-                      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+                      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
                       "endCaptures": {
                         "0": {
                           "name": "punctuation.definition.parameters.end.mosaic"
@@ -804,7 +834,7 @@
               "name": "entity.name.type.theme.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#base"
@@ -835,7 +865,7 @@
               "name": "entity.name.type.app.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "begin": "\\{",
@@ -844,7 +874,7 @@
                   "name": "punctuation.section.block.begin.mosaic"
                 }
               },
-              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.section.block.end.mosaic"
@@ -874,7 +904,7 @@
               "name": "entity.name.function.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#comments"
@@ -892,7 +922,7 @@
                   "name": "punctuation.section.block.begin.mosaic"
                 }
               },
-              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.section.block.end.mosaic"
@@ -1132,7 +1162,7 @@
                   "name": "punctuation.section.imports.begin.mosaic"
                 }
               },
-              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
               "endCaptures": {
                 "0": {
                   "name": "punctuation.section.imports.end.mosaic"
@@ -1211,7 +1241,7 @@
           "name": "punctuation.section.block.begin.mosaic"
         }
       },
-      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
       "endCaptures": {
         "0": {
           "name": "punctuation.section.block.end.mosaic"
@@ -1231,7 +1261,7 @@
               "name": "support.type.property-name.mosaic"
             }
           },
-          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#theme-body"
@@ -1596,7 +1626,7 @@
         },
         {
           "name": "meta.section.parens.mosaic",
-          "begin": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\()(?=[^()]*(?:\\([^()]*\\)[^()]*)*\"[^\\n]*=>)",
+          "begin": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\()(?=[^()]*(?:\\([^()]*\\)[^()]*)*[\"'][^\\n]*=>)",
           "beginCaptures": {
             "1": {
               "name": "keyword.control.conditional.mosaic"
@@ -1608,7 +1638,7 @@
               "name": "punctuation.section.parens.begin.mosaic"
             }
           },
-          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "endCaptures": {
             "0": {
               "name": "punctuation.section.parens.end.mosaic"
@@ -1669,7 +1699,7 @@
           "name": "storage.modifier.mosaic"
         },
         {
-          "match": "(?<![\\w.$])(?:static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "match": "(?<![\\w.$])(?:private|static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
           "name": "storage.modifier.mosaic"
         },
         {
@@ -1774,8 +1804,8 @@
     "expressions": {
       "patterns": [
         {
-          "begin": "(?=\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)\\s*=>)",
-          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "begin": "(?!\\([^()\"']*(?:\\([^()\"']*\\)[^()\"']*)*\\(?[^()\"']*[\"'])(?=\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)\\s*=>)",
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
           "patterns": [
             {
               "include": "#parameters"

@@ -157,8 +157,8 @@ void main() {
   int mode = int(vRefs.x >> 8u);
   vec4 d = texelFetch(t2, ivec2(floor(p + data(i + 3).xy)), 0), s = color * c;
   if (mode == 0) {
-    // It takes the place of what is there, even where it isn't opaque.
-    result = s + d * (1. - c);
+    // It takes the place of what is there, even where it isn't opaque, but only as much as it can be seen.
+    result = s + d * (1. - c * vColor.a);
     return;
   }
   vec3 both = s.rgb + d.rgb, x = s.rgb * d.a, y = d.rgb * s.a, m = s.rgb * d.rgb;

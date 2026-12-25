@@ -1,9 +1,13 @@
 //! Name resolution, type checking and lowering to the Mosaic IR.
 #![forbid(unsafe_code)]
 
+mod again;
+mod apps;
+mod assets;
 mod body;
 mod bounds;
 mod checker;
+mod circles;
 pub mod codes;
 mod collect;
 mod comps;
@@ -13,33 +17,51 @@ mod declarations;
 mod effects;
 mod expansion;
 mod exports;
+mod externs;
 mod finish;
 mod functions;
 mod hash;
+mod idle;
 mod index;
 mod kept;
+mod kernels;
 mod lang;
+mod languages;
 mod look;
 mod lost;
 mod members;
 mod names;
 mod needed;
 pub mod package;
+mod painters;
 pub mod patterns;
 mod primitives;
+mod private;
 mod project;
 pub mod refine;
 pub mod services;
+mod shaders;
 mod signatures;
 pub mod suggest;
 mod syms;
+mod templates;
 mod text;
+mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unused;
+mod used;
 
+pub use apps::start;
+pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
-pub use look::{Called, Choice, ChoiceKind, Here, Look, Looked, Origin, Parameter, look};
+pub use look::{
+    Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
+    look_on_this_thread,
+};
 pub use package::load;
 pub use project::{PackageId, Project};
+pub use themes::list::{TokenEntry, TokenValue, token_values};
+pub use used::{check_for, diagnose};

@@ -9,7 +9,7 @@ One source runs as HTML and CSS, as a native program, and in a terminal. Everyth
 
 ## How to work
 
-1. **Look before writing.** `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds what the library has: fields, dialogs, menus, tables, charts, navigation and more. Don't guess: `mosaic docs Button` shows an API, and `mosaic docs draw` a word of the language.
+1. **Start from a screen that works.** For a whole screen, open the one below that is nearest to it, and change it. For parts, `mosaic outline` lists a package's components with their properties and events. `mosaic docs <words>` finds what the library has: fields, dialogs, menus, tables, charts, navigation and more. Don't guess: `mosaic docs Button` shows an API, and `mosaic docs draw` a word of the language.
 2. **Write, then check.** `mosaic check --json` after every edit. `mosaic fix` applies its fixes, and `mosaic explain <code>` says more about a message.
 3. **See it.** `mosaic tree App --size 390x844` prints every view with its box and lists problems (overflow, contrast, missing labels). Use it often. `mosaic render App --size 390x844,1280x800 --dark both -o /tmp/app.png` gives a picture: look at it before saying that something looks good.
 4. **Try it.** `mosaic try App 'type "New item" "Milk"; press enter; click checkbox "Milk"'` shows what each action changed.
@@ -80,6 +80,7 @@ test "adds an item" {
 | `useEffect` on change | `watch query { … }` |
 | `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
 | `'text'` | `"text"`. Single quotes are one character |
+| `"€$price"`, `toLocaleString`, date formatters | `price.money("EUR")`, `n.text()`, `day.text(.long)`, `names.listed()`, which know the person's language |
 | `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
 
@@ -88,6 +89,21 @@ test "adds an item" {
 - Only the first property of a component may be positional: `Text("Hi", color: color.text_muted)`.
 - Without a dot, a word in a pattern is a case only at the top of an arm: `case failed(e)`. Elsewhere it is a new name, and a case has its dot: `if let .failed(e) = load`.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
+
+## Whole screens
+
+Each file in `screens/` is a program with a test. They have no look of their own beyond the library: that comes from the theme.
+
+| File | Shows |
+|---|---|
+| [landing.mos](screens/landing.mos) | A theme and an `app`, a bar, parts as wide as the window, prices, questions |
+| [signup.mos](screens/signup.mos) | A few fields in the middle, mistakes said at the right moment, an answer of the server |
+| [form.mos](screens/form.mos) | A long form: a date, a choice without an answer yet, what is missing, the focus goes to the first mistake |
+| [dashboard.mos](screens/dashboard.mos) | A sidebar, the one number that matters with its chart, a table that is a list on phones |
+| [workspace.mos](screens/workspace.mos) | A tool: a sidebar, a list to choose from, details beside it, a field that sends with Enter |
+| [settings.mos](screens/settings.mos) | Groups of rows with switches and choices, a question before something is deleted |
+| [article.mos](screens/article.mos) | A page to read: a theme with a serif, lines of the right length, a picture, contents that lead to the parts |
+| [checkout.mos](screens/checkout.mos) | A form with the order beside it, which stays in sight, and above it on phones |
 
 ## Read when needed
 

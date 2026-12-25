@@ -1,9 +1,12 @@
 //! A small arena tree, and random trees of every kind, shared by the tests and the examples.
 #![allow(dead_code)]
 
+use std::cell::RefCell;
+
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree, Widths,
+    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree,
+    UNLIMITED, Widths,
 };
 
 /// SplitMix64: small, and the same everywhere.
@@ -89,7 +92,24 @@ pub enum Program {
     Skips,
     /// Below each other, as wide as there is space.
     Stack,
+    /// Below each other, and at the bottom where the height is known.
+    Bottom,
+    /// Side by side, each as wide as it is high, so that the width depends on heights.
+    Turned,
+    /// Below each other. Asks for other widths before and after it places something.
+    Asks,
+    /// Only the first child, as large as possible, and says that it is that large itself.
+    Whole,
 }
+
+/// Those that look at more than a width. Not in random trees, whose numbers are in reports and in other tests.
+pub const CURIOUS: [Program; 5] = [
+    Program::Bottom,
+    Program::Turned,
+    Program::Asks,
+    Program::Stack,
+    Program::Whole,
+];
 
 #[derive(Clone, Debug, Default)]
 pub struct Node {
@@ -103,6 +123,12 @@ pub struct Node {
     pub program: Program,
     /// See [`Tree::room`]. All of it if there is none.
     pub room: Option<f32>,
+    /// See [`Tree::apart`].
+    pub apart: Option<f32>,
+    /// See [`Tree::one_line`].
+    pub one_line: Option<f32>,
+    /// The limits of each run of the program.
+    pub runs: RefCell<Vec<Size>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -145,6 +171,7 @@ impl Arena {
         let mut copy = self.clone();
         for node in &mut copy.nodes {
             node.cache = NodeCache::default();
+            node.runs.take();
         }
         copy
     }
@@ -211,8 +238,16 @@ impl Tree for Arena {
     fn room(&self, id: u32) -> f32 {
         self.nodes[id as usize].room.unwrap_or(1.0)
     }
+    fn apart(&self, id: u32) -> Option<f32> {
+        self.nodes[id as usize].apart
+    }
+    fn one_line(&self, id: u32) -> Option<f32> {
+        self.nodes[id as usize].one_line
+    }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
-        match self.nodes[id as usize].program {
+        let node = &self.nodes[id as usize];
+        node.runs.borrow_mut().push(limits);
+        match node.program {
             Program::Masonry => {
                 let column = (limits.width - 2.0 * 6.0) / 3.0;
                 let mut heights = [0.0f32; 3];
@@ -244,6 +279,46 @@ impl Tree for Arena {
                     size.height += placed.height;
                 }
                 size
+            }
+            Program::Bottom => {
+                let mut heights = 0.0;
+                for i in 0..children.len() {
+                    heights += children.measure(i, None).height;
+                }
+                let known = limits.height < UNLIMITED;
+                let mut y = if known { limits.height - heights } else { 0.0 };
+                let mut width = 0.0f32;
+                for i in 0..children.len() {
+                    let size = children.place(i, 0.0, y, None, None);
+                    y += size.height;
+                    width = width.max(size.width);
+                }
+                Size::new(width, heights)
+            }
+            Program::Turned => {
+                let mut size = Size::default();
+                for i in 0..children.len() {
+                    let placed = children.place(i, size.width, 0.0, None, None);
+                    size.width += placed.height;
+                    size.height = size.height.max(placed.width);
+                }
+                size
+            }
+            Program::Asks => {
+                let mut size = Size::default();
+                for i in 0..children.len() {
+                    let natural = children.measure(i, None);
+                    let width = natural.width.min(limits.width) - 1.0;
+                    let placed = children.place(i, 0.0, size.height, Some(width), None);
+                    children.measure(i, Some(20.0));
+                    size.width = size.width.max(placed.width);
+                    size.height += placed.height;
+                }
+                size
+            }
+            Program::Whole => {
+                children.place(0, 0.0, 0.0, Some(limits.width), Some(limits.height));
+                limits
             }
             Program::Skips => {
                 let mut at = 0.0;
@@ -500,5 +575,18 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         choices
     };
     random_node(&mut arena, &mut rng, None, 0, choices);
+    // From other numbers, so that the trees of a seed that was looked at before are still nearly the same.
+    let mut rng = Rng(seed ^ 0xC1_1B);
+    for node in &mut arena.nodes {
+        node.style.clip = rng.chance(8);
+        if node.kind == Some(NodeKind::TextInput) && rng.chance(50) {
+            node.words = random_words(&mut rng);
+            node.words.cut = false;
+            node.one_line = Some(node.words.height);
+        }
+        if node.kind == Some(NodeKind::Custom) && rng.chance(20) {
+            node.program = Program::Whole;
+        }
+    }
     arena
 }

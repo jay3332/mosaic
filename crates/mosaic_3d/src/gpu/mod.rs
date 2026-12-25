@@ -188,8 +188,8 @@ pub struct GpuPainter {
     /// How many of them this frame used.
     used: usize,
     canvases: Vec<Kept<Canvas>>,
-    /// The depths of all shadows, something that is painted on because something has to be, and their size.
-    shadows: Option<(Texture, Texture, u32)>,
+    /// The depths of all shadows, and their size.
+    shadows: Option<(Texture, u32)>,
     shadows_id: Option<u64>,
     stats: Stats,
 }
@@ -340,22 +340,23 @@ impl<'a> Group<'a> {
 }
 
 /// Puts what can be painted at once together. The order of the first ones stays, or that of all if it matters.
-fn grouped<'a>(
-    draws: &[Draw<'a>],
+fn grouped<'d, 'a: 'd>(
+    draws: impl IntoIterator<Item = &'d Draw<'a>>,
     ordered: bool,
     how: impl Fn(&Draw<'a>) -> (Kind, Sides),
     copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
 ) -> Vec<Group<'a>> {
     let mut groups: Vec<Group> = Vec::new();
-    // Where groups with a mesh are.
-    let mut places: HashMap<u64, Vec<usize>> = HashMap::new();
+    // Where groups with a mesh are. Those that are bent are different ones: there can be as many as things.
+    let mut places: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
     for draw in draws {
+        let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id));
         let how = how(draw);
         let with_textures = !matches!(how.0, Kind::Caster { holes: false });
         let found = if ordered {
             groups.len().checked_sub(1)
         } else {
-            let places = places.get(&draw.mesh.id()).into_iter().flatten();
+            let places = places.get(&key).into_iter().flatten();
             let mut places = places.copied();
             places.find(|&i| groups[i].takes(draw, how, with_textures))
         };
@@ -363,10 +364,7 @@ fn grouped<'a>(
             Some(i) if groups[i].takes(draw, how, with_textures) => i,
             _ => {
                 groups.push(Group::new(*draw, how));
-                places
-                    .entry(draw.mesh.id())
-                    .or_default()
-                    .push(groups.len() - 1);
+                places.entry(key).or_default().push(groups.len() - 1);
                 groups.len() - 1
             }
         };
@@ -448,9 +446,8 @@ impl GpuPainter {
         for (buffer, _) in self.streams.iter_mut().flat_map(|s| s.drain(..)) {
             device.free_buffer(buffer);
         }
-        if let Some((depth, color, _)) = self.shadows.take() {
+        if let Some((depth, _)) = self.shadows.take() {
             device.free_texture(depth);
-            device.free_texture(color);
         }
         self.shadows_id = None;
         self.frame = frame;
@@ -536,7 +533,7 @@ impl GpuPainter {
         };
         let (paint_on, depth) = (canvas.color, canvas.depth);
         device.begin(&Pass {
-            target: Target::Texture(paint_on.unwrap_or(target)),
+            target: Some(Target::Texture(paint_on.unwrap_or(target))),
             depth: Some(depth),
             resolve: paint_on.map(|_| target),
             load: Load::Clear(color),
@@ -844,18 +841,15 @@ impl GpuPainter {
         if self.shadows_id == id {
             return Ok(());
         }
-        if self.shadows.is_none_or(|s| s.2 != size) {
-            if let Some((depth, color, _)) = self.shadows.take() {
+        if self.shadows.is_none_or(|s| s.1 != size) {
+            if let Some((depth, _)) = self.shadows.take() {
                 device.free_texture(depth);
-                device.free_texture(color);
             }
-            let mut make = |format| {
-                device.texture(&TextureInfo {
-                    filter: Filter::Nearest,
-                    ..TextureInfo::new(size, size, format)
-                })
-            };
-            self.shadows = Some((make(Format::Depth), make(Format::R8), size));
+            let depth = device.texture(&TextureInfo {
+                filter: Filter::Nearest,
+                ..TextureInfo::new(size, size, Format::Depth)
+            });
+            self.shadows = Some((depth, size));
         }
         let how = |d: &Draw| {
             let holes = d.material.cover != Cover::Whole;
@@ -872,7 +866,10 @@ impl GpuPainter {
             .iter()
             .zip(&frame.casters)
             .filter(|(s, _)| !s.is_empty())
-            .map(|(s, on)| (s, grouped(on, false, how, Draw::caster_copy)))
+            .map(|(s, on)| {
+                let on = on.iter().map(|&i| &frame.all[i as usize]);
+                (s, grouped(on, false, how, Draw::caster_copy))
+            })
             .collect();
         let all = || lists.iter().flat_map(|(_, groups)| groups);
         let copies = self.stream(device, all().map(|g| &g.bytes[..]));
@@ -887,11 +884,11 @@ impl GpuPainter {
                 },
             )?;
         }
-        let Some((depth, color, _)) = self.shadows else {
+        let Some((depth, _)) = self.shadows else {
             return Ok(());
         };
         device.begin(&Pass {
-            target: Target::Texture(color),
+            target: None,
             depth: Some(depth),
             resolve: None,
             load: Load::Discard,
@@ -1020,9 +1017,9 @@ impl GpuPainter {
                     _ => Cull::None,
                 },
                 format: if let Kind::Caster { .. } = how.kind {
-                    Format::R8
+                    None
                 } else {
-                    Format::Rgba8
+                    Some(Format::Rgba8)
                 },
                 samples: how.samples,
             })

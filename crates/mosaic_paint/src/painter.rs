@@ -1,11 +1,13 @@
 //! What a renderer can do.
 
 use crate::color::Color;
+use crate::computed::Computed;
 use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::glyph::PlacedGlyph;
 use crate::image::Image;
-use crate::paint::{Border, ImagePaint, Layer, Paint, Shadow, Stroke};
+use crate::paint::{Border, ImagePaint, Layer, Paint, Shadow, Side, Stroke};
 use crate::path::{FillRule, Path};
+use crate::sides;
 
 /// Paints shapes one over the other.
 ///
@@ -48,6 +50,12 @@ pub trait Painter {
     /// background shows at rounded corners.
     fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint);
 
+    /// Draws a border whose sides, from the top one clockwise, may look different from each other. Where two of them meet, the corner is divided
+    /// along the line from the outer to the inner corner.
+    fn border_sides(&mut self, shape: &RRect, sides: &[Side; 4]) {
+        sides::paint(self, shape, sides);
+    }
+
     /// Draws the shadow of a rounded rectangle, but not under it.
     fn shadow(&mut self, shape: &RRect, shadow: &Shadow);
 
@@ -65,6 +73,10 @@ pub trait Painter {
     /// the length in CSS `blur()`. Pixels outside the shape's bounding box or the clip don't influence the result, so
     /// a renderer that repaints only a part of the picture has to include the whole shape.
     fn backdrop_blur(&mut self, shape: &RRect, sigma: f32);
+
+    /// Paints a rectangle with colors that a function computes. For an effect, the same is true as for the shape of
+    /// [`backdrop_blur`](Self::backdrop_blur). To fade one, put it into a layer; an effect only sees what is in the same layer.
+    fn computed(&mut self, computed: &Computed);
 
     /// Starts a group of things that will be treated as one picture, and saves the state.
     fn push_layer(&mut self, layer: &Layer);

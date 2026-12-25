@@ -1,0 +1,121 @@
+//! A database as a script that makes it again. The queries that it needs are run by `playground.mos`.
+
+import queries.{as_name, in_quotes}
+import small.engine.{Engine}
+import sqlite.{Cell, Rows}
+
+export const schema_query = """
+  select "name", "sql"
+  from "sqlite_schema"
+  where "sql" not null
+    and "type" == 'table'
+  order by "name"
+  """
+
+/// A table, as `schema_query` gives it.
+export struct Item {
+  name: string
+  sql: string
+
+  /// Tables of SQLite's own, and virtual ones, are filled by themselves.
+  computed has_contents: bool = !name.starts_with("sqlite_") && !sql.starts_with("CREATE VIRTUAL TABLE")
+
+  static func all(rows: Rows) -> List<Item> = rows.values.map(row => Item(text_at(row, 0), text_at(row, 1)))
+
+  /// The statement that makes it, or nothing if SQLite does that.
+  func statement() -> string {
+    if name == "sqlite_stat1" { return "ANALYZE \"sqlite_schema\";" }
+    if name.starts_with("sqlite_") { return "" }
+    if sql.starts_with("CREATE VIRTUAL TABLE") {
+      let text = in_quotes(name)
+      return "INSERT INTO sqlite_schema(type,name,tbl_name,rootpage,sql) VALUES('table',$text,$text,0,${in_quotes(sql)});"
+    }
+    if sql.upper().starts_with("CREATE TABLE ") { return "CREATE TABLE IF NOT EXISTS ${sql.slice(13)};" }
+    return "$sql;"
+  }
+
+  func columns_query() -> string = "PRAGMA table_info(${as_name(name)})"
+
+  /// A query that gives one statement for each row. `columns` is the answer to `columns_query`.
+  func contents_query(columns: Rows) -> string {
+    let values = columns.values.map(row => "'||quote(${as_name(text_at(row, 1))})||'").join(",")
+    let table = as_name(name)
+    return "SELECT 'INSERT INTO ${table.replace("'", with: "''")} VALUES($values)' as stmt FROM $table;"
+  }
+}
+
+/// All statements in the order in which they have to run. `contents` are the answers to each `contents_query`.
+export func script(items: List<Item>, contents: List<Rows>) -> string {
+  let tables = items.map(i => i.statement()).filter(s => s != "")
+  if tables.is_empty { return "" }
+  let rows = contents.flat_map(c => c.values.map(row => "${text_at(row, 0)};"))
+  let start = ["BEGIN TRANSACTION;", "PRAGMA writable_schema=ON;"]
+  // `RESET` also reads the schema again. After `OFF`, nobody would find the virtual tables.
+  let end = ["PRAGMA writable_schema=RESET;", "COMMIT;"]
+  return start.concat(tables).concat(rows).concat(end).join("\n")
+}
+
+/// The text in a place of a row.
+export func text_at(row: List<Cell>, i: int) -> string =
+  if let .text(t) = row.get(i) ?? .empty { t } else { "" }
+
+/// What `playground.mos` does, with an engine that answers at once.
+func dumped(from: Engine) -> string {
+  var engine = from
+  let answer = (rows: Result<Rows, string>) => rows.value ?? Rows()
+  let items = Item.all(answer(engine.run(schema_query)))
+  var contents: List<Rows> = []
+  for item in items.filter(i => i.has_contents) {
+    let columns = answer(engine.run(item.columns_query()))
+    contents.push(answer(engine.run(item.contents_query(columns))))
+  }
+  return script(items, contents)
+}
+
+func made(sql: string) -> Engine {
+  var engine = Engine()
+  if let .error(e) = engine.run(sql) { panic(e) }
+  return engine
+}
+
+test "a dump is a script" {
+  let engine = made("create table b (id integer primary key, name text); insert into b values (1, 'it''s'), (2, null); create table a (x);")
+  expect dumped(engine)
+    == """
+      BEGIN TRANSACTION;
+      PRAGMA writable_schema=ON;
+      CREATE TABLE IF NOT EXISTS a (x);
+      CREATE TABLE IF NOT EXISTS b (id integer primary key, name text);
+      INSERT INTO "b" VALUES(1,'it''s');
+      INSERT INTO "b" VALUES(2,NULL);
+      PRAGMA writable_schema=RESET;
+      COMMIT;
+      """.trim()
+}
+
+test "an empty database has no script" { expect dumped(Engine()) == "" }
+
+test "a dump makes the same database again" {
+  let engine = made("""
+    create table "it's ""my"" table" ("a ""b"" c" integer, "c'd" real, e);
+    insert into "it's ""my"" table" values (1, 2, x'00ff'), (-5, 0.1, 'two
+    lines'), (null, 1e30, '🙂 $5');
+    """)
+  let again = made(dumped(engine))
+  expect dumped(again) == dumped(engine)
+  expect again.tables.map(t => t.rows) == engine.tables.map(t => t.rows)
+}
+
+test "tables that SQLite keeps for itself" {
+  expect Item("sqlite_stat1", "CREATE TABLE sqlite_stat1(tbl,idx,stat)").statement()
+    == "ANALYZE \"sqlite_schema\";"
+  // The original clears this one here, although it may not be there yet, or never again.
+  let counters = Item("sqlite_sequence", "CREATE TABLE sqlite_sequence(name,seq)")
+  expect counters.statement() == "" && !counters.has_contents
+  expect script([counters], []) == ""
+  let search = Item("notes", "CREATE VIRTUAL TABLE notes USING fts5(body, tokenize = 'porter')")
+  expect !search.has_contents
+  expect search
+    .statement()
+    .ends_with("VALUES('table','notes','notes',0,'CREATE VIRTUAL TABLE notes USING fts5(body, tokenize = ''porter'')');")
+}

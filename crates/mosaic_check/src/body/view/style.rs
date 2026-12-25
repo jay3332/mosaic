@@ -1,26 +1,38 @@
 //! Arguments about the look of a view, and `when`.
 
 use mosaic_abi::{Interaction, PropId};
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BinaryOp, CellId, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, PatternVar,
-    StyleCond, TyId, TypeTable, UnaryOp,
+    Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
+    PatternVar, StyleCond, TyId, TypeTable, UnaryOp,
 };
 use mosaic_syntax::ast::{self, Ident, StyleKind};
 
 use super::super::Body;
 use super::args::Use;
-use super::sheet::{Own, Sheet, Styling, is_zero, moved, part};
-use crate::comps::ViewTarget;
+use super::dead::Before;
+use super::sheet::{Own, Sheet, Styling, moved, part};
+use crate::comps::{InstanceKind, ViewTarget};
 
 /// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
-const RANKS: usize = 3;
+pub(super) const RANKS: usize = 3;
 
 /// Values for properties of a node, by how specific their names are.
 #[derive(Default)]
 pub(super) struct Ranked([Vec<Attr>; RANKS]);
 
 impl Ranked {
+    /// How many there are of each rank.
+    pub fn counts(&self) -> [usize; RANKS] {
+        std::array::from_fn(|rank| self.0[rank].len())
+    }
+
+    /// Those that came after a time when there were this many, with their ranks.
+    pub fn since(&self, counts: &[usize; RANKS]) -> impl Iterator<Item = (usize, &Attr)> {
+        let ranks = self.0.iter().zip(counts).enumerate();
+        ranks.flat_map(|(rank, (attrs, count))| attrs[*count..].iter().map(move |a| (rank, a)))
+    }
+
     /// Puts them together.
     pub fn sheet(self, types: &TypeTable) -> Sheet {
         let mut sheet = Sheet::default();
@@ -49,6 +61,7 @@ impl<'a> Body<'_, 'a> {
             locals: value.locals.clone(),
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let mut set = |rank: usize, prop: PropId, expr: Expr| {
             let value = with(expr);
@@ -98,35 +111,25 @@ impl<'a> Body<'_, 'a> {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                for prop in [P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart] {
-                    set(0, prop, px(1));
+                for edge in 0..4 {
+                    set(0, P::BORDER_WIDTHS[edge], px(1));
+                    set(0, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
+                    set(0, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
-                set(0, P::BorderColor, part(whole, 0, TypeTable::COLOR));
-                set(0, P::BorderStyle, part(whole, 2, style));
             }
             "border_top" | "border_end" | "border_bottom" | "border_start" => {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                let prop = match name.as_str() {
-                    "border_top" => P::BorderTop,
-                    "border_end" => P::BorderEnd,
-                    "border_bottom" => P::BorderBottom,
-                    _ => P::BorderStart,
+                let edge = match name.as_str() {
+                    "border_top" => 0,
+                    "border_end" => 1,
+                    "border_bottom" => 2,
+                    _ => 3,
                 };
-                let width = px(1);
-                set(1, prop, width.clone());
-                // An edge without a line says nothing about the color of the others.
-                for (prop, index, ty) in [
-                    (P::BorderColor, 0, TypeTable::COLOR),
-                    (P::BorderStyle, 2, style),
-                ] {
-                    let value = part(whole, index, ty);
-                    match self.where_line(&width, value) {
-                        Some(value) => set(1, prop, value),
-                        None => break,
-                    }
-                }
+                set(1, P::BORDER_WIDTHS[edge], px(1));
+                set(1, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
+                set(1, P::BORDER_STYLES[edge], part(whole, 2, style));
             }
             "label" => {
                 for (prop, value) in self.label(&value) {
@@ -141,30 +144,6 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Something about a line, as long as the line isn't `0px` thick. `None` if it is.
-    fn where_line(&mut self, width: &Expr, value: Expr) -> Option<Expr> {
-        let span = value.span;
-        if is_zero(width) {
-            return None;
-        }
-        if let ExprKind::Const(_) = width.kind {
-            return Some(value);
-        }
-        let optional = self.c.optional(value.ty);
-        let zero = Expr::new(ExprKind::Const(Const::Float(0.0)), TypeTable::PX, span);
-        let is_there = Expr::new(
-            ExprKind::Binary(BinaryOp::Gt, Box::new(width.clone()), Box::new(zero)),
-            TypeTable::BOOL,
-            span,
-        );
-        let kind = ExprKind::If(
-            Box::new(is_there),
-            Box::new(Expr::new(ExprKind::Some(Box::new(value)), optional, span)),
-            Some(Box::new(Expr::new(ExprKind::None, optional, span))),
-        );
-        Some(Expr::new(kind, optional, span))
-    }
-
     /// Takes a `Label` apart: into its text, and whether the view is hidden from assistive technology.
     fn label(&mut self, value: &Code) -> Vec<(PropId, Code)> {
         let whole = &value.expr;
@@ -173,6 +152,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         };
         let yes = Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span);
         match &whole.kind {
@@ -230,26 +210,41 @@ impl<'a> Body<'_, 'a> {
     ) -> Styling {
         let before = self.flow.fork();
         let is_live = is_live || self.has_interaction(cond);
+        let at = cond.span;
         let cond = self.style_cond(cond);
+        let outer = self.open_rule(&cond, at);
         let body = self.styles(of, styles, is_live);
+        self.close_rule(outer);
         self.flow.back(before);
         body.when(&cond)
     }
 
     /// The block of a rule: `set`s win over templates, and rules inside over both.
-    fn styles(&mut self, of: &Use<'a>, styles: &'a [ast::Style], is_live: bool) -> Styling {
+    pub(super) fn styles(
+        &mut self,
+        of: &Use<'a>,
+        styles: &'a [ast::Style],
+        is_live: bool,
+    ) -> Styling {
         let mut all = Styling::default();
         let mut rules = Styling::default();
         let mut own = Vec::new();
         let mut ranked = Ranked::default();
+        self.open_rules();
         for style in styles {
             match &style.kind {
+                StyleKind::Use(template) if self.is_gesture(&template.name) => {
+                    self.gesture_in_rule(&template.name);
+                }
                 StyleKind::Use(template) => {
-                    let template = self.template(of, template);
+                    let template = self.template_in_style(of, template, is_live);
                     all.over(template, &self.c.program.types);
                 }
                 StyleKind::Set { name, raw, value } => {
+                    let before = Before::of(&ranked, &own);
                     self.set(of, *name, *raw, value, is_live, &mut ranked, &mut own);
+                    let place = (name.name, name.span, style.span);
+                    self.wrote_style(place, &before, &ranked, &own);
                 }
                 StyleKind::When { cond, rules: inner } => {
                     let inner = self.rule(of, cond, inner, is_live);
@@ -257,6 +252,7 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+        self.close_rules();
         let types = &self.c.program.types;
         let sheet = ranked.sheet(types);
         all.over(Styling { sheet, own }, types);
@@ -305,17 +301,16 @@ impl<'a> Body<'_, 'a> {
         }
         let Some(prop) = of.every.prop(name.name) else {
             self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-            self.unknown_property(&of.sig, name, &[]);
+            if of.on.is_some() {
+                self.unknown_property(&of.sig, name, &[]);
+            }
             return;
         };
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
         if name.name == "theme" {
-            self.not_in_rule(
-                name,
-                "is one for the whole view, so it can't depend on a condition",
-            );
+            self.no_theme_here(name);
             return;
         }
         self.attrs(name.name, value, ranked);
@@ -331,9 +326,28 @@ impl<'a> Body<'_, 'a> {
     ) -> Code {
         let code = self.code(|b| b.check(value, ty));
         if !raw {
-            self.written_out(name, value);
+            self.written_out(name, value, &code.expr);
         }
         code
+    }
+
+    /// The theme decides which templates there are, so nothing that depends on it can choose one.
+    fn no_theme_here(&mut self, name: Ident) {
+        if self.is_template() {
+            self.report(
+                Diagnostic::error(
+                    "template.property",
+                    name.span,
+                    "a template can't set the theme, which decides what tokens and templates mean",
+                )
+                .note("give the view an argument `theme: …` where the template is used"),
+            );
+        } else {
+            self.not_in_rule(
+                name,
+                "is one for the whole view, so it can't depend on a condition",
+            );
+        }
     }
 
     fn not_in_rule(&mut self, name: Ident, why: &str) {
@@ -352,6 +366,90 @@ impl<'a> Body<'_, 'a> {
         (!self.is_near(name)).then_some(found)
     }
 
+    /// What `hovered` and the like mean in a rule if the code around has the same name: what it is there, and what
+    /// it would mean without it.
+    fn own_name(&self, e: &ast::Expr) -> Option<(Interaction, String, &'static str)> {
+        let name = match &e.kind {
+            ast::ExprKind::Paren(inner) => return self.own_name(inner),
+            ast::ExprKind::Name(name) => *name,
+            _ => return None,
+        };
+        if !self.in_rule || !self.is_near(name) {
+            return None;
+        }
+        let found = Interaction::from_name(name.as_str())?;
+        let is_local = self.names.iter().any(|(n, _)| *n == name);
+        let member = self.instance_name(name).filter(|_| !is_local);
+        let what = match (member.map(|m| m.kind), self.comp()) {
+            (Some(InstanceKind::Cell(cell, _)), Some(comp)) => {
+                let of = self.c.comps[comp].name;
+                match self.c.program.comps[comp].cells[cell].kind {
+                    CellKind::State(_) => format!("a state of `{of}`"),
+                    CellKind::Prop => format!("a property of `{of}`"),
+                    _ => format!("a value of `{of}`"),
+                }
+            }
+            _ => "a value of the code around".to_owned(),
+        };
+        let asked = match found {
+            Interaction::Hovered => "whether the pointer is on this view",
+            Interaction::Pressed => "whether this view is pressed",
+            Interaction::Focused | Interaction::FocusVisible => "whether this view has the focus",
+            Interaction::Disabled => "whether this view is disabled",
+            Interaction::Selected => "whether this view is selected",
+            Interaction::Checked => "whether this view is checked",
+        };
+        Some((found, what, asked))
+    }
+
+    /// Warns about a `when hovered` that asks something else than the view.
+    pub(in crate::body) fn not_the_view(&mut self, e: &ast::Expr) {
+        let Some((found, what, asked)) = self.own_name(e) else {
+            return;
+        };
+        // A component that is given `selected` nearly always means the same with it.
+        if matches!(
+            found,
+            Interaction::Hovered | Interaction::Pressed | Interaction::Focused
+        ) {
+            let name = found.name();
+            self.report(
+                Diagnostic::warning(
+                    "style.own_name",
+                    e.span,
+                    format!("`{name}` is {what} here, and not {asked}"),
+                )
+                .note(format!(
+                    "if it has another name, such as `is_{name}`, `when {name}` asks the view"
+                )),
+            );
+        }
+    }
+
+    /// Reports a `when selected` where `selected` isn't a `bool`, because it is something else than what the view knows.
+    pub(in crate::body) fn own_in_rule(&mut self, e: &ast::Expr, ty: TyId) -> bool {
+        let Some((found, what, asked)) = self.own_name(e) else {
+            return false;
+        };
+        if !self.c.has_error(ty) {
+            let (name, shown) = (found.name(), self.show(ty));
+            self.report(
+                Diagnostic::error(
+                    "type.mismatch",
+                    e.span,
+                    format!("`{name}` is {what} here, a `{shown}`, and not {asked}"),
+                )
+                .note(format!(
+                    "compare it with what this view shows, such as `when {name} == i`"
+                ))
+                .note(format!(
+                    "if it has another name, `when {name}` asks the view"
+                )),
+            );
+        }
+        true
+    }
+
     /// Whether a condition uses one of these names where it can.
     fn has_interaction(&mut self, e: &'a ast::Expr) -> bool {
         match &e.kind {
@@ -362,7 +460,34 @@ impl<'a> Body<'_, 'a> {
                 self.has_interaction(a) || self.has_interaction(b)
             }
             ast::ExprKind::Name(name) => self.interaction(*name).is_some(),
-            _ => false,
+            _ => self.compared(e).is_some(),
+        }
+    }
+
+    /// The name in `hovered == false` or `hovered is true`, and whether it has to hold.
+    fn compared(&mut self, e: &ast::Expr) -> Option<(Interaction, bool)> {
+        let bool_of = |e: &ast::Expr| match e.kind {
+            ast::ExprKind::Bool(value) => Some(value),
+            _ => None,
+        };
+        let (name, value) = match &e.kind {
+            ast::ExprKind::Binary(op @ (ast::BinaryOp::Eq | ast::BinaryOp::Ne), a, b) => {
+                let (name, value) = match (bool_of(a), bool_of(b)) {
+                    (None, Some(value)) => (a, value),
+                    (Some(value), None) => (b, value),
+                    _ => return None,
+                };
+                (name, value == (*op == ast::BinaryOp::Eq))
+            }
+            ast::ExprKind::Is(name, pattern) => match &pattern.kind {
+                ast::PatternKind::Literal(value) => (name, bool_of(value)?),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match name.kind {
+            ast::ExprKind::Name(name) => Some((self.interaction(name)?, value)),
+            _ => None,
         }
     }
 
@@ -418,7 +543,31 @@ impl<'a> Body<'_, 'a> {
                     StyleCond::Any(all)
                 }
             }
-            _ => StyleCond::All(Vec::new()),
+            _ => {
+                let Some((found, holds)) = self.compared(e) else {
+                    return StyleCond::All(Vec::new());
+                };
+                let name = found.name();
+                let new = if holds {
+                    name.to_owned()
+                } else {
+                    format!("!{name}")
+                };
+                let message =
+                    format!("`{name}` is a condition itself, and nothing can be compared with it");
+                self.report(Diagnostic::error("style.condition", e.span, message).fix(
+                    FixStatus::Certain,
+                    format!("write `{new}`"),
+                    e.span,
+                    new,
+                ));
+                let cond = StyleCond::Interaction(found);
+                if holds {
+                    cond
+                } else {
+                    StyleCond::Not(Box::new(cond))
+                }
+            }
         }
     }
 
@@ -486,24 +635,10 @@ impl<'a> Body<'_, 'a> {
             }
         })
     }
-
-    /// What a template says about a view. Its values stand in the place where it is used, so they are lowered here.
-    ///
-    /// Templates and gestures aren't checked yet, so nothing is known of what they say, and the module counts as
-    /// checked in part.
-    pub(super) fn template(&mut self, _of: &Use<'a>, template: &'a ast::Use) -> Styling {
-        for arg in template.args.iter().flatten() {
-            if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
-            }
-        }
-        self.c.partial.insert(self.env.module);
-        Styling::default()
-    }
 }
 
 /// A test whether a size is in a range.
-fn in_range(cell: CellId, from: Option<f64>, below: Option<f64>, span: Span) -> Expr {
+pub(super) fn in_range(cell: CellId, from: Option<f64>, below: Option<f64>, span: Span) -> Expr {
     let test = |op, limit: f64| {
         let size = Expr::new(ExprKind::Cell(cell), TypeTable::PX, span);
         let limit = Expr::new(ExprKind::Const(Const::Float(limit)), TypeTable::PX, span);

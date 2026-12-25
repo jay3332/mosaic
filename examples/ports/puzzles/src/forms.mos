@@ -1,0 +1,147 @@
+//! The dialogs of all games. They only know lists of settings.
+
+import frame.settings.{Setting}
+
+/// Shows settings, whatever they are for.
+component SettingFields {
+  property settings: List<Setting>
+  event change(settings: List<Setting>)
+  event submit()
+
+  func set(i: int, setting: Setting) {
+    var next = settings
+    next[i] = setting
+    change(next)
+  }
+
+  Column(gap: space.lg, width: .fill) {
+    for (i, setting) in settings.enumerated() key i {
+      match setting.value {
+        case text(value) => TextField(
+          label: setting.name,
+          value: value,
+          input: .decimal,
+          on change(value) => set(i, setting.with(value: .text(value))),
+          on submit => submit(),
+        )
+        case flag(is_on) => Switch(
+          label: setting.name,
+          value: is_on,
+          on change(is_on) => set(i, setting.with(value: .flag(is_on))),
+        )
+        case choice(options, picked) => Select(
+          label: setting.name,
+          options: options,
+          name: o => o.name,
+          value: options[picked],
+          on change(o) =>
+            set(i, setting.with(value: .choice(options, picked: options.find_index(x => x == o) ?? 0))),
+        )
+      }
+    }
+  }
+}
+
+/// Asks for settings. `check` says what is wrong with them, and then they can't be used.
+export component SettingsDialog {
+  property title: string
+  property settings: List<Setting>
+  property action: string
+  property check: (List<Setting>) -> string?
+  event accept(settings: List<Setting>)
+  event close()
+
+  state draft = settings
+  state problem: string? = none
+
+  func edit(next: List<Setting>) {
+    draft = next
+    // It was about the settings before.
+    problem = none
+  }
+
+  func finish() {
+    problem = check(draft)
+    if problem == none { accept(draft) }
+  }
+
+  Dialog(title: title, on close => close(), actions: Button(use Primary, on click => finish()) { action }) {
+    SettingFields(settings: draft, on change(next) => edit(next), on submit => finish())
+    if let text = problem { Callout(text, tone: .danger, live: .assertive) }
+  }
+}
+
+export enum Naming {
+  case desc
+  case seed
+
+  computed title: string = match self {
+    case desc => "Game ID"
+    case seed => "Random seed"
+  }
+}
+
+/// Shows by which text this puzzle can be made again, and takes such a text.
+export component IdDialog {
+  property id: string
+  property seed_id: string?
+  /// What is wrong with the text that was tried last.
+  property problem: string?
+  event accept(text: string, naming: Naming)
+  event close()
+  consume clipboard
+  consume toasts
+
+  state naming: Naming = .desc
+  state text = id
+  /// What was tried last, because a message is only true for that.
+  state tried = ""
+
+  func name(next: Naming) {
+    naming = next
+    text = if next == .desc { id } else { seed_id ?? "" }
+  }
+
+  func finish() {
+    tried = text
+    accept(text.trim(), naming)
+  }
+
+  func copy() {
+    clipboard.write_text(text)
+    toasts.show("Copied")
+  }
+
+  Dialog(
+    title: "This puzzle as text",
+    on close => close(),
+    actions: Row(gap: space.sm) {
+      Button(icon: .copy, on click => copy()) { "Copy" }
+      Button(use Primary, on click => finish()) { "Open" }
+    },
+  ) {
+    Segments(
+      label: "Kind of text",
+      options: [Naming.desc, .seed],
+      name: n => n.title,
+      value: naming,
+      on change(n) => name(n),
+    )
+    Text(match naming {
+      case desc =>
+        "The game ID says what the puzzle looks like at the start. Give it to somebody, and they get the same one."
+      case seed if seed_id == none =>
+        "This puzzle came from a game ID, so nobody knows its seed. You can type one, and it makes a new puzzle."
+      case seed =>
+        "The seed says from which random numbers the puzzle was made. A word of your own works as well."
+    })
+    TextField(
+      label: naming.title,
+      value: text,
+      error: if text == tried { problem ?? "" } else { "" },
+      autofocus: true,
+      on change(value) => text = value,
+      on submit => finish(),
+    )
+  }
+}

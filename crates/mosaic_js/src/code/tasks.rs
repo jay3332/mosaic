@@ -1,6 +1,6 @@
 //! Async functions, which are generators, and tasks, by section 7 of the runtime's README.
 
-use mosaic_base::{BitSet, Idx, Symbol};
+use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
 
@@ -92,6 +92,9 @@ fn direct(program: &Program, defaults: &Defaults) -> BitSet {
     }
     let mut provided = Provides(BitSet::new());
     walk::walk_program(&mut provided, program);
+    for (service, _) in program.tests.iter().flat_map(|test| &test.services) {
+        provided.0.insert(service.index());
+    }
     for (service, _) in program.app.iter().flat_map(|app| &app.provides) {
         provided.0.insert(service.index());
     }
@@ -230,25 +233,14 @@ impl<'p> Gen<'p> {
         })
     }
 
-    /// Exports `tests`, a list of `[name, function]`, and `runTest`, which runs such a function.
-    pub fn tests(&mut self) {
-        let mut entries = Vec::with_capacity(self.program.tests.len());
-        for test in &self.program.tests {
-            let var = self.func_var(test.func);
-            entries.push(js::Expr::Array(vec![js::Expr::str(&test.name), var.into()]));
-        }
-        let var = self.var("tests");
-        let list = js::Expr::Array(entries);
-        self.script.start.push(js::Stmt::constant(var, list));
-        let run = self.runtime.var(&mut self.script.vars, "runTest");
-        for (var, name) in [(var, "tests"), (run, "runTest")] {
-            self.script.exports.push((var, Symbol::new(name)));
-        }
-    }
-
-    /// Runs steps up to their first wait, as a task of the instance.
-    pub(super) fn started(&mut self, steps: js::Expr) -> js::Expr {
-        let owner = self.owner();
+    /// Runs a call that nobody waits for up to its first wait. The task belongs to the instance whose function it is: a service, or this one.
+    pub(super) fn started(&mut self, call: &'p Expr) -> js::Expr {
+        let steps = self.steps(call);
+        let owner = match &call.kind {
+            ExprKind::CallService(id, ..) if self.tasks.is_direct(*id) => self.of_runtime("top"),
+            ExprKind::CallService(id, ..) => self.service_of(*id),
+            _ => self.owner(),
+        };
         self.call("start", vec![owner, steps], self.at)
     }
 

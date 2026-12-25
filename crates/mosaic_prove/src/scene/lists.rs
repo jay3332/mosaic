@@ -225,7 +225,19 @@ impl Machine<'_> {
                 });
                 (box_of_size(width, height), Content::Nothing)
             }
-            Origin::Unknown => (any_style(&mut self.g.cx, why), Content::Unknown),
+            Origin::Unknown => {
+                let mut style = any_style(&mut self.g.cx, why);
+                if self.scene.passed_is_plain {
+                    if !self.g.is_beside_others(parent) {
+                        style.fill = Term::zero();
+                    }
+                    style.height = Cases::one(Ext::Px(self.g.cx.loose_real(why, Range::from(0))));
+                    style.aspect = Term::zero();
+                    style.sticky = Cases::one(Sticky::Off);
+                    (style.offset_x, style.offset_y) = (Term::zero(), Term::zero());
+                }
+                (style, Content::Unknown)
+            }
         };
         let seen = Seen {
             span: self.g.cx.at,
@@ -233,6 +245,7 @@ impl Machine<'_> {
             settings: Settings::default(),
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             handlers: Vec::new(),
             gestures: Vec::new(),
             interactions: Vec::new(),
@@ -293,6 +306,7 @@ impl Machine<'_> {
             settings: look.settings,
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             handlers: Vec::new(),
             gestures: Vec::new(),
             interactions: look.interactions,

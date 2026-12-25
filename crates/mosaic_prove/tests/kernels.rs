@@ -1,6 +1,7 @@
 //! Kernels in Mosaic, compiled by the checker.
 //!
-//! The checker doesn't make kernels yet, so each `reference` and `impl` is turned into a function of its own here.
+//! Many cases have a version `other` with a mistake next to the right one, and the language has no such name. So each `reference` and `impl` of
+//! them is turned into a function of its own here. `kernels_of_the_checker_are_proved` takes kernels as they are.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -221,7 +222,7 @@ fn lanes_get_the_expected_answers() {
 
 /// The ones with one number of 32 bits, for all of them.
 #[test]
-#[ignore = "takes a minute"]
+#[ignore = "takes minutes with optimizations"]
 fn lanes_are_right_for_all_inputs() {
     let mut program = compile(LANES);
     let names: Vec<_> = (program.kernels.iter())
@@ -334,6 +335,32 @@ fn errors_about_kernels() {
             "{message}\n{messages:#?}"
         );
     }
+}
+
+/// The kernels as the checker makes them.
+#[test]
+fn kernels_of_the_checker_are_proved() {
+    let checked = mosaic_check::check(&Project::single("kernels.mos", EXAMPLES));
+    assert!(checked.is_ok(), "{:?}", checked.diagnostics);
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let prover = Prover::new(&program);
+    let answers = program.kernels.indices().flat_map(|id| prover.kernel(id));
+    let mut versions = Vec::new();
+    for answer in answers {
+        assert!(
+            matches!(answer.outcome, Outcome::Proved { .. }),
+            "{}: {}",
+            answer.version,
+            answer.outcome
+        );
+        versions.push(answer.version.to_string());
+    }
+    versions.sort();
+    assert_eq!(versions, ["portable", "simd", "simd"]);
 }
 
 /// Functions with a value that the checker can't place in its type, and what is found out about it.
@@ -480,6 +507,7 @@ fn runs_agree_with_constants() {
                     locals: Default::default(),
                     expr: call.clone(),
                     deps: Default::default(),
+                    needs_size: false,
                 };
                 let global = program.globals.push(Global {
                     name: func.name,

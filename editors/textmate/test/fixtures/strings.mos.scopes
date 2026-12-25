@@ -310,6 +310,20 @@ const half_open = 0..<n
     0  constant.numeric.decimal
     ..<  keyword.operator.range
     n  variable.other.readwrite
+const in_hex = 0xc2..0xdf
+    const  storage.type.const
+    in_hex  variable.other.constant
+    =  keyword.operator.assignment
+    0xc2  constant.numeric.hex
+    ..  keyword.operator.range
+    0xdf  constant.numeric.hex
+const in_binary = 0b00..0b11
+    const  storage.type.const
+    in_binary  variable.other.constant
+    =  keyword.operator.assignment
+    0b00  constant.numeric.binary
+    ..  keyword.operator.range
+    0b11  constant.numeric.binary
 const colors = [#ffffff, #1a73e8, #1a73e880]
     const  storage.type.const
     colors  variable.other.constant
@@ -340,3 +354,39 @@ const constants = (true, false, none, self.none, a.true)
     .  punctuation.accessor
     true  variable.other.property
     )  punctuation.section.parens.end
+const pattern = f(#"\d+ "quoted" $5 ${b}"#, 2px)
+    const  storage.type.const
+    pattern  variable.other.constant
+    =  keyword.operator.assignment
+    f  entity.name.function
+    (  punctuation.section.parens.begin
+    #"  string.quoted.other.raw punctuation.definition.string.begin
+    \d+ "quoted" $5 ${b}  string.quoted.other.raw
+    "#  string.quoted.other.raw punctuation.definition.string.end
+    ,  punctuation.separator
+    2  constant.numeric.decimal
+    px  keyword.other.unit
+    )  punctuation.section.parens.end
+const more = ##"a "# \"## + #""# + #2bc0de
+    const  storage.type.const
+    more  variable.other.constant
+    =  keyword.operator.assignment
+    ##"  string.quoted.other.raw punctuation.definition.string.begin
+    a "# \  string.quoted.other.raw
+    "##  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    #"  string.quoted.other.raw punctuation.definition.string.begin
+    "#  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    #2bc0de  constant.other.color.rgb-value.hex
+const lines = #"""
+    const  storage.type.const
+    lines  variable.other.constant
+    =  keyword.operator.assignment
+    #"""  string.quoted.other.raw punctuation.definition.string.begin
+  func "b" $c \
+    func "b" $c \  string.quoted.other.raw
+  """# + 1
+    """#  string.quoted.other.raw punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    1  constant.numeric.decimal

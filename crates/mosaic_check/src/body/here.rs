@@ -1,13 +1,15 @@
 //! What could stand in the place of a name, for an editor that asks: see [`crate::look`].
 
-use mosaic_abi::Interaction;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{CellKind, ServiceId, Ty, TyId, TypeTable};
+use mosaic_ir::{CellKind, CompId, ServiceId, Ty, TyId, TypeTable};
 
 use super::infer::Given;
 use super::instance::FACTS;
+use super::spec::Subject;
 use super::{Body, LocalName, Want};
 use crate::checker::ServiceMember;
+use crate::comps::specs::ANY;
 use crate::comps::{Change, EventSig, InstanceKind, Sort, ViewSig};
 use crate::decl::{MemberKind, Needed, Sig};
 use crate::hash::Map;
@@ -81,6 +83,7 @@ impl<'a> Body<'_, 'a> {
         implied.retain(|c| c.ty == Some(below));
         let groups = self.c.tokens.groups.iter();
         let mut all: Vec<_> = groups
+            .filter(|(group, _)| self.c.knows_group(self.env.module, **group))
             .flat_map(|(group, tokens)| tokens.iter().map(|(name, id)| (*id, *group, *name)))
             .collect();
         all.sort_unstable_by_key(|(id, ..)| *id);
@@ -99,9 +102,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Groups of tokens.
     fn groups(&mut self, out: &mut Vec<Choice>) {
-        let groups = self.c.tokens.groups.keys();
+        let groups = self.c.known_groups(self.env.module);
         let origin = Origin::Instance;
-        let groups = groups.map(|name| choice(*name, ChoiceKind::Group, None, None, origin));
+        let groups = groups.map(|name| choice(name, ChoiceKind::Group, None, None, origin));
         out.extend(sorted(groups.collect()));
     }
 
@@ -112,10 +115,35 @@ impl<'a> Body<'_, 'a> {
         };
         let info = &self.c.comps[comp];
         let is_made = info.sort == Sort::Made;
-        let members = info.members.clone();
         let consumed = info.consumed.clone();
+        let mut found = self.members_of_comp(comp, Origin::Instance);
+        for consumed in consumed.iter().filter(|c| c.is_everywhere) {
+            found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
+        }
+        if self.has_facts() {
+            for name in FACTS {
+                let direction = (name == "direction").then(|| self.c.enum_called("TextDirection"));
+                found.push(fact(name, direction.flatten().unwrap_or(TypeTable::BOOL)));
+            }
+            let window = Symbol::new("window");
+            let origin = Origin::Instance;
+            found.push(choice(window, ChoiceKind::Group, None, None, origin));
+        }
+        if !is_made {
+            let kind = ChoiceKind::Variable;
+            found.push(choice(sym().self_, kind, None, None, Origin::Instance));
+        }
+        out.extend(sorted(found));
+    }
+
+    /// What a component or service declares.
+    fn members_of_comp(&mut self, comp: CompId, origin: Origin) -> Vec<Choice> {
+        let members = self.c.comps[comp].members.clone();
         let mut found = Vec::new();
         for (name, member) in members.iter() {
+            if member.private_in.is_some_and(|m| m != self.env.module) {
+                continue;
+            }
             let (kind, ty) = match &member.kind {
                 InstanceKind::Cell(cell, change) => {
                     let kind = match change {
@@ -132,22 +160,9 @@ impl<'a> Body<'_, 'a> {
                 InstanceKind::Event(..) => (ChoiceKind::Event, None),
             };
             let ty = ty.and_then(known);
-            found.push(choice(*name, kind, ty, Some(member.def), Origin::Instance));
+            found.push(choice(*name, kind, ty, Some(member.def), origin));
         }
-        for consumed in consumed.iter().filter(|c| c.is_everywhere) {
-            found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
-        }
-        if self.has_facts() {
-            found.extend(FACTS.map(|name| fact(name, TypeTable::BOOL)));
-            let window = Symbol::new("window");
-            let origin = Origin::Instance;
-            found.push(choice(window, ChoiceKind::Group, None, None, origin));
-        }
-        if !is_made {
-            let kind = ChoiceKind::Variable;
-            found.push(choice(sym().self_, kind, None, None, Origin::Instance));
-        }
-        out.extend(sorted(found));
+        found
     }
 
     /// A service or context that the code can use.
@@ -192,10 +207,19 @@ impl<'a> Body<'_, 'a> {
                 out.insert(0, choice(name, kind, ty, None, Origin::Member));
             }
         }
+        if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
+            out = sorted(self.members_of_comp(comp, Origin::Member));
+        }
         if let Ty::Tuple(parts) = self.c.kind(value.ty).clone() {
             for (i, ty) in parts.into_iter().enumerate() {
                 let name = Symbol::new(&i.to_string());
-                out.push(choice(name, ChoiceKind::Field, Some(ty), None, Origin::Member));
+                out.push(choice(
+                    name,
+                    ChoiceKind::Field,
+                    Some(ty),
+                    None,
+                    Origin::Member,
+                ));
             }
         }
         self.found_members(out);
@@ -229,6 +253,10 @@ impl<'a> Body<'_, 'a> {
         let members: Vec<(Symbol, ServiceMember)> = self.c.services[id]
             .members
             .iter()
+            .filter(|(name, _)| {
+                let private = self.c.private_of_service(id, **name);
+                private.is_none_or(|(_, home)| home == self.env.module)
+            })
             .map(|(name, member)| (*name, *member))
             .collect();
         let mut out = Vec::new();
@@ -263,7 +291,13 @@ impl<'a> Body<'_, 'a> {
         for (name, id) in tokens {
             let ty = known(self.c.token_type(id));
             let def = self.c.tokens.infos[id].def;
-            out.push(choice(name, ChoiceKind::Token, ty, Some(def), Origin::Member));
+            out.push(choice(
+                name,
+                ChoiceKind::Token,
+                ty,
+                Some(def),
+                Origin::Member,
+            ));
         }
         self.found_members(out);
     }
@@ -303,6 +337,56 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Notes the facts that a `spec` can ask for, before the members that a component has besides.
+    pub(super) fn facts_here(&mut self, name: Span, subject: Subject) {
+        if !self.c.is_here(name) {
+            return;
+        }
+        let mut out = Vec::new();
+        for name in self.facts_of(subject) {
+            let ty = self.fact_type(subject, name).and_then(known);
+            out.push(choice(name, ChoiceKind::Fact, ty, None, Origin::Member));
+        }
+        if subject == Subject::Component {
+            let others = std::mem::take(&mut self.c.here.choices);
+            let is_new = |c: &Choice| out.iter().all(|fact| fact.name != c.name);
+            let others: Vec<Choice> = others.into_iter().filter(is_new).collect();
+            out.extend(others);
+        }
+        self.found_members(out);
+    }
+
+    /// Notes the cases that a component's states can have.
+    pub(super) fn states_here(&mut self, name: Span, comp: CompId) {
+        if !self.c.is_here(name) || comp == ANY {
+            return;
+        }
+        let mut out = Vec::new();
+        for cell in self.c.state_cells(comp) {
+            let ty = self.c.cell_type(comp, cell, Span::default());
+            let below = self.c.below_optionals(self.c.underlying(ty));
+            let below = self.c.underlying(below);
+            let cases = self.members_of(TypeOrName::Type(below), false, Origin::Member);
+            out.extend(
+                cases
+                    .into_iter()
+                    .filter(|c| matches!(c.kind, ChoiceKind::Case { .. })),
+            );
+        }
+        self.c.found_here(None, out);
+    }
+
+    /// Notes the events that a `spec` can ask about.
+    pub(super) fn events_here(&mut self, name: Span) {
+        if self.c.is_here(name) {
+            let events = EventId::ALL.iter().map(|event| Symbol::new(event.name()));
+            let events =
+                events.map(|name| choice(name, ChoiceKind::Fact, None, None, Origin::Member));
+            let events = events.collect();
+            self.c.found_here(None, events);
+        }
+    }
+
     fn found_members(&mut self, choices: Vec<Choice>) {
         let wanted = self.implied.filter(|w| !self.c.is_open(*w));
         self.c.found_here(wanted, choices);
@@ -332,9 +416,7 @@ impl<'a> Body<'_, 'a> {
             let found = found.into_iter().next();
             out.extend(found.map(|found| self.member_choice(name, found, origin)));
         }
-        if !values
-            && let Ty::Refined(_) = self.c.kind(ty)
-        {
+        if !values && let Ty::Refined(_) = self.c.kind(ty) {
             for name in [sym().from, sym().clamp] {
                 out.push(choice(name, ChoiceKind::Func, Some(ty), None, origin));
             }
@@ -418,12 +500,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes a call around the place, with the arguments that it has.
-    pub(super) fn arguments_here(
-        &mut self,
-        sig: &Sig,
-        given: Given<'a>,
-        by: &[Option<Span>],
-    ) {
+    pub(super) fn arguments_here(&mut self, sig: &Sig, given: Given<'a>, by: &[Option<Span>]) {
         let Some(parens) = given.parens.filter(|parens| self.c.is_here_in(*parens)) else {
             return;
         };
@@ -473,7 +550,9 @@ impl<'a> Body<'_, 'a> {
             declared,
             definition: Some(event.def),
             is_optional: event.optional,
-            is_given: handled.get(&event.sig.name).is_some_and(|at| !self.c.is_here(*at)),
+            is_given: handled
+                .get(&event.sig.name)
+                .is_some_and(|at| !self.c.is_here(*at)),
         };
         let mut own = (0, 0);
         for of in [sig, every] {

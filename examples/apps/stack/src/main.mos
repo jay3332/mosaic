@@ -1,6 +1,6 @@
 //! Stack, a game of falling pieces: with keys, with swipes on a phone, and in a terminal.
 
-import game.{Game, Shape, new_game, shuffled}
+import game.{Game, new_game, shuffled}
 import well.{Preview, Well, heights, name}
 
 theme Arcade {
@@ -106,6 +106,7 @@ gesture Swipe {
 
 export component Main {
   consume clock
+  consume focus
   consume random
   consume storage
 
@@ -125,10 +126,14 @@ export component Main {
   func start() {
     if !(phase is .paused) { game = new_game() }
     phase = .playing
+    // The button that was pressed is gone, and the keys belong to the game.
+    focus.to("well")
   }
 
   func pause() {
-    if phase is .playing { phase = .paused }
+    if !(phase is .playing) { return }
+    phase = .paused
+    focus.to("well")
   }
 
   func play(way: Move) {
@@ -185,6 +190,9 @@ export component Main {
         id: "well",
         focusable: true,
         autofocus: true,
+        // It has the focus for nearly the whole game, and the piece shows where the keys go. What is
+        // inside inherits this, so the button there has its ring again.
+        focus_ring: .clear,
         role: .image,
         label: "The well. Heights from the left: ${heights(game)}",
         border: color.line_strong,
@@ -197,11 +205,16 @@ export component Main {
           Column(align: .center, justify: .center, gap: space.md, enter: .fade) {
             Heading(phase.title, level: 1, color: .white)
             if phase is .over {
-              Text("${game.score.grouped()} points", color: .white, live: .polite)
+              Text("${game.score.text()} points", color: .white, live: .polite)
             }
-            Button(use Primary, use Large, icon: .play, align_self: .center, on click => start()) {
-              phase.action
-            }
+            Button(
+              use Primary,
+              use Large,
+              icon: .play,
+              align_self: .center,
+              focus_ring: color.focus,
+              on click => start(),
+            ) { phase.action }
           }
         }
       }
@@ -209,10 +222,16 @@ export component Main {
         Figures(score: game.score, best: max(best, game.score), level: game.level, rows: game.cleared)
         Preview(title: "Next", shape: game.next)
         Preview(title: "Put aside", shape: game.held)
-        if phase is .playing {
-          Button(icon: .pause, on click => pause()) { "Pause" }
+        Button(icon: .pause, disabled: !(phase is .playing), on click => pause()) { "Pause" }
+        if self.width < 480px {
+          Text(
+            "Swipe to move, tap to turn, swipe down fast to drop.",
+            font: font.caption,
+            color: color.text_muted,
+          )
+        } else {
+          Help()
         }
-        Help()
       }
     }
     Text(
@@ -239,12 +258,12 @@ component Figures {
   Column(gap: space.sm) {
     Column {
       Text("Score", font: font.small, color: color.text_muted)
-      Text(score.grouped(), font: font.title.numeric)
+      Text(score.text(), font: font.title.numeric)
     }
     for (name, value) in [("Best", best), ("Level", level), ("Rows", rows)] key name {
       Row(font: font.small) {
         Text(name, color: color.text_muted, fill: true)
-        Text(value.grouped(), font: font.small.numeric)
+        Text(value.text(), font: font.small.numeric)
       }
     }
   }
@@ -269,7 +288,7 @@ component Help {
 
 test "falls with time, and rests while paused" {
   let clock = TestClock()
-  let view = render Main() at (560px, 780px) with { clock, random: TestRandom(seed: 3) }
+  let view = render Main() with { clock, random: TestRandom(seed: 3) } at (560px, 780px)
   view.find(.button, "Play").click()
   clock.advance(20s)
   expect !view.text.contains("The well is full")
@@ -281,7 +300,7 @@ test "falls with time, and rests while paused" {
 }
 
 test "ends, and begins again" {
-  let view = render Main() at (560px, 780px) with { clock: TestClock(), random: TestRandom() }
+  let view = render Main() with { clock: TestClock(), random: TestRandom() } at (560px, 780px)
   view.press(.enter)
   for _ in 1..40 { view.press(.space) }
   expect view.has(.heading, "The well is full")

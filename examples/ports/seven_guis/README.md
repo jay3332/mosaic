@@ -40,7 +40,7 @@ Two things make the numbers less equal than they look. The Slint files with Rust
 | `timer.slint`: `Timer { interval: 10ms }` that always runs | `watch on_screen && elapsed < duration`, with a loop over `clock.frame()` | It counts the time that has really passed, and does nothing when the time is up. The wait stands on a line of its own: in `elapsed += await …` the old value is read before the wait, and "Reset" would do nothing. |
 | `crud.rs`: `VecModel`, `MapModel`, `FilterModel`, and `reset()` when the prefix changes | `computed shown` | It is worked out again when `names` or `prefix` change. Nobody has to say so. |
 | `crud.rs`: `unfiltered_row(current_item)` | `clicked`, the place in `names` | The choice is kept as a place in the whole list, so there is nothing to translate back. |
-| `crud.slint`: `StandardListView` | `Scroll(role: .list_box)` with `Text(role: .option)` | The library has no list to choose from. `focus_group` moves the focus with the arrow keys, and `on focus` makes them choose. |
+| `crud.slint`: `StandardListView` | `Scroll(role: .list_box)` with `Text(role: .option)` | When this was written, the library had no list to choose from. Today it has `ListBox`. `focus_group` moves the focus with the arrow keys, and `on focus` makes them choose. |
 | `circledraw.rs`: `UndoStack` and `enum Change` with three cases, each with its reverse | `Drawing.steps: List<List<Circle>>` | Lists are values. A step is the whole list, so nothing has to be reversed. |
 | Not there, but in the task: a menu for the right button | `Menu` in a `Box` in a `Layer(modal: true)` | A menu alone lets the press through that closes it, which would draw a circle, and doesn't take the focus. The `Box` is needed because a press on what a menu is directly in doesn't close it. |
 | `circledraw.slint`: `undoable`, `redoable`, set again after each action | `disabled: drawing.at == 0` | Worked out from the drawing. It can't be forgotten. |
@@ -62,7 +62,6 @@ Nothing that the tasks ask for is left out. These things are different from the 
 
 **Temperature converter**
 - A result has at most 5 decimals. The original shows a 32-bit number, which has about as many: 100 °F is `37.77778` in both.
-- While somebody types `5.` or `.5`, the other field waits, because `float.parse` accepts neither. In the original both are numbers.
 
 **Flight booker**
 - The second date shows an error only when it counts. The original colors it red also while it is disabled.
@@ -91,14 +90,14 @@ Nothing that the tasks ask for is left out. These things are different from the 
 - `10 - 3 - 2` is 5. The original reads it as `10 - (3 - 2)` and shows 9.
 - What can't be worked out shows itself, so a cell can hold a title. That goes for words, for formulas with a mistake, and for those that need such a cell. The original shows 0 for the first two and counts them as 0.
 - Cells that need each other in a circle show their formulas until the circle is gone. The original goes around once and shows what it has then.
-- A number can begin with a sign. In the original `-5` is a mistake, and 0. `1e3` is a number here, and `5.` and `.5` aren't.
+- A number can begin with a sign. In the original `-5` is a mistake, and 0. `1e3` is a number here.
 - Values have at most 6 decimals and are 64-bit numbers inside. The original's are 32-bit.
 - The heads of rows and columns stay in sight.
 
 ## How it was tested
 
-- 28 tests. The 13 that only call functions have run with an interpreter, and all passed. The other 15 render a view. **They have not run**, because Mosaic can't run such tests yet, and are only checked for types.
-- The seven tasks were painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: counting, both temperatures, a flight with a wrong date, names, circles with their menu, undo, and a sheet with formulas. All of it works, except that the menu of a circle is as wide as the window. That is a mistake of the library.
+- There are 28 tests, and all of them pass. 13 only call functions: days, temperatures, circles and their steps, and the sheet. The other 15 render a task and use it with the pointer and the keys, with a clock that the test moves for the timer.
+- The seven tasks were painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: counting, both temperatures, a flight with a wrong date, names, circles with their menu, undo, and a sheet with formulas. All of it works.
 - `parse_formula` is the original's only test. It has the same formulas, compared with a list of terms in place of a tree.
 - Outside of this folder, 60 random sheets with 40 changes each, among them words, mistakes and circles, were compared with what another program worked out in another way. All were equal.
 - The original wasn't run. What this page says about it was read from its source, and from that of Slint's list and slider.

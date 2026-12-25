@@ -1,0 +1,182 @@
+//! The help: every key, in three parts.
+
+import editor.commands_list.{Command, Stroke, shortcuts}
+import editor.style.{Tool}
+
+struct Line {
+  label: string
+  /// Each of them does it, or, for `is_order`, all one after the other.
+  keys: List<string>
+  is_order: bool = false
+}
+
+/// The line of a command, with all its keys.
+func line(command: Command, is_apple: bool, label: string = "") -> Line = Line(
+  if label == "" { command.label } else { label },
+  shortcuts(is_apple).filter(s => s.0 == command).map(s => s.1.text(is_apple)).unique().take(2),
+)
+
+func parts(is_apple: bool) -> List<(string, List<Line>)> {
+  let key = (text: string, control: bool, shift: bool, alt: bool) =>
+    Stroke(text, control: control, shift: shift, alt: alt).text(is_apple)
+  let with_control = (text: string) => key(text, true, false, false)
+  let one = (command: Command) => line(command, is_apple)
+  let tools =
+    Tool.cases.map(t => Line(t.label, t.letters.concat(if let digit = t.digit { [digit] } else { [] })))
+  return [
+    (
+      "Tools",
+      tools.concat([
+        line(.edit_line, is_apple, label: "Edit line/arrow points"),
+        line(.edit, is_apple, label: "Edit text / add label"),
+        Line("Add new line (text editor)", ["Enter", key("Enter", false, true, false)]),
+        Line("Finish editing (text editor)", ["Esc", with_control("Enter")]),
+        Line("Curved arrow", ["A", "click", "click", "click"], is_order: true),
+        Line("Curved line", ["L", "click", "click", "click"], is_order: true),
+        one(.keep_tool),
+        Line("Prevent arrow binding", [if is_apple { "⌘" } else { "Ctrl" }]),
+        one(.stroke_colors),
+        one(.background_colors),
+        one(.fonts),
+        one(.larger),
+        one(.smaller),
+      ]),
+    ),
+    (
+      "View",
+      [
+        Line(Command.zoom_in.label, [with_control("+")]),
+        Line(Command.zoom_out.label, [with_control("-")]),
+        Line(Command.zoom_reset.label, [with_control("0")]),
+        one(.fit_all),
+        one(.show_selection),
+        one(.fit_selection),
+        Line("Move page up/down", ["PgUp/PgDn"]),
+        Line("Move page left/right", [key("PgUp/PgDn", false, true, false)]),
+        one(.grid),
+        one(.theme),
+        Line("Move canvas", [key("Space", false, false, false) + " drag", "Wheel drag"]),
+        Line("Zoom to the pointer", [with_control("Wheel")]),
+      ],
+    ),
+    (
+      "Editor",
+      [
+        one(.open),
+        one(.save),
+        line(.clear, is_apple),
+        line(.delete, is_apple),
+        one(.cut),
+        one(.copy),
+        one(.paste),
+        one(.paste_plain),
+        one(.select_all),
+        Line("Add element to selection", [key("click", false, true, false)]),
+        Line("Deep select", [with_control("click")]),
+        Line("Deep select within box, and prevent dragging", [with_control("drag")]),
+        Line("Select what is below", [key("click", false, false, true)]),
+        one(.copy_style),
+        one(.paste_style),
+        one(.to_back),
+        one(.to_front),
+        one(.backward),
+        one(.forward),
+        one(.align_top),
+        one(.align_bottom),
+        one(.align_left),
+        one(.align_right),
+        one(.spread_level),
+        one(.spread_upright),
+        Line("Duplicate", [with_control("D"), key("drag", false, false, true)]),
+        line(.lock, is_apple, label: "Lock/unlock selection"),
+        one(.undo),
+        one(.redo),
+        one(.group),
+        one(.ungroup),
+        one(.toggle_wrap),
+        one(.toggle_fit),
+        one(.flip_level),
+        one(.flip_upright),
+        Line("Move by 1, or by 5", ["Arrow keys", key("Arrow keys", false, true, false)]),
+      ],
+    ),
+  ]
+}
+
+component HelpLine {
+  property line: Line
+  Row(gap: space.sm, min_height: 32px, pad_y: space.xs, align: .center) {
+    Text(line.label, fill: true, font: font.small, color: color.text)
+    Row(gap: space.xs) {
+      for (i, keys) in line.keys.enumerated() {
+        if i > 0 && !line.is_order { Text("or", font: font.caption) }
+        Keys(keys)
+      }
+    }
+  }
+}
+
+component HelpPart {
+  property title: string
+  property lines: List<Line>
+  Column(gap: space.sm) {
+    Heading(title, level: 3)
+    Column(border: color.line, radius: radius.md, pad_x: space.md, pad_y: space.xs) {
+      for (i, line) in lines.enumerated() {
+        if i > 0 { Divider() }
+        HelpLine(line: line)
+      }
+    }
+  }
+}
+
+export component Help {
+  property is_apple: bool
+  property is_narrow: bool
+  event close()
+  let all = parts(is_apple)
+  Layer(
+    role: .dialog,
+    label: "Help",
+    anchor: .window,
+    modal: true,
+    scrim: color.scrim,
+    gap: if is_narrow { space.sm } else { space.xl },
+    width: 960px,
+    enter: Transition(opacity: 0%, scale: 0.97, offset_y: 8px),
+    exit: .fade,
+    on dismiss => close(),
+  ) {
+    Column(
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.xl,
+      shadow: shadow.lg,
+      clip: true,
+    ) {
+      Row(pad_x: space.xl, pad_y: space.lg) {
+        Heading("Keyboard shortcuts", level: 2, fill: true)
+        IconButton(icon: .x, label: "Close", on click => close())
+      }
+      Scroll(pad_x: space.xl, pad_bottom: space.xl, fill: true) {
+        Grid(columns: if is_narrow { 1 } else { 2 }, gap: space.xl, align: .top_start) {
+          Column(gap: space.xl) {
+            HelpPart(title: all[0].0, lines: all[0].1)
+            HelpPart(title: all[1].0, lines: all[1].1)
+          }
+          HelpPart(title: all[2].0, lines: all[2].1)
+        }
+      }
+    }
+  }
+}
+
+test "every command with keys that isn't a tool is in the help" {
+  let shown = parts(false).flat_map(p => p.1).flat_map(l => l.keys)
+  let hidden = shortcuts(false)
+    .filter(s => shortcuts(false).find(o => o.0 == s.0)?.1 == s.1)
+    .filter(s => !shown.contains(s.1.text(false)))
+  // These are written in another way.
+  expect hidden.map(s => s.0.label)
+    == ["Move page up", "Move page down", "Move page left", "Move page right", "Help"]
+}

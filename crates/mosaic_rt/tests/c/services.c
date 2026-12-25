@@ -1,7 +1,9 @@
 // Uses every service once, in a `mount`, and prints what comes back.
+#define _DEFAULT_SOURCE // usleep
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "mosaic/program.h"
 
@@ -26,6 +28,21 @@ static mos_str literal(uint32_t bytes, const char *text) {
 static void say(const char *what, mos_str text) {
   if (text) printf("%s: %.*s\n", what, (int)text->bytes, text->text);
   else printf("%s: none\n", what);
+}
+
+// Texts in the languages of a program, with tables as the compiler writes them. The system speaks American English.
+static void say_languages(void) {
+  static const char tables[] = "usual en-Latn-US\nusual de-Latn-DE\nparent en-001 GB\n=en\nn.|,|-|%||||#%\n=de\nn,|.|-|%||||#\xC2\xA0%\nl und |, |, | und \n";
+  mos_str languages = literal(sizeof tables - 1, tables), here = mos_locale_here(languages), near = mos_locale_tag(T("de-DE"), languages);
+  mos_strs parts = mos_str_split(T("A B C"), T(" "));
+  mos_str texts[] = {
+    here, near, mos_locale_tag(T("ja-JP"), languages), mos_decimal(1234567.5049, 2), mos_number_text(T("1234567.5"), here, languages),
+    mos_number_text(T("1234567.5"), near, languages), mos_percent_text(T("0.5"), near, languages), mos_list_text(parts, false, near, languages),
+    mos_read_number(T("1.234,5"), near, languages), mos_read_number(T("many"), near, languages),
+  };
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) say("in a language", texts[i]);
+  for (size_t i = 0; i < sizeof texts / sizeof *texts; i++) mos_str_drop_some(texts[i]);
+  mos_strs_drop(parts);
 }
 
 static void items_keep(const void *items, uint32_t count) {
@@ -86,9 +103,23 @@ OP(done_op, mos_file_done, drop_done)
 OP(items_op, mos_drop_items, drop_items)
 OP(http_op, mos_http_result, drop_http)
 OP(bool_op, bool, NULL)
+OP(how_op, uint8_t, NULL)
 OP(double_op, double, NULL)
+static mos_task *void_op(void) {
+  static const mos_task_kind kind = MOS_OP_KIND_VOID;
+  return mos_op_new(&kind);
+}
 
-static const char *problem(const mos_file_error *e) { return (const char *[]){"not found", "denied", "failed"}[e->tag]; }
+// Another program writes a file of this one.
+static void other_writes(const char *name, const char *text) {
+  char path[4096];
+  snprintf(path, sizeof path, "%s/files/%s", getenv("MOSAIC_DATA"), name);
+  FILE *file = fopen(path, "wb");
+  if (!file) { printf("%s can't be written\n", path); return; }
+  fputs(text, file), fclose(file);
+}
+
+static const char *problem(const mos_file_error *e) { return (const char *[]){"not found", "denied", "failed", "already there"}[e->tag]; }
 static void say_done(const char *what, mos_file_done *r) {
   printf("%s: %s\n", what, r->tag ? problem(&r->as.error) : "ok");
   drop_done(r);
@@ -144,9 +175,49 @@ typedef struct {
     mos_drop_items items;
     mos_http_result http;
     bool yes;
+    uint8_t how;
     double ms;
+    int32_t number;
   } got;
+  mos_foreign box;
 } Mount;
+
+// A function of a foreign library, which must not run twice at the same time with one handle.
+typedef struct {
+  mos_foreign_call call;
+  mos_foreign box;
+  int32_t *box_c, given;
+} take_call;
+static void nothing(mos_work *work) { MOS_UNUSED(work); }
+static void news_arrived(mos_work *work, mos_op *op) {
+  printf("news from another thread%s\n", op ? " for an operation" : "");
+  free(work);
+}
+static void take_run(mos_work *work) {
+  take_call *c = (take_call *)work;
+  c->given = *c->box_c;
+  usleep(5000);
+  if (c->given == 4) {
+    mos_work *news = malloc(sizeof *news);
+    *news = (mos_work){nothing, news_arrived, NULL, 0};
+    mos_work_post(news);
+  }
+  *c->box_c = c->given - 1;
+}
+static void take_done(mos_work *work, mos_op *op) {
+  take_call *c = (take_call *)work;
+  int32_t given = c->given;
+  mos_foreign_drop(c->box);
+  mos_foreign_call_free(&c->call);
+  if (op) mos_finished(op, &given);
+}
+static mos_task *take(mos_foreign box) {
+  static const mos_task_kind kind = MOS_OP_KIND(int32_t, NULL);
+  take_call *c = (take_call *)mos_foreign_call_new(sizeof *c, take_run, take_done, 0);
+  c->box = mos_foreign_keep(box);
+  c->box_c = mos_foreign_lend(box, &c->call, 0);
+  return mos_foreign_call_start(&c->call, &kind);
+}
 
 #define WITH(make, start) ({ mos_op *op = make(); start; op; })
 #define AWAIT(state, call) \
@@ -174,12 +245,20 @@ static bool Mount_run(mos_task *task) {
       printf("clock: %.0f, offset %.0f, time %.0f\n", mos_clock_now(), mos_clock_utc_offset(0), mos_time());
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);
+      say_languages();
       mos_window_set_title(T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
     }
-      AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"))))
+      AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
       say_done("write", &f->got.done);
-      AWAIT(2, WITH(done_op, mos_files_write_bytes(op, T("b.bin"), (mos_bytes)&(MOS_LIST_LITERAL(, uint8_t, 3)) MOS_ITEMS(3, 1, 255, 0))))
+      AWAIT(2, WITH(done_op, mos_files_write_bytes(op, T("b.bin"), (mos_bytes)&(MOS_LIST_LITERAL(, uint8_t, 3)) MOS_ITEMS(3, 1, 255, 0), true)))
       say_done("write bytes", &f->got.done);
+      AWAIT(26, WITH(done_op, mos_files_write(op, T("b.bin"), T("x"), false)))
+      say_done("write again", &f->got.done);
+      other_writes("notes/a.txt", "by others");
+      AWAIT(27, WITH(void_op, mos_files_changed(op, T("notes/a.txt"))))
+      printf("changed\n");
+      AWAIT(28, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
+      say_done("write", &f->got.done);
       AWAIT(3, WITH(text_op, mos_files_read(op, T("notes/a.txt"))))
       say_text("read", &f->got.text);
       AWAIT(4, WITH(bytes_op, mos_files_read_bytes(op, T("b.bin"))))
@@ -204,8 +283,8 @@ static bool Mount_run(mos_task *task) {
       say("clipboard", f->got.str), drop_str(&f->got.str);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
-      AWAIT(14, WITH(bool_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
-      printf("share: %d\n", f->got.yes);
+      AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
+      printf("share: %d\n", f->got.how);
       AWAIT(15, WITH(items_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.items->head.count), drop_items(&f->got.items);
       AWAIT(16, WITH(double_op, mos_clock_frame(op)))
@@ -228,7 +307,18 @@ static bool Mount_run(mos_task *task) {
       // What nobody waits for any more is forgotten, also when it comes.
       mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);
       mos_run_stop(&f->self->run);
-      AWAIT(24, mos_sleep(20))
+      // Calls that nobody waits for run too, and later ones wait for them, also those that aren't async.
+      static int32_t number = 5;
+      f->box = mos_foreign_new(&number, NULL);
+      mos_run_go(&f->self->run, &f->self->inst, take(f->box), NULL);
+      mos_run_stop(&f->self->run);
+      AWAIT(24, take(f->box))
+      printf("foreign: %d\n", f->got.number);
+      mos_run_go(&f->self->run, &f->self->inst, take(f->box), NULL);
+      mos_run_stop(&f->self->run);
+      printf("foreign after it: %d\n", *(int32_t *)mos_foreign_get(f->box, 0));
+      mos_foreign_drop(f->box);
+      AWAIT(25, mos_sleep(20))
       printf("end\n");
       mos_window_close();
   }

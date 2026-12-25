@@ -7,11 +7,11 @@ use mosaic_tui::{Item, Mouse, Parser, Reply};
 use super::random::Random;
 
 /// Everything in some bytes, the last of which was followed by a pause.
-fn parse(bytes: &[u8]) -> Vec<Item> {
+pub fn parse(bytes: &[u8]) -> Vec<Item> {
     parse_in(&[bytes])
 }
 
-fn parse_in(pieces: &[&[u8]]) -> Vec<Item> {
+pub fn parse_in(pieces: &[&[u8]]) -> Vec<Item> {
     let mut parser = Parser::new();
     let mut out = Vec::new();
     for piece in pieces {
@@ -26,7 +26,7 @@ fn parse_in(pieces: &[&[u8]]) -> Vec<Item> {
 }
 
 /// Short words for keys, `ctrl+alt+x`.
-fn told(items: &[Item]) -> String {
+pub fn told(items: &[Item]) -> String {
     let key = |key: &Key| {
         let m = key.modifiers;
         let held = [
@@ -37,6 +37,8 @@ fn told(items: &[Item]) -> String {
         ];
         let mut out: String = held.iter().filter(|h| h.0).map(|h| h.1).collect();
         match key.named {
+            // What shortcuts are compared with, and what is typed.
+            Character if m.control || m.meta => out.push_str(&key.base),
             Character => out.push_str(&key.text),
             Other => out.push_str("other"),
             named => out.push_str(&format!("{named:?}").to_lowercase()),
@@ -426,7 +428,8 @@ fn any_bytes_in_any_pieces() {
             "round {round}: {:?}",
             bytes.escape_ascii().to_string()
         );
-        // Three keys that are typed after it arrive at the latest when nothing else is missing.
+        // Three keys that are typed after it arrive at the latest when nothing else is missing. If the end of a paste is,
+        // they are pasted.
         let mut parser = Parser::new();
         parser.feed(&bytes);
         while parser.next().is_some() {}
@@ -435,7 +438,12 @@ fn any_bytes_in_any_pieces() {
             while parser.next().is_some() {}
         }
         parser.feed(b"xyz");
-        let typed: Vec<Item> = std::iter::from_fn(|| parser.next()).collect();
-        assert_eq!(told(&typed), "x y z");
+        let mut typed: Vec<Item> = std::iter::from_fn(|| parser.next()).collect();
+        typed.extend(parser.give_up());
+        let is_pasted = matches!(&typed[..], [Item::Paste(text)] if text.ends_with("xyz"));
+        assert!(
+            is_pasted || told(&typed) == "x y z",
+            "round {round}: {typed:?}"
+        );
     }
 }

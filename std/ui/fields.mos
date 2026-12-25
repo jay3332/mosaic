@@ -4,24 +4,101 @@
 export component Field {
   property label: string
   property hint: string = ""
-  /// Replaces the hint.
+  /// What is wrong; empty when it is fine. It replaces the hint.
   property error: string = ""
+  /// The control in it has the same name, which isn't said twice then. Without it, the field is a group with this name.
+  property named: bool = false
   property children: View
-  Column(gap: raw 6px) {
-    if label != "" { Text(label, font: font.label, hidden: true) }
-    children
-    if error != "" {
-      Row(gap: space.xs, color: color.text_danger, live: .polite, enter: .expand) {
-        Icon(.circle_exclamation_point, size: 14px)
-        Text(error, font: font.caption, fill: true)
-      }
-    } else if hint != "" {
-      Text(hint, font: font.caption, color: color.text_muted)
+  /// The label was pressed. The control should get the focus then.
+  event label_click?()
+  Column(
+    gap: raw 6px,
+    role: if named { .generic } else { .group },
+    label: if named { "" } else { label },
+    color: color.text,
+    // At the end of a `ListRow`, texts stand at the end.
+    text_align: .start,
+  ) {
+    if label != "" {
+      Text(
+        label,
+        font: font.label,
+        hidden: true,
+        when disabled { set opacity = 50% },
+        on pointer_up => label_click(),
+      )
     }
+    children
+    Below(hint: hint, error: error, when disabled { set opacity = 50% })
   }
 }
 
-/// One line of text.
+/// Help below a control or its name, or what is wrong in place of it.
+component Below {
+  property hint: string
+  property error: string
+  if error != "" {
+    Row(
+      gap: space.xs,
+      align: .start,
+      font: font.caption,
+      color: color.text_danger,
+      live: .polite,
+      enter: .expand,
+    ) {
+      Icon(.circle_exclamation_point, size: 14px, offset_y: 1px)
+      // A word longer than the line breaks.
+      Text(error, fill: true, min_width: 0px)
+    }
+  } else if hint != "" {
+    Text(hint, font: font.caption, color: color.text_muted)
+  }
+}
+
+/// The outline of a field, for one that you make yourself. Its height, the room in it and the color of its words are up to you.
+///
+/// `Row(use Outline(wrong: error != ""), height: control.height, pad_x: space.md) { TextInput(focus_ring: .clear, …) }`
+export template Outline(
+  wrong: bool = false,
+  /// It is a button that opens something to choose from.
+  opens: bool = false,
+  /// What it opens is there.
+  open: bool = false,
+  /// False while a small button in it has the keyboard, which shows that itself.
+  typing: bool = true,
+) for View {
+  set background = color.surface_raised
+  set border = Border(if wrong { color.text_danger } else { color.line_strong })
+  set radius = radius.md
+  // For what is around the text, such as a unit.
+  set color = color.text_muted
+  set font = font.small
+  set cursor = if opens { .pointer } else { .text }
+  set animate = motion.quick
+  when hovered && !disabled && !open && !wrong {
+    set border = Border(color.line_strong.mix(color.text_muted))
+  }
+  when hovered && !disabled && !open && opens { set background = color.surface_raised.covered(color.hover) }
+  // Texts show the focus also when it came from the pointer.
+  when open || focus_visible || focused && typing && !opens {
+    set border = Border(if wrong { color.text_danger } else { color.focus })
+    set shadow = Shadow([
+      ShadowLayer(
+        0px,
+        0px,
+        0px,
+        3px,
+        color: (if wrong { color.text_danger } else { color.focus }).faded(25%),
+      ),
+    ])
+  }
+  when focus_visible { set focus_ring = color.focus_edge }
+  when disabled { set opacity = 50%  set cursor = .not_allowed }
+}
+
+/// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
+///
+/// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
 export component TextField {
   property label: string
   property value: string
@@ -33,31 +110,33 @@ export component TextField {
   property input: InputKind = .text
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
-  /// Shown at the end, inside the outline.
+  /// Shown at the end, inside the outline: a unit, or a small button.
   property children: View
   event change(value: string)
   event submit?()
   consume focus
+  /// What is typed into a field for a password can be read.
+  state shown = false
+  state typing = false
 
-  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+  computed secret = input is .password | .new_password
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("input"),
+  ) {
     Row(
+      use Outline(wrong: error != "", typing: typing),
       height: control.height,
-      pad_x: space.md,
+      pad_start: space.md,
+      pad_end: if secret { space.xs } else { space.md },
       gap: space.sm,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
-      cursor: .text,
-      animate: motion.quick,
-      focus_ring: .clear,
-      when focused {
-        set border = Border(color.focus)
-        set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
-      },
-      when disabled { set opacity = 55% },
       on pointer_down => focus.to("input"),
     ) {
-      if let mark = icon { Icon(mark, size: control.icon, color: color.text_muted) }
+      if let mark = icon { Icon(mark, size: control.icon) }
       TextInput(
         id: "input",
         value: value,
@@ -65,58 +144,97 @@ export component TextField {
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         input: input,
-        secure: input is .password | .new_password,
+        secure: secret && !shown,
         placeholder_color: color.text_muted,
+        color: color.text,
         caret_color: color.accent,
         selection_color: color.selection,
-        font: font.small,
+        // The outline shows it.
+        focus_ring: .clear,
         fill: true,
+        // High enough to press where a button stands beside it.
+        pad_y: space.xxs,
+        on focus => typing = true,
+        on blur => typing = false,
         on change(v) => change(v),
         on submit => submit(),
       )
       children
+      if secret {
+        IconButton(
+          use Small,
+          icon: if shown { .eye_off } else { .eye },
+          label: if shown { "Hide the password" } else { "Show the password" },
+          // Outside there is the outline.
+          focus_ring: color.focus_edge,
+          when focus_visible { set shadow = shadow.focus },
+          on click => shown = !shown,
+        )
+      }
     }
   }
 }
 
-/// Several lines of text.
+/// Several lines of text. It grows with them.
+///
+/// For a page to write on, without an outline: `TextInput(multiline: true, focus_ring: .clear, label: "Chapter", value: bind text)`.
 export component TextArea {
   property label: string
   property value: string
   property placeholder: string = ""
   property hint: string = ""
+  /// What is wrong with the value; empty when it is fine.
   property error: string = ""
-  /// Lines shown at first. It grows with the text.
+  /// Lines shown at first.
   property rows: int = 3
+  /// Enter runs `submit`, and Shift+Enter begins a new line, as in a chat.
+  property enter_submits: bool = false
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   event change(value: string)
+  /// Command+Enter or Control+Enter was pressed, or Enter with `enter_submits`.
+  event submit?()
+  consume focus
 
-  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("input"),
+  ) {
     Box(
+      use Outline(wrong: error != ""),
       pad_x: space.md,
-      pad_y: space.sm,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
-      animate: motion.quick,
-      focus_ring: .clear,
-      when focused {
-        set border = Border(color.focus)
-        set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
-      },
+      // Its first line is as far from the outline as the line of a `TextField`.
+      pad_y: max((control.height - 20px) / 2 - 1px, 0px),
+      on pointer_down => focus.to("input"),
     ) {
       TextInput(
+        id: "input",
         value: value,
         label: label,
+        hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         multiline: true,
         min_height: 20px * rows,
-        font: font.small,
         placeholder_color: color.text_muted,
+        color: color.text,
         caret_color: color.accent,
         selection_color: color.selection,
+        focus_ring: .clear,
         on change(v) => change(v),
+        // With the shortcut key of the system.
+        on submit => submit(),
+        // While an input method composes a word, Enter is a key of its own, which doesn't come here.
+        on key(k) {
+          let is_control = k.modifiers.control && !k.command
+          if k.named != .enter || !is_control && !(enter_submits && k.is(.enter) && !k.modifiers.shift) {
+            return false
+          }
+          submit()
+          return true
+        },
       )
     }
   }
@@ -125,10 +243,14 @@ export component TextArea {
 /// A `TextField` for searching, with a button that clears it.
 export component SearchField {
   property value: string
+  /// Says what is searched. It is the placeholder too.
   property label: string = "Search"
   event change(value: string)
   event submit?()
+  consume focus
+
   TextField(
+    id: "field",
     label: label,
     value: bind value,
     placeholder: label,
@@ -143,270 +265,425 @@ export component SearchField {
         label: "Clear",
         size: control.target,
         align: .center,
+        // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
+        offset_x: space.xs,
         cursor: .pointer,
-        color: color.text_muted,
-        radius: radius.full,
-        on click => change(""),
+        radius: radius.xl,
+        animate: motion.quick,
+        when hovered && !disabled { set background = color.hover  set color = color.text },
+        when pressed { set background = color.press },
+        focus_ring: color.focus_edge,
+        when focus_visible { set shadow = shadow.focus },
+        on click {
+          change("")
+          focus.to("field")
+        },
       ) { Icon(.x, size: control.icon) }
     }
   }
 }
 
-/// Something that is on or off, in a form.
+/// The square of a `Checkbox`, or the circle of a choice in a `RadioGroup`.
+component Mark {
+  property on: bool
+  /// The pointer is over the control.
+  property over: bool
+  property round: bool = false
+  property wrong: bool = false
+  property children: View
+  computed fill = if wrong { color.danger } else { color.accent }
+  computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
+  computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
+  /// The edge of a circle closes in to a dot.
+  computed thickness = if on && round { 5px } else { 1px }
+  // As high as a line of the words beside it.
+  Box(height: 20px, align: .center) {
+    Box(
+      // Terminals draw a circle in one cell and a square in two.
+      size: if round { control.track - 6px } else { 18px },
+      align: .center,
+      // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
+      radius: if round { radius.full } else { min(radius.xs, 5px) },
+      animate: motion.quick,
+      color: if wrong { color.on_danger } else { color.on_accent },
+      background: if !on { color.surface_raised } else if round { color.on_accent } else { fill },
+      border: Border(edge, thickness),
+      when over && !disabled && on { set border = Border(fill_strong, thickness) },
+      when over && !disabled && on && !round { set background = fill_strong },
+      when over && !disabled && !on { set background = color.surface_raised.covered(color.hover) },
+      when over && !disabled && !on && !wrong {
+        set border = Border(color.line_strong.mix(color.text_muted))
+      },
+    ) { children }
+  }
+}
+
+/// The name of a control beside it, and help or a problem below.
+component Words {
+  property text: string
+  property hint: string
+  property error: string = ""
+  property face: Font
+  Column(gap: space.xxs, text_align: .start) {
+    Text(text, font: face)
+    Below(hint: hint, error: error)
+  }
+}
+
+/// Something that is on or off, in a form. In a `RowGroup` it is a row by itself, pressed anywhere, for several out of a few things.
 export component Checkbox {
   property label: string
   property value: bool
   property hint: string = ""
+  /// What is wrong, such as that somebody has to agree; empty when it is fine.
+  property error: string = ""
   /// Shows a dash: some of the things it stands for are on.
   property mixed: bool = false
+  /// Keeps the label, the hint and what is wrong for assistive technology only, for where they can be read already, such as in a table.
+  property hide_label: bool = false
   event change(value: bool)
+  consume in_row_group
+  state over = false
 
-  Row(
-    role: .checkbox,
-    label: label,
-    checked: if mixed { .mixed } else { value },
-    gap: space.sm,
-    align: .start,
-    cursor: .pointer,
-    radius: radius.xs,
-    when disabled { set opacity = 50% },
-    on click => change(!value),
-  ) {
-    Box(
-      size: 18px,
-      offset_y: 1px,
+  if in_row_group && !hide_label {
+    ListRow(
+      title: label,
+      text: if error == "" { hint } else { error },
+      lead: mark(),
+      // What somebody agrees to is never cut.
+      max_lines: 0,
+      role: .checkbox,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      checked: if mixed { .mixed } else { value },
+      cursor: .pointer,
+      when hovered && !disabled { set background = color.hover },
+      when pressed && !disabled { set background = color.press },
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on click => change(!value),
+    )
+  } else {
+    Row(
+      role: .checkbox,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      checked: if mixed { .mixed } else { value },
+      width: .hug,
+      min_width: control.target,
+      justify: if hide_label { .center } else { .start },
+      align: .start,
+      gap: space.sm,
+      pad_y: space.xxs,
+      pad_end: if hide_label { 0px } else { space.xs },
       radius: radius.xs,
-      align: .center,
-      animate: motion.quick,
-      color: color.on_accent,
-      background: if value || mixed { color.accent } else { color.surface_raised },
-      border: Border(if value || mixed { color.accent } else { color.line_strong }),
+      color: color.text,
+      cursor: .pointer,
+      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on click => change(!value),
     ) {
-      if mixed {
-        Icon(.minus, size: 14px, stroke_width: 3.0)
-      } else if value {
-        Icon(
-          .check,
-          size: 14px,
-          stroke_width: 3.0,
-          enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
-        )
-      }
-    }
-    Column(fill: true) {
-      Text(label, font: font.small)
-      if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
+      mark()
+      if !hide_label { Words(label, hint: hint, error: error, face: font.small) }
     }
   }
-}
 
-/// Something that turns on or off at once, such as a setting.
-export component Switch {
-  property label: string
-  property value: bool
-  property hint: string = ""
-  event change(value: bool)
-
-  Row(
-    role: .switch,
-    label: label,
-    checked: value,
-    gap: space.lg,
-    cursor: .pointer,
-    radius: radius.xs,
-    when disabled { set opacity = 50% },
-    on click => change(!value),
-  ) {
-    Column(fill: true) {
-      Text(label, font: font.small)
-      if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
-    }
-    Box(
-      width: control.track + 16px,
-      height: control.track,
-      pad: raw 3px,
-      radius: radius.full,
-      animate: motion.quick,
-      background: if value { color.accent } else { color.line_strong },
-    ) {
-      Box(
-        size: 18px,
-        align_self: .top_start,
-        radius: radius.full,
-        background: raw #ffffff,
-        shadow: shadow.sm,
-        animate: motion.settle,
-        offset_x: if value { 16px } else { 0px },
+  func mark() -> View = Mark(on: value || mixed, over: over, wrong: error != "") {
+    if mixed {
+      Icon(.minus, size: 14px, stroke_width: 3.0)
+    } else if value {
+      Icon(
+        .check,
+        size: 14px,
+        stroke_width: 3.0,
+        enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
       )
     }
   }
 }
 
+/// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
+/// anywhere, so nothing has to be around it.
+export component Switch {
+  property label: string
+  property value: bool
+  property hint: string = ""
+  /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
+  property hide_label: bool = false
+  event change(value: bool)
+  consume in_row_group
+  state over = false
+  state held = false
+
+  if in_row_group && !hide_label {
+    ListRow(
+      title: label,
+      text: hint,
+      // What a setting does is never cut.
+      max_lines: 0,
+      role: .switch,
+      label: label,
+      hint: hint,
+      checked: value,
+      cursor: .pointer,
+      when hovered && !disabled { set background = color.hover },
+      when pressed && !disabled { set background = color.press },
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on pointer_down => held = true,
+      on pointer_up => held = false,
+      on pointer_cancel => held = false,
+      on click => change(!value),
+    ) { SwitchTrack(on: value, over: over, held: held) }
+  } else {
+    Row(
+      role: .switch,
+      label: label,
+      hint: hint,
+      checked: value,
+      width: if hide_label { .hug } else { .auto },
+      gap: space.lg,
+      radius: if hide_label { radius.full } else { radius.xs },
+      color: color.text,
+      cursor: .pointer,
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on pointer_down => held = true,
+      on pointer_up => held = false,
+      on pointer_cancel => held = false,
+      on click => change(!value),
+    ) {
+      if !hide_label {
+        Words(
+          label,
+          hint: hint,
+          face: font.label,
+          fill: true,
+          min_width: 0px,
+          when disabled { set opacity = 50% },
+        )
+      }
+      SwitchTrack(on: value, over: over, held: held)
+    }
+  }
+}
+
+component SwitchTrack {
+  property on: bool
+  /// The pointer is over the control.
+  property over: bool
+  /// The control is being pressed.
+  property held: bool
+  computed knob = control.track - space.xxs * 2
+  Box(
+    width: control.track + 16px,
+    height: control.track,
+    pad: space.xxs,
+    radius: radius.full,
+    animate: motion.quick,
+    background: if on { color.accent } else { color.line_strong },
+    when over && !disabled {
+      set background = if on { color.accent_strong } else { color.line_strong.covered(color.hover) }
+    },
+    when disabled { set opacity = 50% },
+  ) {
+    Box(
+      // It gets wider under the finger, toward the other side.
+      width: if held { knob + 4px } else { knob },
+      height: knob,
+      align_self: .top_start,
+      radius: radius.full,
+      background: color.on_accent,
+      shadow: shadow.sm,
+      animate: motion.settle,
+      offset_x: if !on { 0px } else if held { 12px } else { 16px },
+    )
+  }
+}
+
 /// One choice out of a few, all visible.
+///
+/// `state way: Way? = none` and `value: bind way` make a question that isn't answered yet.
 export component RadioGroup<T: Equatable> {
   property label: string
   property options: List<T>
   /// The words for an option.
   property name: (T) -> string
-  property value: T
+  /// Shows an option as something else than its words, such as with a price or a second line. The circle stands beside its first line. The
+  /// words are still said to assistive technology.
+  property row: ((T) -> View)? = none
+  /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `RadioGroup<Light?>(…)`.
+  property value: T?
+  property hint: string = ""
+  /// What is wrong with the choice, or that there is none; empty when it is fine.
+  property error: string = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: T)
+  /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
+  state by_arrow = false
 
-  Column(role: .radio_group, label: label, gap: space.sm, focus_group: .vertical) {
-    Text(label, font: font.label, hidden: true)
-    for option in options {
-      let chosen = option == value
-      Row(
-        role: .radio,
-        label: name(option),
-        checked: chosen,
-        gap: space.sm,
-        cursor: .pointer,
-        radius: radius.xs,
-        on click => change(option),
-      ) {
-        Box(
-          size: 18px,
-          radius: radius.full,
-          align: .center,
-          animate: motion.quick,
-          background: color.surface_raised,
-          border: Border(
-            if chosen { color.accent } else { color.line_strong },
-            if chosen { 5px } else { 1px },
-          ),
-        )
-        Text(name(option), font: font.small)
+  func follow(option: T) {
+    if by_arrow {
+      by_arrow = false
+      change(option)
+    }
+  }
+
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error, named: true) {
+    Column(
+      role: .radio_group,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      gap: if row == none { space.xs } else { space.sm },
+      // So that the words below don't look like one more option.
+      pad_bottom: if hint == "" && error == "" { 0px } else { space.xs },
+      focus_group: .vertical,
+      on key(k) {
+        by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
+        return false
+      },
+    ) {
+      for (i, option) in options.enumerated() key i {
+        RadioLine(
+          label: name(option),
+          chosen: option == value,
+          wrong: error != "",
+          fills: row != none,
+          on focus => follow(option),
+          on choose => change(option),
+        ) {
+          if let view = row { view(option) } else { Text(name(option)) }
+        }
       }
     }
   }
 }
 
-/// One choice out of two to five short ones, side by side.
+component RadioLine {
+  property label: string
+  property chosen: bool
+  property wrong: bool
+  /// It is as wide as the group.
+  property fills: bool
+  property children: View
+  event choose()
+  state over = false
+  Row(
+    role: .radio,
+    label: label,
+    checked: chosen,
+    width: if fills { .auto } else { .hug },
+    align: .start,
+    gap: space.sm,
+    // Without words it is a circle, and can still be hit.
+    min_width: control.small,
+    pad_y: space.xxs,
+    pad_end: if fills { 0px } else { space.xs },
+    radius: radius.xs,
+    font: font.small,
+    cursor: .pointer,
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    on hover(inside) => over = inside,
+    on click => choose(),
+  ) {
+    Mark(on: chosen, over: over, round: true, wrong: wrong)
+    if fills {
+      Box(fill: true, min_width: 0px) { children }
+    } else {
+      children
+    }
+  }
+}
+
+/// One choice out of two to five short ones, side by side. It is as wide as its words, and shares out what room it gets beyond that.
+///
+/// Its label is for assistive technology only. A `Field` around it shows a name.
 export component Segments<T: Equatable> {
   property label: string
   property options: List<T>
   /// The words for an option.
   property name: (T) -> string
-  property value: T
-  event change(value: T)
-
-  Row(
-    role: .radio_group,
-    label: label,
-    pad: raw 3px,
-    gap: space.xxs,
-    radius: radius.md,
-    background: color.surface_sunken,
-    focus_group: .horizontal,
-    align: .stretch,
-  ) {
-    for option in options {
-      let chosen = option == value
-      Box(
-        fill: true,
-        role: .radio,
-        label: name(option),
-        checked: chosen,
-        height: control.height - 6px,
-        pad_x: space.md,
-        align: .center,
-        radius: radius.sm,
-        cursor: .pointer,
-        animate: motion.quick,
-        font: font.label,
-        color: if chosen { color.on_chosen } else { color.text_muted },
-        background: if chosen { color.chosen } else { .clear },
-        shadow: if chosen { shadow.sm } else { .off },
-        on click => change(option),
-      ) { Text(name(option), overflow: .ellipsis) }
-    }
-  }
-}
-
-/// One choice out of many, in a list that opens.
-export component Select<T: Equatable> {
-  property label: string
-  property options: List<T>
-  /// The words for an option.
-  property name: (T) -> string
+  /// Shows an option as something else than its words, such as with an icon. The words are still said to assistive technology.
+  property row: ((T) -> View)? = none
+  /// A number after the words, such as how many things of this kind there are: `count: s => jobs.count_where(j => j.stage == s)`. No
+  /// number stands where it gives `none`.
+  property count: ((T) -> int?)? = none
+  /// `none` while nothing is chosen. If `none` is one of the options, such as for "Any", write the type: `Segments<Light?>(…)`.
   property value: T?
-  property placeholder: string = "Choose"
   property hint: string = ""
+  /// What is wrong with the choice, or that there is none; empty when it is fine.
   property error: string = ""
   event change(value: T)
-  state open = false
+  /// An arrow key is about to move the focus. The choice follows it, as in every group of this kind.
+  state by_arrow = false
+  /// In a terminal the well is one line high, with its edges.
+  computed is_line = control.height <= control.target
 
-  Field(label: label, hint: hint, error: error) {
-    Row(
-      role: .combo_box,
+  func counted(option: T) -> string =
+    if let number = count { number(option).map(n => "$n") ?? "" } else { "" }
+
+  func follow(option: T) {
+    if by_arrow {
+      by_arrow = false
+      change(option)
+    }
+  }
+
+  Field(label: "", hint: hint, error: error, named: true) {
+    Scroll(
+      axis: .horizontal,
+      role: .radio_group,
       label: label,
-      value_text: value.map(name) ?? placeholder,
-      expanded: open,
-      height: control.height,
-      pad_x: space.md,
-      gap: space.sm,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
+      hint: if error == "" { hint } else { error },
+      // Room for the ring of the focus.
+      pad: raw 4px,
       radius: radius.md,
-      cursor: .pointer,
-      on click => open = !open,
+      background: color.fill,
+      // An outline that takes none of this room.
+      shadow: if error == "" || is_line {
+        .off
+      } else {
+        Shadow([ShadowLayer(0px, 0px, 0px, 1px, color: color.text_danger, inset: true)])
+      },
+      focus_group: .horizontal,
+      when disabled { set opacity = 50%  set cursor = .not_allowed },
       on key(k) {
-        if k.is(.down) && !open {
-          open = true
-          return true
-        }
+        by_arrow = k.is(.up) || k.is(.down) || k.is(.left) || k.is(.right)
+        return false
       },
     ) {
-      Text(
-        value.map(name) ?? placeholder,
-        fill: true,
-        font: font.small,
-        overflow: .ellipsis,
-        color: if value == none { color.text_muted } else { color.text },
-      )
-      Icon(.chevrons_up_down, size: control.icon, color: color.text_muted)
-      if open {
-        Layer(
-          anchor: .below,
-          gap: space.xs,
-          width: 100%,
-          on dismiss => open = false,
-          enter: .slide_down,
-          exit: .fade,
+      for (i, option) in options.enumerated() key i {
+        let chosen = option == value
+        Row(
+          fill: true,
+          role: .radio,
+          label: name(option),
+          hint: counted(option),
+          checked: chosen,
+          height: if is_line { control.height - 8px } else { max(control.height - 8px, control.target) },
+          pad_x: space.md,
+          gap: space.sm,
+          justify: .center,
+          radius: max(radius.md - 4px, 0px),
+          cursor: .pointer,
+          animate: motion.quick,
+          font: font.label,
+          color: if chosen { color.on_chosen } else { color.text_muted },
+          background: if chosen { color.chosen } else { .clear },
+          shadow: if chosen { shadow.sm } else { .off },
+          when hovered && !disabled && !chosen { set color = color.text },
+          when pressed && !chosen { set background = color.hover },
+          on focus => follow(option),
+          on click => change(option),
         ) {
-          Scroll(
-            max_height: 320px,
-            background: color.surface_raised,
-            border: color.line,
-            radius: radius.md,
-            shadow: shadow.lg,
-          ) {
-            Column(role: .list_box, label: label, pad: space.xs, focus_group: .vertical) {
-              for (i, option) in options.enumerated() {
-                let chosen = value == option
-                Row(
-                  role: .option,
-                  label: name(option),
-                  selected: chosen,
-                  autofocus: chosen || (value == none && i == 0),
-                  focusable: true,
-                  height: control.entry,
-                  pad_x: space.sm,
-                  gap: space.sm,
-                  radius: radius.sm,
-                  font: font.small,
-                  cursor: .pointer,
-                  when hovered || focused { set background = color.hover },
-                  on click {
-                    change(option)
-                    open = false
-                  },
-                ) {
-                  Text(name(option), fill: true, overflow: .ellipsis)
-                  if chosen { Icon(.check, size: control.icon, color: color.text_accent) }
-                }
-              }
-            }
+          if let view = row { view(option) } else { Text(name(option), overflow: .clip) }
+          if counted(option) != "" {
+            Text(
+              counted(option),
+              font: font.caption.numeric,
+              color: if chosen { color.on_chosen.faded(80%) } else { color.text_muted },
+            )
           }
         }
       }
@@ -414,52 +691,98 @@ export component Select<T: Equatable> {
   }
 }
 
-/// A number chosen by position.
-export component Slider {
+/// Numbers that a `Slider` can choose.
+export trait Steppable {
+  func as_float() -> float
+  static func from_float(value: float) -> Self
+  /// What a `Slider` without a `name` shows.
+  func slider_text() -> string = "${as_float().round()}"
+}
+extend float: Steppable {
+  func as_float() -> float = self
+  static func from_float(value: float) -> float = value
+}
+extend int: Steppable {
+  func as_float() -> float = float(self)
+  static func from_float(value: float) -> int = value.round()
+}
+extend px: Steppable {
+  func as_float() -> float = self / 1px
+  static func from_float(value: float) -> px = value * 1px
+}
+/// In seconds.
+extend Duration: Steppable {
+  func as_float() -> float = self / 1s
+  static func from_float(value: float) -> Duration = value * 1s
+  func slider_text() -> string = clock_text()
+}
+
+/// A number chosen by position: a `float`, an `int`, a `px`, or a `Duration`, which is counted in seconds.
+///
+/// `Slider(label: "Position", high: 48min, value: bind at)`
+export component Slider<T: Steppable> {
   property label: string
-  property value: float
-  property low: float = 0.0
-  property high: float = 100.0
+  property value: T
+  property low: T = T.from_float(0.0)
+  property high: T = T.from_float(100.0)
   /// Distance between values; 0 allows any.
-  property step: float = 1.0
-  /// The words for a value.
-  property name: (float) -> string = v => "${v.round()}"
-  event change(value: float)
+  property step: T = T.from_float(1.0)
+  /// The words for a value: a whole number, or a time such as `12:04`, unless you say it.
+  property name: (T) -> string = v => v.slider_text()
+  /// Shows only the track. The label and the value are still said to assistive technology.
+  property hide_label: bool = false
+  event change(value: T)
+  state held = false
+  /// It has the focus, and was last used with a key.
+  state by_key = false
 
-  computed part = 1x * ((value - low) / max(high - low, 0.000001)).clamp(0.0, 1.0)
+  computed least = low.as_float()
+  computed most = high.as_float()
+  computed pace = step.as_float()
+  computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
 
-  func snap(v: float) -> float {
-    let clamped = v.clamp(low, high)
-    return if step <= 0.0 {
-      clamped
-    } else {
-      (low + float(((clamped - low) / step).round()) * step).clamp(low, high)
+  /// Goes to the nearest value that is possible.
+  func put(v: float) {
+    var near = v.clamp(least, most)
+    if pace > 0.0 {
+      near = (least + float(((near - least) / pace).round()) * pace).clamp(least, most)
     }
+    let next = T.from_float(near)
+    if next.as_float() != value.as_float() { change(next) }
   }
   func move(by: float) {
-    change(snap(value + by * if step > 0.0 { step } else { (high - low) / 100.0 }))
+    put(value.as_float() + by * if pace > 0.0 { pace } else { (most - least) / 100.0 })
   }
 
-  Column(gap: raw 6px) {
-    Row(hidden: true) {
-      Text(label, font: font.label, fill: true)
-      Text(name(value), font: font.small.numeric, color: color.text_muted)
+  Column(gap: raw 6px, color: color.text, text_align: .start, when disabled { set opacity = 50% }) {
+    if !hide_label {
+      Row(hidden: true, gap: space.md, align: .baseline) {
+        Text(label, font: font.label, fill: true)
+        Text(name(value), font: font.small.numeric, color: color.text_muted)
+      }
     }
     Row(
       role: .slider,
       label: label,
-      value_now: value,
-      value_min: low,
-      value_max: high,
+      value_now: value.as_float(),
+      value_min: least,
+      value_max: most,
       value_text: name(value),
       focusable: true,
       height: control.track,
       cursor: .pointer,
       radius: radius.sm,
+      // The thumb has the ring, except in a terminal.
+      focus_ring: color.focus_edge,
+      when disabled { set cursor = .not_allowed },
+      on focus => by_key = !held,
+      on blur => by_key = false,
       // The middle of the thumb travels from 9px after the start to 9px before the end.
-      on drag(d) => change(snap(
-        low + (high - low) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)).clamp(0.0, 1.0),
-      )),
+      on drag(d) {
+        held = d.phase is .started | .moved
+        by_key = false
+        put(least + (most - least) * ((d.position.x - 9px) / max(d.size.width - 18px, 1px)))
+      },
       on increment => move(1.0),
       on decrement => move(-1.0),
       on key(k) {
@@ -472,83 +795,286 @@ export component Slider {
         } else if k.is(.page_down) {
           move(-10.0)
         } else if k.is(.home) {
-          change(low)
+          put(least)
         } else if k.is(.end) {
-          change(high)
+          put(most)
+        } else {
+          return false
+        }
+        by_key = true
+        return true
+      },
+    ) {
+      Box(
+        fill: 1fr * part,
+        height: 4px,
+        radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
+        background: color.accent,
+      )
+      Box(size: 18px, align: .center) {
+        // The two parts of the track meet under the thumb.
+        Row {
+          Box(fill: true, height: 4px, background: color.accent)
+          Box(fill: true, height: 4px, background: color.track)
+        }
+        Box(
+          size: 18px,
+          radius: radius.full,
+          background: color.on_accent,
+          border: Border(color.accent, 2px),
+          shadow: shadow.sm,
+          animate: motion.quick,
+          scale: if held { 1.12 } else { 1.0 },
+          when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
+        )
+        if by_key {
+          Box(size: 26px, radius: radius.full, border: Border(color.focus, 2px))
+        }
+      }
+      Box(
+        fill: 1fr * (1.0 - part),
+        height: 4px,
+        radius: Corners(top_end: radius.xl, bottom_end: radius.xl),
+        background: color.track,
+      )
+    }
+  }
+}
+
+/// A whole number that is typed, or changed with buttons for one less and one more. With `hide_label` it is only as wide as the digits of `low`
+/// and `high` need, for the end of a `ListRow` or a toolbar.
+export component NumberField {
+  property label: string
+  property value: int
+  property low: int = 0
+  property high: int = 999999
+  property hint: string = ""
+  /// What is wrong with the value; empty when it is fine.
+  property error: string = ""
+  /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
+  property hide_label: bool = false
+  event change(value: int)
+  consume focus
+  /// What is being typed. It may be no number yet, or none that is possible.
+  state draft: string? = none
+  state typing = false
+
+  func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
+  func put(number: int) {
+    if number != value { change(number) }
+  }
+  func move(by: int) {
+    let from = (read() ?? value).clamp(low, high)
+    draft = none
+    put(if by > 0 { from + min(by, high - from) } else { from - min(-by, from - low) })
+  }
+  /// A mouse leaves the keyboard in the field. For a finger that would open the keyboard on the screen.
+  func press(pointer: Pointer) {
+    if pointer.kind == .mouse { focus.to("input") }
+  }
+  /// Typing is over. What isn't possible becomes the nearest number that is, or the one from before.
+  func finish() {
+    if let number = read() { put(number.clamp(low, high)) }
+    draft = none
+  }
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    width: if hide_label { .auto } else { .fill },
+    on label_click => focus.to("input"),
+  ) {
+    Column(
+      use Outline(wrong: error != "", typing: typing),
+      height: control.height,
+      on key(k) {
+        if k.is(.up) {
+          move(1)
+        } else if k.is(.down) {
+          move(-1)
+        } else if k.is(.page_up) {
+          move(10)
+        } else if k.is(.page_down) {
+          move(-10)
         } else {
           return false
         }
         return true
       },
     ) {
-      Box(fill: 1fr * part, height: 4px, radius: radius.full, background: color.accent)
-      Box(
-        size: 18px,
-        radius: radius.full,
-        background: raw #ffffff,
-        border: Border(color.accent, 2px),
-        shadow: shadow.sm,
-      )
-      Box(
-        fill: 1fr * (1.0 - part),
-        height: 4px,
-        radius: radius.full,
-        background: color.line_strong.faded(45%),
-      )
+      NumberParts(
+        // A digit is 9px wide.
+        wish: space.md + space.xs + 9px * max(max("$low".count, "$high".count), 2) + 2px,
+        height: 100%,
+      ) {
+        Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
+          TextInput(
+            id: "input",
+            role: .stepper,
+            value: draft ?? "$value",
+            label: label,
+            hint: if error == "" { hint } else { error },
+            value_now: float(value),
+            value_min: float(low),
+            value_max: float(high),
+            input: if low < 0 { .text } else { .number },
+            font: font.small.numeric,
+            color: color.text,
+            caret_color: color.accent,
+            selection_color: color.selection,
+            focus_ring: .clear,
+            fill: true,
+            // However narrow the place is, the number can be read.
+            min_width: max(9px * "$value".count + 2px, 24px),
+            on change(text) {
+              draft = text
+              if let number = read() {
+                if number >= low && number <= high { put(number) }
+              }
+            },
+            on submit => finish(),
+            on focus => typing = true,
+            on blur {
+              typing = false
+              finish()
+            },
+            on increment => move(1),
+            on decrement => move(-1),
+          )
+        }
+        Row(pad_end: raw 3px) {
+          StepButton(
+            icon: .minus,
+            label: "Less",
+            at_end: value <= low,
+            on step => move(-1),
+            on pointer_down(pointer) => press(pointer),
+          )
+          StepButton(
+            icon: .plus,
+            label: "More",
+            at_end: value >= high,
+            on step => move(1),
+            on pointer_down(pointer) => press(pointer),
+          )
+        }
+      }
     }
   }
 }
 
-/// A whole number with buttons for one less and one more.
-export component NumberField {
-  property label: string
-  property value: int
-  property low: int = 0
-  property high: int = 999999
-  event change(value: int)
-
-  Field(label: label) {
-    Row(
-      role: .stepper,
-      label: label,
-      value_now: float(value),
-      value_min: float(low),
-      value_max: float(high),
-      value_text: "$value",
-      height: control.height,
-      border: color.line_strong,
-      radius: radius.md,
-      background: color.surface_raised,
-      clip: true,
-      on increment => change(min(value + 1, high)),
-      on decrement => change(max(value - 1, low)),
-    ) {
-      StepButton(icon: .minus, label: "Less", disabled: value <= low, on click => change(max(value - 1, low)))
-      Text("$value", font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
-      StepButton(
-        icon: .plus,
-        label: "More",
-        disabled: value >= high,
-        on click => change(min(value + 1, high)),
-      )
-    }
+/// The number has all the room that the buttons leave. Where there is no width, it gets `wish`.
+layout NumberParts(wish: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (number, buttons) = (children[0], children[1])
+    let room =
+      if limits.width == px.unlimited { wish } else { max(limits.width - buttons.natural_width, 0px) }
+    let buttons_height = buttons.measure(width: buttons.natural_width).height
+    let height = if limits.height == px.unlimited { buttons_height } else { limits.height }
+    number.place(x: 0px, y: 0px, width: room, height: height)
+    buttons.place(x: room, y: (height - buttons_height) / 2)
+    return Size(room + buttons.natural_width, height)
   }
 }
 
+/// Steps once when it is pressed, and goes on while it is held.
 component StepButton {
   property icon: IconData
-  event click()
+  /// There is no number after this one.
+  property at_end: bool
+  event step()
+  consume clock
+  state held = false
+
+  async func go_on() {
+    held = true
+    while held && !at_end {
+      step()
+      await clock.sleep(80ms)
+    }
+    held = false
+  }
+
   Box(
     role: .button,
-    width: control.height,
-    height: 100%,
+    disabled: at_end,
+    // The arrow keys do the same in the field.
+    tab_index: -1,
+    width: control.small,
+    height: control.height - 8px,
     align: .center,
+    radius: max(radius.md - 4px, 0px),
     cursor: .pointer,
     color: color.text_muted,
     animate: motion.quick,
-    when hovered { set background = color.hover  set color = color.text },
+    when hovered && !disabled { set background = color.hover  set color = color.text },
     when pressed { set background = color.press },
-    when disabled { set opacity = 40%  set cursor = .not_allowed },
-    on click => click(),
+    when at_end { set opacity = 40% },
+    when disabled { set cursor = .not_allowed },
+    on click => step(),
+    on long_press => go_on(),
+    on pointer_up => held = false,
+    on pointer_cancel => held = false,
   ) { Icon(icon, size: control.icon) }
+}
+
+test "the choice of a group follows the arrow keys, but not the focus alone" {
+  let view = render RadioGroup(label: "Plan", options: ["Free", "Team"], name: s => s, value: "Free")
+  view.find(.radio, "Free").focus()
+  expect view.events == []
+  view.press(.down)
+  expect view.find(.radio, "Team").focused
+  expect view.events == [.change("Team")]
+}
+
+test "a question without an answer can be reached, and says what is wrong" {
+  let way: string? = none
+  let view =
+    render RadioGroup(label: "Way", options: ["Train", "Car"], name: s => s, value: way, error: "Choose one")
+  expect view.text.contains("Choose one")
+  expect !view.find(.radio, "Train").checked && !view.find(.radio, "Car").checked
+  view.press(.tab)
+  expect view.find(.radio, "Train").focused
+  view.press(.down)
+  expect view.events == [.change("Car")]
+}
+
+test "Enter sends a text only where that is asked for" {
+  let chat = render TextArea(label: "Message", value: "Hi", enter_submits: true)
+  chat.find(.text_field, "Message").focus()
+  chat.press(.enter)
+  expect chat.events == [.submit]
+  let page = render TextArea(label: "Notes", value: "Hi")
+  page.find(.text_field, "Notes").focus()
+  page.press(.enter)
+  expect !page.events.contains(.submit)
+  page.press(.enter, modifiers: Modifiers(control: true))
+  expect page.events.contains(.submit)
+}
+
+test "a position in time goes on by a second" {
+  let view = render Slider(label: "Position", high: 48min, value: 12min)
+  let slider = view.find(.slider, "Position")
+  expect slider.value == "12:00"
+  slider.focus()
+  view.press(.right)
+  expect view.events == [.change(12min + 1s)]
+}
+
+test "a number stays between its limits" {
+  let view = render NumberField(label: "Guests", value: 5, low: 1, high: 6)
+  view.find(.button, "More").click()
+  view.find(.stepper, "Guests").focus()
+  view.press(.page_up)
+  view.press(.down)
+  view.press(.page_down)
+  // Nobody has taken a change over, so each starts from five.
+  expect view.events == [.change(6), .change(6), .change(4), .change(1)]
+}
+
+test "a number can't go beyond its last one" {
+  let view = render NumberField(label: "Guests", value: 6, high: 6)
+  expect view.find(.button, "More").disabled && !view.find(.button, "Less").disabled
 }

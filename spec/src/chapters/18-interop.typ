@@ -65,11 +65,11 @@ The first three are lists of paths, relative to the package. A table with the na
 
 #error-rule("extern.language")[The language isn't one of the six.]
 #error-rule("extern.option")[The language doesn't have the option, or an option that can't be repeated is.]
-#error-rule("extern.version")[A `js`, `rust`, `swift` or `kotlin` library that comes from elsewhere has no `version`.]
+#error-rule("extern.version")[A `js`, `rust` or `kotlin` library that comes from elsewhere has no `version`. A file, an address, `std`, `core` and `alloc` of Rust, and packages that begin with `kotlin.`, `java.`, `javax.` or `android.` need none. In `swift`, a module without a version is one of the system.]
 #error-rule("extern.library")[The library, or something that is declared for it, can't be found. This is reported when the program is built for a target.]
-#error-rule("extern.target")[The program is built for a target that the language doesn't have, and a call of the function can be reached there.]
+#error-rule("extern.target")[The app names a target that the language doesn't have, or is built for one, and a call of the function can be reached there.]
 
-"Can be reached" is decided by following all calls from the app, except into blocks of an `if` or a `match` that compare `system.platform()` with a string, where the result is known to be another one for this target. So one function can use a different library on each target:
+"Can be reached" is decided by following all calls from the app. Code is left out if it only runs when a comparison of `system.platform()` with a string has another result than it has on this target: blocks of an `if` or a `match`, and the right side of `&&` and `||`. So one function can use a different library on each target:
 
 ```mosaic-part
 func beep() needs { system } {
@@ -143,7 +143,7 @@ A function can have parameters of function types, except in `c` and `wasm`. When
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers and `bool`; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
 - A `struct` in an extern block has the name, the fields and the order of fields of the foreign one. Its fields have types from this table. In Mosaic it is like any other struct.
 
-#error-rule("extern.type")[A signature or a field in an extern block has a type that can't cross the border to its language.]
+#error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language. Functions in an extern block have no type parameters.]
 #error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:

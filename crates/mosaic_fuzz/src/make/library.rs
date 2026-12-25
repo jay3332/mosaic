@@ -116,7 +116,13 @@ impl Gen {
                 } else {
                     list
                 };
-                let x = self.expr(&item, d);
+                // It is checked against the type of the items, but has to share its own with the ends of a range, and numbers
+                // in a list that is written there take on its type.
+                let x = if matches!(list.kind, Kind::Range(..) | Kind::List(..)) {
+                    self.alone_of(&item, d)
+                } else {
+                    self.expr(&item, d)
+                };
                 Expr::new(Kind::In(boxed(x), boxed(list)), bool)
             }
             5 => {
@@ -512,6 +518,18 @@ impl Gen {
             }
             return Some(self.static_call(Some(ty.clone()), "", vec![value], ty));
         }
+        if self.chance(25) {
+            let name = *self.rng.pick(&[
+                "wrapping_add",
+                "wrapping_sub",
+                "wrapping_mul",
+                "saturating_add",
+                "saturating_sub",
+            ]);
+            let on = self.fixed_of(&ty, d);
+            let other = self.expr(&ty, d.min(1));
+            return Some(self.lib(on, name, vec![other], ty));
+        }
         if kind == IntKind::U8 && self.chance(50) {
             let value = self.expr(&INT, d);
             return Some(self.static_call(Some(ty.clone()), "clamped", vec![value], ty));
@@ -808,7 +826,7 @@ impl Gen {
                 4 => {
                     let on = self.fixed_of(&INT, d);
                     if self.chance(50) {
-                        self.lib(on, "grouped", Vec::new(), ty)
+                        self.lib(on, "text", Vec::new(), ty)
                     } else {
                         let width = Expr::int(self.rng.range(0, 6));
                         self.lib(on, "padded", vec![width], ty)

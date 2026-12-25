@@ -1,0 +1,301 @@
+//! Answers questions about JSON as JSONata does: a path looks into every item of a list, and one answer alone isn't a list.
+
+import json_value.{Json}
+import monitor.{Comparison}
+import query_syntax.{Step, Term, parse_query}
+
+/// What a part of a question finds.
+enum Found {
+  case nothing
+  /// One value, which may be a list that stands in the data.
+  case one(Json)
+  /// Several values that were found on their own.
+  case many(List<Json>)
+
+  static func of(items: List<Json>) -> Found =
+    if items.count > 1 { .many(items) } else if let item = items.first { .one(item) } else { .nothing }
+
+  computed items: List<Json> = match self {
+    case nothing => []
+    case one(.list(items)) | many(items) => items
+    case one(value) => [value]
+  }
+
+  computed value: Json? = match self {
+    case nothing => none
+    case one(value) => value
+    case many(items) => .list(items)
+  }
+}
+
+/// `none` when the question finds nothing.
+export func ask(query: string, data: Json) -> Result<Json?, string> {
+  let term = parse_query(query)?
+  return value_of(term, data, data)
+}
+
+func value_of(term: Term, here: Json, root: Json) -> Result<Json?, string> =
+  answer(term, here, root).map(found => found.value)
+
+func answer(term: Term, here: Json, root: Json) -> Result<Found, string> = match term {
+  case value(v) => .ok(.one(v))
+  case here => .ok(.one(here))
+  case root => .ok(.one(root))
+  case field(name) => .ok(look_up(name, here))
+  case path(steps) => follow(steps, here, root)
+  case call(name, arguments) => call(name, arguments, here, root)
+  case negative(inner) => match value_of(inner, here, root)? {
+    case none => .ok(.nothing)
+    case .number(n) => .ok(.one(.number(-n)))
+    case _ => .error("Cannot negate a non-numeric value")
+  }
+  case both("and", left, right) =>
+    yes(is_true(value_of(left, here, root)?) && is_true(value_of(right, here, root)?))
+  case both("or", left, right) =>
+    yes(is_true(value_of(left, here, root)?) || is_true(value_of(right, here, root)?))
+  case both(sign, left, right) => combine(sign, value_of(left, here, root)?, value_of(right, here, root)?)
+}
+
+func yes(is_so: bool) -> Result<Found, string> = .ok(.one(.truth(is_so)))
+
+func look_up(name: string, value: Json) -> Found = match value {
+  case list(items) => .of(items.flat_map(i => look_up(name, i).items))
+  case _ => value.get(name).map(found => Found.one(found)) ?? .nothing
+}
+
+func follow(steps: List<Step>, here: Json, root: Json) -> Result<Found, string> {
+  // A path that begins with a name looks into each item of a list, and `$` is the list itself
+  var input = match here {
+    case list(items) if steps.first?.what is .field(_) => items
+    case _ => [here]
+  }
+  var last: Found = .nothing
+  for (i, step) in steps.enumerated() {
+    var found: List<Found> = []
+    for item in input {
+      var part = answer(step.what, item, root)?
+      for filter in step.filters { part = filtered(part.items, filter, root)? }
+      if !(part is .nothing) { found.push(part) }
+    }
+    last = if i == steps.count - 1 && found.count == 1 { found[0] } else { .of(found.flat_map(f => f.items)) }
+    input = last.items
+  }
+  return .ok(last)
+}
+
+/// The item with a number, counted from the end if it is negative, or those for which something is true.
+func filtered(items: List<Json>, filter: Term, root: Json) -> Result<Found, string> {
+  if let place = constant(filter) {
+    return .ok(items.get(position(place, items.count)).map(i => Found.one(i)) ?? .nothing)
+  }
+  var kept: List<Json> = []
+  for (i, item) in items.enumerated() {
+    let result = value_of(filter, item, root)?
+    let stays = if let .number(n) = result { position(n, items.count) == i } else { is_true(result) }
+    if stays { kept.push(item) }
+  }
+  return .ok(.of(kept))
+}
+
+func constant(term: Term) -> float? = match term {
+  case value(.number(n)) => n
+  case negative(inner) => constant(inner).map(n => -n)
+  case _ => none
+}
+
+func position(number: float, count: int) -> int {
+  // A number that is too large for a position finds nothing
+  let whole = number.clamp(-1000000000.0, high: 1000000000.0).floor()
+  return if whole < 0 { count + whole } else { whole }
+}
+
+func is_true(value: Json?) -> bool = match value {
+  case none | nothing => false
+  case truth(yes) => yes
+  case number(n) => n != 0
+  case text(t) => t != ""
+  case list(items) => items.any(i => is_true(i))
+  case object(fields) => !fields.is_empty
+}
+
+func combine(sign: string, left: Json?, right: Json?) -> Result<Found, string> {
+  match sign {
+    case "=" => return yes(left != none && right != none && left == right)
+    case "!=" => return yes(left != none && right != none && left != right)
+    case "&" => return .ok(.one(.text("${written(left)}${written(right)}")))
+    case "in" {
+      let sought = left else { return yes(false) }
+      return yes(if let .list(items) = right { items.contains(sought) } else { right == sought })
+    }
+    case _ {}
+  }
+  let is_order = "<=>=".contains(sign)
+  match (left, right) {
+    case (none, _) | (_, none) => return .ok(.nothing)
+    case (.number(a), .number(b)) => return calculate(sign, a, b)
+    case (.text(a), .text(b)) if is_order => return yes(compare(sign, a, b))
+    case (a, b) {
+      if is_order {
+        return .error("The values ${written(a)} and ${written(b)} either side of operator \"$sign\" must be of the same data type")
+      }
+      let side = if a is .number(_) { "right" } else { "left" }
+      return .error("The $side side of the \"$sign\" operator must evaluate to a number")
+    }
+  }
+}
+
+func compare<T: Comparable>(sign: string, a: T, b: T) -> bool = match sign {
+  case "<" => a < b
+  case "<=" => a <= b
+  case ">" => a > b
+  case _ => a >= b
+}
+
+func calculate(sign: string, a: float, b: float) -> Result<Found, string> {
+  let result = match sign {
+    case "+" => a + b
+    case "-" => a - b
+    case "*" => a * b
+    case "/" => a / b
+    case "%" => a % b
+    case _ => return .ok(.one(.truth(compare(sign, a, b))))
+  }
+  if !(result.abs() < float.infinity) { return .error("Number out of range: $result") }
+  return .ok(.one(.number(result)))
+}
+
+/// A value as a text: texts are as they are, and everything else is JSON.
+export func written(value: Json?) -> string = match value {
+  case none => ""
+  case text(t) => t
+  case _ => value?.compact ?? ""
+}
+
+func call(name: string, arguments: List<Term>, here: Json, root: Json) -> Result<Found, string> {
+  var given: List<Found> = []
+  for argument in arguments { given.push(answer(argument, here, root)?) }
+  // Without anything in the brackets, a function works with what is here
+  let items = (given.first ?? .one(here)).items
+  let value = (given.first ?? .one(here)).value
+  match name {
+    case "count" => return .ok(.one(.number(float(items.count))))
+    case "exists" => return yes(value != none)
+    case "boolean" => return yes(is_true(value))
+    case "not" => return yes(!is_true(value))
+    case _ {}
+  }
+  // Every other function finds nothing in nothing
+  let known = value else { return .ok(.nothing) }
+  let wrong = "Argument 1 of function \"$name\" does not match function signature"
+  return match name {
+    case "string" => .ok(.one(.text(written(known))))
+    case "number" => .ok(.one(.number(to_number(known)?)))
+    case "sum" | "max" | "min" | "average" =>
+      .ok((summary(name, items)?).map(n => Found.one(.number(n))) ?? .nothing)
+    case "abs" | "floor" | "ceil" | "round" => match known {
+      case number(n) => .ok(.one(.number(rounded(name, n))))
+      case _ => .error(wrong)
+    }
+    case "length" | "uppercase" | "lowercase" | "trim" | "contains" => match (known, given.get(1)?.value) {
+      case (.text(text), .text(part)) if name == "contains" => yes(text.contains(part))
+      case (.text(text), _) if name != "contains" => .ok(.one(changed(name, text)))
+      case _ => .error(wrong)
+    }
+    case _ => .error("The function “\$$name” isn't supported")
+  }
+}
+
+func changed(name: string, text: string) -> Json = match name {
+  case "length" => .number(float(text.count))
+  case "uppercase" => .text(text.upper())
+  case "lowercase" => .text(text.lower())
+  case _ => .text(text.words().join(" "))
+}
+
+func rounded(name: string, n: float) -> float = match name {
+  case "abs" => n.abs()
+  case "floor" => n.floored()
+  case "ceil" => -(-n).floored()
+  // Halves go to the even neighbor
+  case _ => if n - n.floored() == 0.5 { (n / 2.0 + 0.25).floored() * 2.0 } else { (n + 0.5).floored() }
+}
+
+func to_number(value: Json) -> Result<float, string> = match value {
+  case number(n) => .ok(n)
+  case truth(yes) => .ok(if yes { 1.0 } else { 0.0 })
+  case text(t) => float.parse(t).ok_or("Unable to cast value to a number: ${value.compact}")
+  case _ => .error("Unable to cast value to a number: ${value.compact}")
+}
+
+/// None for the largest, the smallest or the middle of no numbers.
+func summary(name: string, items: List<Json>) -> Result<float?, string> {
+  var numbers: List<float> = []
+  for item in items {
+    let .number(n) = item else {
+      return .error("Argument 1 of function \"$name\" must be an array of \"number\"")
+    }
+    numbers.push(n)
+  }
+  if numbers.is_empty {
+    return .ok(if name == "sum" { 0.0 } else { none })
+  }
+  return .ok(match name {
+    case "sum" => numbers.sum()
+    case "max" => numbers.max()
+    case "min" => numbers.min()
+    case _ => numbers.sum() / float(numbers.count)
+  })
+}
+
+/// Reads an answer of a server, asks it, and compares what was found with what is expected.
+export func compare_answer(
+  body: string,
+  query: string,
+  comparison: Comparison,
+  expected: string,
+) -> Result<Compared, string> {
+  // What is no JSON is a text
+  let data = Json.parse(body).or(.text(body))
+  let found = if query == "" { .ok(data) } else { ask(query, data) }
+  let said = match found {
+    case ok(value) => value
+    case error(_) => data
+  }
+  let text = said?.compact ?? "undefined"
+  let short = if text.count > 50 { "${text.slice(0, 100)}… (truncated)" } else { text }
+  let result = match found {
+    case ok(value) => compared(value, comparison, expected)
+    case error(e) => .error(e)
+  }
+  return result.map_error(e => "Error evaluating JSON query: $e. Response from server was: $short")
+}
+
+export struct Compared {
+  passes: bool
+  /// What the query found.
+  value: string
+}
+
+func compared(value: Json?, comparison: Comparison, expected: string) -> Result<Compared, string> {
+  let found = match value {
+    case none | .nothing =>
+      return .error("Empty or undefined response. Check query syntax and response structure")
+    case .list(_) {
+      let text = value?.compact ?? ""
+      let short = if text.count > 25 { "${text.slice(0, 25)}...]" } else { text }
+      return .error("JSON query returned the array $short, but a primitive value is required. Modify your query to return a single value via [0] to get the first element or use an aggregation like \$count(), \$sum() or \$boolean().")
+    }
+    case .object(_) {
+      return .error("The post-JSON query evaluated response from the server is of type object, which cannot be directly compared to the expected value")
+    }
+    case _ => written(value)
+  }
+  let passes = match comparison {
+    case equal => found == expected
+    case not_equal => found != expected
+    case contains => found.contains(expected)
+    case greater | at_least | less | at_most =>
+      compare(comparison.sign, to_number(.text(found))?, to_number(.text(expected))?)
+  }
+  return .ok(Compared(passes, value: found))
+}

@@ -77,8 +77,9 @@ impl Scene {
                 host.event(self, id, EventId::Wheel, &data);
                 return true;
             }
-            if self.is_text_input(ix) && edit::scroll_by(self, ix, by) {
-                return true;
+            if self.is_text_input(ix) && edit::can_scroll(self, ix, by) {
+                motion::hold(self, ix);
+                return edit::scroll_by(self, ix, by);
             }
             if self.nodes[ix].scroll().is_none() {
                 continue;
@@ -136,9 +137,7 @@ impl Scene {
     pub(super) fn hold_scrolls(&mut self, path: &Path) -> bool {
         let mut moved = false;
         for &id in &path.all {
-            if let Some(ix) = self.there(id)
-                && self.nodes[ix].scroll().is_some()
-            {
+            if let Some(ix) = self.there(id) {
                 moved |= motion::hold(self, ix);
             }
         }
@@ -187,7 +186,8 @@ impl Scene {
     /// The last finger has let go. `velocity` is that of the offset.
     pub(super) fn let_scroll_go(&mut self, ix: u32, velocity: Point) {
         let Some(scroll) = self.nodes[ix].scroll() else {
-            return;
+            // What is inside a text field goes on in the same way.
+            return motion::fling(self, ix, velocity);
         };
         let side = |v: f32, view: f32, content: f32| if content > view { v } else { 0.0 };
         let velocity = Point {
@@ -199,10 +199,10 @@ impl Scene {
 
     // Keys.
 
-    /// Scrolls what is around the focus. If nothing has it, or only a layer because nothing in there can, it is what was
-    /// pressed last, or else the first scroll there is.
+    /// Scrolls what is around the focus, or else the first scroll inside of the view that has it. If nothing has it, or
+    /// only a layer because nothing in there can, it is what was pressed last, or else the first scroll there is.
     pub(super) fn scroll_by_key(&mut self, key: &Key) -> bool {
-        let front = self.key_layer();
+        let front = self.front_layer().unwrap_or(self.root);
         let around = |ix: u32| self.layer_of(ix) == self.layer_of(front);
         let focused = self.focused_ix().filter(|&ix| !self.nodes[ix].is_layer());
         let from = match focused {
@@ -218,7 +218,7 @@ impl Scene {
                 .find_map(|ix| Some((ix, self.step_for(ix, key)?)))
         });
         let found = match found {
-            None if focused.is_none() => self.first_scroll_for(front, key),
+            None => self.first_scroll_for(focused.unwrap_or(front), key),
             found => found,
         };
         match found {
@@ -230,12 +230,13 @@ impl Scene {
         }
     }
 
-    /// The first scroll in a layer or the window that a key can move.
+    /// The first scroll in a view, a layer or the window that a key can move. Layers inside of it don't count.
     fn first_scroll_for(&self, from: u32, key: &Key) -> Option<(u32, Point)> {
         let candidates = self.scrolls.iter().copied();
         let mut work: Vec<u32> = candidates
             .filter(|&ix| self.there(self.nodes.id(ix)).is_some())
-            .filter(|&ix| self.layer_of(ix).unwrap_or(self.root) == from)
+            .filter(|&ix| self.layer_of(ix) == self.layer_of(from) && self.contains(from, ix))
+            .filter(|&ix| !self.around(ix).any(|at| self.is_inert(at)))
             .filter(|&ix| {
                 self.geometry().is_there(ix, When::Now) && self.step_for(ix, key).is_some()
             })

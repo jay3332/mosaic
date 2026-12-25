@@ -125,7 +125,9 @@ pub fn lower(source: &str) -> Program {
     }
     lower.module(&library);
     lower.module(&parse(source));
-    let program = lower.b.finish();
+    let mut program = lower.b.finish();
+    // It doesn't go through `mono`.
+    mosaic_ir::text::record(&mut program);
     let errors = validate(&program, Stage::Mono);
     let shown = std::env::var("SHOW").map_or_else(
         |_| "SHOW=1 shows the program".to_owned(),
@@ -169,7 +171,7 @@ impl Lower {
         let byte = self.b.ty(Ty::Int(mosaic_ir::IntTy::U8));
         let bytes = self.b.list(byte);
         self.types.insert("Bytes".into(), bytes);
-        for name in ["image", "Theme", "Found", "Canvas", "Child"] {
+        for name in ["image", "Theme", "Found", "Canvas", "Child", "Layer"] {
             let id = self.b.program.opaques.push(mosaic_ir::Opaque {
                 name: name.into(),
                 foreign: None,
@@ -351,6 +353,11 @@ impl Lower {
         for (id, f) in funcs {
             self.body(id, f);
         }
+        for item in &module.items {
+            if let ItemKind::Struct(s) = &item.kind {
+                self.field_defaults(s);
+            }
+        }
         for (id, primitive) in primitives {
             self.primitive(id, primitive);
         }
@@ -395,6 +402,19 @@ impl Lower {
             });
             if let Some(default) = &field.default {
                 self.defaults.insert((name, i), default.clone());
+            }
+        }
+    }
+
+    fn field_defaults(&mut self, s: &ast::Struct) {
+        let Ty::Struct(id, _) = *self.b.program.types.get(self.types[&s.name.name]) else {
+            unreachable!()
+        };
+        for (i, field) in s.fields.iter().enumerate() {
+            if let Some(default) = &field.default {
+                let ty = self.b.program.structs[id].fields[i].ty;
+                let code = self.code(&mut Env::new(None, T::VOID), default, Some(ty));
+                self.b.program.structs[id].fields[i].default = Some(code);
             }
         }
     }
@@ -625,7 +645,7 @@ impl Lower {
                 let want = decl.ty.as_ref().map(|ty| self.ty(ty));
                 let mut env = Env::new(Some(id), T::VOID);
                 let code = self.code(&mut env, &decl.value, want);
-                self.comp(id).cells[cell].ty = code.expr.ty;
+                self.comp(id).cells[cell].ty = want.unwrap_or(code.expr.ty);
             }
         }
     }
@@ -816,6 +836,7 @@ impl Lower {
             locals: inner.locals,
             expr,
             deps: BitSet::new(),
+            needs_size: false,
         }
     }
 

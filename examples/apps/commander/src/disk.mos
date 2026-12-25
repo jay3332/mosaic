@@ -78,6 +78,7 @@ export service RealDisk for disk {
     case not_found => .missing(path)
     case denied => .denied(path)
     case failed(message) => .failed(message)
+    case already_exists => .failed(e.message)
   }
 
   async func list(folder: string) -> Result<List<Entry>, DiskError> {

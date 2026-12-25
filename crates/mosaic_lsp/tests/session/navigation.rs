@@ -159,7 +159,7 @@ fn the_library_is_in_files_for_other_editors() {
     client.open(&uri, &source);
     let hover = client.at("hover", &uri, range.get("start").expect("a start"));
     assert!(text(&hover.expect("a hover"), "contents.value").contains("Text"));
-    assert!(client.diagnostics.get(&uri).is_none());
+    assert!(!client.diagnostics.contains_key(&uri));
     assert!(abilities().get("textDocument").is_some());
 }
 
@@ -298,6 +298,45 @@ fn renaming_changes_every_file() {
     let main = apply(MAIN, list(changes.get(&session.uri).expect("edits"), ""));
     assert!(main.contains("{Shape, with_three as three}"), "{main}");
     assert!(main.contains("= three()"));
+}
+
+#[test]
+fn templates_and_themes_are_found() {
+    let text = "theme Night { color { accent = .black } }\n\
+                theme Late: Night { color { accent = .white } }\n\
+                template Loud for Button { set width = 200px }\n\
+                component Main { Button(use Loud) { \"a\" } }\n\
+                app Shop { theme = Late  route \"/\" => Main() }\n";
+    let mut session = Session::new(text);
+    for (part, name, line) in [
+        ("theme = La‸te", "Late", 1),
+        ("Late: Nig‸ht", "Night", 0),
+        ("(use Lo‸ud", "Loud", 2),
+        ("=> Ma‸in", "Main", 3),
+    ] {
+        let answer = session.at("definition", part);
+        let range = list(&answer, "")[0].get("targetSelectionRange");
+        let range = range.expect("a range");
+        assert_eq!(slice(text, range), name, "{part}");
+        assert_eq!(range.at("start.line").and_then(Json::as_i64), Some(line));
+        let context = obj! { "includeDeclaration" => true };
+        let at = session.place(part);
+        let answer = session.ask("references", vec![("position", at), ("context", context)]);
+        let places = answer.expect("places");
+        let names = list(&places, "").iter();
+        let names: Vec<&str> = names
+            .map(|place| slice(text, place.get("range").expect("a range")))
+            .collect();
+        assert_eq!(names, [name; 2], "{part}");
+    }
+    let at = session.place("(use Lo‸ud");
+    let edits = session.ask("rename", vec![("position", at), ("newName", "Bold".into())]);
+    let edits = edits.expect("edits");
+    let edits = edits
+        .get("changes")
+        .and_then(|changes| changes.get(&session.uri));
+    let new = apply(text, list(edits.expect("edits"), ""));
+    assert_eq!(new, text.replace("Loud", "Bold"));
 }
 
 #[test]

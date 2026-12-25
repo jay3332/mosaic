@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block.]
-#error-rule("syntax.missing_value")[A constant, state, context or token has no `=` with a value.]
+#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Functions <grammar-functions>
@@ -156,6 +156,7 @@ Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
                 Result? Needs? Body?
 Modifier    = ("async" | "static" | "mutating" | "pure" | "intrinsic")
                 <same-line> &word
+Private     = "private" <same-line> &word
 Generics    = <same-line> "<" Generic ("," Generic)* ">"
 Generic     = name (":" <joined> Type ("+" Type)*)?
 Params      = "(" (Param ("," Param)* ","?)? ")"
@@ -170,7 +171,10 @@ Such a function can only be called after a `.`, as in `key.is(.enter)`.
 
 Modifiers may have any order. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 
-#error-rule("syntax.modifier")[A modifier is written twice.]
+#nt("Private") stands in front of all modifiers and everything else that belongs to a member. #Sec("declarations-exports") says what it does.
+
+#error-rule("syntax.modifier")[A modifier is written twice, or stands in front of `private`.]
+#error-rule("syntax.visibility")[`private`, or a word like it, stands where it has no meaning: in front of an item, a case of an enum, a member of a trait, of an `extend` with a trait or of a component, or a #nt("Consume"), #nt("Watch") or #nt("Mount") of a service.]
 #error-rule("syntax.missing_body")[A function has no body, although it isn't `intrinsic` and isn't declared in a trait, a service or an extern block.]
 #error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same.]
 
@@ -179,12 +183,12 @@ Modifiers may have any order. #Sec("statements-functions") says which of them go
 ```grammar
 Struct      = "struct" <same-line> name Generics? "{"
                 (";" | Field ","? | TypeMember)* "}"
-Field       = name TypeNote Default?
+Field       = Private? name TypeNote Default?
 Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
 Payload     = (name ":")? Type
-TypeMember  = Const | TypeComputed | Func
+TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
 Trait       = "trait" <same-line> name Generics? "{" (";" | Func)* "}"
@@ -231,13 +235,16 @@ Event       = "event" <same-line> name "?"? <same-line> Params
 State       = "state" <same-line> name TypeNote? "=" Expr
 Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
 Consume     = "consume" <same-line> name ("," name)*
-Watch       = "watch" <value-follows> <head> Expr Needs? Block
+Watch       = "watch" <value-follows> <head> Guard Needs?
+                (Arrow | Block)
 Mount       = "mount" Needs? Block
 Semantics   = "semantics" <same-line> Args
 
 Service     = "service" <same-line> name ("for" Path)? "{"
                 (";" | ServiceMember)* "}"
-ServiceMember = Property | State | Computed | Consume | Watch | Mount | Func
+ServiceMember = Private? (Property | State | Computed | Open | Func)
+              | Consume | Watch | Mount
+Open        = ("state" | "computed") <same-line> name TypeNote
 
 Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
 Given       = "given" Expr
@@ -249,6 +256,7 @@ Members and views can be mixed in any order.
 What isn't a #nt("Member") is a statement, which #sec("views-blocks") limits to those that make views.
 
 A service has no events, no semantics, no spec and no views, because it has no place on the screen.
+A value is #nt("Open") only in a service without `for` that also has a function without a body, and an `intrinsic` one doesn't count (#sec("async-services")).
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
 
@@ -368,7 +376,7 @@ func check(x: int, strict: bool) -> Result<void, string> = if strict {
 
 #note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
 
-An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler or a match arm; the formatter writes the second.
+An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler, a match arm or `watch`; the formatter writes the second.
 A block after `=>` is never a children block or a map.
 
 #error-rule("syntax.assignment")[An assignment is used where a value is needed, as in `if a = b { … }` or `x = y = z`.]
@@ -471,7 +479,7 @@ Entry       = Expr ":" Expr
 Literal     = number | char | color | "true" | "false" | "none"
 String      = string
             | string-start (string-text | string-name | "${" Expr "}")* string-end
-Render      = "render" <same-line> &name Postfix (With At? | At With?)?
+Render      = "render" <same-line> &name Postfix With? At?
 With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
 WithEntry   = name (":" Expr)?
 At          = <same-line> "at" "(" Expr "," Expr ")"
@@ -512,7 +520,7 @@ Guard       = Quantifier | Coalesce
 `else` belongs to the nearest `if` before it that has none.
 Arms need nothing between them, because `case` can't continue one.
 
-A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm.
+A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm. What `watch` watches is one too, so in `watch size => twice = size * 2` the value is `size`.
 
 #error-rule("syntax.arm")[A match has something other than `case` arms, or an arm has neither `=>` nor a block.]
 
@@ -551,7 +559,7 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
 
-#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`.]
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 #error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 

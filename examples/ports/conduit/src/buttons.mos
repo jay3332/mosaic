@@ -1,0 +1,34 @@
+//! The buttons for authors and articles. They show what they are given, and say when somebody presses them.
+
+import models.{Article, Author}
+
+export component HeartButton {
+  property article: Article
+  /// With words, on the page of an article. In lists the number is enough.
+  property words: bool = false
+  event click()
+  let action = if article.favorited { "Unfavorite Article" } else { "Favorite Article" }
+
+  Button(
+    use Small,
+    icon: .heart,
+    label: "$action (${article.favorites})",
+    hint: article.title,
+    active: article.favorited,
+    on click => click(),
+  ) {
+    if words { "$action (${article.favorites})" } else { "${article.favorites}" }
+  }
+}
+
+/// Follows an author, or stops it. There is nothing to press for oneself.
+export component FollowButton {
+  property author: Author
+  event click()
+  let on = author.bond is .following
+  let words = if on { "Unfollow ${author.username.text}" } else { "Follow ${author.username.text}" }
+
+  Button(use Small, icon: if on { .check } else { .plus }, active: on, on click => click()) {
+    Text(words, overflow: .ellipsis)
+  }
+}

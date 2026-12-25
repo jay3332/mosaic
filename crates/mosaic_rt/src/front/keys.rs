@@ -133,15 +133,16 @@ pub(super) fn key(k: &shell::Key) -> Option<(Input, Option<Input>)> {
     }
     let named = named(k.named)?;
     let typed = k.text.chars().next().filter(|c| !c.is_control());
-    let text = match named {
-        NamedKey::Character if k.shortcut || typed.is_none() => &k.character,
-        NamedKey::Character => &k.text,
-        NamedKey::Space => " ",
-        _ => "",
+    let (text, base) = match named {
+        NamedKey::Character if typed.is_none() => (&*k.character, &*k.base),
+        NamedKey::Character => (&*k.text, &*k.base),
+        NamedKey::Space => (" ", " "),
+        _ => ("", ""),
     };
     let key = Key {
         named,
         text: Str::new(text),
+        base: Str::new(base),
         modifiers: modifiers(k.modifiers),
         repeated: k.repeat,
         command: k.shortcut,
@@ -246,6 +247,7 @@ mod tests {
             pressed: true,
             named,
             character: character.into(),
+            base: character.to_lowercase(),
             text: text.into(),
             shortcut,
             ..shell::Key::default()
@@ -259,14 +261,15 @@ mod tests {
                 Input::Text(text) => text.as_str().to_owned(),
                 _ => panic!("a text"),
             });
+            assert_eq!(key.base.as_str(), key.text.as_str().to_lowercase());
             Some((key.named, key.text.as_str().to_owned(), typed))
         };
         let character = shell::NamedKey::Character;
-        let a = both(&press(character, "a", "A", false)).unwrap();
+        let a = both(&press(character, "A", "A", false)).unwrap();
         assert_eq!(a, (NamedKey::Character, "A".into(), Some("A".into())));
-        // A shortcut types nothing, and is in lower case.
-        let copy = both(&press(character, "c", "", true)).unwrap();
-        assert_eq!(copy, (NamedKey::Character, "c".into(), None));
+        // A shortcut types nothing, but says what it would.
+        let copy = both(&press(character, "C", "", true)).unwrap();
+        assert_eq!(copy, (NamedKey::Character, "C".into(), None));
         let space = both(&press(shell::NamedKey::Space, "", " ", false)).unwrap();
         assert_eq!(space, (NamedKey::Space, " ".into(), Some(" ".into())));
         // Enter is a line only for a field that wants lines: the scene knows.

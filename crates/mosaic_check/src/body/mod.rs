@@ -7,9 +7,12 @@
 //! Code of a component or service sees its members. Views are lowered by the same [`Body`], in [`view`]: every value in them
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
+mod address;
 mod arguments;
+mod asset;
 mod assigned;
 mod async_;
+mod behind;
 mod call;
 mod collections;
 mod control;
@@ -17,39 +20,53 @@ mod convert;
 mod expr;
 mod flexible;
 mod func_value;
+mod gesture;
+mod held;
 mod here;
+mod hidden;
 mod infer;
 mod instance;
 mod items;
+mod kernel;
 mod lambda;
+mod looks;
+mod meant;
 mod members;
 mod mismatch;
+mod moments;
 mod names;
 mod operands;
 mod ops;
 mod optional;
 mod pattern;
 mod place;
+mod position;
+mod private;
 mod proof;
 mod range;
 mod simple;
+mod spec;
 mod stmt;
 mod target;
 mod terms;
+pub(crate) mod test;
 mod text;
 mod type_args;
 mod type_call;
 mod unused;
+mod vectors;
 mod view;
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
+use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
-    PatternVar, StmtKind, Ty, TyId, TypeTable,
+    PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
+pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -93,6 +110,8 @@ struct Variable {
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
+    /// The place that it is a copy of, if that can change itself.
+    copy_of: Option<Span>,
 }
 
 /// A list that a loop goes through, for messages about changing its items.
@@ -157,6 +176,10 @@ struct Frame {
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
     returns_none: bool,
+    /// The last statement of the function.
+    last: Option<Span>,
+    /// The name behind a dot at the start of a line, if that was reported as meant for a line of its own.
+    goes_on: Option<Span>,
     /// Code that must not leave: the expression after `defer`.
     in_defer: bool,
     /// There is a loop around that `defer`.
@@ -214,6 +237,7 @@ struct Returned {
     part: Part,
     /// Its value takes on the type of the others.
     is_flexible: bool,
+    is_float_literal: bool,
     /// It is `none`, or could be.
     can_be_none: bool,
     /// False for `none`, `[]` and `.name`, which weren't looked at.
@@ -253,6 +277,8 @@ pub(crate) struct Body<'c, 'a> {
     in_text: bool,
     /// The code is the condition of a rule.
     in_rule: bool,
+    /// The rules around the code, and those beside them.
+    written: view::Written,
     /// Names in patterns after `is`, which can't give them to anything.
     not_bound: Vec<Symbol>,
     /// Names of the next pattern become cells of this block.
@@ -263,28 +289,44 @@ pub(crate) struct Body<'c, 'a> {
     default_of: Option<DefaultOf>,
     /// Contexts that callers pass along, with the parameters that have them.
     contexts: Vec<(ContextId, VarId)>,
-    /// This is the value of a constant or context.
+    /// The code belongs to a test, which has this after `with`.
+    test: Option<test::InTest>,
+    /// An entry after a `with` stands for nothing, which was reported.
+    is_with_unclear: bool,
+    /// The code belongs to a route with these names.
+    route: Option<view::InRoute>,
+    /// This is the value of a constant, context or token.
     is_constant: bool,
+    /// The code belongs to a `spec`, or to a function that specs use.
+    stating: Option<spec::Stating>,
+    /// The code belongs to this theme.
+    theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
     unknown: Set<Symbol>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
+    /// Where an `await` or `spawn` starts that is a statement.
+    statement: Option<u32>,
+    /// In `!a == b`, the places of `!a` and of all of it: `!` is done first.
+    not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
     quiet_implied: bool,
+    /// The chain with a `?.` that was checked last, and where each value before a `?.` in it ends.
+    skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
     /// The variable whose new value is being checked.
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
-    /// What the innermost part of an optional chain stands for: the object of this member is the value that was found.
-    chain: Vec<(*const ast::Expr, Expr)>,
+    /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
+    chain: Vec<behind::Link>,
     /// How many lambdas around the code are checked a second time.
     reruns: u32,
     flow: proof::Flow,
@@ -314,18 +356,27 @@ impl<'c, 'a> Body<'c, 'a> {
             shown: Vec::new(),
             in_text: false,
             in_rule: false,
+            written: view::Written::default(),
             not_bound: Vec::new(),
             binding: None,
             func: None,
             default_of: None,
             contexts: Vec::new(),
+            test: None,
+            is_with_unclear: false,
+            route: None,
+            stating: None,
             is_constant: false,
+            theme: None,
             needs_wrong: false,
             unknown: Set::default(),
             task_ok: false,
+            statement: None,
+            not_first: None,
             passing: None,
             implied: None,
             quiet_implied: false,
+            skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
             growing: None,
             assigning: None,
@@ -351,6 +402,8 @@ impl<'c, 'a> Body<'c, 'a> {
             sync_wanted: false,
             is_wrong: false,
             returns_none: false,
+            last: None,
+            goes_on: None,
             in_defer: false,
             defer_in_loop: false,
             loops: Vec::new(),
@@ -369,7 +422,10 @@ impl<'c, 'a> Body<'c, 'a> {
         self.frame().effects.push(Effect { kind, span });
         // What a `Write` changes is known where it is written.
         let changes = match kind {
-            EffectKind::Call(func) => self.c.may_change_state(func),
+            EffectKind::Call(func) => {
+                self.c.uses(Mention::Func(func));
+                self.c.may_change_state(func)
+            }
             EffectKind::Emit(_)
             | EffectKind::Action
             | EffectKind::Wait
@@ -382,6 +438,7 @@ impl<'c, 'a> Body<'c, 'a> {
     }
 
     fn mention(&mut self, what: Mention, span: Span) {
+        self.c.uses(what);
         self.frame().uses.push((what, span));
     }
 
@@ -432,6 +489,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -484,6 +542,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -565,12 +624,33 @@ impl<'c, 'a> Body<'c, 'a> {
                         *span,
                         test.clone(),
                     ),
-                    None => diagnostic.fix(
-                        FixStatus::Certain,
-                        "use `_` where a value isn't needed",
-                        var.span,
-                        "_",
-                    ),
+                    None => {
+                        let mut all = vec![var.span];
+                        if var.kind == VarKind::Pattern {
+                            // The other alternatives have the name too.
+                            let others = self.c.index.references.iter().rev();
+                            let others =
+                                others.filter(|(span, def)| *def == var.def && *span != var.span);
+                            all.extend(others.map(|(span, _)| *span));
+                        }
+                        let edits = all.into_iter().map(|span| Edit {
+                            span,
+                            text: "_".into(),
+                        });
+                        // Somebody gave a name to a whole value in order to use it.
+                        let text = &self.c.project.sources.file(var.span.file).text;
+                        let before = text[..var.span.start as usize].trim_end();
+                        let status = if before.ends_with("let") || before.ends_with("var") {
+                            FixStatus::Likely
+                        } else {
+                            FixStatus::Certain
+                        };
+                        diagnostic.fix_edits(
+                            status,
+                            "use `_` where a value isn't needed",
+                            edits.collect(),
+                        )
+                    }
                 });
             }
         }
@@ -671,7 +751,9 @@ impl<'c, 'a> Body<'c, 'a> {
     /// The type that stands in the code.
     fn written(&mut self, ty: &'a ast::Type) -> TyId {
         let from = self.c.obligations.len();
+        self.c.allows_views = self.stating.is_some();
         let id = self.c.written(ty, &self.scope);
+        self.c.allows_views = false;
         self.c.duties_since(from, &self.env);
         id
     }
@@ -765,19 +847,15 @@ impl<'a> Body<'_, 'a> {
                 self.dropped(value)
             }
             ast::FuncBody::Expr(e) => self.check(e, ret),
-            ast::FuncBody::Block(block) => self.function_block(block, ret, Some(ast)),
+            ast::FuncBody::Block(block) => self.function_block(block, ret, Some(ast.name.name)),
         }
     }
 
     /// The code of a function or lambda in `{ }`, which gives its result with `return`.
-    fn function_block(
-        &mut self,
-        block: &'a ast::Block,
-        ret: TyId,
-        ast: Option<&'a ast::Func>,
-    ) -> Expr {
+    fn function_block(&mut self, block: &'a ast::Block, ret: TyId, name: Option<Symbol>) -> Expr {
+        self.frame().last = block.stmts.last().map(|stmt| stmt.span);
         let code = self.steps(block);
-        self.block_ends(block, code, ret, ast)
+        self.block_ends(block, code, ret, name)
     }
 
     /// Reports the end of a block in `{ }` that can be reached although a result is missing.
@@ -786,12 +864,15 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         expr: Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) -> Expr {
         if expr.ty == TypeTable::NEVER || matches!(ret, TypeTable::VOID | TypeTable::ERROR) {
             return expr;
         }
-        self.missing_return(block, &expr, ret, ast);
+        // What can't be read may be the `return`, as in `throw error`.
+        if !self.c.broken.is_inside(block.span) {
+            self.missing_return(block, &expr, ret, name);
+        }
         Expr {
             ty: TypeTable::NEVER,
             ..expr
@@ -803,16 +884,23 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         code: &Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) {
+        // The last line was reported, and it gives the result once it is a line of its own.
+        let frame = self.frame();
+        if let (Some(last), Some(name)) = (frame.last, frame.goes_on)
+            && crate::text::is_inside(name, last)
+        {
+            return;
+        }
         let end = Span::new(
             block.span.file,
             block.span.end.saturating_sub(1),
             block.span.end,
         );
         let shown = self.show(ret);
-        let what = match ast {
-            Some(ast) => format!("`{}`", ast.name.name),
+        let what = match name {
+            Some(name) => format!("`{name}`"),
             None => "this lambda".into(),
         };
         let mut diagnostic = Diagnostic::error(
@@ -836,7 +924,11 @@ impl<'a> Body<'_, 'a> {
             )
             .note("the result of a block is what stands after `return`")
             .fix(
-                FixStatus::Certain,
+                // Something else is wrong with it, and it may never give a value.
+                match self.c.has_error(value.ty) {
+                    true => FixStatus::Likely,
+                    false => FixStatus::Certain,
+                },
                 "return it",
                 e.span.at_start(),
                 "return ",

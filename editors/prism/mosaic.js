@@ -31,7 +31,7 @@
     anyOf('as async await break case const continue defer else enum export extend for func if import in is let match ' +
       'return spawn struct trait var while') + END + '(?!\\s*:)',
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic ' +
-      'kernel layout mutating on out platform property provide pure render service state static template theme type ' +
+      'kernel layout mutating on out platform private property provide pure render service state static template theme type ' +
       'use vary window') + NAME_AHEAD,
     anyOf('assert bind budget expect given judge key raw verify when where') + VALUE_AHEAD,
     anyOf('needs spec targets with') + '(?=[ \\t]*\\{)',
@@ -48,7 +48,7 @@
     anyOf('app assert component draw enum event expect explore func gesture given judge kernel key layout on platform ' +
       'raw route service struct template test theme trait type verify when') + '(?=[ \\t]+$)',
     'extern(?=[ \\t]+' + LOWER + '[ \\t]+$)',
-    '(?<=^[ \\t]+)close(?=[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
+    '(?<=^[ \\t]+)close(?=:?[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
   ];
 
   // Code in `${…}` may hold strings that hold code, and comments hold comments. Expressions can't count, so four levels
@@ -86,6 +86,7 @@
       { pattern: new RegExp('\\/\\*(?:' + comment + ')*(?:\\*\\/|$)'), greedy: true },
       { pattern: /\/\/.*/, greedy: true }
     ],
+    'raw-string': { pattern: /(#+)(?:"""[^]*?"""|"(?!"")[^\n]*?")\1/, greedy: true, alias: 'string' },
     'triple-quoted-string': {
       pattern: new RegExp('"""(?:\\\\[^]|(?!""")[^\\\\$]|\\$(?!\\{)|\\$\\{' + code + '\\})*"""'),
       greedy: true,
@@ -115,14 +116,14 @@
     argument: pattern(START + NAME + '(?=\\s*:)', { alias: 'attr-name' }),
     color: { pattern: /#[0-9a-fA-F]{3,8}\b/, alias: 'number' },
     number: pattern(
-      START + '(?:0x[0-9a-fA-F_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?(?:%|' + NAME + ')?)',
+      '(?<![\\p{L}\\p{N}_$]|[^.]\\.)(?:0x[0-9a-fA-F_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?(?:%|' + NAME + ')?)',
       { inside: { unit: pattern('(\\d)(?!x[\\da-fA-F]|b[01]|[eE][+-]?\\d)(?:%|\\p{L}' + WORD + '*)$', { lookbehind: true }) } }
     ),
     // `.center`, but not the member in `a.center`, `f().x`, `a?.b` or `"text".count`, whose string is a token already.
     'enum-case': pattern('(?<=[^\\p{L}\\p{N}_)\\]?.}])\\.' + LOWER, { alias: 'symbol' }),
     'class-name': [
       pattern('(?<![\\p{L}\\p{N}_$])' + UPPER),
-      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:32|64)?)' + END +
+      pattern('(?<=[:<(,=>?][ \\t]*)(?:bool|bytes|char|px|string|void|u?int(?:8|16|32|64)?|float(?:2|3|4|32|64)?)' + END +
         '(?![ \\t]*[:.(])', { alias: 'builtin' })
     ],
     function: pattern('(?<![\\p{L}\\p{N}_$])' + LOWER + '(?=' + ARGUMENTS + '\\()'),

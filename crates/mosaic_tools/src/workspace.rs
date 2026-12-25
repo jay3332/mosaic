@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,11 +11,12 @@ use std::{env, fs};
 
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap};
-use mosaic_check::package::{Loaded, LoadedPackage, Loader};
+use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Version};
 use mosaic_check::{Checked, Project};
 
 use crate::answer::Failure;
 use crate::report::{Report, View, count};
+use crate::stage::Script;
 use crate::style::printable;
 
 /// A package with everything that it depends on, kept in memory.
@@ -46,7 +47,17 @@ pub struct Workspace {
     texts: BTreeMap<PathBuf, Arc<str>>,
     /// Files that exist only in an editor so far.
     unsaved: BTreeMap<PathBuf, FileId>,
+    found: Found,
+}
+
+/// What was found out since the last change.
+#[derive(Debug, Default)]
+struct Found {
     checked: OnceCell<Checked>,
+    /// What is wrong, where nobody has asked for more than that.
+    problems: OnceCell<Vec<Diagnostic>>,
+    /// The program for a stage.
+    scripts: RefCell<Vec<Arc<Script>>>,
 }
 
 impl Workspace {
@@ -69,8 +80,80 @@ impl Workspace {
             loaded,
             texts: BTreeMap::new(),
             unsaved: BTreeMap::new(),
-            checked: OnceCell::new(),
+            found: Found::default(),
         })
+    }
+
+    /// A package that is nowhere on a disk, as in a browser. [`Self::set_modules`] says what is in it.
+    ///
+    /// ```
+    /// # use mosaic_tools::{View, Workspace};
+    /// let mut workspace = Workspace::in_memory("app");
+    /// workspace.set_modules(&[("main.mos", "import cards.row.{size}\nexport const twice = size * 2\n"), ("cards/row.mos", "export const size = 1\n")]);
+    /// assert!(workspace.report(View::default()).is_ok());
+    /// ```
+    pub fn in_memory(name: &str) -> Self {
+        let mut loaded = Loaded::default();
+        let id = loaded.project.add_package(name, "");
+        loaded.packages.push(LoadedPackage {
+            id,
+            name: name.into(),
+            version: Some(Version::default()),
+            // Everything is below the empty path.
+            folder: PathBuf::new(),
+            source: PathBuf::new(),
+            manifest: None,
+            git: None,
+            links: Vec::new(),
+        });
+        Self {
+            path: PathBuf::new(),
+            loader: Loader {
+                cache: PathBuf::new(),
+                offline: true,
+                save_lock: false,
+            },
+            loaded,
+            texts: BTreeMap::new(),
+            unsaved: BTreeMap::new(),
+            found: Found::default(),
+        }
+    }
+
+    /// Makes these all the modules of a package in memory: their paths, such as `cards/track_row.mos`, and their texts.
+    /// What was there and isn't among them goes.
+    pub fn set_modules(&mut self, modules: &[(&str, &str)]) {
+        let before: Vec<FileId> = self.files().collect();
+        let mut has_changed = false;
+        let mut now = Vec::new();
+        for (path, text) in modules {
+            let place = Path::new(path);
+            let file = match self.unsaved.get(place).copied() {
+                Some(file) => {
+                    has_changed |=
+                        !before.contains(&file) || *self.sources().file(file).text != **text;
+                    self.loaded.project.set_file(file, *text);
+                    file
+                }
+                None => {
+                    has_changed = true;
+                    let package = self.package().id;
+                    let file = self.loaded.project.add_file(package, path, *text);
+                    self.unsaved.insert(place.to_owned(), file);
+                    file
+                }
+            };
+            now.push(file);
+        }
+        for file in before {
+            if !now.contains(&file) {
+                has_changed = true;
+                self.loaded.project.remove_file(file);
+            }
+        }
+        if has_changed {
+            self.found = Found::default();
+        }
     }
 
     /// The packages, as they were loaded.
@@ -95,16 +178,26 @@ impl Workspace {
 
     /// What checking gives. Does the work the first time after a change.
     pub fn checked(&self) -> &Checked {
-        self.checked
-            .get_or_init(|| mosaic_check::check(&self.loaded.project))
+        let checked = &self.found.checked;
+        checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
     }
 
-    /// Everything that is wrong: with the packages, and in their modules.
+    /// What stages have made of the program since the last change.
+    pub(crate) fn scripts(&self) -> &RefCell<Vec<Arc<Script>>> {
+        &self.found.scripts
+    }
+
+    /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
+    /// needs both asks for that first.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.loaded
-            .diagnostics
-            .iter()
-            .chain(&self.checked().diagnostics)
+        let problems = match self.found.checked.get() {
+            Some(checked) => &checked.diagnostics,
+            None => {
+                let problems = &self.found.problems;
+                problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
+            }
+        };
+        self.loaded.diagnostics.iter().chain(problems)
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -201,7 +294,7 @@ impl Workspace {
         self.texts.insert(place.clone(), text.clone());
         let is_known = self.put(&place, &text);
         if is_known {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
         }
         is_known
     }
@@ -223,7 +316,8 @@ impl Workspace {
     fn put(&mut self, place: &Path, text: &Arc<str>) -> bool {
         let known = self.loaded.file_at(place);
         if let Some(file) = known.or_else(|| self.unsaved.get(place).copied()) {
-            if !is_code_at(place) {
+            let is_translation = self.project().translations().any(|other| other == file);
+            if !is_code_at(place) && !is_translation {
                 // `mosaic.toml` says which files there are, which is read from the disk.
                 return true;
             }
@@ -257,7 +351,7 @@ impl Workspace {
         if !is_module {
             self.loaded.project.remove_file(file);
         }
-        self.checked = OnceCell::new();
+        self.found = Found::default();
     }
 
     /// Reads everything from the disk again, and gives whether something has changed. Numbers of files can be others then.
@@ -275,13 +369,14 @@ impl Workspace {
             self.texts.insert(place, text);
         }
         if !has_same_files(&old, &self.loaded) {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
             return Ok(true);
         }
         // Then the syntax trees of files that are as they were can stay.
         let mut has_changed = old.diagnostics != self.loaded.diagnostics;
         let mut project = old.project;
-        for file in self.loaded.project.files() {
+        let new = &self.loaded.project;
+        for file in new.files().chain(new.translations()) {
             let text = &self.loaded.project.sources().file(file).text;
             if project.sources().file(file).text != *text {
                 has_changed = true;
@@ -290,7 +385,7 @@ impl Workspace {
         }
         self.loaded.project = project;
         if has_changed {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
         }
         Ok(has_changed)
     }
@@ -312,6 +407,7 @@ impl Workspace {
             }
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
+            places.push(package.folder.join(LANGUAGES));
         }
         places
     }
@@ -324,12 +420,15 @@ fn has_same_files(a: &Loaded, b: &Loaded) -> bool {
             (&a.name, &a.folder, &a.source, a.version) == (&b.name, &b.folder, &b.source, b.version)
         });
     let (old, new) = (a.project.sources(), b.project.sources());
+    let translations: Vec<FileId> = a.project.translations().collect();
     has_same_packages
         && a.project.files().eq(b.project.files())
+        && translations.iter().copied().eq(b.project.translations())
         && old.iter().count() == new.iter().count()
-        && old.iter().zip(new.iter()).all(|((_, a), (_, b))| {
+        && old.iter().zip(new.iter()).all(|((file, a), (_, b))| {
             // `mosaic.toml` and `mosaic.lock` say which packages depend on which.
-            a.path == b.path && (is_code(&a.path) || a.text == b.text)
+            let has_content = is_code(&a.path) || translations.contains(&file);
+            a.path == b.path && (has_content || a.text == b.text)
         })
 }
 

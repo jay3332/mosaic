@@ -2,10 +2,13 @@
 //! for misspelled words follow.
 
 mod about;
+mod agents;
 mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod run;
+mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -17,6 +20,13 @@ const IN: Opt = Opt {
     about: "The folder of the package to change. Without it, the package around the current folder",
     value: Some(Value::Folder),
 };
+
+const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "source",
+    letter: None,
+    about: "Also says where each view is in the source",
+    value: None,
+}]);
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -40,6 +50,32 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic new garden --template app",
         run: package::new,
+    },
+    Command {
+        name: "run",
+        about: "Runs a program, and shows every change of its files at once",
+        details: "The program goes on with the state that it had when a file changes. What is wrong with the files lies over it until it \
+                  is corrected. A program without an `app` shows its component `App`, or \
+                  the only one that it exports.\n\n\
+                  It keeps its files and what it has stored apart from those of the same program when it is installed: in \
+                  `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names. What it prints \
+                  is shown at its end, or goes straight to standard error if that isn't a terminal. When standard output isn't one, only \
+                  the first picture is written, as text.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "target",
+            letter: Some('t'),
+            about: "Where it runs",
+            value: Some(Value::Choice(run::TARGETS)),
+        }],
+        example: "mosaic run examples/files.mos --target terminal",
+        run: run::run,
     },
     Command {
         name: "check",
@@ -111,6 +147,17 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic fmt src",
         run: package::fmt,
+    },
+    Command {
+        name: "tree",
+        about: "Shows what is on the screen as text, with what people will have trouble with",
+        details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
+                  does. A component is shown by itself: properties that nobody gives get samples, and nothing reaches the network, \
+                  files or the clock.",
+        arguments: &[seeing::WHAT],
+        options: &TREE,
+        example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
+        run: seeing::tree,
     },
     Command {
         name: "add",
@@ -261,6 +308,45 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic lsp",
         run: lsp::lsp,
+    },
+    Command {
+        name: "mcp",
+        about: "Runs the server for coding agents, which they start by themselves",
+        details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
+                  keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
+                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.",
+        arguments: &[Argument {
+            name: "folder",
+            about: "The project. Without it, the current folder, or the package around it",
+            value: Value::Folder,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "http",
+            letter: None,
+            about: "Serves everybody on this computer over HTTP at this port instead. 0 takes a free one",
+            value: Some(Value::Word("port", Vec::new)),
+        }],
+        example: "mosaic mcp",
+        run: agents::mcp,
+    },
+    Command {
+        name: "skills",
+        about: "Shows the guides for coding agents, or puts them where agents look for them",
+        details: "The guides are about this version of Mosaic. Run it again after an update: guides that nobody has changed are replaced.\n\n\
+                  They go into `.agents/skills`, which most agents read, and into `.claude/skills` for Claude Code. If the folder has \
+                  `.junie` or `.cline`, they go in there, too. For other agents, name the folder where they keep their skills: if it is \
+                  called `skills`, the guides go straight into it.",
+        arguments: &[],
+        options: &[Opt {
+            name: "install",
+            letter: None,
+            about: "A project, or your home folder for all projects",
+            value: Some(Value::Folder),
+        }],
+        example: "mosaic skills --install .",
+        run: agents::skills,
     },
     Command {
         name: "completions",

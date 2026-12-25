@@ -57,11 +57,79 @@ func f() {}
 === private func
 private func f() {}
 ---
-1:1 error syntax.visibility at `private`: there is no `private`
-    note: Only declarations with `export` can be used in other modules.
+1:1 error syntax.visibility at `private`: a declaration can't be `private`
+    note: Other modules can use only what has `export` in front of it.
     fix (Certain): remove `private`
 ---
 func f() {}
+
+=== a word that hides a member
+export struct Token { private secret: string  public name: string  private func show() -> string = secret }
+service store { private state count = 0 }
+---
+1:47 error syntax.visibility at `public`: a member needs no `public`, because others see it anyway
+    fix (Certain): remove `public`
+---
+export struct Token { private secret: string  name: string  private func show() -> string = secret }
+service store { private state count = 0 }
+
+=== a word that hides what nobody sees
+component A { private state x = 0  private func f() -> int = x  private property y: int  Text("$x ${f()} $y") }
+---
+1:15 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
+    fix (Certain): remove `private`
+1:36 error syntax.same_line at `private`: expected an operator or a new line, but found `private`
+    fix (Likely): separate the statements
+1:36 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
+    fix (Certain): remove `private`
+1:65 error syntax.visibility at `private`: a property can't be `private`
+    note: It is there for whoever uses the component. What others don't see is a `state` or `computed`.
+    fix (Likely): remove `private`
+---
+component A { state x = 0;  func f() -> int = x;  property y: int;  Text("$x ${f()} $y") }
+
+=== words that hide less than here
+internal func a() {}
+protected struct B { x: int }
+fileprivate func c() {}
+---
+1:1 error syntax.visibility at `internal`: a declaration can't be `internal`
+    note: Other modules can use only what has `export` in front of it.
+    fix (Likely): remove `internal`
+2:1 error syntax.visibility at `protected`: a declaration can't be `protected`
+    note: Other modules can use only what has `export` in front of it.
+    fix (Likely): remove `protected`
+3:1 error syntax.visibility at `fileprivate`: a declaration can't be `fileprivate`
+    note: Other modules can use only what has `export` in front of it.
+    fix (Certain): remove `fileprivate`
+---
+func a() {}
+struct B { x: int }
+func c() {}
+
+=== words that forbid something
+struct A { readonly x: int  final y: int  final func f() -> int = x }
+final class B { x: int }
+sealed class C { x: int }
+---
+1:12 error syntax.modifier at `readonly`: nothing here can be `readonly`
+    fix (Likely): remove `readonly`
+1:29 error syntax.modifier at `final`: nothing here can be `final`
+    fix (Likely): remove `final`
+1:43 error syntax.modifier at `final`: nothing here can be `final`
+    fix (Likely): remove `final`
+2:1 error syntax.modifier at `final`: `final` has no meaning here
+    fix (Certain): remove `final`
+2:7 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+3:1 error syntax.modifier at `sealed`: nothing here can be `sealed`
+    fix (Likely): remove `sealed`
+3:8 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+---
+struct A { x: int  y: int  func f() -> int = x }
+struct B { x: int }
+struct C { x: int }
 
 === let mut
 func f() { let mut x = 1; x += 1 }
@@ -92,7 +160,7 @@ var count = 0
 ---
 1:1 error syntax.keyword at `var`: `var` is written `const`
     note: What changes is the `state` of a component or service.
-    fix (Certain): write `const`
+    fix (Likely): write `const`
 ---
 const count = 0
 
@@ -145,10 +213,8 @@ func f() { match x { case Some(v) => g(v)  case None => h() } }
 ---
 1:27 error syntax.none at `Some`: an optional holds its value directly, without `Some`
     fix (Certain): remove `Some`
-1:49 error syntax.none at `None`: `None` is written `none`
-    fix (Certain): write `none`
 ---
-func f() { match x { case v => g(v)  case none => h() } }
+func f() { match x { case v => g(v)  case None => h() } }
 
 === single quotes
 const a: string = 'hello there'
@@ -335,6 +401,16 @@ func f() { for (int i = 1; i <= n; i += 1) { g(i) } }
 ---
 func f() { for i in 1..n { g(i) } }
 
+=== for from C that changes its own steps
+func f() { for (let i = 0; i < n; i++) { if g(i) { i += 2 } }  for (let i = 0; i < n; i++) { let j = i; k = i } }
+---
+1:16 error syntax.for at `(`: a counting loop is written `for i in a..<b { … }`
+    fix (Likely): write `for i in 0..<n`
+1:68 error syntax.for at `(`: a counting loop is written `for i in a..<b { … }`
+    fix (Certain): write `for i in 0..<n`
+---
+func f() { for i in 0..<n { if g(i) { i += 2 } }  for i in 0..<n { let j = i; k = i } }
+
 === for from C that counts down
 func f() { for (let i = n; i > 0; i--) { g(i) } }
 ---
@@ -373,6 +449,33 @@ func f() { for i, x in enumerate(xs) { g(i, x) } }
 ---
 func f() { for (i, x) in xs.enumerated() { g(i, x) } }
 
+=== whole numbers with the suffix of a fraction
+const a = 10f / 4f + 1.5f + 2d + 3f64 + 10L + 7u8
+---
+1:13 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `10.0`
+1:18 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `4.0`
+1:25 error syntax.unit at `f`: numbers have no type suffix such as `f`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `f`
+1:30 error syntax.unit at `d`: numbers have no type suffix such as `d`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `2.0`
+1:35 error syntax.unit at `f64`: numbers have no type suffix such as `f64`
+    note: The type of a number comes from where it is used.
+    fix (Certain): write `3.0`
+1:43 error syntax.unit at `L`: numbers have no type suffix such as `L`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `L`
+1:48 error syntax.unit at `u8`: numbers have no type suffix such as `u8`
+    note: The type of a number comes from where it is used.
+    fix (Certain): remove `u8`
+---
+const a = 10.0 / 4.0 + 1.5 + 2.0 + 3.0 + 10 + 7
+
 === class
 class Point { x: int  y: int }
 ---
@@ -399,17 +502,11 @@ struct ContentView: View {
 ---
 1:1 error syntax.component at `struct`: a view is written `component ContentView { … }`
     fix (Certain): make it a component
-2:3 error syntax.attribute at `@State private var`: `@State private var` is written `state`
+2:3 error syntax.attribute at `@State`: `@State` is written `state`
     fix (Certain): write `state`
+2:18 error syntax.missing_value at `var`: `state` needs a value: `private = …`
 3:3 error syntax.component at `var body: some View`: a component shows its views directly in its braces
     fix (Certain): remove what is around them
----
-component ContentView {
-  state count = 0
-  
-    Text("Hi")
-  
-}
 
 === interface with fields
 interface Props { title: string; size?: int; }
@@ -581,8 +678,20 @@ component A { Button(onClick: () => save()) { "a" } }
 ---
 component A { Button(on click => save()) { "a" } }
 
+=== the mouse that comes and goes
+component A { Box(onMouseEnter: () => over = true, onMouseLeave: () => over = false, onHover: x => over = x) }
+---
+1:19 error syntax.handler at `onMouseEnter`: a handler is written `on hover => …`
+    fix (Likely): write `on hover`
+1:52 error syntax.handler at `onMouseLeave`: a handler is written `on hover => …`
+    fix (Likely): write `on hover`
+1:86 error syntax.handler at `onHover`: a handler is written `on hover => …`
+    fix (Certain): write `on hover`
+---
+component A { Box(on hover => over = true, on hover => over = false, on hover(x) => over = x) }
+
 === on_click
-component A { Button(on_click: save, label: "a") }
+component A { Button(on_click = save, label: "a") }
 ---
 1:22 error syntax.handler at `on_click`: a handler is written `on click => …`
     fix (Likely): write `on click`
@@ -745,7 +854,7 @@ func f() { a(); b(); }
 func f() { g(1 2 3) }
 ---
 1:16 error syntax.missing_comma at `2`: a comma is missing before `2`
-    fix (Certain): add the comma
+    fix (Likely): add the comma
 ---
 func f() { g(1, 2, 3) }
 
@@ -784,6 +893,22 @@ func fetchTracks() { fetchTracks() }
     fix (Likely): rename it to `fetch_tracks`
 ---
 func fetch_tracks() { fetch_tracks() }
+
+=== name of a function before a component
+func Alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
+---
+1:6 error naming.case at `Alpha`: function names are written in snake_case, unlike `Alpha`
+    fix (Likely): rename it to `alpha`
+---
+func alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
 
 === names of types
 struct track_row { isOpen: bool }
@@ -908,6 +1033,16 @@ func f() { x ??= 1; a ||= b }
 ---
 func f() { x = x ?? 1; a = a || b }
 
+=== compound assignment to what is called
+func f() { g().x ??= 1; a[next()] ||= b }
+---
+1:18 error syntax.operator at `??=`: there is no `??=`; name the target twice
+    fix (Likely): write `= g().x ??`
+1:35 error syntax.operator at `||=`: there is no `||=`; name the target twice
+    fix (Likely): write `= a[next()] ||`
+---
+func f() { g().x = g().x ?? 1; a[next()] = a[next()] || b }
+
 === power
 func f() { let y = x ** 2 }
 ---
@@ -960,6 +1095,18 @@ func f() { if a = b { g() } }
 ---
 func f() { if a == b { g() } }
 
+=== let behind &&, from Rust
+func f() { if u && let y = g() && y > 1 { h() }  while let a = g()
+  && let b = h(a) { } }
+---
+1:17 error syntax.operator at `&&`: a comma joins conditions when one of them is a `let`
+    fix (Certain): write a comma
+2:3 error syntax.operator at `&&`: a comma joins conditions when one of them is a `let`
+    fix (Certain): write a comma
+---
+func f() { if u, let y = g() && y > 1 { h() }  while let a = g(),
+  let b = h(a) { } }
+
 === chained comparison
 func f() { if 0 < a < 10 { g() } }
 ---
@@ -985,18 +1132,40 @@ func f() { guard x > 0 else { return } }
 func f() { if !(x > 0) { return } }
 
 === try
-func f() { let x = try g()  try await h() }
+func f() { let x = try g(); try await h() }
 ---
 1:20 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
     note: Postfix `?` passes an error on: `let text = read(path)?`.
-    fix (Certain): remove `try`
-1:29 error syntax.same_line at `try`: expected an operator or a new line, but found `try`
-    fix (Likely): separate the statements
+    fix (Certain): write `?` after it
 1:29 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
     note: Postfix `?` passes an error on: `let text = read(path)?`.
-    fix (Certain): remove `try`
+    fix (Certain): write `?` after it
 ---
-func f() { let x = g();  await h() }
+func f() { let x = g()?; await h()? }
+
+=== try before more than a call, from Swift
+func f() -> Result<int, string> { let x = try a.g() + 1; let y = try await h(); return try k()? }
+---
+1:43 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Certain): write `?` after it
+1:66 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Certain): write `?` after it
+1:88 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Certain): write `?` after it
+---
+func f() -> Result<int, string> { let x = a.g()? + 1; let y = await h()?; return k()? }
+
+=== a try that nothing follows
+func f() { let x = try g }
+---
+1:20 error syntax.try at `try`: there is no `try`; a function that can fail returns a `Result`
+    note: Postfix `?` passes an error on: `let text = read(path)?`.
+    fix (Certain): write `?` after it
+---
+func f() { let x = g? }
 
 === try and catch
 func f() { try { g() } catch (e) { h() } }
@@ -1082,6 +1251,14 @@ func f() { func g(x: int) -> int { return x } ; g(1) }
 ---
 func f() { let g = (x: int) => { return x } ; g(1) }
 
+=== local function that calls itself
+func f() { func fib(n: int) -> int { return if n < 2 { n } else { fib(n - 1) + fib(n - 2) } } ; fib(1) }
+---
+1:12 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Likely): make it a value
+---
+func f() { let fib = (n: int) => { return if n < 2 { n } else { fib(n - 1) + fib(n - 2) } } ; fib(1) }
+
 === loop
 func f() { loop { g() } }
 ---
@@ -1103,15 +1280,30 @@ func f() { g(&x, &mut y, *z) }
 ---
 1:14 error syntax.reference at `&`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
-    fix (Certain): remove it
+    fix (Likely): remove it
 1:18 error syntax.reference at `&`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
-    fix (Certain): remove it
+    fix (Likely): remove it
 1:26 error syntax.reference at `*`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
-    fix (Certain): remove it
+    fix (Likely): remove it
 ---
 func f() { g(x, y, z) }
+
+=== references as types
+func f(a: &string, b: &mut List<int>, c: *int) {}
+---
+1:11 error syntax.reference at `&`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Certain): remove it
+1:23 error syntax.reference at `&mut`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Likely): remove it
+1:42 error syntax.reference at `*`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Likely): remove it
+---
+func f(a: string, b: List<int>, c: int) {}
 
 === list type
 func f(a: [int], b: [string: int], c: int[]) {}
@@ -1173,13 +1365,48 @@ struct A { func f(&self, x: int) {}  func g(self) {} }
 ---
 struct A { func f(x: int) {}  func g() {} }
 
+=== self that can be changed
+struct A { fn f(&mut self, x: int) { self.x = x }  func g(&mut self) { self.x = 1 }  mutating func h(&mut self) { self.x = 1 }  func i(mut self) {} }
+---
+1:12 error syntax.keyword at `fn`: `fn` is written `func`
+    fix (Certain): write `func`
+1:17 error syntax.parameter at `&mut self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+1:59 error syntax.parameter at `&mut self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): write `mutating func`
+1:102 error syntax.parameter at `&mut self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): remove it
+1:136 error syntax.parameter at `mut self`: functions in a type have `self` without declaring it
+    note: A function that changes it is a `mutating func`.
+    fix (Certain): remove it
+---
+struct A { mutating func f(x: int) { self.x = x }  mutating func g() { self.x = 1 }  mutating func h() { self.x = 1 }  func i() {} }
+
+=== parameters that change what is given
+func f(inout a: int, ref b: int, mut c: int) {}
+---
+1:8 error syntax.parameter at `inout`: a parameter is written `name: T`, without `inout`
+    note: Parameters never change; copy one with `var` to change it.
+    fix (Likely): remove `inout`
+1:22 error syntax.parameter at `ref`: a parameter is written `name: T`, without `ref`
+    note: Parameters never change; copy one with `var` to change it.
+    fix (Likely): remove `ref`
+1:34 error syntax.parameter at `mut`: a parameter is written `name: T`, without `mut`
+    note: Parameters never change; copy one with `var` to change it.
+    fix (Certain): remove `mut`
+---
+func f(a: int, b: int, c: int) {}
+
 === swift labels
 func f(_ a: int, with b: int) {}
 ---
 1:8 error syntax.parameter at `_`: a parameter is written `name: T`, without `_`
     fix (Certain): remove `_`
 1:18 error syntax.parameter at `with`: a parameter has one name, so `with` can't be here
-    fix (Certain): remove `with`
+    fix (Likely): remove `with`
 ---
 func f(a: int, b: int) {}
 
@@ -1379,8 +1606,8 @@ const a: int = 1
 === abstract
 abstract class A { x: int }
 ---
-1:1 error syntax.modifier at `abstract`: `abstract` has no meaning here
-    fix (Certain): remove `abstract`
+1:1 error syntax.modifier at `abstract`: nothing here can be `abstract`
+    fix (Likely): remove `abstract`
 1:10 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
 ---
@@ -1423,10 +1650,22 @@ template A: Button { background: red  set color: blue }
     fix (Certain): write `for`
 1:22 error syntax.set at `background`: a style sets a property with `set background = …`
     fix (Certain): add `set`
-1:32 error syntax.colon_equals at `:`: styles are written `set name = value`
+1:48 error syntax.colon_equals at `:`: styles are written `set name = value`
     fix (Certain): write `=`
 ---
 template A for Button { set background = red  set color = blue }
+
+=== style without set
+template A for Row { gap: 2px
+  pad:1px
+  width = 3px }
+---
+1:22 error syntax.set at `gap`: a style sets a property with `set gap = …`
+    fix (Certain): add `set`
+---
+template A for Row { set gap = 2px
+  set pad = 1px
+  set width = 3px }
 
 === template with if
 template A for Button { if hovered { set color = red } }
@@ -1658,7 +1897,9 @@ func f() {}
 func f() { let x = { a() } }
 ---
 1:20 error syntax.block_value at `{`: a block is not a value here
-    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): write the value without braces
+---
+func f() { let x = a() }
 
 === object literal
 func f() { g({ name: "a", size: 1 }) }
@@ -1719,6 +1960,18 @@ func f() { match x { case circle(radius: r) => g(r) } }
 ---
 func f() { match x { case circle(r) => g(r) } }
 
+=== parts of a case in another order
+func f() { match x { case .rect(height: h, width: w) => g(w, h); case .circle(radius: r) => g(r, r) } }
+---
+1:33 error syntax.pattern at `height:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+1:44 error syntax.pattern at `width:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+1:79 error syntax.pattern at `radius:`: the parts of a case are matched in order, without their names
+    fix (Certain): remove the name
+---
+func f() { match x { case .rect(h, w) => g(w, h); case .circle(r) => g(r, r) } }
+
 === let in a pattern
 func f() { match x { case .circle(let r) => g(r) } }
 ---
@@ -1726,6 +1979,46 @@ func f() { match x { case .circle(let r) => g(r) } }
     fix (Certain): remove `let`
 ---
 func f() { match x { case .circle(r) => g(r) } }
+
+=== var in a condition
+func f() { if var .ok(r) = answer { g(r) } }
+---
+1:15 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { if let .ok(r) = answer { g(r) } }
+
+=== var in the condition of a loop
+func f() { while a, var next = queue.pop() { g(next) } }
+---
+1:21 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { while a, let next = queue.pop() { g(next) } }
+
+=== at before with
+test "a" {
+  let v = render App() at (390px, 844px) with { clock, http: Fake() }
+}
+---
+2:42 error syntax.expected at `with { clock, http: Fake() }`: in a `render`, `with` comes before `at`
+    fix (Certain): change the order
+---
+test "a" {
+  let v = render App() with { clock, http: Fake() } at (390px, 844px)
+}
+
+=== two lists and two sizes
+test "a" {
+  let v = render App() with { clock } with { http } at (1px, 2px) at (3px, 4px)
+}
+---
+2:39 error syntax.expected at `with { http }`: a `render` has one list after `with`
+    2:24 it is here, and takes the others, too
+2:67 error syntax.expected at `at (3px, 4px)`: a `render` has one size
+    2:53 it is here
 
 === unit type
 func f() -> () {}
@@ -1754,6 +2047,16 @@ component A { event save  "a" }
     fix (Likely): separate the statements
 ---
 component A { event save()  "a" }
+
+=== watch of two with an arrow
+component A { watch a, b => c()
+"a" }
+---
+1:21 error syntax.watch at `a, b`: several values are watched together as `watch (a, b)`
+    fix (Certain): add parentheses
+---
+component A { watch (a, b) => c()
+"a" }
 
 === watch of two
 component A { watch a, b { c() }  "a" }
@@ -1887,7 +2190,7 @@ context a: int = 1
 namespace A { }
 ---
 1:1 error syntax.keyword at `namespace`: there is no `namespace`; every file is a module
-    fix (Certain): remove `namespace`
+    fix (Likely): remove `namespace`
 ---
  
 
@@ -1898,6 +2201,20 @@ func f() { let x = g().await }
     fix (Certain): move `await` to the front
 ---
 func f() { let x = await g() }
+
+=== postfix await in the middle
+async func f() { let x = g().await.name; let y = g().await?.name; let z = g().await?; let w = 1 + g(2).await[0] }
+---
+1:30 error syntax.keyword at `await`: `await` is written before the call
+    fix (Certain): move `await` to the front
+1:54 error syntax.keyword at `await`: `await` is written before the call
+    fix (Certain): move `await` to the front
+1:79 error syntax.keyword at `await`: `await` is written before the call
+    fix (Certain): move `await` to the front
+1:104 error syntax.keyword at `await`: `await` is written before the call
+    fix (Certain): move `await` to the front
+---
+async func f() { let x = (await g()).name; let y = (await g())?.name; let z = await g()?; let w = 1 + (await g(2))[0] }
 
 === double question
 func f() { let x = a??b }
@@ -2205,7 +2522,7 @@ namespace A { func f() {} }
 func g() {}
 ---
 1:1 error syntax.keyword at `namespace`: there is no `namespace`; every file is a module
-    fix (Certain): remove `namespace`
+    fix (Likely): remove `namespace`
 ---
  func f() {} 
 func g() {}
@@ -2316,6 +2633,35 @@ func f() { let a = f"Hi {name} and {x + 1} and {{b}}" }
 ---
 func f() { let a = "Hi ${name} and ${x + 1} and {b}" }
 
+=== raw strings, from Python and Rust
+const a = r"\d+\s$"
+const b = r"C:\new\$x $y"
+const c = r"plain"
+const d = r"a \" b"
+const e = b"GET"
+---
+1:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+2:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+3:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): remove `r`
+4:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+5:11 error syntax.quotes at `b`: strings have no prefix such as `b`
+    note: Every string is written the same way; `\` starts an escape.
+    fix (Likely): remove `b`
+---
+const a = #"\d+\s$"#
+const b = #"C:\new\$x $y"#
+const c = "plain"
+const d = #"a \" b"#
+const e = "GET"
+
 === unclosed string with brackets
 func f() { g("abc (d)) }
 ---
@@ -2343,8 +2689,6 @@ mount { a() }
 spec { assert a }
 ---
 1:1 error syntax.misplaced at `property`: `property` belongs directly in a component
-2:1 error syntax.misplaced at `mount`: `mount` belongs directly in a component
-3:1 error syntax.misplaced at `spec`: `spec` belongs directly in a component
 
 === state in a function
 func f() { state x = 1 }
@@ -2373,10 +2717,8 @@ extern c "a.h" { func f() }
 === raw typeof
 func f() { let x = typeof a }
 ---
-1:27 error syntax.same_line at `a`: expected an operator or a new line, but found `a`
-    fix (Likely): separate the statements
----
-func f() { let x = typeof; a }
+1:20 error syntax.operator at `typeof`: there is no `typeof`; the type of every value is known before the program runs
+    note: Which case of an enum a value is says `value is .a`.
 
 === props param
 component A(props) { Text("a") }
@@ -2522,9 +2864,9 @@ func f() { xs.map(({ id, name }) => id) }
 func f() { match a { case .b(c: d, e: .f) => 1 } }
 ---
 1:30 error syntax.pattern at `c:`: the parts of a case are matched in order, without their names
-    fix (Certain): remove the name
+    fix (Likely): remove the name
 1:36 error syntax.pattern at `e:`: the parts of a case are matched in order, without their names
-    fix (Certain): remove the name
+    fix (Likely): remove the name
 ---
 func f() { match a { case .b(d, .f) => 1 } }
 
@@ -2597,7 +2939,7 @@ import http
 extern c "a.h" { const NAMED: int = "SQLITE_X" }
 ---
 1:35 error syntax.extern at `=`: the value of a foreign constant comes from the foreign code
-    fix (Certain): remove the value
+    fix (Likely): remove the value
 ---
 extern c "a.h" { const NAMED: int }
 
@@ -2714,12 +3056,66 @@ export test "c" { }
 ---
 1:1 error syntax.modifier at `export`: `import` can't be exported
     note: Other modules import the names from where they are declared.
-    fix (Certain): remove `export`
+    fix (Likely): remove `export`
 2:1 error syntax.modifier at `export`: `test` can't be exported
     fix (Certain): remove `export`
 ---
 import a.{B}
 test "c" { }
+
+=== a namespace that others name
+namespace A { export func f() {} }
+---
+1:1 error syntax.keyword at `namespace`: there is no `namespace`; every file is a module
+    fix (Likely): remove `namespace`
+---
+ export func f() {} 
+
+=== a package
+package com.example
+func f() {}
+---
+1:1 error syntax.keyword at `package`: there is no `package`; every file is a module
+    fix (Certain): remove `package`
+---
+
+func f() {}
+
+=== a field that all values share
+struct A { static let a = 1  static const b = 1  static var d = 1  static computed e: int = 1 }
+var c = 0
+---
+1:12 error syntax.modifier at `static`: only functions can be `static`
+    fix (Certain): remove `static`
+1:19 error syntax.keyword at `let`: `let` is written `const`
+    fix (Certain): write `const`
+1:30 error syntax.modifier at `static`: only functions can be `static`
+    fix (Certain): remove `static`
+1:50 error syntax.modifier at `static`: only functions can be `static`
+    fix (Likely): remove `static`
+1:57 error syntax.keyword at `var`: `var` is written `const`
+    note: What changes is the `state` of a component or service.
+    fix (Likely): write `const`
+1:68 error syntax.modifier at `static`: only functions can be `static`
+    fix (Likely): remove `static`
+2:1 error syntax.keyword at `var`: `var` is written `const`
+    note: What changes is the `state` of a component or service.
+    fix (Likely): write `const`
+---
+struct A { const a = 1  const b = 1  const d = 1  computed e: int = 1 }
+const c = 0
+
+=== names of values and views in front of a brace
+component A { card { Text("a") } }
+component B { image { Text("a") } }
+---
+1:20 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `card`
+    fix (Certain): write `Card`
+2:21 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `image`
+    fix (Likely): write `Image`
+---
+component A { Card { Text("a") } }
+component B { Image { Text("a") } }
 
 === modifiers of what is not a function
 async enum A { case b }
@@ -2842,6 +3238,86 @@ component A { Card { "a" } }
 component A { find().Card { "a" } }
 ---
 1:27 error syntax.children at `{`: only a component takes children, which is named directly as in `Card { … }`
+
+=== a keyword as the name of a parameter, everywhere
+func go(to: int, extend: bool) -> int = if extend { to } else { 0 }
+func a() -> int = go(1, extend: true) + go(2, extend: false)
+extend int { func half() -> int = self / 2 }
+---
+1:18 error syntax.reserved at `extend`: `extend` is a keyword and can't be a name
+    fix (Likely): write `extend_`
+---
+func go(to: int, extend_: bool) -> int = if extend_ { to } else { 0 }
+func a() -> int = go(1, extend_: true) + go(2, extend_: false)
+extend int { func half() -> int = self / 2 }
+
+=== keywords as names of fields and variables
+struct Slot { in: int, is: bool }
+func go(slot: Slot, for: List<int>) -> string {
+  var in = slot.in
+  in += 1
+  for x in for { in = x + in * 2 }
+  let trait = [in, find(in).in]
+  if trait.count > in && !(in == 2) { return "$in ${in}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+---
+1:15 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+1:24 error syntax.reserved at `is`: `is` is a keyword and can't be a name
+    fix (Likely): write `is_`
+2:21 error syntax.reserved at `for`: `for` is a keyword and can't be a name
+    fix (Likely): write `for_`
+6:7 error syntax.reserved at `trait`: `trait` is a keyword and can't be a name
+    fix (Likely): write `trait_`
+---
+struct Slot { in_: int, is_: bool }
+func go(slot: Slot, for_: List<int>) -> string {
+  var in_ = slot.in_
+  in_ += 1
+  for x in for_ { in_ = x + in_ * 2 }
+  let trait_ = [in_, find(in_).in_]
+  if trait_.count > in_ && !(in_ == 2) { return "$in_ ${in_}" }
+  return if slot
+    is .in { "a" } else { "b" }
+}
+
+=== the value of nothing, from Rust
+func a() { return .ok(()) }
+func b() { match r { case .ok(()) => run(()); case .error(_) => return () } }
+func c() { return () => 3 }
+---
+1:23 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:31 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `.ok()`
+2:42 error syntax.unexpected at `()`: `()` is not a value, so nothing stands between the parentheses
+    fix (Certain): write `run()`
+2:72 error syntax.unexpected at `()`: `()` is not a value, and `return` needs none here
+    fix (Certain): write `return`
+---
+func a() { return .ok() }
+func b() { match r { case .ok() => run(); case .error(_) => return } }
+func c() { return () => 3 }
+
+=== leaving after two question marks, from Kotlin
+func a(names: List<string>) {
+  let name = names.get(3) ?? return "none"
+  var other = names.get(4)
+    ?? names.first ?? break
+  let twice = f(names.first ?? continue)
+  "${names.get(2) ?? return}"
+}
+---
+2:30 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return "none" }`
+4:23 error syntax.expected at `break`: `??` needs another value, and `break` gives none
+    fix (Certain): write `else { break }`
+5:32 error syntax.expected at `continue`: `??` needs another value, and `continue` gives none
+    note: `continue` can stand in the `else` of a `let`: `let x = … else { continue }`
+6:22 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    note: `return` can stand in the `else` of a `let`: `let x = … else { return }`
 
 === keywords as labels and events
 component A { B(case: 1, on return => c()) }
@@ -2967,6 +3443,42 @@ func f() {
 3:12 error syntax.pattern at `+`: a pattern can't compute a value; compare in a guard: `case x if x == …`
 4:13 error syntax.arm at `e`: expected `=>` or `{` after the pattern, but found `e`
 
+=== patterns of lists, from Rust, Python and JavaScript
+func a(path: List<string>) -> string {
+  match path {
+    case ["users", name] => return name
+    case [first, ..rest] => return first
+    case [first, ...rest] => return first
+    case [_, _, ..] => return ""
+    case [] => return ""
+    case [.a(x), 1..3] => return ""
+  }
+  let [a, b] = xs
+  if let [c] = xs { return c }
+  for [k, v] in all { print(k) }
+}
+---
+3:10 error syntax.pattern at `["users", name]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if items.count == 2, items.get(0) == "users", let name = items.get(1) { … }`.
+4:10 error syntax.pattern at `[first, ..rest]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(1)`.
+5:10 error syntax.pattern at `[first, ...rest]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(1)`.
+6:10 error syntax.pattern at `[_, _, ..]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`. The others are `items.drop(2)`.
+7:10 error syntax.pattern at `[]`: a list can't be taken apart by a pattern
+    note: An empty list is `items.is_empty`.
+8:10 error syntax.pattern at `[.a(x), 1..3]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if let first = items.get(0) { … }`.
+10:7 error syntax.pattern at `[a, b]`: a list can't be taken apart by a pattern
+    note: A tuple is written with parentheses. An item of a list is `items.get(0)`, which is `none` if there is no such place.
+    fix (Likely): use parentheses
+11:10 error syntax.pattern at `[c]`: a list can't be taken apart by a pattern
+    note: `get` gives an item, or `none` if there is no such place: `if items.count == 1, let c = items.get(0) { … }`.
+12:7 error syntax.pattern at `[k, v]`: a list can't be taken apart by a pattern
+    note: A tuple is written with parentheses. An item of a list is `items.get(0)`, which is `none` if there is no such place.
+    fix (Likely): use parentheses
+
 === half a map
 const a = [b: c, d]
 const e = [f, g: h]
@@ -3053,3 +3565,243 @@ const c: float = 1E9
 ---
 1:18 error syntax.number at `1e999`: `1e999` is too large for any number type
 2:18 error syntax.number at `1E999`: `1E999` is too large for any number type
+
+=== blocks as values
+struct Name {
+  text: string
+  computed short: string = {
+    let parts = text.split(" ")
+    return parts.first ?? ""
+  }
+  computed long: string { return text }
+  computed count: int { let n = text.count; n * 2 }
+  computed size: int { if text == "" { 0 } else { 1 } }
+  computed sign: int { if text == "" { return 0 }  return 1 }
+  computed kind: int { if text == "" { return 0 } else { return 1 } }
+  computed other = { text }
+}
+component A {
+  state open { false }
+  "$open"
+}
+func f() -> int {
+  let a = { let b = 2; b + 1 }
+  let c = { for x in xs { g(x) } }
+  return a
+}
+---
+3:28 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+7:25 error syntax.block_value at `{`: `computed` takes a value, `long = …`, and this is a block
+    fix (Likely): write the value without braces
+8:23 error syntax.block_value at `{`: `computed` takes a value, `count = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+9:22 error syntax.block_value at `{`: `computed` takes a value, `size = …`, and this is a block
+    fix (Likely): write the value without braces
+10:22 error syntax.block_value at `{`: `computed` takes a value, `sign = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+11:22 error syntax.block_value at `{`: `computed` takes a value, `kind = …`, and this is a block
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+12:12 error syntax.missing_type at `other`: a computed value of a type needs its type: `other: T`
+12:20 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+15:14 error syntax.block_value at `{`: `state` takes a value, `open = …`, and this is a block
+    fix (Likely): write the value without braces
+19:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+    fix (Likely): put the block into `run`
+20:11 error syntax.block_value at `{`: a block is not a value here
+    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+
+=== properties of drawings and layouts
+draw Bars {
+  property levels: List<float>
+  property gap: px = 2px
+  func paint(canvas: Canvas, size: Size) {}
+}
+layout Steps(gap: px) {
+  property indent: px = 8px
+  func arrange(children: Children, limits: Limits) -> Size = limits.max
+}
+layout Rows() { property gap: px  func arrange(children: Children, limits: Limits) -> Size = limits.max }
+draw Dots {
+  /// How many.
+  property count: int
+  func paint(canvas: Canvas, size: Size) {}
+}
+draw Lines {
+  state x = 1
+  func paint(canvas: Canvas, size: Size) {}
+}
+---
+2:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
+    3:3 and this
+    fix (Certain): move it there
+7:3 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Steps(gap: px, indent: px = 8px)`
+    fix (Certain): move it there
+10:17 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Rows(gap: px)`
+    fix (Certain): move it there
+13:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Dots(count: int)`
+17:3 error syntax.expected at `state`: expected `func`, `spec` or `}`, but found `state`
+
+=== raw string from Rust or Python
+const a = r"\d+$b"
+const c = r#"a "b""#
+---
+1:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): write `#"…"#`
+2:11 error syntax.quotes at `r`: strings have no prefix such as `r`
+    note: In `#"…"#` nothing is special, neither `\` nor `$`.
+    fix (Certain): remove `r`
+---
+const a = #"\d+$b"#
+const c = #"a "b""#
+
+=== raw string without its last mark
+const a = f(#"\d+", b)
+const c = #"say "hi""
+const d = ##"a"#
+---
+1:13 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    fix (Likely): add `#`
+2:11 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    fix (Likely): add `#`
+3:11 error syntax.unclosed_string at `##"`: this string ends with `"##`, which is missing
+    fix (Likely): add `#`
+---
+const a = f(#"\d+"#, b)
+const c = #"say "hi""#
+const d = ##"a"##
+
+=== raw string without an end
+const a = f(#"\d+, b)
+const c = #"""
+  a
+---
+1:13 error syntax.unclosed_string at `#"`: this string ends with `"#`, which is missing
+    note: Text over several lines goes between `#"""` and `"""#`.
+    fix (Likely): add `"#`
+2:11 error syntax.unclosed_string at `#"""`: this string ends with `"""#`, which is missing
+    fix (Likely): add `"""#`
+---
+const a = f(#"\d+, b"#)
+const c = #"""
+  a"""#
+
+=== raw string without its first mark
+const a = "x"#
+const b = #"x"##
+---
+1:14 error syntax.character at `#`: this string ends with more `#` than it starts with
+    fix (Likely): begin it with `#`, too, so that nothing in it is special
+2:16 error syntax.character at `#`: this string ends with more `#` than it starts with
+    fix (Likely): begin it with `#`, too, so that nothing in it is special
+---
+const a = #"x"#
+const b = ##"x"##
+
+=== type parameters where there are none
+draw Picture<S>(position: S) { func paint(canvas: Canvas, size: Size) {} }
+gesture Swipe<T: Equatable>(least: px) { }
+template Plain<T>(a: T) for Card {}
+layout Wide<T> { }
+---
+1:13 error syntax.unexpected at `<S>`: a `draw` has no type parameters
+2:14 error syntax.unexpected at `<T: Equatable>`: a `gesture` has no type parameters
+3:15 error syntax.unexpected at `<T>`: a `template` has no type parameters
+4:12 error syntax.unexpected at `<T>`: a `layout` has no type parameters
+
+=== an arrow for a value
+struct A {
+  x: int
+  computed double: int => x * 2
+}
+const a => 3
+component B { state on: bool => true  computed off => !on }
+---
+3:24 error syntax.missing_value at `=>`: the value of `computed` stands after `=`
+    fix (Certain): write `=`
+5:9 error syntax.missing_value at `=>`: the value of `const` stands after `=`
+    fix (Certain): write `=`
+6:30 error syntax.missing_value at `=>`: the value of `state` stands after `=`
+    fix (Certain): write `=`
+6:52 error syntax.missing_value at `=>`: the value of `computed` stands after `=`
+    fix (Certain): write `=`
+---
+struct A {
+  x: int
+  computed double: int = x * 2
+}
+const a = 3
+component B { state on: bool = true  computed off = !on }
+
+=== private in the wrong place
+struct A {
+  static private func a() -> int = 1
+  fileprivate b: int
+  internal c: int
+  private private d: int
+}
+enum E { private case a }
+trait T { private func f() }
+extend A: T { private func f() {} }
+component C {
+  private property a: int
+  private state b = 1
+  Text("x")
+}
+service s {
+  private consume t
+  private watch a { }
+}
+---
+2:10 error syntax.modifier at `private`: `private` stands in front of the other words
+    fix (Certain): move it there
+3:3 error syntax.visibility at `fileprivate`: a member that only its module knows is `private`, not `fileprivate`
+    fix (Certain): write `private`
+4:3 error syntax.visibility at `internal`: a member that only its module knows is `private`, not `internal`
+    fix (Likely): write `private`
+5:11 error syntax.visibility at `private`: `private` is written twice
+    fix (Certain): remove `private`
+7:10 error syntax.visibility at `private`: a case can't be `private`
+    note: A `match` has to know all cases. A struct with a private field can hold the enum.
+    fix (Likely): remove `private`
+8:11 error syntax.visibility at `private`: what belongs to a trait can't be `private`
+    note: Whoever knows that a type has the trait can use all of it.
+    fix (Likely): remove `private`
+9:15 error syntax.visibility at `private`: what belongs to a trait can't be `private`
+    note: Whoever knows that a type has the trait can use all of it.
+    fix (Likely): remove `private`
+11:3 error syntax.visibility at `private`: a property can't be `private`
+    note: It is there for whoever uses the component. What others don't see is a `state` or `computed`.
+    fix (Likely): remove `private`
+12:3 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
+    fix (Certain): remove `private`
+16:3 error syntax.visibility at `private`: `consume` needs no `private`, because it declares no member
+    fix (Certain): remove `private`
+17:3 error syntax.visibility at `private`: `watch` needs no `private`, because it declares no member
+    fix (Certain): remove `private`
+---
+struct A {
+  private static func a() -> int = 1
+  private b: int
+  private c: int
+  private d: int
+}
+enum E { case a }
+trait T { func f() }
+extend A: T { func f() {} }
+component C {
+  property a: int
+  state b = 1
+  Text("x")
+}
+service s {
+  consume t
+  watch a { }
+}

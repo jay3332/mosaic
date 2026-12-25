@@ -1,0 +1,20 @@
+//! Lookout asks servers and pages again and again whether they are there, and shows it.
+
+import archive.{archive}
+import demo.{DemoArchive, DemoHttp}
+import frame.{Frame}
+import theme.{Harbor}
+
+app Lookout {
+  id = "com.example.lookout"
+  title = "Lookout"
+  theme = Harbor
+  // Invented servers with a past of several months. With `StoredArchive()` in place of these two, the program asks real servers, begins
+  // empty, and keeps what it finds.
+  provide archive = DemoArchive()
+  provide http = DemoHttp()
+
+  route "/*rest" => Frame()
+
+  window Main(width: 1280px, height: 860px, min_width: 320px) { Router() }
+}

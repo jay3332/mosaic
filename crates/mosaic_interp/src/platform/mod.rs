@@ -14,7 +14,7 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use memory::{Files, Memory};
-pub use pictures::{compare_picture, decode_picture};
+pub use pictures::{compare_picture, decode_picture, picture_from};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -105,11 +105,13 @@ pub trait Platform: Any {
     }
 
     /// A picture that is on the screen, or close to it. Give it here if it is at hand, or later to
-    /// [`Runtime::set_picture`](crate::Runtime::set_picture). This decodes files that the program has in memory.
+    /// [`Runtime::set_picture`](crate::Runtime::set_picture). This makes those that the
+    /// program has in memory.
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         let _ = image;
         match source {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Url(_) | Image::Asset(_) => None,
         }
     }
@@ -140,9 +142,21 @@ pub enum Request {
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
     /// Writes a file. The answer is [`Answer::Done`].
-    WriteFile(Str, Vec<u8>),
+    WriteFile {
+        /// Where.
+        path: Str,
+        /// All of its content.
+        data: Vec<u8>,
+        /// Without this, a file that is there stays, and the answer is [`FileFailure::AlreadyExists`].
+        overwrite: bool,
+    },
     /// Removes a file. The answer is [`Answer::Done`].
     RemoveFile(Str),
+    /// Waits until somebody else has changed a file. The answer is [`Answer::Changed`]. What the program itself writes isn't a change, and
+    /// one between two of these isn't lost: compare with how the file was when the program read or wrote it last.
+    FileChanged(Str),
+    /// The same for a text that is kept, with [`Platform::stored`] and [`Platform::store`].
+    StoredChanged(Str),
     /// Names of what is in a folder. The answer is [`Answer::Names`].
     ListFolder(Str),
     /// Lets the person choose files. The answer is [`Answer::Files`].
@@ -161,7 +175,7 @@ pub enum Request {
         /// The rest.
         text: Str,
     },
-    /// Hands something to another app. The answer is [`Answer::Agreed`].
+    /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
         /// What.
         text: Str,
@@ -190,16 +204,31 @@ pub enum Answer {
     Bytes(Result<Vec<u8>, FileFailure>),
     /// Nothing but whether it worked.
     Done(Result<(), FileFailure>),
+    /// Somebody else has changed what was waited for.
+    Changed,
     /// Names in a folder.
     Names(Result<Vec<Str>, FileFailure>),
     /// Files that were chosen: names, media types and contents.
     Files(Vec<(Str, Str, Vec<u8>)>),
     /// Whether it happened, and the person didn't change their mind.
     Agreed(bool),
+    /// What became of something that was to be shared.
+    Shared(Sharing),
     /// Text, if there is some.
     Text(Option<Str>),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
+}
+
+/// How sharing ended, in the order of the cases of the library's `ShareResult`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sharing {
+    /// Another app has it.
+    Shared,
+    /// It is on the clipboard, because the system has nothing for sharing.
+    Copied,
+    /// The person changed their mind.
+    Cancelled,
 }
 
 /// An answer to an HTTP request.
@@ -231,6 +260,8 @@ pub enum FileFailure {
     NotFound,
     /// It isn't allowed.
     Denied,
+    /// Something is there, and may not be overwritten.
+    AlreadyExists,
     /// Anything else, for people.
     Other(String),
 }

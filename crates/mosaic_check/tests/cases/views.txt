@@ -192,7 +192,7 @@ component Page {
 >>   fix (likely): use `item.id` to tell the items apart: 12:22 `` -> ` key item.id`
 >> view.key 13:5 `for item in items`: this shows `Around`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 13:22 `` -> ` key item.id`
->> view.key 14:5 `for item in items`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>> view.key 14:5 `for item in items`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 14:22 `` -> ` key item.id`
 >> view.key 16:5 `for item in items`: this shows a view with `enter`, which moves when it comes or goes, and nothing says which item it belongs to
 >>   fix (likely): use `item.id` to tell the items apart: 16:22 `` -> ` key item.id`
@@ -306,7 +306,7 @@ component Page {
   }
 }
 >> warning name.unused 6:9 `unused`: nothing uses the name `unused`
->>   fix (certain): use `_` where a value isn't needed: 6:9 `unused` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 6:9 `unused` -> `_`
 >> warning name.unused 7:12 `x`: nothing uses the name `x`
 >>   fix (certain): only test whether there is a value: 7:8 `let x = items.first` -> `items.first != none`
 >> name.unknown 8:5 `nothing`: there is no name `nothing` here
@@ -314,6 +314,7 @@ component Page {
 >>   note: a value that is there has no case of its own: `case x` takes it, and `case none` is for the other
 >>   fix (certain): leave out the case: 9:30 `some(first)` -> `first`
 >> name.unknown 9:65 `first`: there is no name `first` here
+>>   9:35 `first`: this `first` is only known in its block
 
 ## one name for several things
 component Page {
@@ -412,3 +413,176 @@ component Rooms {
     Button(on click => chosen = "z") { "z" }
   }
 }
+
+## a view after `&&`
+struct User { name: string }
+component A {
+  property user: User?
+  property count: int
+  property names: List<string>
+  property ready: bool
+  Column {
+    count > 3 && Text("many")
+    ready && count > 3 && (Text("both"))
+    user && Text(user.name)
+    user && Text("The user")
+    !user && "nobody"
+    names.count && "some"
+    names.first && Text(names[0])
+    names.count > 0 && Text(names[0])
+    count > 3 || Text("few")
+    ready && count > 3
+  }
+}
+>> view.type 8:5 `count > 3 && Text("many")`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 8:5 `count > 3 && ` -> `if count > 3 { `, 8:30 `` -> ` }`
+>> view.type 9:5 `ready && count > 3 && (Text("both"))`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 9:5 `ready && count > 3 && (` -> `if ready && count > 3 { `, 9:40 `)` -> ` }`
+>> view.type 10:5 `user && Text(user.name)`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 10:5 `user && ` -> `if let user = user { `, 10:28 `` -> ` }`
+>> view.type 11:5 `user && Text("The user")`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 11:5 `user && ` -> `if user != none { `, 11:29 `` -> ` }`
+>> view.type 12:5 `!user && "nobody"`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 12:5 `!user && ` -> `if !user { `, 12:22 `` -> ` }`
+>> type.operator 12:6 `user`: `!` works on a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is no value: 12:5 `!user` -> `user == none`
+>> view.type 13:5 `names.count && "some"`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 13:5 `names.count && ` -> `if names.count != 0 { `, 13:26 `` -> ` }`
+>> view.type 14:5 `names.first && Text(names[0])`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 14:5 `names.first && ` -> `if names.first != none { `, 14:34 `` -> ` }`
+>> view.type 15:5 `names.count > 0 && Text(names[0])`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 15:5 `names.count > 0 && ` -> `if names.count > 0 { `, 15:38 `` -> ` }`
+>> view.type 16:5 `count > 3 || Text("few")`: `||` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 16:5 `count > 3 || ` -> `if !(count > 3) { `, 16:29 `` -> ` }`
+>> view.type 17:5 `ready && count > 3`: this is a `bool`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 17:5 `ready && count > 3` -> `"${ready && count > 3}"`
+
+## optional values as conditions
+struct User { name: string }
+component A {
+  state user: User? = none
+  state name: string? = none
+  Column {
+    if user { Text(user.name) } else { "nobody" }
+    if user { "The user" }
+    if !user { "nobody" }
+    if name { "Hello $name" }
+    if name { Card(name: "x") }
+    Row(on click => { if user { user = none } if user && name { name = none } }) { "Clear" }
+  }
+}
+component Card { property name: string; "$name" }
+func f(xs: List<int>, best: int?) -> int {
+  if best { return best }
+  if !xs.count { return 0 }
+  var rest = best
+  while rest { rest = none }
+  return 1
+}
+>> type.mismatch 6:8 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): take its value if there is one: 6:8 `` -> `let user = `
+>> type.mismatch 7:8 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 7:12 `` -> ` != none`
+>> type.operator 8:9 `user`: `!` works on a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is no value: 8:8 `!user` -> `user == none`
+>> type.mismatch 9:8 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): take its value if there is one: 9:8 `` -> `let name = `
+>> type.mismatch 10:8 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): test whether there is a value: 10:12 `` -> ` != none`
+>> type.mismatch 11:26 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 11:30 `` -> ` != none`
+>> type.mismatch 11:50 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 11:54 `` -> ` != none`
+>> type.mismatch 11:58 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): test whether there is a value: 11:62 `` -> ` != none`
+>> type.mismatch 16:6 `best`: a condition is a `bool`, and this is an `int?`
+>>   fix (likely): take its value if there is one: 16:6 `` -> `let best = `
+>> type.mismatch 17:6 `!xs.count`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 17:6 `!xs.count` -> `xs.count == 0`
+>> type.mismatch 19:9 `rest`: a condition is a `bool`, and this is an `int?`
+>>   fix (likely): test whether there is a value: 19:13 `` -> ` != none`
+
+## views that are told whether they are open
+component A {
+  state is_open = false
+  property details: int?
+  Column {
+    Dialog(title: "a", open: is_open, on close => is_open = false) { "b" }
+    Dialog(title: "a", isOpen: bind is_open, on close => is_open = false) { "b" }
+    Sheet(open: details != none, on close => is_open = false) { "b" }
+    Card(visible: is_open)
+  }
+}
+component Card { "card" }
+>> component.unknown_argument 5:24 `open`: `Dialog` has no property `open`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 6:24 `isOpen`: `Dialog` has no property `isOpen`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 7:11 `open`: `Sheet` has no property `open`
+>>   note: show a view only sometimes with `if`: `if details != none { Sheet(…, on close => …) }`
+>> component.unknown_argument 8:10 `visible`: `Card` has no property `visible`
+>>   note: show a view only sometimes with `if`: `if is_open { Card(…) }`
+
+## links that lead nowhere
+component Card {
+  property href: string
+  property to: string = "x"
+  Text(to, href: href)
+}
+component Main {
+  property id: string
+  property on: bool
+  consume window
+  Column {
+    Text { Span("a", href: "#") }
+    Text { Span("a", href: "about") }
+    Text { Span("a", href: "example.org/a") }
+    Text { Span("a", href: "javascript:void(0)") }
+    Link("a", href: "about")
+    Link("a", href: "about/$id")
+    Link("a", href: "$id/a")
+    Card(href: "#", to: "y")
+    Text("a", href: if on { "#a" } else { "/b" })
+    Text("a", href: "")
+    Text("a", href: "/a")
+    Text("a", href: "https://$id")
+    Text("a", href: "http$id")
+    Text("a", href: "ftp://$id")
+    Text("a", href: "a\u{62}")
+    Button(on click => window.open_url("/about")) { "a" }
+    Button(on click => window.open_url("example.org")) { "a" }
+    Button(on click => window.open_url("about")) { "a" }
+    Button(on click => window.open_url("https://example.org")) { "a" }
+  }
+}
+>> warning link.nowhere 11:28 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 12:28 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 12:29 `about` -> `/about`
+>> warning link.nowhere 13:28 `"example.org/a"`: `"example.org/a"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org/a"`: 13:29 `example.org/a` -> `https://example.org/a`
+>> warning link.nowhere 14:28 `"javascript:void(0)"`: `"javascript:void(0)"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 15:21 `"about"`: `"about"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"/about"`: 15:22 `about` -> `/about`
+>> warning link.nowhere 16:21 `"about/$id"`: `"about/$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): begin with `/about/`: 16:22 `about/` -> `/about/`
+>> warning link.nowhere 18:16 `"#"`: `"#"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 19:29 `"#a"`: `"#a"` leads nowhere
+>>   note: a `Button` with `on click` does something without leading anywhere
+>> warning link.nowhere 24:21 `"ftp://$id"`: `"ftp://$id"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 25:21 `"a\u{62}"`: `"a\u{62}"` leads nowhere
+>>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>> warning link.nowhere 26:40 `"/about"`: `"/about"` is a place in the program, and `open_url` opens what is outside
+>>   note: `router.push(…)` shows a place in the program
+>> warning link.nowhere 27:40 `"example.org"`: `"example.org"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
+>>   fix (likely): write `"https://example.org"`: 27:41 `example.org` -> `https://example.org`
+>> warning link.nowhere 28:40 `"about"`: `"about"` leads nowhere
+>>   note: an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`

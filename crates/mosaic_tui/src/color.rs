@@ -73,6 +73,18 @@ pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
     is_within(line, fill, 70)
 }
 
+/// Whether a color has a hue that a surface doesn't have. That is how things are chosen or marked in most designs, often
+/// with a color that is nearly as bright.
+pub(crate) fn is_tinted(color: u32, surface: u32) -> bool {
+    let hue = |color: u32| {
+        let all = channels(color);
+        let mean = all.iter().sum::<i32>() / 3;
+        all.map(|v| v - mean)
+    };
+    let (a, b) = (hue(color), hue(surface));
+    (0..3).any(|n| (a[n] - b[n]).abs() >= 12)
+}
+
 fn is_within(a: u32, b: u32, most: i32) -> bool {
     let (a, b) = (channels(a), channels(b));
     (0..3).all(|n| (a[n] - b[n]).abs() <= most)
@@ -114,7 +126,8 @@ pub(crate) fn ansi(color: u32) -> u8 {
         return match bright {
             ..38 => 0,
             38..128 => 8,
-            128..216 => 7,
+            // A field on white is a little brighter than this gray, but as white as the page it would be lost.
+            128..230 => 7,
             _ => 15,
         };
     }
@@ -125,6 +138,26 @@ pub(crate) fn ansi(color: u32) -> u8 {
     // Yellow is brown when dark, and blue is hard to read then.
     let light = most > 215 || bright > 140;
     if light { hue + 8 } else { hue }
+}
+
+/// One of the 16 for letters in front of another, instead of one that can't be read there in many terminals: the other form
+/// of the same color if that helps, or else black or white.
+pub(crate) fn readable(letters: u8, behind: u8) -> u8 {
+    match (behind, letters) {
+        // Dark red, blue and magenta are too dark on black. Dark gray is what is meant to be quiet.
+        (0, 0) => 8,
+        (0, 1 | 4 | 5) => letters + 8,
+        (0, _) => letters,
+        // On white, all light ones are too light, and yellow always is. On light gray, only the darkest are good.
+        (15, 9 | 10 | 12..=14) => letters - 8,
+        (7, 9 | 12 | 13) => letters - 8,
+        (15, 2 | 6) | (7 | 15, 0 | 1 | 4 | 5 | 8) => letters,
+        (7 | 15, 7 | 15) => 8,
+        (1 | 4 | 5 | 8, 7 | 10 | 11 | 14 | 15) => letters,
+        (8, 8) => 7,
+        (1 | 4 | 5 | 8 | 9 | 12 | 13, _) => 15,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -165,6 +198,31 @@ mod tests {
                 found <= best * 3 + 900,
                 "{color:08x}: {found} instead of {best}"
             );
+        }
+    }
+
+    #[test]
+    fn tints() {
+        for soft in [
+            0xdbea_feff,
+            0xfee2_e2ff,
+            0xdcfc_e7ff,
+            0xfef3_c7ff,
+            0x172b_4dff,
+        ] {
+            for surface in [0xffff_ffff, 0x1212_12ff, 0xfdf6_e3ff, 0x0f17_2aff] {
+                // Where it has the same hue, it must be told by how bright it is.
+                let is_told = is_tinted(soft, surface) || stands_out(soft, surface);
+                assert!(is_told, "{soft:08x} on {surface:08x}");
+            }
+        }
+        // Another surface of the same design has the same hue.
+        for (a, b) in [
+            (0x1e29_3bff, 0x0f17_2aff),
+            (0xeee8_d5ff, 0xfdf6_e3ff),
+            (0x2727_2aff, 0x0909_0bff),
+        ] {
+            assert!(!is_tinted(a, b), "{a:08x} on {b:08x}");
         }
     }
 

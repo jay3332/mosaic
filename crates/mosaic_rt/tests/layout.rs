@@ -72,7 +72,8 @@ fn structs_are_the_same_in_c() {
         weight,
         tracking,
         italic,
-        tabular
+        tabular,
+        ligatures
     );
     same!(out, abi::Stop, "mos_stop_at", color, at);
     same!(out, abi::Paint, "mos_paint", tag, value = "as");
@@ -125,7 +126,16 @@ fn structs_are_the_same_in_c() {
         with_parent
     );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
-    same!(out, abi::Icon, "mos_icon", name, size, path, stroke);
+    same!(
+        out,
+        abi::Icon,
+        "mos_icon",
+        name,
+        size,
+        path,
+        stroke,
+        fill_rule
+    );
     same!(
         out,
         abi::Modifiers,
@@ -283,11 +293,19 @@ fn structs_are_the_same_in_c() {
         light_theme,
         dark_theme,
         terminal_theme,
+        terminal_dark_theme,
         fidelity,
         optimize,
         renderer,
         enter_motion,
-        exit_motion
+        exit_motion,
+        surface_token,
+        settle_token,
+        color_token,
+        font_token,
+        focus_token,
+        push,
+        travelled
     );
     same!(
         out,

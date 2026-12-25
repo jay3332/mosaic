@@ -6,6 +6,8 @@
 //!
 //! - **A function** outside of components gets one more parameter, the last one, if it or something that it calls needs the locale. Calls
 //!   pass on theirs.
+//!   If everything is kept ([`crate::mono::MonoOptions::keep_all`]), tools may call every function by its id. Then a function stays as it was
+//!   written, with the program's own language, and the calls in the program go to a copy of it.
 //! - **A lambda** outside of components gets one more captured value: it has the locale of the place where it is written.
 //! - **A constant** that needs it becomes a function, because it has a value for each locale.
 //! - **A component** and its functions read a cell. That is the fact `locale` about the surroundings ([`CellKind::Environment`]), which changes
@@ -14,6 +16,8 @@
 //! - **What is written inside of `provide locale = … { }`** has the value given there, which is kept in a `let` in front of it.
 //! - **Everything else**, such as the defaults of other contexts and tests, has the program's own language. A test `with { locale: … }` has
 //!   that one.
+
+mod words;
 
 use std::collections::HashMap;
 
@@ -26,6 +30,8 @@ use crate::{
     visit::{Visitor, VisitorMut, read, write},
 };
 
+pub use words::words;
+
 /// The intrinsic that a mention of `locale` calls, a function that gives a `Locale` of the standard library. There is none after
 /// [`crate::mono`].
 pub const CURRENT: &str = "locale.current";
@@ -36,8 +42,8 @@ pub const DEFAULT_LANGUAGE: &str = "en";
 /// The name of the context, and of the fact about the surroundings.
 const NAME: &str = "locale";
 
-/// Replaces every call of [`CURRENT`].
-pub(crate) fn resolve(program: &mut Program) {
+/// Replaces every call of [`CURRENT`]. With `keep_ids` a function that somebody has the id of keeps its parameters.
+pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
     let current: BitSet = (program.funcs.iter_enumerated())
         .filter(|(_, f)| is_current(f))
         .map(|(id, _)| id.index())
@@ -45,7 +51,10 @@ pub(crate) fn resolve(program: &mut Program) {
     let Some(ty) = (current.iter().next()).map(|f| program.funcs.raw[f].ret) else {
         return;
     };
-    let mentions = mentions(program, &current);
+    let mut mentions = self::mentions(program, &current);
+    if keep_ids && copy_named(program, &mentions.funcs) {
+        mentions = self::mentions(program, &current);
+    }
     let mut pass = Pass {
         ty,
         optional: program.types.intern(Ty::Optional(ty)),
@@ -60,6 +69,32 @@ pub(crate) fn resolve(program: &mut Program) {
         .map(|(id, _)| id);
     pass.components(program, context);
     pass.everything_else(program, context);
+}
+
+/// Makes copies of functions, which take over all their uses in the program. Whether there are any.
+fn copy_named(program: &mut Program, funcs: &BitSet) -> bool {
+    struct Move(HashMap<FuncId, FuncId>);
+    impl VisitorMut for Move {
+        fn expr(&mut self, e: &mut Expr) {
+            if let ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) =
+                &mut e.kind
+            {
+                *id = self.0.get(id).copied().unwrap_or(*id);
+            }
+            write::walk_expr(self, e);
+        }
+    }
+    let mut copies = HashMap::new();
+    for id in funcs.iter().map(FuncId::new) {
+        // What captures something is a lambda, and nobody outside can call that.
+        if program.funcs[id].captures == 0 {
+            let copy = program.funcs[id].clone();
+            copies.insert(id, program.funcs.push(copy));
+        }
+    }
+    let found = !copies.is_empty();
+    write::walk_program(&mut Move(copies), program);
+    found
 }
 
 fn is_current(f: &Func) -> bool {
@@ -113,7 +148,7 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
         fn func(&mut self, _: &Func) {}
     }
 
-    let mut fixed: BitSet = program.tests.iter().map(|t| t.func.index()).collect();
+    let mut fixed = BitSet::new();
     for f in (program.refined.iter().map(|r| r.condition))
         .chain(program.opaques.iter().filter_map(|o| o.close))
     {
@@ -153,8 +188,14 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
     while let Some(what) = todo.pop() {
         todo.extend(walk.by[what].iter().filter(|by| found.insert(**by)));
     }
+    // What nobody here calls is called by the runtime, which only knows the arguments that were written.
+    let mut funcs = BitSet::new();
+    for id in found.iter().filter(|i| *i < count) {
+        let is_used = walk.called.contains(id) || walk.values.contains(id);
+        if is_used { &mut funcs } else { &mut fixed }.insert(id);
+    }
     Mentions {
-        funcs: found.iter().filter(|i| *i < count).collect(),
+        funcs,
         constants: found.iter().filter_map(|i| i.checked_sub(count)).collect(),
         called: walk.called,
         values: walk.values,
@@ -462,6 +503,7 @@ impl Pass {
             locals: IndexVec::from_iter([self.new_local(span)]),
             expr: Expr::new(ExprKind::Match(Box::new(given), arms), self.ty, span),
             deps: BitSet::new(),
+            needs_size: false,
         })
     }
 

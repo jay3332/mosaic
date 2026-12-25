@@ -3,10 +3,14 @@
 //! Generating the text for something adds the [`Item`]s to a [`Needs`] that this text uses. A file has its functions, and everything
 //! that follows from their needs, and nothing else.
 
-use std::collections::HashSet;
+use crate::maps::HashSet;
 
 use mosaic_base::Symbol;
-use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, StructId, TyId};
+use mosaic_ir::style::StyleId;
+use mosaic_ir::{
+    CellId, CompId, ContextId, EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, ServiceId,
+    StructId, TokenId, TyId,
+};
 
 /// Something that is made for every type that needs it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -91,6 +95,8 @@ pub enum Item {
     Cases(EnumId),
     /// A string that is written in the program.
     Text(Symbol),
+    /// The tables of the program's languages.
+    Languages,
     /// A function.
     Func(FuncId),
     /// A function as a value without captures.
@@ -109,12 +115,48 @@ pub enum Item {
     Accepts(RefinedId),
     /// The function that calls a foreign one.
     Extern(FuncId),
+    /// The function that foreign code calls for function values of this type.
+    Callback(TyId),
     /// The function that closes a handle of a library in Rust or JavaScript.
     Close(OpaqueId),
     /// The kind of an operation of the platform that gives this type.
     Operation(TyId),
     /// How `map_async` calls a function of this type with items of a list.
     MapAsync(TyId),
+    /// The names of the structs of a component.
+    InstName(CompId),
+    /// The structs of a component: its instances and blocks.
+    Inst(CompId),
+    /// The functions of a component, or of the block of its views with this number.
+    Frame(CompId, u32),
+    /// The function that gives a computed cell.
+    Computed(CompId, CellId),
+    /// The function that gives a property of a component another value.
+    Setter(CompId, CellId),
+    /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
+    Shown(CompId, u32),
+    /// The style of the box that stands in for the root view of a component while its size isn't known.
+    StandIn(CompId),
+    /// How a component is shown as a view value.
+    Made(CompId),
+    /// The function that finds a service for an instance, or makes the one of the whole program.
+    Service(ServiceId),
+    /// The functions of a service that has several implementations.
+    Calls(ServiceId),
+    /// The same as a table, for one implementation.
+    Table(CompId),
+    /// What is known about a context where it is used.
+    Context(ContextId),
+    /// A static style.
+    Style(StyleId),
+    /// The values of a token in every theme, for code.
+    Token(TokenId),
+    /// The description of the program for the library, and its `main`.
+    App,
+    /// The function that gives the view of a route.
+    Routes,
+    /// The numbers of the tokens that styles and nodes name.
+    Tokens,
 }
 
 /// What a list is made of.
@@ -143,12 +185,6 @@ impl Needs {
     /// Whether something needs `item` already.
     pub fn has(&self, item: Item) -> bool {
         self.seen.contains(&item)
-    }
-    /// Takes back what [`Self::add`] did.
-    pub fn remove(&mut self, item: Item) {
-        if self.seen.remove(&item) {
-            self.list.retain(|i| *i != item);
-        }
     }
     /// Every item once.
     pub fn iter(&self) -> impl Iterator<Item = Item> + '_ {

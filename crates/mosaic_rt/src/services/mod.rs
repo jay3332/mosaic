@@ -9,6 +9,8 @@ pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod storage;
 pub(crate) mod tell;
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
+pub(crate) mod watch;
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;
@@ -17,13 +19,15 @@ pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod dl;
 
+use mosaic_abi::Address;
+
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_new, keep};
 use crate::nodes::Number;
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
-use crate::ops::{Answer, finish};
+use crate::ops::{Answer, Sharing, finish};
 use crate::runtime::{Focus, with};
 
 /// Something that only the front can do.
@@ -94,19 +98,12 @@ pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
         Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
-        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
+        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
+        Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
         Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) | Wish::Copy(_) => {}
     }
-}
-
-/// Whether a program may open this address: only what a browser, a mail program or a phone does.
-pub(crate) fn is_harmless(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, rest)| {
-        let known = ["http", "https", "mailto", "tel"];
-        !rest.is_empty() && known.iter().any(|other| scheme.eq_ignore_ascii_case(other))
-    })
 }
 
 // The functions of mosaic.h. Those that borrow strings are only called with strings of the program.
@@ -161,7 +158,7 @@ pub extern "C" fn mos_window_close() {
 pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
     // SAFETY: the caller promises it.
     let url = unsafe { borrow(url) };
-    if is_harmless(url) {
+    if Address::is_outside(url) {
         wish(Wish::OpenUrl(url.to_owned()));
     }
 }
@@ -269,15 +266,6 @@ pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextR
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_harmless_addresses() {
-        assert!(is_harmless("https://example.org"));
-        assert!(is_harmless("MAILTO:a@example.org"));
-        for bad in ["file:///etc/passwd", "sms:1", "javascript:x", "https:", "x"] {
-            assert!(!is_harmless(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn text_that_is_shared() {

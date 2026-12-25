@@ -3,8 +3,8 @@
 use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
 
-use super::cascade::{Cascade, Context};
-use super::layout::Form;
+use super::cascade::{AROUND, Cascade, Context};
+use super::form::Form;
 use super::rules::Classes;
 use super::symbol::{Owner, Symbol, Symbols};
 use super::text::number;
@@ -400,7 +400,7 @@ impl Selectors<'_, '_, '_> {
             } else if own.is_empty() {
                 own = "*".into();
             }
-            let steps = "*>".repeat(self.web.form(id).content());
+            let steps = "*>".repeat(self.web.steps_to(id, view));
             out.before = format!("{}{own}>{steps}", around.before);
         }
         Some(out)
@@ -434,7 +434,7 @@ impl Selectors<'_, '_, '_> {
             }
         }
         let compound = self.compound(to, &simple, None, switch)?;
-        let steps = "*>".repeat(self.web.form(from).content());
+        let steps = "*>".repeat(self.web.steps_to(from, to));
         let way = format!("{steps}{}{}", self.marker(to), compound.after);
         let mut ways = vec![(way, Inside::default())];
         for (own, inside, holds) in others {
@@ -581,6 +581,9 @@ impl Selectors<'_, '_, '_> {
             if context.parents.is_empty() {
                 return vec![Classes::COLUMN];
             }
+            if context.is_boxed {
+                return vec![AROUND];
+            }
             let of = |view: &ViewId| self.cascade.place_by_classes(*view).parent;
             context.parents.iter().map(of).collect()
         };
@@ -612,7 +615,8 @@ impl Selectors<'_, '_, '_> {
                 names.push("body>".to_string());
             }
             for view in &context.parents {
-                let steps = "*>".repeat(self.web.form(*view).content());
+                let steps = self.web.form(*view).content() + usize::from(context.is_boxed);
+                let steps = "*>".repeat(steps);
                 names.push(format!("{}>{steps}", self.marker(*view)));
             }
         }

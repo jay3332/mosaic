@@ -1,6 +1,6 @@
 //! What can't be hit, reached or named, and focus rings that can't be seen.
 
-use mosaic_abi::{Axis, EventId, Interaction, NodeKind, PropId, Role};
+use mosaic_abi::{Address, Axis, EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
@@ -124,6 +124,22 @@ pub(super) fn nameless(sight: &Sight<'_>, out: &mut Vec<Found>) {
     }
 }
 
+/// Finds links whose address no target follows.
+pub(super) fn lost_links(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for (n, seen) in sight.all.iter().enumerate() {
+        let spans = sight.scene.nodes.children(seen.ix).iter().copied();
+        let spans = spans.filter(|&ix| sight.scene.nodes[ix].kind == NodeKind::Span);
+        for ix in std::iter::once(seen.ix).chain(spans) {
+            let to = sight.scene.value(ix, PropId::Href);
+            if matches!(to, Value::Str(to) if !to.is_empty() && Address::read(&to).is_none()) {
+                let mut found = Found::new(ProblemKind::Link, n, 0.0, 0.0);
+                found.span = (ix != seen.ix).then_some(ix);
+                out.push(found);
+            }
+        }
+    }
+}
+
 /// Whether something in a view can be read out, like a text or a picture with a label.
 fn has_name_inside(sight: &Sight<'_>, n: usize) -> bool {
     (n + 1..sight.all[n].end).any(|at| {
@@ -220,7 +236,10 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
         if seen.is_tilted {
             continue;
         }
-        if let Some((space, cutter)) = ring_cut(sight, n, needed) {
+        // What changes itself with the focus may draw the ring inside.
+        if !asks_for_focus(sight, n)
+            && let Some((space, cutter)) = ring_cut(sight, n, needed)
+        {
             let mut found = Found::new(ProblemKind::FocusRing, n, space.max(0.0), needed);
             found.other = Some(cutter);
             out.push(found.detail(Detail::CutRing));
@@ -244,13 +263,14 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
 
 /// Whether something else than a ring shows where the focus is: a rule of the view, or of one in or around it.
 fn changes_with_focus(sight: &Sight<'_>, n: usize) -> bool {
-    let changes = |at: usize| {
-        let node = sight.node(at);
-        let asks = sight.scene.sheets.stack(node.stack).asks.state;
-        asks & (bit(Interaction::Focused) | bit(Interaction::FocusVisible)) != 0
-            || node.listens(EventId::Focus)
-    };
+    let changes = |at: usize| asks_for_focus(sight, at) || sight.node(at).listens(EventId::Focus);
     (n..sight.all[n].end).any(changes) || sight.around(n).any(changes)
+}
+
+/// Whether a rule of the view depends on its focus.
+fn asks_for_focus(sight: &Sight<'_>, at: usize) -> bool {
+    let asks = sight.scene.sheets.stack(sight.node(at).stack).asks.state;
+    asks & (bit(Interaction::Focused) | bit(Interaction::FocusVisible)) != 0
 }
 
 /// The least space around a view, if that isn't enough for its ring, and what cuts that. `needed` is in px.

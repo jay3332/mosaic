@@ -53,8 +53,10 @@ An #term[extent] says how large a view wants to be along an axis:
 
 A view fills because something inside it does:
 
-- $v$ fills sideways if it is a `Grid` whose columns are a count, `.fit`, or a list with an `fr`; or if it is a `Row`, `Column`, `Box`, `Flow`, `Layer` or vertical `Scroll`, and one of its children asks for a weight as $X$.
-- $v$ fills upright if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll`, and one of its children asks for a weight as $Y$.
+- $v$ fills sideways if it is a `Grid` whose columns are a count, `.fit`, or a list with an `fr`; or if it is a `Row`, `Column`, `Flow`, `Layer` or vertical `Scroll`, and one of its children asks for a weight as $X$.
+- $v$ fills upright if it is a `Row`, `Column`, `Layer` or horizontal `Scroll`, and one of its children asks for a weight as $Y$.
+- A `Box` fills along an axis if it has children and all of them ask for a weight there. If only some do, the others say how large the box is, and those that fill are as large as that.
+- A `Layer` that belongs to a view (#sec("layout-layer")) never fills because of its children.
 
 #example[`Spacer` is a `Box` with `fill: true`. In this row it asks for `1fr`. So the row fills sideways, and is as wide as its parent though nothing says so.
 ```mosaic
@@ -92,7 +94,11 @@ $N(v)$ and $L(v)$ are those of the content. $n(v)$ and $l(v)$ are what $v$ count
 
 Here $c$ goes through the children that aren't a `Layer`, in all of this chapter. "The gaps" are `gap` times the number of children less one. A sum or a largest value of nothing is 0.
 
-If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise $n(c) = "limit"_x (c, N(c))$ and $l(c) = "limit"_x (c, L(c))$. There are two exceptions:
+If `clip` is true, $L(v) = "frame"_x (v)$ for every view but an `Image` or `Icon`: what doesn't fit is cut, so nothing sticks out.
+
+If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise $n(c) = "limit"_x (c, N(c))$ and $l(c) = "limit"_x (c, L(c))$. There are three exceptions:
+
+- In a `Box`, if $X$ is a weight, and $X$ of another child isn't: $n(c) = l(c) = "limit"_x (c, 0)$. The content of a view that fills has no say in how large the box is, unless all children fill.
 
 - In a `Box`, if $X$ isn't a length and `min_width` is set, $l(c) = max("min_width", "frame"_x (c))$.
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
@@ -100,7 +106,14 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 *Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
-*Shrinking.* A view _can be cut short_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that can be cut short and whose $Y$ is `.auto`, `.hug` or a weight.
+*Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
+
+A view _can be cut short_, which means that it can be less high than its content, if one of these is true:
+
+- It holds a scroll.
+- Its `clip` is true, and it isn't an `Image` or `Icon`.
+- It is a `TextInput` with `multiline`, which scrolls what doesn't fit.
+- It is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that can be cut short and whose $Y$ is `.auto`, `.hug` or a weight. In a parent whose main axis isn't vertical, the child must also be stretched (#sec("layout-row-heights")), because otherwise it doesn't follow the height of its parent.
 
 == Row and Column <layout-row>
 
@@ -143,7 +156,7 @@ A row places each child up and down in one of these ways: at the top, in the mid
 
 #algorithm("Placement up and down", takes: [a child $c$ and the `align` of its parent], gives: [a placement])[
   + If $Y$ is a weight: stretched.
-  + If $Y$ is `.auto`, $c$ can be cut short, and `align_self` and `max_height` are unset: stretched.
+  + If $Y$ is `.auto`, $c$ holds a scroll, and `align_self` and `max_height` are unset: stretched.
   + Otherwise the upright part (below) of `align_self`, or if that is unset, of the parent's `align`. But "stretched" becomes "at the top" if $Y$ isn't `.auto`, and "by its baseline" becomes "at the top" if $Y$ is a percentage.
 ]
 
@@ -209,6 +222,7 @@ A column isn't quite a row on its side, because widths come first.
 
 #algorithm("Width alone", takes: [a child $c$, a space $S$, and whether it is stretched], gives: [a width])[
   + If $X$ is a length, let $w$ be that. If it is a percentage $p$, let $w = p S$. If it is a weight, or if it is `.auto` and $c$ is stretched, let $w = S$.
+  + Otherwise, if $c$ is a `Text`, let $w = min(N(c), S)$. A word that is longer than that breaks (#sec("text-overflow")).
   + Otherwise let $w = min(N(c), max(L(c), S))$.
   + The width is $"limit"_x (c, w)$.
 ]
@@ -230,12 +244,12 @@ It is at $x = 0$, at $(S - w) \/ 2$ if that part is "middle", and at $S - w$ if 
   [`fr`], [0 if the column's height is given, otherwise $H(c)$], [$q$], [its weight], [yes],
 )
 
-$q = 0$ if $c$ can be cut short or is an `Icon`, and otherwise $q = min(H(c), M)$. If `min_height` is set, it is $m$.
-In words: in a column only scrolls, and views with a scroll inside, become less high than their content.
+$q = min(h, M)$ if $c$ is a `TextInput` with `multiline`, where $h$ is the height of one line and $"inset"_y$. Otherwise $q = 0$ if $c$ can be cut short or is an `Icon`, and $q = min(H(c), M)$ for all others. If `min_height` is set, it is $m$.
+In words: in a column, only what scrolls or cuts something becomes less high than its content, and what has such a view inside.
 
 Positions follow from `justify` (#sec("layout-justify")). The default of `align` is `.center` for `Row` and `Flow`, and `.stretch` for everything else.
 
-*The outermost view* is laid out as the only child of a `Column` that is as large as the window.
+*The outermost view* is laid out as the only child of a `Column` that is as large as the window. The height of that column is given, so `height: 100%` is the height of the window.
 
 #example[A `Row` that is 320 wide, with `pad: 16px` and `gap: 12px`. Its content box is 288 wide, and 264 are left without the two gaps.
 ```mosaic
@@ -256,13 +270,13 @@ Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are l
 The #term[baseline] of a view is the distance from its top to the line on which text stands. It is defined for a view that has its size, with everything in it in place:
 
 - `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it.
-- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow` or `Grid`, or if there is none, the first child.
+- Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow`, `Grid` or horizontal `Scroll`, or if there is none, the first child.
 - `Scroll`: the same as if it weren't scrolled, but not above the lower edge of its top border, and not below the bottom of its visible part. That counts as at least as high as its padding here.
 - Everything else, a `layout`, and containers without children: the height of the view, that is, its bottom edge. A `Scroll` limits this in the same way.
 
 == Box <layout-box>
 
-A `Box` puts each child into the same cell, its content box. $H$ is the largest own height, and $"inset"_y$.
+A `Box` puts each child into the same cell, its content box. $H$ is the largest own height, and $"inset"_y$. If $Y$ is a weight for some children and isn't for others, those that fill count as $"limit"_y (c, 0)$ instead: they are as high as the others make the box.
 
 Widths are those of "Width alone" in the width of the cell.
 
@@ -273,6 +287,14 @@ Widths are those of "Width alone" in the width of the cell.
 ]
 
 So a child that fills but is limited by `max_height` is placed by the alignment, in the space that it leaves.
+
+#example[Something colored in front of a card. Nothing says how large the box is, so the text does, and the second child covers it exactly. If both filled, the box would fill too.
+```mosaic
+Box(background: color.surface_raised) {
+  Text(name)
+  Box(fill: true, background: color.accent.faded(20%))
+}
+```]
 
 == Grid <layout-grid>
 
@@ -371,6 +393,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent. 
 A `Layer` takes no part in the layout of its parent. It doesn't count as a child there, also not for gaps. Its own children are laid out like those of a `Column` without a gap and `justify`, with its `align`.
 
 *Anchor.* The anchors `.window`, `.window_top` and so on refer to the window. All others except `.pointer` refer to the parent: the view that the layer is directly in, with its box as painted, after scrolling and offsets.
+A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
 
 *Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
 
@@ -406,7 +429,7 @@ A view has a #term[ratio] $rho$, its width divided by its height, in these cases
 
 - `aspect` is set and more than 0: $rho$ is `aspect`, and applies to the whole box.
 - An `Image` whose size is known, without `aspect`: $rho$ is that of the picture, and applies to the content box.
-- An `Icon`: 1, unless `aspect` is set. It applies to the whole box.
+- An `Icon` without `aspect`: 1. It applies to the content box, so `size` is the size of the drawing, and padding comes on top of it.
 
 A ratio counts as at least $10^(-6)$ and at most $10^6$.
 
@@ -458,8 +481,11 @@ They can be used only if the size along that axis can't depend on what the compo
 + If the root view is a call of another component, this must hold for it, with these arguments.
 + The arguments and rules that give the root view $X$, `min_width` or `max_width` don't need `self.width`, neither directly nor through `self.height`; likewise for the height.
 + If the condition or subject of the root statement needs the size, $X$, `min_width` and `max_width` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used.
++ If the root view fills along the main axis of a `Row` or `Flow` that a call of the component stands in, and has no `min_width`, nothing that decides the least width of its content needs `self.width`: such a view is at least as wide as its content (#sec("layout-row")).
 
 `fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about; where it has no effect on an axis, that axis must be fixed in another way.
+
+If a view that fills shares a line of a `Row` or `Flow`, it is at least as wide as its content. So `self.width` may not decide the least width of the content there, unless the root view has a `min_width`.
 
 #error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, and one of these conditions doesn't hold.]
 
@@ -486,8 +512,8 @@ A width or height that `arrange` gives is limited like every length (#sec("layou
 The function is run in three cases:
 
 + For the content widths, with both limits unlimited. $N$ is the width of the result, but at least the largest $l(c)$; if the result is $10^9\/2$ or more, it is the largest $n(c)$ instead. $L$ is the largest $l(c)$. Both get $"inset"_x$.
-+ When its width is known, with that width and an unlimited height. $H$ is the height of the result and $"inset"_y$.
-+ When its height is known and differs from $H$, with both. The places come from the last run.
++ When its width is known, with that width and an unlimited height. $H$ is the height of the result and $"inset"_y$. If that height is $10^9\/2$ or more, it is the largest own height of the children that were placed instead, at the widths that they got.
++ When its height is known, and isn't the one from this result, with both. The places come from the last run.
 
 At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't run, the content is empty and all children are hidden.
 #limit("`layout`s inside each other", "64")[`arrange` runs for at most 64 `layout`s that are inside each other.]
@@ -495,9 +521,29 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 #choice[An implementation may run `arrange` more often, or leave out a run whose result it knows.]
 
 *`draw`.* A call of a `draw` is a view without children. Its content is 0 by 0, so its size comes from its extents, limits and parent.
-`paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas. What it paints isn't cut at the box, unless `clip` says so.
+`paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas (#sec("statements-purity")). What it paints isn't cut at the box, unless `clip` says so.
 
-#error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` none that is called `paint`, or its parameters or its result have other types than above. The names of the parameters are free.]
+A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
+
+- `behind.at(p)` is the color at the place $p$ of the content box of what was painted before the effect. Between the middles of device pixels it is mixed from the four nearest ones. Outside of the content box it is that at the nearest place on its edge.
+- The colors of an effect take the place of what is behind it. Those of other drawings are painted over it, as with `covered`. An `opacity` of the view mixes both with what was there.
+- Something around the effect that has an `opacity` below 100%, a `blur` or a `blend` is painted by itself first, and then as a whole. The effect only sees what is in the innermost such view, and nothing where that is empty yet. This is also so for the `blur` and `blend` of the effect itself, and for its `opacity` if the view paints something else too, such as a `background`. The same holds for `backdrop_blur`.
+- When something behind an effect changes, the effect is painted again.
+- In a terminal, an effect shows nothing, and what is behind it stays.
+
+`pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
+
+#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer or a color takes two. Or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
+
+A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
+
+A pixel whose function stops (#sec("execution-stopping")) doesn't stop the program. In a development build it is `#ff00ff`, and the message and the place are shown. In a release build it is clear.
+
+#stop-rule("gpu.too_long")[The loops of one pixel take more than 65,536 rounds together.]
+
+#choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Where `pixel` runs on the processor, loops may go on for longer.]
+
+#error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
 Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").
 
 *`platform`.* A platform view (#sec("interop")) reports its content widths, its height at a width and its baseline like a `Text`.
@@ -518,3 +564,13 @@ layout Masonry(columns: int, gap: px) {
 }
 ```
 With an unlimited width it returns that width, so its natural width is that of its widest child.]
+
+#example[Everything behind it seen through waves.
+```mosaic
+draw Water(time: Duration, height: px = 4px) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let push = height * (at.y / 12px + time / 300ms).sin()
+    return behind.at(Point(at.x + push, at.y))
+  }
+}
+```]

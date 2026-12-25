@@ -3,6 +3,8 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
+use super::edit::after_blanks;
+use super::git::without_password;
 use super::names::{is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
 use super::version::Version;
@@ -23,6 +25,8 @@ pub struct Manifest {
     pub source: String,
     /// The value of `source` if it is written, and otherwise the start of the file.
     pub source_span: Span,
+    /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
+    pub language: Option<(String, Span)>,
     /// `[dependencies]`, in the order of the file.
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
@@ -72,6 +76,8 @@ pub enum Source {
 /// folders = ["/usr/local/lib"]
 /// static = false
 /// ```
+///
+/// In a package from a repository, all paths stay inside of it, so that one can't have the last of these.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Link {
     /// The name after `link`.
@@ -113,19 +119,35 @@ pub struct LinkSettings {
     pub is_static: Option<bool>,
 }
 
+impl Link {
+    /// All paths, for whatever platform.
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
+        let targets = self.targets.iter().map(|(_, settings)| settings);
+        [&self.settings]
+            .into_iter()
+            .chain(targets)
+            .flat_map(|settings| [&settings.include, &settings.folders, &settings.sources])
+            .flatten()
+            .map(String::as_str)
+    }
+}
+
 /// Reads a `mosaic.toml`. What is missing or wrong is reported, and has a value that lets the rest go on.
 pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let (table, errors) = toml::read(file, text);
-    let mut reader = Reader { errors };
-    let manifest = reader.manifest(&table, Span::new(file, 0, 0));
+    let mut reader = Reader { text, errors };
+    // The mark that some editors put in front of UTF-8 stays in front.
+    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let manifest = reader.manifest(&table, Span::new(file, start, start));
     (manifest, reader.errors)
 }
 
-struct Reader {
+struct Reader<'t> {
+    text: &'t str,
     errors: Vec<Diagnostic>,
 }
 
-impl Reader {
+impl Reader<'_> {
     fn manifest(&mut self, table: &Table, start: Span) -> Manifest {
         let has_errors = !self.errors.is_empty();
         let mut manifest = Manifest {
@@ -133,6 +155,7 @@ impl Reader {
             version: Version::default(),
             source: "src".into(),
             source_span: start,
+            language: None,
             dependencies: Vec::new(),
             links: Vec::new(),
         };
@@ -157,6 +180,10 @@ impl Reader {
                     if let Some(path) = self.inner_path(value) {
                         manifest.source = path;
                     }
+                }
+                "language" => {
+                    let tag = self.string(value).map(str::to_owned);
+                    manifest.language = tag.map(|tag| (tag, value.span));
                 }
                 "dependencies" => {
                     if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
@@ -188,7 +215,14 @@ impl Reader {
                 }
                 _ => self.unknown(
                     entry,
-                    &["name", "version", "source", "dependencies", "link"],
+                    &[
+                        "name",
+                        "version",
+                        "source",
+                        "language",
+                        "dependencies",
+                        "link",
+                    ],
                 ),
             }
         }
@@ -232,17 +266,19 @@ impl Reader {
     /// `whole`: all three numbers are needed.
     fn version(&mut self, value: &Value, whole: bool) -> Option<Version> {
         let text = match &value.kind {
-            toml::Kind::Str(text) => text.clone(),
-            toml::Kind::Int(number) => number.to_string(),
-            toml::Kind::Float(number) => format!("{number:?}"),
-            _ => String::new(),
+            toml::Kind::Str(text) => text,
+            // As it is written: the numbers 2.10 and 2.1 are the same, and the versions aren't.
+            toml::Kind::Int(_) | toml::Kind::Float(_) => {
+                &self.text[value.span.start as usize..value.span.end as usize]
+            }
+            _ => "",
         };
         let form = if whole { "`\"2.1.0\"`" } else { "`\"2.1\"`" };
         let read = Version::parse_short(text.trim());
         let is_string = value.as_str().is_some();
         if let Some(version) = read
             && is_string
-            && (!whole || Version::parse(&text).is_some())
+            && (!whole || Version::parse(text).is_some())
         {
             return Some(version);
         }
@@ -315,10 +351,14 @@ impl Reader {
         };
         let count = self.errors.len();
         let (mut path, mut git, mut version) = (None, None, None);
+        let mut key = entry.span;
         for part in &table.entries {
             match &*part.key {
                 "path" => path = self.string(&part.value).map(|text| (text, part.value.span)),
-                "git" => git = self.string(&part.value).map(|text| (text, part.value.span)),
+                "git" => {
+                    key = part.span;
+                    git = self.string(&part.value).map(|text| (text, part.value.span));
+                }
                 "version" => {
                     let read = self.version(&part.value, false);
                     version = read.map(|version| (version, part.value.span));
@@ -349,9 +389,20 @@ impl Reader {
             }
             (None, Some((url, span)), Some((version, version_span))) => {
                 if !is_address(url) {
-                    let message = format!("`{url}` isn't the address of a repository");
-                    let error = Diagnostic::error(CODE, span, message)
-                        .note("Addresses start with `https://`, `ssh://`, `git@` or `file://`. For a folder, use `path`.");
+                    let error = if let Some((message, better)) = instead(url) {
+                        let title = format!("write `{better}`");
+                        Diagnostic::error(CODE, span, message).fix(
+                            FixStatus::Likely,
+                            title,
+                            span,
+                            quote(&better),
+                        )
+                    } else {
+                        let shown = without_password(url);
+                        let message = format!("`{shown}` isn't the address of a repository");
+                        Diagnostic::error(CODE, span, message)
+                            .note("Addresses start with `https://`, `ssh://`, `git@` or `file:///`. For a folder, use `path`.")
+                    };
                     self.errors.push(error);
                     return None;
                 }
@@ -362,13 +413,11 @@ impl Reader {
                 }
             }
             (None, Some((_, span)), None) => {
-                let error =
-                    Diagnostic::error(CODE, entry.span, format!("`{name}` has no `version`")).fix(
-                        FixStatus::Likely,
-                        "add a version",
-                        span.at_end(),
-                        ", version = \"1.0\"",
-                    );
+                let mut error =
+                    Diagnostic::error(CODE, entry.span, format!("`{name}` has no `version`"));
+                if let Some((place, text)) = self.after(entry, key, span, "version = \"1.0\"") {
+                    error = error.fix(FixStatus::Likely, "add a version", place, text);
+                }
                 self.errors.push(error);
                 return None;
             }
@@ -397,6 +446,40 @@ impl Reader {
             span: entry.span,
             source,
         })
+    }
+
+    /// Where another key of a table can be added after one that is there, and the text for it. A table can be `{ … }`, have
+    /// a header, or have its name in front of each key: `charts.git = …`.
+    fn after(&self, table: &Entry, key: Span, value: Span, new: &str) -> Option<(Span, String)> {
+        let (before, after) = (
+            &self.text[..key.start as usize],
+            &self.text[value.end as usize..],
+        );
+        let front = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+        let line = after.split_inclusive('\n').next().unwrap_or_default();
+        // Only between braces.
+        if after[after_blanks(after, 0)..].starts_with([',', '}']) {
+            let line_break = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            let line = line[..line.len() - line_break.len()].strip_prefix(',');
+            let line = line.filter(|line| line.trim().is_empty() || line.trim().starts_with('#'));
+            // It gets a line of its own below the other one, if the comma for that is there.
+            if let Some(line) = line
+                && !front.contains(['{', ','])
+            {
+                let end = value.end + 1 + line.len() as u32;
+                let place = Span::new(value.file, end, end);
+                return Some((place, format!("{line_break}{front}{new},")));
+            }
+            let is_here = table.value.span.start <= key.start && value.end <= table.value.span.end;
+            return is_here.then(|| (value.at_end(), format!(", {new}")));
+        }
+        let (line, line_break) = match line.trim_end_matches('\n').strip_suffix('\r') {
+            Some(line) => (line, "\r\n"),
+            None => (line.trim_end_matches('\n'), "\n"),
+        };
+        let end = value.end + line.len() as u32;
+        let place = Span::new(value.file, end, end);
+        Some((place, format!("{line_break}{front}{new}")))
     }
 
     fn link(&mut self, entry: &Entry) -> Option<Link> {
@@ -493,18 +576,7 @@ impl Reader {
     /// A path to something in the package.
     fn inner_path(&mut self, value: &Value) -> Option<String> {
         let path = self.string(value)?;
-        let mut depth = 0;
-        for part in path.split(['/', '\\']) {
-            match part {
-                "" | "." => {}
-                ".." => depth -= 1,
-                _ => depth += 1,
-            }
-            if depth < 0 {
-                break;
-            }
-        }
-        if depth < 0 || is_absolute(path) {
+        if !stays_inside(path, 0) {
             let message = "the folder with the modules is inside of the package";
             self.errors
                 .push(Diagnostic::error(CODE, value.span, message));
@@ -537,29 +609,141 @@ impl Reader {
     }
 }
 
+/// Whether a path from a folder that is this deep in another one never leads out of the other.
+pub(crate) fn stays_inside(path: &str, mut depth: usize) -> bool {
+    !is_absolute(path)
+        && path.split(['/', '\\']).all(|part| {
+            match part {
+                "" | "." => {}
+                ".." => match depth.checked_sub(1) {
+                    Some(less) => depth = less,
+                    None => return false,
+                },
+                _ => depth += 1,
+            }
+            true
+        })
+}
+
 /// On any system, so that a package works the same everywhere.
 fn is_absolute(path: &str) -> bool {
     path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':')
 }
 
-/// Whether `git` can get something from there without running a program that the address names.
+/// Whether `git` can get something from there that nobody on the way has changed, and without running a program that the
+/// address names.
 pub(crate) fn is_address(url: &str) -> bool {
-    let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
-    // A name such as `-oProxyCommand=…` would be an option for `ssh`.
-    let is_plain = |host: &str| !host.starts_with('-') && !host.contains("@-");
-    let known = schemes.iter().any(|scheme| {
-        let rest = url.strip_prefix(scheme);
-        rest.is_some_and(|rest| {
-            !rest.is_empty() && is_plain(rest.split('/').next().unwrap_or_default())
-        })
-    });
-    // `user@host:path`
-    let short = url.split_once(':').is_some_and(|(host, path)| {
-        host.contains('@')
-            && is_plain(host)
-            && !host.contains('/')
-            && !path.starts_with(':')
-            && !path.is_empty()
-    });
-    (known || short) && !url.contains(|c: char| c.is_whitespace() || c.is_control())
+    let known = match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let host = rest.split('/').next().unwrap_or_default();
+            match scheme {
+                "https" => is_host(host),
+                // `git` would turn `%24` into `$` before `ssh` gets it. `%40` is an `@` in the name of a user.
+                "ssh" => is_host(host) && !host.replace("%40", "").contains('%'),
+                "file" => is_here(rest),
+                _ => false,
+            }
+        }
+        // `user@host:path`
+        None => url.split_once(':').is_some_and(|(host, path)| {
+            host.contains('@')
+                && is_host(host)
+                && !host.contains('%')
+                && !path.is_empty()
+                && !path.starts_with(':')
+        }),
+    };
+    // Most have nothing else, and this is asked for each package in each build.
+    let is_plain = url.bytes().all(|b| b.is_ascii_graphic() && b != b'%');
+    known && (is_plain || !has_other_signs(url))
+}
+
+/// Whether there are spaces or signs that control something, also those that `git` reads from `%0d`. It hands the name of the
+/// user on, in a line, to the program that knows the passwords. If older versions of both find a line break there, what
+/// follows is a line about another computer.
+fn has_other_signs(url: &str) -> bool {
+    let is_control = |part: &str| {
+        part.starts_with(['0', '1'])
+            || part
+                .get(..2)
+                .is_some_and(|two| two.eq_ignore_ascii_case("7f"))
+    };
+    url.contains(|c: char| c.is_whitespace() || c.is_control())
+        || url.split('%').skip(1).any(is_control)
+}
+
+/// Whether the rest of a `file://` address is a folder on this computer. On Windows, `file://server/x` and `file:////server/x`
+/// are on another one, and looking there can sign in to it, and `/??/` begins a path that leads anywhere. This is the same on
+/// all systems, so that a file means the same.
+fn is_here(path: &str) -> bool {
+    path.strip_prefix('/').is_some_and(|rest| {
+        // `git` reads the last three as `/`, `\` and `?`.
+        let first = rest.get(..3).unwrap_or_default();
+        let is_written = |sign: &&str| first.eq_ignore_ascii_case(sign);
+        !rest.is_empty()
+            && !rest.starts_with(['/', '\\', '?'])
+            && !["%2f", "%5c", "%3f"].iter().any(is_written)
+    })
+}
+
+/// For an address that would work elsewhere: why it can't be used here, with what to write in its place, and that alone.
+pub(crate) fn instead(url: &str) -> Option<(String, String)> {
+    let shown = without_password(url);
+    let (scheme, rest) = shown.split_once("://")?;
+    let (better, message) = match &*scheme.to_ascii_lowercase() {
+        "http" | "git" => {
+            let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            // Its port only speaks the old protocol.
+            let host = match host.rsplit_once(':') {
+                Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
+                _ => host,
+            };
+            let better = format!("https://{host}{path}");
+            let message = format!(
+                "anybody on the way can change what comes from `{shown}`, so write `{better}`"
+            );
+            (better, message)
+        }
+        "file" => {
+            let better = format!("file:///{}", rest.trim_start_matches(['/', '\\']));
+            let message = format!(
+                "`{shown}` leads to another computer, so write `{better}` for a folder on this one"
+            );
+            (better, message)
+        }
+        _ => return None,
+    };
+    is_address(&better).then_some((message, better))
+}
+
+/// Whether an address says how to sign in, as in `https://ana:secret@example.com/charts`. Some servers also take a token in
+/// the place of the name. Those have 26 signs or more, with digits, and nothing of a mail address.
+pub(crate) fn has_password(url: &str) -> bool {
+    let (scheme, rest) = url.split_once("://").unwrap_or_default();
+    let host = rest.split('/').next().unwrap_or_default();
+    let is_token = |user: &str| {
+        scheme == "https"
+            && user.len() >= 26
+            && user.contains(|c: char| c.is_ascii_digit())
+            && !user.contains(['.', '%'])
+    };
+    host.rsplit_once('@')
+        .is_some_and(|(user, _)| user.contains(':') || is_token(user))
+}
+
+/// Whether the name of a computer, with a user in front and a port behind, is nothing else to any program that gets it. A
+/// name such as `-oProxyCommand=…` would be an option for `ssh`, and settings for it can put names into lines for a shell.
+fn is_host(host: &str) -> bool {
+    let (user, host) = match host.rsplit_once('@') {
+        Some((user, host)) => (Some(user), host),
+        None => (None, host),
+    };
+    let is_plain = |text: &str, others: &str| {
+        !text.is_empty()
+            && !text.starts_with('-')
+            && text
+                .chars()
+                .all(|c| c.is_alphanumeric() || others.contains(c))
+    };
+    is_plain(host, "-._:[]") && user.is_none_or(|user| is_plain(user, "-._~+=:%"))
 }

@@ -1,6 +1,6 @@
 //! Arguments, handlers and `use`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
 use super::expr::starts_operand;
@@ -64,7 +64,12 @@ impl Parser<'_> {
     /// `(a, name: b, on e => c)`, at `(`.
     pub(super) fn args(&mut self) -> Vec<Arg> {
         let open = self.pos;
-        self.list("an argument", |p| p.arg(open))
+        self.list("an argument", |p| {
+            if p.nothing_inside(open) {
+                return None;
+            }
+            p.arg(open)
+        })
     }
 
     pub(super) fn arg(&mut self, open: usize) -> Option<Arg> {
@@ -123,8 +128,14 @@ impl Parser<'_> {
     #[inline(never)]
     fn labeled_arg(&mut self, open: usize) -> Option<Arg> {
         let start = self.tok.span.start;
+        // Something else than a view can have a field called `on_dismiss`, so the checker looks at this one.
+        let is_name = self.word().starts_with("on_")
+            && self.nth(1) == T::Colon
+            && self.nth(2) != T::LBrace
+            && starts_operand(self.nth(2));
         if self.tok.kind == T::Ident
             && self.word().starts_with("on")
+            && !is_name
             && let Some(event) = foreign_event(self.word())
         {
             return Some(self.foreign_handler(event));
@@ -418,38 +429,24 @@ impl Parser<'_> {
         self.bump();
         self.bump();
         let value_start = self.tok.span.start.max(self.prev.span.end);
-        let mut edits = Vec::new();
-        let mut status = FixStatus::Certain;
+        let mut fix = Vec::new();
         let mut params = Vec::new();
         let (body, arrow) = if self.at(T::LBrace) {
-            edits.push(self.edit(start, value_start, format!("on {event} ")));
+            fix.push(self.edit(start, value_start, format!("on {event} ")));
             (self.beside(Self::block), false)
         } else if self.starts_operand() {
             let value = self.expr();
-            let end = value.span.end;
+            let diagnostic = foreign_handler(word, self.slice(word), &event, &value);
+            self.report(diagnostic);
             match value.kind {
                 ExprKind::Lambda(lambda) => {
                     params = lambda.params.iter().map(|p| p.name).collect();
-                    let body_start = lambda.body.span.start;
-                    let arrow = !self.text[body_start as usize..].starts_with('{');
-                    let list = name_list(&params);
-                    let sign = if arrow { " => " } else { " " };
-                    edits.push(self.edit(start, body_start, format!("on {event}{list}{sign}")));
                     match lambda.body.kind {
-                        ExprKind::Block(block) => (block, arrow),
+                        ExprKind::Block(block) => (block, false),
                         _ => (one_expr(lambda.body), true),
                     }
                 }
                 ExprKind::Name(_) | ExprKind::Member { .. } => {
-                    // A function is passed: the handler calls it.
-                    status = FixStatus::Likely;
-                    let argument = if event == "change" { "(value)" } else { "" };
-                    edits.push(self.edit(start, value_start, format!("on {event}{argument} => ")));
-                    edits.push(self.edit(
-                        end,
-                        end,
-                        if argument.is_empty() { "()" } else { argument },
-                    ));
                     let call = ExprKind::Call(Box::new(Call {
                         callee: value,
                         type_args: Vec::new(),
@@ -460,24 +457,16 @@ impl Parser<'_> {
                     let span = self.span_from(value_start);
                     (one_expr(Expr { span, kind: call }), true)
                 }
-                _ => {
-                    edits.push(self.edit(start, value_start, format!("on {event} => ")));
-                    (one_expr(value), true)
-                }
+                _ => (one_expr(value), true),
             }
         } else {
             self.expected("what to do");
-            edits.push(self.edit(start, value_start, format!("on {event} => ")));
+            fix.push(self.edit(start, value_start, format!("on {event} => ")));
             (self.missing_block(), true)
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.handler",
-                word,
-                format!("a handler is written `on {event} => …`"),
-            )
-            .fix_edits(status, format!("write `on {event}`"), edits),
-        );
+        if !fix.is_empty() {
+            self.report(written_with_on(word, &event, FixStatus::Certain, fix));
+        }
         let event = Ident {
             name: event.as_str().into(),
             span: word,
@@ -532,6 +521,64 @@ fn one_expr(expr: Expr) -> Block {
 
 fn known_event(name: &str) -> Option<&'static str> {
     EVENTS.iter().find(|(n, _)| *n == name).map(|(_, e)| *e)
+}
+
+/// What to say about `on_click: save` in the arguments of a view that has no property `on_click`, if `on_click` is
+/// the name of a well-known event.
+pub fn handler_like_property(name: Ident, value: &Expr) -> Option<Diagnostic> {
+    let event = foreign_event(name.name.as_str())?;
+    let written = name.name.as_str();
+    Some(foreign_handler(name.span, written, &event, value))
+}
+
+/// The message for `onClick: value`, where `name` is the place of `onClick`, and `written` the name itself.
+fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diagnostic {
+    // `hover` comes twice, and says with a `bool` which of the two it is.
+    let status = match event {
+        "hover" if !written.to_lowercase().ends_with("hover") => FixStatus::Likely,
+        _ => FixStatus::Certain,
+    };
+    let edit = |start: u32, end: u32, text: String| Edit {
+        span: Span::new(name.file, start, end),
+        text,
+    };
+    let (start, end) = (name.start, value.span.end);
+    match &value.kind {
+        ExprKind::Lambda(lambda) => {
+            let params: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
+            // `() => x = 1` has a block without braces.
+            let sign = match &lambda.body.kind {
+                ExprKind::Block(b) if b.stmts.first().is_none_or(|s| s.span != b.span) => " ",
+                _ => " => ",
+            };
+            let text = format!("on {event}{}{sign}", name_list(&params));
+            let edits = vec![edit(start, lambda.body.span.start, text)];
+            written_with_on(name, event, status, edits)
+        }
+        // A function is passed: the handler calls it.
+        ExprKind::Name(_) | ExprKind::Member { .. } => {
+            let argument = if event == "change" { "(value)" } else { "" };
+            let call = if argument.is_empty() { "()" } else { argument };
+            let edits = vec![
+                edit(start, value.span.start, format!("on {event}{argument} => ")),
+                edit(end, end, call.to_owned()),
+            ];
+            written_with_on(name, event, FixStatus::Likely, edits)
+        }
+        _ => {
+            let edits = vec![edit(start, value.span.start, format!("on {event} => "))];
+            written_with_on(name, event, status, edits)
+        }
+    }
+}
+
+fn written_with_on(name: Span, event: &str, status: FixStatus, edits: Vec<Edit>) -> Diagnostic {
+    Diagnostic::error(
+        "syntax.handler",
+        name,
+        format!("a handler is written `on {event} => …`"),
+    )
+    .fix_edits(status, format!("write `on {event}`"), edits)
 }
 
 /// The event meant by `onClick`, `on_click`, `onValueChange`, … Names in snake_case only count when they are

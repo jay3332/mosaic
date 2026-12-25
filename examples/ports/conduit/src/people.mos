@@ -1,0 +1,38 @@
+//! How people are shown: their picture, their name, and when they wrote something.
+
+import models.{Author, picture}
+import places.{Place}
+import wire.{long_date}
+
+/// Who has written something, and when. The day is the one of the reader.
+export component Byline {
+  property author: Author
+  property date: Instant
+  /// Larger, below the title of an article.
+  property large: bool = false
+  consume clock
+  state offset = clock.utc_offset(at: date)
+  watch date { offset = clock.utc_offset(at: date) }
+  let path = Place.profile(author.username).path
+
+  Row(gap: space.md) {
+    // The name is right behind it and leads to the same place, so the picture says nothing of its own.
+    Avatar(
+      name: author.username.text,
+      photo: picture(author.profile.avatar),
+      diameter: if large { 44px } else { 32px },
+      href: path,
+      hidden: true,
+      tab_index: -1,
+    )
+    Column(fill: true, min_width: 0px, align: .start) {
+      Link(
+        author.username.text,
+        href: path,
+        font: if large { font.body.semibold } else { font.label },
+        overflow: .ellipsis,
+      )
+      Text(long_date(date, offset: offset), font: font.caption, color: color.text_muted)
+    }
+  }
+}

@@ -257,6 +257,7 @@ impl<'a> Walker<'a> {
 
     /// Everything of a function but its body.
     pub fn signature(&mut self, func: &'a Func) {
+        self.private(func.is_private);
         self.modifiers();
         self.tok(T::Func);
         self.space();
@@ -321,7 +322,7 @@ impl<'a> Walker<'a> {
         match body {
             FuncBody::Expr(value) => {
                 self.tok(T::Eq);
-                self.value(value);
+                self.func_value(value);
             }
             FuncBody::Block(block) => {
                 self.block(block);

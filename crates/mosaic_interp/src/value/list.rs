@@ -42,6 +42,23 @@ enum Items {
 }
 
 impl List {
+    /// See [`Value::shared`]. All items are of one type, so the first one shows whether they can only be data.
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        let items = self.0.as_ref()?;
+        let first = self.as_values()?.first()?;
+        let is_data = matches!(
+            first,
+            Value::Bool(_)
+                | Value::Int(_)
+                | Value::UInt64(_)
+                | Value::Float(_)
+                | Value::Char(_)
+                | Value::Color(_)
+                | Value::Str(_)
+        );
+        (!is_data).then(|| (Rc::as_ptr(items).addr(), Rc::strong_count(items)))
+    }
+
     /// An empty list.
     pub const fn new() -> Self {
         Self(None)
@@ -73,6 +90,30 @@ impl List {
         match self.0.as_deref()? {
             Items::Values(items) => items.get(index).cloned(),
             Items::Bytes(items) => items.get(index).map(|&b| Value::from(b)),
+        }
+    }
+
+    /// An item where it is, unless items are kept as bytes.
+    #[inline]
+    pub(crate) fn item(&self, index: usize) -> Option<&Value> {
+        match self.0.as_deref()? {
+            Items::Values(items) => items.get(index),
+            Items::Bytes(_) => None,
+        }
+    }
+
+    /// The same for changing it, which makes the list one of its own. Without such an item, it says how many there are.
+    #[inline]
+    pub(crate) fn item_mut(&mut self, index: usize) -> Result<&mut Value, usize> {
+        let Some(items) = &mut self.0 else {
+            return Err(0);
+        };
+        match super::own(items) {
+            Items::Values(items) => {
+                let count = items.len();
+                items.get_mut(index).ok_or(count)
+            }
+            Items::Bytes(items) => Err(items.len()),
         }
     }
 
@@ -126,8 +167,9 @@ impl List {
     }
 
     /// The items for changing them, copied first if they are shared.
+    #[inline]
     fn items(&mut self) -> &mut Items {
-        Rc::make_mut(
+        super::own(
             self.0
                 .get_or_insert_with(|| Rc::new(Items::Values(Vec::new()))),
         )

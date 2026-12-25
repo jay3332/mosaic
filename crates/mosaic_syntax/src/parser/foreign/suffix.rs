@@ -1,0 +1,265 @@
+//! What other languages write after a value or in a type: `x as T`, `x instanceof T`, `8 px`, `inout T`, `List[T]`.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::super::Parser;
+use crate::ast::{Expr, ExprKind, Number, Type, TypeKind};
+use crate::lexer::unit;
+use crate::token::TokenKind as T;
+
+/// Types that make their value from a number.
+const NUMBER_TYPES: &[&str] = &[
+    "int", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float",
+    "float32", "px",
+];
+
+/// Words before a type that say how the value is passed or that its exact type is hidden.
+const TYPE_WORDS: &[&str] = &[
+    "inout",
+    "ref",
+    "mut",
+    "borrowing",
+    "consuming",
+    "some",
+    "any",
+    "dyn",
+];
+
+impl Parser<'_> {
+    /// Reads a word after `left` that can't follow a value. False, with nothing consumed, when it isn't one of those.
+    #[cold]
+    pub(in super::super) fn foreign_suffix(&mut self, left: &mut Expr) -> bool {
+        if matches!(left.kind, ExprKind::Error) {
+            return false;
+        }
+        let word = self.word();
+        if self.at(T::As) || word == "satisfies" {
+            return self.cast(left);
+        }
+        if self.at(T::If) {
+            return self.at_python_choice() && self.python_choice(left);
+        }
+        if word == "instanceof" {
+            self.report(
+                Diagnostic::error(
+                    "syntax.operator",
+                    self.tok.span,
+                    "there are no classes, so `instanceof` has nothing to ask for",
+                )
+                .note("Which case of an enum a value is says `value is .a`."),
+            );
+            self.bump();
+            if self.starts_type() && self.same_line() {
+                self.beside(Self::ty);
+            }
+            return true;
+        }
+        if matches!(left.kind, ExprKind::Name(name) if name.as_str() == "typeof") {
+            self.report(
+                Diagnostic::error(
+                    "syntax.operator",
+                    left.span,
+                    "there is no `typeof`; the type of every value is known before the program runs",
+                )
+                .note("Which case of an enum a value is says `value is .a`."),
+            );
+            *left = self.beside(Self::unary);
+            return true;
+        }
+        self.unit_apart(left)
+    }
+
+    /// At `if`: true when an `else` follows on this line, and no `{` before it.
+    fn at_python_choice(&self) -> bool {
+        let mut depth = 0u32;
+        for token in self.tokens[self.pos + 1..].iter().take(256) {
+            match token.kind {
+                _ if token.newline_before && depth == 0 => return false,
+                T::Else if depth == 0 => return true,
+                T::LBrace if depth == 0 => return false,
+                T::LParen | T::LBracket | T::LBrace | T::StrStart => depth += 1,
+                T::RParen | T::RBracket | T::RBrace | T::StrEnd if depth > 0 => depth -= 1,
+                T::RParen | T::RBracket | T::RBrace | T::StrEnd | T::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `a if c else b`, at `if`.
+    fn python_choice(&mut self, left: &mut Expr) -> bool {
+        let word = self.tok.span;
+        let known = self.diagnostics.len();
+        self.bump();
+        let cond = self.beside(Self::expr);
+        if !self.eat(T::Else) {
+            self.expected("`else`");
+            return true;
+        }
+        let no = self.beside(|p| p.expr_after("`else`"));
+        let yes = std::mem::replace(left, self.missing_expr());
+        let span = yes.span.to(no.span);
+        let texts = [cond.span, yes.span, no.span].map(|span| self.slice(span));
+        let text = format!("if {} {{ {} }} else {{ {} }}", texts[0], texts[1], texts[2]);
+        // With a mistake inside, its own fix comes first.
+        if self.diagnostics.len() == known {
+            self.report(
+                Diagnostic::error(
+                    "syntax.ternary",
+                    word,
+                    "a choice between two values is written `if c { a } else { b }`",
+                )
+                .fix(FixStatus::Certain, "write `if`", span, text),
+            );
+        }
+        *left = if self.wrap() {
+            super::choice(span, cond, yes, no)
+        } else {
+            yes
+        };
+        true
+    }
+
+    /// `x as T`, `x as? T` and `x satisfies T`
+    fn cast(&mut self, left: &mut Expr) -> bool {
+        let word = self.tok.span;
+        let sign = matches!(self.nth(1), T::Question | T::Not);
+        let ty = self.nth_token(1 + usize::from(sign));
+        if ty.newline_before || !(ty.kind.is_name() || matches!(ty.kind, T::LParen | T::LBracket)) {
+            return false;
+        }
+        for _ in 0..1 + usize::from(sign) {
+            self.bump();
+        }
+        self.beside(Self::ty);
+        let end = self.prev.span.end;
+        let name = self.slice(ty.span);
+        let span = word.to(self.prev.span);
+        let is_number = ty.span.end == end && NUMBER_TYPES.contains(&name);
+        self.report(if is_number {
+            let edits = vec![
+                self.edit(left.span.start, left.span.start, format!("{name}(")),
+                self.edit(left.span.end, end, ")"),
+            ];
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                format!("a number is converted by calling the type: `{name}(…)`"),
+            )
+            .fix_edits(FixStatus::Likely, format!("write `{name}(…)`"), edits)
+        } else {
+            let edit = self.edit(left.span.end, end, "");
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                format!("`{}` can't give a value another type", self.slice(word)),
+            )
+            .fix_edits(FixStatus::Likely, "remove it", vec![edit])
+        });
+        true
+    }
+
+    /// `8 px`
+    fn unit_apart(&mut self, left: &mut Expr) -> bool {
+        let word = self.tok.span;
+        let ExprKind::Number(Number {
+            unit: none @ None, ..
+        }) = &mut left.kind
+        else {
+            return false;
+        };
+        let text = &self.text[word.start as usize..word.end as usize];
+        // The others are names that someone may use.
+        if self.prev.span != left.span || !matches!(text, "px" | "fr" | "deg" | "ms" | "kb" | "mb")
+        {
+            return false;
+        }
+        *none = unit(text);
+        let between = mosaic_base::Span::new(self.file, left.span.end, word.start);
+        left.span = left.span.to(word);
+        self.report(
+            Diagnostic::error(
+                "syntax.unit",
+                left.span,
+                "a unit stands right after its number",
+            )
+            .fix(FixStatus::Certain, "remove the space", between, ""),
+        );
+        self.bump();
+        true
+    }
+
+    /// `inout T`, `some T` and the like, at the word.
+    #[cold]
+    pub(in super::super) fn type_words(&mut self) {
+        while self.word_in(TYPE_WORDS) && self.same_line_name(1) {
+            let word = self.word();
+            let span = self.tok.span;
+            let edit = self.edit(span.start, self.nth_token(1).span.start, "");
+            let mut diagnostic = Diagnostic::error(
+                "syntax.type",
+                span,
+                format!("a type has no `{word}` in front of it"),
+            );
+            if matches!(word, "inout" | "ref" | "mut") {
+                diagnostic = diagnostic.note(
+                    "A function gives back what it makes; it can't change the variables of its caller.",
+                );
+            }
+            self.report(diagnostic.fix_edits(
+                FixStatus::Likely,
+                format!("remove `{word}`"),
+                vec![edit],
+            ));
+            self.bump();
+        }
+    }
+
+    /// `List[T]`, from Python, at the bracket. `start` is where the type starts.
+    #[cold]
+    pub(in super::super) fn bracketed_args(&mut self, ty: Type, start: u32) -> Type {
+        let TypeKind::Named(path, _) = &ty.kind else {
+            return ty;
+        };
+        let name = match self.slice(ty.span) {
+            "list" => Some("List"),
+            "dict" | "Dict" => Some("Map"),
+            "set" => Some("Set"),
+            _ => None,
+        };
+        let path = path.clone();
+        let outermost = self.recovery.type_edits.is_none();
+        let mut edits = Vec::new();
+        if let Some(name) = name {
+            edits.push(self.edit(ty.span.start, ty.span.end, name));
+        }
+        edits.push(self.edit(self.tok.span.start, self.tok.span.end, "<"));
+        self.recovery
+            .type_edits
+            .get_or_insert_default()
+            .append(&mut edits);
+        let open = self.pos;
+        let args = self.list("a type", |p| p.starts_type().then(|| p.ty()));
+        let end = self.prev;
+        let close = self.pair(open).map(|close| self.tokens[close].span);
+        let is_closed = close == Some(end.span);
+        if is_closed {
+            let last = self.edit(end.span.start, end.span.end, ">");
+            self.recovery.type_edits.get_or_insert_default().push(last);
+        }
+        if outermost {
+            if is_closed {
+                self.report_type_edits(start);
+            } else {
+                self.recovery.type_edits = None;
+            }
+        }
+        match name {
+            Some(name) => self.generic_type(name, args, start),
+            None => Type {
+                span: self.span_from(start),
+                kind: TypeKind::Named(path, args),
+            },
+        }
+    }
+}

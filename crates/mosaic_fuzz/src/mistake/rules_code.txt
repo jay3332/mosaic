@@ -32,7 +32,7 @@ for alpha in 0..<2 { let bravo = [1].first else «{ ‹continue¦print("$alpha")
 «alpha» += 1
 === assign.target
 func alpha(a: int) -> int { ‹var b = a; b¦a› = 2; return a }
-=== assign.target stmt
+=== assign.target stmt open
 var alpha = "abc"
 ‹alpha¦alpha[0]› = "b"
 === assign.map_entry stmt
@@ -45,15 +45,15 @@ func alpha(a: Alpha) -> Alpha { var c = a; ‹c = Alpha.from(c.with(b: 5)) ?? a�
 === assign.mutating stmt
 ‹var¦let› alpha = [1]
 «alpha.push(2)»
-=== assign.mutating stmt
+=== assign.mutating stmt open
 var alpha = [1: [2]]
 ‹alpha[1] = (alpha[1] ?? []).concat([3])¦alpha[1].push(3)›
 === type.not_iterable stmt
 for alpha in ‹0..<3¦3› { print("$alpha") }
 === type.not_iterable
 func alpha(a: List<int>?) { for b in ‹a ?? []¦a› { print("$b") } }
-=== statement.no_loop stmt
-if true { ‹print("alpha")¦break› }
+=== statement.no_loop
+func alpha() { if true { ‹print("alpha")¦break› } }
 === statement.no_loop
 func alpha() { ‹return¦continue› }
 === statement.key stmt
@@ -70,7 +70,7 @@ for alpha in 0..<2 { defer { ‹print("a")¦break› }; print("$alpha") }
 func alpha(a: int, ‹b¦a›: int) -> int = a
 === function.duplicate_parameter
 func alpha<T, ‹U¦T›>(a: T) -> T = a
-=== function.modifier
+=== function.modifier open
 ‹¦mutating ›func alpha() -> int = 1
 === function.modifier
 struct Alpha { a: int; ‹mutating¦static mutating› func b() { } }
@@ -128,6 +128,23 @@ import bravo
 const seventeen = «bravo.eighteen»
 --- bravo.mos
 ‹export ¦›const eighteen = 1
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four(bravo: Bravo) -> int = bravo.«eighteen»
+--- bravo.mos
+export struct Bravo {
+  ‹¦private ›eighteen: int = 3
+}
+=== export.private_member package
+--- main.mos
+import bravo.{Bravo}
+func four() -> Bravo = «Bravo»(nineteen: 3)
+--- bravo.mos
+export struct Bravo {
+  nineteen: int
+  ‹¦private ›eighteen: int‹ = 3¦›
+}
 === import.unused warning package
 --- main.mos
 import bravo.{«eighteen»}

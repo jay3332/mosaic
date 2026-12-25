@@ -38,6 +38,12 @@ export extend<T> List<T> {
     let item = remove(at: from)
     insert(item, at: to)
   }
+  /// Exchanges the items at the positions `i` and `j`. Stops when there is none at one of them.
+  mutating func swap(i: int, j: int) {
+    let item = self[i]
+    self[i] = self[j]
+    self[j] = item
+  }
 
   /// Waits for `change(item)` of every item, with at most `at_once` running at the same time, and gives the results in the order of the items.
   async intrinsic func map_async<U>(change: async (T) -> U, at_once: int = 16) -> List<U>
@@ -196,6 +202,18 @@ export extend<T> List<T> {
       }
     }
     return best
+  }
+}
+
+export extend<T> List<T> {
+  /// Puts several items at the position `at`, moving the ones from there on. Stops when `at` is outside `0..count`.
+  mutating func insert_all(items: List<T>, at: int) {
+    if at < 0 || at > count { panic("insert_all(at: $at) in a list of $count") }
+    self = if at == count { concat(items) } else { slice(0, at).concat(items).concat(slice(at)) }
+  }
+  /// Takes out the items from `from` up to but not including `to`. Positions outside the list are moved to its ends.
+  mutating func remove(from: int, to: int) {
+    if from < to { self = slice(0, from).concat(slice(to)) }
   }
 }
 

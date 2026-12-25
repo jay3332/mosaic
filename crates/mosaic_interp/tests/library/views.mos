@@ -37,13 +37,41 @@ test "a form is filled in" {
 }
 
 test "the mouse" {
-  let view = render Form() at (300, 200)
+  let view = render Form() at (300px, 200px)
   let handle = view.by_id("handle")
   handle.drag(Point(30px, 10px))
   expect view.events == [.moved(Point(30px, 10px))]
   handle.double_click()
   expect view.text.contains("clicks: 2")
   expect handle.bounds.width == 40px
+}
+
+component Question {
+  state is_asking = false
+  state deleted = 0
+  Column {
+    Button(on click => is_asking = true) { "Delete" }
+    Text("deleted: $deleted")
+    if is_asking {
+      Layer(role: .dialog, label: "Delete it?", anchor: .window, on dismiss => is_asking = false) {
+        Column(role: .group, label: "Answers") {
+          Button(on click => is_asking = false) { "Keep" }
+          Button(on click { deleted += 1; is_asking = false }) { "Delete" }
+        }
+      }
+    }
+  }
+}
+
+test "inside of a part of the screen" {
+  let view = render Question()
+  view.find(.button, "Delete").click()
+  expect view.find_all(.button).count == 3
+  let dialog = view.find(.dialog, "Delete it?")
+  expect dialog.find_all(.button).count == 2 && dialog.find_all(.dialog).count == 0
+  expect dialog.find(.group).find(.button, "Keep").text == "Keep"
+  dialog.find(.button, "Delete").click()
+  expect view.text.contains("deleted: 1") && !view.has(.dialog)
 }
 
 component Picture {
@@ -75,4 +103,35 @@ draw Canvased() {
 test "a drawing" {
   let view = render Picture()
   expect !view.has(.button)
+}
+
+component Field {
+  property name: string
+  Column(role: .group, label: name) {
+    TextField(id: "inside", label: name, value: "", on change(v) => print(v))
+  }
+}
+
+component Focusing {
+  consume focus
+  state id = ""
+  Column {
+    Button(on click => focus.to(id)) { "Go" }
+    for choice in ["first", "own", "inside", "deep", "nowhere"] {
+      Button(on click => id = choice) { choice }
+    }
+    Field("First", id: "first")
+    Box(id: "own") { TextField(label: "Own", value: "", on change(v) => print(v)) }
+    Layer(anchor: .window) { Field("Deep", id: "deep") }
+  }
+}
+
+/// `focus.to` finds the views of the component, and the root views of those that it uses.
+test "the focus" {
+  for (id, name) in [("first", "First"), ("own", "Own"), ("deep", "Deep"), ("inside", ""), ("nowhere", "")] {
+    let view = render Focusing()
+    view.find(.button, id).click()
+    view.find(.button, "Go").click()
+    for field in view.find_all(.text_field) { expect field.focused == (field.label == name) }
+  }
 }

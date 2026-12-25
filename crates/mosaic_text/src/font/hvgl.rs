@@ -17,6 +17,8 @@ pub(super) struct Hvgl {
 
 /// Parts that a glyph can have. Real ones have less than a hundred; damaged ones could refer to each other forever.
 const MOST: u32 = 4096;
+/// Numbers that are read for the outlines of all parts together. Real glyphs need some thousands.
+const MOST_NUMBERS: usize = 1 << 22;
 const DEEPEST: u32 = 32;
 
 /// Little-endian, unlike the rest of the file.
@@ -50,6 +52,19 @@ struct Pose {
     turn: f32,
     x: f32,
     y: f32,
+}
+
+impl Pose {
+    /// Turns and then moves what is already placed.
+    fn then(&mut self, turn: f32, x: f32, y: f32) {
+        if turn != 0.0 {
+            let (s, c) = turn.sin_cos();
+            (self.x, self.y) = (c * self.x - s * self.y, s * self.x + c * self.y);
+            self.turn += turn;
+        }
+        self.x += x;
+        self.y += y;
+    }
 }
 
 /// Places a part in the glyph: `x' = c*x - s*y + dx`, `y' = s*x + c*y + dy`.
@@ -92,6 +107,7 @@ impl Hvgl {
             index,
             count: table.u32(2)?,
             left: MOST,
+            numbers: MOST_NUMBERS,
             sink,
         };
         let part = tree.part(glyph)?;
@@ -118,6 +134,7 @@ struct Tree<'a, S> {
     /// Number of parts in the table.
     count: u32,
     left: u32,
+    numbers: usize,
     sink: &'a mut S,
 }
 
@@ -173,6 +190,8 @@ impl<'a, S: PathSink> Tree<'a, S> {
         let kinds = sizes.from(paths * 2)?;
         let numbers = part.from((8 + paths * 2 + segments).next_multiple_of(8))?;
         let columns: Vec<(usize, f32)> = columns(axes).collect();
+        let count = segments * 4 * (1 + columns.len());
+        self.numbers = self.numbers.checked_sub(count)?;
         // The point on the curve and the one after it that is not, for each segment.
         let mut points: Vec<[f32; 4]> = Vec::with_capacity(segments);
         for n in 0..segments {
@@ -240,14 +259,30 @@ fn resolve(path: &mut [[f32; 4]], kinds: &[u8]) {
     }
 }
 
-/// Moves a point to the nearest place on the line through two others.
+/// Moves a point to the nearest place on the line between two others.
 fn project(point: &mut [f32; 4], from: (f32, f32), to: (f32, f32)) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     let length = dx * dx + dy * dy;
     if length > 0.0 {
         let t = ((point[0] - from.0) * dx + (point[1] - from.1) * dy) / length;
+        let t = t.clamp(0.0, 1.0);
         (point[0], point[1]) = (from.0 + dx * t, from.1 + dy * t);
     }
+}
+
+/// How far something has moved that is part of the way through a turn and a move. The two together are a turn around
+/// some point, so it goes there along a circle.
+fn part_way(turn: f32, x: f32, y: f32, scale: f32) -> (f32, f32) {
+    let cot = (turn / 2.0).tan().recip();
+    if turn == 0.0 || (x, y) == (0.0, 0.0) || !cot.is_finite() {
+        return (x * scale, y * scale);
+    }
+    let (center_x, center_y) = ((x - y * cot) / 2.0, (y + x * cot) / 2.0);
+    let (s, c) = (turn * scale).sin_cos();
+    (
+        center_x - (c * center_x - s * center_y),
+        center_y - (s * center_x + c * center_y),
+    )
 }
 
 /// Adds what a part says about those below it.
@@ -267,38 +302,54 @@ fn adjust(part: Bytes<'_>, own: &[f32], axes: &mut [f32], poses: &mut [Pose]) ->
         }
     }
 
-    // Moves have two numbers each, turns one.
-    for (section, size, masters, extremes) in [
-        (section(16)?, 2, part.u16(8)?, part.u16(10)?),
-        (section(17)?, 1, part.u16(9)?, part.u16(11)?),
-    ] {
-        let mut add = |row: usize, n: usize, scale: f32| {
-            let pose = poses.get_mut(row)?;
-            if size == 2 {
-                pose.x += section.f32(n * 2)? * scale;
-                pose.y += section.f32(n * 2 + 1)? * scale;
-            } else {
-                pose.turn += section.f32(n)? * scale;
-            }
-            Some(())
-        };
-        let cells = section.from((masters + extremes) * size * 4)?;
-        let rows = cells.from(extremes * 4)?;
-        for n in 0..masters {
-            add(rows.u16(n)?, n, 1.0)?;
+    // The manual doesn't say in which order moves and turns come. This one is that of Core Text: first what parts further
+    // up have said, then what the axes add, the last one first, and then what is always there.
+    let moves = section(16)?;
+    let [always, by_axis] = [part.u16(8)?, part.u16(10)?];
+    let move_cells = moves.from((always + by_axis) * 8)?;
+    let move_rows = move_cells.from(by_axis * 4)?;
+    let mut n_moves = by_axis;
+    let turns = section(17)?;
+    let [turned, turned_by_axis] = [part.u16(9)?, part.u16(11)?];
+    let turn_cells = turns.from((turned + turned_by_axis) * 4)?;
+    let turn_rows = turn_cells.from(turned_by_axis * 4)?;
+    let mut n_turns = turned_by_axis;
+
+    // Both are sorted by row and column.
+    let last = |cells: Bytes<'_>, n: usize| {
+        let n = n.checked_sub(1)?;
+        Some((cells.u16(n * 2)?, cells.u16(n * 2 + 1)?))
+    };
+    loop {
+        let (a, b) = (last(move_cells, n_moves), last(turn_cells, n_turns));
+        let Some(cell) = a.max(b) else { break };
+        let (mut x, mut y, mut turn) = (0.0, 0.0, 0.0);
+        if a == Some(cell) {
+            n_moves -= 1;
+            let n = (always + n_moves) * 2;
+            (x, y) = (moves.f32(n)?, moves.f32(n + 1)?);
         }
-        for n in 0..extremes {
-            let (row, column) = (cells.u16(n * 2)?, cells.u16(n * 2 + 1)?);
-            let value = own.get(column / 2).copied().unwrap_or(0.0);
-            let scale = if (value > 0.0) == (column % 2 == 1) {
-                value.abs().min(1.0)
-            } else {
-                0.0
-            };
-            if scale != 0.0 {
-                add(row, masters + n, scale)?;
-            }
+        if b == Some(cell) {
+            n_turns -= 1;
+            turn = turns.f32(turned + n_turns)?;
         }
+        let (row, column) = cell;
+        let value = own.get(column / 2).copied().unwrap_or(0.0);
+        if value == 0.0 || (value > 0.0) != (column % 2 == 1) {
+            continue;
+        }
+        let scale = value.abs().min(1.0);
+        let (x, y) = part_way(turn, x, y, scale);
+        poses.get_mut(row)?.then(turn * scale, x, y);
+    }
+    for n in 0..turned {
+        poses
+            .get_mut(turn_rows.u16(n)?)?
+            .then(turns.f32(n)?, 0.0, 0.0);
+    }
+    for n in 0..always {
+        let (x, y) = (moves.f32(n * 2)?, moves.f32(n * 2 + 1)?);
+        poses.get_mut(move_rows.u16(n)?)?.then(0.0, x, y);
     }
     Some(())
 }
@@ -400,6 +451,30 @@ mod tests {
         both.extend(square(100.0).map(|(x, y)| (300.0 - y, x)));
         assert_eq!(draw(table(), 1, &[]), both);
         assert_eq!(draw(table(), 2, &[]), []);
+    }
+
+    #[test]
+    fn moves_and_turns() {
+        // What axes add is turned like everything else that is already there.
+        let mut pose = Pose::default();
+        pose.then(0.0, 10.0, 0.0);
+        pose.then(std::f32::consts::PI, 0.0, 0.0);
+        pose.then(0.0, 100.0, 5.0);
+        assert!((pose.x - 90.0).abs() < 0.001 && (pose.y - 5.0).abs() < 0.001);
+
+        // Half a turn that ends 20 to the right goes around the point 10 to the right, so it is above or below of it
+        // when it is halfway there.
+        let half = std::f32::consts::PI;
+        let (x, y) = part_way(half, 20.0, 0.0, 1.0);
+        assert!((x - 20.0).abs() < 0.001 && y.abs() < 0.001);
+        let (x, y) = part_way(half, 20.0, 0.0, 0.5);
+        assert!((x - 10.0).abs() < 0.001 && (y + 10.0).abs() < 0.001);
+        assert_eq!(part_way(0.0, 20.0, 6.0, 0.5), (10.0, 3.0));
+
+        // A point never leaves the line that it is moved to.
+        let mut point = [12.0, 3.0, 0.0, 0.0];
+        project(&mut point, (0.0, 0.0), (10.0, 0.0));
+        assert_eq!(point[..2], [10.0, 0.0]);
     }
 
     #[test]

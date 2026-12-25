@@ -27,6 +27,7 @@ pub(crate) fn many_fonts() -> FontDb {
         test_font!("devanagari.ttf"),
         test_font!("emoji-colr.ttf"),
         test_font!("ligatures.ttf"),
+        test_font!("cjk.otf"),
     ] {
         db.register(data).unwrap();
     }
@@ -118,6 +119,18 @@ const PIECES: &[&str] = &[
     "\u{FFFD}",
     "\u{FFFC}",
     "\u{3000}",
+    "東",
+    "「",
+    "」",
+    "」「",
+    "、",
+    "。",
+    "（",
+    "）",
+    "・",
+    "：",
+    "“",
+    "”",
     "\u{2003}",
     "\u{0378}",
 ];
@@ -144,6 +157,7 @@ fn random_style(random: &mut Random, ligatures: Family) -> TextStyle {
         italic: random.below(5) == 0,
         tracking: random.pick(&[0.0, 0.0, 0.0, 1.5, -0.5]),
         tabular: random.below(5) == 0,
+        ligatures: random.below(5) != 0,
         color: random.below(3) as u16,
     }
 }

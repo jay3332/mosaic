@@ -44,6 +44,8 @@ impl<'a> Walker<'a> {
     }
 
     fn member(&mut self, member: &'a Member) {
+        // A function writes it by itself.
+        self.private(member.is_private && !matches!(member.kind, MemberKind::Func(_)));
         match &member.kind {
             MemberKind::Property(param) => {
                 self.tok(T::Property);
@@ -62,6 +64,12 @@ impl<'a> Walker<'a> {
                 self.modifiers();
                 self.decl(decl);
             }
+            MemberKind::Open { ty, .. } => {
+                self.any();
+                self.space();
+                self.any();
+                self.type_note(Some(ty));
+            }
             MemberKind::Consume(names) => {
                 self.tok(T::Consume);
                 self.space();
@@ -74,8 +82,7 @@ impl<'a> Walker<'a> {
                 if self.next() == T::Needs {
                     self.needs(needs);
                 }
-                self.space();
-                self.block(body);
+                self.arrow_or_block(body, body.is_bare());
             }
             MemberKind::Mount { needs, body } => {
                 self.tok(T::Mount);

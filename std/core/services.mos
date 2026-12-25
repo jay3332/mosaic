@@ -10,15 +10,31 @@ export struct Instant {
 
 /// Time and timers.
 export service clock {
+  consume time_zone
   /// The current moment.
   intrinsic func now() -> Instant
   /// Continues after `time` has passed.
   async intrinsic func sleep(time: Duration)
-  /// Continues at the next frame, and gives the time since the last one.
+  /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
+  /// `next = next.plus(1s)`, then `await clock.until(next)`.
+  async func until(moment: Instant) { await sleep(moment.since(now())) }
+  /// Continues at the next frame, and gives the time from the call to that frame.
   async intrinsic func frame() -> Duration
-  /// How far this place's clocks are from UTC at a moment.
-  intrinsic func utc_offset(at: Instant) -> Duration
+  /// How far this place's clocks are from UTC at a moment. Views that show it follow the person to another time zone.
+  func utc_offset(at: Instant) -> Duration = time_zone.offset(at)
 }
+
+/// Which clocks this place has.
+service time_zone {
+  /// How often they were replaced by others while the program runs.
+  state changes: int = 0
+  /// Says that this place has other clocks now, as after a journey. Whoever runs the program calls it.
+  func travelled() { changes += 1 }
+  func offset(at: Instant) -> Duration = zone_offset(at, changes)
+}
+
+/// How far this place's clocks are from UTC at a moment. After more `changes` the same moment can have another offset.
+intrinsic func zone_offset(at: Instant, changes: int) -> Duration
 
 /// Random numbers.
 export service random {
@@ -70,7 +86,7 @@ export struct Response {
 
 /// HTTP requests.
 export service http {
-  /// Sends a request. Statuses outside 200 to 299 give `.error(.status(…))`.
+  /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
   async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
     await send(Request(url, headers: headers))
@@ -86,6 +102,18 @@ export service storage {
   intrinsic func get(key: string) -> string?
   intrinsic func set(key: string, value: string)
   intrinsic func remove(key: string)
+  /// Waits until somebody else has changed this value: another window or page of the app. What this one sets isn't a change, and nothing is lost
+  /// that happens between two calls.
+  ///
+  /// ```
+  /// watch {
+  ///   while true {
+  ///     await storage.changed("user")
+  ///     user = storage.get("user")
+  ///   }
+  /// }
+  /// ```
+  async intrinsic func changed(key: string)
 }
 
 /// Why a file operation failed.
@@ -93,16 +121,32 @@ export enum FileError {
   case not_found
   case denied
   case failed(message: string)
+  /// Only with `overwrite: false`.
+  case already_exists
+
+  /// For people.
+  computed message: string = match self {
+    case not_found => "The file doesn't exist"
+    case denied => "The file can't be used without permission"
+    case failed(m) => m
+    case already_exists => "There is a file with this name already"
+  }
 }
 
 /// Files. On the web these live in the browser's private storage for the site.
 export service files {
   async intrinsic func read(path: string) -> Result<string, FileError>
   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
-  async intrinsic func write(path: string, text: string) -> Result<void, FileError>
-  async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
+  /// Writes a whole file, and makes the folders that it needs. With `overwrite: false` it only makes a new one, and gives
+  /// `.error(.already_exists)` when something is there, also when another program was a moment faster.
+  async intrinsic func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError>
+  async intrinsic func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+  /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
+  /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
+  /// two calls. Read the file afterwards: it may be gone, or not be finished yet, and then the next change comes soon.
+  async intrinsic func changed(path: string)
   /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
   async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
   /// Lets the person choose where to save. On the web this is a download. `false` when they don't.
@@ -115,10 +159,20 @@ export service notifications {
   async intrinsic func show(title: string, text: string = "") -> bool
 }
 
+/// What became of something that was to be shared.
+export enum ShareResult {
+  /// Another app has it. On Android this comes as soon as the sheet is open, because the system doesn't say more.
+  case shared
+  /// The system has no sheet for sharing, and the text is on the clipboard now. Say so, because nothing else is seen.
+  case copied
+  /// The person changed their mind, or the system refused.
+  case cancelled
+}
+
 /// Handing something to another app.
 export service share {
-  /// Opens the system's sheet for sharing, or copies the text where there is none. `false` when the person changed their mind.
-  async intrinsic func send(text: string, title: string = "", url: string = "") -> bool
+  /// Opens the system's sheet for sharing, or copies the text and the address where there is none.
+  async intrinsic func send(text: string, title: string = "", url: string = "") -> ShareResult
 }
 
 /// Copy and paste.
@@ -135,15 +189,26 @@ export service router {
   computed path: string = history.last ?? "/"
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
-  /// Goes to a place.
-  func push(path: string) { history.push(path) }
+  /// Goes to a place. Nothing happens when it is the current one. A link with an `href` such as `/books/3` does this by itself.
+  func push(path: string) {
+    if path != self.path { history.push(path) }
+  }
   /// Goes to a place without remembering the current one.
   func replace(path: string) {
     history = history.slice(0, history.count - 1).concat([path])
   }
   /// Goes back, when possible.
-  func back() {
-    if can_go_back { history.pop() }
+  ///
+  /// With `to`, it goes back to the last time that place was shown, and forgets everything after it. When it wasn't shown, this is
+  /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
+  func back(to: string? = none) {
+    if let place = to {
+      var i = history.count - 1
+      while i >= 0 && history[i] != place { i -= 1 }
+      history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
+    } else if can_go_back {
+      history.pop()
+    }
   }
 }
 
@@ -165,7 +230,7 @@ export service focus {
 
 /// Facts about the device.
 export service system {
-  /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
+  /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`. Views can ask this too.
   intrinsic func platform() -> string
   /// Preferred language, such as `en-US`.
   intrinsic func language() -> string

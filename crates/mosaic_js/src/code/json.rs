@@ -1,7 +1,9 @@
 //! JSON: for each type a function that writes a value as text, and one that reads what `JSON.parse` gives, by section 5 of the runtime's README.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::{Dim, IntTy, JsonOp, Ty, TyId};
+use mosaic_ir::const_intrinsics::{JsonNames, json_name};
+use mosaic_ir::json::JsonForm;
+use mosaic_ir::{Dim, IntTy, Ty, TyId};
 
 use super::{Gen, Helper, Want};
 use crate::js::tree::{Binary, Binding, Let, StmtKind as Js, Unary};
@@ -60,42 +62,97 @@ fn number(value: i128, is_big: bool) -> js::Expr {
 }
 
 impl<'p> Gen<'p> {
-    /// `json.encode(value, pretty)`, `json.decode(text)`
-    pub(super) fn json(
+    /// `json.encode(value, pretty, names)`. Without the last two, a short text with the names of the program.
+    pub(super) fn encode(
         &mut self,
-        op: JsonOp,
         value: js::Expr,
         from: TyId,
-        to: TyId,
         pretty: Option<js::Expr>,
+        names: Option<js::Expr>,
         at: Span,
     ) -> js::Expr {
-        match op {
-            JsonOp::Encode => {
-                let mut text = self.write_text(from, value);
-                if self.is_recursive(from) {
-                    text = self.call("limited", vec![text], at);
-                }
-                match pretty {
-                    None | Some(js::Expr::Bool(false)) => text,
-                    Some(js::Expr::Bool(true)) => self.call("pretty", vec![text], at),
-                    Some(is_pretty) => {
-                        let is_pretty = self.stable("pretty", is_pretty);
-                        let text = self.stable("text", text);
-                        let long = self.call("pretty", vec![text.clone()], at);
-                        js::Expr::cond(is_pretty, long, text)
-                    }
-                }
-            }
-            JsonOp::Decode => {
-                let Ty::Enum(result, _) = self.types.get(to) else {
-                    unreachable!("`decode` gives a `Result`");
-                };
-                let ty = self.program.enums[*result].cases[0].payload[0].1;
-                let read = self.reader(ty);
-                self.call("decode", vec![value, read], at)
+        let is_known = matches!(pretty, None | Some(js::Expr::Bool(_)))
+            && matches!(names, None | Some(js::Expr::Num(_)));
+        // What decides between texts is computed before them, so the value has to be there by then.
+        let value = if is_known {
+            value
+        } else {
+            self.stable("x", value)
+        };
+        let mut text = self.by_names(names, |g| g.write_text(from, value.clone()));
+        if self.is_recursive(from) {
+            text = self.call("limited", vec![text], at);
+        }
+        match pretty {
+            None | Some(js::Expr::Bool(false)) => text,
+            Some(js::Expr::Bool(true)) => self.call("pretty", vec![text], at),
+            Some(is_pretty) => {
+                let is_pretty = self.stable("pretty", is_pretty);
+                let text = self.stable("text", text);
+                let long = self.call("pretty", vec![text.clone()], at);
+                js::Expr::cond(is_pretty, long, text)
             }
         }
+    }
+
+    /// `json.decode(text, names)`, which gives a `Result`.
+    pub(super) fn decode(
+        &mut self,
+        text: js::Expr,
+        to: TyId,
+        names: Option<js::Expr>,
+        at: Span,
+    ) -> js::Expr {
+        let Ty::Enum(result, _) = self.types.get(to) else {
+            unreachable!("`decode` gives a `Result`");
+        };
+        let ty = self.program.enums[*result].cases[0].payload[0].1;
+        let text = match names {
+            None | Some(js::Expr::Num(_)) => text,
+            Some(_) => self.stable("text", text),
+        };
+        let read = self.by_names(names, |g| g.reader(ty));
+        self.call("decode", vec![text, read], at)
+    }
+
+    /// Does something for one way of writing names.
+    pub(super) fn with_names<R>(
+        &mut self,
+        names: JsonNames,
+        make: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let before = std::mem::replace(&mut self.names, names);
+        let made = make(self);
+        self.names = before;
+        made
+    }
+
+    /// The same for the value of an argument `names`. If only the running program knows it, this makes all of them, and a choice.
+    fn by_names(
+        &mut self,
+        names: Option<js::Expr>,
+        mut make: impl FnMut(&mut Self) -> js::Expr,
+    ) -> js::Expr {
+        let known = match &names {
+            None => Some(JsonNames::Same),
+            Some(js::Expr::Num(n)) => JsonNames::ALL.get(*n as usize).copied(),
+            Some(_) => None,
+        };
+        if let Some(names) = known {
+            return self.with_names(names, make);
+        }
+        let names = self.stable("names", names.expect("without one it is known"));
+        let mut made = self.with_names(JsonNames::Same, &mut make);
+        for (i, one) in JsonNames::ALL.into_iter().enumerate().skip(1) {
+            let is_it = js::Expr::binary(Binary::Eq, names.clone(), js::Expr::int(i as i64));
+            made = js::Expr::cond(is_it, self.with_names(one, &mut make), made);
+        }
+        made
+    }
+
+    /// A name of a field or a case as it stands in the JSON of now.
+    fn named<'n>(&self, name: &'n str) -> std::borrow::Cow<'n, str> {
+        json_name(name, self.names)
     }
 
     /// Whether a value of the type can have one of the same type inside.
@@ -129,15 +186,22 @@ impl<'p> Gen<'p> {
         visit(self, ty, &mut Vec::new(), &mut Vec::new())
     }
 
+    /// How values of a type stand in JSON.
+    fn form(&self, ty: TyId) -> JsonForm {
+        self.json_forms.form(self.types.get(ty))
+    }
+
     // Writing
 
     /// A function that writes a value.
     fn writer(&mut self, ty: TyId) -> js::Expr {
         match self.types.get(ty) {
             Ty::Bool | Ty::Int(_) | Ty::Dim(Dim::Bytes) => js::Expr::global("String"),
-            Ty::Float | Ty::Float32 | Ty::Dim(_) => self.of_runtime("writeNumber"),
+            Ty::Float32 => self.of_runtime("writeFloat32"),
+            Ty::Float | Ty::Dim(_) => self.of_runtime("writeNumber"),
             Ty::Str => self.of_runtime("writeText"),
-            _ => self.helper(Helper::Write, ty).into(),
+            of if self.json_forms.form(of) == JsonForm::Any => self.of_runtime("writeAny"),
+            _ => self.helper(Helper::Write(self.names), ty).into(),
         }
     }
 
@@ -154,7 +218,8 @@ impl<'p> Gen<'p> {
             Ty::Bool | Ty::Int(_) | Ty::Dim(Dim::Bytes) => {
                 js::Expr::binary(Binary::Add, js::Expr::str(""), x)
             }
-            Ty::Float | Ty::Float32 | Ty::Dim(_) => self.call("writeNumber", vec![x], at),
+            Ty::Float32 => self.call("writeFloat32", vec![x], at),
+            Ty::Float | Ty::Dim(_) => self.call("writeNumber", vec![x], at),
             Ty::Str => self.call("writeText", vec![x], at),
             Ty::Char => {
                 let text = js::Expr::method(js::Expr::global("String"), "fromCodePoint", vec![x]);
@@ -179,7 +244,7 @@ impl<'p> Gen<'p> {
                 let write = self.writer(*value);
                 let mut args = vec![x, write];
                 if matches!(self.types.get(*key), Ty::Enum(..)) {
-                    args.push(self.helper(Helper::WriteKey, *key).into());
+                    args.push(self.helper(Helper::WriteKey(self.names), *key).into());
                 }
                 self.call("writeMap", args, at)
             }
@@ -208,6 +273,19 @@ impl<'p> Gen<'p> {
                 }
                 plus(value, text("]"))
             }
+            // The words for these need no escapes.
+            Ty::Struct(id, _) if self.form(ty) != JsonForm::Parts => {
+                let name = match self.form(ty) {
+                    JsonForm::Instant => "isoInstant",
+                    JsonForm::Date => "isoDate",
+                    _ => "isoTime",
+                };
+                let count = self.program.structs[*id].fields.len() as u32;
+                let fields = (0..count).map(|i| self.part(x.clone(), ty, i)).collect();
+                let written = self.call(name, fields, Span::default());
+                let quote = text("\"");
+                plus(plus(quote.clone(), written), quote)
+            }
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
                 let is_optional = |g: &Self, ty: TyId| matches!(g.types.get(ty), Ty::Optional(_));
@@ -215,7 +293,7 @@ impl<'p> Gen<'p> {
                 let mut written = Vec::with_capacity(fields.len());
                 for (i, field) in fields.iter().enumerate() {
                     let value = self.part(x.clone(), ty, i as u32);
-                    let name = quoted(field.name.as_str());
+                    let name = quoted(&self.named(field.name.as_str()));
                     if let Ty::Optional(inner) = self.types.get(field.ty) {
                         let is_there =
                             js::Expr::binary(Binary::Ne, value.clone(), js::Expr::Undefined);
@@ -244,7 +322,8 @@ impl<'p> Gen<'p> {
                 let names = js::Expr::Array(
                     (of.cases.iter())
                         .map(|case| {
-                            text(&mosaic_base::json::Json::from(case.name.as_str()).to_string())
+                            let name = self.named(case.name.as_str());
+                            text(&mosaic_base::json::Json::from(&*name).to_string())
                         })
                         .collect(),
                 );
@@ -258,7 +337,7 @@ impl<'p> Gen<'p> {
                     if case.payload.is_empty() {
                         continue;
                     }
-                    let mut written = plus(text("{"), quoted(case.name.as_str()));
+                    let mut written = plus(text("{"), quoted(&self.named(case.name.as_str())));
                     if let [(None, ty)] = &case.payload[..] {
                         let part = self.write_text(*ty, x.clone().member("_0"));
                         written = plus(written, without_empty(part));
@@ -268,7 +347,10 @@ impl<'p> Gen<'p> {
                             if i > 0 {
                                 written = plus(written, text(","));
                             }
-                            let name = name.map_or_else(|| i.to_string(), |n| n.to_string());
+                            let name = name.map_or_else(
+                                || i.to_string(),
+                                |n| self.named(n.as_str()).into_owned(),
+                            );
                             written = plus(written, quoted(&name));
                             let part = self.write_text(*ty, x.clone().member(&format!("_{i}")));
                             written = plus(written, without_empty(part));
@@ -294,7 +376,7 @@ impl<'p> Gen<'p> {
         let cases = self.program.enums[*id].cases.iter();
         js::Expr::Array(
             cases
-                .map(|case| js::Expr::str(case.name.as_str()))
+                .map(|case| js::Expr::str(&self.named(case.name.as_str())))
                 .collect(),
         )
     }
@@ -310,7 +392,7 @@ impl<'p> Gen<'p> {
     /// A function `(v, path) => value`.
     fn reader(&mut self, ty: TyId) -> js::Expr {
         if self.is_refined(ty) {
-            return self.helper_exact(Helper::Read, ty).into();
+            return self.helper_exact(Helper::Read(self.names), ty).into();
         }
         match self.types.get(ty) {
             Ty::Str => self.of_runtime("readString"),
@@ -318,7 +400,11 @@ impl<'p> Gen<'p> {
             Ty::Float | Ty::Dim(Dim::Px | Dim::Fr | Dim::Deg | Dim::Duration | Dim::Ratio) => {
                 self.of_runtime("readNumber")
             }
-            _ => self.helper(Helper::Read, ty).into(),
+            _ if self.form(ty) == JsonForm::Any => self.of_runtime("readAny"),
+            _ if self.form(ty) == JsonForm::Instant => self.of_runtime("readInstant"),
+            _ if self.form(ty) == JsonForm::Date => self.of_runtime("readDate"),
+            _ if self.form(ty) == JsonForm::Time => self.of_runtime("readTime"),
+            _ => self.helper(Helper::Read(self.names), ty).into(),
         }
     }
 
@@ -372,6 +458,10 @@ impl<'p> Gen<'p> {
                 let read = self.reader(*inner);
                 let found = call(read, vec![v.clone(), path]);
                 let some = self.some(found, ty);
+                // A `Json` can be `null` itself.
+                if self.form(*inner) == JsonForm::Any {
+                    return some;
+                }
                 let is_null = js::Expr::binary(Binary::Eq, v, js::Expr::Null);
                 js::Expr::cond(is_null, js::Expr::Undefined, some)
             }
@@ -397,7 +487,7 @@ impl<'p> Gen<'p> {
                 let read = self.reader(*value);
                 let mut args = vec![v, path, read];
                 if self.is_refined(*key) || *self.types.get(*key) != Ty::Str {
-                    args.push(self.helper_exact(Helper::ReadKey, *key).into());
+                    args.push(self.helper_exact(Helper::ReadKey(self.names), *key).into());
                 }
                 self.call("readMap", args, at)
             }
@@ -406,7 +496,10 @@ impl<'p> Gen<'p> {
                 let fields = &program.structs[*id].fields;
                 let mut parts = Vec::with_capacity(fields.len());
                 for field in fields {
-                    let mut part = vec![text(field.name.as_str()), self.reader(field.ty)];
+                    let mut part = vec![
+                        text(&self.named(field.name.as_str())),
+                        self.reader(field.ty),
+                    ];
                     if let Some(default) = &field.default {
                         let (mut stmts, value) = self.apart(|g| g.code(None, default, Want::Keep));
                         stmts.push(Stmt::new(Js::Return(Some(value))));
@@ -453,7 +546,9 @@ impl<'p> Gen<'p> {
                 vec![call(read, vec![v, path])]
             } else {
                 let names: Vec<String> = (case.payload.iter().enumerate())
-                    .map(|(i, (name, _))| name.map_or_else(|| i.to_string(), |n| n.to_string()))
+                    .map(|(i, (name, _))| {
+                        name.map_or_else(|| i.to_string(), |n| g.named(n.as_str()).into_owned())
+                    })
                     .collect();
                 let mut parts = Vec::new();
                 for (name, (_, ty)) in names.iter().zip(&case.payload) {

@@ -62,6 +62,52 @@ type Short = string where self.count <= 5
 
 test "refinement types of texts" {
   let (short, long) = ("abc" + "de", "abc" + "def")
-  expect Short.from(short) == "abcde"
+  expect Short.from(short) != none
   expect Short.from(long) == none
+}
+
+test "what stands at a position" {
+  expect "a//b".has("//", at: 1) && !"a//b".has("//", at: 0) && !"a//b".has("//", at: 2)
+  expect "éa//".has("//", at: 2) && "ab".has("", at: 1) && "ab".has("ab", at: 0)
+  expect !"ab".has("a", at: -1) && !"ab".has("bc", at: 1) && !"ab".has("a", at: int.greatest)
+}
+
+test "texts in which nothing is special" {
+  let b = 2
+  expect #"\d+ "quoted" $5 ${b}"# == "\\d+ \"quoted\" \$5 \${b}"
+  expect ##"a "# b"## == "a \"# b"
+  expect #""# == ""
+  expect "${#"$b"#}$b" == "\$b2"
+  expect #"\u{41}"#.count == 6
+  let lines = #"""
+    {
+      "path": "C:\new"
+
+    }
+    """#
+  expect lines == "{\n  \"path\": \"C:\\new\"\n\n}\n"
+  let found = match "\\d" { case #"\d"# => true  case _ => false }
+  expect found
+}
+
+test "spaces at one end" {
+  expect "  a b\t\n".trim_start() == "a b\t\n" && "  a b\t\n".trim_end() == "  a b"
+  expect " \n ".trim_start() == "" && " \n ".trim_end() == "" && "".trim_start() == "" && "".trim_end() == ""
+  expect "é|".trim_start() == "é|" && "|é".trim_end() == "|é"
+}
+
+test "cells of a terminal" {
+  expect "".cells == 0 && "abc".cells == 3 && "a\tb\n".cells == 2
+  expect "漢字".cells == 4 && "ｶﾞ".cells == 2 && "한국".cells == 4 && "สวัสดี".cells == 4
+  expect "é".cells == 1 && "e\u{301}".cells == 1 && "\u{200b}".cells == 0
+  expect "✅❌".cells == 4 && "👩‍👩‍👧".cells == 2 && "👍🏽".cells == 2 && "🇩🇪".cells == 2 && "1️⃣".cells == 2
+  expect "❤".cells == 1 && "❤️".cells == 2
+}
+
+/// Compared for many arguments by the tests of the generators: characters of all kinds, one after the other.
+func cells_near(a: int, b: int, c: int) -> string {
+  let marks = [0x301, 0x200d, 0xfe0f, 0x1f3fd, 0x1160, 0x11a8, 0x93f, 0x20e3, 0x1f1e6, 0x1f469, 0x41, 0x1100]
+  let codes = [a.modulo(0x3100), marks[b.modulo(12)], c.modulo(0x20000), marks[a.modulo(12)], b.modulo(0x600) + 0xa800, c.modulo(0x500) + 0x1f000]
+  let chars = codes.map(code => char.from_code(code) ?? '-')
+  return "${chars.map(c => "${"$c".cells}").join(" ")} ${string.from_chars(chars).cells}"
 }

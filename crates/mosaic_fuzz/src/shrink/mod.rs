@@ -14,7 +14,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::ast::{Kind, Stmt};
 use crate::make::Case;
-use crate::ui::Member;
+use crate::ui::{Member, Node, View};
+use crate::walk::Visit;
 use edits::Edit;
 
 /// How many programs a test gets at once.
@@ -205,6 +206,7 @@ impl Shrinker<'_> {
                 matches!(m, Member::Mount(block) if matches!(block.as_slice(), [Stmt::Expr(e)] if matches!(e.kind, Kind::Call { .. })))
             };
             if !edits::is_closed(&case.program)
+                || (can_be_reached(&self.best) && !can_be_reached(&case))
                 || (case.main.is_some() && !case.program.parts[case.app].members.iter().any(is_started))
             {
                 return None;
@@ -219,4 +221,22 @@ impl Shrinker<'_> {
         }))
         .ok()?
     }
+}
+
+/// Whether everything on the screen can surely be clicked: it can be scrolled there, and nothing is
+/// in front of it.
+fn can_be_reached(case: &Case) -> bool {
+    struct Covers(bool);
+    impl Visit for Covers {
+        fn view(&mut self, view: &View) {
+            self.0 |= matches!(view, View::Node(Node { name: "Box", children: Some(inside), .. }) if inside.len() > 1);
+        }
+    }
+    let app = &case.program.parts[case.app];
+    let mut covers = Covers(false);
+    covers.walk_program(&case.program);
+    let scrolls = |node: &Node| {
+        node.name == "Scroll" && node.args.iter().any(|(name, _)| *name == Some("axis"))
+    };
+    !covers.0 && matches!(app.root.first(), Some(View::Node(node)) if scrolls(node))
 }

@@ -33,7 +33,11 @@ const SLOTS: &[PropId] = &[
     PropId::BorderEnd,
     PropId::BorderBottom,
     PropId::BorderStart,
-    PropId::BorderColor,
+    PropId::BorderTopColor,
+    PropId::BorderEndColor,
+    PropId::BorderBottomColor,
+    PropId::BorderStartColor,
+    PropId::BorderBottomStyle,
     PropId::RadiusTopStart,
     PropId::RadiusBottomEnd,
     PropId::Shadow,
@@ -168,7 +172,13 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
         PropId::BorderTop | PropId::BorderEnd | PropId::BorderBottom | PropId::BorderStart => {
             f(r.below(4) as f32)
         }
-        PropId::BorderColor | PropId::Color | PropId::FocusRing => Value::Color(pick(r, &COLORS)),
+        PropId::BorderTopColor
+        | PropId::BorderEndColor
+        | PropId::BorderBottomColor
+        | PropId::BorderStartColor
+        | PropId::Color
+        | PropId::FocusRing => Value::Color(pick(r, &COLORS)),
+        PropId::BorderBottomStyle => Value::Enum(r.below(3) as u8),
         PropId::RadiusTopStart | PropId::RadiusBottomEnd => f(r.below(20) as f32),
         PropId::Shadow => Value::Shadow(
             vec![ShadowLayer {
@@ -222,8 +232,9 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
         PropId::Data if kind == NodeKind::Icon => Value::Icon(Rc::new(crate::Icon {
             name: "check".into(),
             size: 24.0,
-            path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18z"]).into(),
-            stroke: 2.0,
+            path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18zM8 8h8v8h-8z"]).into(),
+            stroke: [2.0, 0.0][r.below(2) as usize],
+            fill_rule: [crate::FillRule::NonZero, crate::FillRule::EvenOdd][r.below(2) as usize],
         })),
         _ => Value::Unset,
     }
@@ -390,7 +401,7 @@ impl Model {
             scene.set(node, layer, n as u8, value.clone());
         }
         if view.watched {
-            scene.watch_size(node);
+            scene.watch_size(node, true, true);
         }
         scene.use_theme(node, view.theme);
         node

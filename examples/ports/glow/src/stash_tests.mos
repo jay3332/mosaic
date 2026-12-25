@@ -1,0 +1,180 @@
+//! Tests for the list: moving over pages, sections, the filter, and the help.
+
+import documents.{Document}
+import help.{help_groups, help_height, short_help}
+import stash.{Stash}
+
+func listed(names: List<string>, height: int = 24) -> Stash {
+  var stash = Stash(is_loaded: true)
+  stash.resize(80, height)
+  stash.add(names.map(name => Document(name, name: name)))
+  return stash
+}
+
+/// Documents `a.md`, `b.md` and so on. With 24 rows there are five on a page.
+func many(count: int) -> Stash = listed("abcdefghijklmnopqrstuvwxyz".chars().take(count).map(c => "$c.md"))
+
+/// Presses keys. `=text` types a filter, and `!` before a key is for one while typing.
+func after(stash: Stash, keys: string) -> Stash {
+  var stash = stash
+  for key in keys.words() {
+    if key.starts_with("=") {
+      stash.type_filter(key.slice(1))
+    } else {
+      let _ = stash.press(key)
+    }
+  }
+  return stash
+}
+
+func chosen(stash: Stash) -> string = stash.chosen?.name ?? ""
+
+test "pages" {
+  let stash = many(12)
+  expect stash.per_page == 5 && stash.pages == 3
+  expect many(5).pages == 1 && many(6).pages == 2 && many(0).pages == 1
+  expect chosen(after(stash, "l")) == "f.md" && chosen(after(stash, "l l l l")) == "k.md"
+  expect chosen(after(stash, "j j j l l")) == "l.md"
+  expect chosen(after(stash, "l h")) == "a.md" && chosen(after(stash, "h")) == "a.md"
+  for key in ["l", "right", "pgdown", "f", "d"] {
+    expect after(stash, key).page == 1
+    for back in ["h", "left", "pgup", "b", "u"] { expect after(stash, "$key $back").page == 0 }
+  }
+  // At least one document is there, however low the window is.
+  expect listed(["a.md", "b.md"], height: 4).per_page == 1
+}
+
+test "the cursor goes over pages" {
+  let stash = many(12)
+  expect chosen(stash) == "a.md"
+  expect chosen(after(stash, "j")) == "b.md" && chosen(after(stash, "down k")) == "a.md"
+  expect chosen(after(stash, "j j j j j")) == "f.md" && chosen(after(stash, "l k")) == "e.md"
+  expect chosen(after(stash, "k")) == "a.md"
+  expect chosen(after(stash, "G")) == "l.md" && chosen(after(stash, "end j")) == "l.md"
+  expect chosen(after(stash, "G g")) == "a.md"
+  expect chosen(after(many(0), "j k G")) == ""
+}
+
+test "a lower window" {
+  var stash = after(many(12), "G")
+  stash.resize(80, 15)
+  expect stash.per_page == 2 && stash.page == 2 && chosen(stash) == "f.md"
+  stash.resize(80, 60)
+  expect stash.pages == 1 && stash.page == 0
+}
+
+test "documents" {
+  var stash = listed(["b.md", "a/z.md", "a.md"])
+  expect stash.documents.map(d => d.name) == ["a.md", "a/z.md", "b.md"]
+  stash.add([Document("b.md", name: "b.md", written_at: Instant(1.0)), Document("0.md", name: "0.md")])
+  expect stash.documents.map(d => d.name) == ["0.md", "a.md", "a/z.md", "b.md"]
+  expect stash.documents[3].written_at == Instant(1.0)
+  stash.set_written("a.md", at: Instant(2.0))
+  // A document from another folder doesn't come into the list.
+  stash.set_written("c.md", at: Instant(2.0))
+  expect stash.documents.map(d => d.written_at) == [none, Instant(2.0), none, Instant(1.0)]
+}
+
+test "what keys ask for" {
+  var stash = many(3)
+  expect stash.press("e") == .edit(stash.documents[0])
+  expect stash.press("enter") == .open(stash.documents[0]) && stash.opening == stash.documents[0]
+  expect stash.press("F") == .search && stash.documents.count == 3 && !stash.is_loaded
+  expect stash.press("r") == .search && stash.documents.is_empty
+  expect stash.press("e") == none && stash.press("enter") == none
+}
+
+test "a filter" {
+  let stash = listed(["README.md", "bread.md", "docs/a.md", "docs/b.md"])
+  let typing = after(stash, "j /")
+  expect typing.is_typing && typing.visible.count == 4 && chosen(typing) == "README.md"
+  let found = after(typing, "=read")
+  expect found.visible.map(d => d.name) == ["README.md", "bread.md"]
+  var applied = found
+  expect applied.finish_filter() == none
+  expect applied.filter == .applied && applied.sections.count == 2 && applied.section == 1
+  expect applied.visible.count == 2
+  // The other section has all documents, and its own place.
+  let all = after(applied, "tab")
+  expect all.visible.count == 4 && all.section == 0
+  expect after(applied, "j tab tab").current.cursor == 1
+  expect after(applied, "shift+tab").section == 0 && after(applied, "L H").section == 1
+  let cleared = after(applied, "esc")
+  expect cleared.filter == .off
+    && cleared.sections.count == 1
+    && cleared.visible.count == 4
+    && cleared.filter_text == ""
+  // It can be typed further.
+  expect after(applied, "/").is_typing && after(applied, "/").filter_text == "read"
+}
+
+test "the end of a filter" {
+  let typing = after(listed(["README.md", "bread.md", "docs/a.md"]), "/")
+  var one = after(typing, "=docs")
+  expect one.finish_filter() == .open(Document("docs/a.md", name: "docs/a.md"))
+  expect one.filter == .off && one.sections.count == 1
+  var nothing = after(typing, "=xyz")
+  expect nothing.finish_filter() == none && nothing.filter == .off
+  var empty = typing
+  expect empty.finish_filter() == none && empty.filter == .off
+  var no_documents = after(many(0), "/")
+  expect no_documents.finish_filter() == none && no_documents.is_typing
+}
+
+test "letters with marks are found without them" {
+  expect after(listed(["Übung.md", "b.md"]), "/ =ubung").visible.map(d => d.name) == ["Übung.md"]
+}
+
+test "errors" {
+  var stash = many(3)
+  expect !after(stash, "!").shows_error
+  stash.error = "no permission"
+  let shown = after(stash, "!")
+  expect shown.shows_error
+  // Any key goes back, and does nothing else.
+  expect !after(shown, "j").shows_error && chosen(after(shown, "j")) == "a.md"
+}
+
+test "a click" {
+  var stash = many(12)
+  let clicked = stash.documents[8]
+  expect stash.choose(clicked) == .open(clicked)
+  expect stash.opening == clicked && stash.chosen == clicked && stash.page == 1
+  // While a filter is typed, it also ends it.
+  stash = after(listed(["ab.md", "b.md", "bc.md", "c.md"]), "/ =b")
+  let _ = stash.choose(stash.documents[2])
+  expect !stash.is_typing && stash.current.is_filtered && chosen(stash) == "bc.md"
+}
+
+func line_of_help(stash: Stash) -> string {
+  let (entries, is_cut) = short_help(stash)
+  return entries.map(e => "${e.key} ${e.text}").join(" • ") + if is_cut { "…" } else { "" }
+}
+
+test "help in one line" {
+  var stash = many(12)
+  expect line_of_help(stash) == "h/l ←/→ page • / find • r refresh • e edit • q quit • ? more"
+  stash = many(3)
+  expect line_of_help(stash) == "/ find • r refresh • e edit • q quit • ? more"
+  stash.resize(40, 24)
+  expect line_of_help(stash) == "/ find • r refresh…"
+  expect line_of_help(many(0)) == "/ find • r refresh • q quit • ? more"
+  expect line_of_help(after(many(3), "/")) == "enter confirm • esc cancel • ctrl+j/ctrl+k ↑/↓ choose"
+  expect line_of_help(after(many(3), "/ =a")) == "enter open • esc cancel"
+  expect line_of_help(after(many(3), "/ =x")) == "enter/esc cancel"
+}
+
+test "help in columns" {
+  let stash = after(many(12), "?")
+  expect help_groups(stash).map(group => group.map(e => e.key))
+    == [["enter", "j/k ↑/↓", "h/l ←/→"], ["/"], ["r", "e", "o", "q", "?"]]
+  expect help_height(stash) == 5 && stash.per_page == 3
+  var failed = stash
+  failed.error = "no"
+  expect help_height(failed) == 6
+  expect help_height(after(stash, "?")) == 1
+  // With no room for a document above it, it stays short.
+  var low = stash
+  low.resize(80, 16)
+  expect help_height(low) == 1 && low.per_page == 2
+}

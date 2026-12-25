@@ -5,6 +5,7 @@
 
 mod access;
 mod cells;
+mod effects;
 mod frames;
 mod hooks;
 mod input;
@@ -32,8 +33,8 @@ use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_text::FontDb;
 
 use crate::{
-    ArrangeCx, Canvas, Cond, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point,
-    Scene, Size, StyleDef, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Cond, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Picture,
+    Point, Scene, Size, StyleDef, StyleRule, StyleValue, Value,
 };
 
 /// What a program was asked, for comparing.
@@ -42,14 +43,15 @@ pub(crate) enum Call {
     Event(NodeId, EventId, EventData),
     Draw(NodeId, Size),
     Resized(NodeId, Size),
-    Items(NodeId, Range<u32>),
+    Items(NodeId, Vec<Range<u32>>),
     Settle,
     Mounted,
     Image(ImageRef),
 }
 
 type OnEvent = Box<dyn FnMut(&mut Scene, NodeId, EventId, &EventData)>;
-type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnItems = Box<dyn FnMut(&mut Scene, NodeId, &[Range<u32>])>;
+type OnResized = Box<dyn FnMut(&mut Scene, NodeId, Size, bool) -> Heard>;
 type OnSettle = Box<dyn FnMut(&mut Scene)>;
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
 type OnArrange = Box<dyn FnMut(&mut dyn Host, &mut ArrangeCx<'_>, NodeId, Size) -> Size>;
@@ -61,6 +63,7 @@ pub(crate) struct Fake {
     pub arranged: usize,
     pub event: Option<OnEvent>,
     pub items: Option<OnItems>,
+    pub resized: Option<OnResized>,
     pub settle: Option<OnSettle>,
     pub draw: Option<OnDraw>,
     pub arrange: Option<OnArrange>,
@@ -106,14 +109,21 @@ impl Host for Fake {
         }
     }
 
-    fn resized(&mut self, _: &mut Scene, node: NodeId, size: Size) {
-        self.calls.push(Call::Resized(node, size));
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard {
+        let heard = match &mut self.resized {
+            Some(f) => f(scene, node, size, again),
+            None => Heard::once(again),
+        };
+        if heard.told {
+            self.calls.push(Call::Resized(node, size));
+        }
+        heard
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
-        self.calls.push(Call::Items(node, range.clone()));
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        self.calls.push(Call::Items(node, ranges.to_vec()));
         if let Some(mut f) = self.items.take() {
-            f(scene, node, range);
+            f(scene, node, ranges);
             self.items = Some(f);
         }
     }
@@ -465,7 +475,13 @@ impl Spec {
         ]
         .into_iter()
         .fold(self, |s, p| s.f(p, width))
-        .p(PropId::BorderColor, Value::Color(color))
+        .lines(color)
+    }
+
+    /// The color of the border at every edge.
+    pub fn lines(self, color: u32) -> Self {
+        let edges = PropId::BORDER_COLORS.into_iter();
+        edges.fold(self, |s, p| s.p(p, Value::Color(color)))
     }
 
     pub fn font(self, size: f32, line: f32, weight: u16) -> Self {
@@ -510,7 +526,7 @@ impl Spec {
                 scene.listen(node, event);
             }
             if spec.watched {
-                scene.watch_size(node);
+                scene.watch_size(node, true, true);
             }
             if let Some(parent) = parent {
                 scene.insert(parent, node, None);

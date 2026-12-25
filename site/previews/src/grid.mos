@@ -1,0 +1,37 @@
+//! paint 354 fit
+//! wide 612 fit
+
+struct Reading { name: string, value: string, icon: IconData }
+
+const readings = [
+  Reading("Wind", "14 km/h", .wind),
+  Reading("Rain", "20%", .umbrella),
+  Reading("Sunrise", "8:14", .sunrise),
+  Reading("Sunset", "16:32", .sunset),
+]
+
+component Tile {
+  property children: View
+  Column(gap: space.xs, pad: space.lg, background: color.surface_sunken, radius: radius.lg) { children }
+}
+
+export component Preview {
+  Grid(columns: .fit(min: 130px), gap: space.md) {
+    Tile(column_span: 2) {
+      Row {
+        Text("6°", font: font.display, fill: true)
+        Icon(.cloud_sun, size: 56px, stroke_width: 1.5, color: color.text_accent)
+      }
+      Text("Fog until noon, then sun", color: color.text_muted)
+    }
+    for reading in readings key reading.name {
+      Tile {
+        Row(gap: space.xs, font: font.small, color: color.text_muted) {
+          Icon(reading.icon, size: control.icon)
+          reading.name
+        }
+        Text(reading.value, font: font.heading)
+      }
+    }
+  }
+}

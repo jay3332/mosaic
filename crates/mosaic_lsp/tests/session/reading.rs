@@ -87,6 +87,49 @@ fn hovers_have_signature_and_documentation() {
     assert_eq!(slice(MAIN, answer.get("range").expect("a range")), "height");
 }
 
+const LOOKS: &str = r#"
+theme Night {
+  look { accent_hue = 40 }
+  color { accent = #ff8000 }
+}
+
+/// For what people should see first.
+template Loud for Button {
+  when hovered { set width = 200px }
+}
+
+component Main {
+  Button(use Loud) { "a" }
+}
+
+app Shop {
+  theme = Night
+  route "/" => Main()
+}
+"#;
+
+#[test]
+fn hovers_know_themes_templates_and_apps() {
+    let mut session = Session::new(LOOKS);
+    let accent = hover(&mut session, "color { acc‸ent");
+    assert!(
+        accent.starts_with("```mosaic\ncolor.accent: Color = #ff8000\n```"),
+        "{accent}"
+    );
+    assert!(accent.contains("data:image/svg+xml") && accent.contains("*In `Base`*"));
+    for (part, wanted) in [
+        ("look { accent‸_hue", "look.accent_hue: float = 40"),
+        ("(use Lo‸ud", "For what people should see first."),
+        ("when hov‸ered", "hovered: bool"),
+        ("set wid‸th", "property width: Extent"),
+        ("theme = Ni‸ght", "theme Night"),
+        ("=> Ma‸in", "component Main"),
+    ] {
+        let found = hover(&mut session, part);
+        assert!(found.contains(wanted), "{part}: {found}");
+    }
+}
+
 #[test]
 fn signatures_say_which_argument_is_next() {
     let mut session = Session::new(MAIN);
@@ -185,7 +228,7 @@ fn hints_say_what_is_not_written() {
 }
 
 /// The kinds of words that semantic tokens give, in the form `word:type.modifier`.
-fn colored(session: &mut Session) -> Vec<String> {
+pub fn colored(session: &mut Session) -> Vec<String> {
     let answer = session.about("semanticTokens/full");
     let legend = session
         .client

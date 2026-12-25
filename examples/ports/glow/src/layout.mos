@@ -1,0 +1,198 @@
+//! Lays out Markdown as lines, the way the original does: a heading is a bar or has its `#`, a quote has a line at its side.
+
+import addresses.{resolved_address}
+import blocks.{Block, Item, Markdown, Target}
+import cells.{cells}
+import escapes.{without_tags}
+import highlight.{highlighted}
+import inline.{parse_inline}
+import marks.{Inline}
+import pieces.{Ink, Line, Piece, Style, wrapped}
+import tables.{table_lines}
+
+/// What the lines are made for.
+export struct Paper {
+  /// Cells from side to side. With 0, lines are as long as they need to be.
+  width: int
+  /// True when a line break in the text is one on the screen too.
+  keeps_line_breaks: bool = false
+  /// The folder or address that links without a host begin at.
+  base: string = ""
+}
+
+/// Empty cells at both sides of a document.
+const margin = 2
+/// Wider than any line. What would fill the width doesn't grow up to it.
+export const endless = 1_000_000
+
+/// All lines of a document, with an empty one above and below.
+export func laid_out(markdown: Markdown, paper: Paper) -> List<Line> {
+  let layout = Layout(paper, references: markdown.references)
+  let start = [Piece(" ".repeated(margin))]
+  let lines =
+    layout.stacked(markdown.blocks, if paper.width == 0 { endless } else { max(paper.width - margin * 2, 1) })
+  return [Line()].concat(lines.map(line => line.led_by(start))).concat([Line()])
+}
+
+/// A file that is all code. Its lines are never wrapped.
+export func laid_out_code(code: string, language: string) -> List<Line> {
+  // A line break at the end of the file ends its last line, and begins no new one.
+  let text = code.lines().join("\n").trim_suffix("\n").replace("\t", with: "    ")
+  return split_lines(highlighted(text, language)).map(
+    line => Line(line).led_by([Piece(" ".repeated(margin))]),
+  )
+}
+
+/// Pieces with line breaks in them as lines.
+func split_lines(pieces: List<Piece>) -> List<List<Piece>> {
+  var lines: List<List<Piece>> = [[]]
+  for piece in pieces {
+    for (i, text) in piece.text.split("\n").enumerated() {
+      if i > 0 { lines.push([]) }
+      if text != "" { lines[lines.count - 1].push(Piece(text, piece.style)) }
+    }
+  }
+  return lines
+}
+
+export struct Layout {
+  paper: Paper
+  references: Map<string, Target>
+
+  /// Blocks below each other, with an empty line between them.
+  func stacked(blocks: List<Block>, width: int) -> List<Line> {
+    var lines: List<Line> = []
+    for block in blocks {
+      let more = lines_of(block, width)
+      // A comment has no lines, and then it needs no space either.
+      if more.is_empty { continue }
+      if !lines.is_empty { lines.push(Line()) }
+      lines = lines.concat(more)
+    }
+    return lines
+  }
+
+  func lines_of(block: Block, width: int) -> List<Line> = match block {
+    case heading(level, text) => heading(level, text, width)
+    case paragraph(text) => flow(pieces(text), width)
+    case quote(blocks) => stacked(blocks, width - 2).map(line => line.led_by([Piece("│ ")]))
+    case items(items, first) => list(items, first, width)
+    case code(text, language) => code(text, language, width)
+    case table(table) => table_lines(table, self, width)
+    case definitions(terms, texts) => definitions(terms, texts, width)
+    case html(text) => html(text, width)
+    case rule => [Line([Piece("--------", Style(ink: .rule))])]
+  }
+
+  func flow(pieces: List<Piece>, width: int) -> List<Line> = wrapped(pieces, width).map(line => Line(line))
+
+  func heading(level: int, text: string, width: int) -> List<Line> {
+    let ink: Ink = match level {
+      case 1 => .title
+      case 6 => .small_heading
+      case _ => .heading
+    }
+    let style = Style(ink, is_bold: level < 6)
+    let inner = pieces_of(inline(text), style)
+    // Spaces that don't break, so that they belong to the first and the last word.
+    let all = if level == 1 {
+      [Piece("\u{A0}", style)].concat(inner).concat([Piece("\u{A0}", style)])
+    } else {
+      [Piece("${"#".repeated(level)} ", style)].concat(inner)
+    }
+    return wrapped(all, width).map(line => Line(line, level: level))
+  }
+
+  func code(text: string, language: string, width: int) -> List<Line> {
+    let lines = split_lines(highlighted(text, language)).flat_map(line => wrapped(line, width - margin))
+    return lines.map(line => Line(line).led_by([Piece(" ".repeated(margin))]))
+  }
+
+  func html(text: string, width: int) -> List<Line> {
+    let text = without_tags(text)
+    return if text == "" { [] } else { flow([Piece(text)], width) }
+  }
+
+  func list(items: List<Item>, first: int?, width: int) -> List<Line> {
+    // Between items with several paragraphs there is an empty line, as between these.
+    let is_loose = items.any(item => item.blocks.count_where(b => !(b is .items)) > 1)
+    var lines: List<Line> = []
+    for (i, item) in items.enumerated() {
+      if is_loose && i > 0 { lines.push(Line()) }
+      let sign = match item.is_done {
+        case true => "[✓] "
+        case false => "[ ] "
+        case none => if let first = first { "${first + i}. " } else { "• " }
+      }
+      lines = lines.concat(hung(item.blocks, sign, width))
+    }
+    return lines
+  }
+
+  func definitions(terms: List<string>, texts: List<List<Block>>, width: int) -> List<Line> {
+    let names = terms.flat_map(term => flow(pieces(term), width))
+    return names.concat(texts.flat_map(text => hung(text, "🠶 ", width)))
+  }
+
+  /// In a window the check mark comes from another font. Alone, it takes one cell all the same.
+  func sign_pieces(sign: string) -> List<Piece> =
+    if sign == "[✓] " { [Piece("["), Piece("✓"), Piece("] ")] } else { [Piece(sign)] }
+
+  /// Blocks behind a sign. All lines begin behind it, and lists in it have an indent of 2.
+  func hung(blocks: List<Block>, sign: string, width: int) -> List<Line> {
+    let indent = cells(sign)
+    var lines: List<Line> = []
+    for (i, block) in blocks.enumerated() {
+      let is_list = block is .items
+      let space = if is_list { 2 } else { indent }
+      let more = lines_of(block, width - space).map(line => line.led_by([Piece(" ".repeated(space))]))
+      if i == 0 && !is_list && !more.is_empty {
+        lines = [Line(sign_pieces(sign).concat(more[0].pieces.slice(1)))].concat(more.slice(1))
+        continue
+      }
+      if i == 0 { lines.push(Line([Piece(sign.trim())])) }
+      if i > 0 && !is_list { lines.push(Line()) }
+      lines = lines.concat(more)
+    }
+    return if lines.is_empty { [Line([Piece(sign.trim())])] } else { lines }
+  }
+
+  func inline(text: string) -> List<Inline> = parse_inline(text, references)
+
+  /// The text of a paragraph with its looks.
+  func pieces(text: string) -> List<Piece> = pieces_of(inline(text), Style())
+
+  func pieces_of(parts: List<Inline>, style: Style) -> List<Piece> = parts.flat_map(part => match part {
+    case text(text) =>
+      [Piece(if paper.keeps_line_breaks { text } else { text.replace("\n", with: " ") }, style)]
+    case code(text) => [Piece("\u{A0}$text\u{A0}", style.with(ink: .code))]
+    case emphasis(inner) => pieces_of(inner, style.with(is_italic: true))
+    case strong(inner) => pieces_of(inner, style.with(is_bold: true))
+    case struck(inner) => pieces_of(inner, style.with(is_struck: true))
+    case link(inner, target) => link(inner, target, style)
+    case address(url) => [Piece(url, style.with(ink: .link, is_underlined: true, link: url))]
+    case image(text, target) => picture(text, target, style)
+    case html => []
+    case line_break => [Piece("\n", style)]
+  })
+
+  func link(inner: List<Inline>, target: Target, style: Style) -> List<Piece> {
+    let style = style.with(ink: .link_text, is_bold: true)
+    // It leads to another place in this document, and the original doesn't make links of these.
+    if target.url == "" || target.url.starts_with("#") { return pieces_of(inner, style) }
+    let url = resolved_address(target.url, base: paper.base)
+    return pieces_of(inner, style.with(is_underlined: true, link: url))
+  }
+
+  /// Pictures aren't drawn. Their name and address stand for them.
+  func picture(text: string, target: Target, style: Style) -> List<Piece> {
+    let url = resolved_address(target.url, base: paper.base)
+    // In a link, as badges are, it leads where the link does.
+    let leads_to = if style.link == "" { url } else { style.link }
+    let address = Piece(url, style.with(ink: .image, is_bold: false, is_underlined: true, link: leads_to))
+    if text == "" { return [address] }
+    let name = style.with(ink: .image_text, is_bold: false, is_underlined: false)
+    if url == "" { return [Piece("Image: $text", name)] }
+    return [Piece("Image: $text →", name), Piece(" "), address]
+  }
+}

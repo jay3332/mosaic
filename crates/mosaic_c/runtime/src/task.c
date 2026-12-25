@@ -61,7 +61,17 @@ void mos_wait_link(mos_task *task, uint32_t which, size_t place, mos_task *call)
   call->which = UINT32_C(1) << which;
   call->place = (uint32_t)place;
   link_first(&task->calls, call);
+  task->got &= ~call->which; // in a loop, it was there before
   task->waiting++;
+}
+void mos_wait_inside(mos_task *task, uint32_t state) { mos_wait_rest(task, state, 0); }
+void mos_wait_rest(mos_task *task, uint32_t state, uint32_t bits) {
+  task->state = (uint16_t)state;
+  task->waiting = 0;
+  for (mos_task *c = task->calls; c; c = c->next) {
+    if (c->which & bits) task->waiting++, c->flags &= (uint8_t)~MOS_TASK_ASIDE;
+    else c->flags |= MOS_TASK_ASIDE;
+  }
 }
 
 static void *result_of(mos_task *t) { return (char *)t + t->kind->result_at; }
@@ -82,7 +92,7 @@ static void finish(mos_task *t) {
   } else if (awaiter) {
     if (kind->result_size) memcpy((char *)awaiter + t->place, result_of(t), kind->result_size);
     awaiter->got |= t->which;
-    if (--awaiter->waiting == 0) make_ready(awaiter);
+    if (!(t->flags & MOS_TASK_ASIDE) && --awaiter->waiting == 0) make_ready(awaiter);
   } else {
     drop_result(t);
   }

@@ -122,6 +122,14 @@ impl List {
     }
 }
 
+/// What an entry of a list stands behind, for lists in which others may come first.
+#[track_caller]
+fn is_among(list: &List, count: usize, label: &str) {
+    let labels = list.labels();
+    let first = &labels[..labels.len().min(count)];
+    assert!(first.contains(&label), "`{label}` isn't in {first:?}");
+}
+
 /// Texts with a cursor, and what has to be first there.
 #[track_caller]
 fn first_is(cases: &[(&str, &str)]) {
@@ -205,6 +213,15 @@ fn the_first_value_fits() {
 }
 
 #[test]
+fn several_numbers_in_one_value() {
+    first_is(&[
+        ("func f(a: float3‸) {}", "float3"),
+        ("func f(a: float3) -> float = a.len‸", "length"),
+        ("func f(a: float3) -> float3 = (a * 2).norm‸", "normalized"),
+    ]);
+}
+
+#[test]
 fn words_come_where_they_fit() {
     first_is(&[
         ("exp‸", "export"),
@@ -214,6 +231,42 @@ fn words_come_where_they_fit() {
         ("component A { prop‸\n  Text(\"a\")\n}", "property"),
         ("func f() { ret‸ }", "return"),
         ("func f(items: List<int>) { fo‸ }", "for"),
+        ("component A { async f‸ }", "func"),
+        ("struct A {\n  a: int\n  priv‸\n}", "private"),
+        ("service a {\n  private st‸\n}", "state"),
+        ("struct A {\n  a: int\n  private mu‸\n}", "mutating func"),
+        ("component A {\n  spec {\n    a‸\n  }\n}", "assert"),
+        ("test \"adds\" {\n  ex‸\n}", "expect"),
+        // What has begun goes on.
+        ("func f(all: List<int>) { for x ‸ }", "in"),
+        ("func f(all: List<int>) { for x i‸ all { } }", "in"),
+        (
+            "component A {\n  property all: List<int>\n  for x in all k‸ { }\n}",
+            "key",
+        ),
+        ("func f(a: bool) {\n  if a {\n  } e‸\n}", "else"),
+        (
+            "func f(a: bool) -> int = if a { 1 } else if !a { 2 } ‸",
+            "else",
+        ),
+        ("component A {\n  Text(if dark { \"a\" } e‸)\n}", "else"),
+        (
+            "component A {\n  spec {\n    assert forall v ‸\n  }\n}",
+            "in",
+        ),
+        ("enum A {\n  case a\n  c‸\n}", "case"),
+        ("func f(a: int?) {\n  match a {\n    c‸\n  }\n}", "case"),
+        (
+            "func f(a: int?) {\n  match a {\n    case none { }\n    ‸\n  }\n}",
+            "case",
+        ),
+        ("func f() -> int n‸ { }", "needs"),
+        ("service Fake f‸ { }", "for"),
+        ("component A {\n  Row(when hovered { s‸ }) { }\n}", "set"),
+        // Values that are words.
+        ("component A { state is_open = f‸ }", "false"),
+        ("component A { Column(fill: t‸) { } }", "true"),
+        ("component A { Button(busy: ‸) { \"a\" } }", "true"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("func f(items: List<string>) = items.‸");
@@ -233,6 +286,13 @@ fn words_come_where_they_fit() {
         assert!(list.has(word), "no `{word}` at the start");
     }
     assert!(!list.has("return") && !list.has("count"));
+    // After `else` there is nothing more, and a block of something else has none.
+    for text in [
+        "func f(a: bool) {\n  if a { } else { } e‸\n}",
+        "func f(all: List<int>) {\n  for a in all { } e‸\n}",
+    ] {
+        assert!(!editor.complete(text).has("else"), "{text}");
+    }
     let list = editor.complete("func f() {\n  ‸\n}");
     assert!(list.has("let") && list.has("return"));
     assert!(!list.has("component") && !list.has("property"));
@@ -265,9 +325,41 @@ fn views_know_their_arguments() {
     assert_eq!(labels[..3], ["plant", "is_big", "on open"], "{labels:?}");
     let accepted = list.accept("on open");
     assert!(
-        accepted.contains("PlantCard(on open(name) => $0)"),
+        accepted.contains("PlantCard(on open(name) => )"),
         "{accepted}"
     );
+}
+
+#[test]
+fn what_is_usual_comes_early() {
+    let mut editor = Editor::new();
+    let list = editor.complete("struct Tree { }\nstruct Plant { name: ‸ }");
+    for name in ["string", "int", "bool", "List", "Tree"] {
+        is_among(&list, 8, name);
+    }
+    let list = editor.complete("component A {\n  state open = false\n  Column {\n    ‸\n  }\n}");
+    for name in ["Text", "Row", "Button", "if", "for"] {
+        is_among(&list, 16, name);
+    }
+    let list = editor.complete("component A {\n  ‸\n}");
+    for name in ["property", "state", "event", "computed", "func"] {
+        is_among(&list, 10, name);
+    }
+    // A struct that is expected is made here.
+    let list = editor.complete(
+        "struct Point { x: int }\nfunc of(p: Point) { }\nfunc f(a: int, b: int) { of(‸) }",
+    );
+    is_among(&list, 3, "Point");
+    let list = editor.complete("component A {\n  Table(rows: [1], columns: [Tab‸]) {\n  }\n}");
+    is_among(&list, 3, "TableColumn");
+    let list = editor.complete("component A {\n  IconButton(us‸)\n}");
+    is_among(&list, 1, "use");
+    // `use` and `on` are for components.
+    let list = editor.complete("component A {\n  Button(‸) { \"a\" }\n}");
+    is_among(&list, 6, "use");
+    is_among(&list, 6, "on click");
+    let list = editor.complete("func of(p: int) { }\nfunc f() { of(‸) }");
+    assert!(!list.has("use") && !list.has("on"));
 }
 
 #[test]
@@ -399,6 +491,263 @@ fn templates_and_settings_are_known() {
     );
     let list = editor.complete("component A { Text(\"a\") }\napp Small { ‸ }");
     assert!(list.has("title") && list.has("icon"), "{:?}", list.labels());
+}
+
+#[test]
+fn apps_and_explorations_have_their_own_names() {
+    first_is(&[
+        ("app A {\n  win‸\n}", "window"),
+        ("app A {\n  ti‸\n}", "title"),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  impl ‸\n}",
+            "simd",
+        ),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  ver‸\n}",
+            "verify",
+        ),
+        (
+            "kernel f(a: int) -> int {\n  reference = a\n  verify e‸\n}",
+            "exhaustive",
+        ),
+        ("app A { targets { ‸ } }", "web"),
+        ("app A { targets { web, t‸ } }", "terminal"),
+        ("component B { }\napp A { window Main(‸) { B() } }", "title"),
+        (
+            "component B { }\napp A { window Main(title: \"a\", ‸) { B() } }",
+            "width",
+        ),
+        (
+            "component B { }\napp A { window Main(title: \"a\") { ‸ } }",
+            "B",
+        ),
+        ("component B { }\napp A { route \"/\" => ‸ }", "B"),
+        (
+            "theme Night { color { accent = .black } }\napp A { theme = ‸ }",
+            "Night",
+        ),
+        ("app A { optimize = ‸ }", ".balanced"),
+        (
+            "component B { }\nexplore B {\n  vary da‸ in [true]\n}",
+            "dark",
+        ),
+        ("component B { }\nexplore B {\n  judge ‸\n}", "contrast"),
+        (
+            "component B { }\nexplore B {\n  judge contrast && b‸\n}",
+            "balance",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("app A { targets { web, ‸ } }");
+    assert!(!list.has("web") && list.has("linux"));
+    // An app is no value.
+    let list = editor.complete("component B { }\napp Shop { route \"/\" => ‸ }");
+    assert!(!list.has("Shop"));
+}
+
+#[test]
+fn tests_know_what_they_test() {
+    first_is(&[
+        ("test \"a\" w‸ { }", "with"),
+        (
+            "test \"a\" {\n  let clock = TestClock()\n  clock.ad‸\n}",
+            "advance",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = re‸\n}",
+            "render",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B() ‸\n}",
+            "with",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B() with { clock } ‸\n}",
+            "at",
+        ),
+        ("component A {\n  spec {\n    assert fo‸\n  }\n}", "forall"),
+        (
+            "component A {\n  spec {\n    budget self.memory <= 1mb o‸\n  }\n}",
+            "on",
+        ),
+        ("const count = 3\ntest \"a\" { expect cou‸ }", "count"),
+        ("component B { }\ntest \"a\" { let view = render ‸ }", "B"),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B()\n  view.te‸\n}",
+            "text",
+        ),
+        (
+            "component B { }\ntest \"a\" {\n  let view = render B()\n  exp‸\n}",
+            "expect",
+        ),
+        (
+            "component B { consume clock }\ntest \"a\" { let view = render B() with { clo‸ } }",
+            "clock",
+        ),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("component B { }\ntest \"a\" { let view = render ‸ }");
+    assert!(!list.has("none") && !list.has("count"));
+    // The size is the last.
+    let list =
+        editor.complete("component B { }\ntest \"a\" { let view = render B() at (1px, 2px) ‸ }");
+    assert!(!list.has("with") && !list.has("at"), "{:?}", list.labels());
+}
+
+/// `first_is` for texts that are put together.
+#[track_caller]
+fn first_is_in(around: impl Fn(&str) -> String, cases: &[(&str, &str)]) {
+    let texts = cases.iter().map(|(text, wanted)| (around(text), *wanted));
+    let texts: Vec<(String, &str)> = texts.collect();
+    let cases = texts.iter().map(|(text, wanted)| (text.as_str(), *wanted));
+    first_is(&cases.collect::<Vec<_>>());
+}
+
+#[test]
+fn specs_know_their_facts() {
+    let pay = |clause: &str| {
+        format!(
+            "enum Step {{ case open  case paid(by: string) }}\n\
+             component Pay {{\n  property note: string = \"\"\n  state step: Step = .open\n  \
+             Text(note)\n  spec {{\n    {clause}\n  }}\n}}"
+        )
+    };
+    first_is_in(
+        pay,
+        &[
+            ("assert self.sta‸", "states"),
+            ("assert forall v in self.ch‸", "children"),
+            ("assert forall v in self.children { v.le‸ }", "left"),
+            ("assert forall s in self.states { s is ‸ }", "open"),
+            ("assert forall s in self.states { s.reaches(.p‸) }", "paid"),
+            (
+                "assert forall v in self.children { v.handles(cl‸) }",
+                "click",
+            ),
+            ("budget self.‸", "update_time"),
+            ("budget self.m‸ <= 1mb", "memory"),
+            ("given self.w‸", "width"),
+            ("given not‸ == \"\"", "note"),
+        ],
+    );
+    let mut editor = Editor::new();
+    // Nothing declares facts, so their documentation comes from the server.
+    for clause in [
+        "assert forall v in self.children { v.‸ }",
+        "assert forall t in self.transitions { t.‸ }",
+        "budget self.‸",
+    ] {
+        let list = editor.complete(&pay(clause));
+        for item in &list.items {
+            let docs = item.at("documentation.value").and_then(Json::as_str);
+            assert!(docs.is_some(), "{clause}: {item}");
+        }
+    }
+    let list = editor.complete(&pay("assert forall v in self.children { v.ins‸ }"));
+    let accepted = list.accept("inside");
+    assert!(accepted.contains("{ v.inside($0) }"), "{accepted}");
+    let list = editor.complete(&pay("given self.‸"));
+    assert!(!list.has("children"), "it isn't known from outside");
+}
+
+#[test]
+fn gestures_have_phases() {
+    let hold = |phase: &str| {
+        format!(
+            "gesture Hold {{\n  event done(after: Duration)\n  when idle {{\n    {phase}\n  }}\n  \
+             when held {{ on pointer_up => go idle }}\n}}"
+        )
+    };
+    first_is(&[
+        ("gesture Hold {\n  ‸\n}", "when"),
+        ("gesture Hold {\n  ev‸\n}", "event"),
+        ("gesture Hold {\n  when idle { }\n  sta‸\n}", "state"),
+    ]);
+    first_is_in(
+        hold,
+        &[
+            ("‸", "on"),
+            ("on pointer_m‸", "pointer_move"),
+            ("on pointer_down { go ‸ }", "held"),
+            ("on pointer_down => g‸", "go"),
+            ("on pointer_down { cl‸ }", "claim"),
+            ("on pointer_down { do‸ }", "done"),
+        ],
+    );
+    let mut editor = Editor::new();
+    let list = editor.complete(&hold("on pointer_down => go held\n    on ‸"));
+    assert!(!list.has("pointer_down"), "it has a handler already");
+    assert!(!list.has("click"), "a phase hears of presses only");
+    let accepted = list.accept("pointer_move");
+    assert!(accepted.contains("on pointer_move(p) => \n"), "{accepted}");
+
+    let page = |argument: &str| {
+        let hold = hold("on pointer_down => go held");
+        format!("{hold}\ncomponent Page {{\n  Box({argument}) {{ \"a\" }}\n}}")
+    };
+    let list = editor.complete(&page("use ‸"));
+    is_among(&list, 3, "Hold");
+    let list = editor.complete(&page("use Hold(‸)"));
+    assert_eq!(list.first(), "on done", "{:?}", list.labels());
+    assert!(!list.has("on click"), "it is no view");
+    let accepted = list.accept("on done");
+    assert!(accepted.contains("Hold(on done(after) => )"), "{accepted}");
+    // Templates can't have one.
+    let template = "\ntemplate Big for Box {\n  use ‸\n}";
+    let list = editor.complete(&(hold("") + template));
+    assert!(!list.has("Hold"), "{:?}", list.labels());
+}
+
+#[test]
+fn drawings_and_other_declarations_have_their_own_words() {
+    first_is(&[
+        ("layout Masonry(columns: int) {\n  ‸\n}", "func arrange"),
+        ("draw Ring {\n  ‸\n}", "func paint"),
+        ("draw Glow {\n  pix‸\n}", "func pixel"),
+        (
+            "draw Ring {\n  func paint(canvas: Canvas, size: Size) {\n    canvas.ar‸\n  }\n}",
+            "arc",
+        ),
+        ("platform Map {\n  ‸\n}", "property"),
+        ("platform Map {\n  im‸\n}", "impl"),
+        ("platform Map {\n  impl ‸\n}", "web"),
+        ("service pump {\n  pro‸\n}", "property"),
+        ("service pump {\n  mo‸\n}", "mount"),
+    ]);
+    let mut editor = Editor::new();
+    let list = editor.complete("platform Map {\n  ‸\n}");
+    assert!(
+        !list.has("state") && !list.has("Text"),
+        "{:?}",
+        list.labels()
+    );
+    let list = editor.complete("draw Ring {\n  func paint(canvas: Canvas, size: Size) { }\n  ‸\n}");
+    assert!(
+        !list.has("func paint") && list.has("func"),
+        "{:?}",
+        list.labels()
+    );
+}
+
+#[test]
+fn explorations_know_what_can_change() {
+    let explore = |clause: &str| {
+        format!(
+            "component Badge {{\n  property count: int = 1\n  \"$count\"\n}}\n\
+             explore Badge {{\n  {clause}\n}}"
+        )
+    };
+    first_is_in(
+        explore,
+        &[
+            ("vary ‸", "count"),
+            ("vary co‸ in [1, 2]", "count"),
+            ("vary th‸ in [Base]", "theme"),
+            ("vary theme.co‸ in [1]", "color"),
+            ("vary theme.color.acc‸ in [#ff0000]", "accent"),
+            ("across self.w‸ in [320px]", "width"),
+        ],
+    );
 }
 
 #[test]

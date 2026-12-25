@@ -1,0 +1,137 @@
+//! From the smoke to what one sees: light and shade, rays and glow, and then a file, because numbers can't be painted as they are.
+
+import bloom.{bloom}
+import field.{Field, Raster}
+import light.{Light}
+import png.{png}
+import settings.{Settings}
+import shaders
+import sunrays.{sunrays}
+
+/// The light of each pixel of a picture as large as `grid`, without the background.
+export func display(dye: Field<Light>, settings: Settings, aspect: float, grid: Raster) -> Field<Light> {
+  let smoke = dye.fitted(grid)
+  let texel = (1.0 / float(grid.width * grid.width) + 1.0 / float(grid.height * grid.height)).sqrt()
+  let rays = if settings.sunrays { sunrays(dye, settings, aspect).fitted(grid) } else { grid.filled(1.0) }
+  let glow =
+    if settings.bloom { bloom(dye, settings, aspect).fitted(grid) } else { grid.filled(Light.zero()) }
+  return smoke.around((left, right, top, bottom, at) => {
+    let shade = if settings.shading { shaders.shading(left, right, top, bottom, texel) } else { 1.0 }
+    let halo = glow.cells[at]
+    let shine = rays.cells[at]
+    let lit = smoke.cells[at].multiplied(shade * shine)
+    return Light(
+      lit.red + as_seen(halo.red * shine),
+      lit.green + as_seen(halo.green * shine),
+      lit.blue + as_seen(halo.blue * shine),
+    )
+  })
+}
+
+/// A file with the smoke in front of `back`, or in front of nothing. The brighter the smoke, the less is seen of what is behind it.
+export func picture(light: Field<Light>, back: Color?) -> Bytes {
+  let grid = light.grid
+  let red = float(back?.red ?? 0)
+  let green = float(back?.green ?? 0)
+  let blue = float(back?.blue ?? 0)
+  var rows: Bytes = []
+  for y in 0..<grid.height {
+    // Files begin at the top.
+    let row = (grid.height - 1 - y) * grid.width
+    // No change between neighbors, says PNG with this.
+    rows.push(0)
+    for x in 0..<grid.width {
+      let it = light.cells[row + x]
+      let cover = min(it.peak, 1.0)
+      let grain = grain(x, y)
+      if back == none {
+        // Files have the color of the smoke itself, not mixed with how much of it there is.
+        let part = 255.0 / max(cover, 0.0001)
+        rows.push(byte(it.red * part, grain))
+        rows.push(byte(it.green * part, grain))
+        rows.push(byte(it.blue * part, grain))
+        rows.push(byte(cover * 255.0, grain))
+      } else {
+        let rest = 1.0 - cover
+        rows.push(byte(it.red * 255.0 + red * rest, grain))
+        rows.push(byte(it.green * 255.0 + green * rest, grain))
+        rows.push(byte(it.blue * 255.0 + blue * rest, grain))
+      }
+    }
+  }
+  return png(grid.width, grid.height, rows, has_alpha: back == none)
+}
+
+/// The whole number below or above, as `grain` decides. Always the nearest one would make steps in soft light that one can see.
+func byte(light: float, grain: float) -> uint8 = uint8.clamped((min(light, 255.0) + grain).floor())
+
+/// A number from 0 to 1 for each pixel, as different as possible from those around it.
+func grain(x: int, y: int) -> float {
+  let along = float(x) * 0.06711056 + float(y) * 0.00583715
+  let far = 52.9829189 * (along - along.floored())
+  return far - far.floored()
+}
+
+const steps: int = 4096
+/// `linear_to_gamma` from 0 to 1. A power takes long, and there are three for each pixel.
+const gamma: List<float> = (0..(steps + 1)).map(i => shaders.linear_to_gamma(float(i) / float(steps)))
+
+/// Close to `linear_to_gamma`. From 1 on, everything is as bright as it gets.
+func as_seen(light: float) -> float {
+  if light >= 1.0 { return 1.0 }
+  let at = light * float(steps)
+  let below = at.floor()
+  return gamma[below] + (gamma[below + 1] - gamma[below]) * (at - float(below))
+}
+
+const two: Field<Light> = Field(Raster(1, 2), cells: [Light(0.5, 0.0, 0.0), Light(0.0, 3.0, 0.0)])
+
+/// The part of the file with the pixels, and the zero before each row.
+func pixels(file: Bytes) -> Bytes = file.slice(48, file.count - 20)
+
+test "what is dim shows the background, and the top row comes first" {
+  let bytes = pixels(picture(two, rgb(0, 0, 200)))
+  expect bytes.count == 8
+  expect bytes.slice(0, 4) == [0, 0, 255, 0]
+  expect bytes[5] == 127 || bytes[5] == 128
+  expect bytes.slice(6, 8) == [0, 100]
+}
+
+test "without a background, the file says how much of the smoke there is" {
+  let bytes = pixels(picture(two, none))
+  expect bytes.slice(0, 5) == [0, 0, 255, 0, 255]
+  expect bytes.slice(5, 9) == [0, 255, 0, 0]
+  expect bytes[9] == 127 || bytes[9] == 128
+}
+
+test "the grain rounds as often up as the number wants" {
+  var up = 0
+  for y in 0..<50 {
+    for x in 0..<50 { up += int(byte(10.25, grain(x, y))) - 10 }
+  }
+  expect up > 600 && up < 650
+}
+
+test "the shorter way to the brightness for a screen is close enough" {
+  for i in 0..2000 {
+    // Closer together near black, where the curve is steep.
+    let light = float(i * i) / 4000000.0
+    expect (as_seen(light) - shaders.linear_to_gamma(light)).abs() < 0.5 / 255.0
+  }
+  expect as_seen(7.0) == 1.0
+}
+
+test "each part of the picture can be switched off" {
+  let grid = Raster(8, 8)
+  let smoke = grid.from((x, _) => Light(x * 8.0, 0.0, 0.0))
+  let plain =
+    Settings(bloom_resolution: 8, sunrays_resolution: 8, shading: false, bloom: false, sunrays: false)
+  let shown = (settings: Settings) => display(smoke, settings, 1.0, grid)
+  expect shown(plain) == smoke
+  let shaded = shown(plain.with(shading: true))
+  let glowing = shown(plain.with(bloom: true))
+  let lit = shown(plain.with(sunrays: true))
+  expect shaded.cells[4].red < smoke.cells[4].red
+  expect glowing.cells[4].red > smoke.cells[4].red
+  expect lit.cells[4].red > smoke.cells[4].red
+}

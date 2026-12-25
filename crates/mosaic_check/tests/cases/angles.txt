@@ -1,0 +1,39 @@
+Angles of `atan2` and its relatives, and numbers of radians.
+
+## angles go in and come out
+func direction(from: Point, to: Point) -> deg = ((to.y - from.y) / 1px).atan2((to.x - from.x) / 1px)
+func half(x: float) -> deg = (x.asin() + x.acos() - x.atan()) / 2.0 + 90deg
+func back(x: float) -> float = x.asin().sin() + x.atan().tan() + x.acos().cos()
+func turns(angle: deg) -> float = angle.radians() / (2.0 * float.pi)
+func from_c(radians: float) -> deg = deg.radians(radians)
+func view(x: float) -> View = Box(width: 8px, height: 8px, rotate: x.atan2(1.0))
+
+## a number is wanted
+func a(y: float, x: float) -> float = y.atan2(x)
+func b(y: float) -> float = float(y.asin()) + 1.0
+func c(y: float) -> deg = y.acos() + float.pi
+func d(angle: float) -> deg = angle.radians()
+func e() -> deg = deg.radians(90deg)
+func f(length: px) -> float = length
+>> type.mismatch 1:39 `y.atan2(x)`: this is a `deg`, and a `float` is expected
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): divide by `1deg`: 1:39 `y.atan2(x)` -> `y.atan2(x) / 1deg`
+>> type.conversion 2:29 `float`: a `deg` has a unit, so it isn't clear which number is meant
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): divide by a unit: the number of `deg`: 2:29 `float(y.asin())` -> `y.asin() / 1deg`
+>> type.operator 3:27 `y.acos() + float.pi`: `+` doesn't work between a `deg` and a `float`
+>>   fix (likely): make an angle of the radians: 3:38 `float.pi` -> `deg.radians(float.pi)`
+>> type.unknown_member 4:37 `radians`: `float` has no member `radians`
+>> type.mismatch 5:31 `90deg`: this is a `deg`, and a `float` is expected
+>>   note: `radians()` gives the number of radians
+>>   fix (likely): divide by `1deg`: 5:31 `90deg` -> `(90deg) / 1deg`
+>> type.mismatch 6:31 `length`: this is a `px`, and a `float` is expected
+>>   fix (likely): divide by `1px`: 6:31 `length` -> `length / 1px`
+
+## what comes out
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+const t1 = eq("${0.5.asin()} ${(-0.5).asin()} ${0.5.acos()} ${(-0.5).acos()} ${1.0.asin()} ${(-1.0).acos()} ${0.0.acos()}", "30deg -30deg 60deg 120deg 90deg 180deg 90deg")
+const t2 = eq("${1.0.atan()} ${(-1.0).atan()} ${0.0.atan()} ${float.infinity.atan()}", "45deg -45deg 0deg 90deg")
+const t3 = eq("${1.0.atan2(1.0)} ${1.0.atan2(-1.0)} ${(-1.0).atan2(-1.0)} ${0.0.atan2(-1.0)} ${(-2.0).atan2(0.0)} ${0.0.atan2(0.0)}", "45deg 135deg -135deg 180deg -90deg 0deg")
+const t4 = eq("${180deg.radians()} ${deg.radians(float.pi)} ${deg.radians(90deg.radians())}", "3.141592653589793 180deg 90deg")
+const t5 = eq("${2.0.asin().sin().is_nan()} ${(2.0.acos() / 1deg).is_nan()}", "true true")

@@ -79,6 +79,36 @@ const t6 = eq("${(none ?? 3) + 1}", "4")
 >> type.unknown 14:19 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 
+## optionals of optionals
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func outer(a: int??) -> int? = a ?? none
+const t1 = eq("${outer(3) ?? 0} ${outer(none) == none}", "3 true")
+func both(a: int??) -> int = (a ?? none) ?? 7
+const t2 = eq("${both(3)} ${both(none)}", "3 7")
+func found() -> int?? = run(() => none)
+const t3 = eq("${(found() ?? 5) == 5}", "false")
+func filled() -> string {
+  var map: Map<string, int?> = ["a": 1]
+  map["b"] = none
+  return "${map.count} ${"b" in map}"
+}
+const t4 = eq(filled(), "2 true")
+
+## branches after ??
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func same<T>(value: T) -> T = value
+func plain(a: int?) -> int = a ?? (if same<bool>(true) { same<int>(1) } else { 2 })
+func maybe(a: int?) -> int? = a ?? (if same<bool>(true) { same<int?>(none) } else { 2 })
+func either(a: int?, n: int) -> int? = a ?? (match n { case 1 => 4  case _ => same<int?>(none) })
+func leaves(a: int?) -> int { return a ?? (match 3 { case 3 => return 9  case _ => same<int>(4) }) }
+func double(a: int??) -> int? = a ?? (if same<bool>(true) { none } else { same<int?>(2) })
+func wide(a: float?) -> float = a ?? (if same<bool>(false) { 1.5 } else { same<int>(2) })
+const t1 = eq("${plain(none)} ${maybe(none) == none} ${maybe(3) == 3} ${leaves(none)} ${wide(none)}", "1 true true 9 2")
+const t2 = eq("${either(none, 1) == 4} ${either(none, 2) == none}", "true true")
+const t3 = eq("${double(none) == none} ${double(5) == 5}", "true true")
+func first(a: int?) -> int? = same<string?>("x").map(_ => a) ?? 5
+const t4 = eq("${first(1) == 1} ${first(none) == none}", "true true")
+
 ## matching
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
 enum Shape { case circle(r: int)  case box(w: int, h: int)  case dot }
@@ -166,7 +196,7 @@ const t4 = eq("${Percent.clamp(300)} ${Percent.from(-1) ?? 7} ${Percent.from(50)
 func plus(p: Percent) -> int = p + 1
 const t5 = eq("${plus(100)}", "101")
 >> type.operator 6:38 `a + b`: `+` doesn't work between a `uint8` and an `int`
->>   fix (certain): make both an `int`: 6:38 `a` -> `int(a)`
+>>   fix (likely): make both an `int`: 6:38 `a` -> `int(a)`
 
 ## ranges, in and lists
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
@@ -188,3 +218,10 @@ func nested(n: int) -> int {
 const t1 = eq("${nested(1)} ${nested(4)}", "3 49")
 >> syntax.block_value 3:11 `{`: a block is not a value here
 >>   note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+>>   fix (likely): put the block into `run`: 3:11 `` -> `run(() => `, 3:28 `` -> `return `, 3:35 `` -> `)`
+
+## a value that may be missing twice
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+const files: Map<string, string?> = ["a": "x", "b": none]
+func text(name: string) -> string? = files[name] ?? none
+const t1 = eq("${text("a") ?? "-"} ${text("b") ?? "-"} ${text("c") ?? "-"}", "x - -")

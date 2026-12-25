@@ -1,0 +1,113 @@
+//! The destinations on the chosen continent.
+
+import itinerary.{itinerary}
+import languages.{texts}
+import models.{Destination, Itinerary}
+import pieces.{Loaded, Margins, OnPicture, Page, SearchBar, TagChip, TopLine, narrow}
+import places.{go, go_up}
+import scenery.{Picture, scene_of}
+import texts.{Texts}
+import trips.{trips}
+
+export component Results {
+  consume itinerary, router, texts, trips
+  async computed destinations = trips.destinations()
+
+  func choose(ref: string) {
+    itinerary.travel_to(ref)
+    go(.activities)
+  }
+
+  Page {
+    Margins {
+      TopLine {
+        SearchBar(
+          text: summary(itinerary.plan, texts),
+          hint: texts.search_destination,
+          fill: true,
+          // Back to where the search can be changed
+          on click => go_up(.search),
+        )
+      }
+      Loaded(
+        destinations.value.map(all => on_continent(all, itinerary.plan.continent)),
+        failed: destinations is .failed,
+        trouble: texts.error_loading_destinations,
+        way_out: texts.try_again,
+        on leave => destinations.reload(),
+        view: found => {
+          if found.is_empty {
+            // After a reload of the page nobody has chosen a continent
+            EmptyState(title: texts.no_destinations, icon: .map_pin)
+          } else {
+            Grid(
+              columns: .fit(min: if self.width < narrow { 140px } else { 210px }),
+              gap: space.sm,
+              width: .fill,
+              role: .list,
+            ) {
+              for destination in found key destination.ref {
+                ResultCard(destination, role: .list_item, on click => choose(destination.ref))
+              }
+            }
+          }
+        },
+      )
+    }
+  }
+}
+
+export func on_continent(destinations: List<Destination>, continent: string?) -> List<Destination> =
+  destinations.filter(d => d.continent == continent)
+
+/// What is searched for, or nothing as long as something is missing.
+export func summary(plan: Itinerary, texts: Texts) -> string {
+  let continent = plan.continent else { return "" }
+  let dates = plan.dates else { return "" }
+  if plan.guests == 0 { return "" }
+  return "$continent - ${texts.date_range(dates)} - ${texts.guests(plan.guests)}"
+}
+
+/// Together they lie in front of a picture, so that white words can be read on it.
+const above_words: Paint =
+  .linear(180deg, [Stop(#000000.faded(0%), at: 0%), Stop(#000000.faded(60%), at: 100%)])
+const behind_words: Paint =
+  .linear(180deg, [Stop(#000000.faded(60%), at: 0%), Stop(#000000.faded(75%), at: 100%)])
+
+component ResultCard {
+  property destination: Destination
+  event click()
+  state over = false
+
+  Box {
+    Box(
+      role: .button,
+      label: "${destination.name}, ${destination.tags.join(", ")}",
+      aspect: 182.0 / 222.0,
+      radius: radius.xl,
+      clip: true,
+      shadow: shadow.sm,
+      cursor: .pointer,
+      on hover(inside) => over = inside,
+      on click => click(),
+    ) {
+      Picture(
+        scene_of(destination.name, tags: destination.tags),
+        width: .fill,
+        height: .fill,
+        scale: if over { 1.04 } else { 1.0 },
+        animate: motion.settle,
+      )
+      // The dark begins above the name, however many lines there are
+      Column(width: .fill, align_self: .bottom, color: raw #ffffff) {
+        Box(width: .fill, height: 40px, background: raw above_words)
+        Column(width: .fill, gap: space.sm, pad: space.md, pad_top: 0px, background: raw behind_words) {
+          Text(destination.name.upper(), font: font.place)
+          Flow(gap: space.xs) {
+            for tag in destination.tags { TagChip(tag, use OnPicture) }
+          }
+        }
+      }
+    }
+  }
+}

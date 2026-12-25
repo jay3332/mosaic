@@ -316,6 +316,63 @@ fn a_wheel_over_a_field() {
     assert!(window.state(0).ends_with('|'), "the caret stays");
 }
 
+/// What a finger has scrolled goes on when it is lifted, as in a `Scroll`, but never beyond the end.
+#[test]
+fn a_field_glides_on() {
+    let touch = PointerKind::Touch;
+    let lines: Vec<String> = (0..200).map(|line| line.to_string()).collect();
+    for system in [System::Apple, System::Other] {
+        let mut window = Window::new(column().with([area().size(100.0, 60.0)]));
+        window.world.scene.set_system(system);
+        window
+            .world
+            .set(window.node(0), 0, string(&lines.join("\n")));
+        window.wait(16.0);
+        // 10 px in 10 ms, five times.
+        let throw = |window: &mut Window, by: f32| {
+            window.pointer(PointerAction::Down, touch, (20.0, 55.0));
+            for step in 1..=5 {
+                window.wait(10.0);
+                window.pointer(PointerAction::Move, touch, (20.0, 55.0 + by * step as f32));
+            }
+            window.pointer(PointerAction::Up, touch, (20.0, 55.0 + by * 5.0));
+        };
+        throw(&mut window, -10.0);
+        let lifted = window.offset(0).y;
+        for _ in 0..10 {
+            window.wait(10.0);
+        }
+        let later = window.offset(0).y;
+        assert!(later > lifted + 40.0, "{lifted} {later}");
+        // A finger stops it, and that is no press on the text.
+        let before = window.state(0);
+        window.pointer(PointerAction::Down, touch, (20.0, 20.0));
+        let held = window.offset(0).y;
+        window.wait(100.0);
+        window.pointer(PointerAction::Up, touch, (20.0, 20.0));
+        window.wait(100.0);
+        assert_eq!((window.offset(0).y, window.state(0)), (held, before));
+        assert!(window.world.scene.focused().is_none());
+        // At the end it just stops.
+        throw(&mut window, 10.0);
+        for _ in 0..300 {
+            window.wait(10.0);
+            assert!(window.offset(0).y >= 0.0);
+        }
+        assert_eq!(window.offset(0).y, 0.0);
+        // The caret is seen when something is typed, whatever moves.
+        window.world.scene.focus(Some(window.node(0)), false);
+        window.key("Control-Home");
+        window.key("Command-Up");
+        throw(&mut window, -10.0);
+        window.wait(50.0);
+        assert!(window.offset(0).y > 60.0);
+        window.key("x");
+        window.wait(500.0);
+        assert_eq!(window.offset(0).y, 0.0);
+    }
+}
+
 #[test]
 fn input_methods_and_assistive_technology() {
     let mut window = Window::new(form());
@@ -370,4 +427,34 @@ fn a_field_that_moves() {
     window.asks();
     window.world.check();
     assert!(window.asks().is_empty());
+}
+
+#[test]
+fn a_field_that_gets_the_keyboard_shows_its_caret() {
+    let mut window = Window::new(
+        column().with([field()
+            .size(100.0, 30.0)
+            .p(PropId::Autofocus, Value::Bool(true))]),
+    );
+    let long = field()
+        .size(100.0, 30.0)
+        .p(PropId::Autofocus, Value::Bool(true));
+    let parent = window.world.child(window.world.scene.root(), 0);
+    let late = long.build(&mut window.world.scene);
+    let text = "a name that is longer than its field, by far";
+    window.world.scene.set(late, 0, 0, string(text));
+    window.world.scene.insert(parent, late, None);
+    window.world.check();
+    assert_eq!(window.state(1), format!("{text}|"));
+    let end = window.offset(1).x;
+    assert!(end > 100.0, "{end}");
+    window.key("Left");
+    assert_eq!(window.offset(1).x, end);
+    // It shows its start as long as the window doesn't have the keyboard.
+    window.world.input(Input::WindowFocus(false));
+    window.world.check();
+    assert_eq!(window.offset(1).x, 0.0);
+    window.world.input(Input::WindowFocus(true));
+    window.world.check();
+    assert!(window.offset(1).x > 100.0);
 }

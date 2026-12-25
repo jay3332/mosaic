@@ -1,0 +1,121 @@
+//! Finds documents in a folder, and reads them from the disk or from the web.
+
+import addresses.{is_web}
+import documents.{Document, is_listed, title_of}
+import ignored.{Ignored}
+import source.{Source, question_for, raw_address}
+
+/// Folders in folders in folders. A link back to a folder further up would never end otherwise.
+const deepest = 20
+
+/// What was found at a source.
+export enum Found {
+  case folder(string)
+  case document(document: Document, body: string)
+}
+
+struct GithubReadme {
+  download_url: string
+}
+
+struct GitlabProject {
+  readme_url: string
+}
+
+export service library {
+  consume files
+  consume http
+
+  /// Finds the documents in a folder and in all folders in it. `take` gets those of each folder as soon as they are known.
+  async func search(folder: string, shows_all: bool, take: (List<Document>) -> void) -> Result<void, string> {
+    let start = if folder == "." || folder == "" { "" } else { "${folder.trim_suffix("/")}/" }
+    let names = (await files.list(folder)).map_error(e => "$folder: ${reason(e)}")?
+    let ignored =
+      if shows_all { Ignored() } else { Ignored.read((await files.read("$start.gitignore")).or("")) }
+    var folders: List<(string, List<string>)> = [("", names)]
+    var depth = 0
+    while !folders.is_empty && depth < deepest {
+      depth += 1
+      var next: List<(string, List<string>)> = []
+      for (inside, names) in folders {
+        let paths = names
+          .filter(name => shows_all || !name.starts_with(".") && name != "node_modules")
+          .map(name => inside + name)
+        take(
+          paths
+            .filter(path => is_listed(path) && !ignored.has(path, is_folder: false))
+            .map(path => Document(start + path, name: path)),
+        )
+        // The names don't say which ones are folders. What can be listed is one.
+        let others = paths.filter(path => !is_listed(path) && !ignored.has(path, is_folder: true))
+        let lists = await others.map_async(async path => await files.list(start + path))
+        for (i, list) in lists.enumerated() {
+          if let .ok(names) = list { next.push(("${others[i]}/", names)) }
+        }
+      }
+      folders = next
+    }
+    return .ok()
+  }
+
+  async func read(document: Document) -> Result<string, string> {
+    if document.path == "" { return .error("could not load file: missing path") }
+    if is_web(document.path) { return await fetch(document.path) }
+    return (await files.read(document.path)).map_error(e => "open ${document.path}: ${reason(e)}")
+  }
+
+  /// The first heading of a document.
+  async func title(document: Document) -> string =
+    if is_web(document.path) { "" } else { title_of((await files.read(document.path)).or("")) }
+
+  /// The text of a page.
+  async func fetch(url: string) -> Result<string, string> = match await http.get(url) {
+    case ok(answer) => .ok(answer.body)
+    case error(.status(code, _)) => .error("HTTP status $code")
+    case error(e) => .error("unable to get url: ${e.message}")
+  }
+
+  async func page(url: string) -> Result<Found, string> =
+    (await fetch(url)).map(body => .document(Document(url, name: url), body))
+
+  /// Finds out what is at a source, and reads it when it isn't a folder.
+  async func open(source: Source) -> Result<Found, string> {
+    match source {
+      case file(path) {
+        if (await files.list(path)) is .ok { return .ok(.folder(path)) }
+        let document = Document(path, name: path)
+        match await files.read(path) {
+          case ok(body) => return .ok(.document(document, body))
+          case error(e) => return .error("unable to open file: open $path: ${reason(e)}")
+        }
+      }
+      case web(url) => return await page(url)
+      case github(_, address) | gitlab(_, address) {
+        if let url = await readme_address(source) { return await page(url) }
+        // It can be another page there, such as that of a file.
+        if let address = address { return await page(address) }
+        return .error("can't find README in ${if source is .github { "GitHub" } else { "GitLab" }} repository")
+      }
+    }
+  }
+
+  async func readme_address(source: Source) -> string? {
+    let question = question_for(source) else { return none }
+    let answer = (await http.get(question)).value else { return none }
+    return if source is .github {
+      json.decode<GithubReadme>(answer.body).value?.download_url
+    } else if let project = json.decode<GitlabProject>(answer.body).value {
+      raw_address(project.readme_url)
+    } else {
+      none
+    }
+  }
+}
+
+/// What went wrong with a file, in the words that the system has for it.
+export func reason(e: FileError) -> string = match e {
+  case not_found => "no such file or directory"
+  case denied => "permission denied"
+  case failed(message) => message
+  case already_exists => "file exists"
+}

@@ -238,3 +238,158 @@ component B {
 >> context.not_consumed 8:28 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `B` use `clock`: 7:18 `` -> `, clock`
 >> type.mismatch 8:28 `clock.now()`: this is an `Instant`, and a `string` is expected
+
+## a mistake in a constant, found by way of a value that has no type yet
+export service store {
+  computed n = limit
+  func next() -> int
+}
+export service Fake for store { func next() -> int = n + 1 }
+export service Other for store { func next() -> int = n - 1 }
+const limit = twice("a")
+func twice(x: int) -> int = x * 2
+>> type.mismatch 7:21 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## a service that asks for values
+service session {
+  /// What the server wants to see with each request.
+  state token: string?
+  computed signed_in: bool
+  computed greeting = if signed_in { "Hello" } else { "Who are you?" }
+  async func login(name: string) -> Result<void, string>
+  func logout()
+  func forget() { token = none; logout() }
+}
+service Local for session {
+  state token: string? = "local"
+  computed signed_in = token != none
+  async func login(name: string) -> Result<void, string> { token = name; return .ok() }
+  func logout() { token = none }
+}
+service Fake for session {
+  state token: string? = none
+  state signed_in = false
+  async func login(name: string) -> Result<void, string> { signed_in = true; return .ok() }
+  func logout() { signed_in = false }
+}
+component A {
+  consume session
+  Column { "${session.token ?? "-"} ${session.greeting}"; Button(on click => session.forget()) { "Forget" } }
+}
+component B { provide session = Local() { A() } }
+component C { provide session = Fake() { A() } }
+
+## an implementation without the values that a service asks for
+service session {
+  state token: string?
+  computed signed_in: bool
+  func logout()
+  func forget() { token = none; logout() }
+}
+service A for session { func logout() { token = none } }
+service B for session { state token: string? = none; computed signed_in = 3; func logout() { } }
+service C for session { func token() -> string = ""; computed signed_in = true; func logout() { } }
+service D for session { state token: string?; computed signed_in: bool; func logout() { } }
+service E for session { computed token: string? = "x"; computed signed_in = true; func logout() { } }
+service G for session { property token: string?; async computed signed_in = clock.now(); func logout() { } }
+component F { consume session; Text("${session.signed_in}", on click => session.token = "x") }
+>> service.incomplete 7:9 `A`: `A` has no `token` and `signed_in`, which `session` leaves open
+>>   2:9 `token`: declared here
+>>   3:12 `signed_in`: declared here
+>>   note: it needs `state token: string?`, `computed signed_in: bool`
+>> service.signature 8:63 `signed_in`: `signed_in` is a `bool` in the service `session`, and an `int` here
+>> service.signature 9:30 `token`: `token` is a value of the service `session`, and something else here
+>> syntax.missing_value 10:45 ``: `state` needs a value: `token = …`
+>> syntax.missing_value 10:71 ``: `computed` needs a value: `signed_in = …`
+>> service.signature 11:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
+>>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>> service.signature 12:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
+>>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>> context.not_consumed 12:77 `clock`: the service `clock` is used, but nothing here says that it is needed
+>>   fix (certain): let `G` use `clock`: 5:3 `` -> `consume clock\n  `
+>> load.call 12:77 `clock.now()`: an `async computed` calls an `async` function, and this isn't such a call
+>>   note: a `computed` value without `async` has it at once
+>> state.not_owner 13:73 `session.token`: only the service `session` changes its values
+>>   note: add a function to `session` that does it, and call that
+
+## values that are left open where nothing else is
+service cart {
+  state items: List<int>
+  computed total: int
+  func add(item: int) { items.push(item) }
+}
+service clicks { state count: int }
+service loads { async computed n: int; func f() }
+service named { state name; func f() }
+component A { state n: int; computed m: string; Text("$n $m") }
+gesture Hold { state n: int }
+>> syntax.missing_value 2:25 ``: `state` needs a value: `items = …`
+>>   note: a service leaves values to its implementations only if it has a function without a body, too
+>> syntax.missing_value 3:22 ``: `computed` needs a value: `total = …`
+>>   note: a service leaves values to its implementations only if it has a function without a body, too
+>> syntax.missing_value 6:34 ``: `state` needs a value: `count = …`
+>>   note: a service leaves values to its implementations only if it has a function without a body, too
+>> syntax.missing_value 7:38 `;`: `computed` needs a value: `n = …`
+>> syntax.missing_value 8:27 `;`: `state` needs a value: `name = …`
+>> syntax.missing_value 9:27 `;`: `state` needs a value: `n = …`
+>> syntax.missing_value 9:47 `;`: `computed` needs a value: `m = …`
+>> syntax.missing_value 10:29 `}`: `state` needs a value: `n = …`
+
+## code of a service that has only asked for its values
+struct Secret { key: string }
+service vault {
+  state secret: Secret?
+  computed count: int
+  computed wrong: Zzz
+  func open(key: string) -> bool
+  func both() -> string = "${count + "a"} ${secret?.key ?? 3}"
+  func set() { count = 3; secret?.key = "b" }
+}
+export service shown { state secret: Secret?; func f() }
+>> name.unknown 5:19 `Zzz`: there is no type `Zzz` here
+>> type.operator 7:30 `count + "a"`: `+` doesn't work between an `int` and a `string`
+>>   note: other values go into a text with an interpolation: `"…${count}"`
+>>   fix (likely): use an interpolation: 7:30 `count + "a"` -> `"${count}a"`
+>> type.mismatch 7:60 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 7:60 `3` -> `"3"`
+>> assign.target 8:16 `count`: this is a computed value, so nothing can be assigned to it
+>> export.private_type 10:38 `Secret`: this is exported, but the type `Secret` in it isn't, so others couldn't name it
+>>   1:8 `Secret`: `Secret` is declared here
+>>   fix (likely): export `Secret` too: 1:1 `` -> `export `
+
+## an implementation doesn't have to use what its service consumes
+service rates { func now() -> float = 1.5 }
+service prices {
+  consume rates
+  func in_euros(price: float) -> float = price * rates.now()
+}
+service FakePrices for prices { func in_euros(price: float) -> float = price }
+component Page { consume prices; Text("${prices.in_euros(2.0)}") }
+test "a price" { expect (render Page() with { prices: FakePrices() }).text == "2" }
+
+## tasks that are started without saying what the function needs
+
+async func save(text: string) needs {} { print(text) }
+async func store(text: string) {
+  save(text)
+}
+func start(text: string) {
+  save(text)
+}
+
+## an implementation doesn't use what its service consumes
+
+service zone { state name = "UTC" }
+export service times {
+  consume zone
+  func now() -> int
+  func place() -> string = zone.name
+}
+export service Fixed for times {
+  func now() -> int = 3
+  func place() -> string = "UTC"
+}
+export service Real for times {
+  func now() -> int = 4
+}

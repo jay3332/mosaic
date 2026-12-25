@@ -1,53 +1,176 @@
 //! Optionals: `a?.b`, `a ?? b` and `e?`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{
     Arm, Conversion, EnumId, Expr, ExprKind, LocalId, Pattern, PatternVar, Stmt, StmtKind, Ty,
     TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+use super::behind::{Held, Link};
+use super::call::after;
+use super::ops::is_test;
 use super::{Body, Ret, Want};
 
+const VALUE_OF: &str = "use the value, which is `none` after an error";
+
+/// A member behind `?.`, what stands before that, and the name.
+pub(super) type First<'a> = (*const ast::Expr, &'a ast::Expr, Span);
+
 impl<'a> Body<'_, 'a> {
-    /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
-    pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
-        let Some((part, object, name)) = self.first_optional(e) else {
-            return self.link(e, want);
-        };
-        // The value of the chain isn't that of its last link.
-        self.passing = None;
-        let task_ok = self.task_ok;
-        let found = self.object(object);
-        let found = self.without_refinement(found);
-        if self.c.has_error(found.ty) {
-            self.chain.push((part, self.error(object.span)));
-            self.chain(e, None);
-            self.chain.pop();
-            return self.error(e.span);
-        }
-        let Ty::Optional(inner) = *self.c.kind(found.ty) else {
-            if found.ty != TypeTable::NEVER {
-                self.never_none(
-                    object.span,
-                    found.ty,
-                    Span::new(name.file, object.span.end, name.start),
-                );
-            }
-            self.chain.push((part, found));
-            let value = self.chain(e, want);
-            self.chain.pop();
+    /// Takes refinements away below `?`, for a value that meets others of the type `joined`: `Short.from(s) == "abc"`. An
+    /// implicit conversion leaves what is inside of a value as it is.
+    pub(super) fn below_optional(&mut self, value: Expr, joined: TyId) -> Expr {
+        let (Ty::Optional(from), Ty::Optional(to)) = (self.c.kind(value.ty), self.c.kind(joined))
+        else {
             return value;
         };
+        let (from, to) = (*from, *to);
+        if from == to || self.c.has_error(from) || self.c.has_error(to) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(from, span);
+        let inner = Expr::new(ExprKind::Local(local), from, span);
+        let inner = self.below_optional(inner, to);
+        let Ok(inner) = self.try_convert(inner, to) else {
+            return value;
+        };
+        let some = Expr::new(ExprKind::Some(Box::new(inner)), joined, span);
+        let none = Expr::new(ExprKind::None, joined, span);
+        choose(value, local, some, none, joined, span)
+    }
+
+    /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
+    pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
+        let Some(first) = self.first_optional(e) else {
+            return self.link(e, want);
+        };
+        let task_ok = self.task_ok;
+        let link = self.optional_link(first);
+        let is_error = self.c.has_error(link.value.ty);
+        let (rest, held) = self.behind_link(link, |this| {
+            this.chain(e, if is_error { None } else { want })
+        });
+        if is_error {
+            return self.error(e.span);
+        }
+        let Some((local, held)) = held else {
+            return rest;
+        };
+        if self.skipping.0 != e.span {
+            self.skipping = (e.span, Vec::new());
+        }
+        self.skipping.1.push(held.found.span.end);
+        let rest = match held.again {
+            Some((again, result)) => self.if_present(again, result, rest, e, task_ok),
+            None => rest,
+        };
+        let value = self.if_present(held.found, local, rest, e, task_ok);
+        after(held.before, value)
+    }
+
+    /// `a?.b = value` and `a?.b += value`, from the first `?.` on that wasn't looked at yet.
+    pub(super) fn assign_optional(
+        &mut self,
+        first: First<'a>,
+        target: &'a ast::Expr,
+        op: Option<ast::BinaryOp>,
+        value: &'a ast::Expr,
+        span: Span,
+    ) -> Vec<Stmt> {
+        let link = self.optional_link(first);
+        let (rest, held) = self.behind_link(link, |this| this.assign(target, op, value, span));
+        let Some((local, held)) = held else {
+            return rest;
+        };
+        let some = Expr::new(ExprKind::Block(rest, None), TypeTable::VOID, span);
+        let whole = choose(
+            held.found,
+            local,
+            some,
+            self.void(span),
+            TypeTable::VOID,
+            span,
+        );
+        let mut stmts = held.before;
+        stmts.push(Stmt {
+            kind: StmtKind::Expr(whole),
+            span,
+        });
+        stmts
+    }
+
+    /// Evaluates what stands before a `?.`.
+    fn optional_link(&mut self, (part, object, name): First<'a>) -> Link {
+        // The value of the chain isn't that of its last link.
+        self.passing = None;
+        let found = self.object(object);
+        let mut found = self.without_refinement(found);
+        let always = |value| Link {
+            part,
+            value,
+            held: None,
+        };
+        if self.c.has_error(found.ty) {
+            return always(self.error(object.span));
+        }
+        if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
+            let question = Span::new(name.file, object.span.end, name.start);
+            found = self.never_none(found, object.span, question);
+        }
+        let Ty::Optional(inner) = *self.c.kind(found.ty) else {
+            return always(found);
+        };
         let local = self.temporary(inner, object.span);
-        let value = Expr::new(ExprKind::Local(local), inner, object.span);
-        let before = self.flow.fork();
-        self.chain.push((part, value));
-        let rest = self.chain(e, want);
-        self.chain.pop();
-        let after = self.flow.fork();
-        self.flow.join(before.clone(), &[before, after]);
-        self.if_present(found, local, rest, e, task_ok)
+        let effects = self.frame().effects.len();
+        Link {
+            part,
+            value: Expr::new(ExprKind::Local(local), inner, object.span),
+            held: Some(Held::new(local, self.frames.len(), effects, found)),
+        }
+    }
+
+    /// Checks what follows a `?.`, and gives the optional back with the local that has its value.
+    fn behind_link<T>(
+        &mut self,
+        link: Link,
+        rest: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Option<(LocalId, Held)>) {
+        let before = link.held.is_some().then(|| self.flow.fork());
+        self.chain.push(link);
+        let rest = rest(self);
+        let link = self.chain.pop().expect("pushed above");
+        if let Some(before) = before {
+            let after = self.flow.fork();
+            self.flow.join(before.clone(), &[before, after]);
+        }
+        (rest, link.held.map(|held| (held.local, held)))
+    }
+
+    /// `(a?).b` for a chain `a?.b` that was checked last, if a `?` there can return `none`.
+    pub(super) fn leaving_instead(&mut self, chain: Span) -> Option<String> {
+        if self.skipping.0 != chain || self.frame().in_defer {
+            return None;
+        }
+        let returns_none = match self.frame().ret {
+            Ret::Known(ret) => matches!(self.c.kind(self.c.underlying(ret)), Ty::Optional(_)),
+            Ret::Open(_) => true,
+            Ret::Nothing => false,
+        };
+        let mut text = self.c.text(chain).to_owned();
+        if !returns_none || text.contains('\n') {
+            return None;
+        }
+        // From the back, so that the places before stay where they are.
+        let mut ends = self.skipping.1.clone();
+        ends.sort_unstable_by(|a, b| b.cmp(a));
+        for end in &ends {
+            let at = (end - chain.start) as usize;
+            text.replace_range(at..text[at..].find('?')? + at + 1, "?)");
+        }
+        text.insert_str(0, &"(".repeat(ends.len()));
+        Some(text)
     }
 
     /// `none` if `found` is, and otherwise `rest`, in which `local` is the value.
@@ -122,26 +245,148 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::Block(vec![stmt], None), TypeTable::VOID, span)
     }
 
-    /// `?.` or `??` on something that always has a value. `question` contains the `?` to remove.
-    fn never_none(&mut self, span: Span, ty: TyId, question: Span) {
-        let shown = self.show(ty);
-        let diagnostic = Diagnostic::error(
-            "type.not_optional",
-            span,
-            format!("this is a `{shown}`, which is never `none`"),
-        );
+    /// `?.` on something that is never `none`, where `question` contains the `?`. Gives what was probably meant, with
+    /// which the chain goes on.
+    fn never_none(&mut self, value: Expr, span: Span, question: Span) -> Expr {
+        let shown = self.show(value.ty);
+        let message = format!("this is a `{shown}`, which is never `none`");
+        let diagnostic = Diagnostic::error("type.not_optional", span, message);
         let place = self.c.text(question).find('?').map(|at| {
             let start = question.start + at as u32;
             Span::new(question.file, start, start + 1)
         });
-        self.report(match place {
-            Some(place) => diagnostic.fix(FixStatus::Certain, "use `.` alone", place, ""),
-            None => diagnostic,
-        });
+        if let Some(way) = self.item_or_none(&value) {
+            self.report(way.told(diagnostic));
+            let ty = self.c.optional(value.ty);
+            return Expr::new(ExprKind::Error, ty, span);
+        }
+        let Some(place) = place else {
+            self.report(diagnostic);
+            return value;
+        };
+        let Some((ok, error)) = self.result_parts(value.ty) else {
+            self.report(diagnostic.fix(FixStatus::Certain, "use `.` alone", place, ""));
+            return value;
+        };
+        let (diagnostic, ty) = if self.passes_on(Some(error)) {
+            // `read()?.sum()` passes the error on in Rust. Here, the `?` needs parentheses for that.
+            let name = self.c.text(span);
+            let shown = if name.contains('\n') || name.len() > 40 {
+                "(…?)".to_owned()
+            } else {
+                format!("({name}?)")
+            };
+            let edits = vec![
+                Edit {
+                    span: span.at_start(),
+                    text: "(".into(),
+                },
+                Edit {
+                    span: Span::new(span.file, span.end, place.end),
+                    text: "?)".into(),
+                },
+            ];
+            let diagnostic = diagnostic
+                .note("`?.` goes on if there is a value, and `?` alone passes an error on")
+                .fix_edits(FixStatus::Certain, format!("write `{shown}`"), edits);
+            (diagnostic, ok)
+        } else {
+            let fixed = diagnostic.fix(FixStatus::Likely, VALUE_OF, span.at_end(), ".value");
+            (fixed, self.c.optional(ok))
+        };
+        self.report(diagnostic);
+        Expr::new(ExprKind::Error, ty, span)
+    }
+
+    /// The types of the value and of the error, if a type is a `Result`.
+    fn result_parts(&self, ty: TyId) -> Option<(TyId, TyId)> {
+        match self.c.kind(ty) {
+            Ty::Enum(id, args) if Some(*id) == self.c.lang.result => Some((args[0], args[1])),
+            _ => None,
+        }
+    }
+
+    /// Whether `?` can return `none`, or an error of a type, where the code is.
+    fn passes_on(&mut self, error: Option<TyId>) -> bool {
+        if self.frame().in_defer {
+            return false;
+        }
+        let ret = match self.frame().ret {
+            Ret::Known(ret) => self.c.kind(self.c.underlying(ret)).clone(),
+            Ret::Open(_) => return error.is_none(),
+            Ret::Nothing => return false,
+        };
+        match (ret, error) {
+            (Ty::Optional(_), None) => true,
+            (Ty::Enum(id, args), Some(error)) if Some(id) == self.c.lang.result => {
+                args[1] == error
+                    || matches!(self.c.kind(args[1]).clone(), Ty::Enum(id, args)
+                        if self.wrapping_case(id, &args, error).is_some())
+            }
+            _ => false,
+        }
+    }
+
+    /// For a value that stops the program where there is nothing, what is `none` then: `.get(i)` for `items[i]`, and
+    /// `.max_by(x => x)` for `items.max()`.
+    fn item_or_none(&self, value: &Expr) -> Option<OrNone> {
+        let ExprKind::Call(func, _, args) = &value.kind else {
+            return None;
+        };
+        if let [of] = &args[..] {
+            let of_list = matches!(self.c.kind(self.c.underlying(of.ty)), Ty::List(_));
+            let place = Span::new(value.span.file, of.span.end, value.span.end);
+            let name = self
+                .c
+                .text(place)
+                .trim()
+                .strip_prefix('.')?
+                .strip_suffix("()")?;
+            let is_std = self.c.project.is_std(self.c.program.funcs[*func].span.file);
+            return (of_list && is_std && matches!(name, "max" | "min")).then(|| OrNone {
+                edit: Edit {
+                    span: place,
+                    text: format!(".{name}_by(x => x)"),
+                },
+                note: format!(
+                    "`{name}()` stops the program if the list is empty, and `{name}_by(x => x)` is `none` then"
+                ),
+            });
+        }
+        let [of, index] = &args[..] else {
+            return None;
+        };
+        if Some(*func) != self.c.lang.list_at {
+            return None;
+        }
+        let place = Span::new(value.span.file, of.span.end, value.span.end);
+        let text = self.c.text(place).trim_start();
+        let index = self.c.text(index.span);
+        (text.starts_with('[') && text.ends_with(']')).then(|| OrNone {
+            edit: Edit {
+                span: place,
+                text: format!(".get({index})"),
+            },
+            note: "`items[i]` stops the program if there is no such place, and `items.get(i)` is `none` then".into(),
+        })
+    }
+
+    /// A message about something that is never `none`, with the way out if it is an item of a list. Otherwise it gets a
+    /// fix by `other`.
+    pub(super) fn is_never_none(
+        &self,
+        diagnostic: Diagnostic,
+        value: &Expr,
+        other: impl FnOnce(Diagnostic) -> Diagnostic,
+    ) -> Diagnostic {
+        match self.item_or_none(value) {
+            Some(way) => way.told(diagnostic),
+            None => other(diagnostic),
+        }
     }
 
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
-    fn first_optional(&self, e: &'a ast::Expr) -> Option<(*const ast::Expr, &'a ast::Expr, Span)> {
+    pub(super) fn first_optional(&self, e: &'a ast::Expr) -> Option<First<'a>> {
         let mut found = None;
         let mut at = e;
         loop {
@@ -151,7 +396,7 @@ impl<'a> Body<'_, 'a> {
                     name,
                     optional,
                 } => {
-                    if self.chain.iter().any(|(part, _)| std::ptr::eq(*part, at)) {
+                    if self.found_in_chain_is(at) {
                         return found;
                     }
                     if *optional {
@@ -196,12 +441,12 @@ impl<'a> Body<'_, 'a> {
     /// The value before the `?.` of a member, if the chain around it has evaluated it.
     pub(super) fn found_in_chain(&self, e: &ast::Expr) -> Option<Expr> {
         let found = self.chain.iter().rev();
-        let mut found = found.filter(|(part, _)| std::ptr::eq(*part, e));
-        found.next().map(|(_, value)| value.clone())
+        let mut found = found.filter(|link| std::ptr::eq(link.part, e));
+        found.next().map(|link| link.value.clone())
     }
 
     pub(super) fn found_in_chain_is(&self, e: &ast::Expr) -> bool {
-        self.chain.iter().any(|(part, _)| std::ptr::eq(*part, e))
+        self.chain.iter().any(|link| std::ptr::eq(link.part, e))
     }
 
     /// `a ?? b`
@@ -212,6 +457,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
+        // Only what has no type of its own takes on what is expected.
+        let want = want.filter(|_| self.is_flexible(a));
         let optional = want.map(|w| match self.c.kind(w) {
             Ty::Optional(_) => w,
             _ => self.c.optional(w),
@@ -225,30 +472,55 @@ impl<'a> Body<'_, 'a> {
         let Ty::Optional(inner) = *self.c.kind(left.ty) else {
             let shown = self.show(left.ty);
             let is_never = left.ty == TypeTable::NEVER;
+            let result = self.result_parts(left.ty);
+            let ty = result.map_or(left.ty, |(ok, _)| ok);
             let before = self.flow.fork();
-            self.value(b, (!is_never).then_some(left.ty));
+            let other = self.value(b, (!is_never).then_some(ty));
             self.flow.back(before);
             if !is_never {
                 let text = self.c.text(a.span).to_string();
-                self.report(
-                    Diagnostic::error(
-                        "type.not_optional",
-                        a.span,
-                        format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace"),
-                    )
-                    .fix(FixStatus::Certain, "remove the other value", span, text),
+                let message = format!(
+                    "this is a `{shown}`, which is never `none`, so `??` has nothing to replace"
                 );
+                let diagnostic = Diagnostic::error("type.not_optional", a.span, message);
+                self.report(self.is_never_none(diagnostic, &left, |d| match result {
+                    Some(_) => d.fix(FixStatus::Likely, VALUE_OF, a.span.at_end(), ".value"),
+                    None => d.fix(FixStatus::Likely, "remove the other value", span, text),
+                }));
+            }
+            // With an optional after it, another `??` is right.
+            let ty = match *self.c.kind(other.ty) {
+                Ty::Optional(inner) if inner == ty => other.ty,
+                _ => ty,
+            };
+            if ty != left.ty {
+                return Expr::new(ExprKind::Error, ty, span);
             }
             return left;
         };
         let before = self.flow.fork();
-        let first = if super::expr::can_be_none(b) {
+        // With a value that is optional itself, `none` can be one.
+        let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
+        // Only all branches together say whether an `if` or `match` is an optional itself.
+        let is_choice = !self.is_flexible(b) && has_branches(b);
+        let first = if is_choice || super::expr::can_be_none(b) && !is_double {
             left.ty
         } else {
             inner
         };
-        let right = self.value(b, Some(first));
-        let (right, ty) = if first == inner && self.fits(right.ty, inner) {
+        let mut right = self.value(b, Some(first));
+        if let Some(tested) = tested_first(b)
+            && self.c.underlying(right.ty) == TypeTable::BOOL
+            && !self.fits(right.ty, inner)
+        {
+            self.report(coalesced_last(a, b, tested, &self.show(inner)));
+            return self.error(span);
+        }
+        let has_value = is_choice && has_value(&right, is_double);
+        if has_value {
+            take_value(&mut right, inner);
+        }
+        let (right, ty) = if (has_value || first == inner) && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
         } else if self.fits(right.ty, left.ty) {
             (self.convert(right, left.ty, b.span), left.ty)
@@ -298,14 +570,19 @@ impl<'a> Body<'_, 'a> {
             (Ty::Enum(id, args), Some(result)) if *id == result => (args[0], Some(args[1])),
             _ => {
                 let shown = self.show(ty);
-                self.report(
-                    Diagnostic::error(
-                        "try.type",
-                        mark,
-                        format!("this is a `{shown}`, which always has its value, so `?` has nothing to do"),
-                    )
-                    .fix(FixStatus::Certain, "remove the `?`", mark, ""),
+                let message = format!(
+                    "this is a `{shown}`, which always has its value, so `?` has nothing to do"
                 );
+                let diagnostic = Diagnostic::error("try.type", mark, message);
+                let passes_on = self.passes_on(None);
+                let (status, way) = match self.item_or_none(&found) {
+                    Some(way) => (FixStatus::Likely, passes_on.then_some(way)),
+                    None => (FixStatus::Certain, None),
+                };
+                self.report(match way {
+                    Some(way) => way.told(diagnostic),
+                    None => diagnostic.fix(status, "remove the `?`", mark, ""),
+                });
                 return found;
             }
         };
@@ -428,8 +705,29 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
+/// What is `none` where something else stops the program.
+struct OrNone {
+    edit: Edit,
+    note: String,
+}
+
+impl OrNone {
+    fn told(self, diagnostic: Diagnostic) -> Diagnostic {
+        let title = format!("use `{}`", self.edit.text);
+        let diagnostic = diagnostic.note(self.note);
+        diagnostic.fix_edits(FixStatus::Certain, title, vec![self.edit])
+    }
+}
+
 /// `match found { case let x => some, case none => none }`
-fn choose(found: Expr, local: LocalId, some: Expr, none: Expr, ty: TyId, span: Span) -> Expr {
+pub(super) fn choose(
+    found: Expr,
+    local: LocalId,
+    some: Expr,
+    none: Expr,
+    ty: TyId,
+    span: Span,
+) -> Expr {
     let arms = vec![
         Arm {
             pattern: Pattern::Some(Box::new(Pattern::Bind(PatternVar::Local(local)))),
@@ -443,4 +741,88 @@ fn choose(found: Expr, local: LocalId, some: Expr, none: Expr, ty: TyId, span: S
         },
     ];
     Expr::new(ExprKind::Match(Box::new(found), arms), ty, span)
+}
+
+/// Whether an expression has branches with values.
+fn has_branches(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => has_branches(inner),
+        ast::ExprKind::If(_) | ast::ExprKind::Match(_) | ast::ExprKind::Block(_) => true,
+        _ => false,
+    }
+}
+
+/// Whether every branch of an optional is a value that was made an optional only because one is expected. In an optional of an optional,
+/// `none` can be such a value.
+fn has_value(e: &Expr, is_double: bool) -> bool {
+    match &e.kind {
+        ExprKind::Convert(Conversion::Wrap | Conversion::FromNever, _) => true,
+        ExprKind::None => is_double,
+        ExprKind::Block(_, Some(value)) => has_value(value, is_double),
+        ExprKind::If(_, then, Some(other)) => {
+            has_value(then, is_double) && has_value(other, is_double)
+        }
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| has_value(&arm.body, is_double)),
+        _ => e.ty == TypeTable::NEVER,
+    }
+}
+
+/// Makes such an optional the value itself, which has the type `ty`.
+fn take_value(e: &mut Expr, ty: TyId) {
+    if e.ty == TypeTable::NEVER {
+        return;
+    }
+    e.ty = ty;
+    match &mut e.kind {
+        ExprKind::Convert(Conversion::Wrap, value) => {
+            let value = std::mem::replace(&mut **value, Expr::new(ExprKind::Error, ty, e.span));
+            *e = value;
+        }
+        ExprKind::Block(_, Some(value)) => take_value(value, ty),
+        ExprKind::If(_, then, Some(other)) => {
+            take_value(then, ty);
+            take_value(other, ty);
+        }
+        ExprKind::Match(_, arms) => {
+            for arm in arms {
+                take_value(&mut arm.body, ty);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What a test starts with that isn't in parentheses: `b` in `b > 3 && c`.
+fn tested_first(e: &ast::Expr) -> Option<Span> {
+    let mut first = e;
+    while let ast::ExprKind::Is(a, _) | ast::ExprKind::Binary(_, a, _) = &first.kind {
+        if let ast::ExprKind::Binary(op, ..) = &first.kind
+            && !is_test(*op)
+            && !matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or)
+        {
+            break;
+        }
+        first = a;
+    }
+    (first.span != e.span).then_some(first.span)
+}
+
+/// `a ?? b > 3`, where `(a ?? b) > 3` is meant.
+fn coalesced_last(a: &ast::Expr, b: &ast::Expr, tested: Span, inner: &str) -> Diagnostic {
+    let edits = vec![
+        Edit {
+            span: a.span.at_start(),
+            text: "(".into(),
+        },
+        Edit {
+            span: tested.at_end(),
+            text: ")".into(),
+        },
+    ];
+    Diagnostic::error(
+        "type.mismatch",
+        b.span,
+        format!("`??` takes all of this as the other value, which is a `bool` and not a `{inner}`"),
+    )
+    .fix_edits(FixStatus::Certain, "replace `none` first", edits)
 }

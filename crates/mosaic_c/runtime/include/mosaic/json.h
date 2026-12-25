@@ -9,6 +9,9 @@
 #include "map.h"
 #include "str.h"
 
+// How names of fields and cases are written, in the order of `Names`: as they are given here, tagList, tag-list or TagList.
+enum { MOS_NAMES_SAME, MOS_NAMES_CAMEL, MOS_NAMES_KEBAB, MOS_NAMES_PASCAL };
+
 // Writing -------------------------------------------------------------------------------------------------------------
 
 typedef struct mos_writer {
@@ -16,6 +19,7 @@ typedef struct mos_writer {
   uint32_t room; // for text
   uint32_t depth;
   bool pretty, first;
+  uint8_t names; // MOS_NAMES_…, which may be changed after mos_json_begin
 } mos_writer;
 
 // `mos_writer w; mos_json_begin(&w, pretty); T_write(&w, &value); mos_str text = mos_json_text(&w);`
@@ -38,7 +42,12 @@ void mos_json_str(mos_writer *w, mos_str s);
 void mos_json_name_value(mos_writer *w, const char *name); // a case of an enum
 void mos_json_char(mos_writer *w, mos_char c);
 void mos_json_color(mos_writer *w, uint32_t color);
+// `Instant`, `Date` and `Time`, which are texts.
+void mos_json_instant(mos_writer *w, double ms);
+void mos_json_date(mos_writer *w, int32_t year, int32_t month, int32_t day);
+void mos_json_time(mos_writer *w, int32_t hour, int32_t minute, int32_t second);
 void mos_json_f64(mos_writer *w, double x); // `null` when it isn't finite
+void mos_json_f32(mos_writer *w, float x);
 void mos_json_i64(mos_writer *w, int64_t x);
 void mos_json_u64(mos_writer *w, uint64_t x);
 MOS_INLINE void mos_json_bool(mos_writer *w, bool x) { mos_json_raw(w, x ? "true" : "false", x ? 4 : 5); }
@@ -57,6 +66,7 @@ typedef struct mos_reader {
   mos_json_box *boxes;
   uint32_t box_count, box_room, bytes;
   mos_json_error error;
+  uint8_t names; // MOS_NAMES_…, which may be changed after mos_json_start
 } mos_reader;
 
 // `mos_reader r; bool ok = mos_json_start(&r, text) && T_read(&r, &value); mos_json_stop(&r);`. Without `ok`, `r.error` is the caller's.
@@ -75,6 +85,7 @@ bool mos_json_no_item(mos_reader *r, uint32_t index);
 
 // The value where the reader is. Where it is afterwards doesn't matter: whoever goes through several values remembers their places.
 bool mos_json_null(mos_reader *r); // true when it is `null`
+char mos_json_kind(const mos_reader *r); // for a value of any type: 'n' for null, 'b' for a boolean, '0' for a number, '"', '[' or '{'
 bool mos_json_read_bool(mos_reader *r, bool *out);
 bool mos_json_read_int_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out); // however it is written: `1e3`, `5.0`
 bool mos_json_read_u64(mos_reader *r, uint64_t *out);
@@ -83,6 +94,9 @@ bool mos_json_read_f32(mos_reader *r, float *out);
 bool mos_json_read_str(mos_reader *r, mos_str *out);
 bool mos_json_read_char(mos_reader *r, mos_char *out);
 bool mos_json_read_color(mos_reader *r, uint32_t *out);
+bool mos_json_read_instant(mos_reader *r, double *ms);
+bool mos_json_read_date(mos_reader *r, int32_t *year, int32_t *month, int32_t *day);
+bool mos_json_read_time(mos_reader *r, int32_t *hour, int32_t *minute, int32_t *second);
 // Keys of maps, which are texts.
 bool mos_json_read_key_in(mos_reader *r, int64_t least, int64_t greatest, int64_t *out);
 bool mos_json_read_key_u64(mos_reader *r, uint64_t *out);
@@ -265,6 +279,7 @@ void mos_json_entries_drop(mos_json_entries *entries);
 #define MOS_WRITE_INT(w, p) mos_json_i64(w, *(p))
 #define MOS_WRITE_U64(w, p) mos_json_u64(w, *(p))
 #define MOS_WRITE_F64(w, p) mos_json_f64(w, *(p))
+#define MOS_WRITE_F32(w, p) mos_json_f32(w, *(p))
 #define MOS_WRITE_BOOL(w, p) mos_json_bool(w, *(p))
 #define MOS_WRITE_CHAR(w, p) mos_json_char(w, *(p))
 #define MOS_WRITE_COLOR(w, p) mos_json_color(w, *(p))

@@ -11,10 +11,13 @@ mod file;
 pub mod host;
 pub mod items;
 mod known;
+mod maps;
 mod names;
+mod parallel;
 pub mod services;
 pub mod target;
 pub mod types;
+pub mod views;
 
 use mosaic_base::SourceMap;
 use mosaic_ir::{FuncId, Program};
@@ -26,6 +29,7 @@ pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
 pub use target::Target;
+pub use views::Roots;
 
 /// The C text of a program.
 #[derive(Clone, Debug, Default)]
@@ -45,6 +49,25 @@ pub fn generate(program: &Program, sources: &SourceMap, options: &Options) -> Ou
     })
 }
 
+/// Translates a whole program: the components and functions that `roots` names, everything that they need, and `main` if it is an app.
+pub fn generate_program(
+    program: &Program,
+    sources: &SourceMap,
+    options: &Options,
+    roots: Roots,
+) -> Output {
+    parallel::with_stack(|| {
+        let cx = Cx::new(program, sources, options);
+        let mut funcs = options.exports.clone();
+        funcs.extend(&roots.funcs);
+        let items: Vec<Item> = roots.is_app.then_some(Item::App).into_iter().collect();
+        let views = views::Views::new(&cx, roots);
+        let mut output = file::assemble(&cx, &views, &funcs, &items);
+        code::locale::add_languages(&cx, &mut output);
+        output
+    })
+}
+
 /// The same for programs with views, which `host` translates. `roots` gives the functions that are called from outside, and other pieces that have to
 /// be there.
 pub fn generate_with(
@@ -54,9 +77,11 @@ pub fn generate_with(
     host: &dyn Host,
     roots: impl FnOnce(&Cx) -> (Vec<FuncId>, Vec<Item>) + Send,
 ) -> Output {
-    file::with_stack(|| {
+    parallel::with_stack(|| {
         let cx = Cx::new(program, sources, options);
         let (funcs, items) = roots(&cx);
-        file::assemble(&cx, host, &funcs, &items)
+        let mut output = file::assemble(&cx, host, &funcs, &items);
+        code::locale::add_languages(&cx, &mut output);
+        output
     })
 }

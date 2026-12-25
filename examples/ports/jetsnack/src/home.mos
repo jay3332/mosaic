@@ -1,0 +1,93 @@
+// Translated from Jetsnack, `ui/{JetsnackApp,home/Home}.kt`, and changed.
+// Copyright 2020-2025 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The four sections, and the page of a snack in front of them.
+
+import bottom_bar.{BottomBar, bar_height}
+import cart_page.{Cart}
+import feed.{Feed, Profile}
+import places.{Section, place_of, section_of, step_to}
+import search.{Search}
+import snack_detail.{SnackDetail}
+import snackbar.{Snackbar}
+import snacks.{Snack, snack_with}
+
+/// A snack on its own page.
+struct Opened {
+  snack: Snack
+  origin: string
+  address: string
+}
+
+/// It is there for every address, so the sections stay as they are while a snack is in front of them, and its picture can go back.
+export component Shell {
+  consume router
+  computed opened = opened_at(router.path)
+
+  Box(size: .fill, background: color.surface) {
+    Home(section: section_of(router.history), covered: opened != none)
+    // It is never the same page with another snack: from one to the next everything begins again
+    for page in [opened].compact_map(p => p) key page.address {
+      SnackDetail(snack: page.snack, origin: page.origin, on close => close())
+    }
+  }
+
+  func close() {
+    // Somebody can come from outside, right to the snack
+    if router.can_go_back {
+      router.back()
+    } else {
+      router.replace(Section.feed.address)
+    }
+  }
+}
+
+func opened_at(address: string) -> Opened? {
+  let .snack(id, origin) = place_of(address) else { return none }
+  let snack = snack_with(id) else { return none }
+  return Opened(snack, origin, address)
+}
+
+component Home {
+  property section: Section
+  /// The page of a snack is in front of it.
+  property covered: bool
+  consume router
+
+  Box(size: .fill, disabled: covered, hidden: covered) {
+    // Each section keeps its place and its words while another one is shown
+    OneOf(section.index, size: .fill, pad_bottom: bar_height) {
+      Page(shown: section is .feed) { Feed(covered: covered) }
+      Page(shown: section is .search) { Search() }
+      Page(shown: section is .cart) { Cart(covered: covered) }
+      Page(shown: section is .profile) { Profile() }
+    }
+    Snackbar(offset_y: -bar_height)
+    if !covered { BottomBar(section: section, on pick(to) => go_to(to)) }
+  }
+
+  func go_to(to: Section) {
+    match step_to(to, router.history) {
+      case stay {}
+      case push(address) => router.push(address)
+      case replace(address) => router.replace(address)
+      case back => router.back()
+    }
+  }
+}
+
+/// It appears gradually, whenever it is its turn.
+component Page {
+  property shown: bool
+  property children: View
+  Box(size: .fill, opacity: if shown { 100% } else { 0% }, animate: motion.blend) { children }
+}
+
+/// Shows one child. The others can't be seen or reached, but nothing about them is lost.
+layout OneOf(index: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[index].place(x: 0px, y: 0px, width: limits.width, height: limits.height)
+    // It is as large as the place that it gets, and needs no room by itself
+    return .zero
+  }
+}

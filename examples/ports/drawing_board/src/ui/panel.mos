@@ -1,0 +1,384 @@
+//! The panel with the looks of what is selected, or of what is drawn next.
+
+import editor.commands_list.{Command, keys_of}
+import editor.editor.{Editor}
+import editor.style.{Thickness, sizes}
+import elements.colors.{background_picks, stroke_picks}
+import elements.element.{Arrowhead, Dash, Side}
+import elements.text.{Family}
+import sloppy.sketcher.{Fill}
+import ui.desk.{Drawer, desk}
+import ui.parts.{Choice, Part, Tap}
+import ui.picker.{ColorRow}
+import ui.samples.{ArrowSample, DashSample, EdgeSample, FillSample, HeadSample, RoughnessSample, WidthSample}
+
+const roughnesses: List<(string, float)> = [("Architect", 0.0), ("Artist", 1.0), ("Cartoonist", 2.0)]
+
+/// All heads, and no head.
+const heads: List<Arrowhead?> = [
+  none, .arrow, .triangle, .triangle_outline, .circle, .circle_outline, .diamond, .diamond_outline, .bar,
+  .one, .many, .one_or_many, .exactly_one, .zero_or_one, .zero_or_many,
+]
+
+component Choices {
+  property title: string
+  property children: View
+  Part(title: title) {
+    Flow(gap: raw 6px, role: .radio_group, label: title) { children }
+  }
+}
+
+/// Everything that can be set, one part below the other.
+export component Panel {
+  consume desk
+  property is_apple: bool
+  /// Where the window with all colors opens.
+  property anchor: Anchor = .after
+  computed editor: Editor = desk.editor
+
+  func open(drawer: Drawer, is_open: bool) {
+    desk.open_drawer(if is_open { drawer } else { none })
+  }
+
+  Column(gap: space.md, role: .group, label: "Selected shape actions") {
+    if editor.shows_panel {
+      Part(title: "Stroke") {
+        ColorRow(
+          title: "Stroke",
+          picks: stroke_picks,
+          value: editor.stroke_now,
+          of_background: false,
+          is_open: desk.drawer == .stroke,
+          anchor: anchor,
+          on change(color) => desk.set(.stroke(color)),
+          on open(is_open) => open(.stroke, is_open),
+        )
+      }
+    }
+    if editor.shows_background {
+      Part(title: "Background") {
+        ColorRow(
+          title: "Background",
+          picks: background_picks,
+          value: editor.background_now,
+          of_background: true,
+          is_open: desk.drawer == .background,
+          anchor: anchor,
+          on change(color) => desk.set(.background(color)),
+          on open(is_open) => open(.background, is_open),
+        )
+      }
+    }
+    if editor.shows_fill {
+      Choices(title: "Fill") {
+        for fill in [Fill.hachure, .cross_hatch, .solid] key fill {
+          // The first button also stands for zigzag.
+          let shown = if fill == .hachure && editor.fill_now == .zigzag { Fill.zigzag } else { fill }
+          Choice(
+            name: shown.name.replace("_", with: "-").capitalized(),
+            keys: if fill == .hachure {
+              "${if is_apple { "⌥" } else { "Alt" }}+click"
+            } else {
+              ""
+            },
+            is_chosen: editor.fill_now == shown,
+            on choose(with_alt) => desk.set(.fill(if with_alt { editor.other_fill(fill) } else { fill })),
+          ) { FillSample(fill: shown, tint: color.text) }
+        }
+      }
+    }
+    if editor.shows_width {
+      Choices(title: "Stroke width") {
+        for thickness in Thickness.cases key thickness {
+          Choice(
+            name: thickness.label,
+            is_chosen: editor.thickness_now == thickness,
+            on choose => desk.set(.thickness(thickness)),
+          ) {
+            WidthSample(width: thickness.width(.rectangle), tint: color.text)
+          }
+        }
+      }
+    }
+    if editor.shows_dash {
+      Choices(title: "Stroke style") {
+        for dash in Dash.cases key dash {
+          Choice(
+            name: dash.name.capitalized(),
+            is_chosen: editor.dash_now == dash,
+            on choose => desk.set(.dash(dash)),
+          ) { DashSample(dash: dash, tint: color.text) }
+        }
+      }
+      Choices(title: "Sloppiness") {
+        for (name, roughness) in roughnesses key name {
+          Choice(
+            name: name,
+            is_chosen: editor.roughness_now == roughness,
+            on choose => desk.set(.roughness(roughness)),
+          ) { RoughnessSample(roughness: roughness, tint: color.text) }
+        }
+      }
+    }
+    if editor.shows_pressure {
+      Part(title: "Pressure") {
+        Segments(
+          label: "Pressure",
+          options: [false, true],
+          name: is_pressed => if is_pressed { "Variable" } else { "Constant" },
+          value: editor.pressed_now ?? true,
+          on change(is_pressed) => desk.set(.pressed(is_pressed)),
+        )
+      }
+    }
+    if editor.shows_edges {
+      Choices(title: "Edges") {
+        for is_round in [false, true] key is_round {
+          Choice(
+            name: if is_round { "Round" } else { "Sharp" },
+            is_chosen: editor.round_now == is_round,
+            on choose => desk.set(.round(is_round)),
+          ) { EdgeSample(is_round: is_round, tint: color.text) }
+        }
+        if editor.shows_polygon {
+          Tap(
+            icon: .pentagon,
+            name: if desk.selected.all(e => e.kind != .line || e.is_polygon) {
+              "Break polygon"
+            } else {
+              "Convert to polygon"
+            },
+            on tap => desk.toggle_polygon(),
+          )
+        }
+      }
+    }
+    if editor.shows_heads { ArrowParts() }
+    if editor.shows_words { WordParts() }
+    Slider(
+      label: "Opacity",
+      low: 0.0,
+      high: 100.0,
+      step: 10.0,
+      value: editor.opacity_now ?? editor.style.look.opacity,
+      on change(opacity) => desk.set(.opacity(opacity)),
+    )
+    if editor.has_selection {
+      Part(title: "Layers") {
+        Commands(
+          is_apple: is_apple,
+          all: [
+            (.to_back, .arrow_down_to_line),
+            (.backward, .arrow_down),
+            (.forward, .arrow_up),
+            (.to_front, .arrow_up_to_line),
+          ],
+        )
+      }
+    }
+    if editor.can_align {
+      Part(title: "Align") {
+        Commands(
+          is_apple: is_apple,
+          all: [
+            (.align_left, .align_start_vertical),
+            (.center_level, .align_center_vertical),
+            (.align_right, .align_end_vertical),
+            (.spread_level, .align_horizontal_space_around),
+          ],
+        )
+        Commands(
+          is_apple: is_apple,
+          all: [
+            (.align_top, .align_start_horizontal),
+            (.center_upright, .align_center_horizontal),
+            (.align_bottom, .align_end_horizontal),
+            (.spread_upright, .align_vertical_space_around),
+          ],
+        )
+      }
+    }
+    if editor.has_selection {
+      Part(title: "Actions") {
+        Commands(
+          is_apple: is_apple,
+          all: [
+            (.duplicate, .copy),
+            (.delete, .trash),
+            (.group, .group),
+            (.ungroup, .ungroup),
+            (.edit_line, .spline_pointer),
+          ],
+        )
+      }
+    }
+  }
+}
+
+/// Buttons for commands. Those that would do nothing now aren't there.
+export component Commands {
+  consume desk
+  property all: List<(Command, IconData)>
+  property is_apple: bool
+  Flow(gap: raw 6px) {
+    for (command, icon) in all key command.label {
+      if desk.editor.can(command) {
+        Tap(
+          icon: icon,
+          name: command.label,
+          keys: keys_of(command, is_apple),
+          on tap => desk.perform(command),
+        )
+      }
+    }
+  }
+}
+
+component ArrowParts {
+  consume desk
+  computed editor: Editor = desk.editor
+  Column(gap: space.md) {
+    Choices(title: "Arrow type") {
+      for is_round in [false, true] key is_round {
+        Choice(
+          name: if is_round { "Curved arrow" } else { "Sharp arrow" },
+          is_chosen: editor.round_arrow_now == is_round,
+          on choose => desk.set(.round_arrows(is_round)),
+        ) { ArrowSample(is_round: is_round, tint: color.text) }
+      }
+    }
+    Part(title: "Arrowheads") {
+      Row(gap: raw 6px) {
+        HeadButton(
+          at_start: true,
+          head: editor.head_now(at_start: true),
+          on change(head) => desk.set(.start_head(head)),
+        )
+        HeadButton(
+          at_start: false,
+          head: editor.head_now(at_start: false),
+          on change(head) => desk.set(.end_head(head)),
+        )
+      }
+    }
+  }
+}
+
+/// Shows one end of an arrow, and opens the list of all ends.
+component HeadButton {
+  property at_start: bool
+  property head: Arrowhead?
+  event change(head: Arrowhead?)
+  state is_open = false
+  computed name: string = if at_start { "Arrowhead at the start" } else { "Arrowhead at the end" }
+  Box(
+    role: .button,
+    label: name,
+    expanded: is_open,
+    height: 32px,
+    width: 48px,
+    radius: radius.md,
+    align: .center,
+    cursor: .pointer,
+    background: color.surface_sunken,
+    border: if is_open { color.accent } else { .off },
+    when hovered { set background = color.surface_sunken.covered(color.hover) },
+    on click => is_open = !is_open,
+  ) {
+    HeadSample(head: head, at_start: at_start, tint: color.text)
+    if is_open {
+      Layer(
+        anchor: .below,
+        gap: space.xs,
+        width: 202px,
+        enter: .grow,
+        exit: .fade,
+        on dismiss => is_open = false,
+      ) {
+        Grid(
+          columns: 5,
+          gap: raw 6px,
+          pad: space.sm,
+          background: color.surface_raised,
+          border: color.line,
+          radius: radius.lg,
+          shadow: shadow.lg,
+          role: .radio_group,
+          label: name,
+        ) {
+          for option in heads key option?.label ?? "" {
+            Choice(
+              name: option?.label ?? "None",
+              is_chosen: option == head,
+              on choose {
+                change(option)
+                is_open = false
+              },
+            ) {
+              HeadSample(head: option, at_start: at_start, tint: color.text)
+            }
+          }
+        }
+      }
+    } else {
+      Tooltip(name)
+    }
+  }
+}
+
+component WordParts {
+  consume desk
+  computed editor: Editor = desk.editor
+  Column(gap: space.md) {
+    Choices(title: "Font family") {
+      for family in Family.cases key family {
+        Choice(
+          name: family.label,
+          is_chosen: editor.family_now == family,
+          on choose => desk.set(.family(family)),
+        ) {
+          Text(
+            if family == .code { "</>" } else { "Aa" },
+            font: Font(
+              family: family.face,
+              size: if family == .code { 12px } else { 15px },
+              line: 20px,
+              weight: if family == .rounded { 600 } else { 400 },
+            ),
+          )
+        }
+      }
+    }
+    Choices(title: "Font size") {
+      for (short, label, size) in sizes key label {
+        Choice(name: label, is_chosen: editor.size_now == size, on choose => desk.set(.size(size))) {
+          Text(short, font: font.label)
+        }
+      }
+    }
+    Choices(title: "Text align") {
+      for (name, side, icon) in [
+        ("Left", Side.start, IconData.text_align_start),
+        ("Center", Side.center, IconData.text_align_center),
+        ("Right", Side.end, IconData.text_align_end),
+      ] key name {
+        Choice(name: name, is_chosen: editor.across_now == side, on choose => desk.set(.across(side))) {
+          Icon(icon, size: control.icon)
+        }
+      }
+    }
+    if editor.shows_down {
+      Choices(title: "Vertical align") {
+        for (name, side, icon) in [
+          ("Align top", Side.start, IconData.align_vertical_justify_start),
+          ("Center vertically", Side.center, IconData.align_vertical_justify_center),
+          ("Align bottom", Side.end, IconData.align_vertical_justify_end),
+        ] key name {
+          Choice(name: name, is_chosen: editor.down_now == side, on choose => desk.set(.down(side))) {
+            Icon(icon, size: control.icon)
+          }
+        }
+      }
+    }
+  }
+}

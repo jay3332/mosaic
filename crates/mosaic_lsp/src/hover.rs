@@ -6,45 +6,101 @@ use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
 use mosaic_check::{DefinitionId, DefinitionKind};
 use mosaic_ir::{Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, TypeMember};
+use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, ThemeEntry, TypeMember};
 use mosaic_syntax::token::TokenKind;
 
 use crate::analysis::Analysis;
-use crate::declared::{docs, item_at, signature};
+use crate::declared::{docs, item_at, short, signature};
+use crate::facts;
 use crate::pictures;
 use crate::protocol::{Reply, markdown, range};
 use crate::question::Question;
-use crate::walk::{Node, parts};
+use crate::walk::{Node, parts, path_to};
 
 /// Answers `textDocument/hover`.
 pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     let offset = question.offset()?;
     if let Some((span, id)) = name_at(analysis, question, offset) {
         let ty = use_type(analysis, span, id);
+        let given = value_here(question, analysis, span, id);
         return Ok(obj! {
-            "contents" => markdown(about(analysis, id, ty)),
+            "contents" => markdown(given.unwrap_or_else(|| about(analysis, id, ty))),
             "range" => range(question.source(), span),
         });
     }
     // Names that are built into the language have no definition, but a type.
-    let token = question
-        .parsed()
-        .tokens
-        .iter()
-        .find(|t| t.span.touches(offset));
+    let mut names = question.parsed().tokens.iter();
     let is_name = |kind: TokenKind| kind.is_name() || kind == TokenKind::StrName;
-    if let Some(token) = token.filter(|t| is_name(t.kind)) {
-        let ending = type_ending(analysis, token.span);
-        if let Some(ty) = ending.filter(|ty| *ty != TypeTable::ERROR && *ty != TypeTable::VOID) {
-            let name = analysis.text(token.span).trim_start_matches('$');
-            let text = format!("```mosaic\n{name}: {}\n```", analysis.show(ty));
-            return Ok(obj! {
-                "contents" => markdown(text),
-                "range" => range(question.source(), token.span),
-            });
-        }
+    if let Some(token) = names.find(|t| is_name(t.kind) && t.span.touches(offset))
+        && let Some(text) = built_in(question, analysis, token.span)
+    {
+        return Ok(obj! {
+            "contents" => markdown(text),
+            "range" => range(question.source(), token.span),
+        });
     }
     Ok(Json::Null)
+}
+
+/// About a name that nothing declares: its type, and what it says if it is a fact.
+fn built_in(question: &Question, analysis: &Analysis, name: Span) -> Option<String> {
+    let text = analysis.text(name).trim_start_matches('$');
+    let ty = type_ending(analysis, name);
+    let ty = ty.filter(|ty| *ty != TypeTable::ERROR && *ty != TypeTable::VOID);
+    let path = path_to(&question.parsed().module, name)?;
+    let is_member = matches!(path.as_slice(), [.., Node::Expr(e), Node::Ident(_)]
+        if matches!(e.kind, ExprKind::Member { .. }));
+    let call = facts::call(text).filter(|_| is_member);
+    let head = match (call, ty) {
+        (Some(call), _) => call.to_owned(),
+        (None, Some(ty)) => format!("{text}: {}", analysis.show(ty)),
+        (None, None) => return None,
+    };
+    let docs = facts::docs(text).filter(|_| ty.is_some() || is_member);
+    let docs = docs.map(|docs| format!("\n\n{docs}")).unwrap_or_default();
+    Some(format!("```mosaic\n{head}\n```{docs}"))
+}
+
+/// About a token where a theme gives it another value than the theme that declares it.
+fn value_here(
+    question: &Question,
+    analysis: &Analysis,
+    span: Span,
+    id: DefinitionId,
+) -> Option<String> {
+    if analysis.definition(id).span == span {
+        return None;
+    }
+    let path = path_to(&question.parsed().module, span)?;
+    let [
+        ..,
+        Node::ThemeEntry(ThemeEntry::Group(group, _)),
+        Node::ThemeEntry(ThemeEntry::Token(token)),
+        _,
+    ] = path.as_slice()
+    else {
+        return None;
+    };
+    let value = short(analysis.text(token.value.span));
+    let ty = analysis.type_of(id).map(|ty| analysis.show(ty));
+    let ty = ty.map(|ty| format!(": {ty}")).unwrap_or_default();
+    let mut out = format!(
+        "```mosaic\n{}.{}{ty} = {value}\n```",
+        group.name, token.name.name
+    );
+    let color = pictures::color_of(&token.value);
+    let color = color.map(|color| {
+        let picture = pictures::swatch(color);
+        format!("{picture} `{}`", pictures::hex(color))
+    });
+    let docs = docs(analysis, id);
+    let of = of(analysis, id);
+    let parts = color.iter().map(String::as_str).chain([docs]);
+    for part in parts.chain(of.as_deref()).filter(|part| !part.is_empty()) {
+        out.push_str("\n\n");
+        out.push_str(part);
+    }
+    Some(out)
 }
 
 /// The name at a position, and what it refers to.
@@ -168,7 +224,7 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
     if let ItemKind::Extend(extend) = &item.kind {
         // Icons are the longest list that there is.
         let find = |member: &TypeMember| match member {
-            TypeMember::Const(_, c) => c.name.span.start,
+            TypeMember::Const { decl: c, .. } => c.name.span.start,
             TypeMember::Computed { name, .. } => name.span.start,
             TypeMember::Func(func) => func.name.span.start,
         };
@@ -177,7 +233,7 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
             .binary_search_by_key(&name.start, find)
             .ok()?;
         return match &extend.members[at] {
-            TypeMember::Const(_, c) => Some(&c.value),
+            TypeMember::Const { decl: c, .. } => Some(&c.value),
             _ => None,
         };
     }

@@ -1,15 +1,17 @@
 //! Constants: which types they can have, circles, and what stops while they are evaluated.
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
+use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
 use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
 
-use crate::checker::{Checker, Mention};
+use crate::checker::{Checker, GlobalState, Mention};
+use crate::decl::Owner;
 use crate::effects::{Effect, EffectKind, does_what};
 use crate::hash::Map;
 
-/// How much work computing one constant can be, in about as many expressions.
-const STEPS: u64 = 5_000_000;
+/// How much work computing one constant can be, in calls and rounds of loops. A build does as much, so that a constant that stops is
+/// always reported here.
+pub(crate) const STEPS: u64 = MOST_WORK;
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -51,6 +53,7 @@ impl<'a> Checker<'a> {
         }
         self.circles();
         self.evaluate();
+        self.count_samples();
     }
 
     /// Whether something isn't allowed in constants although it is no effect.
@@ -75,7 +78,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+    pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));
@@ -90,6 +93,8 @@ impl<'a> Checker<'a> {
                     "has effects"
                 } else if does.prints {
                     "prints"
+                } else if matches!(self.funcs[func].owner, Owner::Extern(_)) {
+                    "comes from a library, which is only there when the program runs"
                 } else {
                     "needs something that isn't there yet"
                 };
@@ -151,40 +156,26 @@ impl<'a> Checker<'a> {
     }
 
     fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
-        if bad.is_some() || seen.contains(&ty) {
+        /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
+        const MOST: usize = 1000;
+        if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
             return;
         }
         seen.push(ty);
-        let parts: Vec<TyId> = match self.kind(ty).clone() {
+        match *self.kind(ty) {
             Ty::View => {
                 *bad = Some(ty);
                 return;
             }
-            Ty::Func { is_async, ret, .. } => {
-                if is_async || ret == TypeTable::VOID {
+            Ty::Func { .. } => {
+                if self.is_action(ty) {
                     *bad = Some(ty);
                 }
                 return;
             }
-            Ty::Struct(id, args) => {
-                let fields = self.program.structs[id].fields.iter();
-                let parts: Vec<TyId> = fields.map(|f| f.ty).collect();
-                self.subst_all(&parts, &args, None)
-            }
-            Ty::Enum(id, args) => {
-                let cases = self.program.enums[id].cases.iter();
-                let parts = cases.flat_map(|c| c.payload.iter().map(|(_, ty)| *ty));
-                let parts: Vec<TyId> = parts.collect();
-                self.subst_all(&parts, &args, None)
-            }
-            Ty::Refined(id) => vec![self.program.refined[id].base],
-            other => {
-                let mut parts = Vec::new();
-                crate::checker::each_part(&other, &mut |p| parts.push(p));
-                parts
-            }
-        };
-        for part in parts {
+            _ => {}
+        }
+        for part in self.parts_of(ty) {
             self.has_view_or_action(part, seen, bad);
         }
     }
@@ -287,7 +278,10 @@ impl<'a> Checker<'a> {
         let mut is_generic = false;
         let mut evaluator = Evaluator::new(&self.program, STEPS);
         let everything = !proofs.is_empty();
-        let all = (0..self.globals.len()).map(|i| GlobalId(i as u32));
+        let all = self.globals.iter_enumerated();
+        // Those of the library that nothing uses may have no value yet.
+        let all = all.filter(|(_, g)| g.state == GlobalState::Done);
+        let all = all.map(|(id, _)| id);
         let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
@@ -347,7 +341,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
-    fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+    pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);
@@ -356,6 +350,7 @@ impl<'a> Checker<'a> {
             Why::DividesByZero => "it divides by zero".to_string(),
             Why::Overflow => "a result doesn't fit in its type".to_string(),
             Why::Outside => "an index isn't in its list".to_string(),
+            Why::TooDeep => "too many calls are inside each other".to_string(),
         };
         let mut diagnostic = Diagnostic::error(
             "const.stops",

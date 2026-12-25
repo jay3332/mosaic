@@ -1,0 +1,181 @@
+//! What stands between the screens and a server: signing in, and asking only once for what seldom changes. The questions themselves are
+//! tested in `server_tests.mos`.
+
+import activities.{Activities}
+import booking.{BookingScreen, NewBooking}
+import fakes.{Counting, FakeSession, Memory, Planned, Way, winter}
+import frame.{Frame}
+import home.{Home}
+import local_trips.{activities_of}
+import models.{Itinerary}
+import results.{Results}
+import search.{Search}
+import server_trips.{ServerTrips}
+import session.{ServerSession, session}
+import trips.{trips}
+
+/// What the demo server wants to see.
+const token = "demo-token"
+const to_alaska: Itinerary = Itinerary(
+  continent: "North America",
+  dates: winter,
+  guests: 2,
+  destination: "alaska",
+  activities: ["glacier-trekking-and-ice-climbing"],
+)
+
+// Signing in.
+
+test "fetch on start, has token" {
+  let http = Counting()
+  let storage = Memory(start: ["TOKEN": token])
+  let router = Way()
+  let view = render Frame() with { http, storage, router, session: ServerSession(), trips: ServerTrips() }
+  expect view.has(.heading, "Sofie's Trips")
+  expect http.asked.all(r => r.headers["authorization"] == "Bearer demo-token")
+}
+
+test "fetch on start, no token" {
+  let http = Counting()
+  let router = Way()
+  let view =
+    render Frame() with { http, storage: Memory(), router, session: ServerSession(), trips: ServerTrips() }
+  expect router.path == "/login"
+  expect view.has(.button, "Login")
+  expect http.asked.is_empty
+}
+
+test "perform login" {
+  let storage = Memory()
+  let router = Way()
+  let view =
+    render Frame() with { http: Counting(), storage, router, session: ServerSession(), trips: ServerTrips() }
+  view.find(.button, "Login").click()
+  expect storage.texts["TOKEN"] == token
+  expect router.path == "/"
+  expect view.has(.heading, "Sofie's Trips")
+}
+
+test "perform logout" {
+  let storage = Memory(start: ["TOKEN": token])
+  let router = Way()
+  let view =
+    render Frame() with { http: Counting(), storage, router, session: ServerSession(), trips: ServerTrips() }
+  view.find(.button, "Logout").click()
+  expect storage.texts["TOKEN"] == none
+  expect router.path == "/login"
+}
+
+// Bookings.
+
+test "should get booking" {
+  let session = FakeSession(start: token)
+  let view = render BookingScreen(0) with { http: Counting(), session, trips: ServerTrips() }
+  expect view.has(.heading, "Alaska")
+  expect view.text.contains("20 Jul - 15 Aug")
+  for activity in activities_of("alaska") { expect view.text.contains(activity.name) }
+}
+
+test "should create booking" {
+  let http = Counting()
+  let router = Way(start: ["/", "/booking"])
+  let session = FakeSession(start: token)
+  let _ =
+    render Planned(to_alaska, children: NewBooking()) with { http, router, session, trips: ServerTrips() }
+  expect http.server.bookings.last?.name == "Alaska, North America"
+  expect http.server.bookings.last?.start_date.starts_with("2024-01-01") == true
+  expect http.server.bookings.last?.activities_ref == to_alaska.activities
+  expect router.history == ["/", "/booking/1"]
+}
+
+test "should get list of booking" {
+  let session = FakeSession(start: token)
+  let view = render Home() with { http: Counting(), session, trips: ServerTrips() }
+  expect view.has(.button, "Alaska, North America, 20 Jul - 15 Aug")
+}
+
+test "should delete booking" {
+  let http = Counting()
+  let session = FakeSession(start: token)
+  let view = render Home() with { http, session, trips: ServerTrips() }
+  view.find(.list_item).drag(Point(-1000px, 0px))
+  expect http.server.bookings.is_empty
+  expect !view.has(.list_item)
+}
+
+// What seldom changes. The tests of the cache leave the screen, and come back to it.
+
+test "should get activities for destination" {
+  let http = Counting()
+  let session = FakeSession(start: token)
+  let view = render Planned(to_alaska, children: Activities()) with { http, trips: ServerTrips(), session }
+  expect view.find_all(.checkbox).count == activities_of("alaska").count
+  expect view.text.contains("Glacier Trekking and Ice Climbing")
+  // Only one request happened
+  expect http.asked.count == 1
+}
+
+test "should get activities from cache" {
+  let http = Counting()
+  let router = Way(start: ["/results", "/activities"])
+  let session = FakeSession(start: token)
+  let view = render Planned(to_alaska, children: Frame()) with { http, router, session, trips: ServerTrips() }
+  expect view.find_all(.checkbox).count == activities_of("alaska").count
+  view.find(.button, "Back").click()
+  expect !view.has(.checkbox)
+  view.find(.button, "Alaska, Mountain, Off-the-beaten-path, Wildlife watching").click()
+  expect view.find_all(.checkbox).count == activities_of("alaska").count
+  expect http.times_asked("/destination/alaska/activity") == 1
+}
+
+test "should get continents" {
+  let http = Counting()
+  let session = FakeSession(start: token)
+  let view = render Search() with { http, trips: ServerTrips(), session }
+  expect view.has(.button, "Europe")
+  expect view.has(.button, "Australia")
+  expect http.asked.count == 1
+}
+
+test "should get continents from cache" {
+  let http = Counting()
+  let router = Way(start: ["/", "/search"])
+  let session = FakeSession(start: token)
+  let view = render Frame() with { http, router, session, trips: ServerTrips() }
+  expect view.has(.button, "Asia")
+  view.find(.button, "Home").click()
+  expect !view.has(.button, "Asia")
+  view.find(.button, "Book New Trip").click()
+  expect view.has(.button, "Asia")
+  expect http.times_asked("/continent") == 1
+}
+
+test "should get destinations" {
+  let http = Counting()
+  let session = FakeSession(start: token)
+  let view = render Planned(to_alaska, children: Results()) with { http, trips: ServerTrips(), session }
+  expect view.text.contains("ALASKA")
+  expect http.asked.count == 1
+}
+
+test "should get destinations from cache" {
+  let http = Counting()
+  let router = Way(start: ["/search", "/results"])
+  let session = FakeSession(start: token)
+  let view = render Planned(to_alaska, children: Frame()) with { http, router, session, trips: ServerTrips() }
+  expect view.text.contains("ALASKA")
+  view.find(.button, "North America - 1 Jan - 12 Feb - Guests: 2").click()
+  expect !view.text.contains("ALASKA")
+  view.find(.button, "Search").click()
+  expect view.text.contains("ALASKA")
+  expect http.times_asked("/destination") == 1
+}
+
+test "what couldn't be loaded isn't remembered" {
+  let http = Counting(broken: true)
+  let session = FakeSession(start: token)
+  let view = render Search() with { http, trips: ServerTrips(), session }
+  expect view.has(.alert)
+  view.find(.button, "Try again").click()
+  expect http.asked.count == 2
+}

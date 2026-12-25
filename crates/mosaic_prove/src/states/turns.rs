@@ -144,7 +144,9 @@ impl<'p> Turns<'p> {
             let mut due = self.due();
             // They were evaluated before, and the program didn't stop.
             let issues = std::mem::take(&mut self.m().issues);
-            let stops = issues.iter().filter(|i| matches!(i.kind, IssueKind::Stop(_)));
+            let stops = issues
+                .iter()
+                .filter(|i| matches!(i.kind, IssueKind::Stop(_)));
             self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
             f(self);
             self.settle(&mut due);
@@ -158,7 +160,9 @@ impl<'p> Turns<'p> {
             .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
         let is_free = match cause {
             Cause::Start | Cause::Mount => true,
-            Cause::Event(_, event) => matches!(event, EventId::Click | EventId::Change | EventId::Submit),
+            Cause::Event(_, event) => {
+                matches!(event, EventId::Click | EventId::Change | EventId::Submit)
+            }
             Cause::GoOn(point) => {
                 let log = self.log();
                 let point = &log.points[point];
@@ -168,7 +172,10 @@ impl<'p> Turns<'p> {
         };
         let (acts, inputs) = {
             let mut log = self.follow.0.borrow_mut();
-            (std::mem::take(&mut log.acts), std::mem::take(&mut log.inputs))
+            (
+                std::mem::take(&mut log.acts),
+                std::mem::take(&mut log.inputs),
+            )
         };
         self.all.push(Turn {
             cause,
@@ -200,8 +207,9 @@ impl<'p> Turns<'p> {
             for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
                     CellKind::State(code) => {
-                        if t.needs_size(&code.expr) {
-                            let what = "a `state` whose first value needs the size of the component";
+                        if code.needs_size {
+                            let what =
+                                "a `state` whose first value needs the size of the component";
                             t.outside_if(Formula::TRUE, what);
                         }
                         t.m().code(code, Some(&scope))
@@ -411,7 +419,7 @@ impl<'p> Turns<'p> {
         let mut at = Some(node);
         while let Some(node) = at {
             let settings = m.scene.nodes[node.0 as usize].settings.clone();
-            for flag in [PropId::Hidden, PropId::HoverOnly] {
+            for flag in [PropId::Hidden, PropId::Inert, PropId::HoverOnly] {
                 usable = usable & !m.flag(&settings, flag);
             }
             at = m.g.node(node).parent;
@@ -430,9 +438,9 @@ impl<'p> Turns<'p> {
         }
         let m = &mut self.case.machine;
         let seen = &m.scene.nodes[node.0 as usize];
-        let disabled = seen.disabled.clone();
+        let is_off = seen.is_off();
         let settings = seen.settings.clone();
-        let mut can = there & !disabled;
+        let mut can = there & !is_off;
         if event == Change && m.g.node(node).kind == NodeKind::TextInput {
             // Enter still submits what stands there.
             can = can & !m.flag(&settings, PropId::ReadOnly);

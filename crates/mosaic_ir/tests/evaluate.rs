@@ -3,7 +3,11 @@
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
-    opt::{OptOptions, opt},
+    opt::{
+        OptOptions,
+        evaluate::{Evaluator, MOST_WORK, Outcome, Why},
+        opt,
+    },
     validate::{Stage, assert_valid},
     *,
 };
@@ -305,4 +309,253 @@ fn functions() {
         });
         make(ExprKind::Call(f, vec![], vec![]), T::INT)
     });
+}
+
+#[test]
+fn a_condition_can_be_asked_about_a_value_with_names_inside() {
+    let mut b = Builder::new();
+    let small = b.func("small", &[("n", T::INT)], T::BOOL, |f| {
+        lt(f.param(0), int(6))
+    });
+    let value = |b: &mut Builder, n: i32| {
+        b.code(|f| {
+            let (x, set) = f.bind("x", int(n));
+            block(vec![set], add(f.get(x), int(1)))
+        })
+    };
+    let (yes, no) = (value(&mut b, 4), value(&mut b, 5));
+    let program = b.finish();
+    let mut evaluator = Evaluator::new(&program, 1000);
+    assert_eq!(evaluator.holds(small, &yes.expr), (Outcome::Done, true));
+    assert_eq!(evaluator.holds(small, &no.expr), (Outcome::Done, false));
+}
+
+/// The value is a piece of a function, which can have locals of its own and use others.
+#[test]
+fn conditions_of_values_with_locals() {
+    let mut b = Builder::new();
+    let is_small = b.func("Small.condition", &[("self", T::INT)], T::BOOL, |f| {
+        lt(f.param(0), int(5))
+    });
+    let mut values = Vec::new();
+    b.func("f", &[("n", T::INT)], T::INT, |f| {
+        let (x, let_x) = f.bind("x", int(3));
+        let y = f.name("y", T::INT);
+        let twice = match_on(
+            add(f.get(x), int(1)),
+            vec![(bound(y), add(f.get(y), f.get(y)))],
+        );
+        let (z, var_z) = f.var("z", f.param(0));
+        values = vec![
+            block(vec![let_x.clone()], f.get(x)),
+            block(vec![let_x], twice),
+            block(vec![var_z, assign(z, int(1))], f.get(z)),
+            f.param(0),
+        ];
+        int(0)
+    });
+    let program = b.finish();
+    let mut evaluator = Evaluator::new(&program, 1000);
+    let found = values.iter().map(|value| evaluator.holds(is_small, value));
+    let unknown = (Outcome::Unknown, false);
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [
+            (Outcome::Done, true),
+            (Outcome::Done, false),
+            unknown.clone(),
+            unknown
+        ]
+    );
+}
+
+/// What the checker hears about the constant that `make` returns.
+fn outcome(make: impl FnOnce(&mut Builder) -> Expr) -> Outcome {
+    let mut b = Builder::new();
+    let value = make(&mut b);
+    let id = b.global("x", value);
+    let program = b.finish();
+    assert_valid(&program, Stage::Mono);
+    let found = Evaluator::new(&program, MOST_WORK).globals([id]);
+    found.into_iter().find(|(of, _)| *of == id).unwrap().1
+}
+
+#[track_caller]
+fn stops(expected: Why, make: impl FnOnce(&mut Builder) -> Expr) {
+    match outcome(make) {
+        Outcome::Stops(_, why) => assert_eq!(why, expected),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// `[k1: 1, k2: 2, …]`
+fn numbered(b: &mut Builder, keys: Vec<Expr>) -> Expr {
+    let ty = b.ty(Ty::Map(keys[0].ty, T::INT));
+    let entries = keys.into_iter().zip((1..).map(int)).collect();
+    make(ExprKind::Map(entries), ty)
+}
+
+/// Everything that has `==` can be a key: lists, floats, maps and sets too.
+#[test]
+fn every_kind_of_key() {
+    let list = |b: &mut Builder, items: Vec<Expr>| {
+        let ty = b.list(items[0].ty);
+        make(ExprKind::List(items), ty)
+    };
+    // `values` of a map with these keys, which says which of them are the same.
+    let values = |b: &mut Builder, keys: Vec<Expr>| {
+        let (map, result) = (numbered(b, keys), b.list(T::INT));
+        intrinsic(b, "map.values", vec![map], result)
+    };
+    gives("[3, 2]", |b| {
+        let keys = [&[1][..], &[1, 2], &[1]].map(|k| k.iter().map(|i| int(*i)).collect());
+        let keys = keys.map(|items| list(b, items)).into();
+        values(b, keys)
+    });
+    // NaN is the same key as itself, and so are both zeros.
+    gives("[4, 2, 5]", |b| {
+        let keys = [f64::NAN, 0.0, 1.0, f64::NAN, 1.0].map(float).into();
+        values(b, keys)
+    });
+    gives("[2, 4]", |b| {
+        let keys = [0.0, -0.0, f64::NAN, -f64::NAN].map(|f| list(b, vec![float(f)]));
+        values(b, keys.into())
+    });
+    // The order of a set doesn't count.
+    gives("[2, 3]", |b| {
+        let keys = [[1, 2], [2, 1], [2, 3]].map(|items| {
+            let mut set = list(b, items.map(int).into());
+            set.ty = b.ty(Ty::Set(T::INT));
+            set
+        });
+        values(b, keys.into())
+    });
+}
+
+#[test]
+fn equality_of_collections() {
+    let map = |b: &mut Builder, entries: [(i32, f64); 2]| {
+        let ty = b.ty(Ty::Map(T::INT, T::FLOAT));
+        let entries = entries.map(|(k, v)| (int(k), float(v)));
+        make(ExprKind::Map(entries.into()), ty)
+    };
+    let same = |a, b| move |by: &mut Builder| eq(map(by, a), map(by, b));
+    gives("true", same([(1, 0.0), (2, 2.0)], [(2, 2.0), (1, -0.0)]));
+    gives("false", same([(1, 1.0), (2, 2.0)], [(1, 1.0), (3, 2.0)]));
+    let nan = [(1, f64::NAN), (2, 2.0)];
+    gives("false", same(nan, nan));
+}
+
+/// A `list.push` that a body can use.
+fn push(b: &mut Builder, item: TyId) -> FuncId {
+    let items = b.list(item);
+    let push = b.intrinsic("list.push", &[("self", items), ("item", item)], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    push
+}
+
+/// What a block defers happens after its value is known, the last first, however it is left.
+#[test]
+fn defer() {
+    let deferred = |b: &mut Builder, leave: bool| {
+        let (push, ints) = (push(b, T::INT), b.list(T::INT));
+        let f = b.func("f", &[], ints, |f| {
+            let empty = f.list(T::INT, vec![]);
+            let (xs, declare) = f.var("xs", empty);
+            let i = f.name("i", T::INT);
+            let add = |f: &Body<'_>, i| discard(f.call_mut(push, xs, vec![i]));
+            let later = |f: &Body<'_>, i| {
+                stmt(StmtKind::Defer(steps(vec![add(f, mul(f.get(i), int(10)))])))
+            };
+            let round = vec![
+                later(f, i),
+                discard(if_only(
+                    lt(int(1), f.get(i)),
+                    steps(vec![stmt(StmtKind::Continue)]),
+                )),
+                add(f, f.get(i)),
+            ];
+            let rounds = for_range(i, int(1), int(4), round);
+            // Too late for the value.
+            let first = stmt(StmtKind::Defer(steps(vec![add(f, int(7))])));
+            let left = leave.then(|| ret(f.get(xs)));
+            let stmts = [declare, first, rounds].into_iter().chain(left).collect();
+            block(stmts, f.get(xs))
+        });
+        make(ExprKind::Call(f, vec![], vec![]), ints)
+    };
+    gives("[1, 10, 20, 30]", |b| deferred(b, false));
+    gives("[1, 10, 20, 30]", |b| deferred(b, true));
+}
+
+#[test]
+fn constants_that_stop_say_why() {
+    let panics = |b: &mut Builder| {
+        let message = Box::new(string("no"));
+        let f = b.func("f", &[], T::INT, |_| {
+            make(ExprKind::Panic(message), T::NEVER)
+        });
+        make(ExprKind::Call(f, vec![], vec![]), T::INT)
+    };
+    stops(Why::Panic("no".into()), panics);
+    // Also behind something that is seldom a key.
+    stops(Why::Panic("no".into()), |b| {
+        let keys = [1.0, 2.0].map(|f| {
+            let ty = b.list(T::FLOAT);
+            make(ExprKind::List(vec![float(f)]), ty)
+        });
+        let map = numbered(b, keys.into());
+        let count = intrinsic(b, "map.count", vec![map], T::INT);
+        add(count, panics(b))
+    });
+    // Behind much work.
+    stops(Why::DividesByZero, |b| {
+        let slow = b.func("slow", &[], T::INT, |f| {
+            let (sum, declare) = f.var("sum", int(0));
+            let i = f.name("i", T::INT);
+            let odd = binary(BinaryOp::BitAnd, f.get(i), int(1));
+            let step = assign(sum, binary(BinaryOp::BitXor, f.get(sum), odd));
+            let rounds = for_range(i, int(0), int(2_000_000), vec![step]);
+            block(vec![declare, rounds], f.get(sum))
+        });
+        let slow = make(ExprKind::Call(slow, vec![], vec![]), T::INT);
+        binary(BinaryOp::Div, int(1), slow)
+    });
+}
+
+/// As many calls inside each other as a program can have when it runs, and no more.
+#[test]
+fn deep_calls() {
+    let down = |calls: i32| {
+        move |b: &mut Builder| {
+            let down = b.declare("down", &[("n", T::INT)], T::INT);
+            b.define(down, |f| {
+                let next = f.call(down, vec![sub(f.param(0), int(1))]);
+                if_else(lt(f.param(0), int(1)), int(0), add(int(1), next))
+            });
+            make(ExprKind::Call(down, vec![], vec![int(calls)]), T::INT)
+        }
+    };
+    gives("9999", down(9_999));
+    stops(Why::TooDeep, down(10_000));
+    stops(Why::TooDeep, down(i32::MAX));
+}
+
+/// Nothing gets stuck at a loop without an end, and all that the specification asks for is done.
+#[test]
+fn much_work() {
+    let rounds = |count: i32| {
+        move |b: &mut Builder| {
+            let f = b.func("f", &[], T::INT, |f| {
+                let (i, declare) = f.var("i", int(0));
+                let more = binary(BinaryOp::Ne, f.get(i), int(count));
+                let step = assign(i, add(f.get(i), int(1)));
+                block(vec![declare, while_loop(more, vec![step])], f.get(i))
+            });
+            make(ExprKind::Call(f, vec![], vec![]), T::INT)
+        }
+    };
+    // One of them is the call.
+    gives("9999999", rounds(9_999_999));
+    assert_eq!(outcome(rounds(10_000_000)), Outcome::Unknown);
 }

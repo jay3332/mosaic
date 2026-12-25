@@ -1,11 +1,13 @@
 //! Evaluates what is constant as a whole: module constants, tokens in every theme, and codes of views.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{BitSet, Idx};
 
-use super::eval::Eval;
+use super::eval::{Eval, Tokens};
+use super::evaluate::MOST_WORK;
 use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, to_expr};
 use super::{Budget, OptLevel, OptOptions};
@@ -27,11 +29,18 @@ pub(super) struct Constants {
 }
 
 impl Constants {
-    /// Evaluates everything that is constant and writes the results into the program.
-    pub fn fold(program: &mut Program, options: &OptOptions, left: &Cell<u64>) -> Self {
+    /// Evaluates everything that is constant and writes the results into the program. The first time, constants and tokens get as much work as
+    /// the specification asks for. Those that are left then are too much work, too large, or can't be evaluated here.
+    pub fn fold(
+        program: &mut Program,
+        options: &OptOptions,
+        left: &Cell<u64>,
+        is_first: bool,
+    ) -> Self {
         let work = Work {
             steps: options.steps,
             left,
+            is_first,
         };
         let globals = fold_globals(program, &work);
         split_dark(program);
@@ -96,14 +105,37 @@ impl Constants {
 struct Work<'a> {
     steps: u64,
     left: &'a Cell<u64>,
+    is_first: bool,
 }
 
 impl Work<'_> {
+    /// Evaluates a constant or a token.
+    fn constant(
+        &self,
+        program: &Program,
+        globals: &[Option<Value>],
+        tokens: Option<Tokens<'_>>,
+        locals: usize,
+        e: &Expr,
+    ) -> Option<Value> {
+        if !self.is_first {
+            return self.eval(program, globals, tokens, locals, e);
+        }
+        let (_, result) = Eval::constant(
+            program,
+            globals,
+            MOST_WORK,
+            |eval| eval.tokens = tokens,
+            |eval| eval.run(e, &mut vec![None; locals]),
+        );
+        result.ok()
+    }
+
     fn eval(
         &self,
         program: &Program,
         globals: &[Option<Value>],
-        tokens: Option<&dyn Fn(TokenId) -> Option<Value>>,
+        tokens: Option<Tokens<'_>>,
         locals: usize,
         e: &Expr,
     ) -> Option<Value> {
@@ -125,7 +157,7 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
         let value = if is_constant(&code.expr) {
             from_expr(program, &code.expr)
         } else {
-            work.eval(program, &values, None, code.locals.len(), &code.expr)
+            work.constant(program, &values, None, code.locals.len(), &code.expr)
         };
         let Some(value) = value else { continue };
         if !is_constant(&code.expr) && value.size(LARGEST).is_some() {
@@ -142,60 +174,89 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
     values
 }
 
-/// Constants and everything that they use, directly or through functions, each after those it needs.
-pub(super) fn global_order(
-    program: &Program,
-    roots: impl IntoIterator<Item = GlobalId>,
-) -> Vec<GlobalId> {
-    #[derive(Clone, Copy)]
-    enum Node {
-        Global(GlobalId),
-        Func(FuncId),
+/// A constant or a function.
+#[derive(Clone, Copy)]
+enum Mentioned {
+    Global(GlobalId),
+    Func(FuncId),
+}
+
+/// Constants and functions that code mentions.
+#[derive(Default)]
+struct Mentions(Vec<Mentioned>);
+
+impl Visitor for Mentions {
+    fn global_id(&mut self, id: &GlobalId) {
+        self.0.push(Mentioned::Global(*id));
     }
-    #[derive(Default)]
-    struct Used(Vec<Node>);
-    impl Visitor for Used {
-        fn global_id(&mut self, id: &GlobalId) {
-            self.0.push(Node::Global(*id));
-        }
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
-            self.0.push(Node::Func(*id));
-        }
-        fn refined_id(&mut self, _: &crate::RefinedId) {}
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+        self.0.push(Mentioned::Func(*id));
     }
-    let used = |node: Node| {
-        let mut used = Used::default();
-        match node {
-            Node::Global(id) => used.expr(&program.globals[id].value.expr),
-            Node::Func(id) => {
+    fn refined_id(&mut self, _: &crate::RefinedId) {}
+}
+
+impl Mentions {
+    fn of(program: &Program, what: Mentioned) -> Vec<Mentioned> {
+        let mut used = Self::default();
+        match what {
+            Mentioned::Global(id) => used.expr(&program.globals[id].value.expr),
+            Mentioned::Func(id) => {
                 if let FuncBody::Expr(body) = &program.funcs[id].body {
                     used.expr(body);
                 }
             }
         }
         used.0
-    };
+    }
+}
+
+/// Constants that expressions mention, directly or through functions.
+pub(super) fn globals_of<'e>(
+    program: &Program,
+    exprs: impl IntoIterator<Item = &'e Expr>,
+) -> Vec<GlobalId> {
+    let mut used = Mentions::default();
+    exprs.into_iter().for_each(|e| used.expr(e));
+    let (mut globals, mut funcs) = (Vec::new(), BitSet::new());
+    while let Some(next) = used.0.pop() {
+        match next {
+            Mentioned::Global(id) => globals.push(id),
+            Mentioned::Func(id) => {
+                if funcs.insert(id.index()) {
+                    used.0.extend(Mentions::of(program, next));
+                }
+            }
+        }
+    }
+    globals
+}
+
+/// Constants and everything that they use, directly or through functions, each after those it needs.
+pub(super) fn global_order(
+    program: &Program,
+    roots: impl IntoIterator<Item = GlobalId>,
+) -> Vec<GlobalId> {
     let (mut globals, mut funcs) = (BitSet::new(), BitSet::new());
     let mut order = Vec::with_capacity(program.globals.len());
     for root in roots {
         if !globals.insert(root.index()) {
             continue;
         }
-        let mut work = vec![(Node::Global(root), used(Node::Global(root)))];
+        let root = Mentioned::Global(root);
+        let mut work = vec![(root, Mentions::of(program, root))];
         while let Some((node, next)) = work.last_mut() {
             match next.pop() {
                 Some(next) => {
                     let new = match next {
-                        Node::Global(id) => globals.insert(id.index()),
-                        Node::Func(id) => funcs.insert(id.index()),
+                        Mentioned::Global(id) => globals.insert(id.index()),
+                        Mentioned::Func(id) => funcs.insert(id.index()),
                     };
                     if new {
-                        let inner = used(next);
-                        work.push((next, inner));
+                        work.push((next, Mentions::of(program, next)));
                     }
                 }
                 None => {
-                    if let Node::Global(id) = node {
+                    if let Mentioned::Global(id) = node {
                         order.push(*id);
                     }
                     work.pop();
@@ -249,22 +310,34 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         program: &'a Program,
         values: &'a [Expr],
         globals: &'a [Option<Value>],
-        work: &'a Work<'a>,
-        seen: RefCell<Vec<Seen>>,
+        /// See [`Work`], which can't go to another thread.
+        steps: u64,
+        is_first: bool,
+        seen: Mutex<Vec<Seen>>,
     }
     impl Theme<'_> {
+        /// Never held while something is evaluated.
+        fn seen(&self) -> MutexGuard<'_, Vec<Seen>> {
+            self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
         fn value(&self, id: TokenId) -> Option<Value> {
-            if let Some(seen) = &self.seen.borrow()[id.index()] {
+            if let Some(seen) = &self.seen()[id.index()] {
                 return seen.clone();
             }
             // One that needs itself is an error of the program, and must not hang here.
-            self.seen.borrow_mut()[id.index()] = Some(None);
+            self.seen()[id.index()] = Some(None);
             let e = self.values.get(id.index())?;
             let tokens = |id| self.value(id);
-            let value = self
-                .work
-                .eval(self.program, self.globals, Some(&tokens), 0, e);
-            self.seen.borrow_mut()[id.index()] = Some(value.clone());
+            let (steps, is_first) = (self.steps, self.is_first);
+            let left = Cell::new(steps);
+            let work = Work {
+                steps,
+                left: &left,
+                is_first,
+            };
+            let value = work.constant(self.program, self.globals, Some(&tokens), 0, e);
+            self.seen()[id.index()] = Some(value.clone());
             value
         }
     }
@@ -274,8 +347,9 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
             program,
             values: &program.themes[id].values.raw,
             globals,
-            work,
-            seen: RefCell::new(vec![None; program.tokens.len()]),
+            steps: work.steps,
+            is_first: work.is_first,
+            seen: Mutex::new(vec![None; program.tokens.len()]),
         };
         let values: Vec<Option<Value>> = program.tokens.indices().map(|t| theme.value(t)).collect();
         let written: Vec<Option<Expr>> = (values.iter().zip(theme.values))
@@ -388,7 +462,10 @@ impl InComponent<'_, '_, '_> {
         let Some(e) = to_expr(self.program, &value, code.expr.ty, code.expr.span) else {
             return false;
         };
-        *code = Code::constant(e);
+        *code = Code {
+            needs_size: code.needs_size,
+            ..Code::constant(e)
+        };
         true
     }
 

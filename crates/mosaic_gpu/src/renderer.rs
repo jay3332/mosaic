@@ -82,12 +82,17 @@ impl Stats {
     }
 }
 
+/// Places that are much too large for so many frames are replaced by smaller ones.
+const PATIENCE: u32 = 120;
+
 /// Something that is sent again only when it has changed.
 struct Ring<T, N> {
     now: Vec<T>,
     before: Vec<T>,
     names: [Option<(N, u32)>; FRAMES],
     at: usize,
+    /// For how many frames there has been much more room than needed.
+    idle: u32,
 }
 
 impl<T: Plain, N: Copy> Ring<T, N> {
@@ -97,6 +102,7 @@ impl<T: Plain, N: Copy> Ring<T, N> {
             before: Vec::new(),
             names: [None; FRAMES],
             at: 0,
+            idle: 0,
         }
     }
 
@@ -110,6 +116,35 @@ impl<T: Plain, N: Copy> Ring<T, N> {
     fn next(&mut self) {
         std::mem::swap(&mut self.now, &mut self.before);
         self.at = (self.at + 1) % FRAMES;
+    }
+
+    /// Whether the place that is next has to be replaced for something that needs `room`, at least `least`.
+    fn is_wrong(&mut self, room: u32, least: u32) -> bool {
+        let much = room.max(least).saturating_mul(4);
+        let is_large = |name: &Option<(N, u32)>| name.is_some_and(|(_, has)| has > much);
+        self.idle = if self.names.iter().any(is_large) {
+            self.idle + 1
+        } else {
+            0
+        };
+        let name = &self.names[self.at];
+        name.is_none_or(|(_, has)| has < room) || self.idle > PATIENCE && is_large(name)
+    }
+
+    /// Forgets everything, and says what has to be freed.
+    fn clear(&mut self) -> impl Iterator<Item = N> + use<T, N> {
+        std::mem::replace(self, Self::new())
+            .names
+            .into_iter()
+            .flatten()
+            .map(|n| n.0)
+    }
+}
+
+/// Gives back memory of a list that is much too long.
+fn shrink<T>(list: &mut Vec<T>, least: usize) {
+    if list.capacity() > list.len().max(least).saturating_mul(8) {
+        list.shrink_to(list.len().max(least) * 2);
     }
 }
 
@@ -154,6 +189,8 @@ pub struct Renderer {
     device: Box<dyn Device>,
     r: Recorder,
     pipelines: [Option<Pipeline>; 5],
+    /// Which of them the device has refused.
+    refused: [bool; 5],
     /// Something to look at where a shader needs a texture but won't use it.
     blank: Texture,
     quads: Ring<Quad, Buffer>,
@@ -174,6 +211,8 @@ pub struct Renderer {
     stats: Stats,
     /// Whether [`Stats::pixels`] is wanted.
     counts: bool,
+    /// Whether [`Renderer::stops`] is wanted.
+    watches: bool,
     error: Option<String>,
 }
 
@@ -222,6 +261,7 @@ impl Renderer {
             device,
             r: Recorder::new(limit),
             pipelines: [None; 5],
+            refused: [false; 5],
             blank,
             quads: Ring::new(),
             data: Ring::new(),
@@ -236,6 +276,7 @@ impl Renderer {
             size: (0, 0),
             stats: Stats::default(),
             counts: false,
+            watches: false,
             error: None,
         };
         renderer.r.forget();
@@ -259,6 +300,24 @@ impl Renderer {
     /// Whether to count [`Stats::pixels`] from now on.
     pub fn count_pixels(&mut self, on: bool) {
         self.counts = on;
+    }
+
+    /// Whether to find out from now on where functions of [`Computed`](mosaic_paint::Computed) stop. That takes as long as computing the
+    /// pixels once more.
+    pub fn watch(&mut self, on: bool) {
+        self.watches = on;
+    }
+
+    /// Where functions stopped in the last frame, after [`Renderer::watch`]: the keys of the shaders, and what `mosaic_shader::Pixel::stop` takes.
+    /// Of each eight by eight pixels, one tells. This waits for the device.
+    pub fn stops(&mut self) -> Vec<(u64, u32)> {
+        let programs = self.r.programs.as_mut();
+        programs.map_or_else(Vec::new, |p| p.stops(&mut *self.device))
+    }
+
+    /// What the device said about a shader for [`Computed`](mosaic_paint::Computed) that it refused, once.
+    pub fn refused(&mut self) -> Option<String> {
+        self.r.programs.as_mut()?.refused()
     }
 
     /// Starts a picture of `width` by `height` pixels, of which only `area` will be painted.
@@ -323,6 +382,9 @@ impl Renderer {
         if !parts.is_empty() {
             self.plan();
             self.send();
+            if let Some(programs) = &mut self.r.programs {
+                programs.paint(None, &mut *self.device, &mut self.stats);
+            }
             for depth in (1..self.starts.len() - 1).rev() {
                 self.paint_layers(depth);
                 self.blur(self.rounds[depth].clone());
@@ -330,7 +392,12 @@ impl Renderer {
             self.paint_root(target, &parts, load);
         }
         self.parts = parts;
+        self.r.masks.next(&mut *self.device);
+        self.r.colors.next(&mut *self.device);
         self.r.pictures.next(&mut *self.device);
+        if let Some(programs) = &mut self.r.programs {
+            programs.next(&mut *self.device);
+        }
         self.r.forget();
         self.stats
     }
@@ -340,11 +407,17 @@ impl Renderer {
         std::mem::forget(self.device);
     }
 
-    /// Frees masks, pictures and sheets, which are made again when they are needed. A picture that isn't finished is
+    /// Frees masks, pictures, sheets and lists of shapes, which are made again when they are needed. A picture that isn't finished is
     /// gone, too.
     pub fn trim(&mut self) {
-        self.r.forget();
+        self.r.trim();
         let device = &mut *self.device;
+        for buffer in self.quads.clear() {
+            device.free_buffer(buffer);
+        }
+        for texture in self.data.clear() {
+            device.free_texture(texture);
+        }
         self.r.masks.clear(device);
         self.r.colors.clear(device);
         self.r.pictures.clear(device);
@@ -352,6 +425,9 @@ impl Renderer {
         let [c, d] = &mut self.blurs;
         for sheet in [a, b, c, d, &mut self.behind] {
             sheet.clear(device);
+        }
+        if let Some(programs) = &mut self.r.programs {
+            programs.clear(device);
         }
         device.rest();
     }
@@ -376,7 +452,7 @@ impl Renderer {
         let device = &mut *self.device;
         let texture = device.texture(&TextureInfo::new(2, 2, device.info().window));
         device.begin(&Pass {
-            target: Target::Texture(texture),
+            target: Some(Target::Texture(texture)),
             depth: None,
             resolve: None,
             load: Load::Clear([0.0; 4]),
@@ -390,7 +466,7 @@ impl Renderer {
 
     fn pipeline(&mut self, program: Program) -> Option<Pipeline> {
         let i = program as usize;
-        if self.pipelines[i].is_none() && self.error.is_none() {
+        if self.pipelines[i].is_none() && !self.refused[i] {
             let mix = match program {
                 Program::Over => Mix::Over,
                 Program::Plus => Mix::Plus,
@@ -418,12 +494,16 @@ impl Renderer {
                 mix,
                 depth: Depth::Ignore,
                 cull: Cull::None,
-                format: self.device.info().window,
+                format: Some(self.device.info().window),
                 samples: 1,
             });
             match made {
                 Ok(pipeline) => self.pipelines[i] = Some(pipeline),
-                Err(error) => self.error = Some(error),
+                // Not asked again in each frame, but the others may work.
+                Err(error) => {
+                    self.refused[i] = true;
+                    self.error = Some(error);
+                }
             }
         }
         self.pipelines[i]
@@ -535,6 +615,11 @@ impl Renderer {
         for sheet in [a, b, c, d, behind] {
             sheet.prepare(format, &mut *self.device);
         }
+        let r = &mut self.r;
+        if let Some(programs) = &mut r.programs {
+            let size = (self.size.0, r.limit);
+            programs.plan(&mut r.data, size, self.watches, &mut *self.device);
+        }
     }
 
     /// Sends everything that has changed to the device.
@@ -561,8 +646,11 @@ impl Renderer {
         if quads.same().is_none() {
             quads.next();
             let size = (quads.before.len() * size_of::<Quad>()) as u32;
+            let is_wrong = quads.is_wrong(size, 1 << 14);
             let slot = &mut quads.names[quads.at];
-            if slot.is_none_or(|(_, room)| room < size) {
+            if is_wrong {
+                shrink(&mut quads.before, 1 << 10);
+                shrink(&mut quads.now, 1 << 10);
                 if let Some((old, _)) = slot.take() {
                     device.free_buffer(old);
                 }
@@ -585,8 +673,11 @@ impl Renderer {
         std::mem::swap(&mut data.now, &mut self.r.data);
         if data.same().is_none() {
             data.next();
+            let is_wrong = data.is_wrong(rows, 4);
             let slot = &mut data.names[data.at];
-            if slot.is_none_or(|(_, room)| room < rows) {
+            if is_wrong {
+                shrink(&mut data.before, 1 << 12);
+                shrink(&mut data.now, 1 << 12);
                 if let Some((old, _)) = slot.take() {
                     device.free_texture(old);
                 }
@@ -627,7 +718,7 @@ impl Renderer {
                     continue;
                 }
                 self.device.begin(&Pass {
-                    target,
+                    target: Some(target),
                     depth: None,
                     resolve: None,
                     load: Load::Keep,
@@ -681,7 +772,7 @@ impl Renderer {
             };
             let mut painting = Painting {
                 pass: Pass {
-                    target,
+                    target: Some(target),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),
@@ -712,7 +803,7 @@ impl Renderer {
         }
         let area = parts.iter().fold(IRect::EMPTY, |all, r| all.union(r));
         let pass = |area, load| Pass {
-            target,
+            target: Some(target),
             depth: None,
             resolve: None,
             load,
@@ -785,7 +876,8 @@ impl Renderer {
             .cuts
             .get(cut + 1)
             .map_or(layer.captures.len(), |c| c.capture as usize);
-        let captures = &layer.captures[layer.cuts[cut].capture as usize..end];
+        let range = layer.cuts[cut].capture as usize..end;
+        let captures = &layer.captures[range.clone()];
         let has = if layer.depth == 0 {
             layer.bounds
         } else {
@@ -800,7 +892,7 @@ impl Renderer {
             if area != c.area {
                 // Nothing has been painted around it.
                 self.device.begin(&Pass {
-                    target: to,
+                    target: Some(to),
                     depth: None,
                     resolve: None,
                     load: Load::Clear([0.0; 4]),
@@ -820,12 +912,19 @@ impl Renderer {
                 place.left + area.left - c.area.left,
                 place.top + area.top - c.area.top,
             );
-            self.device.copy(painting.pass.target, source, to, at);
+            if let Some(from) = painting.pass.target {
+                self.device.copy(from, source, to, at);
+            }
         }
         let mut jobs = captures.iter().filter_map(|c| c.blur);
         if let Some(first) = jobs.next() {
             let last = jobs.next_back().unwrap_or(first);
             self.blur(first as usize..last as usize + 1);
+        }
+        let r = &mut self.r;
+        if let Some(programs) = &mut r.programs {
+            let captures = Some((&r.layers[i].captures[range], &self.behind));
+            programs.paint(captures, &mut *self.device, &mut self.stats);
         }
     }
 
@@ -838,6 +937,7 @@ impl Renderer {
         };
         let extra = match uses.extra {
             Extra::None => None,
+            Extra::Texture(texture) => Some(texture),
             Extra::Picture(i) => self.r.pictures.texture(i),
             Extra::Layer(i) => {
                 let from = &self.r.layers[i as usize];
@@ -847,6 +947,7 @@ impl Renderer {
                     self.layers[from.depth as usize % 2].texture(from.place.page)
                 }
             }
+            Extra::Run(i) => self.r.programs.as_ref().and_then(|p| p.texture(i)),
             Extra::Behind(i, c) => result(self.r.layers[i as usize].captures[c as usize].blur),
         };
         let second = match combine {

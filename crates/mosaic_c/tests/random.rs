@@ -72,7 +72,10 @@ fn programs_of_the_fuzzer() {
     let mut done = 0;
     for part in 0..count.div_ceil(40) {
         let jobs: Vec<Job> = (0..40)
-            .map(|i| Job::new(&make::pure(start + (part * 40 + i) as u64, settings)))
+            .map(|i| {
+                let case = make::pure(start + (part * 40 + i) as u64, settings);
+                Job::of_main(&case).expect("programs without an interface have one")
+            })
             .collect();
         let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);
@@ -90,7 +93,8 @@ fn programs_of_the_fuzzer() {
                     .funcs
                     .iter_enumerated()
                     .find(|(_, f)| f.span.file == file && f.name.as_str() == main)?;
-                Some((i, func.0))
+                // One that writes numbers for people gets the language from the component that calls it.
+                (func.1.params == 0).then_some((i, func.0))
             })
             .collect();
         let funcs: Vec<FuncId> = mains.iter().map(|(_, func)| *func).collect();
@@ -104,7 +108,8 @@ fn programs_of_the_fuzzer() {
     }
     println!("{done} programs");
     assert!(
-        done * 2 >= count,
+        // Others open a window or write numbers for people.
+        done * 3 >= count,
         "only {done} of {count} programs could be compared"
     );
 }

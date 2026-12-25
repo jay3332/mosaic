@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{FileId, Span};
-use mosaic_check::DefinitionId;
+use mosaic_check::{Definition, DefinitionId, DefinitionKind};
+use mosaic_syntax::ast::ItemKind;
 
 use crate::analysis::Analysis;
 use crate::hover::name_at;
@@ -42,7 +43,7 @@ pub fn everywhere(
         .package()
         .full()
         .is_some_and(|full| Arc::ptr_eq(full, analysis));
-    if is_whole {
+    if is_whole || is_of_one_file(question, analysis.definition(id)) {
         return Ok((analysis.clone(), id));
     }
     let word = analysis.definition(id).name;
@@ -51,6 +52,30 @@ pub fn everywhere(
     let analysis = analysis.ok_or(Problem::Canceled)?;
     let id = find(&analysis)?;
     Ok((Arc::new(analysis), id))
+}
+
+/// Whether nothing outside of the document can refer to a definition: it is a variable, or in something that isn't exported.
+fn is_of_one_file(question: &Question, definition: &Definition) -> bool {
+    if definition.span.file != question.file() {
+        return false;
+    }
+    match definition.kind {
+        DefinitionKind::Let | DefinitionKind::Var | DefinitionKind::TypeParam => true,
+        _ => {
+            let mut items = question.parsed().module.items.iter();
+            let item = items.find(|item| {
+                item.span.start <= definition.span.start && definition.span.end <= item.span.end
+            });
+            // Values of a type can get further than its name.
+            item.is_some_and(|item| {
+                !item.exported
+                    && matches!(
+                        item.kind,
+                        ItemKind::Func(_) | ItemKind::Const(_) | ItemKind::Component(_)
+                    )
+            })
+        }
+    }
 }
 
 /// The files that can refer to something with a name, because the name is in them. Those of the library count only when

@@ -8,7 +8,7 @@ mod search;
 use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
-use mosaic_solver::{Formula, Outcome, Rational};
+use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
@@ -72,17 +72,36 @@ pub struct Prover<'p> {
     pub options: Options,
     pub(crate) names: Rc<Names>,
     /// What an answer may take for granted.
-    assumed: Assumed,
+    pub(crate) assumed: Assumed,
 }
 
 /// Restrictions of the runs that an answer is about.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Assumed {
-    /// What a component gets as `children` fits where the component puts it.
+    /// What a component gets as `children` fits where the component puts it, stays there, and has a height of its own: a `Scroll` or something
+    /// that fills the height could make the component as high as the window, however low that is.
     pub passed_fits: bool,
+    /// The window is one that somebody reads in: see [`Assumed::window_is_usual`].
+    pub usual_window: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
     /// is for finding examples that a person takes seriously.
     pub usual_texts: bool,
+}
+
+/// The least size of a window in px in which people read: 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10.
+const LEAST_WINDOW: [i64; 2] = [320, 256];
+
+impl Assumed {
+    /// Whether the window is at least [`LEAST_WINDOW`], and at least as large as what the component gets.
+    fn window_is_usual(window: [&Term; 2], given: [&Term; 2]) -> Formula {
+        let [width, height] = LEAST_WINDOW;
+        Formula::and([
+            window[0].ge(width),
+            window[0].ge(given[0]),
+            window[1].ge(given[1]),
+            given[1].ge(height),
+        ])
+    }
 }
 
 /// The answers to a `spec`.
@@ -104,15 +123,25 @@ pub struct Case<'p> {
     pub scope: Scope,
 }
 
-/// What was worked out for the statements of a `spec`, since the next one may need it too.
+/// What was worked out about a component, for some conditions on its inputs, since the next statement may need it too.
 #[derive(Default)]
-struct Shared<'s, 'p> {
+pub(crate) struct Shared<'s, 'p> {
     /// The component, by how many items of a list can be talked about at once.
     cases: Vec<Option<Case<'p>>>,
-    /// All statements of the `spec`.
+    /// All statements that matter.
     statements: Vec<&'s Code>,
     /// What the component can do, as far as these statements care.
     explored: Option<Explored<'p>>,
+}
+
+impl<'s> Shared<'s, '_> {
+    /// For these statements, and others that look at the same things. Other ones may be *unknown* although they needn't be.
+    pub fn new(statements: impl IntoIterator<Item = &'s Code>) -> Self {
+        Self {
+            statements: statements.into_iter().collect(),
+            ..Self::default()
+        }
+    }
 }
 
 /// A statement as a question to the solver.
@@ -160,10 +189,7 @@ impl<'p> Prover<'p> {
     /// Decides the statements of a `spec`.
     pub fn spec(&self, comp: CompId, index: usize) -> SpecAnswer {
         let spec = &self.program.comps[comp].specs[index];
-        let mut shared = Shared {
-            statements: spec.asserts.iter().collect(),
-            ..Shared::default()
-        };
+        let mut shared = Shared::new(&spec.asserts);
         shared.cases.resize_with(MOST_AT_ONCE + 1, || None);
         let first = shared.cases[1].insert(self.case(comp, &spec.givens, 1));
         match first.machine.g.cx.solver.check() {
@@ -190,10 +216,7 @@ impl<'p> Prover<'p> {
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
     /// tools ask their own ones here.
     pub fn statement(&self, comp: CompId, givens: &[Code], statement: &Code) -> Verdict {
-        let mut shared = Shared {
-            statements: vec![statement],
-            ..Shared::default()
-        };
+        let mut shared = Shared::new([statement]);
         self.decide(comp, givens, statement, &mut shared)
     }
 
@@ -233,13 +256,13 @@ impl<'p> Prover<'p> {
         at_once: usize,
         limits: Limits,
     ) -> Case<'p> {
-        self.case_with(comp, givens, at_once, limits, false)
+        self.case_with(comp, givens, at_once, limits, None)
     }
 
     /// Makes a component for the state graph. `may_stop` says that code of its view may stop, which usually only counts in states where it
     /// doesn't.
     pub(crate) fn case_that(&self, comp: CompId, givens: &[Code], may_stop: bool) -> Case<'p> {
-        self.case_with(comp, givens, 1, Limits::default(), may_stop)
+        self.case_with(comp, givens, 1, Limits::default(), Some(may_stop))
     }
 
     fn case_with(
@@ -248,19 +271,27 @@ impl<'p> Prover<'p> {
         givens: &[Code],
         at_once: usize,
         limits: Limits,
-        may_stop: bool,
+        over_time: Option<bool>,
     ) -> Case<'p> {
         let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
-        machine.scene.may_stop = may_stop;
+        machine.scene.may_stop = over_time == Some(true);
+        machine.names_answers = over_time.is_none();
         machine.limits = limits;
         machine.limit_solver(self.options.steps);
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();
         machine.scene.singled_out = at_once;
+        machine.scene.passed_is_plain = self.assumed.passed_fits;
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
         let scope = machine.show(comp);
+        if self.assumed.usual_window {
+            let g = &mut machine.g;
+            let window = [&g.window.0, &g.window.1];
+            let fact = Assumed::window_is_usual(window, [&g.given_width, &g.given_height]);
+            g.cx.fact(fact);
+        }
         if self.assumed.passed_fits {
             let fits = machine.passed_fits();
             machine.g.cx.fact(fits);
@@ -285,7 +316,8 @@ impl<'p> Prover<'p> {
         Case { machine, scope }
     }
 
-    fn decide(
+    /// Decides one of several statements about the same component and with the same conditions.
+    pub(crate) fn decide(
         &self,
         comp: CompId,
         givens: &[Code],
@@ -303,7 +335,15 @@ impl<'p> Prover<'p> {
         }
         let answer = self.decide_as_it_is(comp, givens, statement, cases);
         let has_states = |case: &Case<'_>| !case.machine.changing.is_empty();
-        if !matches!(answer, Verdict::Unknown(_)) || !cases.iter().flatten().any(has_states) {
+        let Verdict::Unknown(reasons) = &answer else {
+            return answer;
+        };
+        if !cases.iter().flatten().any(has_states) {
+            return answer;
+        }
+        // If nobody asked for it, one good reason for looking is needed: a state in which it is wrong.
+        let may_be = |reason: &Reason| matches!(reason.why, Why::MaybeUnreachable(_));
+        if self.assumed.usual_window && !reasons.iter().any(may_be) {
             return answer;
         }
         // Does it hold in the states that the component gets into?

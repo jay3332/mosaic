@@ -1,4 +1,6 @@
 // The library that `foreign.mos` uses.
+export const most = 41;
+export const moment = (...given) => 'now ' + given.length;
 export const start_counter = n => ({ n });
 export const stop = c => { c.stopped = true };
 export const say = (what, many, mode, tint, letter) => [what, typeof many, many + 1n, mode, tint.toString(16), letter].join('|');
@@ -24,6 +26,12 @@ export const later = async n => {
   await new Promise(done => setTimeout(done, 5 / n));
   if (n < 0) throw Error('too late');
   return n;
+};
+export const visit = (words, options, seen) => {
+  if (words === null || words === undefined) return null;
+  const { from, name } = options, some = words.slice(from);
+  some.forEach((word, i) => { if (seen((name ?? '-') + word, i) !== undefined) throw Error('void gives nothing') });
+  return some.map(word => word.charCodeAt(0));
 };
 export const draw = look => {
   const { size, name, wide } = { size: 1, name: 'a', ...look };

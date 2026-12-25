@@ -26,6 +26,17 @@ pub(crate) struct LayerNode {
     pointer: Point,
 }
 
+impl LayerNode {
+    /// Whether it is placed next to the view that it is attached to, and not somewhere in the window.
+    pub fn is_beside_parent(&self) -> bool {
+        use Anchor::*;
+        matches!(
+            self.anchor,
+            Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
+        )
+    }
+}
+
 /// The sizes that a layer's own depend on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Limits {
@@ -176,8 +187,8 @@ impl Scene {
         }
     }
 
-    /// Layers in the order they are painted in, which is the order in which they came into the tree. One that is inside
-    /// another always comes after that.
+    /// Layers in the order they are painted in: by `z`, and equal ones in the order in which they came into the tree. One
+    /// that is inside another always comes after that.
     pub(crate) fn layers_in_order(&self) -> impl DoubleEndedIterator<Item = u32> + '_ {
         let there = |ix: &u32| self.nodes[*ix].has(Flags::ATTACHED);
         self.layers.iter().copied().filter(there)

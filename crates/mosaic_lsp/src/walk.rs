@@ -134,7 +134,7 @@ pub fn path_to(module: &Module, name: Span) -> Option<Vec<Node<'_>>> {
     None
 }
 
-trait ContainsSpan {
+pub trait ContainsSpan {
     fn contains_span(self, other: Self) -> bool;
 }
 
@@ -514,6 +514,10 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
             params(of, v);
         }
         MemberKind::State(decl) | MemberKind::Computed { decl, .. } => v(Node::Const(decl)),
+        MemberKind::Open { name, ty, .. } => {
+            v(Node::Ident(name));
+            v(Node::Type(ty));
+        }
         MemberKind::Consume(names) => idents(names, v),
         MemberKind::Watch { value, needs, body } => {
             v(Node::Expr(value));
@@ -533,7 +537,7 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
 
 fn type_member<'a>(member: &'a TypeMember, v: Visitor<'_, 'a>) {
     match member {
-        TypeMember::Const(_, decl) => v(Node::Const(decl)),
+        TypeMember::Const { decl, .. } => v(Node::Const(decl)),
         TypeMember::Computed {
             name, ty, value, ..
         } => {

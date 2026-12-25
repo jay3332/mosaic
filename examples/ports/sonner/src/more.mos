@@ -1,6 +1,6 @@
 //! What the tests of the original don't ask: stacks, custom toasts, narrow windows and the hotkey.
 
-import basic.{Page, frame}
+import basic.{Page, frame, near}
 import state.{toast}
 import toast.{Action}
 import toaster.{Hotkey, Toaster}
@@ -39,7 +39,11 @@ test "a custom toast can become a usual one" {
   clock.advance(frame)
   view.find(.button, "Join").click()
   expect view.text.contains("See you there") && !view.text.contains("Would you like to join?")
-  clock.advance(4s)
+  // Its time begins when the pointer leaves it.
+  view.find(.button, "Default").hover()
+  clock.advance(3999ms)
+  expect view.find_all(.list_item).count == 1
+  clock.advance(1ms)
   expect view.find_all(.list_item).is_empty
 }
 
@@ -63,7 +67,8 @@ test "a custom toast behind another one is measured by itself" {
   view.find(.button, "Default").click()
   clock.advance(frame)
   let front = view.find_all(.list_item)[0]
-  expect view.find_all(.list_item)[1].bounds.height == front.bounds.height
+  // Behind the other one it is as high as that, and a little smaller.
+  expect near(view.find_all(.list_item)[1].bounds.height, front.bounds.height * 0.95)
   front.hover()
   expect view.find_all(.list_item)[1].bounds.height > front.bounds.height
 }
@@ -91,16 +96,53 @@ test "a long word is broken and leaves the button in the toast" {
   clock.advance(frame)
   let toast = view.find(.list_item).bounds
   let button = view.find(.button, "Open").bounds
-  expect button.x + button.width == toast.x + toast.width - 17px
+  expect near(button.x + button.width, toast.x + toast.width - 17px)
 }
 
 test "a toast is as wide as a narrow window allows" {
   let clock = TestClock()
-  let view = render Page() at (400px, 1200px) with { clock }
+  let view = render Page() with { clock } at (400px, 1200px)
   view.find(.button, "Default").click()
   clock.advance(frame)
   let toast = view.find(.list_item).bounds
   expect toast.x == 16px && toast.width == 368px
+}
+
+/// A test can press Control with a letter, and not Alt.
+component Keyed {
+  consume toast
+  Toaster(hotkey: Hotkey(modifiers: Modifiers(control: true))) {
+    Button(on click => toast.show("My Toast")) { "Show" }
+  }
+}
+
+/// How far the second toast stands above the first one.
+func rise(toasts: List<Found>) -> px = toasts[0].bounds.y - toasts[1].bounds.y
+
+test "the hotkey opens the stack, and Escape closes it and gives the focus back" {
+  let clock = TestClock()
+  let view = render Keyed() with { clock }
+  for _ in 1..2 { view.find(.button, "Show").click() }
+  clock.advance(frame)
+  expect rise(view.find_all(.list_item)) < 40px
+  view.shortcut("t")
+  expect rise(view.find_all(.list_item)) > 40px
+  expect view.find(.group, "Notifications alt+T").focused
+  // Somebody looks at them, so their time stands still.
+  clock.advance(1min)
+  expect view.find_all(.list_item).count == 2
+  view.press(.escape)
+  expect rise(view.find_all(.list_item)) < 40px
+  expect view.find(.button, "Show").focused
+  clock.advance(4s + frame)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "the hotkey does nothing without a toast" {
+  let view = render Keyed()
+  view.find(.button, "Show").focus()
+  view.shortcut("t")
+  expect view.find(.button, "Show").focused
 }
 
 test "the hotkey is Alt and T, on a Mac too" {

@@ -222,9 +222,8 @@ impl Scene {
     fn has_border(&self, ix: u32) -> bool {
         let node = &self.nodes[ix];
         let b = &node.layout.border;
-        node.look.border_color & 0xff != 0
-            && ([b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0)
-                || self.cells.has_lines(ix))
+        node.look.has_border([b.top, b.end, b.bottom, b.start])
+            || node.look.has_border(self.cells.lines(ix))
     }
 
     /// Finds out again how far nodes paint beyond their boxes.
@@ -379,7 +378,10 @@ impl Scene {
             let size = (rect.width, rect.height);
             let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
             let edge = self.edge();
-            all = turn.bounds(&all).inset(-edge, -edge, -edge, -edge);
+            // Boxes are a little larger or somewhere else on whole pixels, which gets larger too.
+            let by = edge * 1.05;
+            let all_pixels = all.inset(-by, -by, -by, -by);
+            all = turn.bounds(&all_pixels).inset(-edge, -edge, -edge, -edge);
             let (wide, high) = pose.stretch;
             if wide != high {
                 // A blur is as wide one way as the other, whatever it is stretched by.
@@ -448,7 +450,7 @@ impl Scene {
         }
     }
 
-    /// Views that blur what is behind them look at all pixels under them, so they are painted as a whole or not at all.
+    /// Blurs and effects look at all pixels under them, so they are painted as a whole or not at all.
     fn include_backdrops(&mut self, window: IRect) {
         if self.backdrops.is_empty() || self.damage.is_all() || self.damage.is_empty() {
             return;
@@ -458,7 +460,13 @@ impl Scene {
             .iter()
             .filter(|&&ix| self.nodes[ix].has(Flags::ATTACHED.and(Flags::BACKDROP)))
             .filter_map(|&ix| {
+                let node = &self.nodes[ix];
                 let found = self.geometry().locate(ix, When::Now, window)?;
+                if node.is_effect() {
+                    // It isn't on whole pixels as a box is.
+                    let area = grown(found.edges, node.over, self.window.scale);
+                    return Some(found.in_window(area));
+                }
                 Some(found.box_in_window())
             })
             .collect();
@@ -604,7 +612,7 @@ impl Scene {
     ) -> Option<()> {
         let geometry = self.geometry();
         for &ix in &self.backdrops {
-            // Its blur depends on where the scroll cuts it.
+            // What it sees depends on where the scroll cuts it.
             if self.nodes[ix].has(Flags::ATTACHED.and(Flags::BACKDROP)) && self.contains(scroll, ix)
             {
                 return None;

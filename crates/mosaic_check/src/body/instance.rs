@@ -21,7 +21,7 @@ use crate::members::Env;
 use crate::text::similar;
 
 /// Facts that any code of a component can name.
-pub(super) const FACTS: [&str; 2] = ["dark", "reduced_motion"];
+pub(super) const FACTS: [&str; 3] = ["dark", "reduced_motion", "direction"];
 
 /// What is known of a `Load`.
 struct Loaded {
@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
             _ => CodeRole::Computed,
         };
         let want = typed.then_some(decl.ty);
-        let reported = self.diagnostics.len();
+        let before = self.before();
         self.comps[comp].open.push((cell, asked));
 
         let mut body = self.comp_body(comp, module);
@@ -84,7 +84,7 @@ impl<'a> Checker<'a> {
 
         self.comps[comp].open.pop();
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, value.span);
         }
         let decl = &mut self.program.comps[comp].cells[cell];
         if !typed && decl.ty == TypeTable::ERROR {
@@ -121,10 +121,10 @@ impl<'a> Checker<'a> {
         what: &str,
         quiet: bool,
     ) -> FuncId {
-        let reported = self.diagnostics.len();
+        let before = self.before();
         // The names were reported when the component was declared.
         let needs: Vec<Need> = self.needs(needs, module);
-        self.diagnostics.truncate(reported);
+        self.diagnostics.truncate(before.diagnostics);
         let name = Symbol::new(&format!("{}.{what}", self.comps[comp].name));
         let names = self.comps[comp].names.clone();
         let mut info = FuncInfo::made(module, Owner::Component(comp), names);
@@ -149,7 +149,7 @@ impl<'a> Checker<'a> {
         let expr = body.steps(block);
         body.finish(id, expr);
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, block.span);
         }
         id
     }
@@ -162,7 +162,7 @@ impl<'a> Checker<'a> {
         value: &'a ast::Expr,
         quiet: bool,
     ) -> Code {
-        let reported = self.diagnostics.len();
+        let before = self.before();
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::Watch);
         body.quiet = quiet;
@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
         }
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, value.span);
         }
         code
     }
@@ -242,6 +242,7 @@ impl<'a> Body<'_, 'a> {
             locals: frame.locals,
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 
@@ -322,9 +323,47 @@ impl<'a> Body<'_, 'a> {
     /// What to do with something that is loaded.
     pub(super) fn how_to_read(&self, span: Span) -> String {
         let text = self.c.text(span);
-        format!(
-            "`{text}.value` is what was loaded last, or `none` before that; `match` tells what is going on"
-        )
+        let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let name = if is_name { text } else { "value" };
+        let all = format!(
+            "it is loading, loaded or failed: `match {} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them",
+            if text.contains('\n') { "…" } else { text }
+        );
+        if self.has_last_value(text) {
+            format!("{all}, and `{text}.value` is what was loaded last, or `none`")
+        } else {
+            all
+        }
+    }
+
+    /// Whether this is the name of an `async computed`, which has a `.value`.
+    fn has_last_value(&self, name: &str) -> bool {
+        let Some(comp) = self.comp() else {
+            return false;
+        };
+        let mut cells = self.c.program.comps[comp].cells.iter();
+        cells.any(|c| c.name == name && matches!(c.kind, CellKind::Async { .. }))
+    }
+
+    /// What is loaded, if a type is a `Load`.
+    pub(super) fn loaded_type(&self, ty: TyId) -> Option<TyId> {
+        match self.c.kind(ty) {
+            Ty::Enum(id, args) if self.c.is_load(*id) => args.first().copied(),
+            _ => None,
+        }
+    }
+
+    /// `names.value ?? []`: what is loaded, or something empty as long as there is nothing.
+    pub(super) fn loaded_or_empty(&self, loaded: TyId, span: Span) -> Option<String> {
+        let text = self.c.text(span);
+        let empty = match self.c.kind(self.c.underlying(loaded)) {
+            Ty::List(_) | Ty::Set(_) => "[]",
+            Ty::Map(..) => "[:]",
+            Ty::Str => "\"\"",
+            _ => return None,
+        };
+        self.has_last_value(text)
+            .then(|| format!("{text}.value ?? {empty}"))
     }
 
     /// `async computed x = f(…)`
@@ -399,7 +438,13 @@ impl<'a> Body<'_, 'a> {
                         (start + colon) as u32,
                         (start + equals) as u32,
                     );
-                    diagnostic.fix(FixStatus::Certain, "leave out the type", written, " ")
+                    // The type of what is loaded is there to be read. Another one says that something else is wrong.
+                    let status = if want == value_ty {
+                        FixStatus::Certain
+                    } else {
+                        FixStatus::Likely
+                    };
+                    diagnostic.fix(status, "leave out the type", written, " ")
                 }
                 None => diagnostic,
             });
@@ -485,7 +530,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether a token has a value where this code runs, reported if it hasn't.
     pub(super) fn has_theme(&mut self, span: Span) -> bool {
-        let what = if self.is_constant {
+        let what = if self.theme.is_some() {
+            return true;
+        } else if self.is_constant {
             "a constant has its value before there is a theme"
         } else if self.is_service() {
             "a service belongs to no place on the screen, so it has no theme"

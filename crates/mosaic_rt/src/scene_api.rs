@@ -115,16 +115,52 @@ pub extern "C" fn mos_node_remove(node: Number) {
 /// The table lives as long as the program, and `cx` as long as the node.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_node_on(node: Number, handlers: *const Handler, count: u32, cx: Cx) {
-    let listener = Listener {
-        // SAFETY: the caller promises it.
-        handlers: unsafe { abi::slice(handlers, count as usize) },
+    // SAFETY: the caller promises it.
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
         cx,
-    };
+        false,
+    );
+}
+
+/// Adds the handlers of a gesture, which hear every event before those of the node and of uses.
+///
+/// # Safety
+/// As for [`mos_node_on`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_node_gesture(
+    node: Number,
+    handlers: *const Handler,
+    count: u32,
+    cx: Cx,
+) {
+    // SAFETY: the caller promises it.
+    listen(
+        node,
+        unsafe { abi::slice(handlers, count as usize) },
+        cx,
+        true,
+    );
+}
+
+fn listen(node: Number, handlers: &'static [Handler], cx: Cx, is_gesture: bool) {
+    let listener = Listener { handlers, cx };
     with(|rt| {
         let Some(more) = rt.nodes.more(node) else {
             return;
         };
-        more.listeners.push(listener);
+        if is_gesture {
+            let at = more.gestures;
+            more.listeners.insert(at, listener);
+            more.gestures += 1;
+            // It hasn't heard of the presses that go on, but those behind it have.
+            for press in &mut more.presses {
+                press.reached += usize::from(press.reached > at);
+            }
+        } else {
+            more.listeners.push(listener);
+        }
         let has_many = more.listeners.len() > 1;
         if let Some((scene, id)) = rt.at(node) {
             events_of(&listener).for_each(|event| scene.listen(id, event));
@@ -158,15 +194,15 @@ fn follow_presses(rt: &mut Runtime, node: Number) {
     }
 }
 
-/// After a layout that changed the size of the node, `mos_resized` is called with `cx`.
+/// After a layout that changed the width or the height of the node, whichever was asked for, `mos_resized` is called with `cx`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx) {
+pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height: bool) {
     with(|rt| {
         if let Some(more) = rt.nodes.more(node) {
-            more.watcher = Some(cx);
+            more.watchers.push(cx);
         }
         if let Some((scene, id)) = rt.at(node) {
-            scene.watch_size(id);
+            scene.watch_size(id, width, height);
         }
     });
 }
@@ -231,6 +267,16 @@ pub extern "C" fn mos_node_splice(node: Number, at: u32, taken: u32, put: u32) {
     with(|rt| {
         if let Some((scene, id)) = rt.at(node) {
             scene.splice_items(id, at, taken, put);
+        }
+    });
+}
+
+/// The views in a lazy `Column` are now those of these items.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_exist(node: Number, from: u32, to: u32) {
+    with(|rt| {
+        if let Some((scene, id)) = rt.at(node) {
+            scene.name_items(id, from..to);
         }
     });
 }

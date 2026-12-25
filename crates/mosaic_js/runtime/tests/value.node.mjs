@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as c from '../src/color.js';
 import * as j from '../src/json.js';
 import * as n from '../src/number.js';
+import * as r from '../src/router.js';
 import * as t from '../src/text.js';
 import * as v from '../src/value.js';
 import { same, stops, test } from './check.js';
@@ -21,6 +22,7 @@ test('int64', () => wanted.int64.forEach(([op, a, b, value]) => {
 test('negating and small types', () => {
   same(n.neg(5), -5), same(n.neg(0), 0), stops(() => n.neg(-2147483648), 'too large');
   same(n.fit(-0, 0, 255), 0), stops(() => n.fit(256, 0, 255)), same(n.wrapSigned(200, 24), -56);
+  same(n.saturate(256, 0, 255), 255), same(n.saturate(-1n, 0n, 9n), 0n), same(n.saturate(5n, 0n, 9n), 5n);
   same(n.satAdd(2147483647, 1), 2147483647), same(n.satSub(-2147483648, 1), -2147483648);
   same(n.uint64(5n), 5n), stops(() => n.uint64(-1n)), same(n.toInt(2147483648n), undefined), same(n.toInt(-7n), -7);
   same(n.scaleBytes(2.5), 3n), stops(() => n.scaleBytes(1e19)), stops(() => n.scaleBytes(NaN));
@@ -49,6 +51,14 @@ test('colors', () => wanted.color.forEach(([a, b, l, ch, h, al, m, oklch, mix, c
 }));
 test('color texts', () => wanted.hex.forEach(([text, value]) => same(c.parseColor(text) ?? null, value, text)));
 
+test('addresses', () => {
+  const lines = readFileSync(new URL('../../../mosaic_abi/addresses.txt', import.meta.url), 'utf8').split('\n').filter(line => line && line[0] !== '#');
+  for (const line of lines) {
+    const [, wanted, address] = /^(\w+) (.*)$/.exec(line), href = JSON.parse(address);
+    same([r.isInternal(href), r.isExternal(href)], [wanted === 'inside', wanted === 'outside'], address);
+  }
+  same(lines.length > 40, true);
+});
 test('lists', () => {
   const list = [1, 2, 3];
   same([v.item(list, 0), v.item(list, 2)], [1, 3]), stops(() => v.item(list, 3), 'list.index: 3'), stops(() => v.item(list, -1));
@@ -101,7 +111,7 @@ const types = {
   uint8: [(v, p) => j.readInt(v, p, 0, 255), String],
   uint64: [(v, p) => j.readInt64(v, p, 0n, 2n * I64 - 1n), String],
   float: [j.readNumber, j.writeNumber],
-  float32: [(v, p) => Math.fround(j.readNumber(v, p)), j.writeNumber],
+  float32: [(v, p) => Math.fround(j.readNumber(v, p)), j.writeFloat32],
   char: [j.readChar, x => j.writeText(String.fromCodePoint(x))],
   string: [j.readString, j.writeText],
   Color: [(v, p) => c.parseColor(j.readString(v, p)) ?? j.bad(p, 'not a color'), x => j.writeText(c.hex(x))],
@@ -140,7 +150,7 @@ test('JSON: both ways', () => {
     same(written, text, type);
     for (const t of [text, j.pretty(text)]) same(read(type, t), { _tag: 0, _0: value }, t);
   }
-  same(j.writeNumber(-Infinity), 'null'), same(read('float32', '0.1')._0, Math.fround(.1));
+  same(j.writeNumber(-Infinity), 'null'), same(j.writeFloat32(Math.fround(.1)), '0.1'), same(j.writeFloat32(NaN), 'null'), same(read('float32', '0.1')._0, Math.fround(.1));
 });
 test('JSON: with line breaks', () => {
   const value = { a: [1, 2, { x: 'he:"llo, {\\', e: {}, f: [] }, []], b: { c: null }, 2: true };

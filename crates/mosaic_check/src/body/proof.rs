@@ -59,6 +59,24 @@ impl Flow {
     }
 }
 
+/// The place that `n += 1` changes, and what it stores there: `n + 1`.
+fn compound(statement: &str) -> Option<(&str, String)> {
+    let at = statement.find("= ")?;
+    let (target, op) = statement[..at].split_at_checked(at.checked_sub(1)?)?;
+    let target = target.trim_end();
+    let is_place = |c: char| c.is_alphanumeric() || "_.?[]\"".contains(c);
+    if !matches!(op, "+" | "-" | "*" | "/" | "%") || !target.chars().all(is_place) {
+        return None;
+    }
+    let value = statement[at + 2..].trim();
+    let value = if value.contains(' ') {
+        format!("({value})")
+    } else {
+        value.to_string()
+    };
+    Some((target, format!("{target} {op} {value}")))
+}
+
 impl<'a> Body<'_, 'a> {
     fn reader(&mut self) -> Reader<'_, 'a> {
         let frame = self.frames.last_mut().expect("code is in a function");
@@ -438,7 +456,12 @@ impl<'a> Body<'_, 'a> {
         let name = refined.name;
         let condition = self.c.refined[id].ast.condition.as_ref();
         let condition = condition.map_or("", |c| self.c.text(c.span));
-        let text = self.c.text(span);
+        // `n += 1` stores `n + 1`.
+        let written = self.c.text(span);
+        let (into, text) = match compound(written) {
+            Some((target, sum)) => (format!("{target} = "), sum),
+            None => (String::new(), written.to_string()),
+        };
         let unit = self.unit_of(value.ty);
         let is_same = matches!(
             misfit.known,
@@ -461,7 +484,10 @@ impl<'a> Body<'_, 'a> {
                 format!("this is never a `{name}`, which is only for `{condition}`")
             }
             (Some(known), _) => {
-                format!("this can be {known}{unit}, and `{name}` is only for `{condition}`")
+                // Only the end that is wrong, because the other one would lead elsewhere.
+                let outside = misfit.allowed.and_then(|a| known.outside(&a, unit));
+                let outside = outside.unwrap_or_else(|| format!("{known}{unit}"));
+                format!("this can be {outside}, and `{name}` is only for `{condition}`")
             }
             _ => format!(
                 "nothing here shows that this is a `{name}`, which is only for `{condition}`"
@@ -512,6 +538,7 @@ impl<'a> Body<'_, 'a> {
                     continue;
                 }
             };
+            let new = format!("{into}{new}");
             diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
         }
         if can_check {
@@ -628,7 +655,7 @@ pub(super) fn is_never(e: &Expr) -> bool {
 }
 
 /// Whether something in an expression was reported.
-pub(super) fn has_errors(e: &Expr) -> bool {
+pub(crate) fn has_errors(e: &Expr) -> bool {
     let mut found = false;
     mosaic_ir::visit::each_expr(e, &mut |e| {
         found |= matches!(e.kind, ExprKind::Error);
@@ -637,7 +664,7 @@ pub(super) fn has_errors(e: &Expr) -> bool {
 }
 
 /// Whether an expression only has constants, pure operations on them, and names for parts of it.
-fn is_constant(e: &Expr) -> bool {
+pub(super) fn is_constant(e: &Expr) -> bool {
     let mut own = Vec::new();
     let mut used = Vec::new();
     let mut constant = true;

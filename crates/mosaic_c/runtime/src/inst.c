@@ -206,6 +206,7 @@ mos_node mos_node_after(mos_frame *f, uint32_t pos) {
     if (!f->kind->at) return 0;
     mos_node n = f->kind->at(f, pos, index);
     if (n != MOS_END) return n;
+    if (f->flags & MOS_FRAME_NEW) return f->root;
     if (f->flags & MOS_FRAME_ITEM) pos = f->pos, index = f->index + 1;
     else pos = f->pos + 1u, index = 0;
   }
@@ -455,12 +456,13 @@ void mos_window_closed(mos_frame *main) {
 
 void mos_end(void) {
   while (windows) mos_window_closed(windows->main);
+  bool ends = global_count > 0;
   while (global_count) {
     mos_inst *i = globals[--global_count].inst;
     memset(globals[global_count].slot, 0, sizeof i);
     mos_frame_remove(&i->frame, false);
-    mos_settle();
   }
+  if (ends) mos_settle();
   if (globals) mos_free(globals, global_room * sizeof *globals);
   globals = NULL, global_room = 0;
   row *rows[] = {&queue, &later, &unseen};
@@ -469,6 +471,7 @@ void mos_end(void) {
     row_free(rows[i]);
   }
   mos_circles_free(true);
+  mos_foreign_end();
   mos_turn = 1, window_order = 0;
 }
 
@@ -823,6 +826,8 @@ void mos_lazy_update(mos_lazy *lazy, const mos_each_kind *kind, void *cx, uint32
   }
   lazy->count = count;
   show_part(lazy, kind, cx, from, to, up, pos);
+  // One that has the focus is found by its number, and may have another place now.
+  mos_node_exist(node, lazy->each.from, lazy->each.from + lazy->each.count);
 }
 
 void mos_lazy_remove(mos_lazy *lazy, bool nodes) {

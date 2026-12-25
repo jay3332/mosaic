@@ -2,12 +2,9 @@
 
 mod common;
 
-use mosaic_base::Span;
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
-use mosaic_ir::visit::{VisitorMut, write};
-use mosaic_ir::{Extern, ExternFunc, FuncBody, Opaque, Program, Test, Ty, TyId};
 use mosaic_js::{Entry, Options, generate};
 
 /// Calls every function and runs every test, each in a program of its own, and prints the results in the order of the names.
@@ -33,6 +30,7 @@ bad_mode: extern.result
 bad_percent: extern.result
 bad_range: extern.result
 ok_arguments: 1 2 3
+ok_constants: 41 now 0
 ok_counter: 7
 ok_each: 11 12 13
 ok_error: "x" has no digits
@@ -41,126 +39,31 @@ ok_percent: 100
 ok_result: 12
 ok_text: a"b|bigint|9007199254740994|slow|ff880080|👩
 ok_values: 5 1.5 b,a 2 nothing <5> true 366 2.5
+xc 0
+-b 0
+ok_visit: true 99 1
 ok_walk: 3 30
 ok_whole: 5
 12
 too late
 extern.failed: the foreign function `later` failed: too late"#;
 
-/// A function of the `extern` block: its name, and its text after `=`.
-type Declared = (String, Option<String>);
-
-/// The source with ordinary functions and a struct in place of the `extern` block, because the checker doesn't lower those yet.
-fn without_extern(source: &str) -> (String, Vec<Declared>) {
-    let (mut changed, mut functions, mut is_inside) = (String::new(), Vec::new(), false);
-    for line in source.lines() {
-        if line.starts_with("extern js") {
-            is_inside = true;
-        } else if is_inside && line == "}" {
-            is_inside = false;
-        } else if is_inside && line.trim_start().starts_with("type ") {
-            changed += "struct Counter { id: int }";
-        } else if is_inside {
-            let line = line.trim_start().trim_start_matches("pure ");
-            let (head, text) = match line.split_once(" = \"") {
-                Some((head, text)) => (head, Some(text.trim_end_matches('"').to_owned())),
-                None => (line, None),
-            };
-            changed += &format!("{head} {{ panic(\"\") }}");
-            let name = head.split_once("func ").expect("a function").1;
-            let name = name.split('(').next().expect("a name");
-            functions.push((name.to_owned(), text));
-        } else {
-            changed += line;
-        }
-        changed.push('\n');
-    }
-    (changed, functions)
-}
-
-struct Replace(TyId, TyId);
-
-impl VisitorMut for Replace {
-    fn ty(&mut self, id: &mut TyId) {
-        if *id == self.0 {
-            *id = self.1;
-        }
-    }
-}
-
-/// Puts the block back.
-fn with_extern(program: &mut Program, functions: &[Declared]) {
-    let id_of = |name: &str| {
-        let mut funcs = program.funcs.iter_enumerated();
-        funcs
-            .find(|(_, f)| f.name.as_str() == name)
-            .unwrap_or_else(|| panic!("no {name}"))
-            .0
-    };
-    let library = mosaic_ir::ExternId(program.externs.len() as u32);
-    let funcs: Vec<ExternFunc> = functions
-        .iter()
-        .map(|(name, foreign)| ExternFunc {
-            func: id_of(name),
-            foreign: foreign.clone(),
-            outs: Vec::new(),
-        })
-        .collect();
-    let close = Some(id_of("stop_counter"));
-    for (i, func) in funcs.iter().enumerate() {
-        program.funcs[func.func].body = FuncBody::Extern(library, i as u32);
-    }
-    program.externs.push(Extern {
-        lang: "js".into(),
-        source: "./library.mjs".into(),
-        options: Vec::new(),
-        funcs,
-        span: Span::default(),
-    });
-    let counter = program.opaques.push(Opaque {
-        name: "Counter".into(),
-        foreign: None,
-        close,
-    });
-    let structs = program.structs.iter_enumerated();
-    let (id, _) = { structs }
-        .find(|(_, s)| s.name.as_str() == "Counter")
-        .expect("a stand-in");
-    let old = program.types.intern(Ty::Struct(id, Vec::new()));
-    let new = program.types.intern(Ty::Opaque(counter));
-    write::walk_program(&mut Replace(old, new), program);
-}
-
 #[test]
 fn a_library() {
-    let (source, functions) = without_extern(include_str!("programs/foreign.mos"));
-    let project = Project::single("foreign.mos", source);
-    let mut checked = mosaic_check::check(&project);
-    for found in checked.diagnostics.iter().filter(|found| found.is_error()) {
+    let project = Project::single("foreign.mos", include_str!("programs/foreign.mos"));
+    let checked = mosaic_check::check(&project);
+    if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
         panic!(
             "{}",
             mosaic_base::render::text(project.sources(), found, false)
         );
     }
-    with_extern(&mut checked.program, &functions);
     let keep = MonoOptions {
         keep_all: true,
+        tests: true,
         ..Default::default()
     };
-    let mut program = mono_with(checked.program, &keep).expect("a program that ends");
-    let tests = program
-        .funcs
-        .iter_enumerated()
-        .filter(|(_, f)| f.name.as_str().starts_with("test_"));
-    program.tests = tests
-        .map(|(id, f)| Test {
-            name: f.name.to_string(),
-            func: id,
-            services: Vec::new(),
-            contexts: Vec::new(),
-            span: f.span,
-        })
-        .collect();
+    let program = mono_with(checked.program, &keep).expect("a program that ends");
     for is_dev in [true, false] {
         let passes = OptOptions {
             level: if is_dev {

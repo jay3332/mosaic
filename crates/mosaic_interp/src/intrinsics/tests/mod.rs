@@ -35,7 +35,7 @@ fn names() {
 }
 
 /// What the compiler has its own instructions for.
-const BUILT_IN: &[&str] = &["list.map_async"];
+const BUILT_IN: &[&str] = &["list.map_async", mosaic_ir::locale::CURRENT];
 
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
 #[test]
@@ -60,6 +60,7 @@ fn everything_in_the_library_is_there() {
             if let Some(rest) = declaration
                 .strip_prefix("extend")
                 .or_else(|| declaration.strip_prefix("service "))
+                .or_else(|| declaration.strip_prefix("struct "))
             {
                 let rest = match rest.strip_prefix('<') {
                     Some(generics) => generics.split_once("> ").map_or(generics, |(_, rest)| rest),
@@ -82,7 +83,8 @@ fn everything_in_the_library_is_there() {
     );
     let missing: Vec<_> = declared
         .iter()
-        .filter(|name| find(name).is_none() && !BUILT_IN.contains(&&***name))
+        .filter(|name| find(name).is_none())
+        .filter(|name| !BUILT_IN.contains(&&***name))
         .collect();
     assert!(missing.is_empty(), "without an implementation: {missing:?}");
 
@@ -293,6 +295,41 @@ const PURE: &[(&str, &str)] = &[
     ("wrapping_add", "i,i>i"),
     ("wrapping_mul", "i,i>i"),
     ("wrapping_sub", "i,i>i"),
+    ("saturating_add", "l,l>l"),
+    ("saturating_sub", "l,l>l"),
+    ("wrapping_add", "l,l>l"),
+    ("wrapping_mul", "l,l>l"),
+    ("wrapping_sub", "l,l>l"),
+    ("saturating_add", "w,w>w"),
+    ("saturating_sub", "w,w>w"),
+    ("wrapping_add", "w,w>w"),
+    ("wrapping_mul", "w,w>w"),
+    ("wrapping_sub", "w,w>w"),
+    ("saturating_add", "b,b>b"),
+    ("saturating_sub", "b,b>b"),
+    ("wrapping_add", "b,b>b"),
+    ("wrapping_mul", "b,b>b"),
+    ("wrapping_sub", "b,b>b"),
+    ("saturating_add", "h,h>h"),
+    ("saturating_sub", "h,h>h"),
+    ("wrapping_add", "h,h>h"),
+    ("wrapping_mul", "h,h>h"),
+    ("wrapping_sub", "h,h>h"),
+    ("saturating_add", "n,n>n"),
+    ("saturating_sub", "n,n>n"),
+    ("wrapping_add", "n,n>n"),
+    ("wrapping_mul", "n,n>n"),
+    ("wrapping_sub", "n,n>n"),
+    ("saturating_add", "t,t>t"),
+    ("saturating_sub", "t,t>t"),
+    ("wrapping_add", "t,t>t"),
+    ("wrapping_mul", "t,t>t"),
+    ("wrapping_sub", "t,t>t"),
+    ("saturating_add", "u,u>u"),
+    ("saturating_sub", "u,u>u"),
+    ("wrapping_add", "u,u>u"),
+    ("wrapping_mul", "u,u>u"),
+    ("wrapping_sub", "u,u>u"),
 ];
 
 /// A random constant with its value.

@@ -77,7 +77,11 @@ pub(super) fn cells_of(explored: &mut Explored<'_>) -> Vec<Own> {
     let own = own_cells(&program.comps[comp]).into_iter();
     let mut all: Vec<(Scope, CellId)> = own.map(|id| (scope.clone(), id)).collect();
     let inside = m.changing.iter();
-    all.extend(inside.filter(|(home, _)| !home.instance().path.is_empty()).cloned());
+    all.extend(
+        inside
+            .filter(|(home, _)| !home.instance().path.is_empty())
+            .cloned(),
+    );
     let cells = all.into_iter().map(|(home, id)| {
         let before = m.at_moment(&Moment::default(), |m| m.cell(&home, id));
         m.look_into(&before, DEEPEST);
@@ -203,7 +207,11 @@ impl Walk<'_, '_> {
         let window = [m.g.window.0.clone(), m.g.window.1.clone()];
         let given_size = [m.g.given_width.clone(), m.g.given_height.clone()];
         let size = window.each_ref().map(|size| model.eval(size));
-        for (term, size) in window.iter().chain(&given_size).zip(size.iter().chain(&size)) {
+        for (term, size) in window
+            .iter()
+            .chain(&given_size)
+            .zip(size.iter().chain(&size))
+        {
             pins.push(term.eq(size.clone()));
         }
         given.size = size.each_ref().map(Rational::to_f64);
@@ -261,7 +269,9 @@ impl Walk<'_, '_> {
         let cells = self.cells.clone();
         let m = self.explored.m();
         let cells = cells.iter();
-        cells.map(|cell| m.fixed(model, &cell.before, cell.ty)).collect()
+        cells
+            .map(|cell| m.fixed(model, &cell.before, cell.ty))
+            .collect()
     }
 
     /// The cells have these values before a turn.
@@ -269,7 +279,8 @@ impl Walk<'_, '_> {
         let all = self.cells.clone();
         let m = self.explored.m();
         let all = all.iter().zip(cells);
-        all.map(|(cell, fixed)| m.pin(&cell.before, fixed)).collect()
+        all.map(|(cell, fixed)| m.pin(&cell.before, fixed))
+            .collect()
     }
 
     /// Whether the interpreter can be told to make such a turn.
@@ -341,18 +352,12 @@ impl Walk<'_, '_> {
             if !model.holds(&done.when) || is_clock(program, call.method) {
                 continue;
             }
-            let interface = &program.funcs[call.method];
-            let first = interface.captures as usize;
-            let types = interface.locals.iter().skip(first).map(|local| local.ty);
-            let args = call.args.iter().zip(types);
-            let args = args.map(|(arg, ty)| m.fixed(model, arg, ty)).collect();
             let at_once = call.at_once.as_ref();
             let is_early = at_once.is_some_and(|at_once| model.holds(at_once));
-            let has_answer = is_early || !interface.is_async;
+            let has_answer = is_early || !program.funcs[call.method].is_async;
             let answer = has_answer.then(|| m.outside_in(model, &call.answer));
             calls.push(PlannedCall {
                 method: call.method,
-                args,
                 answer,
                 is_early,
             });
@@ -528,7 +533,11 @@ impl Machine<'_> {
     pub(super) fn pin(&mut self, value: &Value, fixed: &Fixed) -> Formula {
         let all = |m: &mut Self, values: &[Value], fixed: &[Fixed]| {
             let pairs = values.iter().zip(fixed);
-            Formula::and(pairs.map(|(value, fixed)| m.pin(value, fixed)).collect::<Vec<_>>())
+            Formula::and(
+                pairs
+                    .map(|(value, fixed)| m.pin(value, fixed))
+                    .collect::<Vec<_>>(),
+            )
         };
         match (self.settle(value), fixed) {
             (_, Fixed::Other | Fixed::Void) => Formula::TRUE,
@@ -558,6 +567,15 @@ impl Machine<'_> {
                     let at: Term = (index as i64).into();
                     let value = self.item_of(&list, &at);
                     every.push(self.pin(&value, item));
+                }
+                // An item at some position, such as that of a row that is clicked, is the one that is there.
+                let others = list.items.borrow().clone();
+                let others = others.iter().filter(|(at, _)| at.as_constant().is_none());
+                for (at, value) in others {
+                    for (index, item) in items.iter().enumerate() {
+                        let is_there = at.eq(index as i64);
+                        every.push(is_there.implies(self.pin(value, item)));
+                    }
                 }
                 Formula::and(every)
             }

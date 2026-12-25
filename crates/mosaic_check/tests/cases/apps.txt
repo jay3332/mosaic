@@ -1,0 +1,463 @@
+Apps: settings, targets, windows, routes and services. Explorations. Files of the package.
+
+## everything in an app
+component NoteList { "All notes" }
+component Note { property id: string = ""; "Note $id" }
+component Folder { property path: string; "In $path" }
+const version = 2
+service store { state notes: List<string> = [] }
+service SavedStore for store { property name: string }
+theme Night { look { dark = true } }
+app Notes {
+  id = "com.example.notes"
+  title = "Notes"
+  version = "${version}.1"
+  theme = Night
+  fidelity = .exact
+  optimize = .size
+  targets { web, macos, terminal }
+  provide store = SavedStore(name: "notes")
+  route "/" => NoteList()
+  route "/notes/:id" => Note(id: route.id)
+  route "/files/*path" => Folder(path: route.path)
+  route "/*rest" => Note(id: "nothing at ${route.rest}")
+  window Main(width: 960px, height: 640px, min_width: 320px) { Router() }
+  window Second(title: "More") { Column { NoteList(); Router() } }
+}
+
+## an app without a window
+component Home { "Home" }
+app Small { route "/" => Home() }
+
+## an app without a route
+component Home { "Home" }
+app Small { window Main { Home() } }
+
+## the router in a component
+component Home { "Home" }
+component Shell { Column { Link("Home", href: "/"); Router() } }
+app Small {
+  route "/" => Home()
+  window Main { Shell() }
+}
+
+## nothing to show
+app Small { title = "Small" }
+>> app.window 1:5 `Small`: the app `Small` has no window, so it shows nothing
+>>   note: add a window with a component, as in `window Main { Home() }`
+
+## two apps
+component Home { "Home" }
+app One { window Main { Home() } }
+app Two { window Main { Home() } }
+>> app.duplicate 3:5 `Two`: a package has one `app`, and this is another one
+>>   2:5 `One`: the first one is here
+
+## settings that an app doesn't have
+component Home { "Home" }
+app Small {
+  name = "Small"
+  verison = "2.0"
+  colour = 3
+  window Main { Home() }
+}
+>> app.setting 3:3 `name`: an app has no setting `name`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+>>   fix (likely): use `title`: 3:3 `name` -> `title`
+>> app.setting 4:3 `verison`: an app has no setting `verison`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+>>   fix (likely): use `version`: 4:3 `verison` -> `version`
+>> app.setting 5:3 `colour`: an app has no setting `colour`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`
+
+## the same setting twice
+component Home { "Home" }
+app Small {
+  title = "A"
+  title = "B"
+  window Main { Home() }
+}
+>> app.setting 4:3 `title`: `title` is there twice
+>>   3:3 `title`: the first one is here
+
+## settings with wrong values
+component Home { "Home" }
+func random_title() -> string { print("hi"); return "A" }
+app Small {
+  id = "com.exa mple"
+  title = random_title()
+  version = 3
+  fidelity = .perfect
+  icon = "logo.gif"
+  theme = Home
+  window Main { Home() }
+}
+>> app.setting 4:8 `"com.exa mple"`: an `id` has letters, digits and `-`, joined by dots, and no ' '
+>>   note: it is the name of the app for devices and stores, such as `com.example.notes`
+>>   fix (likely): use `com.exa-mple`: 4:8 `"com.exa mple"` -> `"com.exa-mple"`
+>> app.setting 5:11 `random_title`: `random_title` prints, so a setting can't use it
+>>   note: constants are evaluated while compiling
+>> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 6:13 `3` -> `"3"`
+>> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
+>>   note: it has `.balanced`, `.cases`, `.exact` and `.native`
+>> app.setting 8:10 `"logo.gif"`: an icon is a PNG or SVG file
+>> name.not_a_value 9:11 `Home`: `Home` is a component, not a value
+
+## targets that don't exist
+component Home { "Home" }
+app Small {
+  targets { web, iphone, androd, web }
+  window Main { Home() }
+}
+>> app.target 3:18 `iphone`: there is no target `iphone`
+>>   note: the targets are `web`, `macos`, `windows`, `linux`, `ios`, `android` and `terminal`
+>>   fix (likely): use `ios`: 3:18 `iphone` -> `ios`
+>> app.target 3:26 `androd`: there is no target `androd`
+>>   note: the targets are `web`, `macos`, `windows`, `linux`, `ios`, `android` and `terminal`
+>>   fix (likely): use `android`: 3:26 `androd` -> `android`
+>> app.target 3:34 `web`: `web` is there twice
+>>   3:13 `web`: the first one is here
+
+## windows that can't be
+component Home { "Home" }
+func wide() -> px { print("wide"); return 3px }
+app Small {
+  window Main(titel: "A", width: 300px, min_width: 600px, min_height: 900px) { Home() }
+  window Main("A", width: wide(), height: 3) { Home() }
+  window Empty {}
+}
+>> app.window 4:15 `titel`: a window has no argument `titel`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>>   fix (likely): use `title`: 4:15 `titel` -> `title`
+>> app.window 4:52 `600px`: `min_width` is more than `width`, which is 300px
+>>   4:34 `300px`: the size at first is here
+>> app.window 4:71 `900px`: `min_height` is more than `height`, which is 800px
+>> app.window 5:10 `Main`: `Main` is there twice
+>>   4:10 `Main`: the first one is here
+>> app.window 5:15 `"A"`: a window only takes arguments with a name, such as `width: 960px`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>> app.window 5:27 `wide`: `wide` prints, so a window can't use it
+>>   note: constants are evaluated while compiling
+>> type.mismatch 5:43 `3`: this is an `int`, and a `px` is expected
+>>   fix (likely): give it the unit `px`: 5:44 `` -> `px`
+>> component.root 6:10 `Empty`: `Small.Empty` shows nothing
+>>   note: a component has one view among its members, such as a `Column { … }`
+
+## provide in an app
+component Home { "Home" }
+context depth: int = 0
+service store { state n = 0 }
+service Other for clock {}
+app Small {
+  provide depth = 3
+  provide Home = 3
+  provide store = 3
+  provide store = store()
+  provide clock = store()
+  provide unknown = 3
+  window Main { Home() }
+}
+>> app.provide 6:11 `depth`: `depth` is a context, and an app provides services
+>>   note: the value of a context is given where views are: `provide depth = … { … }` in the window
+>> app.provide 7:11 `Home`: `Home` is a component, and an app provides services
+>> service.not_a_service 8:19 `3`: `provide store = …` takes an implementation of the service
+>>   note: `service Name for store { … }` declares one, and `Name()` makes it
+>> app.provide 9:11 `store`: `store` is there twice
+>>   8:11 `store`: the first one is here
+>> context.not_consumed 10:19 `store`: the service `store` is used, but nothing here says that it is needed
+>>   note: only functions with `needs`, components and services can use it
+>> name.unknown 11:11 `unknown`: there is no service or context `unknown` here
+
+## patterns of routes
+component Home { "Home" }
+app Small {
+  route "home" => Home()
+  route "/a//b" => Home()
+  route "/a/" => Home()
+  route "/a?b" => Home()
+  route "/a:b" => Home()
+  route "/*all/b" => Home()
+  route "/:a/:a" => Home()
+  route "" => Home()
+}
+>> route.pattern 3:9 `"home"`: the pattern of a route starts with `/`
+>>   fix (likely): write `/home`: 3:9 `"home"` -> `"/home"`
+>> route.pattern 4:9 `"/a//b"`: there is nothing between two `/` of the pattern
+>>   fix (likely): write `/a/b`: 4:9 `"/a//b"` -> `"/a/b"`
+>> route.pattern 5:9 `"/a/"`: a pattern doesn't end with `/`
+>>   fix (likely): write `/a`: 5:9 `"/a/"` -> `"/a"`
+>> route.pattern 6:9 `"/a?b"`: a pattern ends before the `?` of an address
+>>   fix (likely): write `/a`: 6:9 `"/a?b"` -> `"/a"`
+>> route.pattern 7:9 `"/a:b"`: `:` stands at the start of a part, for the whole of it, and not inside `a:b`
+>>   fix (likely): write `/a/:b`: 7:9 `"/a:b"` -> `"/a/:b"`
+>> route.pattern 8:9 `"/*all/b"`: `*all` takes everything that follows, so it can only be the last part
+>> route.pattern 9:9 `"/:a/:a"`: the pattern has the name `a` twice
+>> route.pattern 10:9 `""`: the pattern of a route starts with `/`
+>>   fix (likely): write `/`: 10:9 `""` -> `"/"`
+
+## values of routes
+component Note { property id: string; "$id" }
+func f() -> string = route.id
+app Small {
+  route "/notes/:id" => Note(id: route.note)
+  route "/a/:first/:second" => Note(id: route.frist)
+  route "/b" => Note(id: route.id)
+}
+>> route.value 2:22 `route.id`: `route` is only known after the `=>` of a route in the `app`
+>>   note: a component gets a part of the address as a property: `route "/notes/:id" => Note(id: route.id)`
+>> route.value 4:40 `note`: the pattern of this route has `:id`, and no `:note`
+>>   fix (likely): use `id`: 4:40 `note` -> `id`
+>> route.value 5:47 `frist`: the pattern of this route has `:first` and `:second`, and no `:frist`
+>>   fix (likely): use `first`: 5:47 `frist` -> `first`
+>> route.value 6:32 `id`: the pattern of this route has no `:id`
+
+## what routes show
+component Note { property id: string; "$id" }
+func name() -> string { print("n"); return "" }
+app Small {
+  route "/a" => Note
+  route "/b" => "Hello"
+  route "/c" => Note()
+  route "/d" => Note(id: name())
+  route "/e" => Unknown()
+}
+>> name.not_a_value 4:17 `Note`: `Note` is a component, not a value
+>>   note: `Note(…)` makes one
+>> view.type 5:17 `"Hello"`: a route shows a component, as in `route "/" => Home()`
+>> component.missing_property 6:17 `Note`: `Note` also needs `id: string`
+>>   1:27 `id`: declared here
+>> const.not_pure 7:26 `name`: `name` prints, so a route can't use it
+>>   note: constants are evaluated while compiling
+>> name.unknown 8:17 `Unknown`: there is no name `Unknown` here
+
+## routes that nothing gets to
+component Note { property id: string = ""; "$id" }
+app Small {
+  route "/:id" => Note(id: route.id)
+  route "/home" => Note()
+  route "/home/:id" => Note(id: route.id)
+  route "/home/:other" => Note(id: route.other)
+}
+>> warning route.unreachable 4:9 `"/home"`: no place gets to "/home"
+>>   3:9 `"/:id"`: this route fits every place that it would fit
+>>   note: the first route that fits is shown, so put special ones above general ones
+>> warning route.unreachable 6:9 `"/home/:other"`: no place gets to "/home/:other"
+>>   5:9 `"/home/:id"`: this route fits every place that it would fit
+>>   note: the first route that fits is shown, so put special ones above general ones
+
+## a router without routes
+component Home { "Home" }
+component Shell { Router() }
+app Small { window Main { Shell() } }
+>> route.none 2:19 `Router`: `Router` shows the current route, and the app has none
+>>   note: a route is written in the `app`: `route "/" => Home()`
+>> component.root 2:19 `Router()`: `Router` has no root view of its own, and a component has one
+>>   fix (likely): put it all into a `Column`: 2:19 `Router()` -> `Column { Router() }`
+
+## an exploration
+component Card {
+  property title: string
+  property count: int = 1
+  Column { Text(title, color: color.accent); "$count" }
+}
+explore Card {
+  vary theme.color.accent in palette(around: #2bc0de, count: 4)
+  vary theme.look.hue in [30.0, 150.0]
+  vary count in [1, 20, 300]
+  across self.width in [320px, 768px]
+  across self.height in [200px]
+  across dark in [false, true]
+  across direction in [.left_to_right, .right_to_left]
+  across reduced_motion in [true]
+  across theme in [Base]
+  judge contrast && balance
+}
+
+## what can't be explored
+component Card { property title: string; Text(title) }
+func wide() -> px { print("wide"); return 3px }
+explore Card {
+  across self.depth in [1px, 2px]
+  vary titel in ["a"]
+  across self.width in [300px, wide()]
+  across theme in [Card]
+  vary theme.color.acent in [#000000]
+  vary theme.colors.accent in [#000000]
+}
+explore Text { vary dark in [true] }
+explore Unknown { vary dark in [true] }
+>> explore.target 4:15 `depth`: `self.depth` can't be set from outside
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>> explore.target 5:8 `titel`: `Card` has no property `titel`
+>>   note: what can be changed is a property of the component, a token as in `theme.color.accent`, `self.width`, `self.height`, `dark`, `direction`, `reduced_motion` or `theme`
+>>   fix (likely): use `title`: 5:8 `titel` -> `title`
+>> const.not_pure 6:32 `wide`: `wide` prints, so a list of values to try can't use it
+>>   note: constants are evaluated while compiling
+>> name.not_a_value 7:20 `Card`: `Card` is a component, not a value
+>> explore.target 8:20 `acent`: there is no token `color.acent`
+>>   fix (likely): use `accent`: 8:20 `acent` -> `accent`
+>> explore.target 9:14 `colors`: themes have no group of tokens `colors`
+>>   fix (likely): use `color`: 9:14 `colors` -> `color`
+>> explore.target 11:9 `Text`: `Text` is built in, and `explore` makes variants of a component of the program
+>> name.unknown 12:9 `Unknown`: there is no name `Unknown` here
+
+## lists that don't fit
+component Card { property title: string; property size: px = 3px; Column { Text(title); "$size" } }
+explore Card {
+  vary title in [1]
+  vary title in ["a"]
+  vary size in 3px
+}
+>> type.mismatch 3:18 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 3:18 `1` -> `"1"`
+>> explore.target 4:8 `title`: `title` is changed twice
+>>   3:8 `title`: the first time is here
+>> type.mismatch 5:16 `3px`: this is a `px`, and a `List<px>` is expected
+>>   fix (likely): make a list with this one item: 5:16 `3px` -> `[3px]`
+
+## what can't be judged
+component Card { "Card" }
+explore Card { across self.width in [320px]; judge beauty && contrst && balance }
+explore Card { judge contrast || balance }
+>> explore.judge 2:52 `beauty`: pictures can't be ranked by `beauty`
+>>   note: the measures are `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance` and `density`
+>> explore.judge 2:62 `contrst`: pictures can't be ranked by `contrst`
+>>   note: the measures are `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance` and `density`
+>>   fix (likely): use `contrast`: 2:62 `contrst` -> `contrast`
+>> explore.judge 3:22 `contrast || balance`: `judge` takes names, joined by `&&`
+>>   note: the measures are `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance` and `density`
+
+## files of the package
+// file: main.mos
+component Card { property dark_one: bool = false; Image(asset(if dark_one { "a.png" } else { "a.png" }), label: "Logo") }
+component Other { Image(if dark { asset("logo.png") } else { asset("pictures/Day.SVG") }, label: "Logo") }
+// file: logo.png
+// file: pictures/Day.SVG
+>> asset.constant 1:63 `if dark_one { "a.png" } else { "a.png" }`: the path of an asset is written out, as in `asset("logo.png")`
+>>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
+
+## files that are used
+// file: main.mos
+component Other { Image(if dark { asset("logo.png") } else { asset("pictures/Day.SVG") }, label: "Logo") }
+app Small { icon = "logo.png"; window Main { Other() } }
+// file: logo.png
+// file: pictures/Day.SVG
+
+## files that aren't there
+component Card { property name: string
+  Column {
+    Image(asset("logo.png"), label: "Logo")
+    Image(asset("$name.png"), label: "Logo")
+    Image(asset(name), label: "Logo")
+    Image(asset("song.wav"), label: "Logo")
+    Image(asset("logo"), label: "Logo")
+    Image(asset("../logo.png"), label: "Logo")
+    Image(asset("/logo.png"), label: "Logo")
+    Image(asset("https://example.com/logo.png"), label: "Logo")
+    Image(asset(), label: "Logo")
+  }
+}
+>> asset.missing 3:17 `"logo.png"`: the package has no file `logo.png`
+>>   note: the path starts at the folder of `mosaic.toml`
+>> asset.constant 4:17 `"$name.png"`: the path of an asset is written out, as in `asset("logo.png")`
+>>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
+>> asset.constant 5:17 `name`: the path of an asset is written out, as in `asset("logo.png")`
+>>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
+>> asset.kind 6:17 `"song.wav"`: no kind of asset has the ending `.wav`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>> asset.kind 7:17 `"logo"`: an asset has an ending that says what it is
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>> asset.missing 8:17 `"../logo.png"`: an asset is a file inside of the package
+>>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
+>> asset.missing 9:17 `"/logo.png"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   note: it would be `logo.png`, but there is no such file
+>> asset.missing 10:17 `"https://example.com/logo.png"`: an asset is a file of the package, and this is an address
+>>   note: `image.url(…)` is a picture from the web
+>> call.arguments 11:17 `)`: `asset` also needs `path: string`
+>>   style.mos `path`: declared here
+
+## files with other names
+// file: main.mos
+component Card {
+  Column {
+    Image(asset("logo.png"), label: "Logo")
+    Image(asset("pictures/day.png"), label: "Logo")
+    Image(asset("./pictures/dya.png"), label: "Logo")
+  }
+}
+// file: pictures/logo.png
+// file: pictures/Day.png
+>> asset.missing 3:17 `"logo.png"`: the package has no file `logo.png`
+>>   fix (likely): write `pictures/logo.png`: 3:17 `"logo.png"` -> `"pictures/logo.png"`
+>> asset.missing 4:17 `"pictures/day.png"`: the package has no file `pictures/day.png`
+>>   fix (likely): write `pictures/Day.png`: 4:17 `"pictures/day.png"` -> `"pictures/Day.png"`
+>> asset.missing 5:17 `"./pictures/dya.png"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   fix (likely): write `pictures/Day.png`: 5:17 `"./pictures/dya.png"` -> `"pictures/Day.png"`
+
+## missing services
+struct Failure {}
+service mailer { func send(to: string) -> Result<int, Failure> }
+service store { state notes: List<string> = [] }
+service PostMailer for mailer { func send(to: string) -> Result<int, Failure> = .ok(1) }
+service SlowMailer for mailer {
+  property more: int
+  consume store
+  func send(to: string) -> Result<int, Failure> = .ok(more + store.notes.count)
+}
+component Invite { consume mailer; Button("Send", on click { if mailer.send("ana") is .ok { print("sent") } }) }
+component Page { property children: View; Column { children } }
+component Around { property children: View; Column { provide mailer = PostMailer() { children } } }
+component Good { Around { Page { Invite() }; Invite() } }
+app Small { window Main { Page { Good(); Invite() } } }
+test "invites" {
+  let a = render Good()
+  let b = render Invite()
+  let c = render Invite() with { mailer: PostMailer() }
+}
+>> service.missing 14:5 `Small`: `Invite` needs the service `mailer`, and nothing provides it
+>>   10:28 `mailer`: it is needed here
+>>   2:9 `mailer`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `PostMailer` in the app: 14:12 `` -> `\n  provide mailer = PostMailer()\n `
+>> warning name.unused 16:7 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 16:7 `a` -> `_`
+>> warning name.unused 17:7 `b`: nothing uses the name `b`
+>>   fix (likely): use `_` where a value isn't needed: 17:7 `b` -> `_`
+>> service.missing 17:11 `render Invite()`: `Invite` needs the service `mailer`, and nothing provides it
+>>   10:28 `mailer`: it is needed here
+>>   2:9 `mailer`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { mailer: PostMailer() }`
+>> warning name.unused 18:7 `c`: nothing uses the name `c`
+>>   fix (likely): use `_` where a value isn't needed: 18:7 `c` -> `_`
+
+## missing services of an implementation
+service api { func get(path: string) -> string }
+service store { func all() -> string; func more() }
+service ApiStore for store { consume api; func all() -> string = api.get("/all"); func more() {} }
+component Page { consume store; Button("Go", on click => print(store.all())) }
+app Small { provide store = ApiStore(); window Main { Page() } }
+>> service.missing 5:5 `Small`: `ApiStore` needs the service `api`, and nothing provides it
+>>   3:38 `api`: it is needed here
+>>   1:9 `api`: it has functions without a body, so it needs an implementation
+>>   note: write an implementation, `service MyApi for api { … }`, and provide it in the app
+
+## nothing is missing in a library
+service api { func get(path: string) -> string }
+export component Page { consume api; Button("Go", on click => print(api.get("/a"))) }
+
+## where the routes are shown
+component Home { "Home" }
+component Frame { Router() }
+component Page { Column { "Top"; Router(width: 300px) } }
+component Side { if dark { Router() } else { "Light" } }
+app Small {
+  route "/" => Home()
+  window Main { Router() }
+  window Second { Column { Router(); Frame(); Page(); Side() } }
+}
+>> component.root 2:19 `Router()`: `Router` has no root view of its own, and a component has one
+>>   fix (likely): put it all into a `Column`: 2:19 `Router()` -> `Column { Router() }`
+>> component.unknown_argument 3:41 `width: 300px`: `Router` has no view of its own that could take this
+>>   note: it shows what a route shows; say it there, or put `Router()` into a `Column`
+>> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
+>>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`

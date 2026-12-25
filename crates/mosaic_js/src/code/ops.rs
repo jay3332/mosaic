@@ -1,7 +1,7 @@
 //! Arithmetic, comparisons and conversions, in the cheapest form that is right.
 
 use mosaic_base::{Span, Symbol};
-use mosaic_ir::const_intrinsics::float_to_string;
+use mosaic_ir::const_intrinsics::{float_to_string, float32_to_string};
 use mosaic_ir::proofs::Range;
 use mosaic_ir::{BinaryOp, Conversion, Dim, Expr, IntTy, Ty, TyId, UnaryOp};
 
@@ -35,7 +35,7 @@ impl<'p> Gen<'p> {
         use BinaryOp as B;
         match o.op {
             B::Eq => return self.equal(o.left, a, b),
-            B::Ne => return self.equal(o.left, a, b).not(),
+            B::Ne => return self.equal(o.left, a, b).negated(),
             B::Lt | B::Le | B::Gt | B::Ge => return self.ordered(o.op, o.left, a, b),
             _ => {}
         }
@@ -189,6 +189,45 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// `a.wrapping_add(b)` and the others like it: the bits that fit, or the nearest number that does.
+    pub(super) fn fitting(&mut self, name: &str, ty: IntTy, a: js::Expr, b: js::Expr) -> js::Expr {
+        let (is_big, wraps) = (ty.bits() == 64, name.starts_with("wrapping"));
+        let at = Span::default();
+        match name {
+            "saturating_add" if ty == IntTy::I32 => return self.call("satAdd", vec![a, b], at),
+            "saturating_sub" if ty == IntTy::I32 => return self.call("satSub", vec![a, b], at),
+            // Products of 32 bits have more digits than a number.
+            "wrapping_mul" if !is_big => {
+                let product = js::Expr::method(js::Expr::global("Math"), "imul", vec![a, b]);
+                return self.wrapped(ty, product);
+            }
+            _ => {}
+        }
+        let op = match name {
+            "wrapping_mul" => Binary::Mul,
+            "wrapping_sub" | "saturating_sub" => Binary::Sub,
+            _ => Binary::Add,
+        };
+        let exact = js::Expr::binary(op, a, b);
+        if !wraps {
+            let (least, greatest) = ty.range();
+            let [least, greatest] = [least, greatest].map(|limit| match is_big {
+                true => super::intrinsics::big(limit),
+                false => js::Expr::int(limit as i64),
+            });
+            return self.call("saturate", vec![exact, least, greatest], at);
+        }
+        if is_big {
+            let function = if ty.signed() { "asIntN" } else { "asUintN" };
+            let args = vec![js::Expr::int(64), exact];
+            return js::Expr::method(js::Expr::global("BigInt"), function, args);
+        }
+        if ty == IntTy::I32 {
+            return js::Expr::binary(Binary::BitOr, exact, js::Expr::int(0));
+        }
+        self.wrapped(ty, exact)
+    }
+
     /// The low bits of a number that fit into a type.
     fn wrapped(&mut self, ty: IntTy, a: js::Expr) -> js::Expr {
         let and = |a, mask| js::Expr::binary(Binary::BitAnd, a, js::Expr::int(mask));
@@ -206,10 +245,10 @@ impl<'p> Gen<'p> {
     /// `!a`, `-a`
     pub(super) fn unary(&mut self, op: UnaryOp, e: &'p Expr, a: &'p Expr) -> js::Expr {
         let value = self.value(a, Want::Read);
-        let is_safe = self.facts.proofs.is_safe(e);
+        let is_safe = self.facts.is_safe(e);
         let int = self.types.int(a.ty);
         match (op, int) {
-            (UnaryOp::Not, None) => value.not(),
+            (UnaryOp::Not, None) => value.negated(),
             (UnaryOp::Not, Some(IntTy::U64)) => {
                 let flipped = js::Expr::Unary(Unary::BitNot, Box::new(value));
                 let sixty_four = js::Expr::int(64);
@@ -357,6 +396,10 @@ impl<'p> Gen<'p> {
                     js::Expr::str(c.encode_utf8(&mut [0; 4]))
                 }
                 value => js::Expr::method(js::Expr::global("String"), "fromCodePoint", vec![value]),
+            },
+            Ty::Float32 => match value {
+                js::Expr::Num(x) => js::Expr::str(&float32_to_string(x as f32)),
+                value => self.call("float32Text", vec![value], Span::default()),
             },
             Ty::Color => self.call("hex", vec![value], Span::default()),
             Ty::Dim(Dim::Ratio) => self.call("percent", vec![value], Span::default()),

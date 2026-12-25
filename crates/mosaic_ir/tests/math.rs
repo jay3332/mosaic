@@ -95,15 +95,27 @@ fn trigonometry() {
             );
         }
     }
-    check1("atan", math::atan, f64::atan, 1.0, || r.wide(-30.0, 60.0));
-    check1("asin", math::asin, f64::asin, 2.0, || r.range(-1.0, 1.0));
-    check1("acos", math::acos, f64::acos, 2.0, || r.range(-1.0, 1.0));
+    check1("arc", math::arc, f64::atan, 1.0, || r.wide(-30.0, 60.0));
+    check1(
+        "asin",
+        math::asin,
+        |x| x.asin().to_degrees(),
+        4.0,
+        || r.range(-1.0, 1.0),
+    );
+    check1(
+        "acos",
+        math::acos,
+        |x| x.acos().to_degrees(),
+        4.0,
+        || r.range(-1.0, 1.0),
+    );
     for _ in 0..ROUNDS {
         let (y, x) = (r.wide(-20.0, 20.0), r.wide(-20.0, 20.0));
-        let (got, want) = (math::atan2(y, x), y.atan2(x));
+        let (got, want) = (math::direction(y, x), y.atan2(x));
         assert!(
             ulps(got, want) <= 2.0 + THEIR_ERROR,
-            "atan2({y:?}, {x:?}) = {got:?}, should be {want:?}"
+            "direction({y:?}, {x:?}) = {got:?}, should be {want:?}"
         );
     }
 }
@@ -158,6 +170,24 @@ fn exponentials() {
     );
 }
 
+/// Large and small sides are scaled on the way, which may not round once more.
+#[test]
+fn diagonals_are_as_exact_at_every_size() {
+    let mut r = Rng(1);
+    for _ in 0..2000 {
+        let (a, b) = (r.range(-4.0, 4.0), r.range(-4.0, 4.0));
+        let wanted = math::hypot(a, b);
+        for power in [-900, -500, 520, 1000] {
+            let scale = f64::from(power).exp2();
+            assert_eq!(
+                math::hypot(a * scale, b * scale),
+                wanted * scale,
+                "{a:?} and {b:?}, times 2^{power}"
+            );
+        }
+    }
+}
+
 #[test]
 fn exact_results() {
     for i in -30..=30 {
@@ -187,7 +217,50 @@ fn exact_results() {
         assert_eq!(math::sin_degrees(degrees), sin);
         assert_eq!(math::cos_degrees(degrees), cos);
     }
+    // Nothing is nearer: with 50 digits, they are 0.70710678118654752440… and 0.86602540378443864676….
+    let sixty = 0.866_025_403_784_438_6;
+    let of_eight = [0.0, 0.707_106_781_186_547_6, 1.0, 0.707_106_781_186_547_6];
+    let of_twelve = [0.0, 0.5, sixty, 1.0, sixty, 0.5];
+    for turn in [-720, -360, 0, 360, 3600] {
+        for i in 0..8 {
+            let expected = if i < 4 { of_eight[i] } else { -of_eight[i - 4] };
+            let degrees = f64::from(turn) + 45.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+        for i in 0..12 {
+            let expected = if i < 6 {
+                of_twelve[i]
+            } else {
+                -of_twelve[i - 6]
+            };
+            let degrees = f64::from(turn) + 30.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+    }
     assert!((math::sin_degrees(30.0) - 0.5).abs() < 2e-16);
+    for (x, asin, acos) in [
+        (0.0, 0.0, 90.0),
+        (0.5, 30.0, 60.0),
+        (-0.5, -30.0, 120.0),
+        (1.0, 90.0, 0.0),
+        (-1.0, -90.0, 180.0),
+    ] {
+        assert_eq!(math::asin(x), asin);
+        assert_eq!(math::acos(x), acos);
+    }
+    for (y, x, angle) in [
+        (0.0, 1.0, 0.0),
+        (3.0, 3.0, 45.0),
+        (1.0, 0.0, 90.0),
+        (0.1, -0.1, 135.0),
+        (0.0, -1.0, 180.0),
+        (-7.0, -7.0, -135.0),
+        (-1.0, 0.0, -90.0),
+    ] {
+        assert_eq!(math::atan2(y, x), angle);
+    }
 }
 
 #[test]
@@ -214,6 +287,8 @@ fn special_values() {
         assert!(
             (got.is_nan() && want.is_nan())
                 || (got == want && got.is_sign_negative() == want.is_sign_negative())
+                // Next to zero, the system's own functions differ from each other.
+                || (got.abs().max(want.abs()) < 1e-300 && got.is_sign_negative() == want.is_sign_negative())
                 || (want.is_finite() && want != 0.0 && ulps(got, want) <= 2.0),
             "{name} = {got:?}, should be {want:?}"
         );
@@ -222,9 +297,21 @@ fn special_values() {
         same(&format!("exp({x:?})"), math::exp(x), x.exp());
         same(&format!("ln({x:?})"), math::ln(x), x.ln());
         same(&format!("cbrt({x:?})"), math::cbrt(x), x.cbrt());
-        same(&format!("atan({x:?})"), math::atan(x), x.atan());
-        same(&format!("asin({x:?})"), math::asin(x), x.asin());
-        same(&format!("acos({x:?})"), math::acos(x), x.acos());
+        same(
+            &format!("atan({x:?})"),
+            math::atan(x),
+            x.atan().to_degrees(),
+        );
+        same(
+            &format!("asin({x:?})"),
+            math::asin(x),
+            x.asin().to_degrees(),
+        );
+        same(
+            &format!("acos({x:?})"),
+            math::acos(x),
+            x.acos().to_degrees(),
+        );
         if x.abs() < 1e15 || !x.is_finite() {
             same(&format!("sin({x:?})"), math::sin(x), x.sin());
             same(&format!("cos({x:?})"), math::cos(x), x.cos());
@@ -236,7 +323,7 @@ fn special_values() {
             same(
                 &format!("atan2({x:?}, {y:?})"),
                 math::atan2(x, y),
-                x.atan2(y),
+                x.atan2(y).to_degrees(),
             );
             same(&format!("pow({x:?}, {y:?})"), math::pow(x, y), x.powf(y));
             same(

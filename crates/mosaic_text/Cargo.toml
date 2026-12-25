@@ -70,6 +70,10 @@ name = "core_text"
 required-features = ["shaping"]
 
 [[test]]
+name = "chromium"
+required-features = ["shaping"]
+
+[[test]]
 name = "editing"
 required-features = ["fonts"]
 
@@ -79,6 +83,14 @@ required-features = ["fonts"]
 
 [[test]]
 name = "layout"
+required-features = ["fonts"]
+
+[[test]]
+name = "punctuation"
+required-features = ["shaping"]
+
+[[test]]
+name = "strange"
 required-features = ["fonts"]
 
 [lints]

@@ -1,0 +1,37 @@
+//! The look of the app: ink on paper, so that the pictures have the colors, and violet in the titles.
+
+export theme Ink {
+  look {
+    hue = 300.0
+    accent_hue = 300.0
+    vividness = 0.85
+    tint = 0.7
+    roundness = 1.35
+    density = 1.05
+    depth = 0.8
+    title_font = "system_rounded"
+  }
+  color {
+    // Buttons and what is chosen are nearly black, or nearly white when it is dark. Violet stays for links and the ring of the focus.
+    accent = if look.dark { neutral(0.95, 0.006) } else { neutral(0.235, 0.02) }
+    accent_strong = if look.dark { neutral(1.0, 0.0) } else { neutral(0.35, 0.03) }
+    accent_soft = if look.dark { neutral(0.29, 0.02) } else { neutral(0.94, 0.012) }
+    on_accent_soft = color.text
+    /// Both ends of the colors of a title.
+    title_from: Color = if look.dark { tone(0.86, 0.10) } else { tone(0.42, 0.20) }
+    title_to: Color = if look.dark { tone(0.70, 0.19) } else { tone(0.59, 0.21) }
+    on_title_from: Color = color.title_from.readable()
+  }
+  font {
+    title = Font("system_rounded", size: 32px, line: 38px, weight: 600, tracking: -0.6px)
+    heading = Font("system_rounded", size: 19px, line: 26px, weight: 600, tracking: -0.1px)
+    /// Names on the pictures of places.
+    place: Font = Font("system_rounded", size: 17px, line: 21px, weight: 650, tracking: 0.2px)
+    /// Small words above a name, in capitals.
+    above: Font = Font(look.font, size: 11px, line: 16px, weight: 600, tracking: 0.6px)
+  }
+  space {
+    /// Between the content and the sides of a narrow window.
+    gutter: px = 20px
+  }
+}

@@ -27,6 +27,10 @@ pub struct Seen {
     pub calls: usize,
     /// The context is lost at this call. From then on nothing has an effect, as with a driver.
     pub lost_at: Option<usize>,
+    /// The pipeline after so many is refused, as by a driver that doesn't like its shader.
+    pub refuse: Option<usize>,
+    /// Size and pixels of the window when it was shown last, if anything was painted there.
+    pub shown: Option<(u32, u32, Vec<u32>)>,
 }
 
 impl Seen {
@@ -52,6 +56,8 @@ pub struct Checked {
     inner: Box<dyn Device>,
     info: Info,
     pass: Option<Pass>,
+    /// Size of the window, if it was painted on since it was shown.
+    window: Option<(u32, u32)>,
     seen: Rc<RefCell<Seen>>,
 }
 
@@ -63,6 +69,7 @@ impl Checked {
             inner,
             info,
             pass: None,
+            window: None,
             seen,
         }
     }
@@ -87,7 +94,7 @@ impl Checked {
         seen.most = seen.most.max(seen.bytes());
     }
 
-    fn size(&self, target: Target) -> IRect {
+    fn room(&self, target: Target) -> IRect {
         let (width, height) = match target {
             Target::Window(width, height) => (width, height),
             Target::Texture(t) => {
@@ -96,6 +103,12 @@ impl Checked {
             }
         };
         IRect::new(0, 0, width as i32, height as i32)
+    }
+
+    fn notice(&mut self, target: Option<Target>) {
+        if let Some(Target::Window(width, height)) = target {
+            self.window = Some((width, height));
+        }
     }
 
     fn noise(&mut self, texture: Texture, info: &TextureInfo) {
@@ -182,13 +195,20 @@ impl Device for Checked {
         texture
     }
 
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)> {
+        if self.is_gone() {
+            return None;
+        }
+        self.inner.size(texture)
+    }
+
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
         if self.is_gone() {
             return;
         }
         assert!(self.pass.is_none(), "written during a pass");
         assert!(
-            self.size(Target::Texture(texture)).contains(&area),
+            self.room(Target::Texture(texture)).contains(&area),
             "{area:?}"
         );
         self.inner.write_texture(texture, level, area, data);
@@ -217,6 +237,16 @@ impl Device for Checked {
         if self.is_gone() {
             return Err("the context is lost".into());
         }
+        let made = self.seen.borrow().pipelines;
+        if self
+            .seen
+            .borrow_mut()
+            .refuse
+            .take_if(|n| *n == made)
+            .is_some()
+        {
+            return Err("this shader is too difficult".into());
+        }
         let made = self.inner.pipeline(info);
         self.seen.borrow_mut().pipelines += 1;
         self.ok("pipeline");
@@ -237,7 +267,7 @@ impl Device for Checked {
             return;
         }
         assert!(self.pass.is_none(), "a pass inside of another one");
-        let all = self.size(pass.target);
+        let all = self.room(pass.place().expect("colors or distances"));
         assert!(all.contains(&pass.area), "{pass:?} on {all:?}");
         if pass.load == Load::Discard {
             // As undefined as it gets.
@@ -249,6 +279,7 @@ impl Device for Checked {
             self.inner.begin(pass);
         }
         self.pass = Some(*pass);
+        self.notice(pass.target);
         self.ok("begin");
     }
 
@@ -266,7 +297,11 @@ impl Device for Checked {
             let mut seen = self.seen.borrow_mut();
             for t in draw.textures.iter().flatten() {
                 assert!(seen.textures.contains_key(t), "a texture that is gone");
-                assert_ne!(pass.target, Target::Texture(*t), "it reads what it paints");
+                assert_ne!(
+                    pass.place(),
+                    Some(Target::Texture(*t)),
+                    "it reads what it paints"
+                );
             }
             for (b, _) in draw.buffers {
                 assert!(seen.buffers.contains_key(b), "a buffer that is gone");
@@ -292,10 +327,11 @@ impl Device for Checked {
         }
         assert!(self.pass.is_none(), "a copy during a pass");
         assert_ne!(from, to);
-        assert!(self.size(from).contains(&area), "{area:?}");
+        assert!(self.room(from).contains(&area), "{area:?}");
         let there = IRect::new(at.0, at.1, area.width() as i32, area.height() as i32);
-        assert!(area.is_empty() || self.size(to).contains(&there));
+        assert!(area.is_empty() || self.room(to).contains(&there));
         self.inner.copy(from, area, to, at);
+        self.notice(Some(to));
         self.ok("copy");
     }
 
@@ -311,6 +347,12 @@ impl Device for Checked {
     fn submit(&mut self) {
         if self.is_gone() {
             return;
+        }
+        if let Some((width, height)) = self.window.take() {
+            let all = IRect::new(0, 0, width as i32, height as i32);
+            let pixels = self.inner.read(Target::Window(width, height), all);
+            self.ok("read of the window");
+            self.seen.borrow_mut().shown = Some((width, height, pixels));
         }
         self.inner.submit();
         self.ok("submit");

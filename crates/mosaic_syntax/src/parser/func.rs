@@ -15,8 +15,24 @@ pub(super) struct Modifiers {
     pub(super) is_mutating: bool,
     pub(super) is_pure: bool,
     pub(super) is_intrinsic: bool,
+    /// `private` is in front, or can still be.
+    pub(super) hiding: Hiding,
     /// Where the first one starts.
     pub(super) start: Option<u32>,
+}
+
+/// What `private` in front of a member means.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Hiding {
+    /// Nobody else sees the member anyway.
+    #[default]
+    Needless,
+    /// Whoever has the type needs all of it, as of a trait.
+    Impossible,
+    /// It can be written, and isn't.
+    Open,
+    /// It is written.
+    Private,
 }
 
 impl Parser<'_> {
@@ -33,6 +49,10 @@ impl Parser<'_> {
                 T::Mutating => &mut found.is_mutating,
                 T::Pure => &mut found.is_pure,
                 T::Intrinsic => &mut found.is_intrinsic,
+                T::Private => {
+                    self.late_private(&mut found);
+                    continue;
+                }
                 _ => return found,
             };
             let again = std::mem::replace(flag, true);
@@ -73,31 +93,52 @@ impl Parser<'_> {
             })
             .collect();
         let word = self.slice(first);
+        // What all values have in common is something else than what each one has.
+        let is_static = words.iter().any(|w| self.slice(*w) == "static");
+        let is_shared = is_static && matches!(self.slice(self.tok.span), "computed" | "var");
+        let status = if is_shared {
+            FixStatus::Likely
+        } else {
+            FixStatus::Certain
+        };
         self.report(
             Diagnostic::error(
                 "syntax.modifier",
                 first,
                 format!("only functions can be `{word}`"),
             )
-            .fix_edits(FixStatus::Certain, format!("remove `{word}`"), edits),
+            .fix_edits(status, format!("remove `{word}`"), edits),
         );
     }
 
     /// `func f<T>(x: T) -> U needs { a } { … }`, at a modifier or `func`.
     pub(super) fn func(&mut self, docs: Option<String>, modifiers: Modifiers) -> Func {
         let modifiers = self.modifiers(modifiers);
-        let start = modifiers.start.unwrap_or(self.tok.span.start);
+        let mut start = modifiers.start.unwrap_or(self.tok.span.start);
+        if modifiers.hiding == Hiding::Private {
+            start = self.with_private(start);
+        }
         self.expect(T::Func);
         self.func_after_word(docs, modifiers, start)
+    }
+
+    /// Where the `private` in front of `start` begins, or `start` if there is none.
+    pub(super) fn with_private(&self, start: u32) -> u32 {
+        let at = self.tokens.partition_point(|t| t.span.start < start);
+        let before = at.checked_sub(1).map(|at| self.tokens[at]);
+        before
+            .filter(|t| t.kind == T::Private)
+            .map_or(start, |t| t.span.start)
     }
 
     /// A function after `func`.
     pub(super) fn func_after_word(
         &mut self,
         docs: Option<String>,
-        modifiers: Modifiers,
+        mut modifiers: Modifiers,
         start: u32,
     ) -> Func {
+        let word = self.prev.span;
         let name = if self.tok.kind.is_word() && self.same_line() {
             // After `func` every word is a name: `func is(key: NamedKey)` is called `k.is(.enter)`.
             let name = self.ident();
@@ -107,12 +148,12 @@ impl Parser<'_> {
             self.expected("a name after `func`");
             self.missing_ident()
         };
-        let generics = self.generics();
+        let mut generics = self.generics();
         let params = if self.at(T::LParen) && self.same_line() {
             self.params()
         } else {
             if !name.name.is_empty() {
-                self.missing_params();
+                self.missing_params("function");
             }
             Vec::new()
         };
@@ -123,6 +164,10 @@ impl Parser<'_> {
             needs = self.needs();
             needs_span = Some(self.span_from(start));
         }
+        if self.at(T::Async) && self.same_line() {
+            self.async_after(word);
+            modifiers.is_async = true;
+        }
         if self.at(T::Ident) {
             self.throws();
         }
@@ -130,14 +175,26 @@ impl Parser<'_> {
             self.colon_result();
         }
         let ret = if self.eat(T::Arrow) {
-            Some(self.beside(|p| p.ty_after("`->`")))
+            let ty = self.beside(|p| p.ty_after("`->`"));
+            if let Some(needs) = needs_span {
+                self.needs_before_result(needs);
+            }
+            Some(ty)
         } else {
             None
         };
         if self.at(T::Needs) {
             let start = self.tok.span.start;
-            needs.extend(self.needs());
-            needs_span = Some(self.span_from(start));
+            let more = self.needs();
+            let span = self.span_from(start);
+            if let Some(first) = needs_span {
+                self.second_needs(first, span);
+            }
+            needs.extend(more);
+            needs_span = needs_span.or(Some(span));
+        }
+        if self.at(T::Where) && self.same_line() {
+            self.bounds_after(&mut generics);
         }
         let body = match self.tok.kind {
             T::Eq => {
@@ -163,6 +220,7 @@ impl Parser<'_> {
         };
         Func {
             docs,
+            is_private: modifiers.hiding == Hiding::Private,
             span: self.span_from(start),
             is_async: modifiers.is_async,
             is_static: modifiers.is_static,

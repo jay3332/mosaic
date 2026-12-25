@@ -69,7 +69,7 @@ mod sys;
 pub use app::{App, Appearance, Event, Notice, Options, RequestId, Shell, Target, Waker};
 pub use caps::{Capabilities, Graphics};
 pub use color::Depth;
-pub use input::{Item, Mouse, Parser, Reply};
+pub use input::{Item, Missing, Mouse, Parser, Reply};
 pub use run::run;
 pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 
@@ -77,4 +77,9 @@ pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 /// nothing if [`run`] doesn't run.
 pub fn restore() {
     sys::restore();
+}
+
+/// How far the clocks on this computer are ahead of UTC at a time, both in ms. The time counts from 1970.
+pub fn utc_offset(at: f64) -> f64 {
+    sys::utc_offset(at)
 }

@@ -22,6 +22,13 @@ export struct Path {
     commands.push(.cubic(control1, control2, p))
   }
   mutating func close() { commands.push(.close) }
+
+  /// Reads the `d` of a path in SVG, such as `M4 12h16`, with every command that SVG has. Arcs become curves. Gives `none` for anything
+  /// else, also when only the end is wrong. The numbers become `px`, so `scale` a canvas to draw it larger.
+  static func parse(text: string) -> Path? {
+    var reader = PathReader(text, text.chars())
+    return reader.path()
+  }
 }
 /// One step of a [Path].
 export enum PathCommand {
@@ -30,6 +37,213 @@ export enum PathCommand {
   case quad(Point, Point)
   case cubic(Point, Point, Point)
   case close
+}
+
+/// Goes through the text of a path.
+struct PathReader {
+  text: string
+  chars: List<char>
+  at: int = 0
+
+  mutating func path() -> Path? {
+    var path = Path()
+    // Where the last command ended, where its part of the path began, and its last control point.
+    var from = Point.zero
+    var start = Point.zero
+    var control = Point.zero
+    var last = ' '
+    skip()
+    while at < chars.count {
+      var letter = chars[at]
+      at += 1
+      skip()
+      if last == ' ' && letter != 'M' && letter != 'm' { return none }
+      while true {
+        let is_relative = letter >= 'a'
+        let base = if is_relative { from } else { Point.zero }
+        var kind = letter
+        match letter {
+          case 'M' | 'm' {
+            kind = 'M'
+            from = point(base)?
+            start = from
+            path.move_to(from)
+            // More points after it are lines.
+            letter = if is_relative { 'l' } else { 'L' }
+          }
+          case 'L' | 'l' {
+            from = point(base)?
+            path.line_to(from)
+          }
+          case 'H' | 'h' {
+            from = Point(base.x + number()? * 1px, from.y)
+            path.line_to(from)
+          }
+          case 'V' | 'v' {
+            from = Point(from.x, base.y + number()? * 1px)
+            path.line_to(from)
+          }
+          case 'C' | 'c' | 'S' | 's' {
+            kind = 'C'
+            let first = if letter == 'C' || letter == 'c' {
+              point(base)?
+            } else if last == 'C' {
+              from.plus(from.minus(control))
+            } else {
+              from
+            }
+            control = point(base)?
+            from = point(base)?
+            path.cubic_to(first, control, from)
+          }
+          case 'Q' | 'q' | 'T' | 't' {
+            kind = 'Q'
+            control = if letter == 'Q' || letter == 'q' {
+              point(base)?
+            } else if last == 'Q' {
+              from.plus(from.minus(control))
+            } else {
+              from
+            }
+            from = point(base)?
+            path.quad_to(control, from)
+          }
+          case 'A' | 'a' {
+            let rx = number()?
+            let ry = number()?
+            let turn = number()? * 1deg
+            let is_large = flag()?
+            let is_clockwise = flag()?
+            let end = point(base)?
+            path.commands =
+              path.commands.concat(arc_curves(from, end, rx.abs(), ry.abs(), turn, is_large, is_clockwise))
+            from = end
+          }
+          case 'Z' | 'z' {
+            path.close()
+            from = start
+          }
+          case _ { return none }
+        }
+        last = kind
+        if letter == 'Z' || letter == 'z' || !has_number() { break }
+      }
+    }
+    return path
+  }
+
+  mutating func skip() {
+    while at < chars.count {
+      match chars[at] {
+        case ' ' | ',' | '\n' | '\r' | '\t' | '\u{c}' { at += 1 }
+        case _ { return }
+      }
+    }
+  }
+  func has_number() -> bool {
+    if at >= chars.count { return false }
+    let c = chars[at]
+    return c.is_digit() || c == '.' || c == '-' || c == '+'
+  }
+  mutating func point(base: Point) -> Point? {
+    let x = number()?
+    let y = number()?
+    return Point(base.x + x * 1px, base.y + y * 1px)
+  }
+  /// One digit, which needs no space after it.
+  mutating func flag() -> bool? {
+    if at >= chars.count || (chars[at] != '0' && chars[at] != '1') { return none }
+    let is_on = chars[at] == '1'
+    at += 1
+    skip()
+    return is_on
+  }
+  mutating func number() -> float? {
+    let from = at
+    skip_sign()
+    let digits = skip_digits()
+    var decimals = 0
+    if at < chars.count && chars[at] == '.' {
+      at += 1
+      decimals = skip_digits()
+    }
+    if digits + decimals == 0 { return none }
+    let end = at
+    if at < chars.count && (chars[at] == 'e' || chars[at] == 'E') {
+      at += 1
+      skip_sign()
+      if skip_digits() == 0 { at = end }
+    }
+    let value = float.parse(text.slice(from, at))?
+    skip()
+    return if value.abs() < float.infinity { value } else { none }
+  }
+  mutating func skip_sign() {
+    if at < chars.count && (chars[at] == '-' || chars[at] == '+') { at += 1 }
+  }
+  mutating func skip_digits() -> int {
+    let from = at
+    while at < chars.count && chars[at].is_digit() { at += 1 }
+    return at - from
+  }
+}
+
+/// Part of an ellipse as curves, by appendix B.2.4 of SVG 2.
+func arc_curves(
+  from: Point,
+  end: Point,
+  rx: float,
+  ry: float,
+  turn: deg,
+  is_large: bool,
+  is_clockwise: bool,
+) -> List<PathCommand> {
+  if from == end { return [] }
+  let (sin, cos) = (turn.sin(), turn.cos())
+  // Half of the way back, where the ellipse is a circle with a radius of 1.
+  let dx = (from.x - end.x) / 2px
+  let dy = (from.y - end.y) / 2px
+  var x = (cos * dx + sin * dy) / rx
+  var y = (cos * dy - sin * dx) / ry
+  let square = x * x + y * y
+  // Without a radius, or with one that is much too large, it is a line.
+  if !(rx > 0.0 && ry > 0.0 && square > 1e-30 && square < float.infinity) { return [.line(end)] }
+  // An ellipse that is too small to reach both grows.
+  let growth = max(square.sqrt(), 1.0)
+  x /= growth
+  y /= growth
+  let away = max(1.0 / square - 1.0, 0.0).sqrt() * if is_large == is_clockwise { -1.0 } else { 1.0 }
+  let (cx, cy) = (away * y, -away * x)
+  let (wide, high) = (rx * growth, ry * growth)
+  let place = (x: float, y: float) => {
+    let (right, down) = ((cx + x) * wide, (cy + y) * high)
+    let middle = Point((from.x + end.x) / 2.0, (from.y + end.y) / 2.0)
+    return Point(middle.x + (cos * right - sin * down) * 1px, middle.y + (sin * right + cos * down) * 1px)
+  }
+  let begin = (y - cy).atan2(x - cx)
+  var sweep = (-y - cy).atan2(-x - cx) - begin
+  if is_clockwise && sweep < 0deg { sweep += 360deg }
+  if !is_clockwise && sweep > 0deg { sweep -= 360deg }
+  // Each curve covers up to an eighth of the ellipse, so that nobody sees that it isn't one.
+  let count = max(((sweep / 45deg).abs() - 0.000001).ceil(), 1)
+  let step = sweep / float(count)
+  let handle = 4.0 / 3.0 * (step / 4.0).tan()
+  var curves: List<PathCommand> = []
+  var (s, c) = (begin.sin(), begin.cos())
+  for i in 1..count {
+    let angle = begin + step * float(i)
+    let (next_s, next_c) = (angle.sin(), angle.cos())
+    // The end is given, so it is reached exactly.
+    let to = if i == count { end } else { place(next_c, next_s) }
+    curves.push(.cubic(
+      place(c - handle * s, s + handle * c),
+      place(next_c + handle * next_s, next_s - handle * next_c),
+      to,
+    ))
+    s = next_s
+    c = next_c
+  }
+  return curves
 }
 
 /// What a `draw` paints on. Later calls cover earlier ones.
@@ -56,6 +270,37 @@ export extend Canvas {
   intrinsic func rotate(by: deg)
   intrinsic func scale(by: float)
   intrinsic func clip(rect: Rect, radius: px = 0px)
+}
+
+/// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.
+func paint_pixels(canvas: Canvas, size: Size, pixel: (Point, Size) -> Color) {
+  let columns = (size.width / 1px).ceil()
+  if columns < 1 { return }
+  for row in 0..<(size.height / 1px).ceil() {
+    let top = 1px * row
+    let bottom = min(top + 1px, size.height)
+    let y = (top + bottom) / 2
+    // Neighbors of the same color are one rectangle.
+    var start = 0px
+    var color = pixel(Point(min(1px, size.width) / 2, y), size)
+    for column in 1..<columns {
+      let left = 1px * column
+      let next = pixel(Point((left + min(left + 1px, size.width)) / 2, y), size)
+      if next != color {
+        canvas.fill_rect(Rect(start, top, left - start, bottom - top), color)
+        start = left
+        color = next
+      }
+    }
+    canvas.fill_rect(Rect(start, top, size.width - start, bottom - top), color)
+  }
+}
+
+/// What is behind an effect, as its `pixel` gets it. Nothing else has this type, which isn't the view [Layer].
+intrinsic type Layer
+export extend Layer {
+  /// The color at a position of the drawing. Outside of it, the color at the nearest edge.
+  intrinsic func at(p: Point) -> Color
 }
 
 /// The size a `layout` may use. A side without a limit is `px.unlimited`.

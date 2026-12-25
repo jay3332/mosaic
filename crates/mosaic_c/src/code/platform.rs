@@ -18,7 +18,7 @@ const ACTS: Fx = Fx {
     sees: true,
     ..Fx::NONE
 };
-const SEES: Fx = Fx {
+pub(crate) const SEES: Fx = Fx {
     sees: true,
     ..Fx::NONE
 };
@@ -27,7 +27,6 @@ const SEES: Fx = Fx {
 const NOW: &[(&str, &str, Fx)] = &[
     ("clipboard.write_text", "mos_clipboard_write_text", ACTS),
     ("clock.now", "mos_clock_now", SEES),
-    ("clock.utc_offset", "mos_clock_utc_offset", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
@@ -38,12 +37,14 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("window.close", "mos_window_close", ACTS),
     ("window.open_url", "mos_window_open_url", ACTS),
     ("window.set_title", "mos_window_set_title", ACTS),
+    ("zone_offset", "mos_clock_utc_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clock.frame", "mos_clock_frame", "double"),
+    ("files.changed", "mos_files_changed", "uint8_t"),
     ("files.choose", "mos_files_choose", "mos_drop_items"),
     ("files.list", "mos_files_list", "mos_file_names"),
     ("files.read", "mos_files_read", "mos_file_text"),
@@ -58,12 +59,19 @@ const LATER: &[(&str, &str, &str)] = &[
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
     ("notifications.show", "mos_notifications_show", "bool"),
-    ("share.send", "mos_share_send", "bool"),
+    ("share.send", "mos_share_send", "uint8_t"),
+    ("storage.changed", "mos_storage_changed", "uint8_t"),
 ];
 
 impl Cx<'_> {
     /// `T_op_kind`
     pub(crate) fn define_operation(&self, out: &mut Pieces, ty: TyId) {
+        let kind = self.operation_kind(ty);
+        if self.is_unit(ty) || self.is_never(ty) {
+            return out.push(&format!(
+                "static const mos_task_kind {kind} = MOS_OP_KIND_VOID;\n"
+            ));
+        }
         let mut needs = Needs::default();
         let name = self.ty(&mut needs, ty).to_owned();
         let drop = if self.layouts.get(ty).counted {
@@ -74,9 +82,16 @@ impl Cx<'_> {
         };
         out.need_all(self, &needs);
         out.push(&format!(
-            "static const mos_task_kind {}_op_kind = MOS_OP_KIND({name}, {drop});\n",
-            self.op_name(ty, Op::Read).trim_end_matches("_read")
+            "static const mos_task_kind {kind} = MOS_OP_KIND({name}, {drop});\n"
         ));
+    }
+
+    /// `int_op_kind`: the kind of the operations that give this type.
+    pub(crate) fn operation_kind(&self, ty: TyId) -> String {
+        format!(
+            "{}_op_kind",
+            self.op_name(ty, Op::Read).trim_end_matches("_read")
+        )
     }
 
     /// The function that ends a result which nobody takes.
@@ -163,7 +178,8 @@ impl<'p> Fun<'_, 'p> {
                     ..Val::one(format!("({ty}){{mos_clock_now()}}"), fx)
                 }
             }
-            "clock.utc_offset" => {
+            // The number of the time zone only says when to ask again.
+            "zone_offset" => {
                 let at = &vals[0];
                 let ms = if at.is_place {
                     at.member("ms")
@@ -268,10 +284,7 @@ impl<'p> Fun<'_, 'p> {
         let base = self.cx.layouts.base(ty);
         self.need(Item::Operation(base));
         let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
-        let kind = format!(
-            "{}_op_kind",
-            self.cx.op_name(base, Op::Read).trim_end_matches("_read")
-        );
+        let kind = self.cx.operation_kind(base);
         let (op, _) = self.temp();
         self.declared += 1;
         if c_type != library {

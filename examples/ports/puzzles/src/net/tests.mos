@@ -1,0 +1,267 @@
+//! Tests of Net.
+
+import frame.midend.{Midend, opened}
+import frame.puzzle.{Input, Spot}
+import frame.random.{Random}
+import frame.saving.{SaveError, game_from, save_text}
+import icons.{net_icon}
+import net.make.{loops, network}
+import net.net.{Net, NetHand}
+import net.params.{NetParams}
+import net.solver.{solved}
+import net.tiles.{Field, locked, wires}
+
+type Game = Midend<NetParams, Net, NetHand>
+
+/// The test cases that the original names above its solver, with the puzzles they have to give.
+const first_note: string =
+  "5eaade1bd222664436d5e2965c12656b1129dd825219e3274d558d5eb2dab5da18898e571d5a2987be79746b"
+  + "d95726c597447d6da96188c513add829da7681da954db113d3cd244"
+const second_note: string =
+  "b7125b1aec598eb31bd58d82572bc11494e5dee4e8db2bdd29b88d41a16bdd996d2996ddec8c83741a1e8674"
+  + "e78328ba71737b8894a9271b1cd1399453d1952e43951d9b712822e"
+/// 1200 tiles, with a place where long loops have to be seen.
+const third_note: string =
+  "255989d14cdd185deaa753a93821a12edc1ab97943ac127e2685d7b8b3c48861b2192416139212b316eddd35"
+  + "de43714ebc7628d753db32e596284d9ec52c5a7dc1b4c811a655117d16dc28921b2b4161352cab1d89d18bc8"
+  + "36b8b891d55ea4622a1251861b5bc9a8aa3e5bcd745c95229ca6c3b5e21d5832d397e917325793d7eb442dc3"
+  + "51b2db2a52ba8e1651642275842d8871d5534aabc6d5b741aaa2d48ed2a7dbbb3151ddb49d5b9a7ed1ab98ee"
+  + "75d613d656dbba347bc514c84556b43a9bc65a3256ead792488b862a9d2a8a39b4255a4949ed7dbd79443292"
+  + "521265896b4399c95ede89d7c8c797a6a57791a849adea489359a158aa12e5dacce862b8333b7ebea7d344d1"
+  + "a3c53198864b73a9dedde7b663abb1b539e1e8853b1b7edb14a2a17ebaae4dbe63598a2e7e9a2dbdad415bc1"
+  + "d8cb88cbab5a8c82925732cd282e641ea3bd7d2c6e776de9117a26be86deb7c82c89524b122cb9397cd1acd2"
+  + "284e744ea62b9279bae85479ababe315c3ac29c431333395b24e6a1e3c43a2da42d4dce84aadd5b154aea555"
+  + "eaddcbd6e527d228c19388d9b424d94214555a7edbdeebe569d4a56dc51a86bd9963e377bb74752bd5eaa576"
+  + "1ba545e297b62a1bda46ab4aee423ad6c661311783cc18786d4289236563cb4a75ec67d481c14814994464cd"
+  + "1b87396dee63e5ab6e952cc584baa1d4c47cb557ec84dbb63d487c8728118673a166846dd3a4ebc23d6cb9c5"
+  + "827d96b4556e91899db32b517eda815ae271a8911bd745447121dc8d321557bc2a435ebec1bbac35b1a29166"
+  + "9451174e6aa2218a4a9c5a6ca31ebc45d84e3a82c121e9ced7d55e9a"
+
+test "the seeds in the notes of the original make its networks" {
+  let field = Field(w: 13, h: 11)
+  expect network(field, true, false, 0.0, Random.from("12300")).desc == first_note
+  expect network(field, true, false, 0.0, Random.from("507896411361192")).desc == second_note
+}
+
+test "a network of 1200 tiles comes out the same, too" {
+  let big = Field(w: 48, h: 25)
+  expect network(big, true, false, 0.0, Random.from("820543338195187")).desc == third_note
+}
+
+test "networks that were changed until one solution was left are those of the original, too" {
+  // Worked out from the C code. The first field is given up once, and a new one grows.
+  let small = network(Field(w: 5, h: 5), true, true, 0.0, Random.from("2"))
+  expect small.desc == "834c99286d43beb4ecb1472d1"
+  expect small.solution == "8349c6816b43dd71d6b41e174"
+  let middle = network(Field(w: 7, h: 7), false, true, 0.0, Random.from("0"))
+  expect middle.desc == "83c27a369d4e8541bdb826ee774123c1566d63ad7122d127c"
+  expect middle.solution == "89c1d5c36b4b4a88bd74237ebd488962a96b6957e82174176"
+}
+
+test "the solver leaves open what the notes call ambiguous" {
+  let start = Net.start(NetParams(w: 13, h: 11, wrapping: true), first_note)
+  let (verdict, tiles) = solved(start.field, start.tiles, [], true)
+  expect verdict == .open
+  let open = tiles.count_where(t => t & locked == 0)
+  expect open > 0 && open < 30
+}
+
+test "every preset gives networks with one solution, found without guessing" {
+  for p in NetParams.presets() {
+    let field = Field(w: p.w, h: p.h)
+    for seed in 0..<(if p.w < 9 { 12 } else { 4 }) {
+      let made = network(field, p.wrapping, true, 0.0, Random.from("$seed"))
+      expect Net.desc_fault(p, made.desc) == none
+      let start = Net.start(p, made.desc)
+      expect !start.is_connected()
+      expect loops(field, start.tiles, start.barriers, false).all(l => l == 0)
+      expect start.tiles.all(t => wires(t) > 0 && wires(t) < 4)
+      // It isn't told the solution, and finds the same one.
+      let (verdict, tiles) = solved(field, start.tiles, start.barriers, start.wrapping)
+      expect verdict == .solved
+      let known = Net.start(p, made.solution).tiles
+      expect tiles == known.map(t => t | locked)
+      expect start.with(tiles: tiles).is_connected()
+    }
+  }
+}
+
+test "more barriers on the same seed are the same puzzle with more hints" {
+  let start = (share: float) => {
+    let p = NetParams(w: 7, h: 7, barriers: share)
+    return Net.start(p, network(Field(w: 7, h: 7), false, true, share, Random.from("hint")).desc)
+  }
+  let few = start(0.1)
+  let many = start(0.5)
+  expect few.tiles == many.tiles
+  expect few.barriers != many.barriers
+  expect few.barriers.zip(many.barriers).all(b => b.0 & b.1 == b.0)
+}
+
+test "the saved game of the original's icon opens" {
+  let opened: Result<Game, SaveError> = game_from(net_icon)
+  let .ok(game) = opened else { panic("the file should open") }
+  expect save_text(game) == net_icon
+  expect game.position.status(game.hand) == "Active: 14/25"
+  expect !game.position.is_solved()
+}
+
+test "parameters" {
+  let p = NetParams.standard().decoded("13x11wb0.25a")
+  expect p == NetParams(w: 13, h: 11, wrapping: true, is_unique: false, barriers: 0.25)
+  expect p.encoded(true) == "13x11wb0.25a"
+  expect p.encoded(false) == "13x11w"
+  expect NetParams.standard().decoded("7").encoded(true) == "7x7"
+  // How it is made stays when a text says nothing about it, but what it looks like doesn't.
+  expect p.decoded("5x5").encoded(true) == "5x5b0.25a"
+  expect p.with_settings(p.settings()) == p
+  expect NetParams.presets()[9].title() == "13x11 wrapping"
+  let fault = (text: string) => NetParams.standard().decoded(text).fault(true)
+  expect fault("0x5") == "Width and height must both be greater than zero"
+  expect fault("1x1") == "At least one of width and height must be greater than one"
+  expect fault("99999x99999") == "Width times height must not be unreasonably large"
+  expect fault("50x50") == none
+  expect fault("51x50") == "More than 2500 tiles take too long to make"
+  expect NetParams.standard().decoded("51x50").fault(false) == none
+  expect fault("5x5b1.5") == "Barrier probability may not be greater than 1"
+  expect fault("2x5w") == "No wrapping puzzle with a width or height of 2 can have a unique solution"
+  expect fault("2x5wa") == none
+  expect NetParams.standard().decoded("2x5w").fault(false) == none
+}
+
+test "descriptions with mistakes" {
+  let p = NetParams(w: 2, h: 2)
+  expect Net.desc_fault(p, "1vhAb4") == none
+  expect Net.desc_fault(p, "123") == "Game description shorter than expected"
+  expect Net.desc_fault(p, "12345") == "Game description longer than expected"
+  expect Net.desc_fault(p, "12g4") == "Game description contained unexpected character"
+}
+
+/// Three tiles in a row: an end, a straight one that lies wrong, and an end.
+func row() -> Net = Net.start(NetParams(w: 3, h: 1), "1a4")
+
+test "a turn solves it" {
+  let start = row()
+  expect start.status(start.hand("")) == "Active: 1/3"
+  let next = start.after("A1,0") ?? panic("a move")
+  expect next.is_solved()
+  expect next.quarters == 1
+  expect next.status(next.hand("")) == ""
+  expect !next.was_helped()
+  expect start.flash(next) == 490ms
+  expect start.motion(start.hand(""), next, true) == 130ms
+  expect next.motion(start.hand(""), start, false) == 130ms
+  // Once it is done, it stays done, but the line counts again.
+  let worse = next.after("C2,0") ?? panic("a move")
+  expect worse.is_solved()
+  expect worse.status(worse.hand("")) == "Active: 2/3"
+}
+
+test "wrong texts are no moves" {
+  for text in ["", "A", "A1", "A3,0", "A0,-1", "X0,0", "A0,0+"] { expect row().after(text) == none }
+  let mixed = row().after("J;A0,0;L2,0") ?? panic("a move")
+  expect mixed.tiles == [2, 10, 4 | locked]
+  expect mixed.quarters == 0
+}
+
+test "solving goes from where the tiles are now" {
+  let start = row()
+  let now = start.after("L0,0") ?? panic("a move")
+  expect start.solve(now, "154") == .ok("S;A1,0;L1,0;L2,0")
+  // Without a known solution, the solver finds it.
+  let again = start.solve(start, none)
+  expect again == .ok("S;L0,0;A1,0;L1,0;L2,0")
+  let solved = start.after("S;L0,0;A1,0;L1,0;L2,0") ?? panic("a move")
+  expect solved.is_solved()
+  expect start.flash(solved) == 0s
+  expect solved.was_helped()
+  // A straight tile that is right already gets the half turn that the original writes.
+  let right_already = Net.start(NetParams(w: 3, h: 1), "154")
+  expect right_already.solve(right_already, "154") == .ok("S;L0,0;F1,0;L1,0;L2,0")
+  let dead = Net.start(NetParams(w: 2, h: 1), "3f")
+  expect dead.solve(dead, none) == .error("No solution exists for this puzzle")
+}
+
+test "a solution from a file may be too long or too short, and a wrong one is told" {
+  let p = NetParams(w: 3, h: 1)
+  for (text, solves) in [("1541", true), ("15", true), ("", false), ("999", false), ("x", false)] {
+    var game: Game = opened(p, p, "1a4")
+    game.solution = text
+    expect game.solve() == if solves { none } else { "Solve operation failed" }
+    expect game.position.is_solved() == solves
+  }
+}
+
+test "a field that barriers close all round doesn't go on" {
+  let p = NetParams(w: 2, h: 1, wrapping: true)
+  expect Net.start(p, "14").wrapping
+  expect !Net.start(p, "1h4vh").wrapping
+}
+
+/// The middle of the tile in this column and row, in pixels.
+func at(column: int, row: int, dx: int = 0, dy: int = 0, finger: bool = false) -> Spot =
+  Spot(x: 32 * column + 32 + dx, y: 32 * row + 32 + dy, tile: 32, finger: finger)
+
+test "the buttons turn and lock" {
+  let start = row()
+  let press = (button: PointerButton, spot: Spot) => start.press(start.hand(""), .press(button, spot)).1
+  expect press(.primary, at(0, 0)) == .move("A0,0")
+  expect press(.secondary, at(1, 0)) == .move("C1,0")
+  expect press(.middle, at(2, 0)) == .move("L2,0")
+  expect press(.primary, at(3, 0)) == .nothing
+  // The line between two tiles belongs to none.
+  expect press(.primary, at(0, 0, dx: 16)) == .nothing
+  let fixed = start.after("L0,0") ?? panic("a move")
+  expect fixed.press(fixed.hand(""), .press(.primary, at(0, 0))).1 == .nothing
+  expect fixed.press(fixed.hand(""), .press(.middle, at(0, 0))).1 == .move("L0,0")
+}
+
+test "a finger turns a tile round its middle" {
+  let start = row()
+  let touch = (dx: int, dy: int) => at(0, 0, dx: dx, dy: dy, finger: true)
+  let (held, _) = start.press(start.hand(""), .press(.primary, touch(10, 0)))
+  expect held.grip?.tile == 0
+  let (same, none_yet) = start.press(held, .drag(.primary, touch(9, 3)))
+  expect none_yet == .nothing
+  // From the right side to the top.
+  let (pulled, turn) = start.press(same, .drag(.primary, touch(0, -10)))
+  expect turn == .move("A0,0")
+  expect start.press(pulled, .drag(.primary, touch(0, -10))).1 == .nothing
+  expect start.press(pulled, .release(.primary, touch(0, -10))).1 == .nothing
+  // A tap turns, and holding locks.
+  expect start.press(held, .release(.primary, touch(10, 0))).1 == .move("A0,0")
+  expect start.press(start.hand(""), .press(.secondary, touch(0, 0))).1 == .move("L0,0")
+}
+
+test "the keys move the cursor, the source and the field" {
+  let start = Net.start(NetParams(w: 3, h: 3, wrapping: true), "111111111")
+  let press = (hand: NetHand, input: Input) => start.press(hand, input)
+  var hand = start.hand("")
+  expect hand.cursor == (1, 1)
+  hand = press(hand, .arrow(.up, shift: false, control: false)).0
+  hand = press(hand, .arrow(.up, shift: false, control: false)).0
+  expect hand.cursor == (1, 2) && hand.shows_cursor
+  expect press(hand, .letter('f')).1 == .move("F1,2")
+  expect press(hand, .space).1 == .move("L1,2")
+  hand = press(hand, .arrow(.left, shift: false, control: true)).0
+  expect hand.source == (0, 1)
+  hand = press(hand, .arrow(.left, shift: true, control: false)).0
+  expect hand.origin == (2, 0)
+  expect start.hand_text(hand) == "O2,0;C0,1"
+  expect start.with_hand_text(start.hand(""), "O2,0;C0,1").origin == (2, 0)
+  expect start.with_hand_text(start.hand(""), "O3,0;C0,1") == start.hand("").with(source: (0, 1))
+  // The pointer sees the field as it is moved.
+  expect press(hand, .press(.primary, at(0, 0))).1 == .move("A2,0")
+  expect row().press(row().hand(""), .arrow(.left, shift: true, control: false)).1 == .nothing
+}
+
+test "mixing leaves locked tiles alone" {
+  let start = row().after("L0,0") ?? panic("a move")
+  var hand = start.hand("7")
+  for _ in 0..<5 {
+    let (next, reply) = start.press(hand, .letter('j'))
+    let .move(text) = reply else { panic("a move") }
+    expect start.after(text)?.tiles.first == 1 | locked
+    hand = next
+  }
+}

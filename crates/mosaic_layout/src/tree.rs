@@ -164,6 +164,20 @@ pub trait Tree {
         let _ = id;
         1.0
     }
+    /// Where a child of a `Column` stands if it isn't in line with the others: its distance from the top of the content box. It takes no
+    /// room there. For the few items of a very long list that have to exist although they are far from those that are seen.
+    ///
+    /// Call [`crate::Layout::changed_style`] when it changes.
+    fn apart(&self, id: Self::Id) -> Option<f32> {
+        let _ = id;
+        None
+    }
+    /// Height of one line of a `TextInput` with several lines. It scrolls what doesn't fit, so it can be less high than its content, down to that.
+    /// `None` for one that is always as high as its content.
+    fn one_line(&self, id: Self::Id) -> Option<f32> {
+        let _ = id;
+        None
+    }
     /// Runs the program's `arrange(children, limits)` for a `Custom` node. A side without a limit is [`UNLIMITED`].
     fn arrange(&self, id: Self::Id, children: &mut Children<'_, Self>, limits: Size) -> Size
     where
@@ -186,6 +200,8 @@ pub struct NodeCache {
     /// See [`NodeCache::wants`].
     wants_values: Cell<(f32, f32)>,
     wants_cases: Cell<u8>,
+    /// How many `layout`s it is inside of, up to 64. Known with its content widths.
+    pub(crate) around: Cell<u8>,
     /// Grid column.
     pub(crate) column: Cell<u16>,
     /// Grid row, or line of a flow.
@@ -198,7 +214,8 @@ pub struct NodeCache {
     pub(crate) width: Cell<f32>,
     /// Height of its content at that width, padding and border included, before the node's own extents and limits.
     pub(crate) natural_height: Cell<f32>,
-    /// Distance from its top to its first baseline.
+    /// Distance from its top to its first baseline. That of a `layout` is its bottom edge, so there it holds the bits of a place in
+    /// [`Layout::runs`](crate::Layout).
     pub(crate) baseline: Cell<f32>,
     /// Height that what is inside it was placed for. That of `rect`, unless it takes up only a part of its room.
     /// While an update looks for its path, the distance from the root of nodes on it: one more field wouldn't fit in a cache line.
@@ -303,7 +320,7 @@ impl Flags {
     pub const FILLS_X: Self = Self(1 << 4);
     /// Something inside fills the height.
     pub const FILLS_Y: Self = Self(1 << 5);
-    /// It is, or holds, a `Scroll` that can take less height than its content.
+    /// It can take less height than its content: it cuts or scrolls what doesn't fit, or holds something that does.
     pub const SHRINKS_Y: Self = Self(1 << 6);
     /// Takes no part in its parent's layout.
     pub const LAYER: Self = Self(1 << 7);
@@ -347,13 +364,19 @@ impl Flags {
     pub const LEAF: Self = Self(1 << 24);
     /// A row or flow in which something lines up baselines.
     pub const LINES_UP: Self = Self(1 << 25);
+    /// A `layout` that asked for unlimited height. Shares its bit with rows, which have no program.
+    pub const UNBOUNDED: Self = Self::LINES_UP;
 
     /// Takes up only a part of its room.
     pub const FOLDED: Self = Self(1 << 28);
     /// A child on its line has `FOLDED`.
     pub const FOLDS: Self = Self(1 << 29);
-    /// Scrolls sideways, so its content doesn't keep it wide.
-    pub const HIDES_X: Self = Self(1 << 26);
+    /// A `layout` that last ran for a height, and not to find its own.
+    pub const RAN_FOR_HEIGHT: Self = Self(1 << 30);
+    /// It is, or holds, a `Scroll` that can take less height than its content.
+    pub const HOLDS_SCROLL: Self = Self(1 << 26);
+    /// Has a place of its own: see [`Tree::apart`].
+    pub const APART: Self = Self(1 << 31);
     /// Pictures, and whatever has a ratio.
     pub const SPECIAL: Self = Self(Self::RATIO.0 | Self::IMAGE.0 | Self::ICON.0);
     /// Everything that depends on the node's children.
@@ -367,13 +390,14 @@ impl Flags {
             | Self::RATIO.0
             | Self::PICTURE.0
             | Self::SCROLLS.0
-            | Self::HIDES_X.0
+            | Self::HOLDS_SCROLL.0
             | Self::IMAGE.0
             | Self::ICON.0
             | Self::PLAIN.0
             | Self::LEAF.0
             | Self::FOLDED.0
-            | Self::FOLDS.0,
+            | Self::FOLDS.0
+            | Self::APART.0,
     );
 
     pub const fn and(self, other: Self) -> Self {

@@ -5,11 +5,11 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
-use super::flexible::is_flexible;
+use super::flexible::{is_flexible, is_float_literal};
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -34,6 +34,8 @@ pub(super) enum Defaults {
     /// The number is that of the first parameter after `self`.
     Func(FuncId, u32),
     Struct(StructId),
+    /// The number counts only the fields that others than its module know.
+    Known(StructId),
 }
 
 /// The arguments of a call.
@@ -48,6 +50,17 @@ pub(super) struct Given<'a> {
     pub children: Option<&'a ast::Block>,
     /// The parentheses.
     pub parens: Option<Span>,
+}
+
+impl Given<'_> {
+    /// The call without the block after it.
+    pub(super) fn head(&self) -> Span {
+        match self.parens {
+            Some(parens) => self.name.to(parens),
+            None if self.children.is_some() => self.name,
+            None => self.span,
+        }
+    }
 }
 
 /// A call with everything found.
@@ -92,7 +105,7 @@ pub(super) struct Arg<'a> {
     pub span: Span,
     /// The parameter that it is for.
     pub param: Option<usize>,
-    class: Class,
+    pub(super) class: Class,
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,
@@ -117,6 +130,16 @@ impl<'a> Body<'_, 'a> {
     /// Checks arguments against a signature.
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
         let sig = callee.sig.clone();
+        let declared = match callee.defaults {
+            Defaults::None => None,
+            Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
+            Defaults::Struct(id) | Defaults::Known(id) => {
+                Some(self.c.index.definitions[self.c.structs[id].def].span)
+            }
+        };
+        if let Some(declared) = declared {
+            self.c.broken.used(declared, given.head());
+        }
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
@@ -178,16 +201,23 @@ impl<'a> Body<'_, 'a> {
             .collect();
         let ret = self.c.subst(sig.ret, &unknowns, callee.this);
 
+        let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
-        if let (Ty::Infer(i), Some(want)) = (self.c.kind(ret), from_want) {
+        let mut without_none = None;
+        if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
             let slot = &mut known[*i as usize];
             if slot.is_none() {
-                *slot = Some(want);
+                *slot = Some(below);
+                without_none = want.filter(|want| *want != below);
             }
         }
-        self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        if let Some(want) = without_none {
+            self.result_without_none(&sig, want, given, marks_of_lambdas);
+        }
 
         for arg in &args {
             let bad = arg.found.as_ref().is_some_and(|e| self.c.has_error(e.ty));
@@ -206,6 +236,12 @@ impl<'a> Body<'_, 'a> {
         let found: Vec<Option<TyId>> = type_args.iter().map(|t| Some(*t)).collect();
         if !failed {
             self.check_bounds(&sig, &type_args, given);
+            self.c.no_painter_from_action(given.name, ret, &type_args);
+        }
+
+        if self.c.diagnostics.len() >= marks + 2 {
+            let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
+            self.other_order(&sig, &args, &types, marks);
         }
 
         // Everything has its final type now.
@@ -296,6 +332,16 @@ impl<'a> Body<'_, 'a> {
 
     /// The arguments that are values. Others belong to components.
     pub(super) fn arguments(&mut self, given: Given<'a>, failed: &mut bool) -> Vec<Arg<'a>> {
+        self.arguments_with(given, false, failed)
+    }
+
+    /// The same for a template, where `raw` marks a literal that isn't from the theme on purpose.
+    pub(super) fn arguments_with(
+        &mut self,
+        given: Given<'a>,
+        takes_raw: bool,
+        failed: &mut bool,
+    ) -> Vec<Arg<'a>> {
         let mut args = Vec::with_capacity(given.args.len());
         for arg in given.args {
             let problem = match &arg.kind {
@@ -312,6 +358,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
+                        ArgMode::Raw if takes_raw => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
@@ -325,7 +372,24 @@ impl<'a> Body<'_, 'a> {
                 ArgKind::When(..) => "`when` changes how a component looks, and this isn't one",
             };
             *failed = true;
-            self.report(Diagnostic::error("call.arguments", arg.span, problem));
+            let mut diagnostic = Diagnostic::error("call.arguments", arg.span, problem);
+            if let ArgKind::Value {
+                mode: ArgMode::Raw,
+                value,
+                ..
+            } = &arg.kind
+            {
+                let word = Span::new(
+                    arg.span.file,
+                    value.span.start - "raw ".len() as u32,
+                    value.span.start,
+                );
+                diagnostic = diagnostic.note("it stands in front of the whole value of an argument: `border: raw Border(#ff0000)`");
+                if self.c.text(word) == "raw " {
+                    diagnostic = diagnostic.fix(FixStatus::Likely, "leave it out", word, "");
+                }
+            }
+            self.report(diagnostic);
         }
         if let Some(children) = given.children {
             *failed = true;
@@ -363,8 +427,10 @@ impl<'a> Body<'_, 'a> {
         if want == TypeTable::ERROR || !self.c.is_open(ret) {
             return None;
         }
-        if !matches!(self.c.kind(ret), Ty::Optional(_)) {
-            want = self.c.below_optionals(want);
+        if !matches!(self.c.kind(ret), Ty::Optional(_))
+            && let Ty::Optional(inner) = *self.c.kind(want)
+        {
+            want = inner;
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {
@@ -390,7 +456,14 @@ impl<'a> Body<'_, 'a> {
         failed: &mut bool,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
-        for arg in args.iter_mut().filter(|a| a.class == Class::Plain) {
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..args.len()).collect();
+        order.sort_by_key(|i| is_float_literal(args[*i].value));
+        for i in order {
+            let arg = &mut args[i];
+            if arg.class != Class::Plain {
+                continue;
+            }
             let Some(param) = arg.param else {
                 arg.found = Some(self.value(arg.value, None));
                 continue;
@@ -408,7 +481,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
             });
             if !is_open {
-                arg.found = Some(self.check(arg.value, ty));
+                arg.found = Some(self.check_argument(sig, param, arg.value, ty));
                 arg.done = true;
                 continue;
             }
@@ -416,6 +489,14 @@ impl<'a> Body<'_, 'a> {
                 Ty::Infer(i) => Some(*i),
                 _ => None,
             };
+            if let Some(i) = unknown
+                && is_float_literal(arg.value)
+                && self.is_all_float32(&notes[i as usize])
+            {
+                self.passing = None;
+                arg.class = Class::Flexible;
+                continue;
+            }
             // The name of a function can be generic itself, so it needs to see what is expected.
             let found = match found {
                 Some(found) => found,
@@ -435,8 +516,9 @@ impl<'a> Body<'_, 'a> {
             }
             arg.found = Some(found);
         }
-        for (slot, notes) in known.iter_mut().zip(notes) {
+        for (slot, mut notes) in known.iter_mut().zip(notes) {
             if slot.is_none() && !notes.is_empty() {
+                notes.sort_by_key(|p| p.span.start);
                 let joined = self.join(&notes);
                 *failed |= joined == TypeTable::ERROR;
                 *slot = Some(joined);
@@ -504,6 +586,7 @@ impl<'a> Body<'_, 'a> {
 
     fn flexible_arguments(
         &mut self,
+        sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &mut [Option<TyId>],
@@ -522,7 +605,7 @@ impl<'a> Body<'_, 'a> {
             };
             let ty = self.c.fill(types[param], known);
             if !self.c.is_open(ty) {
-                arg.found = Some(self.check(value, ty));
+                arg.found = Some(self.check_argument(sig, param, value, ty));
                 arg.done = true;
                 continue;
             }
@@ -533,6 +616,7 @@ impl<'a> Body<'_, 'a> {
             let found = self.value(value, None);
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
+                self.wrong_argument(sig, param, types[param], known, &found, value);
             }
             arg.found = Some(found);
         }
@@ -588,7 +672,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn default_for(
+    pub(super) fn default_for(
         &mut self,
         of: Defaults,
         param: u32,
@@ -600,13 +684,24 @@ impl<'a> Body<'_, 'a> {
             Defaults::None => return Expr::new(ExprKind::Error, ty, span),
             Defaults::Func(func, first) => DefaultOf::Param(func, first + param),
             Defaults::Struct(id) => DefaultOf::Field(id, param),
+            Defaults::Known(id) => {
+                let fields = self.c.structs[id].ast.fields.iter().enumerate();
+                let mut known = fields.filter(|(_, field)| !field.is_private);
+                let (field, _) = known.nth(param as usize).expect("a field for each one");
+                DefaultOf::Field(id, field as u32)
+            }
         };
         self.use_default(of, type_args, ty, span)
     }
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    fn keep_order(&mut self, values: &mut [Option<Expr>], order: &[usize], before: &mut Vec<Stmt>) {
+    pub(super) fn keep_order(
+        &mut self,
+        values: &mut [Option<Expr>],
+        order: &[usize],
+        before: &mut Vec<Stmt>,
+    ) {
         let mut last = None;
         let mut in_order = true;
         for param in order {
@@ -647,7 +742,7 @@ impl<'a> Body<'_, 'a> {
 /// Whether a parameter is declared with a type of functions without effects.
 fn must_be_pure(c: &Checker<'_>, sig: &Sig, param: usize) -> bool {
     let ty = c.below_optionals(sig.params[param].ty);
-    matches!(c.kind(ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID)
+    matches!(c.kind(ty), Ty::Func { .. }) && !c.is_action(ty)
 }
 
 /// The function of a lambda that was converted to the type of its place.

@@ -1,10 +1,10 @@
 //! Functions and parameters from other languages.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::Parser;
 use super::super::naming::to_snake;
-use crate::ast::{Field, Func, Ident, Param, Path, Type, TypeKind};
+use crate::ast::{Field, Func, Generic, Ident, Param, Path, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 /// Words that start a function elsewhere.
@@ -13,8 +13,8 @@ pub(super) const FUNC_WORDS: &[&str] = &["fn", "def", "function", "fun", "proc"]
 /// Types written without a capital letter, and what other languages call them.
 const TYPE_WORDS: &[&str] = &[
     "int", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float",
-    "float32", "float64", "string", "bool", "char", "px", "void", "deg", "fr", "double", "boolean",
-    "number",
+    "float2", "float3", "float4", "float32", "float64", "string", "bool", "char", "px", "void",
+    "deg", "fr", "double", "boolean", "number",
 ];
 
 /// True for words that name a type rather than a value.
@@ -55,7 +55,7 @@ impl Parser<'_> {
 
     /// `func f {`
     #[cold]
-    pub(in super::super) fn missing_params(&mut self) {
+    pub(in super::super) fn missing_params(&mut self, what: &str) {
         if !matches!(self.tok.kind, T::LBrace | T::Arrow | T::Eq | T::Colon) {
             self.expected("`(` and the parameters");
             return;
@@ -65,10 +65,100 @@ impl Parser<'_> {
             Diagnostic::error(
                 "syntax.expected",
                 at,
-                "a function has parentheses, even without parameters",
+                format!("a {what} has parentheses, even without parameters"),
             )
             .fix(FixStatus::Certain, "add `()`", at, "()")
         });
+    }
+
+    /// `func f() async`, from Swift, where `func` is at `word`.
+    #[cold]
+    pub(in super::super) fn async_after(&mut self, word: Span) {
+        let span = self.tok.span;
+        let edits = vec![
+            self.edit(word.start, word.start, "async "),
+            self.edit(self.prev.span.end, span.end, ""),
+        ];
+        self.bump();
+        self.report(
+            Diagnostic::error("syntax.modifier", span, "`async` stands in front of `func`")
+                .fix_edits(FixStatus::Certain, "move it", edits),
+        );
+    }
+
+    /// `where T: A`, from Swift and Rust, after the head of a function.
+    #[cold]
+    pub(in super::super) fn bounds_after(&mut self, generics: &mut [Generic]) {
+        let (word, before) = (self.tok.span, self.prev.span.end);
+        self.bump();
+        let mut edits = Vec::new();
+        let mut all = true;
+        while self.tok.kind.is_name() && self.nth(1) == T::Colon {
+            let name = self.ident();
+            self.bump();
+            let first = self.tok.span.start;
+            let mut bounds = vec![self.beside(|p| p.ty_after("`:`"))];
+            while self.eat(T::Plus) {
+                bounds.push(self.beside(|p| p.ty_after("`+`")));
+            }
+            // Nobody writes more, and each of them is looked up.
+            let mut generics = generics.iter_mut().take(64);
+            match generics.find(|g| g.name.name == name.name) {
+                Some(generic) if generic.bounds.is_empty() => {
+                    let text = &self.text[first as usize..self.prev.span.end as usize];
+                    let at = generic.name.span.end;
+                    edits.push(self.edit(at, at, format!(": {text}")));
+                    generic.bounds = bounds;
+                }
+                _ => all = false,
+            }
+            if !self.eat(T::Comma) {
+                break;
+            }
+        }
+        let mut diagnostic = Diagnostic::error(
+            "syntax.type",
+            word,
+            "what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`",
+        );
+        if all && !edits.is_empty() {
+            edits.push(self.edit(before, self.prev.span.end, ""));
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "move it", edits);
+        }
+        self.report(diagnostic);
+    }
+
+    /// `needs { a } -> T`, after the type.
+    #[cold]
+    pub(in super::super) fn needs_before_result(&mut self, needs: Span) {
+        let end = self.prev.span.end;
+        let arrow = self.text[needs.end as usize..].find("->").unwrap_or(0) as u32;
+        let text = format!(" {}", self.slice(needs));
+        let edits = vec![
+            self.edit(needs.start, needs.end + arrow, ""),
+            self.edit(end, end, text),
+        ];
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                needs,
+                "`needs` follows the type of the result",
+            )
+            .fix_edits(FixStatus::Certain, "change the order", edits),
+        );
+    }
+
+    /// `needs { a } needs { b }`
+    #[cold]
+    pub(in super::super) fn second_needs(&mut self, first: Span, span: Span) {
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                span,
+                "a function has one list after `needs`",
+            )
+            .label(first, "it is here, and takes the others, too"),
+        );
     }
 
     /// `throws`, from Swift and Java.
@@ -232,7 +322,11 @@ impl Parser<'_> {
             let message = format!("a parameter is written `name: T`, without `{word}`");
             let note = (word != "_")
                 .then_some("Parameters never change; copy one with `var` to change it.");
-            self.drop_word("syntax.parameter", message, note);
+            if matches!(word, "inout" | "ref") {
+                self.drop_meaning("syntax.parameter", message, note);
+            } else {
+                self.drop_word("syntax.parameter", message, note);
+            }
         }
         false
     }
@@ -240,6 +334,12 @@ impl Parser<'_> {
     #[cold]
     fn receiver_param(&mut self, skip: usize) {
         let start = self.tok.span;
+        let changes = skip == 2;
+        let before = self.tokens[..self.pos].iter().rev();
+        let func = before
+            .take_while(|t| t.kind.is_word() || t.kind == T::LParen)
+            .find(|t| t.kind == T::Func || FUNC_WORDS.contains(&self.slice(t.span)));
+        let func = func.map(|t| t.span.start);
         for _ in 0..=skip {
             self.bump();
         }
@@ -249,14 +349,26 @@ impl Parser<'_> {
         } else {
             span.end
         };
-        let edit = self.edit(start.start, end, "");
+        let mut edits = vec![self.edit(start.start, end, "")];
+        let mut title = "remove it";
+        let is_mutating = func.is_some_and(|at| {
+            let before = self.text[..at as usize].trim_end();
+            before.ends_with("mutating")
+        });
+        if let Some(func) = func
+            && changes
+            && !is_mutating
+        {
+            edits.insert(0, self.edit(func, func, "mutating "));
+            title = "write `mutating func`";
+        }
         self.report(
             Diagnostic::error(
                 "syntax.parameter",
                 span,
                 "functions in a type have `self` without declaring it",
             )
-            .fix_edits(FixStatus::Certain, "remove it", vec![edit])
+            .fix_edits(FixStatus::Certain, title, edits)
             .note("A function that changes it is a `mutating func`."),
         );
     }
@@ -301,7 +413,8 @@ impl Parser<'_> {
         let (first, second) = (self.tok.span, self.nth_token(1).span);
         let (a, b) = (self.slice(first), self.slice(second));
         if self.nth(2) == T::Colon {
-            self.drop_word(
+            // Those who call it may use the first one.
+            self.drop_meaning(
                 "syntax.parameter",
                 format!("a parameter has one name, so `{a}` can't be here"),
                 None,
@@ -353,7 +466,7 @@ impl Parser<'_> {
 
     /// `int x` as a struct field.
     #[cold]
-    pub(in super::super) fn misordered_field(&mut self) -> Field {
+    pub(in super::super) fn misordered_field(&mut self, is_private: bool) -> Field {
         let param = if self.nth(1).is_name() && self.nth(2) == T::Colon {
             // `var`-like words are gone, so the first one is a word such as `field` or `property`.
             let message = format!("a field is written `name: T`, without `{}`", self.word());
@@ -365,6 +478,7 @@ impl Parser<'_> {
         };
         Field {
             docs: None,
+            is_private,
             name: param.name,
             ty: param.ty.unwrap_or_else(|| self.missing_type()),
             default: param.default,

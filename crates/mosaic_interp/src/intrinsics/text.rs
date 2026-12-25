@@ -2,6 +2,7 @@
 
 use mosaic_ir::const_intrinsics as c;
 use mosaic_scene::Str;
+use mosaic_text::count_cells;
 use mosaic_text::unicode::{Graphemes, Props};
 
 use super::Intrinsic::Now;
@@ -22,6 +23,10 @@ pub(super) const TABLE: &Table = &[
     (
         "char.is_space",
         Now(|_, a| Ok(c::is_space(a[0].as_char()).into())),
+    ),
+    (
+        "string.cells",
+        Now(|_, a| Ok(Value::Int(count_cells(a[0].as_str()) as i64))),
     ),
     ("string.chars", Now(chars)),
     (

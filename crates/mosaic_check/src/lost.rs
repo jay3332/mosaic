@@ -70,8 +70,7 @@ fn lost_in(program: &Program, lang: &Lang, id: FuncId, code: &Expr) -> Vec<Diagn
         walk.after.live.insert(func.captures as usize);
         walk.end.live.insert(func.captures as usize);
     }
-    let mut defers = Defers(&mut walk.always);
-    defers.expr(code);
+    Defers(&mut walk.always).expr(code);
     walk.expr(code);
     let mut lost = walk.lost;
     lost.reverse();
@@ -224,6 +223,8 @@ struct Walk<'p> {
     end: After,
     /// What code after `defer` reads, which can run after everything.
     always: BitSet,
+    /// In code after `defer`, the variables that are made there. Nobody follows what happens to others after it.
+    own: Option<BitSet>,
     /// What happens after `break` and `continue` in the loops around.
     loops: Vec<(After, After)>,
     /// A loop is only looked at to find out what happens after its body.
@@ -235,6 +236,10 @@ struct Walk<'p> {
     restarts: Vec<Restart>,
     /// The functions around, while the code of one is looked at for a call of it.
     funcs: Vec<FuncId>,
+    /// The expression that is a statement here, so that nothing uses its value.
+    dropped: Option<Span>,
+    /// A call such as `xs?.pop()` whose value is used. It stores the rest in a statement of its own.
+    used: Option<Span>,
 }
 
 impl<'p> Walk<'p> {
@@ -245,6 +250,7 @@ impl<'p> Walk<'p> {
             after: After::default(),
             end: After::default(),
             always: BitSet::default(),
+            own: None,
             loops: Vec::new(),
             quiet: false,
             lost: Vec::new(),
@@ -252,6 +258,8 @@ impl<'p> Walk<'p> {
             watched: None,
             restarts: Vec::new(),
             funcs: Vec::new(),
+            dropped: None,
+            used: None,
         }
     }
 
@@ -332,9 +340,13 @@ impl<'p> Walk<'p> {
                 if let Some(value) = value {
                     self.expr(value);
                 }
+                let result = value.as_ref().and_then(|_| result_of_change(stmts));
+                let outer = self.used;
+                self.used = result.filter(|call| self.dropped != Some(*call)).or(outer);
                 for stmt in stmts.iter().rev() {
                     self.stmt(stmt);
                 }
+                self.used = outer;
             }
             ExprKind::If(condition, then, or_else) => {
                 let after = self.after.clone();
@@ -474,7 +486,7 @@ impl<'p> Walk<'p> {
                 self.expr(value);
             }
             StmtKind::Assign(place, value) => {
-                self.changed(place, s.span, true);
+                self.changed(place, s.span, self.used != Some(s.span));
                 if let (PlaceRoot::Local(local), []) = (place.root, &place.path[..]) {
                     self.set(local);
                 }
@@ -493,7 +505,11 @@ impl<'p> Walk<'p> {
                     self.all(values);
                     self.steps(place);
                 }
-                _ => self.expr(e),
+                _ => {
+                    let outer = self.dropped.replace(e.span);
+                    self.expr(e);
+                    self.dropped = outer;
+                }
             },
             StmtKind::Expect(e) => self.expr(e),
             StmtKind::Return(value) => {
@@ -529,8 +545,16 @@ impl<'p> Walk<'p> {
                     Iter::Range { start, end, .. } => self.all([start, end]),
                 }
             }
-            // What it does was noted for all places.
-            StmtKind::Defer(_) => {}
+            // What it reads was noted for all places.
+            StmtKind::Defer(e) => {
+                let mut own = BitSet::default();
+                Made(&mut own).expr(e);
+                let own = self.own.replace(own);
+                let after = std::mem::take(&mut self.after);
+                self.expr(e);
+                self.after = after;
+                self.own = own;
+            }
         }
     }
 
@@ -594,6 +618,7 @@ impl<'p> Walk<'p> {
                 if !is_all {
                     self.after.live.insert(i);
                 } else if !self.quiet
+                    && self.own.as_ref().is_none_or(|own| own.contains(i))
                     && !self.after.live.contains(i)
                     && !self.always.contains(i)
                     && !self.lost.iter().any(|(known, _)| *known == local)
@@ -611,6 +636,14 @@ impl<'p> Walk<'p> {
             }
         }
     }
+}
+
+/// The call in `let result = copy.pop()`, which starts what `xs?.pop()` does when there is something to change.
+fn result_of_change(stmts: &[Stmt]) -> Option<Span> {
+    stmts.iter().find_map(|stmt| match &stmt.kind {
+        StmtKind::Let(_, value) if matches!(value.kind, ExprKind::CallMut(..)) => Some(value.span),
+        _ => None,
+    })
 }
 
 /// Collects the variables that are read.
@@ -631,15 +664,35 @@ impl Visitor for Names {
     }
 }
 
-/// Collects the variables that are read by code after `defer`.
+/// Collects the variables that are read by code after `defer`, except for its own.
 struct Defers<'s>(&'s mut BitSet);
 
 impl Visitor for Defers<'_> {
     fn stmt(&mut self, stmt: &Stmt) {
-        match &stmt.kind {
-            StmtKind::Defer(e) => Reads(self.0).expr(e),
-            _ => read::walk_stmt(self, stmt),
+        if let StmtKind::Defer(e) = &stmt.kind {
+            let mut found = BitSet::default();
+            Reads(&mut found).expr(e);
+            let mut own = BitSet::default();
+            Made(&mut own).expr(e);
+            for local in own.iter() {
+                found.remove(local);
+            }
+            self.0.union_with(&found);
         }
+        // Inside of it there can be another one, which reads what this one makes.
+        read::walk_stmt(self, stmt);
+    }
+}
+
+/// Collects the variables that code makes with `var`.
+struct Made<'s>(&'s mut BitSet);
+
+impl Visitor for Made<'_> {
+    fn stmt(&mut self, stmt: &Stmt) {
+        if let StmtKind::Let(local, _) = &stmt.kind {
+            self.0.insert(local.0 as usize);
+        }
+        read::walk_stmt(self, stmt);
     }
 }
 

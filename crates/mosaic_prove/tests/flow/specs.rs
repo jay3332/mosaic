@@ -66,6 +66,7 @@ impl Lower<'_> {
             locals: std::mem::take(&mut self.locals),
             expr,
             deps: Default::default(),
+            needs_size: false,
         }
     }
 
@@ -120,10 +121,12 @@ impl Lower<'_> {
             }
             E::Binary(op, a, b) => self.binary(*op, a, b),
             E::Block(block) => match &block.stmts[..] {
-                [ast::Stmt {
-                    kind: ast::StmtKind::Expr(value),
-                    ..
-                }] => self.kind(value, want),
+                [
+                    ast::Stmt {
+                        kind: ast::StmtKind::Expr(value),
+                        ..
+                    },
+                ] => self.kind(value, want),
                 other => panic!("not known here: {other:?}"),
             },
             E::Implied(name) => {
@@ -138,10 +141,7 @@ impl Lower<'_> {
                     return (self.state_is(value, pattern), T::BOOL);
                 }
                 let pattern = self.pattern(pattern, value.ty);
-                (
-                    ExprKind::Is(Box::new(value), Box::new(pattern)),
-                    T::BOOL,
-                )
+                (ExprKind::Is(Box::new(value), Box::new(pattern)), T::BOOL)
             }
             E::Member { object, name, .. } => self.member(object, name.name),
             E::Call(call) => self.call(call),
@@ -183,13 +183,25 @@ impl Lower<'_> {
 
     fn binary(&mut self, op: ast::BinaryOp, a: &ast::Expr, b: &ast::Expr) -> (ExprKind, TyId) {
         use ast::BinaryOp as B;
-        if let (B::In, ast::ExprKind::Range { exclusive, start, end }) = (op, &b.kind) {
+        if let (
+            B::In,
+            ast::ExprKind::Range {
+                exclusive,
+                start,
+                end,
+            },
+        ) = (op, &b.kind)
+        {
             let value = self.expr(a, None);
             let (start, end) = (
                 self.expr(start, Some(value.ty)),
                 self.expr(end, Some(value.ty)),
             );
-            let last = if *exclusive { BinaryOp::Lt } else { BinaryOp::Le };
+            let last = if *exclusive {
+                BinaryOp::Lt
+            } else {
+                BinaryOp::Le
+            };
             let compare = |op, a, b| make(ExprKind::Binary(op, Box::new(a), Box::new(b)), T::BOOL);
             let from = compare(BinaryOp::Ge, value.clone(), start);
             let to = compare(last, value, end);
@@ -478,7 +490,9 @@ fn replace(e: &mut ast::Expr, param: Symbol) {
         E::Name(name) if *name == param => e.kind = E::SelfValue,
         E::Quantifier(q) => {
             replace(&mut q.domain, param);
-            q.filter.iter_mut().for_each(|filter| replace(filter, param));
+            q.filter
+                .iter_mut()
+                .for_each(|filter| replace(filter, param));
             replace(&mut q.body, param);
         }
         E::Member { object, .. } => replace(object, param),

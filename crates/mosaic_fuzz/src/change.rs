@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::closed::Closed;
 use crate::make::Case;
 use crate::program::SELF;
 use crate::rng::Rng;
@@ -29,16 +30,19 @@ pub enum Way {
     Component,
     /// Code that never runs is added, and declarations that nothing uses.
     Dead,
+    /// Expressions that read nothing become constants, which are evaluated while compiling.
+    Constant,
 }
 
 /// All ways.
-pub const WAYS: [Way; 6] = [
+pub const WAYS: [Way; 7] = [
     Way::Rename,
     Way::Reorder,
     Way::Name,
     Way::Match,
     Way::Component,
     Way::Dead,
+    Way::Constant,
 ];
 
 /// Another form of a program that means the same, and how it was made. The seed chooses the way.
@@ -59,6 +63,7 @@ impl Way {
             Self::Match => "match",
             Self::Component => "component",
             Self::Dead => "dead",
+            Self::Constant => "constant",
         }
     }
 
@@ -85,6 +90,7 @@ impl Way {
             }
             Self::Component => own_component(&mut new.program, rng),
             Self::Dead => dead_code(&mut new.program, rng),
+            Self::Constant => constants(&mut new.program, rng),
         };
         is_changed.then_some(new)
     }
@@ -96,7 +102,7 @@ fn visible(program: &Program) -> BTreeSet<Rc<str>> {
         .iter()
         .cloned()
         .collect();
-    all.extend(["compare", "describe", "other"].map(Rc::from));
+    all.extend(["children", "compare", "describe", "other"].map(Rc::from));
     for def in &program.types {
         match &def.shape {
             Shape::Struct(fields) => all.extend(
@@ -134,6 +140,8 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
     };
     let (events, others): (Vec<usize>, Vec<usize>) = (program.fixed as usize..old.len())
         .filter(|i| !visible.contains(&old[*i]))
+        // The language has a use for these two names.
+        .filter(|i| !matches!(&*old[*i], "children" | "change"))
         .partition(|i| property(*i).is_some());
     for i in others {
         let old = old[i].clone();
@@ -167,7 +175,7 @@ fn rename(program: &mut Program, rng: &mut Rng) -> bool {
     !new.is_empty()
 }
 
-fn new_name(program: &mut Program, start: &str) -> Id {
+pub(crate) fn new_name(program: &mut Program, start: &str) -> Id {
     let mut n = 1;
     while program
         .names
@@ -203,7 +211,9 @@ fn name_values(program: &mut Program, rng: &mut Rng) -> bool {
                     _ => None,
                 };
                 if let Some(value) = value
-                    && value.ty != Type::Void
+                    // A task can have a name, but no type.
+                    && !matches!(value.ty, Type::Void | Type::Text(_))
+                    && !matches!(value.kind, Kind::Spawn(_))
                     && self.rng.chance(30)
                 {
                     let id = self.next;
@@ -533,6 +543,91 @@ fn own_component(program: &mut Program, rng: &mut Rng) -> bool {
     put.call.is_none()
 }
 
+/// Statements that do nothing. `print` may only stand where something is printed already, because constants can use a function that
+/// doesn't.
+const IDLE: &[&str] = &[
+    "while \"left\".count > 9 { break }",
+    "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
+    "if [1, 2].count > 2 { panic(\"never\") }",
+    "if \"left\" == \"right\" { print(\"no\") }",
+];
+
+/// Whether this is one of the statements that [`Way::Dead`] adds. Nothing says whether what stands before it always leaves.
+pub fn is_added(text: &str) -> bool {
+    IDLE.contains(&text)
+}
+
+/// Goes through the expressions that could be constants. A name in a pattern is another thing, so
+/// those of patterns don't count.
+struct Places<'p, F> {
+    closed: &'p Closed<'p>,
+    each: F,
+}
+
+impl<F: FnMut(&mut Expr)> Change for Places<'_, F> {
+    fn expr(&mut self, e: &mut Expr) {
+        if self.closed.is_closed(e) {
+            (self.each)(e);
+        }
+    }
+
+    fn walk_pat(&mut self, _: &mut Pat) {}
+}
+
+/// Up to three expressions that could be constants, with their values.
+pub(crate) fn closed_values(program: &Program, rng: &mut Rng) -> Vec<(usize, Expr, Value)> {
+    let closed = Closed::new(program);
+    let mut all = Vec::new();
+    let each = |e: &mut Expr| all.push(e.clone());
+    Places {
+        closed: &closed,
+        each,
+    }
+    .walk_program(&mut program.clone());
+    let mut found = Vec::new();
+    for _ in 0..12 {
+        if found.len() == 3 || all.is_empty() {
+            break;
+        }
+        let at = rng.below(all.len());
+        if let Some(value) = closed.value(&all[at]) {
+            found.push((at, all[at].clone(), value));
+        }
+    }
+    found
+}
+
+/// Makes constants of some expressions.
+fn constants(program: &mut Program, rng: &mut Rng) -> bool {
+    let mut any = false;
+    for _ in 0..rng.below(4) + 1 {
+        let Some((at, value, _)) = closed_values(program, rng).into_iter().next() else {
+            break;
+        };
+        any = true;
+        let id = new_name(program, "constant");
+        let old = program.clone();
+        let mut count = 0;
+        let each = |e: &mut Expr| {
+            if count == at {
+                e.kind = Kind::Const(id);
+            }
+            count += 1;
+        };
+        Places {
+            closed: &Closed::new(&old),
+            each,
+        }
+        .walk_program(program);
+        let place = rng.below(program.items.len() + 1);
+        let ty = value.ty.clone();
+        program
+            .items
+            .insert(place, Item::Const(id, Some(ty), value));
+    }
+    any
+}
+
 /// Adds blocks whose condition doesn't hold, and declarations that nothing uses.
 fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
     struct Dead<'r> {
@@ -541,27 +636,26 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
     }
     impl Change for Dead<'_> {
         fn block(&mut self, block: &mut Block) {
-            let ends = block.last().is_none_or(|s| matches!(s, Stmt::Expr(_)));
+            // Nothing can stand behind the value of a block, or behind what leaves it.
+            let goes_on =
+                (block.last()).is_some_and(|s| matches!(s, Stmt::Let { .. } | Stmt::Assign(..)));
             if self.rng.chance(25) {
-                const NEVER: &[&str] = &[
-                    "if \"left\" == \"right\" { print(\"no\") }",
-                    "while \"left\".count > 9 { break }",
-                    "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
-                    "if [1, 2].count > 2 { panic(\"never\") }",
-                ];
-                // The last statement can be the value of the block.
-                let places = block.len() + usize::from(!ends);
+                let prints = block.iter().any(|s| matches!(s, Stmt::Print(_)));
+                let some = &IDLE[..IDLE.len() - usize::from(!prints)];
+                let places = block.len() + usize::from(goes_on);
                 if places > 0 {
                     block.insert(
                         self.rng.below(places),
-                        Stmt::Raw((*self.rng.pick(NEVER)).into()),
+                        Stmt::Raw((*self.rng.pick(some)).into()),
                     );
                     self.count += 1;
                 }
             }
         }
         fn views(&mut self, views: &mut Vec<View>) {
-            if self.rng.chance(25) && views.len() > 1 {
+            // The root of a component can be only one, also after a `let`.
+            let count = views.iter().filter(|v| !matches!(v, View::Let(..))).count();
+            if self.rng.chance(25) && count > 1 {
                 const NEVER: &[&str] = &[
                     "if \"left\" == \"right\" { Text(\"never\") }",
                     "match \"left\".count { case 9 => Text(\"never\"); case _ => {} }",

@@ -3,11 +3,16 @@
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
 //!
+//! `wrapping_add` and the others like it are functions of `int`, and members of every type of whole numbers: `int64.wrapping_add`. For
+//! [`normalized`] they are the same, and the type of the result tells them apart.
+//!
 //! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
+//!
+//! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -21,6 +26,7 @@ pub struct IntrinsicInfo {
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
     "ago_text",
+    "asset",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -39,6 +45,8 @@ const TOTAL: &[&str] = &[
     "color.parse",
     "color.red",
     "compact_text",
+    "date_iso",
+    "date_parse",
     "date_text",
     "dates_text",
     "days_ago_text",
@@ -46,14 +54,15 @@ const TOTAL: &[&str] = &[
     "decode",
     "duration_text",
     "encode",
-    "first_weekday",
     "float.floored",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
-    "has_24_hours",
     "image.bytes",
+    "image.pixels",
     "image.url",
+    "instant_iso",
+    "instant_parse",
     "int.from",
     "int.parse",
     "int16.from",
@@ -62,7 +71,6 @@ const TOTAL: &[&str] = &[
     "int64.to_float",
     "int64.to_int",
     "int8.from",
-    "is_weekend",
     "json.decode",
     "json.encode",
     "lanes.abs",
@@ -96,6 +104,7 @@ const TOTAL: &[&str] = &[
     "lanes.wrapping_add",
     "lanes.wrapping_mul",
     "lanes.wrapping_sub",
+    "layer.at",
     "list.concat",
     "list.count",
     "list.get",
@@ -104,7 +113,11 @@ const TOTAL: &[&str] = &[
     "list.slice",
     "list_text",
     "locale.current",
+    "locale_first_weekday",
+    "locale_has_24_hours",
+    "locale_is_weekend",
     "locale_name",
+    "locale_right_to_left",
     "locale_tag",
     "map.count",
     "map.get",
@@ -119,7 +132,6 @@ const TOTAL: &[&str] = &[
     "oklch",
     "percent_text",
     "read_number",
-    "right_to_left",
     "router.view",
     "saturating_add",
     "saturating_sub",
@@ -129,6 +141,7 @@ const TOTAL: &[&str] = &[
     "set.insert",
     "set.remove",
     "set.to_list",
+    "string.cells",
     "string.chars",
     "string.count",
     "string.from_bytes",
@@ -142,8 +155,11 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "system.platform",
     "theme.dark",
     "theme.light",
+    "time_iso",
+    "time_parse",
     "time_text",
     "times_text",
     "uint16.from",
@@ -157,6 +173,7 @@ const TOTAL: &[&str] = &[
     "wrapping_add",
     "wrapping_mul",
     "wrapping_sub",
+    "zone_offset",
 ];
 
 /// Pure intrinsics that can stop, in alphabetical order.
@@ -175,9 +192,25 @@ const STOPPING: &[&str] = &[
     "panic",
 ];
 
-/// The name in the form used by this module: lower case.
+/// Those that every type of whole numbers has: `wrapping_add(a, b)` and `a.wrapping_add(b)`. The type of the result says what fits.
+const OF_WHOLE_NUMBERS: [&str; 5] = [
+    "saturating_add",
+    "saturating_sub",
+    "wrapping_add",
+    "wrapping_mul",
+    "wrapping_sub",
+];
+
+/// The name in the form used by this module: lower case, and without the type for functions that all whole numbers have.
 pub fn normalized(name: &str) -> String {
-    name.to_ascii_lowercase()
+    let mut name = name.to_ascii_lowercase();
+    if let Some((of, function)) = name.split_once('.')
+        && of != "lanes"
+        && OF_WHOLE_NUMBERS.contains(&function)
+    {
+        name.drain(..=of.len());
+    }
+    name
 }
 
 /// What is known about the intrinsic called `name`. One that isn't listed is assumed to have effects and to stop.
@@ -218,6 +251,7 @@ mod tests {
                 if let Some(rest) = declaration
                     .strip_prefix("extend")
                     .or_else(|| declaration.strip_prefix("service "))
+                    .or_else(|| declaration.strip_prefix("struct "))
                 {
                     let rest = rest
                         .strip_prefix('<')
@@ -254,7 +288,7 @@ mod tests {
                     "files.",
                     "clipboard.",
                     "window.",
-                    "system.",
+                    "system.language",
                     "focus.",
                     "print",
                     "notifications.",

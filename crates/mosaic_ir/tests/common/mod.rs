@@ -387,7 +387,7 @@ pub fn sample() -> Sample {
     root.is_root = true;
     root.attrs.push(Attr::constant(PropId::PadTop, px(8.0)));
     root.attrs.push(Attr::constant(
-        PropId::BorderColor,
+        PropId::BorderTopColor,
         make(ExprKind::Token(faded), T::COLOR),
     ));
     root.rules.push(Rule {
@@ -746,6 +746,7 @@ pub fn sample() -> Sample {
         theme: ThemeId(0),
         dark_theme: ThemeId(1),
         terminal_theme: ThemeId(0),
+        terminal_dark_theme: ThemeId(0),
         fidelity: Fidelity::Balanced,
         optimize: Optimize::Balanced,
         windows: vec![Window {

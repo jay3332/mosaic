@@ -351,8 +351,8 @@ fn says_when_it_scrolled() {
         viewport: Size::new(100.0, 50.0),
         content: Size::new(100.0, 200.0),
     };
+    // It is where everybody expects it to be.
     world.check();
-    assert_eq!(told(&mut world), [at(0.0)]);
     world.check();
     assert_eq!(told(&mut world), []);
     // Once in a frame, however often it moved.
@@ -360,4 +360,58 @@ fn says_when_it_scrolled() {
     wheel(&mut world, 5.0, 5.0, Point::new(0.0, 10.0));
     world.check();
     assert_eq!(told(&mut world), [at(20.0)]);
+}
+
+#[test]
+fn a_page_as_high_as_the_window_scrolls() {
+    let whole = |spec: Spec| {
+        spec.p(PropId::Width, Value::Extent(Extent::Ratio(1.0)))
+            .p(PropId::Height, Value::Extent(Extent::Ratio(1.0)))
+    };
+    let mut world = World::new(300.0, 400.0);
+    let page = world.add(
+        whole(view(NodeKind::Box))
+            .with([whole(view(NodeKind::Scroll)).with([block(20.0, 960.0, RED)])]),
+    );
+    let scroll = world.child(page, 0);
+    world.check();
+    assert_eq!(world.at(page), [0.0, 0.0, 300.0, 400.0]);
+    assert_eq!(world.at(scroll), [0.0, 0.0, 300.0, 400.0]);
+}
+
+/// Only one that starts somewhere else than at 0 has an event for its first layout.
+#[test]
+fn where_a_scroll_starts() {
+    let mut world = World::new(200.0, 100.0);
+    let one = |sticks: bool| {
+        scroll(Axis::Vertical)
+            .p(PropId::Width, Value::Extent(Extent::Px(100.0)))
+            .slot(PropId::Height, 0)
+            .p(PropId::StickToEnd, Value::Bool(sticks))
+            .on(EventId::Scroll)
+            .with([block(100.0, 200.0, RED)])
+    };
+    let told = |world: &mut World| -> Vec<(NodeId, f32)> {
+        let calls = world.host.take().into_iter();
+        let offsets = calls.filter_map(|call| match call {
+            Call::Event(node, EventId::Scroll, EventData::Scroll { offset, .. }) => {
+                Some((node, offset.y))
+            }
+            _ => None,
+        });
+        offsets.collect()
+    };
+    let at_start = world.add(one(false));
+    let at_end = world.add(one(true));
+    for node in [at_start, at_end] {
+        world.set(node, 0, Value::Extent(Extent::Px(50.0)));
+    }
+    world.check();
+    assert_eq!(told(&mut world), [(at_end, 150.0)]);
+    world.check();
+    assert_eq!(told(&mut world), []);
+    // Later, each change of its size is told, also at 0.
+    world.set(at_start, 0, Value::Extent(Extent::Px(60.0)));
+    world.check();
+    assert_eq!(told(&mut world), [(at_start, 0.0)]);
 }

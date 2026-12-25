@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 2;
+pub const INTERFACE: u32 = 5;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -27,6 +27,21 @@ pub struct Text {
 
 /// `mos_str`
 pub type TextRef = *mut Text;
+
+/// The bytes of a string that the program lends.
+///
+/// # Safety
+/// `text` is a string of the program, or null, which is the empty one. The program keeps it while the result is used.
+pub unsafe fn borrow<'a>(text: TextRef) -> &'a str {
+    if text.is_null() {
+        return "";
+    }
+    // SAFETY: as many bytes as it says follow the header, and strings of programs are UTF-8.
+    unsafe {
+        let bytes = std::slice::from_raw_parts(text.add(1).cast::<u8>(), (*text).bytes as usize);
+        std::str::from_utf8_unchecked(bytes)
+    }
+}
 
 /// `mos_list`: the items follow.
 #[repr(C)]
@@ -183,6 +198,8 @@ pub struct Font {
     pub italic: bool,
     /// Digits of equal width.
     pub tabular: bool,
+    /// Letters and signs that are drawn as one.
+    pub ligatures: bool,
 }
 
 /// `mos_stop_at`
@@ -322,6 +339,8 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
+    /// `FillRule`: 1 is `evenodd`.
+    pub fill_rule: u8,
 }
 
 /// `mos_image`: a picture, which the program only counts.
@@ -370,6 +389,7 @@ pub struct Drag {
     pub delta: Point,
     pub velocity: Point,
     pub size: Size,
+    pub claimed: bool,
 }
 
 /// `mos_wheel`
@@ -389,6 +409,7 @@ pub struct Key {
     pub modifiers: Modifiers,
     pub repeated: bool,
     pub command: bool,
+    pub base: TextRef,
 }
 
 /// `mos_scroll_position`
@@ -605,7 +626,7 @@ pub union HttpValue {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FileError {
-    /// Not found, denied, failed.
+    /// Not found, denied, failed, already exists.
     pub tag: u8,
     /// Why, for tag 2.
     pub failed: TextRef,
@@ -690,11 +711,19 @@ pub struct App {
     pub light_theme: u8,
     pub dark_theme: u8,
     pub terminal_theme: u8,
+    pub terminal_dark_theme: u8,
     pub fidelity: u8,
     pub optimize: u8,
     pub renderer: u8,
     pub enter_motion: u16,
     pub exit_motion: u16,
+    pub surface_token: u16,
+    pub settle_token: u16,
+    pub color_token: u16,
+    pub font_token: u16,
+    pub focus_token: u16,
+    pub push: Option<unsafe extern "C" fn(TextRef)>,
+    pub travelled: Option<unsafe extern "C" fn()>,
 }
 
 /// `mos_surroundings`

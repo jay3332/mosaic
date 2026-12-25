@@ -23,6 +23,7 @@ INPUT = ROOT / "std/core/input.mos"
 OUTPUT = SPEC / "src/generated/properties.typ"
 
 EDGES = ["top", "end", "bottom", "start"]
+BORDER = ["width", "color", "style"]
 CORNERS = ["top_start", "top_end", "bottom_end", "bottom_start"]
 
 # Arguments that stand for several properties of the ABI.
@@ -31,8 +32,8 @@ SEVERAL = {
     "pad": [f"pad_{e}" for e in EDGES],
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],
-    "border": [f"border_{e}_width" for e in EDGES] + ["border_color", "border_style"],
-    **{f"border_{e}": [f"border_{e}_width", "border_color", "border_style"] for e in EDGES},
+    "border": [f"border_{e}_{part}" for part in BORDER for e in EDGES],
+    **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
     "radius": [f"radius_{c}" for c in CORNERS],
 }
 
@@ -47,7 +48,7 @@ UNSET = {
     "selection_color": "theme", "placeholder_color": "color", "level": "unset", "hint": "unset", "value_text": "unset",
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
-AHEAD = {"theme": {"docs": "", "kind": "Theme", "affects": "layout", "flags": []}}
+AHEAD = {}
 INHERITED = ["color", "font", "text_align", "focus_ring"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
@@ -185,15 +186,16 @@ def generate():
             reached.add(target)
         infos = [abi[t] for t in targets]
         affects = "layout" if any(i["affects"] == "layout" for i in infos) else infos[0]["affects"]
-        key = (name, kind, default)
-        row = rows.setdefault(name, {})
-        old = row.get(key)
         docs = docs or MEANING.get(name) or (infos[0]["docs"] if len(infos) == 1 else "")
         # The type is in its own column.
         docs = re.sub(r"\s*\bAn? \[`\w+`\]\.", "", docs).strip()
         docs = re.sub(r"^An? \[`\w+`\]: (\w)", lambda m: m[1].upper(), docs)
         if not docs:
             fail(f"nothing says what `{name}` means")
+        # The `gap` of a `Layer` is another space than that of a `Row`.
+        key = (name, kind, default, docs)
+        row = rows.setdefault(name, {})
+        old = row.get(key)
         if old:
             old["owners"].append(owner)
         else:
@@ -232,7 +234,7 @@ def generate():
         "    table.header[Property][Type][Default][Taken by][Affects][Meaning],",
     ]
     for name in sorted(rows):
-        for (_, kind, default), row in sorted(rows[name].items(), key=lambda r: r[1]["owners"]):
+        for (_, kind, default, _), row in sorted(rows[name].items(), key=lambda r: r[1]["owners"]):
             if default is None:
                 shown = "[_required_]"
             elif name in UNSET:

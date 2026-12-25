@@ -1,20 +1,84 @@
 //! Operators.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{BinaryOp, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    BinaryOp, BlockId, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
 use super::expr::dimension;
+use super::flexible::is_float_literal;
 use super::infer::is_inert;
-use super::{Body, Want};
+use super::{Body, VarKind, Want};
 use crate::decl::Structural;
 use crate::text::is_inside;
+
+/// Whether an operator compares its sides, or looks for one in the other.
+pub(super) fn is_test(op: Op) -> bool {
+    matches!(
+        op,
+        Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::In
+    )
+}
 
 /// The left side of an operator: written, or already found, as in `t += e`.
 struct Side<'a> {
     ast: &'a ast::Expr,
     found: Option<Expr>,
+}
+
+/// How a value becomes a condition.
+pub(super) struct Test {
+    pub title: &'static str,
+    pub before: String,
+    pub after: String,
+}
+
+/// Whether some code reads a variable, and never assigns it.
+fn uses(code: &str, name: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    if !name.chars().all(is_part) {
+        return false;
+    }
+    // Strings and the code in them, which take turns.
+    let mut open: Vec<char> = Vec::new();
+    let mut found = false;
+    let mut before = ' ';
+    let mut chars = code.char_indices();
+    while let Some((at, c)) = chars.next() {
+        let is_text = open.last() == Some(&'"');
+        match c {
+            '\\' if is_text => {
+                chars.next();
+            }
+            '"' if is_text => {
+                open.pop();
+            }
+            '"' => open.push('"'),
+            '{' if !is_text || before == '$' => open.push('{'),
+            '}' if !is_text => {
+                open.pop();
+            }
+            _ => {}
+        }
+        let rest = &code[at..];
+        let starts = !is_part(before) && before != '.' && (!is_text || before == '$');
+        before = c;
+        let Some(after) = rest.strip_prefix(name).filter(|_| starts) else {
+            continue;
+        };
+        if after.starts_with(is_part) {
+            continue;
+        }
+        let after = after.trim_start();
+        if !is_text && after.starts_with('=') && !after.starts_with("==") {
+            return false;
+        }
+        // `Card(user: …)` names a property.
+        found |= is_text || !after.starts_with(':');
+    }
+    found
 }
 
 impl<'a> Body<'_, 'a> {
@@ -40,6 +104,9 @@ impl<'a> Body<'_, 'a> {
                     Ty::Error | Ty::Never => return value,
                     Ty::Int(int) if int.signed() => {}
                     Ty::Float | Ty::Float32 | Ty::Dim(_) => {}
+                    _ if let Some(id) = self.vector(ty) => {
+                        return self.negative_vector(id, value, span);
+                    }
                     _ => {
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
@@ -59,10 +126,16 @@ impl<'a> Body<'_, 'a> {
                 match self.c.kind(ty) {
                     Ty::Error | Ty::Never => value,
                     Ty::Bool | Ty::Int(_) => {
+                        self.not_the_view(operand);
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
-                        self.not_a_bool(ty, operand.span, "`!` works on a `bool`");
+                        if self.meant_as_whole(ty, operand.span, span) {
+                            return self.error(span);
+                        }
+                        if !self.own_in_rule(operand, ty) {
+                            self.not_a_bool(ty, operand.span, span);
+                        }
                         Expr::new(ExprKind::Error, TypeTable::BOOL, span)
                     }
                 }
@@ -70,8 +143,43 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Something that isn't a `bool` where one is needed, with the test that is most likely meant.
-    fn not_a_bool(&mut self, ty: TyId, span: Span, rule: &str) {
+    /// Remembers that a test starts with `!`.
+    pub(super) fn not_first(&mut self, first: &ast::Expr, whole: Span) {
+        if matches!(first.kind, ast::ExprKind::Unary(ast::UnaryOp::Not, _)) {
+            self.not_first = Some((first.span, whole));
+        }
+    }
+
+    /// Reports `!a == b` and `!a is p` where `a` isn't a `bool`. Then `!` is meant for all of it.
+    fn meant_as_whole(&mut self, ty: TyId, operand: Span, not: Span) -> bool {
+        let Some((_, whole)) = self.not_first.filter(|(first, _)| *first == not) else {
+            return false;
+        };
+        let shown = self.show(ty);
+        let text = self.c.text(operand);
+        let edits = vec![
+            Edit {
+                span: operand.at_start(),
+                text: "(".into(),
+            },
+            Edit {
+                span: whole.at_end(),
+                text: ")".into(),
+            },
+        ];
+        self.report(
+            Diagnostic::error(
+                "type.operator",
+                Span::new(not.file, not.start, operand.start),
+                format!("this `!` is only for `{text}`, which is a `{shown}` and not a `bool`"),
+            )
+            .fix_edits(FixStatus::Certain, "put the test into parentheses", edits),
+        );
+        true
+    }
+
+    /// `!x` with something that isn't a `bool`, with the test that is most likely meant.
+    fn not_a_bool(&mut self, ty: TyId, span: Span, whole: Span) {
         if self.c.has_error(ty) {
             return;
         }
@@ -80,56 +188,111 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error(
             "type.operator",
             span,
-            format!("{rule}, and this is a `{shown}`"),
+            format!("`!` works on a `bool`, and this is a `{shown}`"),
         );
         if matches!(self.c.kind(ty), Ty::Optional(_)) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
-                "test whether there is a value",
-                span,
-                format!("({text} != none)"),
+                "test whether there is no value",
+                whole,
+                format!("{text} == none"),
             );
         }
         self.report(diagnostic);
     }
 
-    /// A condition for `if`, `while`, a guard, `&&` and `||`.
+    /// A condition for `while`, a guard, `&&` and `||`.
     pub(super) fn condition(&mut self, e: &'a ast::Expr) -> Expr {
+        self.condition_for(e, None, None)
+    }
+
+    /// A condition, and what runs if it holds. `binding` is the block of views that gets the names of `let`.
+    pub(super) fn condition_for(
+        &mut self,
+        e: &'a ast::Expr,
+        body: Option<Span>,
+        binding: Option<BlockId>,
+    ) -> Expr {
         let value = self.value(e, Some(TypeTable::BOOL));
         if self.fits(value.ty, TypeTable::BOOL) {
+            self.not_the_view(e);
             return self.convert(value, TypeTable::BOOL, e.span);
         }
+        if self.own_in_rule(e, value.ty) {
+            return Expr::new(ExprKind::Error, TypeTable::BOOL, e.span);
+        }
         let shown = self.show(value.ty);
-        let text = self.c.text(e.span).to_string();
         let mut diagnostic = Diagnostic::error(
             "type.mismatch",
             e.span,
             format!("a condition is a `bool`, and this is a `{shown}`"),
         );
-        let is_simple = text
-            .chars()
-            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'));
-        let test = match self.c.kind(value.ty) {
-            Ty::Optional(_) => Some(("test whether there is a value", "!= none")),
-            Ty::Int(_) => Some(("compare it with 0", "!= 0")),
-            Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Str => {
-                Some(("test whether it has something", ".count > 0"))
-            }
-            _ => None,
-        };
-        if let Some((title, test)) = test
-            && is_simple
+        if let Some(Test {
+            title,
+            before,
+            after,
+        }) = self.test_for(value.ty, e.span, body)
         {
-            let space = if test.starts_with('.') { "" } else { " " };
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                title,
-                e.span.at_end(),
-                format!("{space}{test}"),
-            );
+            let edit = |span: Span, text: String| Edit { span, text };
+            let edits = [
+                edit(e.span.at_start(), before),
+                edit(e.span.at_end(), after),
+            ];
+            let is_let = !edits[0].text.is_empty();
+            let edits = edits.into_iter().filter(|e| !e.text.is_empty()).collect();
+            diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            if is_let {
+                self.name_again(value.ty, e.span, binding);
+            }
+        } else if let ast::ExprKind::Unary(ast::UnaryOp::Not, inner) = &e.kind
+            && let Some(test) = self.test_for(value.ty, inner.span, None)
+        {
+            // `!xs.count`: `!` changes the bits of an integer.
+            let new = format!("{} == 0", self.c.text(inner.span));
+            diagnostic = diagnostic.fix(FixStatus::Likely, test.title, e.span, new);
         }
         self.report(diagnostic);
         Expr::new(ExprKind::Error, TypeTable::BOOL, e.span)
+    }
+
+    /// Gives a value its name again, now that there is one, as `let user = user` does. Then what follows is checked as
+    /// if that was written.
+    pub(super) fn name_again(&mut self, ty: TyId, at: Span, binding: Option<BlockId>) {
+        if let Ty::Optional(inner) = *self.c.kind(ty) {
+            let name = Symbol::new(self.c.text(at));
+            let outer = std::mem::replace(&mut self.binding, binding);
+            self.bind_name(ast::Ident { name, span: at }, inner, VarKind::Pattern);
+            self.binding = outer;
+        }
+    }
+
+    /// The condition that is most likely meant by a value that isn't a `bool`. `body` is what runs if it holds.
+    pub(super) fn test_for(&self, ty: TyId, at: Span, body: Option<Span>) -> Option<Test> {
+        let text = self.c.text(at);
+        let mut chars = text.chars();
+        if !chars.all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')) {
+            return None;
+        }
+        let (title, after) = match self.c.kind(ty) {
+            Ty::Optional(_) if body.is_some_and(|body| uses(self.c.text(body), text)) => {
+                return Some(Test {
+                    title: "take its value if there is one",
+                    before: format!("let {text} = "),
+                    after: String::new(),
+                });
+            }
+            Ty::Optional(_) => ("test whether there is a value", " != none"),
+            Ty::Int(_) => ("compare it with 0", " != 0"),
+            Ty::List(_) | Ty::Set(_) | Ty::Map(..) | Ty::Str => {
+                ("test whether it has something", ".count > 0")
+            }
+            _ => return None,
+        };
+        Some(Test {
+            title,
+            before: String::new(),
+            after: after.into(),
+        })
     }
 
     pub(super) fn binary(
@@ -246,6 +409,7 @@ impl<'a> Body<'_, 'a> {
             Ty::Dim(_) => Some(TypeTable::FLOAT),
             Ty::Error => Some(TypeTable::ERROR),
             _ if self.is_number(base) => Some(base),
+            _ if self.vector(base).is_some() => Some(TypeTable::FLOAT),
             _ => None,
         }
     }
@@ -313,6 +477,14 @@ impl<'a> Body<'_, 'a> {
             self.check_share(&left, b);
             self.check_share(&right, a_ast);
         }
+        let (left, right) = match self.moments(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
+        let (left, right) = match self.vectors(op, left, right, span) {
+            Ok(value) => return value,
+            Err(operands) => *operands,
+        };
         match self.dimensions(op, left, right, span) {
             Ok(value) => value,
             Err(operands) => {
@@ -403,7 +575,15 @@ impl<'a> Body<'_, 'a> {
     fn shift(&mut self, op: Op, a: Side<'a>, b: &'a ast::Expr, span: Span, want: Want) -> Expr {
         let left = match a.found {
             Some(found) => found,
-            None => self.value(a.ast, want.filter(|_| self.is_flexible(a.ast))),
+            None => {
+                // `float(3 << x)` shifts integers all the same.
+                let is_int = |s: &Self, w: TyId| {
+                    let below = s.c.underlying(s.c.below_optionals(w));
+                    matches!(s.c.kind(below), Ty::Int(_))
+                };
+                let want = want.filter(|w| is_int(self, *w) && self.is_flexible(a.ast));
+                self.value(a.ast, want)
+            }
         };
         let left = self.without_refinement(left);
         let right = self.value(b, Some(TypeTable::INT));
@@ -478,7 +658,9 @@ impl<'a> Body<'_, 'a> {
             self.not_alike(op, &left, &right, a, b);
             return None;
         };
+        let left = self.below_optional(left, ty);
         let left = self.convert(left, ty, a.span);
+        let right = self.below_optional(right, ty);
         Some((left, self.convert(right, ty, b.span)))
     }
 
@@ -513,6 +695,17 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("`{}` can't compare a `{x}` with a `{y}`", op.text()),
         );
+        for (value, e) in [(left, a), (right, b)] {
+            if self.loaded_type(value.ty).is_some() {
+                self.report(diagnostic.note(self.how_to_read(e.span)));
+                return;
+            }
+        }
+        if let Some((at, new)) = self.compares_case_with_text((left, a), (right, b)) {
+            let title = format!("use `{new}`");
+            self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
+            return;
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(
@@ -522,7 +715,7 @@ impl<'a> Body<'_, 'a> {
             if is_number && self.fits(value.ty, ty) {
                 let text = self.c.text(e.span);
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     format!("make it a `{name}`"),
                     e.span,
                     format!("{name}({text})"),
@@ -557,11 +750,9 @@ impl<'a> Body<'_, 'a> {
             }
             if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
                 let shown = self.show(found.ty);
-                self.report(Diagnostic::error(
-                    "type.not_optional",
-                    value.span,
-                    format!("this is a `{shown}`, which is never `none`"),
-                ));
+                let message = format!("this is a `{shown}`, which is never `none`");
+                let diagnostic = Diagnostic::error("type.not_optional", value.span, message);
+                self.report(self.is_never_none(diagnostic, &found, |d| d));
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             self.c.index.types.push((none.span, found.ty));
@@ -714,7 +905,7 @@ impl<'a> Body<'_, 'a> {
         let of = self.without_refinement(of);
         match *self.c.kind(of.ty) {
             Ty::List(item) => {
-                let index = self.check(index, TypeTable::INT);
+                let index = self.position(index);
                 let Some(func) = self.c.lang.list_at else {
                     return self.error(span);
                 };
@@ -784,17 +975,6 @@ fn is_none(e: &ast::Expr) -> bool {
     match &e.kind {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
-        _ => false,
-    }
-}
-
-/// `1.5`, `-1.5`, `(1.5)`
-fn is_float_literal(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Number(n) => {
-            n.unit.is_none() && matches!(n.value, ast::NumberValue::Float(_))
-        }
-        ast::ExprKind::Paren(e) | ast::ExprKind::Unary(ast::UnaryOp::Neg, e) => is_float_literal(e),
         _ => false,
     }
 }

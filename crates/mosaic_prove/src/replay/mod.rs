@@ -66,6 +66,7 @@ impl<'p> Replay<'p> {
             m.more_facts.clone_from(&more);
             m.texts.given = Some(Rc::new(example.widths.clone()));
             m.scene.names = names.clone();
+            m.names_answers = true;
             let [width, height] = example.window.clone().map(Term::from);
             m.g.window = (width, height);
             let [width, height] = example.given.clone().map(Term::from);
@@ -216,8 +217,12 @@ impl<'p> Replay<'p> {
                 if pointer && self.is_empty(*id) {
                     return Err("nobody can point at a view without a size".into());
                 }
-                if what != Interaction::Hovered && !is_false(&m.scene.nodes[*id].disabled) {
+                let seen = &m.scene.nodes[*id];
+                if what != Interaction::Hovered && !is_false(&seen.disabled) {
                     return Err("a disabled view isn't pressed and has no focus".into());
+                }
+                if !is_false(&seen.inert) {
+                    return Err("nobody can do anything with an inert view".into());
                 }
                 let nested = |other: &usize| {
                     other == id

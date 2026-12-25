@@ -1,0 +1,22 @@
+//! paint 354 fit
+
+export component Preview {
+  state booked = false
+  RowGroup {
+    ListRow(title: "Train to the coast", text: "Platform 4, coach 12", lead: Icon(.train_front, size: 20px)) {
+      "09:12"
+    }
+    ListRow(
+      title: "Room at the lighthouse",
+      text: "Two nights with breakfast",
+      lead: Icon(.bed, size: 20px),
+    ) { Badge("Paid", tone: .success) }
+    ListRow(title: "Boat to the seals", text: "Saturday at 10:00", lead: Icon(.ship, size: 20px)) {
+      if booked {
+        Badge("Booked")
+      } else {
+        Button(use Small, on click => booked = true) { "Book" }
+      }
+    }
+  }
+}

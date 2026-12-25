@@ -1,0 +1,61 @@
+//! The squares of Tents, and which of them are next to each other.
+
+export enum Square {
+  case blank
+  case tree
+  case tent
+  /// The player has marked that there is no tent.
+  case grass
+}
+
+/// The size of a grid. Its squares are numbered row by row.
+export struct Grid {
+  w: int
+  h: int
+
+  computed count: int = w * h
+
+  /// Up, left, right, down. The random numbers of the generator depend on this order, and
+  /// `3 - way` is the way back.
+  func beside(square: int, way: int) -> int? = match way {
+    case 0 => if square >= w { square - w } else { none }
+    case 1 => if square % w > 0 { square - 1 } else { none }
+    case 2 => if square % w < w - 1 { square + 1 } else { none }
+    case _ => if square < w * (h - 1) { square + w } else { none }
+  }
+
+  func neighbors(square: int) -> List<int> = (0..<4).compact_map(way => beside(square, way))
+
+  /// The neighbors, also those over a corner.
+  func around(square: int) -> List<int> {
+    var out: List<int> = []
+    for y in square / w - 1..square / w + 1 {
+      for x in square % w - 1..square % w + 1 {
+        if x >= 0 && x < w && y >= 0 && y < h && y * w + x != square { out.push(y * w + x) }
+      }
+    }
+    return out
+  }
+
+  /// The squares of a line: first the columns, then the rows, as the numbers at the edge.
+  func line(i: int) -> List<int> =
+    if i < w { (0..<h).map(y => y * w + i) } else { (0..<w).map(x => (i - w) * w + x) }
+
+  /// The numbers at the edge for these squares.
+  func numbers(squares: List<Square>) -> List<int> =
+    (0..<w + h).map(i => line(i).count_where(at => squares[at] == .tent))
+}
+
+test "neighbors" {
+  let grid = Grid(w: 4, h: 3)
+  expect grid.neighbors(0) == [1, 4]
+  expect grid.neighbors(5) == [1, 4, 6, 9]
+  expect grid.around(0) == [1, 4, 5]
+  expect grid.around(5) == [0, 1, 2, 4, 6, 8, 9, 10]
+  expect grid.line(1) == [1, 5, 9]
+  expect grid.line(4) == [0, 1, 2, 3]
+  for way in 0..<4 {
+    let there = grid.beside(5, way) ?? panic("inside")
+    expect grid.beside(there, 3 - way) == 5
+  }
+}

@@ -197,7 +197,7 @@ impl<'v, 'a> Body<'v, 'a> {
         {
             return;
         }
-        if !matches(&self.v.program.types, pattern, env, actual) {
+        if !matches(self.v.program, pattern, env, actual) {
             let message = format!(
                 "{what} is `{}` instead of `{}`",
                 self.name(actual),

@@ -95,10 +95,10 @@ const a = model.one + 1
 const b = model.f(2)
 // file: model.mos
 export const one: int = "1"
-export func f(x: Missing) -> int = 1
+export func f(x: Nowhere) -> int = 1
 >> type.mismatch model.mos:1:25 `"1"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("1")` reads a number, and gives `none` for other texts
->> name.unknown model.mos:2:18 `Missing`: there is no type `Missing` here
+>> name.unknown model.mos:2:18 `Nowhere`: there is no type `Nowhere` here
 
 ## a constant that needs one of a file that needs it
 // file: main.mos
@@ -137,3 +137,152 @@ export const b = 1
 >>   fix (certain): remove the import: 1:1 `import one…` -> ``
 >> warning import.unused 2:16 `b`: nothing in this module uses `b`
 >>   fix (certain): remove `b` from the import: 2:14 `, b` -> ``
+
+## a member hides a function that is imported
+// file: main.mos
+import requests.{login}
+import requests.{logout as leave, area}
+service session {
+  state token = ""
+  async func login(name: string) -> Result<void, string> {
+    let question = login(name)
+    token = question
+    return .ok()
+  }
+  func leave() { token = leave("abc") }
+}
+struct Room {
+  func area() -> int = area(2)
+}
+// file: requests.mos
+export func login(name: string) -> string = name
+export func logout(name: string) -> string = name
+export func area(size: int) -> int = size * size
+>> async.task_value 6:20 `login(name)`: a task can only be named, awaited or left alone, not used as a value
+>>   note: here, `login` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.login`, with `import requests`: 1:16 `.{login}` -> ``, 6:20 `login` -> `requests.login`
+>> type.void 10:26 `leave("abc")`: `leave` doesn't give a value
+>> call.arguments 10:32 `"abc"`: `leave` takes no arguments, and is given 1
+>>   note: here, `leave` is the function of `session`, which hides the one from `requests`
+>>   fix (likely): call `requests.logout`, with `import requests`: 2:1 `` -> `import requests\n`, 10:26 `leave` -> `requests.logout`
+>> call.arguments 13:29 `2`: `area` takes no arguments, and is given 1
+>>   note: here, `area` is the function of `Room`, which hides the one from `requests`
+>>   fix (likely): call `requests.area`, with `import requests`: 2:1 `` -> `import requests\n`, 13:24 `area` -> `requests.area`
+
+## names that have moved to another module
+// file: main.mos
+import tracks.{Track}
+import tracks.{one, two as second, three, Playing, secret}
+import tracks.{Shown as Seen}
+import tracks.{five}
+const a = second("a")
+const b = one("b")
+func c(p: Playing) -> Track = p.track
+struct D {}
+extend D: Seen {}
+// file: tracks.mos
+export struct Track { title: string }
+export func one(title: string) -> Track = Track(title)
+// file: more.mos
+import tracks.{Track}
+export func two(title: string) -> Track = Track(title)
+export struct Playing { track: Track }
+export trait Shown {}
+func secret() -> int = 3
+export const five = 5
+// file: least.mos
+export func three() -> int = 3
+export const five = 5
+>> import.unknown_item 2:21 `two`: the module `tracks` has no item `two`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 2:21 `two as second, ` -> ``, 4:21 `` -> `\nimport more.{two as second}`
+>> import.unknown_item 2:36 `three`: the module `tracks` has no item `three`
+>>   note: the module `least` exports it
+>>   fix (certain): import it from `least`: 2:36 `three, ` -> ``, 4:21 `` -> `\nimport least.{three}`
+>> import.unknown_item 2:43 `Playing`: the module `tracks` has no item `Playing`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 2:43 `Playing, ` -> ``, 4:21 `` -> `\nimport more.{Playing}`
+>> import.unknown_item 2:52 `secret`: the module `tracks` has no item `secret`
+>>   more.mos:5:6 `secret`: declared here
+>>   note: the module `more` has it, but doesn't `export` it
+>> import.unknown_item 3:16 `Shown`: the module `tracks` has no item `Shown`
+>>   note: the module `more` exports it
+>>   fix (certain): import it from `more`: 3:8 `tracks` -> `more`
+>> import.unknown_item 4:16 `five`: the module `tracks` has no item `five`
+>>   note: the modules `least` and `more` export something with this name
+>>   fix (likely): import it from `least`: 4:8 `tracks` -> `least`
+
+## what a program doesn't use
+// file: main.mos
+import parts.{Part, Tree, twice}
+import looks.{Look}
+
+app Demo {
+  theme = Look
+  window Main {
+    Column {
+      Part()
+      Tree()
+      Text("${twice(2)}")
+    }
+  }
+}
+// file: parts.mos
+export component Part {
+  property side: px = 80px
+  property text: string = "part"
+  Box(size: side) { text }
+}
+
+export component Tree {
+  property depth: int = 0
+  if depth < 3 { Tree(depth: depth + 1) }
+}
+
+/// Says three.
+/// Always.
+export func unasked() -> int = 3
+
+export func twice(n: int) -> int = if n == 0 { 0 } else { 2 + twice(n - 1) }
+func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }
+
+struct Pair { a: int; b: int }
+
+export component Never {
+  property a: int = 0
+  Text("$a")
+}
+
+test "part" {
+  let view = render Part(text: "a")
+  expect view.text == "a"
+}
+// file: looks.mos
+export theme Look: Base {
+  color {
+    accent = #336699
+    extra: Color = #aabbcc
+    other: Color = #aabbcc
+    third: Color = color.other
+  }
+}
+>> warning name.unused parts.mos:2:12 `side`: nothing in this program gives the property `side` of `Part`, so it always has its default
+>> warning name.unused parts.mos:14:13 `unasked`: nothing in this program uses the function `unasked`
+>>   fix (likely): remove it: parts.mos:12:1 `/// Says three.…` -> ``
+>> warning name.unused parts.mos:17:6 `again`: nothing in this program uses the function `again`
+>>   fix (likely): remove it: parts.mos:17:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
+>> warning name.unused parts.mos:19:8 `Pair`: nothing in this program uses the type `Pair`
+>>   fix (likely): remove it: parts.mos:19:1 `struct Pair { a: int; b: int }…` -> ``
+>> warning name.unused parts.mos:21:18 `Never`: nothing in this program uses the component `Never`
+>>   fix (likely): remove it: parts.mos:21:1 `export component Never {…` -> ``
+>> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
+>> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
+
+## what a library doesn't use
+// file: main.mos
+export component Part {
+  property side: px = 80px
+  Box(size: side) { "part" }
+}
+
+export func unasked() -> int = 3

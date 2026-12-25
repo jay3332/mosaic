@@ -15,6 +15,9 @@ use mosaic_package::{
 use super::files;
 use crate::project::{PackageId, Project};
 
+/// The folder with translations, next to `mosaic.toml`.
+pub const LANGUAGES: &str = "languages";
+
 /// Loads the package that a file or folder belongs to. See [`Loader::load`].
 pub fn load(path: impl AsRef<Path>) -> Loaded {
     Loader::default().load(path.as_ref())
@@ -43,7 +46,7 @@ impl Default for Loader {
 }
 
 /// A program with all its files.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Loaded {
     /// The packages with their modules. Also when something is wrong: then it has what was found.
     pub project: Project,
@@ -190,6 +193,21 @@ fn locate(path: &Path) -> Result<Place, (String, Option<String>)> {
     ))
 }
 
+/// The text of a file, and what is wrong with it if it isn't text or can't be read.
+fn read(place: &Path) -> (String, Option<Diagnostic>) {
+    match fs::read(place) {
+        Ok(bytes) => match mosaic_syntax::decode(FileId(0), &bytes) {
+            Ok(text) => (text.to_owned(), None),
+            Err(error) => (String::from_utf8_lossy(&bytes).into_owned(), Some(*error)),
+        },
+        Err(error) => {
+            let start = Span::new(FileId(0), 0, 0);
+            let message = format!("this file can't be read: {error}");
+            (String::new(), Some(Diagnostic::error(CODE, start, message)))
+        }
+    }
+}
+
 struct Loading {
     out: Loaded,
     here: Here,
@@ -217,6 +235,7 @@ impl Loading {
             .out
             .project
             .add_package(&name, self.here.show_folder(&folder));
+        self.out.project.set_place(id, &folder);
         self.out.packages.push(LoadedPackage {
             id,
             name,
@@ -255,6 +274,9 @@ impl Loading {
             } else {
                 self.out.project.add_package(name, shown)
             };
+            let project = &mut self.out.project;
+            project.set_version(id, &package.manifest.version.to_string());
+            project.set_place(id, &package.folder);
             self.out.packages.push(LoadedPackage {
                 id,
                 name: name.clone(),
@@ -273,6 +295,10 @@ impl Loading {
                 self.out.project.add_dependency(id, name, on);
             }
             self.modules(id, package);
+            if let Some((tag, span)) = &package.manifest.language {
+                self.out.project.set_language(id, tag, *span);
+            }
+            self.translations(id, &package.folder);
         }
     }
 
@@ -324,19 +350,26 @@ impl Loading {
         self.out.diagnostics.extend(files::check_names(&added));
     }
 
+    /// Adds the files in `languages`, next to `mosaic.toml`.
+    fn translations(&mut self, id: PackageId, folder: &Path) {
+        let folder = folder.join(LANGUAGES);
+        let shown = self.here.show_folder(&folder);
+        for (tag, place) in files::translations(&folder) {
+            let (text, problem) = read(&place);
+            let path = format!("{shown}{tag}.toml");
+            let file = self.out.project.add_translations(id, &tag, &path, text);
+            let place = canonical(&place).unwrap_or(place);
+            self.out.places.insert(file, place);
+            if let Some(mut problem) = problem {
+                problem.span.file = file;
+                self.out.diagnostics.push(problem);
+            }
+        }
+    }
+
     /// Adds a module, unless it isn't text.
     fn module(&mut self, package: PackageId, path: &str, place: &Path) -> Option<FileId> {
-        let (text, problem) = match fs::read(place) {
-            Ok(bytes) => match mosaic_syntax::decode(FileId(0), &bytes) {
-                Ok(text) => (text.to_owned(), None),
-                Err(error) => (String::from_utf8_lossy(&bytes).into_owned(), Some(*error)),
-            },
-            Err(error) => {
-                let start = Span::new(FileId(0), 0, 0);
-                let message = format!("this file can't be read: {error}");
-                (String::new(), Some(Diagnostic::error(CODE, start, message)))
-            }
-        };
+        let (text, problem) = read(place);
         let file = self.out.project.add_file(package, path, text);
         let place = canonical(place).unwrap_or_else(|_| place.to_owned());
         self.out.places.insert(file, place);
@@ -352,12 +385,6 @@ impl Loading {
     /// Adds a file that isn't a module, for messages.
     fn other_file(&mut self, shown: &str, text: &str) -> FileId {
         let root = self.root();
-        let project = &mut self.out.project;
-        // The path of a file is shown below the folder of its package.
-        let folder = std::mem::take(&mut project.packages[root].folder);
-        let file = project.add_file(root, shown, text);
-        project.packages[root].folder = folder;
-        project.remove_file(file);
-        file
+        self.out.project.add_other_file(root, shown, text)
     }
 }

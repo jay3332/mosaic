@@ -15,13 +15,13 @@
 //! that a variable has to live in the frame of an async function. Then the decision is written down in [`Choices`] and the body is translated
 //! again.
 
-mod args;
+pub(crate) mod args;
 mod assign;
 mod binary;
 mod branch;
 mod call;
 pub(crate) mod closure;
-mod constant;
+pub(crate) mod constant;
 mod expr;
 pub mod externs;
 pub mod flow;
@@ -29,6 +29,7 @@ pub mod function;
 mod intrinsic;
 pub mod kernel;
 mod lanes;
+pub(crate) mod locale;
 mod looping;
 mod opened;
 mod pattern;
@@ -39,7 +40,7 @@ mod text;
 mod tidy;
 pub mod value;
 
-use std::collections::HashSet;
+use crate::maps::HashSet;
 use std::fmt::Write;
 
 use mosaic_base::{Idx, IndexVec, Span};
@@ -51,6 +52,7 @@ use crate::host::Host;
 use crate::items::{Item, Needs};
 use crate::names::{self, Names};
 use crate::types::owners::address;
+pub(crate) use branch::{Test, tests_of};
 pub(crate) use constant::quoted;
 use flow::Flow;
 use value::{Fx, Own, Val, bit};
@@ -113,6 +115,10 @@ pub(crate) struct Slot {
 pub(crate) enum End<'p> {
     Slot(usize),
     Defer(&'p Expr),
+    /// A call that goes on while the arguments of a later one wait: its number in [`task::Task::calls`].
+    Call(usize),
+    /// The block that a task runs in and keeps: [`Fun::frame_end`].
+    Frame,
 }
 
 #[derive(Clone, Default, Debug)]
@@ -161,7 +167,7 @@ pub struct Fun<'c, 'p> {
     /// What everything that was written since someone looked does.
     fx: Fx,
     /// Nothing that would be written now ever runs.
-    is_dead: bool,
+    pub(crate) is_dead: bool,
     vars: IndexVec<LocalId, Option<Var>>,
     slots: Vec<Slot>,
     scopes: Vec<Scope<'p>>,
@@ -173,6 +179,8 @@ pub struct Fun<'c, 'p> {
     choices: Choices,
     learned: Choices,
     task: Option<task::Task>,
+    /// Ends the owner that a task has of the block it runs in.
+    frame_end: Option<String>,
     /// A function value that is the argument of a call, and can be on the stack until that is done.
     on_stack: Option<*const Expr>,
     /// Lists that a loop around this opened.
@@ -218,6 +226,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             choices: Choices::default(),
             learned: Choices::default(),
             task: None,
+            frame_end: None,
             on_stack: None,
             opened: Vec::new(),
             has_defer,
@@ -368,7 +377,7 @@ impl<'c, 'p> Fun<'c, 'p> {
     // Variables ----------------------------------------------------------------------------------------------------------
 
     /// A new name for a temporary, and its key.
-    fn temp(&mut self) -> (String, Key) {
+    pub(crate) fn temp(&mut self) -> (String, Key) {
         self.temps += 1;
         (format!("t{}", self.temps), Key::Temp(self.temps))
     }
@@ -482,17 +491,13 @@ impl<'c, 'p> Fun<'c, 'p> {
     }
 
     /// The key of the temporary that the value is in already, if it is one that nothing else uses.
-    fn temp_key(&self, val: &Val, waits: bool) -> Option<Key> {
+    fn temp_key(&mut self, val: &Val, waits: bool) -> Option<Key> {
         if !val.is_place || !val.is_fixed() {
             return None;
         }
-        let framed = val.text.strip_prefix("f->");
-        let number = framed
-            .unwrap_or(&val.text)
-            .strip_prefix('t')?
-            .parse()
-            .ok()?;
-        (framed.is_some() || !waits).then_some(Key::Temp(number))
+        let name = val.text.strip_prefix("f->").unwrap_or(&val.text);
+        let key = Key::Temp(name.strip_prefix('t')?.parse().ok()?);
+        (!waits || self.is_kept(&val.text, key)).then_some(key)
     }
 
     // Owners -------------------------------------------------------------------------------------------------------------
@@ -584,7 +589,8 @@ impl<'c, 'p> Fun<'c, 'p> {
     fn is_needed(&self, ends: &[End]) -> bool {
         ends.iter().any(|end| match end {
             End::Slot(id) => self.slots[*id].is_live,
-            End::Defer(_) => true,
+            End::Defer(_) | End::Frame => true,
+            End::Call(_) => false,
         })
     }
 
@@ -595,6 +601,11 @@ impl<'c, 'p> Fun<'c, 'p> {
                 End::Slot(id) if self.slots[*id].is_live => self.release(*id),
                 End::Slot(_) => {}
                 End::Defer(body) => self.run_defer(body),
+                End::Call(id) => self.drop_call(*id),
+                End::Frame => {
+                    let text = self.frame_end.clone().unwrap_or_default();
+                    self.line(&text);
+                }
             }
         }
     }

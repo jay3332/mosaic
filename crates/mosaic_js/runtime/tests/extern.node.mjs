@@ -2,7 +2,8 @@
 import * as x from '../src/extern.js';
 import { stopped } from '../src/stop.js';
 import { start } from '../src/task.js';
-import { now } from '../src/tree.js';
+import { child, now } from '../src/tree.js';
+import { provide, serve, service } from '../src/env.js';
 import * as i from '../src/outside.js';
 import * as t from '../src/test.js';
 import { same, stops, test } from './check.js';
@@ -74,6 +75,18 @@ test('tests', async () => {
   await t.runTest(function* () { yield* t.testSleep({}, 0, 5) }).catch(e => { failed = e.message }), stopped._by = undefined;
   same(failed, 'test.waits: the test waits for something that never happens');
 });
+test('what a test gives to itself', async () => {
+  const seen = [], make = name => up => {
+    const o = child(up);
+    seen.push(`${name} begins`), (o._gone ||= []).push(() => seen.push(`${name} ends`));
+    return o.$says = () => name, o;
+  };
+  const speaker = up => { const o = child(up); return o.$speaks = () => service(o, 'greeter', make('usual')).$says(), o };
+  const speak = o => { seen.push(service(o, 'greeter', make('usual')).$says(), service(o, 'speaker', speaker).$speaks()) };
+  await t.runTest(speak, up => { serve(up, { greeter: make('other') }), provide(up, 'level', 3) });
+  await t.runTest(o => { speak(o), seen.push(o._scope.level) });
+  same(seen, ['other begins', 'other', 'other', 'other ends', 'usual begins', 'usual', 'usual', undefined, 'usual ends']);
+});
 test('a clock that only moves by hand', () => {
   const clock = {}, o = {}, log = [], sleep = (ms, name) => start(o, function* () { log.push(yield* t.testSleep(clock, 1000, ms, name)), log.push(t.testTime(clock, 1000)) }());
   sleep(50, 'b'), sleep(20, 'a'), sleep(50, 'c'), sleep(-5, 'now');
@@ -85,14 +98,14 @@ test('a clock that only moves by hand', () => {
 test('services in tests', async () => {
   const seen = [], folder = path => ({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a folder` } }), none = { _tag: 1, _0: { _tag: 0 } };
   await t.runTest(function* () {
-    seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é'), yield* i.testWrite('a/d', [255]), yield* i.testWrite('a', []), yield* i.testWrite('a/d/e', []));
+    seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é', true), yield* i.testWrite('a/c.txt', '', false), yield* i.testWrite('a/d', [255], true), yield* i.testWrite('a', [], true), yield* i.testWrite('a/d/e', [], true));
     seen.push(yield* i.testRead('a/c.txt'), yield* i.testReadBytes('a/c.txt'), yield* i.testRead('a/d'), yield* i.testRead('a'), yield* i.testList('a'), yield* i.testList(''), yield* i.testList('a/d'), yield* i.testList('b'));
     seen.push(yield* i.testRemoveFile('a'), yield* i.testRemoveFile('a/d'), yield* i.testRemoveFile('a/d'), yield* i.testPaste());
     i.testCopy('text'), i.testSet('k', 'v'), i.testSet('l', 'v'), i.testRemove('l');
     seen.push(yield* i.testPaste(), i.testGet('k'), i.testGet('l'), yield* i.testChoose(), yield* i.testRefuse());
   });
   const done = { _tag: 0, _0: undefined }, failed = text => ({ _tag: 1, _0: { _tag: 2, _0: text } });
-  same(seen, [none, done, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: [195, 169] }, failed('the file is not text'), folder('a'),
+  same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: [195, 169] }, failed('the file is not text'), folder('a'),
     { _tag: 0, _0: ['c.txt', 'd'] }, { _tag: 0, _0: ['a'] }, failed('"a/d" is a file'), none, folder('a'), done, none, undefined, 'text', 'v', undefined, [], false]);
   // The next test finds nothing of that.
   await t.runTest(() => same([i.testGet('k'), i.isFolder('a')], [undefined, false]));

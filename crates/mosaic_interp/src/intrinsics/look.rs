@@ -51,8 +51,19 @@ pub(super) const TABLE: &Table = &[
     ),
     ("color.red", Now(|_, a| Ok(channel(&a[0], 24)))),
     (
+        "asset",
+        Now(|_, a| Ok(Value::Image(Rc::new(Image::Asset(a[0].as_str().clone()))))),
+    ),
+    (
         "image.bytes",
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Bytes(a[0].as_list().clone()))))),
+    ),
+    (
+        "image.pixels",
+        Now(|_, a| {
+            let (colors, width) = (a[0].as_list().clone(), a[1].as_int() as i32);
+            Ok(Value::Image(Rc::new(Image::Pixels(width, colors))))
+        }),
     ),
     (
         "image.url",

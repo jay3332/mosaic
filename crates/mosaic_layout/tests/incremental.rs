@@ -2,7 +2,9 @@
 
 mod common;
 
-use common::{Arena, Choices, Rng, random_node, random_style, random_tree, random_words};
+use std::ops::Range;
+
+use common::{Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree, random_words};
 use mosaic_abi::{Extent, NodeKind};
 use mosaic_layout::{Layout, LayoutStyle, Rect, Size};
 
@@ -38,7 +40,11 @@ fn edit(
         0..4 => {
             // One property of a random style.
             let other = random_style(rng, kind);
-            let which = rng.below(17);
+            let which = rng.below(18);
+            if which == 17 {
+                arena.nodes[id as usize].apart =
+                    rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
+            }
             if which == 16 {
                 arena.nodes[id as usize].room = rng.pick(&[None, Some(0.0), Some(0.25), Some(0.7)]);
             }
@@ -59,7 +65,7 @@ fn edit(
                 12 => style.align_self = other.align_self,
                 13 => style.justify = other.justify,
                 14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
-                16 => {}
+                16 | 17 => {}
                 _ => (style.columns, style.axis) = (other.columns, other.axis),
             }
             layout.changed_style(id);
@@ -162,9 +168,24 @@ fn boxes(arena: &Arena) -> Vec<Option<Rect>> {
 
 #[test]
 fn edits_give_the_boxes_of_a_full_layout() {
+    compare_edits(0..2500, |_| {});
+}
+
+#[test]
+fn edits_around_programs_that_look_at_heights() {
+    compare_edits(0..4000, |arena| {
+        for (id, node) in arena.nodes.iter_mut().enumerate() {
+            node.program = CURIOUS[id % CURIOUS.len()];
+        }
+    });
+}
+
+/// Compares after random edits. `prepare` gets the tree before anything looks at it, and again after each edit.
+fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
     let (mut reported, mut changed) = (0usize, 0usize);
-    for seed in 0..2500 {
+    for seed in seeds {
         let mut arena = random_tree(seed, CHOICES);
+        prepare(&mut arena);
         let mut rng = Rng(seed ^ 0xED17);
         let mut layout = Layout::new();
         let mut window = Size::new(400.0, 300.0);
@@ -177,6 +198,7 @@ fn edits_give_the_boxes_of_a_full_layout() {
             for _ in 0..1 + rng.below(3) {
                 done.push(edit(&mut arena, &mut layout, &mut rng, &mut detached));
             }
+            prepare(&mut arena);
             if rng.chance(15) {
                 window = Size::new(rng.from(0, 900), rng.from(0, 700));
                 done.push(format!("window {window:?}"));
@@ -236,10 +258,7 @@ fn nothing_changes_without_an_edit() {
             layout.changed_style(id);
             layout.changed_content(id);
         }
-        let mut moved = layout.update(&arena, &roots, window, false).to_vec();
-        // What is inside a view that a `layout` hides has no box that counts.
-        let shown: Vec<u32> = roots.iter().flat_map(|&root| arena.shown(root)).collect();
-        moved.retain(|id| shown.contains(id));
+        let moved = layout.update(&arena, &roots, window, false);
         assert!(moved.is_empty(), "seed {seed}: {moved:?} reported");
     }
 }

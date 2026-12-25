@@ -1,0 +1,132 @@
+//! What a mouse, a pen or a finger does to the picture of a game.
+
+import frame.puzzle.{Input, Spot}
+
+/// How far a finger may move and still rest.
+const rest: px = 6px
+
+/// A press from start to end, wherever it goes. A finger that hasn't moved yet may become a long
+/// press, so its start is told late: with the first movement, or with the end.
+export struct Pointing {
+  start: Pointer? = none
+  button: PointerButton = .primary
+  has_begun: bool = false
+  /// Until a finger has left the place where it came down, it means that place.
+  has_left: bool = false
+
+  mutating func down(p: Pointer, tile: int) -> List<Input> {
+    // A second finger does nothing.
+    if start != none { return [] }
+    start = p
+    // Shift takes the place of a middle button, which many mice don't have.
+    button = if p.modifiers.shift { .middle } else { p.button }
+    has_begun = p.kind != .touch
+    has_left = has_begun
+    return if has_begun { [.press(button, spot(p, tile))] } else { [] }
+  }
+
+  mutating func move(p: Pointer, tile: int) -> List<Input> {
+    let first = start else { return [] }
+    if p.id != first.id || !has_left && first.position.distance(p.position) <= rest { return [] }
+    has_left = true
+    let next: Input = .drag(button, spot(p, tile))
+    if has_begun { return [next] }
+    has_begun = true
+    return [.press(button, spot(first, tile)), next]
+  }
+
+  mutating func up(p: Pointer, tile: int) -> List<Input> {
+    let first = start else { return [] }
+    if p.id != first.id { return [] }
+    let last: Input = .release(button, spot(if has_left { p } else { first }, tile))
+    let inputs = if has_begun { [last] } else { [Input.press(button, spot(first, tile)), last] }
+    start = none
+    return inputs
+  }
+
+  /// A finger that rests is a second button.
+  mutating func hold(tile: int) -> List<Input> {
+    let first = start else { return [] }
+    if has_begun { return [] }
+    has_begun = true
+    button = .secondary
+    return [.press(.secondary, spot(first, tile))]
+  }
+
+  /// The system has taken the press away. A game sees that as an end at the same place.
+  mutating func cancel(p: Pointer, tile: int) -> List<Input> {
+    let first = start else { return [] }
+    if p.id != first.id { return [] }
+    start = none
+    return if has_begun {
+      [.release(button, spot(if has_left { p } else { first }, tile))]
+    } else {
+      []
+    }
+  }
+}
+
+func spot(p: Pointer, tile: int) -> Spot =
+  Spot(x: (p.position.x / 1px).floor(), y: (p.position.y / 1px).floor(), tile: tile, finger: p.kind == .touch)
+
+func at(x: px, kind: PointerKind = .mouse, button: PointerButton = .primary, id: int = 0) -> Pointer =
+  Pointer(
+    position: Point(x, 10px),
+    window_position: Point(x, 10px),
+    view_size: Size(100px, 100px),
+    kind: kind,
+    button: button,
+    id: id,
+  )
+
+func place(x: int, finger: bool = false) -> Spot = Spot(x: x, y: 10, tile: 32, finger: finger)
+
+test "a mouse presses at once" {
+  var hand = Pointing()
+  expect hand.move(at(3px), 32) == []
+  expect hand.down(at(5.7px, button: .secondary), 32) == [.press(.secondary, place(5))]
+  expect hand.hold(32) == []
+  expect hand.move(at(6px), 32) == [.drag(.secondary, place(6))]
+  expect hand.up(at(-2px), 32) == [.release(.secondary, place(-2))]
+  expect hand.up(at(-2px), 32) == []
+}
+
+test "a finger that is lifted has pressed where it came down" {
+  var hand = Pointing()
+  expect hand.down(at(5px, kind: .touch), 32) == []
+  expect hand.move(at(9px, kind: .touch), 32) == []
+  expect hand.up(at(9px, kind: .touch), 32)
+    == [.press(.primary, place(5, finger: true)), .release(.primary, place(5, finger: true))]
+}
+
+test "a finger that moves drags from where it came down" {
+  var hand = Pointing()
+  hand.down(at(5px, kind: .touch), 32)
+  expect hand.move(at(20px, kind: .touch), 32)
+    == [.press(.primary, place(5, finger: true)), .drag(.primary, place(20, finger: true))]
+  expect hand.hold(32) == []
+  expect hand.down(at(50px, kind: .touch, id: 1), 32) == []
+  expect hand.move(at(60px, kind: .touch, id: 1), 32) == []
+  expect hand.up(at(30px, kind: .touch), 32) == [.release(.primary, place(30, finger: true))]
+}
+
+test "a finger that rests is a second button" {
+  var hand = Pointing()
+  hand.down(at(5px, kind: .touch), 32)
+  expect hand.hold(32) == [.press(.secondary, place(5, finger: true))]
+  // It may tremble, and that is no drag to the next square.
+  expect hand.move(at(6px, kind: .touch), 32) == []
+  var calm = hand
+  expect calm.up(at(6px, kind: .touch), 32) == [.release(.secondary, place(5, finger: true))]
+  expect hand.move(at(12px, kind: .touch), 32) == [.drag(.secondary, place(12, finger: true))]
+  // Now it's a drag, also back at the start.
+  expect hand.move(at(5px, kind: .touch), 32) == [.drag(.secondary, place(5, finger: true))]
+  expect hand.up(at(7px, kind: .touch), 32) == [.release(.secondary, place(7, finger: true))]
+}
+
+test "a finger that is taken away before it did something does nothing" {
+  var hand = Pointing()
+  hand.down(at(5px, kind: .touch), 32)
+  expect hand.cancel(at(5px, kind: .touch), 32) == []
+  expect hand == Pointing()
+}

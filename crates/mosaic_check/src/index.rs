@@ -1,7 +1,7 @@
 //! What editors ask about a program: definitions, references, and the type of every expression.
 
 use mosaic_base::{FileId, IndexVec, Span, Symbol, define_index};
-use mosaic_ir::{FuncId, GenericParam, Program, Ty, TyId, print};
+use mosaic_ir::{FuncBody, FuncId, GenericParam, Program, Ty, TyId, print};
 
 use crate::decl::ParamSig;
 use crate::hash::{Map, Set};
@@ -134,6 +134,24 @@ impl SemanticIndex {
         id
     }
 
+    /// Defines a parameter of something without code, or a part of a payload. Those of functions are defined with their
+    /// code. One without a name is only there for the arguments that are given for it.
+    pub(crate) fn define_param(
+        &mut self,
+        name: Symbol,
+        span: Span,
+        ty: TyId,
+        parent: Option<DefinitionId>,
+    ) -> DefinitionId {
+        let references = self.references.len();
+        let id = self.define(name, DefinitionKind::Param, span, None, parent);
+        self.definitions[id].meaning = Meaning::Type(ty);
+        if name == Symbol::EMPTY {
+            self.references.truncate(references);
+        }
+        id
+    }
+
     pub(crate) fn refer(&mut self, span: Span, to: DefinitionId) {
         self.references.push((span, to));
     }
@@ -162,21 +180,37 @@ impl SemanticIndex {
             if !seen.insert(given.at) {
                 continue;
             }
-            // Parameters of events have no definition yet, and those of functions in files that nobody looks at.
+            // Parameters of functions in files that nobody looks at have no definition yet.
             let known = by_place.get(&given.declared).copied();
-            let id = known.unwrap_or_else(|| {
-                let kind = DefinitionKind::Param;
-                let id = self.define(given.param, kind, given.declared, None, None);
-                self.definitions[id].meaning = Meaning::Type(given.ty);
-                by_place.insert(given.declared, id);
-                id
-            });
+            let id = known
+                .unwrap_or_else(|| self.define_param(given.param, given.declared, given.ty, None));
+            by_place.insert(given.declared, id);
             match given.is_named {
                 true => self.refer(given.at, id),
                 false => self.arguments.push((given.at, id)),
             }
         }
+        self.merge(&by_place);
         sort_by_place(&mut self.arguments);
+    }
+
+    /// Lets everything refer to the first definition of those for the same name in the text. What a service declares and its
+    /// implementations take over is defined for each of them.
+    fn merge(&mut self, first: &Map<Span, DefinitionId>) {
+        let definitions = &self.definitions;
+        let merged = |id: DefinitionId| {
+            let d = &definitions[id];
+            let first = first.get(&d.span).copied().unwrap_or(id);
+            let same = (definitions[first].name, definitions[first].kind) == (d.name, d.kind);
+            if same && !d.span.is_empty() {
+                first
+            } else {
+                id
+            }
+        };
+        for (_, id) in self.references.iter_mut().chain(&mut self.arguments) {
+            *id = merged(*id);
+        }
     }
 
     /// Brings everything into order.
@@ -299,7 +333,8 @@ pub(crate) fn func_signature(program: &Program, func: FuncId, name: Symbol) -> S
     if f.inout_self {
         out.push_str("mutating ");
     }
-    out.push_str("func ");
+    let is_kernel = matches!(f.body, FuncBody::Kernel(_));
+    out.push_str(if is_kernel { "kernel " } else { "func " });
     out.push_str(name.as_str());
     if !f.generics.is_empty() {
         let bounds = |param: &GenericParam| {

@@ -219,6 +219,10 @@ test "a"
 ---
 service A { event b() }
 ---
+service A { state b func c() }
+---
+service A { async computed b: C func c() }
+---
 component A { B(on click: c()) }
 ---
 component A { B(on click = c()) }
@@ -311,3 +315,43 @@ component A { consume b pure }
 import a.b as c
 ---
 test { }
+---
+app A {
+  provide
+  b = c
+}
+---
+const a = #"b"
+---
+const a = ##"b"#
+---
+const a = #"b"##
+---
+const a = "b"#
+---
+const a = #"b
+c"#
+---
+const a = #"""b"#
+---
+const a = "${#"""b
+c"""#}"
+---
+const a = r"\d"
+---
+struct A { static private func a() {} }
+---
+struct A { private
+a: int }
+---
+enum E { private case a }
+---
+trait T { private func a() }
+---
+component C { private state a = 1 }
+---
+service s { private watch a { } }
+---
+private func f() {}
+---
+struct A { private private a: int }

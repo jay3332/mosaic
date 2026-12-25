@@ -39,7 +39,11 @@ service search {
 }
 
 service greeting {
-  func hello(name: string) -> string
+  state greeted: int = 0
+  func hello(name: string) -> string {
+    greeted += 1
+    return "Hi $name$greeted."
+  }
 }
 
 service Polite for greeting {
@@ -71,6 +75,57 @@ test "every test begins anew" {
   expect cart.items.is_empty
   expect storage.get("name") == none
 }
+
+/// Speaks through the greeting outside of it.
+service Louder for greeting {
+  consume greeting
+  func hello(name: string) -> string = greeting.hello(name).upper()
+}
+
+service door {
+  state opened: int = 0
+  consume greeting
+  func open(name: string) -> string {
+    opened += 1
+    return "$opened ${greeting.hello(name)}"
+  }
+}
+
+context level: int = 1
+
+func welcome(names: List<string>) -> string needs { greeting } =
+  names.map(name => greeting.hello(name)).join(" ")
+
+func said(what: string) -> string {
+  print("before the test: $what")
+  return what
+}
+
+test "without another one" {
+  expect welcome(["A", "B"]) == "Hi A1. Hi B2."
+  print(door.open("C"))
+}
+
+test "another greeting" with { greeting: Polite() } {
+  expect welcome(["A", "B"]) == "Good day 1, dear A. Good day 2, dear B."
+  // A service that nobody gives sees what the test gives.
+  print(door.open("C"))
+  print("${door.opened} ${greeting.hello("D")}")
+}
+
+test "one after another" with { greeting: Polite(title: "Mrs." + said("!")), level: said("four").count } {
+  print("$level ${welcome(["A"])}")
+}
+
+test "one around the default" with { greeting: Louder() } {
+  print(welcome(["A"]) + door.open("B"))
+}
+
+test "chosen" with { greeting: if said("yes") == "yes" { Polite(title: "Mr.") } else { Polite() }, clock: TestClock(at: Instant(5000.0)) } {
+  print("${greeting.hello("A")} ${clock.now().ms}")
+}
+
+test "it stops before it begins" with { level: [1, 2][said("").count + 2] } { print("never") }
 
 test "a service that waits" {
   let task = spawn cart.add_later("tea", 5)
@@ -121,6 +176,14 @@ test "storage and files" {
       case .error(e) => print("other")
     }
   }
+  for path in ["notes/a.txt", "notes", "notes/b.txt"] {
+    print(match await files.write(path, "two", overwrite: false) {
+      case ok => "new"
+      case error(e) => e.message
+    })
+  }
+  print("${(await files.read("notes/a.txt")).or("?")} ${(await files.read("notes/b.txt")).or("?")}")
+  print(match await share.send("text") { case shared => "shared"  case copied => "copied"  case cancelled => "cancelled" })
   clipboard.write_text("copied")
   print("${await clipboard.read_text() ?? "none"} ${system.platform()} ${system.language()}")
 }

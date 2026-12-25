@@ -1,0 +1,304 @@
+Changes of what is in an optional: `?.` in front of an assignment and of a mutating function.
+
+## changes through an optional
+struct Counter {
+  n: int = 0
+  names: List<string> = []
+  mutating func up(by: int = 1) -> int { n += by; return n }
+  mutating func clear() { n = 0 }
+}
+struct Page {
+  counter: Counter? = none
+  counters: List<Counter?> = []
+  title: string = ""
+  at: (int, int) = (0, 0)
+  mutating func press() { counter?.clear(); counter?.n = 3; counter?.n += 1 }
+  mutating func all() {
+    counter?.names.push("a")
+    counter?.names[0] += "b"
+    counters[0]?.n -= 1
+    counters[n()]?.up()
+  }
+  func n() -> int = 0
+}
+func f(page: Page?, by: Map<string, Page>) -> (Page?, Map<string, Page>, int?) {
+  var page = page
+  var by = by
+  page?.title += "!"
+  page?.at.0 = 3
+  page?.counter?.n = 4
+  page?.counter?.up()
+  page?.counters[1]?.names = ["x"]
+  page?.counter = none
+  by["a"]?.title = "b"
+  by["a"]?.press()
+  by["a"]?.counter?.n *= 2
+  let last = page?.counter?.up(by: 2)
+  return (page, by, last)
+}
+
+## states, handlers and services
+struct Draft { text: string = "", lines: List<string> = [], next: Draft? = none
+  mutating func add(line: string) -> int { lines.push(line); return lines.count }
+}
+service drafts {
+  state open: Draft? = none
+  func write(text: string) { open?.text = text; open?.add(text) }
+}
+component A {
+  event done(count: int?)
+  consume drafts, clock
+  state draft: Draft? = Draft()
+  state last: int? = none
+  async func load() -> string { await clock.sleep(1s); return "x" }
+  func line() -> string { draft = none; return "gone" }
+  Column {
+    Button(on click => draft?.text = "a") { "a" }
+    Button(on click => draft?.lines.push("b")) { "b" }
+    Button(on click => last = draft?.add("c")) { "c" }
+    Button(on click => draft?.text = await load()) { "d" }
+    Button(on click => draft?.add(line())) { "e" }
+    Button(on click => last = draft?.add(await load()).abs()) { "f" }
+    Button(on click { done(draft?.next?.add(line())) }) { "g" }
+    Button(on click => drafts.write("h")) { "h" }
+    Text("${last ?? 0} ${draft?.text ?? ""} ${draft?.next?.text ?? ""} ${draft?.lines.count ?? 0}")
+  }
+}
+
+## what stands before it must be able to change
+struct Counter {
+  n: int = 0
+  mutating func up() { n += 1 }
+}
+struct Page {
+  counter: Counter? = none
+  computed other: Counter? = counter
+  func press() { counter?.up() }
+}
+const start: Counter? = Counter()
+func find() -> Counter? = none
+func f(given: Counter?, pages: List<Page>) {
+  let own: Counter? = Counter()
+  own?.up()
+  own?.n = 2
+  given?.n = 3
+  start?.up()
+  find()?.n = 1
+  pages.first?.counter?.up()
+  for page in pages { page.counter?.n = 1 }
+  var one = Page(Counter())
+  one.other?.up()
+  one.counter?.up()
+  (one.counter?.n) = 3
+  if one == Page() { print("same") }
+}
+>> assign.mutating 8:18 `counter`: this changes `self`, and only a `mutating func` can do that
+>>   fix (likely): make `press` mutating: 8:3 `` -> `mutating `
+>> assign.mutating 14:3 `own`: `own` is a `let`, so it can't be changed by `up`
+>>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
+>> assign.target 15:3 `own?.n`: `own` is a `let`, so it can't be assigned to
+>>   fix (certain): make `own` a `var`: 13:3 `let` -> `var`
+>> assign.target 16:3 `given?.n`: `given` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = given`
+>> assign.mutating 17:3 `start`: `up` changes the value it is called on, and this is a constant
+>>   note: only a `var`, a `state` or a part of one can change
+>> assign.target 18:3 `find()`: this is the result of a call, so nothing can be assigned to it
+>> assign.mutating 19:3 `pages.first`: `up` changes the value it is called on, and this is a computed value
+>>   note: only a `var`, a `state` or a part of one can change
+>> assign.target 20:23 `page.counter?.n`: `page` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = page`
+>> assign.mutating 22:3 `one.other`: `up` changes the value it is called on, and this is a computed value
+>>   note: only a `var`, a `state` or a part of one can change
+>> assign.target 24:3 `(one.counter?.n)`: this is something behind `?.`, so nothing can be assigned to it
+
+## what isn't optional, and what has no such part
+struct Counter {
+  n: int = 0
+  mutating func up() { n += 1 }
+}
+func f() -> Counter? {
+  var sure = Counter()
+  sure?.n = 1
+  sure?.up()
+  var maybe: Counter? = Counter()
+  maybe.n = 1
+  maybe.up()
+  maybe?.m = 1
+  maybe?.n = "a"
+  maybe?.down()
+  if sure.n == 1 { return sure }
+  return maybe
+}
+>> type.not_optional 7:3 `sure`: this is a `Counter`, which is never `none`
+>>   fix (certain): use `.` alone: 7:7 `?` -> ``
+>> type.not_optional 8:3 `sure`: this is a `Counter`, which is never `none`
+>>   fix (certain): use `.` alone: 8:7 `?` -> ``
+>> type.optional 10:9 `n`: this is a `Counter?`, which can be `none` and then has no `n`
+>>   note: `?.n` gives `none` in that case; `if let` or `??` say what else to do
+>>   fix (likely): use `?.n`: 10:8 `.` -> `?.`
+>> type.optional 11:9 `up`: this is a `Counter?`, which can be `none` and then has no `up`
+>>   note: `?.up` changes the value if there is one, and does nothing otherwise
+>>   fix (likely): use `?.up`: 11:8 `.` -> `?.`
+>> type.unknown_member 12:10 `m`: `Counter` has no member `m`
+>> type.mismatch 13:14 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> type.unknown_member 14:10 `down`: `Counter` has no member `down`
+
+## entries of a map
+struct Page { title: string = "", names: List<string> = [] }
+func f(given: Map<string, Page>, lists: Map<string, List<int>>) -> (Map<string, Page>, Map<string, List<int>>) {
+  var all = given
+  var lists = lists
+  all["a"].title = "b"
+  all["a"].names.push("b")
+  lists["a"].push(1)
+  lists["a"][0] = 1
+  lists["a"]?.push(1)
+  return (all, lists)
+}
+>> assign.map_entry 5:3 `all["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   5:12 `title`: this would change it
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = all["a"] ?? …`, and `all["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 5:11 `.` -> `?.`
+>> type.optional 6:12 `names`: this is a `Page?`, which can be `none` and then has no `names`
+>>   note: `?.names` gives `none` in that case; `if let` or `??` say what else to do
+>>   fix (likely): use `?.names`: 6:11 `.` -> `?.`
+>> assign.map_entry 7:3 `lists["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   7:14 `push`: this would change it
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = lists["a"] ?? …`, and `lists["a"] = entry` in the end
+>>   fix (likely): change the entry only if there is one: 7:13 `.` -> `?.`
+>> assign.map_entry 8:3 `lists["a"]`: an entry of a map can't be changed in its place, because it may be missing
+>>   8:14 `0`: this would change it
+>>   note: to have an entry in any case, take it out, change it and put it back: `var entry = lists["a"] ?? …`, and `lists["a"] = entry` in the end
+
+## in a component
+struct Page { title: string = "", mark: string? = none }
+component A {
+  property given: Page?
+  state page: Page? = Page()
+  computed other = page
+  Column {
+    TextField(label: "a", value: bind page?.title)
+    Button(on click => given?.title = "a") { "a" }
+    Button(on click => other?.title = "a") { "b" }
+  }
+}
+>> bind.target 7:39 `page?.title`: there may be nothing before `?.`, and then nothing takes the new value
+>>   note: pass a value, and store the new one in a handler: `page?.title = …` does nothing if there is nothing to change
+>> component.assign_property 8:24 `given?.title`: `given` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(given: Page?)`, or keep a value of your own in a `state`
+>> assign.target 9:24 `other?.title`: this is a computed value, so nothing can be assigned to it
+
+## a type with a condition, and a lambda
+struct Range2 { start: int, end: int }
+type Ordered = Range2 where self.start <= self.end
+func f(all: List<int>) -> Ordered? {
+  var range: Ordered? = Ordered.from(Range2(1, 2))
+  range?.end = 3
+  let g = all.map(n => { range?.start = n; return n })
+  print("${g.count}")
+  return range
+}
+>> assign.refined 5:3 `range?.end`: a part of an `Ordered` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
+>> assign.refined 6:26 `range?.start`: a part of an `Ordered` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
+
+## a change that nobody reads
+struct Page { title: string = "" }
+func f(given: Page?) {
+  var page = given
+  page?.title = "a"
+}
+>> warning statement.lost_change 4:3 `page?.title = "a"`: nothing reads `page` after this, so the change is lost
+>>   3:7 `page`: this is a copy, and what it was copied from stays as it is
+
+## what comes out
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+struct Counter {
+  n: int = 0
+  names: List<string> = []
+  mutating func up(by: int = 1) -> int { n += by; return n }
+  mutating func pop() -> string? = names.pop()
+  mutating func rename(to: string) { names = [to] }
+}
+struct Page {
+  counter: Counter? = none
+  counters: List<Counter?> = []
+  func show() -> string = "${counter?.n ?? -1} ${counters.map(c => "${c?.n ?? -1}").join(",")}"
+}
+func empty() -> string {
+  var page: Page? = none
+  page?.counter = Counter(1)
+  let up = page?.counter?.up()
+  page?.counters.push(none)
+  return "${page == none} ${up == none}"
+}
+const t1 = eq(empty(), "true true")
+func one() -> string {
+  var page: Page? = Page()
+  page?.counter?.n = 5
+  let first = page?.show() ?? ""
+  page?.counter = Counter(1)
+  page?.counter?.n += 5
+  let up = page?.counter?.up(by: 2)
+  page?.counters.push(Counter(3))
+  page?.counters.push(none)
+  page?.counters[0]?.n *= 3
+  page?.counters[1]?.n = 7
+  return "$first / ${page?.show() ?? ""} ${up ?? -1}"
+}
+const t2 = eq(one(), "-1  / 8 9,-1 8")
+func entries() -> string {
+  var all = ["a": Counter(1), "b": Counter(2)]
+  all["a"]?.n = 4
+  all["c"]?.n = 9
+  all["b"]?.rename("x")
+  let popped = all["b"]?.pop()
+  let nothing = all["b"]?.pop()
+  let count = all["a"]?.up().padded(3)
+  return "${all.count} ${all["a"]?.n ?? -1} ${popped ?? "-"} ${nothing ?? "-"} ${count ?? "-"}"
+}
+const t3 = eq(entries(), "2 5 x - 005")
+func copies() -> string {
+  let old: Page? = Page(Counter(1, ["a"]))
+  var new = old
+  new?.counter?.names.push("b")
+  new?.counter?.names[0] += "c"
+  return "${old?.counter?.names.join() ?? ""} ${new?.counter?.names.join(" ") ?? ""}"
+}
+const t4 = eq(copies(), "a ac b")
+func own() -> string {
+  var counter: Counter? = Counter(1)
+  counter?.n = counter?.up() ?? 0
+  counter?.n += (counter?.up(by: 10) ?? 0)
+  return "${counter?.n ?? -1}"
+}
+const t5 = eq(own(), "14")
+
+## what changes behind `?.` while something is waited for
+struct Page { count: int = 0, name: string = "" }
+async func load() -> int { return 1 }
+component App {
+  state page: Page? = none
+  async func bad() { page?.count += await load() }
+  async func good() { page?.count = await load() }
+  async func better() { let more = await load(); page?.count += more }
+  async func own() { var mine: Page? = Page(); mine?.count += await load(); print("${mine?.count ?? 0}") }
+  Button(on click { bad(); good(); better(); own() }) { "go" }
+}
+>> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
+>>   5:37 `await load()`: this waits
+>>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
+
+## what `!` and `??` belong to
+
+enum Mode { case light case dark }
+func tests(mode: Mode, count: int?, text: string) -> bool {
+  let a = !mode is .dark
+  let b = !text == "a"
+  let c = count ?? 0 > 3
+  let d = count ?? 0 == 3 && a
+  let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
+  return a && b && c && d && e
+}

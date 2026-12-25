@@ -9,7 +9,7 @@ use mosaic_ir::{ThemeId, TokenId};
 use mosaic_scene::{StyleDef, StyleValue};
 
 use super::Runtime;
-use super::convert::{kind_of, motion, to_scene};
+use super::convert::{kind_of, lasting, motion};
 use crate::instance::{Due, Flags, Level, Scope, ThemeAt};
 use crate::plan::{Dep, Part};
 use crate::value::Theme;
@@ -102,28 +102,33 @@ impl Runtime {
         if let Some(theme) = around.theme {
             return theme;
         }
-        let Some(app) = &self.program.app else {
-            let base = self
-                .program
-                .themes
-                .iter_enumerated()
-                .find(|(_, theme)| theme.name.as_str() == "Base");
-            return Theme {
-                id: base.map_or(ThemeId(0), |(id, _)| id),
-                dark: around.dark.then_some(true),
-            };
+        let named = |name: &str| {
+            let mut themes = self.program.themes.iter_enumerated();
+            themes
+                .find(|(_, theme)| theme.name.as_str() == name)
+                .map(|(id, _)| id)
+        };
+        let (light, dark) = match (&self.program.app, self.is_terminal) {
+            (Some(app), true) => (app.terminal_theme, app.terminal_dark_theme),
+            (Some(app), false) => (app.theme, app.dark_theme),
+            (None, is_terminal) => {
+                let terminal = is_terminal.then(|| named("TerminalTheme")).flatten();
+                let theme = terminal.or_else(|| named("Base")).unwrap_or(ThemeId(0));
+                (theme, theme)
+            }
         };
         match around.dark {
             false => Theme {
-                id: app.theme,
+                id: light,
                 dark: None,
             },
-            true if app.dark_theme == app.theme => Theme {
-                id: app.theme,
+            // One for both.
+            true if dark == light => Theme {
+                id: light,
                 dark: Some(true),
             },
             true => Theme {
-                id: app.dark_theme,
+                id: dark,
                 dark: None,
             },
         }
@@ -150,6 +155,9 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         token: TokenId,
     ) -> Result<Value, Trap> {
+        if let Some((_, value)) = self.given_tokens.iter().find(|(id, _)| *id == token) {
+            return Ok(value.clone());
+        }
         let table = self.table(self.theme_for(scope));
         self.token_in(&table, token)
     }
@@ -240,7 +248,7 @@ impl Runtime {
             else {
                 return mosaic_scene::Value::Unset;
             };
-            to_scene(&value, kind, None, &mut self.images)
+            lasting(&value, kind, &mut self.images)
         });
         let tokens: Vec<_> = tokens.collect();
         table.tokens.get_or_init(|| tokens).clone()

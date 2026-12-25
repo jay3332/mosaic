@@ -48,7 +48,7 @@ const LEADING_WORDS = [
   'component', 'template', 'theme', 'context', 'service', 'layout', 'draw', 'gesture', 'platform', 'extern', 'kernel',
   'test', 'explore', 'app', 'type',
   'property', 'event', 'state', 'computed', 'consume', 'watch',
-  'static', 'mutating', 'pure', 'intrinsic',
+  'private', 'static', 'mutating', 'pure', 'intrinsic',
   'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
 ];
 
@@ -67,6 +67,8 @@ export default grammar({
     $._line_break,
     $._string_text,
     $._multiline_string_text,
+    $._raw_string,
+    $._raw_multiline_string,
     $._interpolation_open,
     $._block_comment_rest,
     $._doc_text,
@@ -142,7 +144,7 @@ export default grammar({
       $.app_declaration,
     ),
 
-    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
+    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'private', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
 
     import_declaration: $ => prec.right(seq(
       'import',
@@ -199,6 +201,7 @@ export default grammar({
       '}',
     ),
     field_declaration: $ => seq(
+      optional('private'),
       field('name', $._lower_name),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
@@ -303,6 +306,7 @@ export default grammar({
     ),
 
     property_declaration: $ => seq(
+      optional('private'),
       'property',
       field('name', $._lower_name),
       $._type_annotation,
@@ -315,6 +319,7 @@ export default grammar({
       optional(field('parameters', $.parameters)),
     )),
     state_declaration: $ => seq(
+      optional('private'),
       'state',
       field('name', $._lower_name),
       optional($._type_annotation),
@@ -328,12 +333,12 @@ export default grammar({
       optional($._initializer),
     ),
     consume_declaration: $ => seq('consume', commaSep1NoTrailing($._lower_name)),
-    watch_declaration: $ => seq(
+    watch_declaration: $ => prec.right(seq(
       'watch',
       field('value', $.expression),
       optional($.needs_clause),
-      field('body', $.block),
-    ),
+      $._arrow_body,
+    )),
     mount_declaration: $ => seq('mount', optional($.needs_clause), field('body', $.block)),
     semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
 
@@ -823,7 +828,7 @@ export default grammar({
       $._any_name,
       $.wildcard,
       $.case_pattern,
-      $._number_pattern,
+      $._bound,
       $._constant,
       $.string,
       $.range_pattern,
@@ -843,17 +848,17 @@ export default grammar({
     pattern_arguments: $ => seq('(', commaSep($.pattern), ')'),
     tuple_pattern: $ => seq('(', commaSep1($.pattern), ')'),
     range_pattern: $ => prec.right(PREC.pattern, seq(
-      field('start', $._number_pattern),
+      field('start', $._bound),
       field('operator', choice('..', '..<')),
-      field('end', $._number_pattern),
+      field('end', $._bound),
     )),
-    _number_pattern: $ => choice($._number, $.negative_number),
+    _bound: $ => choice($._number, $.negative_number, $.character),
     negative_number: $ => seq('-', $._number),
 
     // Literals
 
-    _literal: $ => choice($._number, $._constant),
-    _constant: $ => choice($.boolean, $.none, $.character, $.color),
+    _literal: $ => choice($._number, $.character, $._constant),
+    _constant: $ => choice($.boolean, $.none, $.color),
     _number: $ => choice($.integer, $.float, $.quantity),
 
     integer: _ => token(choice(/[0-9][0-9_]*/, /0x[0-9a-fA-F][0-9a-fA-F_]*/, /0b[01][01_]*/)),
@@ -875,19 +880,24 @@ export default grammar({
       token.immediate('\''),
     ),
 
-    string: $ => seq(
+    /** `#"…"#` has no parts, because nothing in it is special. */
+    string: $ => choice($._raw_string, seq(
       '"',
       repeat(choice(alias($._string_text, $.string_content), $.escape_sequence, $.interpolation)),
       token.immediate('"'),
-    ),
-    multiline_string: $ => seq(
+    )),
+    multiline_string: $ => choice($._raw_multiline_string, seq(
       '"""',
       repeat(choice(alias($._multiline_string_text, $.string_content), $.escape_sequence, $.interpolation)),
       token.immediate('"""'),
-    ),
+    )),
+    /** After `$` a word is always a name, whatever the text says next: `"$event event"`. */
+    _name_in_text: _ => token.immediate(prec(1, /[\p{XID_Start}_&&[^\p{Lu}]]\p{XID_Continue}*/)),
     escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
     interpolation: $ => choice(
-      seq(alias(token.immediate('$'), '$'), choice($._lower_name, $.type_identifier, $.self)),
+      seq(alias(token.immediate('$'), '$'), choice(
+        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(2, 'self')), $.self),
+      )),
       seq(alias($._interpolation_open, '${'), $.expression, '}'),
     ),
 

@@ -464,6 +464,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl
+            | T::Gt
             | T::Plus
             | T::Minus
                 if self.same_line() =>
@@ -584,11 +585,12 @@ impl Parser<'_> {
             });
             self.missing_expr()
         };
+        let mut value = value;
         let or_else = if self.at(T::Else) {
             self.bump();
             Some(self.beside(Self::block))
         } else {
-            None
+            self.else_leaves(&mut value)
         };
         // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around.
         if self.at(T::Comma)
@@ -610,9 +612,13 @@ impl Parser<'_> {
         }
     }
 
-    fn return_stmt(&mut self) -> StmtKind {
+    pub(super) fn return_stmt(&mut self) -> StmtKind {
         self.bump();
         if !(self.same_line() && self.starts_operand()) {
+            return StmtKind::Return(None);
+        }
+        if self.at(T::LParen) && self.nth(1) == T::RParen && !self.at_lambda() {
+            self.returns_nothing();
             return StmtKind::Return(None);
         }
         let open = self.pos;
@@ -709,7 +715,13 @@ impl Parser<'_> {
         let comma = self.tok.span;
         let mut provided = Vec::new();
         let mut edits = Vec::new();
+        let depth = self.depth;
         while self.at(T::Comma) && self.same_line_name(1) {
+            if self.depth >= super::MAX_DEPTH {
+                self.too_deep();
+                break;
+            }
+            self.depth += 1;
             let start = self.tok.span;
             edits.push(self.edit(start.start, start.end, " { provide"));
             self.bump();
@@ -717,6 +729,8 @@ impl Parser<'_> {
             provided.push((start.start, name, value));
         }
         let mut block = self.beside(Self::block);
+        self.height += self.depth - depth;
+        self.depth = depth;
         let end = self.prev.span.end;
         edits.push(self.edit(end, end, " }".repeat(provided.len())));
         self.report(
@@ -787,6 +801,11 @@ impl Parser<'_> {
             .any(|t| t.newline_before || t.kind == T::LBrace)
             || self.pos != close + 1
         {
+            return;
+        }
+        // What is wrong inside could mean something else without them.
+        let mut found = self.diagnostics.iter().rev().take(16);
+        if found.any(|d| d.is_error() && d.span.start >= first.end && d.span.end <= last.start) {
             return;
         }
         let glued = open > 0 && self.tokens[open - 1].span.end == first.start;

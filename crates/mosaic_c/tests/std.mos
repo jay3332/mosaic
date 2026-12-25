@@ -38,10 +38,14 @@ func to_single(a: float) -> float32 = a.to_float32()
 func from_int(a: int) -> (float, int64, float) = (float(a), int64(a), int64(a).to_float())
 func lengths(a: px, b: px, k: float) -> (px, px, px, float, bool) = (a + b, a - b, a * k, a / b, a < b)
 func times(a: Duration, n: int) -> (Duration, Duration, float) = (a * float(n), a + 1s, a / 1ms)
+func angles(a: float, b: float) -> (deg, deg, deg, deg, deg, float) = (a.atan2(b), a.asin(), b.acos(), a.atan(), deg.radians(b), a.atan2(b).radians())
 func shares(a: Ratio, b: float) -> (Ratio, float) = (a + 5%, b * (a / 1%))
 func sizes(a: ByteSize, b: ByteSize) -> (ByteSize, bool) = (a + b, a < b)
 
 // Texts.
+func repeated(text: string, n: int) -> (string, int) = (text.repeated(n % 9), text.repeated(3).count)
+func padded(text: string, n: int, c: char) -> (string, string, string) = (text.pad_start(n % 30, with: c), text.pad_end(n % 30), n.padded(n % 20))
+func letters(n: int, text: string) -> string = "a${if n > 0 { "a" } else { "b" }}b${if n > 1 { text } else { "a" }}"
 func joined(a: string, b: string, n: int, x: float, ok: bool, c: char) -> string = "$a, $b: ${n + 1} $x $ok $c ${a.count}"
 func built(parts: List<string>, n: int) -> string {
   var out = ""
@@ -78,6 +82,32 @@ func swapped(xs: List<string>, i: int, j: int) -> List<string> {
   ys[i] = ys[j]
   ys[j] = t
   return ys
+}
+func positions(xs: List<int>, a: int64, b: uint32, c: uint64, d: int8, text: string) -> (List<int>, List<int>, string, int?, int?) {
+  var ys = xs
+  if d >= 0 { ys[d] += 1 }
+  return (ys, ys.slice(a, b), text.slice(d, c), xs.get(a), xs.get(c))
+}
+func position_wide(xs: List<int>, a: int64) -> int = xs[a]
+func position_unsigned(xs: List<int>, a: uint32) -> int = xs[a & 3]
+func behind(tree: Tree?, more: List<Row?>, i: int, n: int) -> (Tree?, List<Row?>, int?) {
+  var t = tree
+  var rs = more
+  t?.value = n
+  t?.left?.value -= 1
+  t?.left?.right = t?.right
+  rs[i]?.n += n
+  rs[i]?.tags.push("y")
+  rs[0]?.tags[0] += rs[0]?.name ?? ""
+  let left = rs[i]?.tags.pop()
+  return (t, rs, left?.count)
+}
+func behind_key(rows: Map<string, Row>, key: string, n: int) -> (Map<string, Row>, string?) {
+  var rs = rows
+  rs[key]?.n = n
+  rs["a"]?.tags.push(key)
+  let last = rs["a"]?.tags.pop()?.repeated(2)
+  return (rs, last)
 }
 func inserted(xs: List<string>, x: string, i: int) -> List<string> { var ys = xs; ys.insert(x, at: i); return ys }
 func removed(xs: List<string>, i: int) -> (string, List<string>) { var ys = xs; let x = ys.remove(at: i); return (x, ys) }
@@ -257,4 +287,261 @@ func map_json(m: Map<string, List<int?>>) -> string = json.encode(m)
 func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.encode((a, b, c, d))
 func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
-func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message} ${e.path}" }
+enum SentBy {
+  case web_push
+  case text_message(phone_number: string, retry_after: int?)
+  case by_hand(Row)
+}
+struct Named {
+  some_words: string
+  line_2: Map<string, int>
+  _own_id: int?
+  sent_by: List<SentBy> = []
+}
+func named_json(n: Named, pretty: bool, names: json.Names) -> string = json.encode(n, pretty: pretty, names: names)
+func camel_json(n: Named) -> string = json.encode(n, names: .camel)
+func named_back(n: Named, names: json.Names) -> bool = json.decode<Named>(json.encode(n, names: names), names: names) == .ok(n)
+func pascal_back(n: Named) -> bool = json.decode<Named>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
+/// Names of another kind than expected: what is said about them, and where.
+func named_wrong(n: Named, a: json.Names, b: json.Names) -> string = match json.decode<Named>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
+struct Dated {
+  at: Instant
+  day: Date
+  time: Time?
+  any: json.Json?
+}
+func dated_json(d: Dated, names: json.Names) -> string = json.encode(d, names: names)
+func dated_back(d: Dated) -> string = match json.decode<Dated>(json.encode(d)) { case ok(x) => json.encode(x, pretty: true)  case error(e) => "${e.message} ${e.path}" }
+func any_json(all: List<json.Json>) -> string = json.encode(all)
+func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x)  case error(e) => "${e.message} ${e.path}" }
+/// Texts that are almost right: each moment written in one of the ways of others, with one character changed.
+func moment_near(ms: float, i: int, at: int, c: char) -> string {
+  let iso = Instant(ms % 100000000000000.0).iso
+  let text = [iso, iso.replace("Z", "+05:30"), iso.replace("T", " ").replace("Z", "-08"), iso.slice(0, 16) + "Z", iso.slice(0, 19) + "+0100", iso.replace("Z", "9999Z")][i.modulo(6)]
+  let place = at.modulo(text.count + 4)
+  let near = text.slice(0, place) + (if c.is_digit() || i % 3 == 0 { "$c" } else { "5" }) + text.slice(place + 1)
+  let read = (Instant.parse(text)?.ms ?? -1.0, Instant.parse(near)?.ms ?? -1.0, Date.parse(near.slice(0, 10))?.iso, Time.parse(near.slice(11, 19))?.iso, Time.parse(near.slice(11))?.iso)
+  return "$text $near ${read.0} ${read.1} ${read.2 ?? "-"} ${read.3 ?? "-"} ${read.4 ?? "-"}"
+}
+// The character that is wrong can be written in several ways.
+func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
+func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
+
+// Functions of a trait that change their value.
+trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
+struct Finger { presses: int, names: List<string> }
+extend Finger: Hand { mutating func press(n: int) -> int? { presses = wrapping_add(presses, n); names.push("$n"); return if presses < 0 { none } else { presses } } }
+func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
+func pressed_finger(f: Finger, n: int) -> (Finger, int?) = pressed(f, n)
+
+/// One branch gives the list away, and the others, which are an `if` themselves, have to end it.
+func given_in_one_branch(xs: List<int>, n: int) -> int {
+  var all = xs.concat([n])
+  var total = 0
+  if n < 0 { total = all.concat([1, 2]).count } else if n % 2 == 0 { all.push(-2) } else { all.push(97) }
+  return total + n % 10
+}
+
+/// Sets are compared the same way by `==` and as items of a set.
+func sets_of_sets(xs: List<float>, ys: List<float>) -> (bool, int, int) {
+  let a = Set.from(xs)
+  let b = Set.from(ys)
+  return (a == b, Set.from([a, b, a]).count, [a: 1, b: 2].count)
+}
+
+/// What is never reached must not make a C compiler warn.
+func unreached(n: int) -> int {
+  var out = 0
+  for _ in ['a'] { out += 1 }
+  let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
+  return x + n % 10
+}
+
+// Pictures.
+func pictures(width: int, colors: Bytes, others: Bytes) -> (bool, bool, bool, bool, bool, int) {
+  let one = image.pixels(colors, width: width)
+  let seen = [one: 1, image.pixels(others, width: 2): 2, image.bytes(colors): 3]
+  return (one == image.pixels(colors.concat([]), width: width), one == image.pixels(colors, width: 2), one == image.pixels(others, width: width), one == image.bytes(colors), seen[one] == 1, seen.count)
+}
+
+/// Functions with the names that the generator gives to its own.
+struct Named { name: string, n: int }
+type Small3 = int where self > 0 && self < 100
+extend Named {
+  func accepts() -> int = n * 2
+  func at() -> int = n * 3
+  func call() -> int = n * 4
+  func called() -> int = n * 5
+  func case() -> int = n * 6
+  func change() -> int = n * 7
+  func close() -> int = n * 8
+  func concat() -> int = n * 9
+  func contains() -> int = n * 10
+  func copy() -> int = n * 11
+  func cut() -> int = n * 12
+  func data() -> int = n * 13
+  func decode() -> int = n * 14
+  func done() -> int = n * 15
+  func drop() -> int = n * 16
+  func drop_all() -> int = n * 17
+  func drop_at() -> int = n * 18
+  func drop_result() -> int = n * 19
+  func drop_some() -> int = n * 20
+  func each() -> int = n * 21
+  func entry() -> int = n * 22
+  func eq() -> int = n * 23
+  func find() -> int = n * 24
+  func free() -> int = n * 25
+  func get() -> int = n * 26
+  func hash() -> int = n * 27
+  func insert() -> int = n * 28
+  func item_type() -> int = n * 29
+  func keep() -> int = n * 30
+  func keep_all() -> int = n * 31
+  func keep_some() -> int = n * 32
+  func keys() -> int = n * 33
+  func kind() -> int = n * 34
+  func list() -> int = n * 35
+  func names() -> int = n * 36
+  func new() -> int = n * 37
+  func open() -> int = n * 38
+  func op_kind() -> int = n * 39
+  func order() -> int = n * 40
+  func own() -> int = n * 41
+  func pack() -> int = n * 42
+  func push() -> int = n * 43
+  func put() -> int = n * 44
+  func read() -> int = n * 45
+  func read_key() -> int = n * 46
+  func remove() -> int = n * 47
+  func result() -> int = n * 48
+  func run() -> int = n * 49
+  func same() -> int = n * 50
+  func same_key() -> int = n * 51
+  func set() -> int = n * 52
+  func set_some() -> int = n * 53
+  func show() -> int = n * 54
+  func slice() -> int = n * 55
+  func some_type() -> int = n * 56
+  func type() -> int = n * 57
+  func unpack() -> int = n * 58
+  func value() -> int = n * 59
+  func values() -> int = n * 60
+  func write() -> int = n * 61
+  func write_key() -> int = n * 62
+}
+func load(n: int) -> int = n % 7
+func load_accepts(n: int) -> int = n % 20
+func load_call(n: int) -> int = n % 21
+func load_cancel(n: int) -> int = n % 22
+func load_case(n: int) -> int = n % 23
+func load_data(n: int) -> int = n % 24
+func load_done(n: int) -> int = n % 25
+func load_drop(n: int) -> int = n % 26
+func load_frame(n: int) -> int = n % 27
+func load_kind(n: int) -> int = n % 28
+func load_lanes(n: int) -> int = n % 29
+func load_over(n: int) -> int = n % 30
+func load_run(n: int) -> int = n % 31
+func load_task_kind(n: int) -> int = n % 32
+func load_value(n: int) -> int = n % 33
+func names_of_functions(p: Named, others: List<Named>, n: int) -> List<int> {
+  let more = [p].concat(others)
+  let maybe: Named? = if n > 0 { p } else { none }
+  let back = match json.decode<Named>(json.encode(p)) { case ok(x) => x == p  case error(_) => false }
+  let counts = [p: 1, Named("a", 2): 2]
+  let small = Small3.from(n)
+  var out = [more.map(x => x.n % 5).count, Set.from(more).count, counts.count, if maybe == p && back && small != none { 1 } else { 0 }]
+  let q = Named(p.name, p.n % 50)
+  out.push(q.accepts())
+  out.push(q.at())
+  out.push(q.call())
+  out.push(q.called())
+  out.push(q.case())
+  out.push(q.change())
+  out.push(q.close())
+  out.push(q.concat())
+  out.push(q.contains())
+  out.push(q.copy())
+  out.push(q.cut())
+  out.push(q.data())
+  out.push(q.decode())
+  out.push(q.done())
+  out.push(q.drop())
+  out.push(q.drop_all())
+  out.push(q.drop_at())
+  out.push(q.drop_result())
+  out.push(q.drop_some())
+  out.push(q.each())
+  out.push(q.entry())
+  out.push(q.eq())
+  out.push(q.find())
+  out.push(q.free())
+  out.push(q.get())
+  out.push(q.hash())
+  out.push(q.insert())
+  out.push(q.item_type())
+  out.push(q.keep())
+  out.push(q.keep_all())
+  out.push(q.keep_some())
+  out.push(q.keys())
+  out.push(q.kind())
+  out.push(q.list())
+  out.push(q.names())
+  out.push(q.new())
+  out.push(q.open())
+  out.push(q.op_kind())
+  out.push(q.order())
+  out.push(q.own())
+  out.push(q.pack())
+  out.push(q.push())
+  out.push(q.put())
+  out.push(q.read())
+  out.push(q.read_key())
+  out.push(q.remove())
+  out.push(q.result())
+  out.push(q.run())
+  out.push(q.same())
+  out.push(q.same_key())
+  out.push(q.set())
+  out.push(q.set_some())
+  out.push(q.show())
+  out.push(q.slice())
+  out.push(q.some_type())
+  out.push(q.type())
+  out.push(q.unpack())
+  out.push(q.value())
+  out.push(q.values())
+  out.push(q.write())
+  out.push(q.write_key())
+  for f in [load, load_accepts, load_call, load_cancel, load_case, load_data, load_done, load_drop, load_frame, load_kind, load_lanes, load_over, load_run, load_task_kind, load_value] { out.push(f(n)) }
+  return out
+}
+
+/// Which of several mistakes in one statement stops the program.
+func first_mistake(xs: List<List<int>>, maps: List<Map<int, int>>, n: int, m: int, k: int) -> List<List<int>> {
+  var (out, tables) = (xs, maps)
+  match k % 6 {
+    case 0 => out[n][m - k] = 1
+    case 1 => out[n][m - k] -= n * m
+    case 2 => out[n % 3][m] = n * k
+    case 3 => tables[n][m * k] = 7 / (n - 1)
+    case 4 => out[n][out[m][0]] = xs[k][1]
+    case _ => out[n - k].insert(m - n, at: k - 2)
+  }
+  return out.concat([tables.map(t => t.count)])
+}
+
+/// Arithmetic with several numbers at once.
+func vector_steps(a: float3, b: float3, n: float) -> List<float3> {
+  var at = a + b * n
+  at -= b / 3
+  at *= a
+  at.x = 2 * at.y
+  return [at, -a, a.mix(b), a.normalized, float3(a.dot(b), b.length, 0)]
+}
+func vector_points(a: Point, b: Point, n: int) -> (Point, float2, float4) {
+  let v = float2(a.x / 1px, b.y / 1px)
+  return ((a + b) * 0.5 - a * n, v * v - v / n, float4(v.x, v.y, 1, 0).mix(float4.zero, 25%))
+}

@@ -214,8 +214,8 @@ impl Gen {
         }
     }
 
-    /// The statement for a call whose value is perhaps used. It is if the call has no effects, because
-    /// it would do nothing otherwise.
+    /// The statement for a call whose value is perhaps used. It is if the call has no effects,
+    /// because it would do nothing otherwise.
     fn used(&mut self, call: Expr) -> Vec<Stmt> {
         let func = match &call.kind {
             Kind::Call { func, .. } | Kind::Method { func, .. } => Some(&self.p.funcs[*func]),
@@ -421,6 +421,10 @@ impl Gen {
         let name = self.name();
         let members = std::mem::replace(&mut self.scopes, vec![Vec::new()]);
         self.scopes[0].clone_from(&members[0]);
+        if !effects {
+            // States can only be read.
+            self.scopes[0].iter_mut().for_each(|l| l.is_var = false);
+        }
         self.scopes.push(Vec::new());
         for param in &params {
             self.bind(param.name.expect("a name"), param.ty.clone(), false);
@@ -536,10 +540,9 @@ impl Gen {
         let mut around = Around {
             ..Around::default()
         };
+        // It has what the service consumes, like its other members.
+        self.p.parts[part].consumes = Vec::new();
         around.has_clock = self.p.parts[of].consumes.contains(&Used::Clock);
-        if around.has_clock {
-            self.p.parts[part].consumes.push(Used::Clock);
-        }
         self.start_part(around);
         if self.chance(50) {
             let ty = self.plain_type();
@@ -577,8 +580,7 @@ impl Gen {
                     let effects = matches!(&like.body, Some(Body::Block(block)) if block
                         .iter()
                         .any(|s| is_effect(s) && !matches!(s, Stmt::Print(_))));
-                    let own =
-                        self.add_part_func(part, like.mode, like.result.clone(), 2, effects);
+                    let own = self.add_part_func(part, like.mode, like.result.clone(), 2, effects);
                     let text = self.p.name(like.name).to_string();
                     self.p.funcs[own].name = self.p.add_name(&text);
                     // The same parameters, without the names in use: the body only has what it made
@@ -712,7 +714,11 @@ impl Gen {
             })];
         }
         let name = if is_app { "Scroll" } else { "Column" };
-        let args = self.look_args(!is_app);
+        let mut args = self.look_args(!is_app);
+        if is_app {
+            // Whatever is in a row can be reached, however long it is.
+            args.push((Some("axis"), NodeArg::Raw(".both".into())));
+        }
         let is_plain = !is_app && self.chance(15);
         self.p.parts[part].root = if is_plain {
             let mut root = self.scoped(|g| vec![g.branches(1)]);
@@ -783,8 +789,8 @@ impl Gen {
     }
 }
 
-/// Makes a block of views right for the root of a component: it shows one thing at most, which isn't
-/// a `for` or a slot.
+/// Makes a block of views right for the root of a component: it shows one thing at most, which
+/// isn't a `for` or a slot.
 fn one_root(views: &mut Vec<View>) {
     let is_let = |view: &View| matches!(view, View::Let(..));
     let shown = views.iter().filter(|view| !is_let(view)).count();

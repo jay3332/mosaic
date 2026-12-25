@@ -13,7 +13,7 @@ clang -Oz -flto -fuse-ld=lld -ffp-contract=off -fno-asynchronous-unwind-tables -
    libmosaic_rt.a -lm -lpthread -ldl -Wl,--gc-sections -Wl,--icf=all -s -o app
 ```
 
-`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` leaves out the tables. For `size` it also builds the standard library anew without that.
+`--optimize` is one of `balanced`, `speed`, `size` and `memory`, as in `mosaic build`. `cargo rustc -p mosaic_rt --lib --crate-type staticlib` makes a library too. That one is larger, because it contains tables for unwinding, which nothing uses, and because the standard library of Rust can write down where a panic came from. `tools/build.py` takes out the tables, about 180 kB of a program for Linux. For `size` it also builds the standard library anew without that.
 
 `--gc-sections` matters. (`-dead_strip` for macOS; Windows does it on its own.) The library reaches the code for HTTP, pictures, files and so on only from the functions of `mosaic.h` that need it. What the program never calls isn't in it.
 
@@ -54,6 +54,7 @@ Nobody pays for what is left out.
 | `gpu` | painting with the graphics processor |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
+| `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
 | `images` | all formats of pictures: `png`, `jpeg`, `webp`, `gif`, `svg` |
 | `bundled-fonts` | Inter and JetBrains Mono inside of the program |
 | `test-host` | only for the tests of this crate |
@@ -69,7 +70,7 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 | the same and `terminal` | + 320 kB |
 | the same and `shaping,picture-emoji` | + 489 kB |
 
-The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
+The second one needs 8.1 MB of memory at most on X11 and 7.6 MB on Wayland, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
 
 On macOS for ARM 64, with `desktop,accessibility`, the same program has 1,045 kB, and 1,145 kB with `gpu`. `todo.c` has 1,112 kB. Most of the time and
 memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an M1 Max with macOS 26.3 that did other work too:
@@ -77,10 +78,10 @@ memory is AppKit's there. A window of 960 × 640 with 2 pixels per point, on an 
 | | Memory at most | Instructions until the end |
 |---|---:|---:|
 | the smallest program with an empty window, in Objective-C | 20.0 MB | 739 million |
-| `hello.c` | 37.3 MB | 701 million |
-| `hello.c`, with `gpu` | 57.4 MB | 943 million |
+| `hello.c` | 27.7 MB | 693 million |
+| `hello.c`, with `gpu` | 49.2 MB | 715 million |
 
-What Mosaic adds are two pictures of the window with 9.8 MB each: the one that is shown, and the one that is painted.
+Of what Mosaic adds, 9.8 MB are the picture of the window: the painter writes straight into the memory that is shown. While something moves there are up to three of them that take turns, because the display still reads the last one. When nothing moves any more, macOS gets the memory of the others back.
 
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 
@@ -134,6 +135,7 @@ What takes time runs on another thread: files, HTTP, decoding of pictures. The r
 | `host.rs`, `events.rs` | what the scene asks of the program |
 | `turns.rs` | windows, input, frames, timers and results, always in the same order |
 | `ops.rs` | what goes on while the program does something else |
+| `foreign.rs` | async functions of foreign libraries, on threads of their own |
 | `images.rs`, `services/` | pictures, and the platform |
 | `front/` | windows, terminals, scripts, browsers |
 | `web/mosaic.js`, `web/include` | the page around a program for WebAssembly, and the headers of C that it needs |

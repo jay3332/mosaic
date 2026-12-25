@@ -1,0 +1,90 @@
+//! The form for the own account. It begins with what the server knows, because the program keeps only the name and the picture.
+
+import api.{account, load, save_settings}
+import form_page.{FormPage}
+import forms.{SettingsForm, at_field}
+import models.{Cred, Viewer}
+import page.{Page, SignInFirst}
+import places.{Place}
+import replies.{Account}
+import session.{session}
+import waiting.{Waiting}
+
+export component SettingsScreen {
+  consume session
+  if let cred = session.cred {
+    SettingsOf(cred)
+  } else {
+    SignInFirst(title: "Settings", message: "Sign in to view your settings.")
+  }
+}
+
+component SettingsOf {
+  property cred: Cred
+  consume http
+  async computed known = load(account(cred))
+
+  Box(width: .fill, height: .fill) {
+    if let mine = known.value, !(known is .failed) {
+      SettingsFields(cred, given: mine)
+    } else {
+      Page(title: "Settings") {
+        Waiting(failed: known is .failed, what: "page", rows: 8, on retry => known.reload())
+      }
+    }
+  }
+}
+
+component SettingsFields {
+  property cred: Cred
+  property given: Account
+  consume router
+  consume session
+  state form = SettingsForm.of(given)
+
+  FormPage<Viewer>(
+    title: "Settings",
+    heading: "Your Settings",
+    fields: ["image", "username", "bio", "email", "password"],
+    action: "Update Settings",
+    widest: 520px,
+    ask: () => form.check().map(checked => save_settings(checked, cred: cred)),
+    on done(viewer) {
+      // The server gives a new token when the name or the password changes.
+      session.sign_in(viewer)
+      router.replace(Place.home.path)
+    },
+    view: (problems, send) => Column(gap: space.lg) {
+      TextField(
+        label: "URL of profile picture",
+        value: bind form.avatar,
+        input: .url,
+        placeholder: "https://",
+        error: at_field(problems, "image"),
+        on submit => send(),
+      )
+      TextField(
+        label: "Username",
+        value: bind form.username,
+        error: at_field(problems, "username"),
+        on submit => send(),
+      )
+      TextArea(label: "Short bio about you", value: bind form.bio, rows: 5, error: at_field(problems, "bio"))
+      TextField(
+        label: "Email",
+        value: bind form.email,
+        input: .email,
+        error: at_field(problems, "email"),
+        on submit => send(),
+      )
+      TextField(
+        label: "Password",
+        value: bind form.password,
+        input: .new_password,
+        hint: "Leave it empty to keep the old one.",
+        error: at_field(problems, "password"),
+        on submit => send(),
+      )
+    },
+  )
+}

@@ -1,0 +1,126 @@
+// Translated from Jetsnack, `ui/home/search/{Categories,Results}.kt` and `ui/components/Grid.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What is below the search field.
+
+import controls.{Above}
+import paints.{across}
+import pictures.{SnackPicture}
+import places.{address_of}
+import search_repo.{SearchCategory, search_categories}
+import snacks.{Snack, count_text, format_price}
+
+export component SearchCategories {
+  Scroll(fill: true, pad_bottom: space.md) {
+    for (i, collection) in search_categories.enumerated() key collection.name {
+      Heading(use Above, text: collection.name)
+      // Two on a phone, and more where there is room
+      Grid(columns: .fit(min: 128px), gap: space.lg, pad_x: space.xl, pad_bottom: space.md) {
+        for category in collection.categories key category.name {
+          CategoryTile(category: category, colors: if i % 2 == 0 { blend.secondary } else { blend.warm })
+        }
+      }
+    }
+  }
+}
+
+component CategoryTile {
+  property category: SearchCategory
+  property colors: List<Color>
+
+  Box(
+    role: .button,
+    label: category.name,
+    aspect: 1.45,
+    radius: radius.tile,
+    shadow: shadow.md,
+    background: across(colors),
+    clip: true,
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set shadow = shadow.lg },
+    when pressed { set scale = 0.98 },
+    // It leads nowhere yet, as in the original
+    on click {},
+  ) {
+    PictureAndText(size: 100%) {
+      SnackPicture(category.snack)
+      Text(category.name, font: font.name, color: color.on_brand_secondary, pad_start: raw 10px)
+    }
+  }
+}
+
+/// The picture is so large that a part of it is cut off. The text may reach a little over its edge, so that the longest name stays whole on a phone.
+layout PictureAndText {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let side = max(134px, limits.height)
+    children[0].place(x: limits.width * 0.6, y: (limits.height - side) / 2, width: side, height: side)
+    let text_width = limits.width * 0.75
+    let text_height = children[1].measure(width: text_width).height
+    children[1].place(x: 0px, y: (limits.height - text_height) / 2, width: text_width)
+    return Size(limits.width, limits.height)
+  }
+}
+
+export component SearchResults {
+  property snacks: List<Snack>
+
+  Column(fill: true) {
+    Heading(
+      use Above,
+      text: count_text(snacks.count),
+      level: 1,
+      font: font.heading,
+      pad_y: space.sm,
+      live: .polite,
+    )
+    Scroll(fill: true) {
+      for (i, snack) in snacks.enumerated() key snack.id { SearchResult(snack: snack, divider: i > 0) }
+    }
+  }
+}
+
+component SearchResult {
+  property snack: Snack
+  property divider: bool
+  consume router
+
+  Column(
+    role: .button,
+    label: snack.name,
+    pad_x: space.xl,
+    cursor: .pointer,
+    when hovered { set background = color.hover },
+    on click => router.push(address_of(snack.id, origin: "search")),
+  ) {
+    if divider { Divider() }
+    Row(pad_y: space.lg, gap: space.lg) {
+      SnackPicture(snack.name, size: 100px)
+      Column(fill: true) {
+        Text(snack.name, font: font.name)
+        if snack.tagline != "" { Text(snack.tagline, color: color.text_muted) }
+        Text(format_price(snack.price), font: font.name, color: color.brand, pad_top: space.sm)
+      }
+      // It puts nothing into the cart yet, as in the original
+      IconButton(
+        icon: .plus,
+        label: "Add to cart",
+        size: 36px,
+        radius: radius.full,
+        background: blend.primary,
+        color: blend.on_primary,
+        on click {},
+      )
+    }
+  }
+}
+
+export component NoResults {
+  property query: string
+
+  Column(fill: true, pad: space.xl, justify: .center, align: .center) {
+    SnackPicture("Nothing", size: 200px)
+    Text("No matches for “$query”", font: font.name, text_align: .center, pad_top: space.xl, live: .polite)
+    Text("Try broadening your search", font: font.small, text_align: .center, pad_top: space.lg)
+  }
+}

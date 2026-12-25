@@ -142,15 +142,20 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`x.to_float32()`], [`float32`], [the nearest `float32`, of two the even one; NaN stays, and too large a number gives an infinity],
   [`x.sqrt()`], [`float`], [the square root, rounded like any operation; `-0.0` stays; NaN below zero],
   [`x.fixed(d)`], [`string`], [$x$ with exactly $d$ decimals, see below],
+  [`x.rounded(to: d)`], [`float`], [the `float` nearest to the number that `x.fixed(d)` writes; NaN and infinities stay],
   [`int.from(x)` `int64.from(x)`], [`int?` `int64?`], [for a `float`: $x$ if it is a whole number in the range of the result; `-0.0` gives 0],
   [`I.from(n)`], [`I?`], [for every other integer type `I` and an `int64` $n$: $n$ if it is in the range of `I`],
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
   [`n.to_int64()`], [`int64?`], [for a `uint64`: $n$ if it is in the range of `int64`],
   [`uint8.clamped(n)`], [`uint8`], [for an `int`: 0 below 0, 255 above 255, otherwise $n$],
-  [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
-  [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
+  [`wrapping_add(a, b)` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
+  [`saturating_add(a, b)` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
+  [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every other integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
+  [`a.saturating_add(b)` `_sub`], [`I`], [for every other integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
-  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits, an optional `.` with digits after it, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
+  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
+  [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
+  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
 
 `x.fixed(d)` takes the exact value of $x$, rounds it to $d$ decimals with halves away from zero, and writes it with `.` and without an exponent. The result has no `-` if all its digits are 0. NaN and the infinities give the same text as in an interpolation (#sec("expressions-interpolation")).
@@ -207,9 +212,36 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
 
+#error-rule("type.whole_division")[The quotient of two values of an integer type is an operand beside a `float` or `float32`, or stands where a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
 #error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
+
+*Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
+`a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
+Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
+
+== Several numbers in one value <types-vectors>
+
+`float2`, `float3` and `float4` are structs of the library with the fields `x` and `y`, then `z`, then `w`, all of type `float`. They are for directions, for colors in numbers, and for shaders. Their names can't be given to anything else, like those of the number types.
+`Point` is a struct with the fields `x` and `y` of type `px`. #Sec("expressions-arithmetic") says how `+`, `-`, `*` and `/` work on the four.
+
+In this table $v$ and $v'$ are values of the same type out of `float2`, `float3` and `float4`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Written][Type][Value],
+  [`v.dot(v')`], [`float`], [the products of the fields with the same name, added from `x` on],
+  [`v.length`], [`float`], [`v.dot(v).sqrt()`],
+  [`v.normalized`], [that of $v$], [`v / v.length`, and $v$ itself if its length isn't above 0],
+  [`v.mix(v', n)`], [that of $v$], [`v + (v' - v) * n`; without $n$ it is 0.5],
+)
+
+#example[
+```mosaic
+func brightness(color: float3) -> float = color.dot(float3(0.2126, 0.7152, 0.0722))
+func toward(from: float2, to: float2) -> float2 = (to - from).normalized
+```]
 
 == Text and colors <types-text>
 
@@ -225,6 +257,7 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.count`], [the number of characters],
   [`s.chars()`, `string.from_chars(cs)`], [the characters as a list, and the text made of them],
   [`s.slice(a, b)`], [the characters from position $a$ up to but not including $b$. First, each of $a$ and $b$ below 0 becomes 0, and above the count becomes the count. Empty if then $a >= b$],
+  [`s.has(p, at: i)`], [whether $p$ stands in $s$ at the position $i$; `false` if $i < 0$],
   [`s.index_of(p, from: i)`], [the least position $k >= max(i, 0)$ where $p$ stands in $s$, or `none`. The empty text stands at every position from 0 to the count],
   [`s.replace(p, with: q)`], [$s$ with $q$ in place of each $p$, found from the start without overlaps. An empty $p$ changes nothing],
   [`s.split(p)`], [the pieces between the places that `replace` would find, also empty ones, so at least one. An empty $p$ gives each character as a text, and nothing for an empty $s$],
@@ -277,7 +310,7 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
   [`oklch(l, c, h, alpha)`], [the color with $L = "clamp"(l)$, $a = "clamp"(c) cos h$, $b = "clamp"(c) sin h$ and the opacity $alpha$, moved into sRGB as below. NaN or an infinity for $h$ counts as 0. $cos h$ is `deg(h).cos()`, and $sin h$ is `deg(h).sin()`],
   [`Color.from_channels(r, g, b, a)`], [these channels, each moved to the nearest end of 0 to 255],
   [`c.red` `c.green` `c.blue` `c.alpha`], [the channels],
-  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a)` times 57.29577951308232, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
+  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a) / 1deg`, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
   [`c.mix(d, t)`], [let $u = "clamp"(t)$. $c$ if $u = 0$, $d$ if $u = 1$. Otherwise let $p = (alpha_c \/ 255) (1 - u)$ and $q = (alpha_d \/ 255) u$. The opacity is $p + q$, and each of $L$, $a$, $b$ is $(x_c p + x_d q) \/ (p + q)$, moved into sRGB as below. If $p + q = 0$, the color is `#00000000`],
   [`c.covered(d)`], [$d$ painted over $c$. Let $q = alpha_d \/ 255$ and $p = (alpha_c \/ 255) (1 - q)$. The opacity is $p + q$, and each other channel, without decoding, $floor((x_d q + x_c p) \/ (p + q) + 0.5)$. If $p + q = 0$, the color is `#00000000`],
   [`c.contrast(d)`], [$(Y_1 + 0.05) \/ (Y_2 + 0.05)$, where $Y = 0.2126 R + 0.7152 G + 0.0722 B$ of the linear channels and $Y_1$ is the larger one. Opacity is ignored],
@@ -344,6 +377,8 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`xs.push(v)`], [puts $v$ at the end],
   [`xs.insert(v, at: i)`], [puts $v$ before the item at $i$; $i$ may be the count],
   [`xs.remove(at: i)`], [takes out the item at $i$ and gives it],
+  [`xs.insert_all(ys, at: i)`], [puts the items of $y s$ before the item at $i$; $i$ may be the count],
+  [`xs.remove(from: a, to: b)`], [takes out what `xs.slice(a, b)` gives],
   [`m.keys` `m.values`], [the keys and the values as lists, in order],
   [`m.remove(k)`], [takes out the entry for $k$ and gives its value, or `none`],
   [`Set.from(xs)`], [the set made by adding the items of a list from first to last],
@@ -351,6 +386,9 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.insert(v)` `s.remove(v)`], [adds or takes out $v$; `true` if this changed the set],
   [`s.to_list()`], [the items as a list, in order],
 )
+
+*Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
+A number that no `int` holds is outside of every list, like any other that is too large or negative. A message about it may name the nearest `int`. All other counts and positions of the library are `int`s.
 
 #stop-rule("list.index")[`xs[i]`, `insert` or `remove` is used with a position that the list doesn't have. For `insert` the count is allowed too.]
 
@@ -380,6 +418,7 @@ Names and defaults of parameters aren't part of the type. A function value is ca
 Function types are equal only if all their parts are. There is no conversion from `(A) -> R` to `(B) -> S`, whatever converts between the parts; `x => f(x)` does it.
 
 A function type with the result `void`, and every `async` one, is a type of #term("action")[actions]: calling a value of it may have effects. Calling a value of any other function type has none (#sec("statements-purity")).
+A type that isn't `async` and has a parameter of the type `Canvas` isn't a type of actions, also with the result `void`: such a function paints, and does nothing else.
 
 == Structs <types-structs>
 
@@ -473,7 +512,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
   + If $E$ is known, take away its `?` if the result type isn't an optional, and take the base of a refinement type. If the result type isn't just one of the $X_i$, and has the same head as $E$, unify the two. If that fails, forget what it found.
   + Go through the arguments from first to last, leaving out lambdas and flexible ones. Let $P$ be the type of the parameter, with what is known put in.
     + If $P$ has no unknowns, check $e arrow.l.double P$.
-    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$.
+    + If $P$ is an unknown $X$, find $e => A$ and note $A$ for $X$. Float literals wait until all others are noted, and are flexible if those are `float32`s (#sec("types-join")).
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")).
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
@@ -504,6 +543,7 @@ Where several expressions make one value and no type is expected, their types ar
 
 #algorithm("Join", takes: [the types of expressions, from first to last], gives: [one type])[
   + Leave out `never`, and set flexible expressions aside. If nothing is left, each flexible expression that has a type gives it.
+  + If float literals such as `0.5` and `-1.5` are left, and at least one other expression, and all of the others are a `float32` or a `float32?`, set the literals aside as well.
   + If all types are the same, that is the join.
   + If they are the same after replacing refinement types by their bases, that is the join.
   + If some are optionals, join what is below one `?` of those with the others. The result is that with a `?`.
@@ -511,7 +551,7 @@ Where several expressions make one value and no type is expected, their types ar
   + Check each flexible expression against the join. If one of them is `none` and the join isn't an optional, the join gets a `?` first.
 ]
 
-Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
+So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is converted: `[1px, 50%]` has no type by itself, but fits a `List<Extent>`. `[count, 1.5]` has none either, if `count` is an `int`.
 
 #error-rule("type.no_join")[Expressions that make one value have different types, and no type is expected.]
 
@@ -560,7 +600,7 @@ These types have the trait without an `extend`:
   [`Describable`], [use in an interpolation], [numbers, dimensions, `char`, `string`, `bool`],
 )
 
-`Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
+A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.

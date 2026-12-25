@@ -1,4 +1,7 @@
 use std::fs;
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::testing::TestFolder;
@@ -131,6 +134,20 @@ fn an_import_stays_while_there_are_errors() {
 }
 
 #[test]
+fn what_isnt_needed_goes_before_what_is_missing() {
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { print(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let (fixes, after) = fix_text(text, false);
+    let done: Vec<&str> = fixes.applied.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(done, ["remove `log`"]);
+    assert_eq!(after, text.replace(" needs { log }", ""));
+
+    // What is needed stays, also if its name is wrong somewhere.
+    let text = "service log {\n  func write(text: string) { print(text) }\n}\n\nfunc load(name: string) needs { log } { lgo.write(name) }\n\ncomponent Main {\n  Button(on click => load(\"a\")) { \"Load\" }\n}\n";
+    let (_, after) = fix_text(text, false);
+    assert!(after.contains("needs { log } {"), "{after}");
+}
+
+#[test]
 fn line_breaks_of_windows_stay() {
     let text = "import json\r\n\r\nfunction one() -> int = 1\r\n";
     let (_, after) = fix_text(text, false);
@@ -239,4 +256,103 @@ fn waiting_is_put_in_parentheses() {
     assert!(
         text.contains("(await http.get(\"https://example.com/$id\")).map_error(e => e.message)?")
     );
+}
+
+/// The programs in the tests of the checker and the parser that get a certain fix, with their titles.
+fn programs() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut all = Vec::new();
+    for entry in fs::read_dir(crates.join("mosaic_check/tests/cases")).unwrap() {
+        let text = fs::read_to_string(entry.unwrap().path()).unwrap();
+        for case in text.split("\n## ").skip(1) {
+            let (title, lines) = case.split_once('\n').unwrap();
+            let code = lines.lines().filter(|line| !line.starts_with(">>"));
+            let code: Vec<&str> = code.collect();
+            let code = format!("{}\n", code.join("\n").trim_end());
+            // Those with several files are packages of their own kind.
+            let is_one = !code.contains("// file: ") && !code.contains("# file: ");
+            if is_one && lines.contains("fix (certain)") {
+                all.push((title.to_owned(), code));
+            }
+        }
+    }
+    let path = crates.join("mosaic_syntax/tests/golden/mistakes.txt");
+    let text = fs::read_to_string(path).unwrap();
+    for case in text.split("\n=== ").skip(1) {
+        let (title, rest) = case.split_once('\n').unwrap();
+        let (code, found) = rest.split_once("\n---\n").unwrap();
+        if found.contains("fix (Certain)") {
+            all.push((title.to_owned(), format!("{}\n", code.trim_end())));
+        }
+    }
+    all
+}
+
+/// How many errors there are of each kind.
+fn errors(workspace: &Workspace) -> BTreeMap<&'static str, usize> {
+    let mut all = BTreeMap::new();
+    let view = View {
+        limit: usize::MAX,
+        first: None,
+    };
+    for problem in &workspace.report(view).problems {
+        if problem.is_error() {
+            *all.entry(problem.code).or_default() += 1;
+        }
+    }
+    all
+}
+
+/// Makes the certain fixes of a program, and says what is worse then.
+fn worse(title: &str, code: &str) -> Option<String> {
+    let folder = TestFolder::package(code);
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let main = workspace.file_at(&folder.join("src/main.mos")).unwrap();
+    let before = errors(&workspace);
+    let fixes = fix_in_memory(&mut workspace, false);
+    let after = errors(&workspace);
+    // A file that can't be parsed says nothing about anything else.
+    let was_parsed = !before.keys().any(|code| code.starts_with("syntax."));
+    let new = after.iter().filter(|(code, count)| {
+        **count > before.get(*code).copied().unwrap_or(0)
+            && (was_parsed || code.starts_with("syntax."))
+    });
+    let mut problems: Vec<String> = new.map(|(code, count)| format!("{count} {code}")).collect();
+    let again = fix_in_memory(&mut workspace, false).applied;
+    problems.extend(
+        again
+            .iter()
+            .map(|a| format!("again: {}, {}", a.code, a.title)),
+    );
+    if problems.is_empty() {
+        return None;
+    }
+    let made = fixes.applied.iter();
+    let made: Vec<String> = made.map(|a| format!("{}, {}", a.code, a.title)).collect();
+    let text = &workspace.sources().file(main).text;
+    Some(format!(
+        "== {title}: {problems:?} after {made:#?} in\n{text}"
+    ))
+}
+
+#[test]
+fn certain_fixes_do_no_harm_together() {
+    let programs = programs();
+    assert!(programs.len() > 100);
+    let next = AtomicUsize::new(0);
+    let wrong = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some((title, code)) = programs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let found = worse(title, code);
+                    wrong.lock().unwrap().extend(found);
+                }
+            });
+        }
+    });
+    let mut wrong = wrong.into_inner().unwrap();
+    wrong.sort();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

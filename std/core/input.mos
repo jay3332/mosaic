@@ -51,6 +51,8 @@ export struct Drag {
   velocity: Point
   /// The view's size.
   size: Size
+  /// The drag has taken the press, so no click will follow.
+  claimed: bool = false
 
   /// Position from start (0%) to end (100%).
   computed x_ratio: Ratio = 1x * (position.x / max(size.width, 1px)).clamp(0.0, 1.0)
@@ -102,19 +104,24 @@ export enum NamedKey {
 /// A key press.
 export struct Key {
   named: NamedKey
-  /// What it types, in lower case when a shortcut key is held.
+  /// What it types with the Shift and Alt that are held, also with the shortcut key.
   text: string = ""
   modifiers: Modifiers = Modifiers()
   /// Sent again because it is held.
   repeated: bool = false
   /// On this system, whether the shortcut key (Command on Apple systems, Control elsewhere) is held.
   command: bool = false
+  /// What it types without any other key, in lower case. Always a Latin letter: if the keyboard has none there, the one on an
+  /// American keyboard.
+  base: string = ""
 
   /// True for this key without the shortcut key, Control, Alt or Meta.
   func is(key: NamedKey) -> bool =
     named == key && !command && !modifiers.control && !modifiers.alt && !modifiers.meta
-  /// True for the shortcut key with this character: `k.shortcut("s")`.
-  func shortcut(text: string) -> bool = command && self.text == text && !modifiers.alt
+  /// True for the shortcut key with this character: `k.shortcut("s")`, `k.shortcut(">")`. Another key may be needed to type it,
+  /// as Shift is for `>` on many keyboards.
+  func shortcut(text: string) -> bool =
+    command && (base == text && !modifiers.alt || self.text == text && self.text != base)
 }
 
 /// Where a `Scroll` is.
@@ -138,4 +145,4 @@ export enum DropItem {
 }
 
 /// Only in gestures: takes over everything that is pressed on the view. Others get `pointer_cancel`, nothing scrolls, and no click follows.
-export intrinsic func claim()
+export intrinsic func claim() needs {}

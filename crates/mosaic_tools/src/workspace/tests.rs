@@ -148,3 +148,86 @@ fn nothing_to_open_says_what_to_do() {
     let failure = Workspace::open(&folder.join("nowhere")).unwrap_err();
     assert!(failure.message.contains("no file or folder"), "{failure:?}");
 }
+
+#[test]
+fn a_package_in_memory() {
+    let mut workspace = Workspace::in_memory("app");
+    assert!(codes(&workspace).is_empty());
+    let row = ("cards/row.mos", "export const size = 1\n");
+    workspace.set_modules(&[("main.mos", "import cards.row.{size}\n"), row]);
+    assert_eq!(codes(&workspace), ["import.unused"]);
+    let paths = |workspace: &Workspace| -> Vec<_> {
+        let files = workspace.files();
+        files.map(|f| workspace.module_path(f).unwrap()).collect()
+    };
+    assert_eq!(paths(&workspace), ["main", "cards.row"]);
+    let checked: *const Checked = workspace.checked();
+
+    // The same again isn't a change.
+    workspace.set_modules(&[row, ("main.mos", "import cards.row.{size}\n")]);
+    assert_eq!(checked, workspace.checked() as *const Checked);
+
+    let fixes = crate::fix::fix_in_memory(&mut workspace, false);
+    assert_eq!(fixes.changed.len(), 1);
+    assert_eq!(
+        (&*fixes.changed[0].path, &*fixes.changed[0].after),
+        ("main.mos", "")
+    );
+
+    // What isn't there any more, and what comes back.
+    let main = (
+        "main.mos",
+        "import cards.row.{size}\nexport const a = size\n",
+    );
+    workspace.set_modules(&[main]);
+    assert_eq!(paths(&workspace), ["main"]);
+    assert_eq!(codes(&workspace), ["import.unknown_module"]);
+    workspace.set_modules(&[row, main]);
+    assert_eq!(paths(&workspace), ["main", "cards.row"]);
+    assert!(codes(&workspace).is_empty());
+}
+
+#[test]
+fn files_with_translations() {
+    let folder = TestFolder::package("export func f(name: string) -> string = \"Hello $name\"\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let mut watcher = crate::watch::Watcher::for_sources(workspace.watched());
+    folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
+    folder.write("languages/notes.txt", "Nobody watches this");
+    assert_eq!(watcher.changes(), [folder.join("languages/de.toml")]);
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["language.hole"]);
+    let main = workspace.file_at(&folder.join("src/main.mos")).unwrap();
+    let tree = Arc::clone(workspace.project().parsed(main));
+
+    // An editor has another text.
+    let german = folder.join("languages/de.toml");
+    assert!(workspace.can_edit(workspace.file_at(&german).unwrap()));
+    assert!(workspace.set_text(&german, "\"Hello $name\" = \"Hallo $name\"\n"));
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    assert_eq!(workspace.files().count(), 1);
+    assert!(workspace.forget_text(&german).unwrap());
+    assert_eq!(codes(&workspace), ["language.hole"]);
+
+    folder.write("languages/de.toml", "\"Hello $name\" = \"\"\n");
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    assert!(Arc::ptr_eq(&tree, workspace.project().parsed(main)));
+    assert!(!workspace.refresh().unwrap());
+    std::fs::rename(german, folder.join("languages/german.toml")).unwrap();
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["language.unknown"]);
+}
+
+#[test]
+fn translations_are_fixed() {
+    let folder = TestFolder::package("export func f(name: string) -> string = \"Hello $name\"\n");
+    folder.write(
+        "languages/ja.toml",
+        "# Greetings\n\"Hello $name\" = \"$nameさん\"\n",
+    );
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    crate::fix::fix(&mut workspace, false).unwrap();
+    let text = std::fs::read_to_string(folder.join("languages/ja.toml")).unwrap();
+    assert_eq!(text, "# Greetings\n\"Hello $name\" = \"${name}さん\"\n");
+}

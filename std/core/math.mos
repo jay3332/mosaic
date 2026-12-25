@@ -27,48 +27,23 @@ export extend float {
     let (quadrant, a, b) = quarter_turns(self)
     return sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
   }
-  /// The angle between -π/2 and π/2 whose sine this is. Not a number outside -1 to 1.
-  func asin() -> float = self.atan2(((1.0 - self) * (1.0 + self)).sqrt())
-  /// The angle between 0 and π whose cosine this is. Not a number outside -1 to 1.
-  func acos() -> float = ((1.0 - self) * (1.0 + self)).sqrt().atan2(self)
-  /// The angle between -π/2 and π/2 whose tangent this is.
-  func atan() -> float {
-    let x = self.abs()
-    if is_nan() { return self }
-    let result = if x < 0.4375 {
-      x - x * atan_tail(x)
-    } else if x < 0.6875 {
-      atan_near((2.0 * x - 1.0) / (2.0 + x), 0.4636476090008061, 2.2698777452961687e-17)
-    } else if x < 1.1875 {
-      atan_near((x - 1.0) / (x + 1.0), 0.7853981633974483, 3.061616997868383e-17)
-    } else if x < 2.4375 {
-      atan_near((x - 1.5) / (1.0 + 1.5 * x), 0.982793723247329, 1.3903311031230998e-17)
-    } else {
-      atan_near(-1.0 / x, 1.5707963267948966, 6.123233995736766e-17)
-    }
-    return if is_negative(self) { -result } else { result }
+  /// The angle between -90deg and 90deg whose sine this is. Exact for 0, 0.5, 1 and the same below 0. Not a number outside -1 to 1.
+  func asin() -> deg = if self.abs() == 0.5 {
+    60deg * self
+  } else {
+    deg.radians(direction(self, ((1.0 - self) * (1.0 + self)).sqrt()))
   }
-  /// The direction from the origin to the point (`x`, `self`), between -π and π.
-  func atan2(x: float) -> float {
-    let y = self
-    if x.is_nan() || y.is_nan() { return x + y }
-    let up = !is_negative(y)
-    let ahead = !is_negative(x)
-    let angle = if y == 0.0 {
-      0.0
-    } else if x == 0.0 {
-      1.5707963267948966
-    } else if x.abs() == float.infinity {
-      if y.abs() == float.infinity { 0.7853981633974483 } else { 0.0 }
-    } else if y.abs() == float.infinity {
-      1.5707963267948966
-    } else {
-      (y / x).abs().atan()
-    }
-    let result =
-      if ahead || angle == 1.5707963267948966 { angle } else { float.pi - (angle - 1.2246467991473532e-16) }
-    return if up { result } else { -result }
+  /// The angle between 0deg and 180deg whose cosine this is. Exact for 0, 0.5, 1 and the same below 0. Not a number outside -1 to 1.
+  func acos() -> deg = if self.abs() == 0.5 {
+    90deg - 60deg * self
+  } else {
+    deg.radians(direction(((1.0 - self) * (1.0 + self)).sqrt(), self))
   }
+  /// The angle between -90deg and 90deg whose tangent this is. Exact for 0, 1 and -1.
+  func atan() -> deg = deg.radians(arc(self))
+  /// The direction from the origin to the point (`x`, `self`), between -180deg and 180deg: `dy.atan2(dx)`. Exact along the axes and
+  /// halfway between them.
+  func atan2(x: float) -> deg = deg.radians(direction(self, x))
 
   /// e to this power.
   func exp() -> float = exp_sum(self, 0.0)
@@ -149,32 +124,36 @@ export extend float {
     if x == float.infinity || y == float.infinity { return float.infinity }
     let long = if x < y { y } else { x }
     if long > 1e150 {
-      let (a, b) = (x * 1e-160, y * 1e-160)
-      return (a * a + b * b).sqrt() * 1e160
+      let scale = power_of_two(-600)
+      let (a, b) = (x * scale, y * scale)
+      return (a * a + b * b).sqrt() * power_of_two(600)
     }
     if long < 1e-140 {
-      let (a, b) = (x * 1e160, y * 1e160)
-      return (a * a + b * b).sqrt() * 1e-160
+      let scale = power_of_two(600)
+      let (a, b) = (x * scale, y * scale)
+      return (a * a + b * b).sqrt() * power_of_two(-600)
     }
     return (x * x + y * y).sqrt()
   }
 }
 
 export extend deg {
-  /// Sine. Exact for multiples of 90deg.
+  /// Sine. As exact as a `float` can be for multiples of 30deg and 45deg: `30deg.sin()` is `0.5`.
   func sin() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant, rest)
   }
-  /// Cosine. Exact for multiples of 90deg.
+  /// Cosine. As exact as a `float` can be for multiples of 30deg and 45deg.
   func cos() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant + 1, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant + 1, rest)
   }
-  /// Tangent.
+  /// Tangent. Exact for multiples of 45deg.
   func tan() -> float = self.sin() / self.cos()
-  /// In radians.
+  /// The number of radians: `180deg.radians()` is `float.pi`.
   func radians() -> float = self / 1deg * 0.017453292519943295
+  /// The angle with this number of radians: `deg.radians(float.pi)` is 180deg.
+  static func radians(x: float) -> deg = 1deg * (x * 57.29577951308232)
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: deg, high: deg) -> deg = max(low, min(self, high))
 }
@@ -290,12 +269,23 @@ func quarter_turns(x: float) -> (int, float, float) {
   }
   return (quadrant, high, low)
 }
-/// Like `quarter_turns` for degrees, with what is left in radians.
+/// Like `quarter_turns`, for degrees.
 func quarter_degrees(degrees: float) -> (int, float) {
   if !(degrees.abs() < float.infinity) { return (0, degrees - degrees) }
   let turn = degrees % 360.0
   let count = (turn / 90.0 + 0.5).floored()
-  return (count.truncate().modulo(4), (turn - 90.0 * count) * 0.017453292519943295)
+  return (count.truncate().modulo(4), turn - 90.0 * count)
+}
+/// Sine of `quadrant` quarter turns plus `rest` degrees, which are between -45 and 45.
+func sin_of_degrees(quadrant: int, rest: float) -> float {
+  let size = rest.abs()
+  if size != 30.0 && size != 45.0 {
+    return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0)
+  }
+  let q = quadrant % 4
+  let value = if size == 45.0 { 0.7071067811865476 } else if q % 2 == 0 { 0.5 } else { 0.8660254037844386 }
+  // The cosine is the same on both sides.
+  return if (q >= 2) != (q % 2 == 0 && rest < 0.0) { -value } else { value }
 }
 /// Sine of `quadrant` quarter turns plus `a + b`.
 func sin_of_quadrant(quadrant: int, a: float, b: float) -> float {
@@ -326,6 +316,43 @@ func small_cos(x: float, y: float) -> float {
   return rest + (((1.0 - rest) - half) + (z * r - x * y))
 }
 
+/// The angle between -π/2 and π/2 whose tangent this is, in radians.
+func arc(of: float) -> float {
+  let x = of.abs()
+  if of.is_nan() { return of }
+  let result = if x < 0.4375 {
+    x - x * atan_tail(x)
+  } else if x < 0.6875 {
+    atan_near((2.0 * x - 1.0) / (2.0 + x), 0.4636476090008061, 2.2698777452961687e-17)
+  } else if x < 1.1875 {
+    atan_near((x - 1.0) / (x + 1.0), 0.7853981633974483, 3.061616997868383e-17)
+  } else if x < 2.4375 {
+    atan_near((x - 1.5) / (1.0 + 1.5 * x), 0.982793723247329, 1.3903311031230998e-17)
+  } else {
+    atan_near(-1.0 / x, 1.5707963267948966, 6.123233995736766e-17)
+  }
+  return if is_negative(of) { -result } else { result }
+}
+/// The direction from the origin to the point (`x`, `y`), between -π and π.
+func direction(y: float, x: float) -> float {
+  if x.is_nan() || y.is_nan() { return x + y }
+  let up = !is_negative(y)
+  let ahead = !is_negative(x)
+  let angle = if y == 0.0 {
+    0.0
+  } else if x == 0.0 {
+    1.5707963267948966
+  } else if x.abs() == float.infinity {
+    if y.abs() == float.infinity { 0.7853981633974483 } else { 0.0 }
+  } else if y.abs() == float.infinity {
+    1.5707963267948966
+  } else {
+    arc((y / x).abs())
+  }
+  let result =
+    if ahead || angle == 1.5707963267948966 { angle } else { float.pi - (angle - 1.2246467991473532e-16) }
+  return if up { result } else { -result }
+}
 /// `1 - atan(x) / x` for small `x`.
 func atan_tail(x: float) -> float {
   let z = x * x

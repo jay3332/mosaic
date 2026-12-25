@@ -1,0 +1,126 @@
+//! What mouse and keyboard do with the camera. In the original one writes other numbers into `main.cc`.
+
+import camera.{Camera}
+import hittable.{Hittable}
+import hittable_list.{HittableList}
+import interval.{Interval}
+import ray.{Ray}
+import sphere.{Sphere}
+import vec3.{Point3, Vec3}
+
+/// How far away things can be sharp.
+export const sharpness: Interval = Interval(0.1, 30.0)
+
+/// How far the camera can be from what it looks at.
+export const reach: Interval = Interval(0.5, 40.0)
+
+export extend Camera {
+  /// From what it looks at.
+  computed distance: float = lookfrom.minus(lookat).length
+
+  /// Stands where `first` does. Its size and its bounces are about the picture, and stay.
+  func back_to(first: Camera) -> Camera = first.with(image_width: image_width, max_depth: max_depth)
+
+  /// Goes around what it looks at, `across` to the right and `up` over it.
+  ///
+  /// It stays between the height of what it looks at and nearly right above that. So it never gets below the ground, and `vup` is never the
+  /// direction in which it looks, for then there would be no left and right.
+  func turned(across: deg, up: deg) -> Camera {
+    let from = lookfrom.minus(lookat)
+    let flat = from.x.hypot(from.z)
+    let side = from.x.atan2(from.z) + across
+    let height = (from.y.atan2(flat) + up).clamp(0deg, 85deg)
+    let direction = Vec3(height.cos() * side.sin(), height.sin(), height.cos() * side.cos())
+    return self.with(lookfrom: lookat.plus(direction.scaled(distance)))
+  }
+
+  /// Goes to a distance that is `ratio` times as large. What is sharp stays so.
+  func nearer(ratio: float) -> Camera {
+    let from = lookfrom.minus(lookat)
+    let real = reach.clamp(distance * ratio) / distance
+    return self.with(lookfrom: lookat.plus(from.scaled(real)), focus_dist: sharpness.clamp(focus_dist * real))
+  }
+
+  /// Goes sideways and up without turning, by parts of what one sees from top to bottom. What it looks at stays above the ground.
+  func moved(right: float, up: float) -> Camera {
+    let w = lookfrom.minus(lookat).unit
+    let u = vup.cross(w).unit
+    let seen = 2.0 * (vfov / 2).tan() * distance
+    let by = u.scaled(right * seen).plus(w.cross(u).scaled(up * seen))
+    let to = lookat.plus(by)
+    let goal = Point3(to.x, max(to.y, 0.0), to.z)
+    return self.with(lookat: goal, lookfrom: lookfrom.plus(goal.minus(lookat)))
+  }
+
+  /// Makes sharp what is seen at a place in the picture, from 0 to 1 across and down. Nothing changes where there is only sky.
+  func focused<W: Hittable>(x: float, y: float, world: W) -> Camera {
+    let seen = viewport()
+    let (i, j) = (x * float(image_width) - 0.5, y * float(image_height) - 0.5)
+    let place = seen.pixel00_loc.plus(seen.pixel_delta_u.scaled(i)).plus(seen.pixel_delta_v.scaled(j))
+    let ray = Ray(lookfrom, place.minus(lookfrom))
+    // What is sharp now is hit at 1.
+    let rec = world.hit(ray, Interval(0.001, float.infinity)) else { return self }
+    return self.with(focus_dist: sharpness.clamp(focus_dist * rec.t))
+  }
+}
+
+/// Ten steps in front of the middle, and at its height.
+const front: Camera = Camera(lookfrom: Point3(0.0, 0.0, 10.0), lookat: Vec3.zero, vfov: 90deg)
+
+func is_near(a: Vec3, b: Vec3) -> bool = a.minus(b).length < 1e-9
+
+test "turning goes around what the camera looks at" {
+  expect is_near(front.turned(90deg, 0deg).lookfrom, Point3(10.0, 0.0, 0.0))
+  expect is_near(front.turned(-90deg, 0deg).lookfrom, Point3(-10.0, 0.0, 0.0))
+  expect is_near(front.turned(0deg, 30deg).lookfrom, Point3(0.0, 5.0, 75.0.sqrt()))
+  expect is_near(front.turned(270deg, 0deg).turned(90deg, 0deg).lookfrom, front.lookfrom)
+  expect front.turned(33deg, 44deg).lookat == front.lookat
+}
+
+test "turning stops at the ground, and before the camera looks straight down" {
+  expect front.turned(0deg, -20deg).lookfrom.y == 0.0
+  let above = front.turned(0deg, 500deg)
+  expect (above.lookfrom.y - 10.0 * 85deg.sin()).abs() < 1e-9
+  // It still knows where left and right are.
+  let viewport = above.viewport()
+  expect is_near(viewport.pixel_delta_u.unit, Vec3(1.0, 0.0, 0.0))
+}
+
+test "a hundred small turns leave the distance as it was" {
+  var camera = front
+  for _ in 0..<100 { camera = camera.turned(7deg, 0.3deg) }
+  expect (camera.distance - 10.0).abs() < 1e-9
+}
+
+test "going nearer keeps sharp what was sharp" {
+  let camera = front.with(focus_dist: 8.0).nearer(0.5)
+  expect camera.lookfrom == Point3(0.0, 0.0, 5.0)
+  expect camera.focus_dist == 4.0
+}
+
+test "the camera doesn't get into what it looks at, nor out of sight" {
+  expect is_near(front.nearer(0.0).lookfrom, Point3(0.0, 0.0, 0.5))
+  expect is_near(front.nearer(1000.0).lookfrom, Point3(0.0, 0.0, 40.0))
+}
+
+test "moving takes along what the camera looks at" {
+  // With 90 degrees one sees 20 from top to bottom at a distance of 10.
+  let camera = front.moved(0.5, 0.25)
+  expect is_near(camera.lookat, Point3(10.0, 5.0, 0.0))
+  expect is_near(camera.lookfrom, Point3(10.0, 5.0, 10.0))
+  // Not below the ground.
+  expect is_near(front.moved(0.0, -1.0).lookat, Vec3.zero)
+}
+
+test "a click makes sharp what is there" {
+  let world = HittableList([Sphere(Point3(0.0, 0.0, 0.0), 2.0, .dielectric(1.5))])
+  let middle = front.focused(0.5, 0.5, world)
+  expect (middle.focus_dist - 8.0).abs() < 1e-9
+  // The same place is sharp then, so another click changes nothing.
+  expect (middle.focused(0.5, 0.5, world).focus_dist - 8.0).abs() < 1e-9
+  // Beside the middle, the ball is further away. The distance is measured straight ahead, not along the ray.
+  let beside = front.focused(0.57, 0.5, world).focus_dist
+  expect beside > 8.0 && beside < 10.0
+}
+
+test "a click into the sky changes nothing" { expect front.focused(0.5, 0.1, HittableList()) == front }

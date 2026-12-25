@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View};
+use mosaic_ir::{
+    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, TypeTable, View,
+};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
 use super::super::Body;
@@ -16,7 +18,7 @@ use crate::decl::{ModuleId, Source};
 use crate::suggest::similar;
 
 /// The arguments of `semantics(…)`: those of the group "Meaning".
-const MEANING: [&str; 15] = [
+const MEANING: [&str; 16] = [
     "role",
     "label",
     "hint",
@@ -31,6 +33,7 @@ const MEANING: [&str; 15] = [
     "disabled",
     "live",
     "hidden",
+    "inert",
     "href",
 ];
 
@@ -126,21 +129,41 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether there is one view, where the size and look of the component go.
     fn count_roots(&mut self, stmts: &[&'a ast::Stmt]) -> bool {
-        let views: Vec<&'a ast::Stmt> = stmts
+        let mut views: Vec<&'a ast::Stmt> = stmts
             .iter()
             .copied()
             .filter(|s| !matches!(s.kind, StmtKind::Let { .. }))
             .collect();
+        if views.len() > 1 {
+            // A call of something that doesn't exist, such as `useEffect(…)`, isn't meant as a view.
+            views.retain(|s| !self.is_unknown_name(s.span));
+            if views.is_empty() {
+                return false;
+            }
+        }
         match &views[..] {
             [] => {
                 let (comp, _) = self.here();
                 let of = &self.c.program.comps[comp];
                 let (name, span) = (of.name, of.span);
+                // `func render() -> View`, as elsewhere
+                let mut funcs = of.funcs.iter();
+                let render = funcs.find(|(name, func)| {
+                    let func = &self.c.program.funcs[*func];
+                    func.ret == TypeTable::VIEW
+                        && func.params == 0
+                        && !self.c.comps[comp].used.contains(name)
+                });
+                let note = match render {
+                    Some((render, _)) => format!(
+                        "nothing calls `{render}`: write its view directly among the members"
+                    ),
+                    None => "a component has one view among its members, such as a `Column { … }`"
+                        .to_owned(),
+                };
                 self.report(
                     Diagnostic::error("component.root", span, format!("`{name}` shows nothing"))
-                        .note(
-                            "a component has one view among its members, such as a `Column { … }`",
-                        ),
+                        .note(note),
                 );
                 false
             }
@@ -150,6 +173,13 @@ impl<'a> Body<'_, 'a> {
                 false
             }
         }
+    }
+
+    /// Whether a statement starts with a name that was reported as unknown.
+    fn is_unknown_name(&self, stmt: Span) -> bool {
+        self.c.diagnostics.iter().any(|d| {
+            d.code == "name.unknown" && d.span.file == stmt.file && d.span.start == stmt.start
+        })
     }
 
     /// The same for a block of the root view, which can also be empty.
@@ -268,6 +298,21 @@ impl<'a> Body<'_, 'a> {
                 (node.attrs, node.rules) = (sheet.attrs, sheet.rules);
                 true
             }
+            View::Comp(usage) if self.c.is_router(usage.comp) => {
+                let (comp, _) = self.here();
+                // A window has no look of its own that would need a view.
+                let is_right = self.c.apps.windows.contains(&comp);
+                if !is_right {
+                    let diagnostic = Diagnostic::error(
+                        "component.root",
+                        usage.span,
+                        "`Router` has no root view of its own, and a component has one",
+                    );
+                    let diagnostic = self.in_column(diagnostic, usage.span, "Column");
+                    self.report(diagnostic);
+                }
+                is_right
+            }
             View::Comp(usage) => {
                 let mut sheet = Sheet {
                     attrs: std::mem::take(&mut usage.outer),
@@ -358,17 +403,8 @@ impl<'a> Body<'_, 'a> {
         let (comp, around) = self.here();
         let c = &*self.c;
         // Everything in it has been reported and noted.
-        let before = (
-            c.diagnostics.len(),
-            c.index.references.len(),
-            c.index.types.len(),
-            c.index.definitions.len(),
-            c.pending_unused.len(),
-            c.passed.len(),
-            c.pending_proofs.len(),
-            c.comps[comp].codes.len(),
-            c.funcs.len(),
-        );
+        let before = c.before();
+        let (codes, funcs) = (c.comps[comp].codes.len(), c.funcs.len());
         let names = std::mem::take(&mut self.names);
         let needs = self.c.funcs[func].needs.clone().unwrap_or_default();
         for (i, need) in needs.iter().enumerate() {
@@ -384,6 +420,7 @@ impl<'a> Body<'_, 'a> {
                 locals,
                 expr,
                 deps: Default::default(),
+                needs_size: false,
             };
             let local = &self.c.program.funcs[func].locals[mosaic_ir::LocalId(i as u32)];
             let name = Ident {
@@ -410,15 +447,9 @@ impl<'a> Body<'_, 'a> {
         }
         self.inside = Some((comp, around));
         let c = &mut *self.c;
-        c.diagnostics.truncate(before.0);
-        c.index.references.truncate(before.1);
-        c.index.types.truncate(before.2);
-        c.index.definitions.raw.truncate(before.3);
-        c.pending_unused.truncate(before.4);
-        c.passed.truncate(before.5);
-        c.pending_proofs.truncate(before.6);
-        c.comps[comp].codes.truncate(before.7);
-        for made in (before.8..c.funcs.len()).map(|i| FuncId(i as u32)) {
+        c.take_back(before, ast.span);
+        c.comps[comp].codes.truncate(codes);
+        for made in (funcs..c.funcs.len()).map(|i| FuncId(i as u32)) {
             c.funcs[made].needs_wrong = true;
         }
         if !is_right {

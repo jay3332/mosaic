@@ -18,7 +18,7 @@ mod pattern;
 mod pools;
 mod postfix;
 mod primary;
-mod recover;
+pub(crate) mod recover;
 mod stmt;
 mod style;
 mod system;
@@ -26,6 +26,7 @@ mod types;
 
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 
+pub use self::args::handler_like_property;
 use crate::ast::{Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
 use crate::lexer::{BraceInString, Lexed, lex};
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
@@ -164,6 +165,7 @@ impl<'a> Parser<'a> {
             names: NameCache::new(),
             pools: pools::Pools::default(),
         };
+        parser.expect_lexed();
         parser.pass_errors();
         parser
     }
@@ -171,10 +173,12 @@ impl<'a> Parser<'a> {
     fn finish(mut self, module: Module) -> Parsed {
         self.report_strays();
         self.report_names();
+        self.restore_keywords();
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
-        self.diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
+        self.doubt_fixes();
+        self.sort_diagnostics();
         Parsed {
             module,
             tokens: self.tokens,

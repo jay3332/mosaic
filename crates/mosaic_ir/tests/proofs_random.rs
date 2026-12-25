@@ -190,8 +190,10 @@ fn check(seed: u64, program: &Program, comp: CompId, starts: &[FuncId]) -> (usiz
 #[test]
 fn holds_for_programs_about_numbers() {
     let (first, count) = (number("FIRST_SEED", 1), number("SEEDS", 300));
+    // For these, a loop once went on with the same guess forever.
+    let endless = [200_616, 200_875];
     let mut all = (0, 0);
-    for seed in first..first + count {
+    for seed in endless.into_iter().chain(first..first + count) {
         let made = numbers(seed);
         let problems = validate(&made.program, Stage::Mono);
         assert!(

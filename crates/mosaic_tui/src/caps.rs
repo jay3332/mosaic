@@ -52,6 +52,10 @@ pub struct Capabilities {
     pub is_basic: bool,
     /// Understands questions and drops those that it doesn't know, instead of showing them.
     pub can_be_asked: bool,
+    /// Tells its colors, although it shows other questions.
+    pub has_colors: bool,
+    /// Keeps strings to itself that it doesn't know (DCS). GNU Screen passes them on without what makes them strings.
+    pub takes_strings: bool,
 }
 
 impl Default for Capabilities {
@@ -73,6 +77,8 @@ impl Default for Capabilities {
             repeats: false,
             is_basic: false,
             can_be_asked: true,
+            has_colors: false,
+            takes_strings: true,
         }
     }
 }
@@ -119,7 +125,11 @@ impl Capabilities {
             // Within another program, the name is that of what is around it.
             || !is_multiplexer && TRUE_COLORS.iter().any(|t| term.contains(t) || program.contains(t));
         let is_apple = program == "apple_terminal";
-        out.colors = if has_true && !is_apple {
+        // That of macOS has them since version 26, and says so in `COLORTERM`. Before, they came out wrong.
+        let version = get("TERM_PROGRAM_VERSION");
+        let version = version.split('.').next().and_then(|n| n.parse().ok());
+        let is_old_apple = is_apple && version.is_none_or(|n: u32| n < 465);
+        out.colors = if has_true && !is_old_apple {
             Depth::True
         } else if term.contains("256") || is_multiplexer || is_apple {
             Depth::Indexed
@@ -135,6 +145,8 @@ impl Capabilities {
         }
         out.is_basic = term == "linux" || term.starts_with("vt");
         out.can_be_asked = !out.is_basic && !is_apple;
+        out.has_colors = is_apple;
+        out.takes_strings = is_tmux || !term.starts_with("screen");
         out.erases_in_color = !is_apple && (is_tmux || !term.starts_with("screen"));
         // Only a number of the 16: the last one is what is behind.
         let behind = get("COLORFGBG");
@@ -240,6 +252,28 @@ mod tests {
             depth(&[term("xterm-256color"), apple]),
             Some(Depth::Indexed)
         );
+        let of = |version| ("TERM_PROGRAM_VERSION", version);
+        assert_eq!(
+            depth(&[term("xterm-256color"), apple, all, of("455.1")]),
+            Some(Depth::Indexed)
+        );
+        assert_eq!(
+            depth(&[term("xterm-256color"), apple, all, of("466")]),
+            Some(Depth::True)
+        );
+    }
+
+    /// GNU Screen shows strings that it doesn't know as letters, but tmux calls itself the same.
+    #[test]
+    fn strings_go_to_those_that_take_them() {
+        let takes = |vars: &[(&str, &str)]| guess(vars).unwrap().takes_strings;
+        assert!(takes(&[("TERM", "xterm-256color")]));
+        assert!(takes(&[("TERM", "tmux-256color")]));
+        assert!(!takes(&[("TERM", "screen.xterm-256color")]));
+        assert!(takes(&[
+            ("TERM", "screen"),
+            ("TMUX", "/tmp/tmux-0/default,1,0")
+        ]));
     }
 
     #[test]

@@ -1,0 +1,289 @@
+//! Services that the app and the tests need, and that nobody gives them: only one with a body for everything is there by
+//! itself.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::visit::{Visitor, read::walk_expr};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, ServiceId};
+
+use crate::checker::Checker;
+use crate::decl::Needed;
+use crate::hash::Set;
+use crate::services::missing_services;
+use crate::text::list_of_names;
+
+/// From where components are reached.
+struct Start {
+    span: Span,
+    /// The app, or the `test` or `render` whose `with` gives the services. What it lacks is one mistake.
+    of: Span,
+    /// The app, or a test.
+    is_app: bool,
+    given: Vec<ServiceId>,
+    comps: Vec<CompId>,
+}
+
+impl Checker<'_> {
+    /// Reports what is missing for the app and for tests. The services that a component of a library needs are up to those
+    /// who use it.
+    pub(super) fn missing_implementations(&mut self) {
+        let services = &self.program.services;
+        if services.iter().all(|service| service.default.is_some()) {
+            return;
+        }
+        let mut starts = Vec::new();
+        if let Some(app) = &self.program.app {
+            let implementations = app.provides.iter().map(|(_, provided)| provided.comp);
+            let windows = app.windows.iter().map(|w| w.comp);
+            let routes = app.routes.iter().map(|(_, comp)| *comp);
+            starts.push(Start {
+                span: app.span,
+                of: app.span,
+                is_app: true,
+                given: app.provides.iter().map(|(service, _)| *service).collect(),
+                comps: windows.chain(routes).chain(implementations).collect(),
+            });
+        }
+        let mut found = Vec::new();
+        for test in &self.program.tests {
+            let mut code = TestCode {
+                checker: self,
+                given: test.services.iter().map(|(service, _)| *service).collect(),
+                is_unclear: self.unclear_with.contains(&test.span),
+                starts: &mut starts,
+                missing: Vec::new(),
+                seen: Set::default(),
+            };
+            code.func(test.func);
+            for (service, value) in &test.services {
+                code.entry(*service, &value.expr, code.given.clone(), test.span);
+            }
+            found.append(&mut code.missing);
+        }
+        let mut problems = Vec::new();
+        let mut seen = Set::default();
+        for start in &starts {
+            for comp in &start.comps {
+                for missing in missing_services(&self.program, *comp, &start.given) {
+                    // The first user of each is enough.
+                    if seen.insert((start.of, missing.service)) {
+                        problems.push((missing, start.span, start.is_app));
+                    }
+                }
+            }
+        }
+        for (service, span) in found {
+            self.report(self.nobody_provides(service, span, None, false));
+        }
+        for (missing, span, is_app) in problems {
+            self.report(self.nobody_provides(missing.service, span, Some(missing.user), is_app));
+        }
+    }
+
+    fn nobody_provides(
+        &self,
+        service: ServiceId,
+        span: Span,
+        user: Option<CompId>,
+        is_app: bool,
+    ) -> Diagnostic {
+        let name = self.program.services[service].name;
+        let message = match user {
+            Some(comp) => format!(
+                "`{}` needs the service `{name}`, and nothing provides it",
+                self.comps[comp].name
+            ),
+            None => format!("this needs the service `{name}`, and nothing provides it"),
+        };
+        let mut diagnostic = Diagnostic::error("service.missing", span, message);
+        let consumed = user.and_then(|comp| {
+            let mut consumed = self.comps[comp].consumed.iter();
+            consumed.find(|c| c.what == Needed::Service(service))
+        });
+        if let Some(consumed) = consumed.filter(|c| !self.project.is_std(c.name.span.file)) {
+            diagnostic = diagnostic.label(consumed.name.span, "it is needed here");
+        }
+        let place = self.services[service].place.ast.name.span;
+        let bodies = "it has functions without a body, so it needs an implementation";
+        diagnostic = diagnostic.label(place, bodies);
+        let is_implementation = |comp: &&mosaic_ir::Component| {
+            let of = comp.implements.as_ref().map(|i| i.service);
+            of == Some(service) && comp.name != name
+        };
+        let known: Vec<_> = self
+            .program
+            .comps
+            .iter()
+            .filter(is_implementation)
+            .collect();
+        let ready: Vec<Symbol> = (known.iter())
+            .filter(|comp| comp.props.iter().all(|p| p.default.is_some()))
+            .map(|comp| comp.name)
+            .collect();
+        match (&ready[..], is_app) {
+            ([only], true) => {
+                let line = format!("provide {name} = {only}()");
+                match self.start_of_app() {
+                    Some((at, is_alone)) => {
+                        let text = if is_alone {
+                            format!("\n  {line}")
+                        } else {
+                            format!("\n  {line}\n ")
+                        };
+                        let title = format!("provide `{only}` in the app");
+                        diagnostic.fix(FixStatus::Likely, title, at, text)
+                    }
+                    None => diagnostic.note(format!("write `{line}` in the app")),
+                }
+            }
+            (_, true) if known.is_empty() => diagnostic.note(format!(
+                "write an implementation, `service My{} for {name} {{ … }}`, and provide it in the app",
+                capital(name.as_str())
+            )),
+            (_, true) => {
+                let names = list_of_names(known.iter().map(|comp| comp.name));
+                diagnostic.note(format!("provide one of its implementations in the app: {names}"))
+            }
+            _ => {
+                let example = ready.first().map_or_else(
+                    || format!("Fake{}", capital(name.as_str())),
+                    Symbol::to_string,
+                );
+                diagnostic.note(format!("give it one: `with {{ {name}: {example}() }}`"))
+            }
+        }
+    }
+
+    /// Where the first line of the app goes, and whether nothing else follows on the line.
+    fn start_of_app(&self) -> Option<(Span, bool)> {
+        let name = self.program.app.as_ref()?.span;
+        let text = &self.project.sources().file(name.file).text;
+        let after = &text[name.end as usize..];
+        let brace = after.find('{')?;
+        let at = name.end + brace as u32 + 1;
+        let rest = after[brace + 1..].lines().next().unwrap_or("");
+        Some((Span::new(name.file, at, at), rest.trim().is_empty()))
+    }
+}
+
+fn capital(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+// Tests
+
+/// Goes through what a test does itself.
+struct TestCode<'t, 'a> {
+    checker: &'t Checker<'a>,
+    given: Vec<ServiceId>,
+    /// What it is given isn't known.
+    is_unclear: bool,
+    starts: &'t mut Vec<Start>,
+    /// Services that its code needs, and where first.
+    missing: Vec<(ServiceId, Span)>,
+    seen: Set<FuncId>,
+}
+
+impl TestCode<'_, '_> {
+    fn func(&mut self, id: FuncId) {
+        if !self.seen.insert(id) {
+            return;
+        }
+        let checker = self.checker;
+        if let FuncBody::Expr(body) = &checker.program.funcs[id].body {
+            self.expr(body);
+        }
+    }
+
+    /// An entry of a `with`. The entries see each other, and an implementation that uses its own service gets the one
+    /// around it.
+    fn entry(&mut self, service: ServiceId, value: &Expr, mut given: Vec<ServiceId>, of: Span) {
+        let ExprKind::MakeService(comp, _) = &value.kind else {
+            self.expr(value);
+            return;
+        };
+        if let Some(at) = given.iter().rposition(|s| *s == service) {
+            given.remove(at);
+        }
+        if !self.is_unclear {
+            self.starts.push(Start {
+                span: value.span,
+                of,
+                is_app: false,
+                given,
+                comps: vec![*comp],
+            });
+        }
+        walk_expr(self, value);
+    }
+
+    fn needs(&mut self, service: ServiceId, span: Span) {
+        let is_there = self.given.contains(&service)
+            || self.is_unclear
+            || self.checker.program.services[service].default.is_some();
+        // The entry after `with` is one mistake, however often the service is used.
+        if !is_there && self.missing.iter().all(|(known, _)| *known != service) {
+            self.missing.push((service, span));
+        }
+    }
+}
+
+impl Visitor for TestCode<'_, '_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::CallService(service, ..) | ExprKind::ServiceCell(service, _) => {
+                self.needs(*service, e.span);
+            }
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
+                let needs = self.checker.funcs[*func].needs.iter().flatten();
+                let services: Vec<ServiceId> = needs
+                    .filter_map(|need| match need.what {
+                        Needed::Service(service) => Some(service),
+                        _ => None,
+                    })
+                    .collect();
+                for service in services {
+                    self.needs(service, e.span);
+                }
+            }
+            ExprKind::Closure(func, _) => self.func(*func),
+            ExprKind::MakeService(comp, _) if !self.is_unclear => {
+                self.starts.push(Start {
+                    span: e.span,
+                    of: e.span,
+                    is_app: false,
+                    given: self.given.clone(),
+                    comps: vec![*comp],
+                });
+            }
+            ExprKind::Render(render) => {
+                if self.is_unclear || self.checker.unclear_with.contains(&e.span) {
+                    return;
+                }
+                let mut given = self.given.clone();
+                given.extend(render.services.iter().map(|(service, _)| *service));
+                for (_, value) in &render.props {
+                    self.expr(value);
+                }
+                for (_, value) in &render.contexts {
+                    self.expr(value);
+                }
+                self.starts.push(Start {
+                    span: e.span,
+                    of: e.span,
+                    is_app: false,
+                    given: given.clone(),
+                    comps: vec![render.comp],
+                });
+                for (service, value) in &render.services {
+                    self.entry(*service, value, given.clone(), e.span);
+                }
+                return;
+            }
+            _ => {}
+        }
+        walk_expr(self, e);
+    }
+}

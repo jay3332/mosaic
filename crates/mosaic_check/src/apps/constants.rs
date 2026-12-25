@@ -1,0 +1,182 @@
+//! Constants in an app or exploration: settings, sizes of windows, arguments of routes, and lists of values to try.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
+use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
+
+use crate::assets::Written;
+use crate::checker::Checker;
+use crate::consts::STEPS;
+use crate::effects::Effect;
+
+/// Something that must be constant.
+pub(super) struct Constant {
+    pub effects: Vec<Effect>,
+    /// What it is, for messages: `a setting`.
+    pub what: &'static str,
+    /// The code of the diagnostic if it isn't.
+    pub code: &'static str,
+    pub goal: Goal,
+}
+
+/// Where the value of a [`Constant`] goes.
+pub(super) enum Goal {
+    Nowhere,
+    Setting(Symbol, Code),
+    /// The window by its number, and the argument.
+    Window(usize, Symbol, Code),
+}
+
+impl Checker<'_> {
+    /// Evaluates what must be constant, and puts it into the app.
+    pub fn finish_apps(&mut self) {
+        let constants = std::mem::take(&mut self.apps.constants);
+        let mut todo = Vec::with_capacity(constants.len());
+        for constant in constants {
+            let reported = self.diagnostics.len();
+            self.constant_effects(&constant.effects, constant.what);
+            for diagnostic in &mut self.diagnostics[reported..] {
+                diagnostic.code = constant.code;
+            }
+            let is_right = self.diagnostics.len() == reported;
+            if is_right && !matches!(constant.goal, Goal::Nowhere) {
+                todo.push((constant.goal, constant.code));
+            }
+        }
+        if todo.is_empty() {
+            return;
+        }
+        // A mistake elsewhere can be the reason why something has no value.
+        let is_wrong = self.diagnostics.iter().any(Diagnostic::is_error);
+        let mut found = Vec::with_capacity(todo.len());
+        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        for (goal, code) in todo {
+            let (Goal::Setting(_, value) | Goal::Window(_, _, value)) = &goal else {
+                continue;
+            };
+            let (outcome, result) = evaluator.code(value);
+            found.push((goal, code, outcome, result));
+        }
+        for (goal, code, outcome, result) in found {
+            let (Goal::Setting(name, value) | Goal::Window(_, name, value)) = &goal else {
+                continue;
+            };
+            let (name, span) = (*name, value.expr.span);
+            match (outcome, result) {
+                (Outcome::Stops(places, why), _) => {
+                    self.report(self.stops(name, span, &places, &why));
+                }
+                (Outcome::Done, Some(result)) => match goal {
+                    Goal::Setting(name, _) => self.set(name, &result, span),
+                    Goal::Window(at, name, _) => self.window_argument(at, name, result),
+                    Goal::Nowhere => {}
+                },
+                _ if is_wrong => {}
+                _ => self.report(
+                    Diagnostic::error(
+                        code,
+                        span,
+                        format!("the value of `{name}` can't be worked out while compiling"),
+                    )
+                    .note("write the value itself, or a `const`"),
+                ),
+            }
+        }
+        self.sizes_of_windows();
+    }
+
+    /// Puts the value of a setting into the app.
+    fn set(&mut self, name: Symbol, value: &Expr, span: Span) {
+        let case = match &value.kind {
+            ExprKind::Variant(number, _) => *number,
+            _ => 0,
+        };
+        let text = match &value.kind {
+            ExprKind::Const(Const::Str(text)) => text.to_string(),
+            _ => String::new(),
+        };
+        let wrong = match name.as_str() {
+            "id" => wrong_id(&text),
+            "icon" => {
+                let root = self.project.root();
+                let package = root.unwrap_or(crate::project::STD_PACKAGE);
+                let place = Written {
+                    project: self.project,
+                    package,
+                    path: &text,
+                    literal: span,
+                };
+                if let Some(mut wrong) = place.icon_problem() {
+                    wrong.code = "app.setting";
+                    self.report(wrong);
+                    return;
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(why) = wrong {
+            let mut diagnostic = Diagnostic::error("app.setting", span, why).note(
+                "it is the name of the app for devices and stores, such as `com.example.notes`",
+            );
+            if let Some(better) = possible_id(&text) {
+                let title = format!("use `{better}`");
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, span, format!("{better:?}"));
+            }
+            self.report(diagnostic);
+        }
+        let Some(app) = &mut self.program.app else {
+            return;
+        };
+        match name.as_str() {
+            "id" => app.id = text,
+            "title" => app.title = text,
+            "version" => app.version = text,
+            "icon" => app.icon = Some(text),
+            "fidelity" => {
+                app.fidelity =
+                    [Fidelity::Native, Fidelity::Balanced, Fidelity::Exact][case.min(2) as usize];
+            }
+            "optimize" => {
+                app.optimize = [
+                    Optimize::Balanced,
+                    Optimize::Speed,
+                    Optimize::Size,
+                    Optimize::Memory,
+                ][case.min(3) as usize];
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The `id` that was most likely meant by a wrong one.
+fn possible_id(id: &str) -> Option<String> {
+    let part = |part: &str| -> String {
+        let signs = part.trim().chars().map(|c| match c {
+            '_' | ' ' => '-',
+            c => c,
+        });
+        signs
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect()
+    };
+    let parts: Vec<String> = id.split('.').map(part).filter(|p| !p.is_empty()).collect();
+    let better = parts.join(".");
+    wrong_id(&better).is_none().then_some(better)
+}
+
+/// What is wrong with an `id`: parts of letters, digits and `-`, joined by dots.
+fn wrong_id(id: &str) -> Option<String> {
+    if id.is_empty() {
+        return Some("the `id` is empty".to_owned());
+    }
+    if id.split('.').any(str::is_empty) {
+        return Some(format!("{id:?} has an empty part next to a dot"));
+    }
+    let is_right = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.');
+    let wrong = id.chars().find(|c| !is_right(*c))?;
+    Some(format!(
+        "an `id` has letters, digits and `-`, joined by dots, and no {wrong:?}"
+    ))
+}

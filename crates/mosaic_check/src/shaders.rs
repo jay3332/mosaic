@@ -1,0 +1,313 @@
+//! A `draw` with `pixel` instead of `paint`: a function from a position to a color, which runs on a graphics card.
+//!
+//! What such a function may use is decided by [`mosaic_shader`], which translates it. Here is what the checker itself has to know: the type
+//! of what is behind an effect, which nothing but its last parameter has.
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{
+    BlockId, CompId, CompKind, Expr, ExprKind, FuncBody, FuncId, Local, Program, TyId, TypeTable,
+};
+use mosaic_shader::{OnStop, Pixel};
+use mosaic_syntax::ast::{self, ItemKind};
+
+use crate::checker::Checker;
+use crate::comps::ViewTarget;
+use crate::decl::{Def, FuncInfo, Owner, TypeParams};
+use crate::text::is_inside;
+
+/// How the function of an effect looks, for messages.
+const EFFECT: &str = "`func pixel(at: Point, size: Size, behind: Layer) -> Color`";
+
+/// The function that makes a drawing a shader. If there is a `paint`, that one paints, and `pixel` is a function like any other.
+pub(crate) fn pixel_of(ast: &ast::Primitive) -> Option<&ast::Func> {
+    let named = |name: &str| ast.funcs.iter().find(|func| func.name.name == name);
+    named("paint").is_none().then(|| named("pixel")).flatten()
+}
+
+impl<'a> Checker<'a> {
+    /// The type of what is behind an effect.
+    pub fn layer(&mut self) -> Option<TyId> {
+        let decl = self.lang.layer?;
+        Some(self.opaque(decl, Vec::new()))
+    }
+
+    /// The type of a parameter, if that may be `Layer`: in functions of modules, types and drawings, which an effect can call.
+    pub fn may_be_behind(&self, id: FuncId, ast: &ast::Func, param: &ast::Param) -> Option<Span> {
+        let is_drawing = |comp: CompId| matches!(self.program.comps[comp].kind, CompKind::Draw(_));
+        let is_for_effects = match self.funcs[id].owner {
+            Owner::Module | Owner::Extend(_) => true,
+            Owner::Component(comp) => is_drawing(comp) && ast.name.name != "paint",
+            _ => false,
+        };
+        let is_plain = !ast.is_async && !ast.is_intrinsic && !param.is_out;
+        let ty = param
+            .ty
+            .as_ref()
+            .filter(|_| is_for_effects && is_plain && param.default.is_none())?;
+        matches!(ty.kind, ast::TypeKind::Named(..)).then_some(ty.span)
+    }
+
+    /// The type that `Layer` means at `span`, if that is where an effect or a function that helps it gets what is behind.
+    pub fn behind(&mut self, span: Span, def: Def) -> Option<TyId> {
+        // Not `List<Layer>`.
+        if self.behind_at != Some(span) || !self.is_layer(def) {
+            return None;
+        }
+        self.layer()
+    }
+
+    /// Whether this is the `Layer` of the library: a component, whose name is that of the type as well.
+    fn is_layer(&self, def: Def) -> bool {
+        let Def::Other(id) = def else {
+            return false;
+        };
+        let of = &self.others[id];
+        self.modules[of.module].is_std
+            && matches!(&of.item.kind, ItemKind::Component(ast) if ast.name.name == "Layer")
+    }
+
+    /// Says who can have what is behind an effect, if `def` is the component with the same name.
+    pub fn no_layer_here(&self, def: Def, span: Span) -> Option<Diagnostic> {
+        self.is_layer(def).then(|| {
+            Diagnostic::error(
+                "type.not_a_type",
+                span,
+                "`Layer` is only a type for the picture behind an effect",
+            )
+            .note(format!(
+                "only the last parameter of {EFFECT} in a `draw` has it, and a function that this one calls can take it as a parameter"
+            ))
+            .note("for a view, use the type `View`")
+        })
+    }
+
+    /// Reports that what is behind an effect stands where something else is expected. `func` is the code around it.
+    pub fn is_only_behind(&self, func: Option<FuncId>, span: Span, to: TyId) -> Diagnostic {
+        let wanted = self.show(to);
+        let diagnostic = Diagnostic::error(
+            "type.mismatch",
+            span,
+            format!("this is the picture behind the effect, and a `{wanted}` is expected"),
+        );
+        let first = func.and_then(|func| self.program.funcs[func].locals.raw.first());
+        match first {
+            Some(at) if to == TypeTable::COLOR && self.show(at.ty) == "Point" => {
+                let new = format!("{}.at({})", self.text(span), at.name);
+                diagnostic.fix(
+                    FixStatus::Likely,
+                    "take the color at the same position",
+                    span,
+                    new,
+                )
+            }
+            _ => diagnostic,
+        }
+    }
+
+    /// Makes the `paint` of a shader, which asks `pixel` for each color: for what doesn't know [`mosaic_ir::Pixel`]. What is behind an effect
+    /// it can't know, so there it paints nothing.
+    pub fn paint_of_shader(&mut self, comp: CompId, pixel: FuncId) -> Option<FuncId> {
+        let paints = self.lang.paint_pixels?;
+        let of = &self.program.funcs[paints];
+        let params: Vec<_> = of.locals.raw.iter().take(3).map(|local| local.ty).collect();
+        let [canvas, size, color] = params[..] else {
+            return None;
+        };
+        let module = self.comps[comp].module;
+        let info = FuncInfo::made(module, Owner::Component(comp), TypeParams::from([]));
+        let name = Symbol::new(&format!("{}.paint", self.comps[comp].name));
+        let span = self.program.funcs[pixel].span;
+        let id = self.new_func(name, span, info);
+        let mut args = Vec::new();
+        let func = &mut self.program.funcs[id];
+        for (name, ty) in [("canvas", canvas), ("size", size)] {
+            let local = func.locals.push(Local {
+                name: Symbol::new(name),
+                ty,
+                mutable: false,
+                span,
+            });
+            args.push(Expr::new(ExprKind::Local(local), ty, span));
+        }
+        func.params = 2;
+        func.defaults = vec![None; 2];
+        func.owner = Some((comp, BlockId(0)));
+        let body = match self.program.funcs[pixel].params {
+            2 => {
+                args.push(Expr::new(ExprKind::Closure(pixel, Vec::new()), color, span));
+                ExprKind::Call(paints, Vec::new(), args)
+            }
+            _ => ExprKind::Block(Vec::new(), None),
+        };
+        self.program.funcs[id].body = FuncBody::Expr(Expr::new(body, TypeTable::VOID, span));
+        Some(id)
+    }
+
+    /// The drawings that are shaders.
+    fn with_pixel(&mut self) -> Vec<Shader> {
+        let mut found = Vec::new();
+        for id in self.others.indices() {
+            let item = self.others[id].item;
+            if !matches!(item.kind, ItemKind::Draw(_)) {
+                continue;
+            }
+            let Some(sig) = self.view_sig(id) else {
+                continue;
+            };
+            let ViewTarget::Canvas(comp, _) = sig.target else {
+                continue;
+            };
+            if self.program.comps[comp].pixel.is_some() {
+                found.push(Shader {
+                    comp,
+                    span: item.span,
+                });
+            }
+        }
+        found
+    }
+
+    /// Checks that each shader can run on a graphics card, and that effects don't keep what is behind them.
+    pub fn shaders(&mut self) {
+        self.keep_no_layers();
+        let mut shaders = self.with_pixel();
+        // A function that isn't right has its message, and would only get a second one.
+        shaders.retain(|shader| {
+            let mut errors = self.diagnostics.iter().filter(|d| d.is_error());
+            !errors.any(|d| is_inside(d.span, shader.span))
+        });
+        if shaders.is_empty() {
+            return;
+        }
+        let mut program = self.program.clone();
+        program.app = None;
+        let mut only = MonoOptions::app();
+        let paths = shaders.iter().map(|shader| program.comps[shader.comp].path);
+        only.roots.extend(paths);
+        // Types without end have their message.
+        let Ok(program) = mono_with(program, &only) else {
+            return;
+        };
+        for path in only.roots {
+            let comp = program.comps.iter().find(|comp| comp.path == path);
+            let Some(pixel) = comp.and_then(|comp| comp.pixel) else {
+                continue;
+            };
+            if let Err(problems) = Pixel::new(&program, pixel.func, OnStop::Magenta) {
+                for problem in problems {
+                    let problem = self.outside_of_library(problem);
+                    self.report(problem);
+                }
+            }
+        }
+    }
+
+    /// Checks that no function keeps what is behind an effect.
+    fn keep_no_layers(&mut self) {
+        let Some(ty) = self.layer() else {
+            return;
+        };
+        let mut uses = Uses::new(&self.program, ty);
+        for (id, func) in self.program.funcs.iter_enumerated() {
+            let mut params = func.locals.raw.iter().take(func.params as usize);
+            // Lambdas are looked at where they are.
+            if func.captures == 0 && params.any(|param| param.ty == ty) {
+                uses.func(id);
+            }
+        }
+        for span in uses.kept {
+            self.report(
+                Diagnostic::error(
+                    "gpu.unsupported",
+                    span,
+                    "the picture behind an effect can't be kept",
+                )
+                .note("it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`"),
+            );
+        }
+    }
+
+    /// Puts what is wrong with a function of the library where the program calls it.
+    fn outside_of_library(&self, mut diagnostic: Diagnostic) -> Diagnostic {
+        let is_std = |span: Span| self.project.is_std(span.file);
+        if is_std(diagnostic.span) {
+            // The innermost call comes first.
+            let at = diagnostic
+                .labels
+                .iter()
+                .position(|label| !is_std(label.span));
+            if let Some(at) = at {
+                diagnostic.span = diagnostic.labels[at].span;
+                diagnostic.labels.drain(..=at);
+                diagnostic =
+                    diagnostic.note("it is in the function of the library that is called here");
+            }
+        }
+        diagnostic.labels.retain(|label| !is_std(label.span));
+        diagnostic
+    }
+}
+
+/// A drawing with `pixel`.
+struct Shader {
+    comp: CompId,
+    /// The whole declaration.
+    span: Span,
+}
+
+/// Finds where a function does something else with what is behind it than asking for a color.
+struct Uses<'a> {
+    program: &'a Program,
+    layer: TyId,
+    kept: Vec<Span>,
+}
+
+impl<'a> Uses<'a> {
+    fn new(program: &'a Program, layer: TyId) -> Self {
+        Self {
+            program,
+            layer,
+            kept: Vec::new(),
+        }
+    }
+
+    fn func(&mut self, func: FuncId) {
+        if let FuncBody::Expr(body) = &self.program.funcs[func].body {
+            self.expr(body);
+        }
+    }
+
+    /// Whether a function takes it at this place. A function for every type could do anything with it.
+    fn takes(&self, func: FuncId, arg: usize) -> bool {
+        let of = &self.program.funcs[func];
+        let param = of.locals.raw.get(of.captures as usize + arg);
+        param.is_some_and(|param| param.ty == self.layer)
+    }
+}
+
+impl Visitor for Uses<'_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Call(func, _, args) => {
+                for (i, arg) in args.iter().enumerate() {
+                    if !(matches!(arg.kind, ExprKind::Local(_)) && self.takes(*func, i)) {
+                        self.expr(arg);
+                    }
+                }
+            }
+            // A lambda sees it like the code around it.
+            ExprKind::Closure(func, captured) => {
+                for value in captured {
+                    if value.ty != self.layer {
+                        self.expr(value);
+                    }
+                }
+                self.func(*func);
+            }
+            ExprKind::Local(_) if e.ty == self.layer => self.kept.push(e.span),
+            _ => read::walk_expr(self, e),
+        }
+    }
+}

@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -52,11 +52,19 @@ impl<'a> Body<'_, 'a> {
         out: &mut Vec<Stmt>,
     ) -> Option<usize> {
         for (i, stmt) in stmts.iter().enumerate() {
+            let before = self.c.diagnostics.len();
             if !self.statement(stmt, out) {
                 continue;
             }
             if let Some(next) = stmts.get(i + 1) {
-                self.unreachable(next.span);
+                // A `go`, `break` or `return` that can't stand here goes away or changes.
+                let said = self.c.diagnostics.get(before..).unwrap_or_default();
+                if !said
+                    .iter()
+                    .any(|d| d.span.at_start() == stmt.span.at_start())
+                {
+                    self.unreachable(next.span);
+                }
                 stmts[i + 1..].iter().for_each(|s| self.not_reached(s));
             }
             return Some(i);
@@ -185,12 +193,12 @@ impl<'a> Body<'_, 'a> {
                 );
                 false
             }
-            ast::StmtKind::Expect(_) => {
-                self.later(span);
+            ast::StmtKind::Expect(e) => {
+                self.expect(e, span, out);
                 false
             }
-            ast::StmtKind::Go(_) => {
-                self.later(span);
+            ast::StmtKind::Go(to) => {
+                self.go(*to, span, out);
                 true
             }
         }
@@ -213,6 +221,24 @@ impl<'a> Body<'_, 'a> {
         self.value(value, None)
     }
 
+    /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
+    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        if !matches!(inner.kind, ast::ExprKind::Call(_)) {
+            return self.bound_value(value, None);
+        }
+        let outer = std::mem::replace(&mut self.task_ok, true);
+        let found = self.expr(inner, None);
+        self.task_ok = outer;
+        match self.c.kind(found.ty) {
+            Ty::Task(_) => self.start(found),
+            _ => self.as_value(found, inner),
+        }
+    }
+
     fn let_(
         &mut self,
         pattern: &'a ast::Pattern,
@@ -221,7 +247,10 @@ impl<'a> Body<'_, 'a> {
         kind: VarKind,
         span: Span,
     ) -> (Stmt, bool) {
-        let value = self.bound_value(value, ty);
+        let value = match pattern.kind {
+            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
+            _ => self.bound_value(value, ty),
+        };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
         if let PatternKind::Name(name) = &pattern.kind {
@@ -233,13 +262,18 @@ impl<'a> Body<'_, 'a> {
             if ty.is_none() && matches!(value.kind, ExprKind::Const(_)) && found == TypeTable::INT {
                 self.vars[var].start = Some(value.span);
             }
+            if self.is_changeable(&value) {
+                self.vars[var].copy_of = Some(value.span);
+            }
             if found == TypeTable::NEVER {
                 return (stmt(StmtKind::Expr(value)), true);
             }
             self.has_value(var, &value);
             return (stmt(StmtKind::Let(local, value)), false);
         }
-        if let Ty::Task(_) = self.c.kind(found) {
+        if let Ty::Task(_) = self.c.kind(found)
+            && !matches!(pattern.kind, PatternKind::Any)
+        {
             self.report(Diagnostic::error(
                 "async.task_value",
                 pattern.span,
@@ -306,7 +340,9 @@ impl<'a> Body<'_, 'a> {
             };
             let diagnostic = Diagnostic::error("match.always", pattern.span, message);
             let rest = Span::new(span.file, value_span.end, block.span.end);
-            self.report(diagnostic.fix(FixStatus::Certain, "remove the `else`", rest, ""));
+            self.report(self.is_never_none(diagnostic, &value, |d| {
+                d.fix(FixStatus::Likely, "remove the `else`", rest, "")
+            }));
         }
         self.matched(&value, &ir, true);
         let otherwise = if otherwise.ty == TypeTable::NEVER {
@@ -402,6 +438,8 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::Paren(inner) => self.run(inner),
             _ => {
                 let outer = std::mem::replace(&mut self.task_ok, true);
+                let waits = matches!(e.kind, ast::ExprKind::Await(_) | ast::ExprKind::Spawn(_));
+                self.statement = waits.then_some(e.span.start);
                 let value = self.expr(e, None);
                 self.task_ok = outer;
                 value
@@ -428,46 +466,52 @@ impl<'a> Body<'_, 'a> {
                 return value;
             }
             if !matches!(value.kind, ExprKind::Local(_)) {
-                let started = self.start(value);
-                if started.ty != TypeTable::ERROR
-                    && self.could_wait()
-                    && let Some(lost) = self.lost_error(inner, result, true)
-                {
-                    self.report(lost);
-                }
-                return started;
+                return self.start_and_forget(value, result);
             }
         }
         self.must_be_used(inner, &value, mark);
         value
     }
 
-    /// The call of an async function stands alone, which starts a task if nothing around it waits.
-    pub(super) fn start(&mut self, call: Expr) -> Expr {
+    /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
+    fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
+        let span = call.span;
+        let started = self.start(call);
+        if started.ty != TypeTable::ERROR
+            && let Some(lost) = self.lost_error(span, result, true)
+        {
+            self.report(lost);
+        }
+        started
+    }
+
+    /// Starts a task by calling an async function, if nothing around it waits.
+    fn start(&mut self, call: Expr) -> Expr {
         let span = call.span;
         let frame = self.frame();
         if frame.must_wait && !frame.in_defer {
             let text = self.c.text(span);
             let name = text.split(['(', '<']).next().unwrap_or(text);
-            self.report(
-                Diagnostic::error(
-                    "async.forgotten",
-                    span,
-                    format!("`{name}` is `async`, and nothing says whether to wait for it"),
-                )
-                .fix(
-                    FixStatus::Likely,
-                    "wait until it has ended",
-                    span.at_start(),
-                    "await ",
-                )
-                .fix(
-                    FixStatus::Likely,
-                    "let it run on its own",
-                    span.at_start(),
-                    "spawn ",
-                ),
+            let mut diagnostic = Diagnostic::error(
+                "async.forgotten",
+                span,
+                format!("`{name}` is `async`, and nothing says whether to wait for it"),
             );
+            // Both are effects, which the function may have to say.
+            let func = self.func.filter(|func| self.c.must_be_pure(*func));
+            let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+            for (word, title) in [
+                ("await ", "wait until it has ended"),
+                ("spawn ", "let it run on its own"),
+            ] {
+                let mut edits = vec![Edit {
+                    span: span.at_start(),
+                    text: word.into(),
+                }];
+                edits.extend(needs.clone());
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
+            }
+            self.report(diagnostic);
             return self.error(span);
         }
         self.effect(EffectKind::Start, span);
@@ -478,8 +522,9 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn dropped(&mut self, value: Expr) -> Expr {
         match self.c.kind(value.ty) {
             Ty::Void | Ty::Never => value,
-            Ty::Task(_) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
-                let value = self.start(value);
+            Ty::Task(result) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
+                let result = *result;
+                let value = self.start_and_forget(value, result);
                 self.discarded(value)
             }
             _ => self.discarded(value),
@@ -521,6 +566,10 @@ impl<'a> Body<'_, 'a> {
         };
         let result = match value {
             None if matches!(ret, TypeTable::VOID | TypeTable::ERROR) => None,
+            // Only handlers of keys have a result, and then the key wasn't used.
+            None if self.frame().handler.is_some() && ret == TypeTable::BOOL => {
+                Some(Expr::new(ExprKind::Const(Const::Bool(false)), ret, word))
+            }
             None => {
                 let shown = self.show(ret);
                 self.report(Diagnostic::error(
@@ -605,9 +654,11 @@ impl<'a> Body<'_, 'a> {
             span: value.map_or(span, |v| v.span),
         };
         let mut is_flexible = false;
+        let mut is_float_literal = false;
         let mut can_be_none = false;
         let result = value.map(|e| {
             is_flexible = self.is_flexible(e);
+            is_float_literal = super::flexible::is_float_literal(e);
             can_be_none = super::expr::can_be_none(e);
             if super::expr::is_only_none(e) {
                 part.ty = TypeTable::ERROR;
@@ -621,6 +672,7 @@ impl<'a> Body<'_, 'a> {
             open.push(super::Returned {
                 part,
                 is_flexible,
+                is_float_literal,
                 can_be_none,
                 has_type: value.is_none_or(|e| !super::expr::is_only_none(e)),
             });
@@ -681,7 +733,7 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (condition, body, broke) = self.scoped(|b| {
-            let condition = b.condition_list(condition);
+            let condition = b.condition_list(condition, None);
             b.frame().loops.push(false);
             let body = b.steps(body);
             let broke = b.frame().loops.pop().unwrap_or(true);
@@ -813,6 +865,17 @@ impl<'a> Body<'_, 'a> {
                 "0..<",
             ),
             Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
+            _ if let Some(loaded) = self.loaded_type(ty) => {
+                let diagnostic = diagnostic.note(self.how_to_read(e.span));
+                let has_items = self.item_type(loaded).is_some();
+                match self.loaded_or_empty(loaded, e.span) {
+                    Some(new) if has_items => {
+                        let title = "go through what is loaded, and through nothing before that";
+                        diagnostic.fix(FixStatus::Likely, title, e.span, new)
+                    }
+                    _ => diagnostic,
+                }
+            }
             _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
         };
         self.report(diagnostic);

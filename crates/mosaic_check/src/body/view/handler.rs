@@ -68,7 +68,7 @@ impl<'a> Body<'_, 'a> {
                     b.store(bound, types[0], &mut stmts);
                 }
                 match ast {
-                    Some(ast) => b.handler_code(ast, gives, waits.returns, stmts),
+                    Some(ast) => b.handler_code(ast, is_key, gives, waits.returns, stmts),
                     None => b.sequence(stmts, None, span),
                 }
             })
@@ -174,6 +174,7 @@ impl<'a> Body<'_, 'a> {
     fn handler_code(
         &mut self,
         ast: &'a ast::Handler,
+        is_key: bool,
         gives: bool,
         returns: bool,
         mut stmts: Vec<Stmt>,
@@ -181,6 +182,7 @@ impl<'a> Body<'_, 'a> {
         let span = ast.body.span;
         if !gives {
             let code = self.steps(&ast.body);
+            self.answers_later(ast, is_key);
             return self.sequence(stmts, Some(code), span);
         }
         let no = Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span);
@@ -206,6 +208,10 @@ impl<'a> Body<'_, 'a> {
         }
         let code = self.steps(&ast.body);
         if code.ty == TypeTable::NEVER {
+            let last = ast.body.stmts.last().map(|stmt| &stmt.kind);
+            if matches!(last, Some(ast::StmtKind::Return(None))) {
+                self.answer_is_returned(ast, &code, returns);
+            }
             return self.sequence(stmts, Some(code), span);
         }
         // A statement after `=>`, such as `open = true`, has no answer and isn't a place to forget one.
@@ -219,6 +225,21 @@ impl<'a> Body<'_, 'a> {
             span,
         });
         self.sequence(stmts, Some(no), span)
+    }
+
+    /// Reports `on key(k) => await save()` where `save` gives a `bool`: the answer would come too late.
+    fn answers_later(&mut self, ast: &'a ast::Handler, is_key: bool) {
+        if is_key
+            && ast.arrow
+            && let [only] = &ast.body.stmts[..]
+            && let ast::StmtKind::Expr(e) = &only.kind
+            && let ast::ExprKind::Await(task) = &e.kind
+            && self.type_at(e.span) == Some(TypeTable::BOOL)
+        {
+            let word = Span::new(e.span.file, e.span.start, task.span.start);
+            let diagnostic = self.key_waits(word, task, "await", false);
+            self.report(diagnostic);
+        }
     }
 
     /// Statements, and then a value.

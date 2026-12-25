@@ -56,11 +56,14 @@ impl<'a> Checker<'a> {
             let module = self.funcs[id].module;
             self.function(id, &TypeScope::module(module), &[], None);
         }
+        self.kernel_signatures();
+        self.extern_signatures();
         for id in ids!(self.services, ServiceId) {
             self.service(id);
         }
         self.declare_tokens();
         self.component_signatures();
+        self.platform_views();
         for id in ids!(self.globals, GlobalId) {
             let info = &self.globals[id];
             let (ast, module, owner) = (info.ast, info.module, info.owner);
@@ -286,7 +289,8 @@ impl<'a> Checker<'a> {
                 );
                 let ty = self.program.structs[id].fields[i].ty;
                 self.index.definitions[def].meaning = Meaning::Type(ty);
-                self.member(block, field.name, MemberKind::Field(i as u32), def);
+                let kind = MemberKind::Field(i as u32);
+                self.member(block, field.name, kind, def, field.is_private);
             }
             self.block_members(block, &place.ast.members, Some(place.def), place.exported);
         }
@@ -315,7 +319,13 @@ impl<'a> Checker<'a> {
                     case.docs.as_deref(),
                     Some(place.def),
                 );
-                self.member(block, case.name, MemberKind::Case(i as u32), def);
+                self.member(block, case.name, MemberKind::Case(i as u32), def, false);
+                for (part, (name, _)) in case.payload.iter().enumerate() {
+                    let ty = self.program.enums[id].cases[i].payload[part].1;
+                    if let Some(name) = name {
+                        self.index.define_param(name.name, name.span, ty, Some(def));
+                    }
+                }
             }
             self.block_members(block, &ast.members, Some(place.def), place.exported);
         }
@@ -414,7 +424,14 @@ impl<'a> Checker<'a> {
     }
 
     /// Puts a member into the tables.
-    pub fn member(&mut self, of: ExtendId, name: Ident, kind: MemberKind, def: DefinitionId) {
+    pub fn member(
+        &mut self,
+        of: ExtendId,
+        name: Ident,
+        kind: MemberKind,
+        def: DefinitionId,
+        is_private: bool,
+    ) {
         if name.name == Symbol::EMPTY {
             return;
         }
@@ -427,6 +444,7 @@ impl<'a> Checker<'a> {
             of,
             kind,
             def,
+            is_private,
         });
         self.by_name.entry((head, name.name)).or_default().push(id);
         self.by_head.entry(head).or_default().push(id);
@@ -485,10 +503,11 @@ impl<'a> Checker<'a> {
                     } else {
                         MemberKind::Func(func)
                     };
-                    self.member(block, ast.name, kind, def);
+                    self.member(block, ast.name, kind, def, ast.is_private);
                 }
                 TypeMember::Computed {
                     docs,
+                    is_private,
                     is_intrinsic,
                     name,
                     ty,
@@ -529,9 +548,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Func(func);
-                    self.member(block, *name, MemberKind::Computed(func), def);
+                    self.member(block, *name, MemberKind::Computed(func), def, *is_private);
                 }
-                TypeMember::Const(docs, ast) => {
+                TypeMember::Const {
+                    docs,
+                    is_private,
+                    decl: ast,
+                } => {
                     type_name.push_str(ast.name.name.as_str());
                     let def = self.index.define(
                         ast.name.name,
@@ -553,7 +576,7 @@ impl<'a> Checker<'a> {
                                 def,
                             },
                         );
-                        self.member(block, ast.name, MemberKind::Const(id), def);
+                        self.member(block, ast.name, MemberKind::Const(id), def, *is_private);
                         continue;
                     }
                     // The IR has no constants with type parameters, but functions with them.
@@ -582,7 +605,13 @@ impl<'a> Checker<'a> {
                         ret,
                     );
                     self.index.definitions[def].meaning = Meaning::Type(ret);
-                    self.member(block, ast.name, MemberKind::GenericConst(func), def);
+                    self.member(
+                        block,
+                        ast.name,
+                        MemberKind::GenericConst(func),
+                        def,
+                        *is_private,
+                    );
                 }
             }
         }
@@ -669,24 +698,11 @@ impl<'a> Checker<'a> {
                     (ast.name, ServiceMember::Method(methods.len() as u32 - 1))
                 }
                 ast::MemberKind::State(decl) | ast::MemberKind::Computed { decl, .. } => {
-                    let def = self.index.define(
-                        decl.name.name,
-                        DefinitionKind::Cell,
-                        decl.name.span,
-                        member.docs.as_deref(),
-                        Some(place.def),
-                    );
-                    let ty = match &decl.ty {
-                        Some(ty) => self.written(ty, &scope),
-                        // Found with the value, by the checks for components.
-                        None => TypeTable::ERROR,
-                    };
-                    self.index.definitions[def].meaning = Meaning::Type(ty);
-                    self.service_cells.insert((id, decl.name.name), def);
-                    self.service_defs.insert(decl.name.span, def);
-                    let cells = &mut self.program.services[id].cells;
-                    cells.push((decl.name.name, ty));
-                    (decl.name, ServiceMember::Cell(cells.len() as u32 - 1))
+                    let of = (id, member, decl.name);
+                    self.service_value(of, decl.ty.as_ref(), &scope)
+                }
+                ast::MemberKind::Open { name, ty, .. } => {
+                    self.service_value((id, member, *name), Some(ty), &scope)
                 }
                 _ => continue,
             };
@@ -698,6 +714,7 @@ impl<'a> Checker<'a> {
                     {
                         Some(d.name.span)
                     }
+                    ast::MemberKind::Open { name: n, .. } if n.name == name.name => Some(n.span),
                     _ => None,
                 });
                 self.duplicate_member(name, first.unwrap_or(name.span));
@@ -705,6 +722,33 @@ impl<'a> Checker<'a> {
             };
             free.insert(new);
         }
+    }
+
+    /// A state or computed value of a service.
+    fn service_value(
+        &mut self,
+        (id, member, name): (ServiceId, &'a ast::Member, ast::Ident),
+        ty: Option<&'a ast::Type>,
+        scope: &TypeScope,
+    ) -> (ast::Ident, ServiceMember) {
+        let def = self.index.define(
+            name.name,
+            DefinitionKind::Cell,
+            name.span,
+            member.docs.as_deref(),
+            Some(self.services[id].place.def),
+        );
+        let ty = match ty {
+            Some(ty) => self.written(ty, scope),
+            // Found with the value, by the checks for components.
+            None => TypeTable::ERROR,
+        };
+        self.index.definitions[def].meaning = Meaning::Type(ty);
+        self.service_cells.insert((id, name.name), def);
+        self.service_defs.insert(name.span, def);
+        let cells = &mut self.program.services[id].cells;
+        cells.push((name.name, ty));
+        (name, ServiceMember::Cell(cells.len() as u32 - 1))
     }
 
     // Constructing
@@ -755,7 +799,10 @@ impl<'a> Checker<'a> {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
                     has_default: false,
-                    span: ast.map_or(declared.span, |ast| ast.payload[i].1.span),
+                    span: ast.map_or(declared.span, |ast| {
+                        let (name, ty) = &ast.payload[i];
+                        name.map_or(ty.span, |name| name.span)
+                    }),
                 })
                 .collect(),
             this: None,

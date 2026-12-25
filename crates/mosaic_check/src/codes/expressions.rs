@@ -136,7 +136,7 @@ func sum(numbers: List<int>) -> int {
     warning(
         "lambda.stale",
         "The lambda doesn't see the later value",
-        "A lambda keeps the value that a variable has when the lambda is made. This variable is assigned afterwards while the lambda is still there, and the lambda won't know. Make the lambda after the assignment, or give it the value as a parameter. A lambda that is used at once, as in `numbers.map(n => n + step)`, is fine.",
+        "A lambda keeps the value that a variable has when the lambda is made. This variable is assigned afterwards, the lambda can still be there then, and it won't know. Make the lambda after the assignment, or give it the value as a parameter. A lambda that is used at once is fine: one that a pure function gets, as in `numbers.map(n => n + step)`, if nothing that is left after the call can hold a function.",
         r#"
 func f(numbers: List<int>) -> List<int> {
   var step = 1
@@ -189,7 +189,7 @@ func size(shape: Shape) -> px = match shape {
     error(
         "match.always",
         "The pattern always fits",
-        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`.",
+        "`if let`, `while let` and `let … else` ask whether a pattern fits. This one fits every value, so the other branch could never run. Bind the name with a plain `let`. With `&&` behind the value, both sides of it are one `bool`: conditions are joined by commas, as in `if let name = name, name != \"\"`.",
         r#"
 func double(n: int) -> int {
   if let same = n { return same * 2 }

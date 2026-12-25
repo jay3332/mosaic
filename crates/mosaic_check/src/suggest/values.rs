@@ -1,9 +1,10 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
-use super::{Foreign, gone, near, same};
+use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
 const DERIVED: &str = "Declare it with `computed total = …`. It is always up to date, and only computed when something in it changed.";
+const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 const EFFECT: &str = "`watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.";
 const LEAVES: &str =
     "`mount { … }` runs when the view appears, and a `defer close()` in it when the view leaves.";
@@ -28,17 +29,19 @@ const PAGES: &str = "`router.path` is the current page, `router.push(\"/path\")`
 const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list.";
 const THEME: &str = "Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.";
 const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
+const EXPECT: &str =
+    "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
 
 pub(super) const VALUES: &[Foreign] = &[
     // Printing
     same("println", "print"),
-    same("printf", "print"),
+    like("printf", "print"),
     same("puts", "print"),
-    same("echo", "print"),
-    same("dump", "print"),
+    like("echo", "print"),
+    like("dump", "print"),
     same("debugPrint", "print"),
-    same("NSLog", "print"),
+    like("NSLog", "print"),
     near(
         "console",
         "print(\"…\")",
@@ -71,6 +74,9 @@ pub(super) const VALUES: &[Foreign] = &[
     near("createMemo", "computed", DERIVED),
     near("derived", "computed", DERIVED),
     near("derivedStateOf", "computed", DERIVED),
+    near("hsl", "oklch(0.6, 0.15, 250.0)", OKLCH),
+    near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
+    near("lab", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("useEffect", "watch", EFFECT),
     near("useLayoutEffect", "watch", EFFECT),
     near("createEffect", "watch", EFFECT),
@@ -233,8 +239,8 @@ pub(super) const VALUES: &[Foreign] = &[
     ),
     // Failing
     same("fatalError", "panic"),
-    same("unreachable", "panic"),
-    same("abort", "panic"),
+    like("unreachable", "panic"),
+    like("abort", "panic"),
     near("todo", "panic(\"not written yet\")", ""),
     near("assert", "expect x == 1", CHECK),
     near("precondition", "panic(\"…\")", CHECK),
@@ -262,6 +268,8 @@ const PLAIN: &str =
     "Lists are used as they are: nothing has to be turned into an iterator and back.";
 const SORT: &str = "`sorted(by: x => x.title)` gives a sorted copy, and `sorted()` one of values that have an order themselves.";
 const MODIFIER: &str = "Views have no modifiers. What they look like and do is written in their parentheses: `Text(\"Hi\", pad: 8px, on click => open())`.";
+const BOTTOM_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_bottom, width: 100%` gives it the whole edge, and `align_self: .bottom_start` puts a view in it into the corner.";
+const TOP_CORNER: &str = "A layer can't lie in this corner by itself. `anchor: .window_top, width: 100%` gives it the whole edge, and `align_self: .top_start` puts a view in it into the corner.";
 const UNWRAP: &str = "`x ?? other` gives another value when there is none, and `if let value = x { … }` runs only with one.";
 const AWAIT: &str =
     "Write `await` in front of the call, in an `async func`, and go on in the next line.";
@@ -312,8 +320,8 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "last",
         "`last` is written without parentheses, and `none` if there is nothing.",
     ),
-    same("at", "get"),
-    same("elementAt", "get"),
+    like("at", "get"),
+    like("elementAt", "get"),
     same("nth", "get"),
     same("getOrNull", "get"),
     near("get", "map[key]", KEYED),
@@ -340,7 +348,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("pushAll", "append"),
     same("pop_back", "pop"),
     same("popLast", "pop"),
-    same("removeLast", "pop"),
+    like("removeLast", "pop"),
     near("shift", "remove(at: 0)", ""),
     near("removeFirst", "remove(at: 0)", ""),
     near("removeAt", "remove(at: index)", ""),
@@ -375,7 +383,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("some", "any"),
     same("every", "all"),
     same("allSatisfy", "all"),
-    same("firstIndex", "find_index"),
+    like("firstIndex", "find_index"),
     same("indexWhere", "find_index"),
     same("firstWhere", "find"),
     same("detect", "find"),
@@ -391,12 +399,12 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     near("inject", "fold(0, (sum, x) => sum + x)", ""),
     same("where", "filter"),
-    same("select", "filter"),
-    same("collect_map", "map"),
+    like("select", "filter"),
+    like("collect_map", "map"),
     same("mapNotNull", "compact_map"),
     same("filterMap", "compact_map"),
     same("concatMap", "flat_map"),
-    same("expand", "flat_map"),
+    like("expand", "flat_map"),
     same("groupBy", "grouped"),
     same("chunks", "chunked"),
     same("chunk", "chunked"),
@@ -470,13 +478,13 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("hasSuffix", "ends_with"),
     same("strip", "trim"),
     same("trimmed", "trim"),
-    same("trimmingCharacters", "trim"),
+    like("trimmingCharacters", "trim"),
     same("removePrefix", "trim_prefix"),
-    same("strip_prefix", "trim_prefix"),
+    like("strip_prefix", "trim_prefix"),
     same("removeSuffix", "trim_suffix"),
-    same("strip_suffix", "trim_suffix"),
+    like("strip_suffix", "trim_suffix"),
     same("replaceAll", "replace"),
-    same("replacingOccurrences", "replace"),
+    like("replacingOccurrences", "replace"),
     same("substring", "slice"),
     near(
         "substr",
@@ -498,18 +506,18 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("isAlphabetic", "is_letter"),
     same("isWhitespace", "is_space"),
     same("compareTo", "compare"),
-    same("localeCompare", "compare"),
+    like("localeCompare", "compare"),
     same("cmp", "compare"),
     near("equals", "a == b", "Values are compared with `==`."),
     near("eq", "a == b", "Values are compared with `==`."),
     // Numbers
     same("toFixed", "fixed"),
     same("toStringAsFixed", "fixed"),
-    same("rounded_to", "fixed"),
+    like("rounded_to", "fixed"),
     same("ceiling", "ceil"),
     same("trunc", "truncate"),
     same("squareRoot", "sqrt"),
-    same("log", "ln"),
+    like("log", "ln"),
     same("powi", "pow"),
     same("powf", "pow"),
     same("signum", "sign"),
@@ -532,7 +540,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near(
         "toRadians",
         "x * 1deg",
-        "Angles are values with a unit: `90deg`. `radians()` gives the number for one.",
+        "Angles are values with a unit: `90deg`. `angle.radians()` gives the number of radians, and `deg.radians(x)` makes an angle of it.",
     ),
     near("dp", "16px", UNITS),
     near("sp", "16px", UNITS),
@@ -549,7 +557,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "time / 1s",
         "A length of time divided by another gives a number: `time / 1s`.",
     ),
-    same("elapsed", "since"),
+    like("elapsed", "since"),
     same("difference", "since"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
@@ -557,7 +565,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     near("unwrap", "x ?? panic(\"…\")", UNWRAP),
     near("expect", "x ?? panic(\"…\")", UNWRAP),
     same("unwrapOr", "or"),
-    same("getOrElse", "or"),
+    like("getOrElse", "or"),
     near("unwrap_or_default", "x ?? 0", UNWRAP),
     near("isSome", "x != none", UNWRAP),
     near("isPresent", "x != none", UNWRAP),
@@ -578,6 +586,15 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "defer close()",
         "`defer close()` runs at the end of the block, however it ends.",
     ),
+    // Tests
+    gone("toBe", EXPECT),
+    gone("toEqual", EXPECT),
+    gone("toStrictEqual", EXPECT),
+    gone("toContain", EXPECT),
+    gone("toBeTrue", EXPECT),
+    gone("toBeTruthy", EXPECT),
+    gone("toBeVisible", EXPECT),
+    gone("toHaveText", EXPECT),
     // Events and references
     near(
         "target",
@@ -602,11 +619,17 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     near("allCases", "cases", ""),
     near("entries", "cases", ""),
-    same("with_alpha", "faded"),
-    same("withOpacity", "faded"),
-    same("withValues", "faded"),
-    same("lighten", "lighter"),
-    same("darken", "darker"),
+    like("with_alpha", "faded"),
+    like("withOpacity", "faded"),
+    like("opacity", "faded"),
+    like("withValues", "faded"),
+    like("lighten", "lighter"),
+    like("darken", "darker"),
+    // Anchors
+    gone("window_bottom_start", BOTTOM_CORNER),
+    gone("window_bottom_left", BOTTOM_CORNER),
+    gone("window_top_start", TOP_CORNER),
+    gone("window_top_left", TOP_CORNER),
     // Modifiers
     gone("padding", MODIFIER),
     gone("frame", MODIFIER),
@@ -622,4 +645,17 @@ pub(super) const MEMBERS: &[Foreign] = &[
     gone("clickable", MODIFIER),
     gone("fillMaxWidth", MODIFIER),
     gone("animation", MODIFIER),
+];
+
+pub(super) const CONSTANTS: &[Foreign] = &[
+    same("max", "greatest"),
+    same("max_value", "greatest"),
+    like("largest", "greatest"),
+    like("highest", "greatest"),
+    same("min", "least"),
+    same("min_value", "least"),
+    like("smallest", "least"),
+    like("lowest", "least"),
+    like("inf", "infinity"),
+    same("positive_infinity", "infinity"),
 ];

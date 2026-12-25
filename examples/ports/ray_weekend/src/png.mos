@@ -1,0 +1,114 @@
+//! A picture for the screen. Numbers can't be shown as they are, so they go into a file of a kind that every target can read: a PNG that
+//! isn't packed. The original has nothing like it.
+
+/// `bytes` has red, green and blue of each pixel, from left to right and from top to bottom.
+export func png(width: int, height: int, bytes: Bytes) -> image = image.bytes(png_file(width, height, bytes))
+
+func png_file(width: int, height: int, bytes: Bytes) -> Bytes {
+  var file: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+  // Eight bits for each of three colors.
+  file.append(chunk("IHDR", big_endian(width).concat(big_endian(height)).concat([8, 2, 0, 0, 0])))
+  file.append(chunk("IDAT", stored(rows(width * 3, bytes))))
+  file.append(chunk("IEND", []))
+  return file
+}
+
+/// Each row begins with the way in which it was changed before packing, and 0 is not at all.
+func rows(length: int, bytes: Bytes) -> Bytes {
+  var all: Bytes = []
+  var at = 0
+  while at < bytes.count {
+    all.push(0)
+    all.append(bytes.slice(at, at + length))
+    at += length
+  }
+  return all
+}
+
+/// The form of zlib for `bytes`, in blocks that say only how long they are.
+func stored(bytes: Bytes) -> Bytes {
+  var all: Bytes = [0x78, 0x01]
+  let longest = 65535
+  var at = 0
+  while at < bytes.count {
+    let block = bytes.slice(at, at + longest)
+    at += block.count
+    all.push(if at == bytes.count { 1 } else { 0 })
+    all.append(little_endian(block.count))
+    all.append(little_endian(longest - block.count))
+    all.append(block)
+  }
+  all.append(big_endian(adler32(bytes)))
+  return all
+}
+
+func chunk(name: string, data: Bytes) -> Bytes {
+  let named = name.to_bytes().concat(data)
+  return big_endian(data.count).concat(named).concat(big_endian(crc32(named)))
+}
+
+func byte(of: int, from_bit: int) -> uint8 = uint8.clamped((of >> from_bit) & 0xff)
+
+func big_endian(n: int) -> Bytes = [byte(n, 24), byte(n, 16), byte(n, 8), byte(n, 0)]
+
+/// The lower 16 bits.
+func little_endian(n: int) -> Bytes = [byte(n, 0), byte(n, 8)]
+
+/// How each value of a byte changes a checksum.
+const crc_table: List<int> = (0..255).map(n => {
+  var c = n
+  // The number is 0xedb88320, which an `int` can only have with its sign. A `uint32` has room for it, but can't be an index in `crc32`, and
+  // the way there through `int64` took twice as long in the interpreter.
+  for _ in 0..<8 {
+    c = if c & 1 == 1 { halved(c) ^ -306674912 } else { halved(c) }
+  }
+  return c
+})
+
+/// Moved down by one bit, with a zero at the top.
+func halved(n: int) -> int = (n >> 1) & 0x7fffffff
+
+export func crc32(bytes: Bytes) -> int {
+  var crc = -1
+  for b in bytes {
+    crc = crc_table[(crc ^ int(b)) & 0xff] ^ ((crc >> 8) & 0xffffff)
+  }
+  return crc ^ -1
+}
+
+func adler32(bytes: Bytes) -> int {
+  var a = 1
+  var b = 0
+  for byte in bytes {
+    a = (a + int(byte)) % 65521
+    b = (b + a) % 65521
+  }
+  return (b << 16) | a
+}
+
+test "the checksums are those that everybody uses" {
+  expect crc32("123456789".to_bytes()) == -873187034
+  expect crc32([]) == 0
+  expect adler32("Wikipedia".to_bytes()) == 0x11e60398
+  expect adler32([]) == 1
+}
+
+test "a picture of two pixels" {
+  // Made with another program, whose library for zlib could also read it.
+  let head: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+  let size: Bytes = [0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 2, 0, 0, 0, 123, 64, 232, 221]
+  let data: Bytes = [
+    0, 0, 0, 18, 73, 68, 65, 84, 120, 1, 1, 7, 0, 248, 255, 0, 255, 0, 0, 1, 2, 3, 6, 11, 1, 6, 67, 197, 111,
+    24,
+  ]
+  let end: Bytes = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+  expect png_file(2, 1, [255, 0, 0, 1, 2, 3]) == head.concat(size).concat(data).concat(end)
+}
+
+test "a long text is cut into blocks of at most 65535 bytes" {
+  let long = stored(List.filled(65536, 7))
+  // Two bytes at the start, five for each block, and four at the end.
+  expect long.count == 65536 + 2 + 2 * 5 + 4
+  expect long.slice(2, 7) == [0, 255, 255, 0, 0]
+  expect long.slice(65542, 65548) == [1, 1, 0, 254, 255, 7]
+}

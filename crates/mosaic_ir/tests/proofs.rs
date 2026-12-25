@@ -1,197 +1,18 @@
 //! What must be proved about programs that people write, and what must stay open. For each function, the operations with a
 //! check that a backend has to keep.
 
-use mosaic_abi::{EventId, NodeKind, PropId};
+#[path = "common/open.rs"]
+mod common;
+
+use common::{at_least, both, either, leave_if, library, numbers, open, some, update};
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
     proofs::{Proofs, Range},
-    visit::{Visitor, read},
     *,
 };
 
 type T = TypeTable;
-
-const ROOT: BlockId = BlockId(0);
-
-/// The functions that all of them use.
-struct Library {
-    ints: TyId,
-    maybe: TyId,
-    count: FuncId,
-    at: FuncId,
-    push: FuncId,
-    remove: FuncId,
-    min: FuncId,
-    clamp: FuncId,
-    is_empty: FuncId,
-    pop: FuncId,
-    index_of: FuncId,
-}
-
-impl Library {
-    fn at(&self, f: &Body<'_>, list: Expr, index: Expr) -> Expr {
-        f.call(self.at, vec![list, index])
-    }
-    fn count(&self, f: &Body<'_>, list: Expr) -> Expr {
-        f.call(self.count, vec![list])
-    }
-}
-
-fn library(b: &mut Builder) -> Library {
-    let ints = b.list(T::INT);
-    let maybe = b.optional(T::INT);
-    let list = ("self", ints);
-    let count = b.intrinsic("list.count", &[list], T::INT);
-    let at = b.intrinsic("list.at", &[list, ("index", T::INT)], T::INT);
-    let push = b.intrinsic("list.push", &[list, ("item", T::INT)], T::VOID);
-    let remove = b.intrinsic("list.remove", &[list, ("at", T::INT)], T::INT);
-    let two = [("a", T::INT), ("b", T::INT)];
-    let least =
-        |f: &mut Body<'_>, op| if_else(binary(op, f.param(0), f.param(1)), f.param(0), f.param(1));
-    let min = b.func("min", &two, T::INT, |f| least(f, BinaryOp::Lt));
-    let max = b.func("max", &two, T::INT, |f| least(f, BinaryOp::Gt));
-    let clamp = b.func(
-        "clamp",
-        &[("x", T::INT), ("low", T::INT), ("high", T::INT)],
-        T::INT,
-        |f| {
-            let top = f.call(min, vec![f.param(0), f.param(2)]);
-            f.call(max, vec![top, f.param(1)])
-        },
-    );
-    let is_empty = b.func("is_empty", &[list], T::BOOL, |f| {
-        eq(f.call(count, vec![f.param(0)]), int(0))
-    });
-    let pop = b.declare("pop", &[list], maybe);
-    for f in [push, remove, pop] {
-        b.program.funcs[f].inout_self = true;
-    }
-    b.define(pop, |f| {
-        let last = sub(f.call(count, vec![f.param(0)]), int(1));
-        let gone = f.call_mut(remove, LocalId(0), vec![last]);
-        let gone = f.some(gone);
-        if_else(
-            f.call(is_empty, vec![f.param(0)]),
-            make(ExprKind::None, maybe),
-            gone,
-        )
-    });
-    let index_of = b.func("index_of", &[list, ("item", T::INT)], maybe, |f| {
-        let i = f.name("i", T::INT);
-        let found = eq(f.call(at, vec![f.param(0), f.get(i)]), f.param(1));
-        let some = f.some(f.get(i));
-        let end = f.call(count, vec![f.param(0)]);
-        let find = if_only(found, steps(vec![ret(some)]));
-        block(
-            vec![for_range(i, int(0), end, vec![discard(find)])],
-            make(ExprKind::None, maybe),
-        )
-    });
-    Library {
-        ints,
-        maybe,
-        count,
-        at,
-        push,
-        remove,
-        min,
-        clamp,
-        is_empty,
-        pop,
-        index_of,
-    }
-}
-
-/// Every operation that may stop the program, as text, in the order of the code.
-struct Open<'p> {
-    program: &'p Program,
-    proofs: &'p Proofs<'p>,
-    comp: Option<CompId>,
-    locals: &'p mosaic_base::IndexVec<LocalId, Local>,
-    out: Vec<String>,
-}
-
-impl Visitor for Open<'_> {
-    fn expr(&mut self, e: &Expr) {
-        read::walk_expr(self, e);
-        let is_call = matches!(&e.kind, ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..)
-            if !matches!(self.program.funcs[*func].body, FuncBody::Intrinsic(_)));
-        if !is_call && !self.proofs.is_safe(e) {
-            self.out
-                .push(print::expr(self.program, self.comp, self.locals, e));
-        }
-    }
-    fn stmt(&mut self, s: &Stmt) {
-        read::walk_stmt(self, s);
-        if let StmtKind::Assign(place, _) | StmtKind::AssignOp(_, place, _) = &s.kind {
-            for step in &place.path {
-                if let PlaceStep::Index(e) = step
-                    && !self.proofs.is_index_safe(e)
-                {
-                    self.out.push(format!(
-                        "[{}]",
-                        print::expr(self.program, self.comp, self.locals, e)
-                    ));
-                }
-            }
-        }
-        if matches!(s.kind, StmtKind::AssignOp(..)) && !self.proofs.is_update_safe(s) {
-            self.out.push("update".into());
-        }
-    }
-}
-
-fn open(program: &Program, proofs: &Proofs<'_>, func: FuncId) -> Vec<String> {
-    let f = &program.funcs[func];
-    let FuncBody::Expr(body) = &f.body else {
-        panic!("no body")
-    };
-    let comp = f.owner.map(|(comp, _)| comp);
-    let mut open = Open {
-        program,
-        proofs,
-        comp,
-        locals: &f.locals,
-        out: Vec::new(),
-    };
-    open.expr(body);
-    open.out
-}
-
-fn at_least(a: Expr, b: Expr) -> Expr {
-    binary(BinaryOp::Ge, a, b)
-}
-
-fn both(a: Expr, b: Expr) -> Expr {
-    make(ExprKind::And(Box::new(a), Box::new(b)), T::BOOL)
-}
-
-fn either(a: Expr, b: Expr) -> Expr {
-    make(ExprKind::Or(Box::new(a), Box::new(b)), T::BOOL)
-}
-
-fn some(name: LocalId) -> Pattern {
-    Pattern::Some(Box::new(bound(name)))
-}
-
-fn leave_if(cond: Expr, value: Expr) -> Stmt {
-    discard(if_only(cond, steps(vec![ret(value)])))
-}
-
-/// `[0, 1, …]`
-fn numbers(f: &mut Body<'_>, count: i32) -> Expr {
-    f.list(T::INT, (0..count).map(int).collect())
-}
-
-/// `list[index] op= value`
-fn update(list: LocalId, index: Expr, op: BinaryOp, value: Expr) -> Stmt {
-    stmt(StmtKind::AssignOp(
-        op,
-        place_index(list, index, T::INT),
-        value,
-    ))
-}
 
 #[test]
 fn positions_in_lists() {
@@ -626,7 +447,41 @@ fn across_functions() {
             match_on(f.call_mut(lib.pop, ys, vec![]), arms),
         )
     });
-    for func in [start, popped] {
+    // Where the letters of `query` are in `letters`, in order. Only called with two letters, so there is a bound at once that no
+    // round changes: from there, nothing may go on to the end of the type.
+    let score = b.func(
+        "score",
+        &[("letters", ints), ("query", ints)],
+        T::INT,
+        |f| {
+            let (from, first) = f.var("from", int(0));
+            let (previous, second) = f.var("previous", int(-2));
+            let wanted = f.name("wanted", T::INT);
+            let (at, third) = f.var("at", f.get(from));
+            let is_other = binary(
+                BinaryOp::Ne,
+                lib.at(f, f.param(0), f.get(at)),
+                f.get(wanted),
+            );
+            let go = both(lt(f.get(at), lib.count(f, f.param(0))), is_other);
+            let is_over = eq(f.get(at), lib.count(f, f.param(0)));
+            let round = vec![
+                third,
+                while_loop(go, vec![assign_op(BinaryOp::Add, at, int(1))]),
+                leave_if(is_over, int(-1)),
+                discard(eq(f.get(at), add(f.get(previous), int(1)))),
+                assign(previous, f.get(at)),
+                assign(from, add(f.get(at), int(1))),
+            ];
+            let all = for_each(wanted, f.param(1), round);
+            block(vec![first, second, all], f.get(previous))
+        },
+    );
+    let scored = b.func("scored", &[("n", T::INT)], T::INT, |f| {
+        let [letters, query] = [(); 2].map(|()| f.list(T::INT, vec![int(1), f.param(0)]));
+        f.call(score, vec![letters, query])
+    });
+    for func in [start, popped, scored] {
         b.program.tests.push(Test {
             name: String::new(),
             func,
@@ -637,7 +492,7 @@ fn across_functions() {
     }
     let program = b.finish();
     let proofs = Proofs::of(&program);
-    for func in [row, depth, given, start] {
+    for func in [row, depth, given, start, score] {
         assert_eq!(
             open(&program, &proofs, func),
             [""; 0],
@@ -659,115 +514,41 @@ fn across_functions() {
     assert_eq!(panics, 1);
 }
 
-/// Cells whose every change is known, read by views and handlers.
+/// `for (i, x) in xs.enumerated() { most = i }`, then `most + 1`: what is in a list is below its count while the loop that makes
+/// it goes on, and stays below the greatest count there is.
 #[test]
-fn components() {
+fn items_of_lists() {
     let mut b = Builder::new();
-    let lib = &library(&mut b);
-    let c = b.component("Tabs");
-    let page = b.state(c, "page", int(0));
-    let given = b.prop(c, "given", T::INT, None);
-    let zoom = b.state(c, "zoom", int(1));
-    // Handlers: page = (page + 1) % 3, if page > 0 { page -= 1 }, zoom *= 2
-    let next = b.method(c, ROOT, "next", &[], T::VOID, |_| {
-        let next = binary(BinaryOp::Rem, add(cell(page, T::INT), int(1)), int(3));
-        steps(vec![assign_cell(page, next)])
+    let lib = library(&mut b);
+    let pair = b.tuple(&[T::INT, T::INT]);
+    let pairs = b.list(pair);
+    let item = ("item", pair);
+    let push = b.intrinsic("list.push", &[("self", pairs), item], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    let params = [("xs", lib.ints)];
+    let enumerated = b.func("enumerated", &params, pairs, |f| {
+        let empty = make(ExprKind::List(vec![]), pairs);
+        let (out, first) = f.var("out", empty);
+        let i = f.name("i", T::INT);
+        let item = lib.at(f, f.param(0), f.get(i));
+        let both = make(ExprKind::Tuple(vec![f.get(i), item]), pair);
+        let more = discard(f.call_mut(push, out, vec![both]));
+        let all = for_range(i, int(0), lib.count(f, f.param(0)), vec![more]);
+        block(vec![first, all], f.get(out))
     });
-    let change = |id, op, value| {
-        stmt(StmtKind::AssignOp(
-            op,
-            Place {
-                root: PlaceRoot::Cell(id),
-                path: vec![],
-                ty: T::INT,
-            },
-            value,
-        ))
-    };
-    let back = b.method(c, ROOT, "back", &[], T::VOID, |_| {
-        let back = steps(vec![change(page, BinaryOp::Sub, int(1))]);
-        steps(vec![discard(if_only(lt(int(0), cell(page, T::INT)), back))])
-    });
-    let grow = b.method(c, ROOT, "grow", &[], T::VOID, |_| {
-        steps(vec![change(zoom, BinaryOp::Mul, int(2))])
-    });
-    let text = |f: &mut Body<'_>, index| {
-        let three = numbers(f, 3);
-        convert(Conversion::ToString, lib.at(f, three, index), T::STR)
-    };
-    let shown = b.code(|f| text(f, cell(page, T::INT)));
-    let unknown = b.code(|f| text(f, cell(given, T::INT)));
-    let twice = b.code(|_| mul(cell(page, T::INT), int(2)));
-    let twice = b.cell(c, "twice", T::INT, CellKind::Computed(twice));
-    let five = b.code(|f| {
-        let five = numbers(f, 5);
-        convert(
-            Conversion::ToString,
-            lib.at(f, five, cell(twice, T::INT)),
-            T::STR,
-        )
-    });
-    for value in [shown, unknown, five] {
-        let handlers = [next, back, grow].map(|func| Handler {
-            event: HandlerEvent::Scene(EventId::Click),
-            func,
-            span: Span::default(),
+    let last = b.func("last", &params, T::INT, |f| {
+        let (most, first) = f.var("most", int(0));
+        let i = f.name("i", T::INT);
+        let each = stmt(StmtKind::For {
+            pattern: Pattern::Tuple(vec![bound(i), Pattern::Any]),
+            iter: Iter::Value(f.call(enumerated, vec![f.param(0)])),
+            body: steps(vec![assign(most, f.get(i))]),
         });
-        b.view(
-            c,
-            ROOT,
-            View::Node(Box::new(Node {
-                kind: NodeKind::Text,
-                comp: None,
-                attrs: vec![Attr {
-                    prop: PropId::Text,
-                    value,
-                }],
-                rules: vec![],
-                handlers: handlers.into(),
-                gestures: vec![],
-                is_root: true,
-                children: vec![],
-                span: Span::default(),
-            })),
-        );
-    }
+        block(vec![first, each], add(f.get(most), int(1)))
+    });
     let program = b.finish();
     let proofs = Proofs::of(&program);
-    assert_eq!(open(&program, &proofs, next), [""; 0]);
-    assert_eq!(open(&program, &proofs, back), [""; 0]);
-    assert_eq!(open(&program, &proofs, grow), ["update"]);
-    let open = program.comps[c].blocks[ROOT].views.iter().map(|view| {
-        let View::Node(node) = view else { panic!() };
-        let code = &node.attrs[0].value;
-        let (program, proofs) = (&program, &proofs);
-        let mut open = Open {
-            program,
-            proofs,
-            comp: Some(c),
-            locals: &code.locals,
-            out: Vec::new(),
-        };
-        open.expr(&code.expr);
-        open.out
-    });
-    let none: Vec<String> = Vec::new();
-    assert_eq!(
-        open.collect::<Vec<_>>(),
-        [
-            none.clone(),
-            vec!["list.at#1([0, 1, 2], @given)".into()],
-            none
-        ]
-    );
-    let CellKind::Computed(code) = &program.comps[c].cells[twice].kind else {
-        panic!()
-    };
-    assert_eq!(
-        proofs.range(&code.expr),
-        Some(Range {
-            least: 0,
-            greatest: 4
-        })
-    );
+    for func in [enumerated, last] {
+        assert_eq!(open(&program, &proofs, func), [""; 0]);
+    }
 }

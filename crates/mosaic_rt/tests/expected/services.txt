@@ -4,8 +4,21 @@ storage removed: none
 random: 0.236456 0.369271
 clock: 1700000000000, offset 3600000, time 0
 upper: STRASSE
+in a language: en-US
+in a language: de-DE
+in a language: en-JP
+in a language: 1234567.5
+in a language: 1,234,567.5
+in a language: 1.234.567,5
+in a language: 50 %
+in a language: A, B und C
+in a language: 1234.5
+in a language: none
 write: ok
 write bytes: ok
+write again: already there
+changed
+write: ok
 read: Grüße
 read bytes: 3, last but one 255
 read what isn't text: failed
@@ -17,7 +30,7 @@ remove: ok
 remove again: not found
 clipboard: copied
 notification: 1
-share: 1
+share: 0
 chosen: 0
 > wait 40
 frame: 1
@@ -26,7 +39,7 @@ get: 200
   body: Grüße
 post: 201
   header: text/plain
-  body: POST /echo HTTP/1.1 bär by services/1.2.3: boçdy
+  body: POST /echo HTTP/1.1 bär by services/1.2.3 as text/plain;charset=UTF-8: boçdy
 missing: status 404: not here
 slow: timeout
 moved: 200
@@ -34,6 +47,9 @@ moved: 200
   body: Grüße
 nobody there: offline
 no web: failed: The address must begin with http:// or https://
+news from another thread
+foreign: 4
+foreign after it: 2
 > done
   title: A title
   opens https://example.org/

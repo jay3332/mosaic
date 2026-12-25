@@ -164,6 +164,9 @@ impl<'a> Checker<'a> {
         if !self.is_visible(extend.seen, env.module) {
             return Err(Unfit::Hidden);
         }
+        if member.is_private && extend.module != env.module {
+            return Err(Unfit::Private);
+        }
         let mut args = vec![None; extend.generics.len()];
         let Some(ty) = ty else {
             return Ok(args);
@@ -293,6 +296,7 @@ impl<'a> Checker<'a> {
             TypeDef::List => Head::List,
             TypeDef::Map => Head::Map,
             TypeDef::Set => Head::Set,
+            TypeDef::Component => return None,
             TypeDef::Plain(ty) => return self.head(ty),
             TypeDef::Alias(id) => {
                 let (_, ty) = self.alias(id);
@@ -342,10 +346,17 @@ impl<'a> Checker<'a> {
                         name.name
                     ))
                 } else if mutates {
-                    diagnostic.note(format!(
-                        "`{}` changes a value in its place, so the value has to be taken out first: `if let`",
-                        name.name
-                    ))
+                    diagnostic
+                        .note(format!(
+                            "`?.{}` changes the value if there is one, and does nothing otherwise",
+                            name.name
+                        ))
+                        .fix(
+                            FixStatus::Likely,
+                            format!("use `?.{}`", name.name),
+                            self.dot_before(name),
+                            "?.",
+                        )
                 } else {
                     diagnostic
                         .note(format!(
@@ -367,6 +378,13 @@ impl<'a> Checker<'a> {
             name.span,
             format!("`{shown}` has no member `{}`", name.name),
         );
+        if values
+            && matches!(self.kind(ty), Ty::Enum(id, _) if Some(*id) == self.lang.result)
+            && let Some(diagnostic) = self.case_of_result(&shown, name)
+        {
+            self.report(diagnostic);
+            return;
+        }
         // In the other group?
         let others = self.members_in_group(ty, name.name, !values, env);
         if let Some(first) = others.first() {
@@ -410,6 +428,13 @@ impl<'a> Checker<'a> {
                 self.report(how);
                 return;
             }
+            Some(WhyUnfit::Private(id)) => {
+                let member = self.members[id];
+                let module = self.extends[member.of].module;
+                let diagnostic = self.private_member(name, &shown, member.span, module);
+                self.report(diagnostic);
+                return;
+            }
             Some(WhyUnfit::Other(reason)) => {
                 self.report(diagnostic.note(reason));
                 return;
@@ -418,15 +443,16 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(foreign) = foreign(name.name.as_str(), Use::Member)
+        let used = if values { Use::Member } else { Use::Constant };
+        if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
-            if foreign.same {
+            if let Some(status) = foreign.fix {
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,
@@ -441,6 +467,18 @@ impl<'a> Checker<'a> {
                 name.span,
                 better,
             );
+        } else if !values
+            && foreign(name.name.as_str(), used).is_some_and(|f| f.write == "greatest")
+            && matches!(self.kind(ty), Ty::Float | Ty::Float32)
+        {
+            diagnostic = diagnostic.note("`float.infinity` is greater than every other number");
+        } else if !values
+            && let Ty::Int(int) = self.kind(ty)
+            && foreign(name.name.as_str(), used)
+                .is_some_and(|f| matches!(f.write, "greatest" | "least"))
+        {
+            let (least, greatest) = int.range();
+            diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {
@@ -457,11 +495,48 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
+    /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
+    fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
+        let text = &self.project.sources.file(name.span.file).text;
+        let is_called = text[name.span.end as usize..].starts_with("()");
+        let whole = Span::new(
+            name.span.file,
+            name.span.start,
+            name.span.end + if is_called { 2 } else { 0 },
+        );
+        let is_ok = match name.name.as_str() {
+            "ok" => true,
+            "error" | "err" => false,
+            _ => return None,
+        };
+        let diagnostic = Diagnostic::error(
+            "type.unknown_member",
+            name.span,
+            format!("`{shown}` has no member `{}`", name.name),
+        );
+        Some(match is_ok {
+            true => {
+                let status = match is_called {
+                    true => FixStatus::Certain,
+                    false => FixStatus::Likely,
+                };
+                diagnostic
+                    .note("`value` is what it holds, or `none` after a failure")
+                    .fix(status, "use `value`", whole, "value")
+            }
+            false => diagnostic.note("`if let .error(reason) = … { … }` takes the error out of it"),
+        })
+    }
+
     /// Whether a member is a mutating function.
     pub fn changes_value(&self, member: &Candidate) -> bool {
         match member {
             Candidate::Member { id, .. } => {
                 matches!(self.members[*id].kind, MemberKind::Mutating(_))
+            }
+            Candidate::Trait { of, method, .. } => {
+                let func = self.program.traits[*of].methods[*method as usize];
+                self.program.funcs[func].inout_self
             }
             _ => false,
         }
@@ -515,6 +590,7 @@ impl<'a> Checker<'a> {
                                 "the module `{path}` adds it, only for itself; `export extend` shares it"
                             )));
                         }
+                        Err(Unfit::Private) => return Some(WhyUnfit::Private(id)),
                         Ok(_) => {}
                     }
                 }
@@ -575,13 +651,18 @@ impl<'a> Checker<'a> {
 enum WhyUnfit {
     /// This type argument lacks a trait.
     Lacks(TyId, TraitId),
+    /// It is private in another module.
+    Private(MemberId),
     /// Something that a note says.
     Other(String),
 }
 
 /// Why a member isn't for a type.
 enum Unfit {
+    /// Its block is for another module or package.
     Hidden,
+    /// The member itself is for another module.
+    Private,
     /// It is for other type arguments: `extend List<string>`.
     OtherArguments,
     /// This type argument lacks a trait.

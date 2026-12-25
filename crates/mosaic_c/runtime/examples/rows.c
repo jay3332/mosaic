@@ -70,9 +70,9 @@ static MOS_LITERAL(w_pizza, 5, 5, "pizza");
 static MOS_LITERAL(w_mouse, 5, 5, "mouse");
 static MOS_LITERAL(w_keyboard, 8, 8, "keyboard");
 
-static const mos_icon x = {MOS_STR(s_x), 24, MOS_STR(s_x_path), 2};
-static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false};
-static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false};
+static const mos_icon x = {MOS_STR(s_x), 24, MOS_STR(s_x_path), 2, 0};
+static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false, true};
+static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false, true};
 
 enum { // what MOS_LARGE refers to
   C_s_run, C_s_runlots, C_s_add, C_s_update, C_s_clear, C_s_swaprows, C_s_tbody, C_s_remove, C_x, C_font_title, C_font_label,
@@ -83,17 +83,17 @@ static const void *const constants[] = {
 
 enum { // tokens
   T_color_text, T_font_title, T_space_md, T_color_accent, T_radius_sm, T_color_on_accent, T_font_label, T_space_lg, T_space_sm, T_color_line,
-  T_color_danger_soft, T_color_text_accent,
+  T_color_danger_soft, T_color_text_accent, T_color_surface,
 };
 static const mos_prop Base_tokens[] = {
   MOS_PROP_U32(0, 0x151A20FF), MOS_PROP_LARGE(0, C_font_title), MOS_PROP_F32(0, 12), MOS_PROP_U32(0, 0x2269DCFF), MOS_PROP_F32(0, 6),
   MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_LARGE(0, C_font_label), MOS_PROP_F32(0, 16), MOS_PROP_F32(0, 8), MOS_PROP_U32(0, 0xE1E3E7FF),
-  MOS_PROP_U32(0, 0xFFE6E3FF), MOS_PROP_U32(0, 0x0C57C9FF),
+  MOS_PROP_U32(0, 0xFFE6E3FF), MOS_PROP_U32(0, 0x0C57C9FF), MOS_PROP_U32(0, 0xFDFDFFFF),
 };
 static const mos_prop BaseDark_tokens[] = {
   MOS_PROP_U32(0, 0xECEFF3FF), MOS_PROP_LARGE(0, C_font_title), MOS_PROP_F32(0, 12), MOS_PROP_U32(0, 0x296CD8FF), MOS_PROP_F32(0, 6),
   MOS_PROP_U32(0, 0xFFFFFFFF), MOS_PROP_LARGE(0, C_font_label), MOS_PROP_F32(0, 16), MOS_PROP_F32(0, 8), MOS_PROP_U32(0, 0x282C31FF),
-  MOS_PROP_U32(0, 0x47211DFF), MOS_PROP_U32(0, 0x88B5FFFF),
+  MOS_PROP_U32(0, 0x47211DFF), MOS_PROP_U32(0, 0x88B5FFFF), MOS_PROP_U32(0, 0x0F1216FF),
 };
 static const mos_theme themes[] = {
   {"Base", false, Base_tokens},
@@ -175,7 +175,7 @@ static const mos_prop App_58_props[] = {
 static mos_style App_58 = {App_58_props, NULL, 2, 0, 0, 0};
 // examples/rows.mos:60 Row
 static const mos_prop App_60_props[] = {
-  MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_TOKEN(MOS_P_BORDER_COLOR, T_color_line), MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_TABLE_ROW),
+  MOS_PROP_F32(MOS_P_BORDER_TOP, 1), MOS_PROP_TOKEN(MOS_P_BORDER_TOP_COLOR, T_color_line), MOS_PROP_U32(MOS_P_ROLE, MOS_ROLE_TABLE_ROW),
   MOS_PROP_SLOT(MOS_P_SELECTED, 0),
 };
 static const mos_prop App_60_when_0[] = {
@@ -586,6 +586,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "rows", .name = "rows", .title = "rows", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .terminal_dark_theme = 1, .surface_token = 1 + T_color_surface,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

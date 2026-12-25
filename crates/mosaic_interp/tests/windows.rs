@@ -2,105 +2,12 @@
 
 mod common;
 
-use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use mosaic_interp::platform::Memory;
-use mosaic_interp::testing::items;
-use mosaic_interp::{Code, Look, Options, Runtime};
-use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
-
-/// A running program and its clock.
-struct Shown {
-    rt: Runtime,
-    now: f64,
-}
-
-impl Shown {
-    fn with(source: &str, options: Options) -> Self {
-        let mut rt = Runtime::new(
-            Rc::new(common::lower(source)),
-            Box::new(Memory::default()),
-            options,
-        );
-        rt.start(None, 0.0);
-        let mut shown = Self { rt, now: 0.0 };
-        for window in shown.rt.windows().collect::<Vec<_>>() {
-            shown.resize(window, 400.0, 300.0);
-        }
-        shown.frame(0.0);
-        shown
-    }
-
-    fn new(source: &str) -> Self {
-        Self::with(source, common::options())
-    }
-
-    fn resize(&mut self, window: u32, width: f32, height: f32) {
-        self.rt.input(
-            window,
-            Input::Resize {
-                size: Size::new(width, height),
-                scale: 1.0,
-                insets: [0.0; 4],
-            },
-        );
-    }
-
-    /// Lets time pass, and makes a frame of each window.
-    fn frame(&mut self, by: f64) {
-        self.now += by;
-        for window in self.rt.windows().collect::<Vec<_>>() {
-            self.rt.frame(window, self.now);
-        }
-    }
-
-    fn pointer(&mut self, window: u32, action: PointerAction, id: i32, x: f32, y: f32) -> bool {
-        self.rt.input(
-            window,
-            Input::Pointer {
-                time: self.now,
-                action,
-                position: Point::new(x, y),
-                kind: if id == 0 {
-                    PointerKind::Mouse
-                } else {
-                    PointerKind::Touch
-                },
-                id,
-                button: Button::Primary,
-                pressure: 1.0,
-                modifiers: Modifiers::default(),
-            },
-        )
-    }
-
-    fn click(&mut self, window: u32, x: f32, y: f32) {
-        self.pointer(window, PointerAction::Down, 0, x, y);
-        self.pointer(window, PointerAction::Up, 0, x, y);
-        self.frame(0.0);
-    }
-
-    fn printed(&mut self) -> String {
-        common::printed(&mut self.rt).join("; ")
-    }
-
-    /// The names of everything that a window shows.
-    fn labels(&mut self, window: u32) -> String {
-        let scene = self.rt.window_scene(window);
-        items(scene)
-            .into_iter()
-            .map(|item| item.label.to_string())
-            .filter(|label| !label.is_empty())
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-
-    fn stopped(&self) -> Option<Code> {
-        self.rt.stopped().map(|trap| trap.code())
-    }
-}
+use common::shown::Shown;
+use mosaic_interp::{Code, Look, Options};
+use mosaic_scene::PointerAction;
 
 #[test]
 fn routes_show_components_and_keep_their_state() {
@@ -206,6 +113,55 @@ fn timers_and_frames_go_by_the_clock_of_the_platform() {
     assert_eq!(shown.rt.wake_at(), Some(1100.0));
 }
 
+/// The next frame is one with a later time, in whichever window. The time that passed is counted from the turn of the call.
+#[test]
+fn frames_of_two_windows() {
+    let source = r#"
+app Two {
+  window First() { Part(name: "first") }
+  window Second(width: 300px) { Part(name: "second") }
+}
+component Part {
+  property name: string
+  consume clock
+  mount {
+    while true {
+      let passed = await clock.frame()
+      print("$name ${(passed / 1ms).round()} at ${clock.now().ms.round()}")
+    }
+  }
+  mount {
+    await clock.sleep(25ms)
+    let passed = await clock.frame()
+    print("$name slept, then ${(passed / 1ms).round()}")
+  }
+  Text(name)
+}
+"#;
+    let mut shown = Shown::new(source);
+    shown.printed();
+    shown.frame(16.0);
+    let start = shown.printed();
+    assert!(
+        start.contains("first 16 at 16") && start.contains("second 16 at 16"),
+        "{start}"
+    );
+    assert_eq!(start.matches(" at ").count(), 2, "{start}");
+    // One window has a frame at a time of its own, and then both have one at the same time.
+    shown.now = 21.0;
+    shown.rt.frame(0, 21.0);
+    assert_eq!(shown.printed(), "first 5 at 21; second 5 at 21");
+    shown.rt.frame(1, 21.0);
+    assert_eq!(shown.printed(), "", "no time has passed");
+    // The sleep ends at 25, but its turn is one at 30.
+    shown.rt.wake(30.0);
+    assert_eq!(shown.printed(), "");
+    shown.frame(20.0);
+    let slept = shown.printed();
+    assert_eq!(slept.matches("20 at 41").count(), 2, "{slept}");
+    assert_eq!(slept.matches("slept, then 11").count(), 2, "{slept}");
+}
+
 #[test]
 fn windows_share_services() {
     let source = r#"
@@ -283,6 +239,118 @@ component App {
     });
     shown.frame(16.0);
     assert_eq!(shown.printed(), "");
+}
+
+/// In a terminal, the app has other themes, and those say whether it is dark.
+#[test]
+fn terminals_have_their_own_themes() {
+    let source = r#"
+theme Light { look { dark = false }  color { surface = #ffffff } }
+theme Green: Light { color { surface = #e0ffe0 } }
+theme DarkGreen: Light { look { dark = true }  color { surface = #002000 } }
+theme Dark: Light { look { dark = true }  color { surface = #101010 } }
+app Main {
+  theme = Light
+  dark_theme = Dark
+  terminal_theme = Green
+  terminal_dark_theme = DarkGreen
+  window Main() { App() }
+}
+component App { Text(if dark { "night" } else { "day" }) }
+"#;
+    for (name, light, dark) in [
+        ("web", 0xffff_ffff, 0x1010_10ff),
+        ("terminal", 0xe0ff_e0ff, 0x0020_00ff),
+    ] {
+        let mut shown = Shown::on(name, source, common::options());
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(light), "{name}");
+        assert_eq!(shown.labels(0), "day");
+        shown.rt.set_look(Look {
+            dark: true,
+            reduced_motion: false,
+            rtl: false,
+        });
+        shown.frame(16.0);
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(dark), "{name}");
+        assert_eq!(shown.labels(0), "night");
+    }
+}
+
+/// A changed program goes on with the state that it had, wherever something is still the same.
+#[test]
+fn a_program_can_change_while_it_runs() {
+    let source = |step: u32, word: &str, more: &str| {
+        format!(
+            r#"
+app Main {{
+  window Main() {{ App() }}
+}}
+component App {{
+  state count = 0
+  {more}
+  mount {{ print("begins at $count") }}
+  Column {{
+    Box(width: 100px, height: 100px, on click => count += {step})
+    for item in ["a", "b"] key item {{ Row(name: item) }}
+    Text("{word} $count")
+  }}
+}}
+component Row {{
+  property name: string
+  state clicks = 0
+  Box(width: 100px, height: 50px, on click => clicks += 1) {{ Text("$name $clicks") }}
+}}
+"#
+        )
+    };
+    let mut shown = Shown::changing(&source(1, "count", ""));
+    shown.click(0, 50.0, 50.0);
+    shown.click(0, 50.0, 50.0);
+    shown.click(0, 50.0, 175.0);
+    assert_eq!(shown.labels(0), "a 0; b 1; count 2");
+    assert_eq!(shown.printed(), "begins at 0");
+    let next = source(10, "now", r#"state other = "new""#);
+    let restored = shown.change(&next);
+    assert!(restored.lost.is_empty(), "{:?}", restored.lost);
+    assert_eq!(shown.labels(0), "a 0; b 1; now 2");
+    assert_eq!(shown.printed(), "begins at 2");
+    // New code runs, and it can change again.
+    shown.click(0, 50.0, 50.0);
+    assert_eq!(shown.labels(0), "a 0; b 1; now 12");
+    shown.change(
+        &source(1, "at last", "")
+            .replace("clicks = 0", "clicks = \"none\"")
+            .replace("clicks += 1", "clicks = \"one\""),
+    );
+    assert_eq!(shown.labels(0), "a none; b none; at last 12");
+    // Its time goes on, and what stops it has nothing to do with the next one.
+    assert_eq!(shown.stopped(), None);
+}
+
+/// A program that has stopped goes on with one that is correct.
+#[test]
+fn a_stopped_program_can_be_corrected() {
+    let source = |last: u32| {
+        format!(
+            r#"
+component App {{
+  state at = 0
+  Column {{
+    Box(width: 100px, height: 100px, on click => at += 1)
+    Text("${{[10, 20][at.min({last})]}}")
+  }}
+}}
+"#
+        )
+    };
+    let mut shown = Shown::changing(&source(9));
+    for wanted in [None, Some(Code::ListIndex)] {
+        shown.click(0, 50.0, 50.0);
+        assert_eq!(shown.stopped(), wanted);
+    }
+    shown.change(&source(1));
+    assert_eq!(shown.stopped(), None);
+    assert_eq!(shown.labels(0), "20");
 }
 
 const ENDLESS: &str = r#"
@@ -423,4 +491,42 @@ component App {
     let span = trap.span().expect("a place");
     assert_eq!(&source[span.start as usize..span.end as usize], "items[at]");
     assert_eq!(shown.labels(0), "item 1");
+}
+
+#[test]
+fn another_size_of_the_window_before_the_first_layout() {
+    let mut shown = Shown::new(
+        r#"
+app Sizes {
+  window Main(title: "Sizes") { Page() }
+}
+component Page {
+  state clicks = 0
+  Column {
+    Box(width: 50px, height: 50px, on click => clicks += 1)
+    if clicks > 0 { Part(clicks: clicks) }
+  }
+}
+component Part {
+  property clicks: int
+  computed small: bool = self.width < 500px
+  state first: bool = small
+  watch clicks { print("then $small") }
+  mount { print("first $first, now $small") }
+  Column { if small { Text("small") } else { Text("wide") } }
+}
+"#,
+    );
+    let click = |shown: &mut Shown| {
+        shown.pointer(0, PointerAction::Down, 0, 5.0, 5.0);
+        shown.pointer(0, PointerAction::Up, 0, 5.0, 5.0);
+    };
+    click(&mut shown);
+    // Until it is laid out, a component goes by the size of the window, and what has read that follows.
+    shown.resize(0, 800.0, 300.0);
+    click(&mut shown);
+    assert_eq!(shown.printed(), "then false");
+    shown.frame(0.0);
+    assert_eq!(shown.printed(), "first true, now false");
+    assert_eq!(shown.labels(0), "wide");
 }

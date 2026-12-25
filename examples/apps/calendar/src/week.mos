@@ -1,8 +1,10 @@
 //! Seven days side by side, with the hours from top to bottom.
 
-import agenda.{Event, Kind, Placed, agenda, arranged, time_text}
+import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
 
 const hour = 48px
+/// Left of the days, for "12:00 PM".
+const gutter = 72px
 /// Nothing is drawn lower than this many minutes would be, so that a title fits.
 const least = 25
 
@@ -18,6 +20,13 @@ export extend Kind {
     case home => color.on_warning_soft
     case friends => color.on_success_soft
     case sport => color.on_danger_soft
+  }
+  /// The same colors for a dot, where there is no room for words.
+  computed tone: Tone = match self {
+    case work => .accent
+    case home => .warning
+    case friends => .success
+    case sport => .danger
   }
 }
 
@@ -55,11 +64,11 @@ export component WeekView {
   }
 
   Column(width: .fill, height: .fill) {
-    Row(pad_start: raw 56px, border_bottom: color.line) {
+    Row(pad_start: gutter, border_bottom: color.line) {
       for day in days key day {
         Column(
           role: .button,
-          label: day.long,
+          label: day.text(.full),
           fill: true,
           align: .center,
           pad_y: space.sm,
@@ -67,7 +76,7 @@ export component WeekView {
           when hovered { set background = color.hover },
           on click => choose(day),
         ) {
-          Text(day.weekday.title.slice(0, 3), font: font.caption, color: color.text_muted)
+          Text(day.weekday.text(.short), font: font.caption, color: color.text_muted)
           Text(
             "${day.day}",
             font: font.heading.numeric,
@@ -86,14 +95,14 @@ export component WeekView {
       Column {
         if first > 0 {
           Button(use Quiet, use Small, icon: .chevron_up, align_self: .start, on click => early = true) {
-            "Show the hours before $first:00"
+            "Show the hours before ${Time(first).text()}"
           }
         }
         Row(align: .start) {
-          Column(width: 56px, hidden: true) {
+          Column(width: gutter, hidden: true) {
             for h in first..<24 {
               Text(
-                "$h:00",
+                Time(h).text(),
                 height: hour,
                 font: font.caption.numeric,
                 color: color.text_muted,
@@ -150,11 +159,13 @@ component DayColumn {
 
   Box(
     width: .fill,
+    // Its events are as wide as it says, so they can't say how wide it has to be.
+    min_width: 0px,
     height: hour * (24 - first),
     align: .top_start,
     border_start: color.line,
     role: .list,
-    label: day.long,
+    label: day.text(.full),
     on drag(d) => draw_out(d),
   ) {
     for h in first..<24 {
@@ -172,7 +183,7 @@ component DayColumn {
     }
     if let (start, end) = sketch {
       Text(
-        "${time_text(start)} to ${time_text(end)}",
+        time_of(start).text_to(time_of(end)),
         width: 100%,
         height: height_of(end - start),
         offset_y: height_of(start) - hour * first,
@@ -198,6 +209,7 @@ component EventBox {
   Column(
     role: .button,
     label: "${event.title}, ${event.hours}",
+    width: .fill,
     pad_x: space.xs,
     radius: radius.sm,
     clip: true,
@@ -208,9 +220,22 @@ component EventBox {
     when hovered { set shadow = shadow.md },
     on click => open(),
   ) {
-    Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
-    if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
-    if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    // On a phone a day is 45px wide. There the title has all of the box, with a line for each
+    // 20 minutes, and half a day has only its color.
+    if self.width < 80px {
+      if self.width >= 40px {
+        Text(
+          event.title,
+          font: font.caption.semibold,
+          overflow: .ellipsis,
+          max_lines: max(event.length / 20, 1),
+        )
+      }
+    } else {
+      Text(event.title, font: font.caption.semibold, overflow: .ellipsis)
+      if event.length >= 45 { Text(event.hours, overflow: .ellipsis) }
+      if event.length >= 60 && event.place != "" { Text(event.place, overflow: .ellipsis) }
+    }
   }
 
   // A title is cut, and never leaves its place in the day.
@@ -229,7 +254,7 @@ test "a place becomes a quarter of an hour" {
 test "early hours are folded away until something happens then" {
   let clock = TestClock(at: Date(2026, 3, 4).start())
   let view = render WeekView(start: Date(2026, 3, 2), today: Date(2026, 3, 4)) with { clock }
-  expect view.has(.button, "Show the hours before 7:00")
-  view.find(.button, "Show the hours before 7:00").click()
-  expect !view.has(.button, "Show the hours before 7:00")
+  expect view.has(.button, "Show the hours before 7:00 AM")
+  view.find(.button, "Show the hours before 7:00 AM").click()
+  expect !view.has(.button, "Show the hours before 7:00 AM")
 }

@@ -48,11 +48,11 @@ export component SyncUpForm {
       TextField(label: "Title", value: bind draft.title, autofocus: focused is .title)
       Slider(
         label: "Length",
-        value: (draft.duration / 1min).floored(),
-        low: 5.0,
-        high: 30.0,
-        name: _ => draft.duration.in_units,
-        on change(minutes) => draft.duration = 1min * minutes,
+        low: 5min,
+        high: 30min,
+        step: 1min,
+        name: d => d.text(units: 3),
+        value: bind draft.duration,
       )
       ThemePicker(value: bind draft.theme)
     }

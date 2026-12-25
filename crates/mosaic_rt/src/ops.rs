@@ -20,6 +20,18 @@ pub(crate) enum FileProblem {
     NotFound,
     Denied,
     Failed(String),
+    /// Something is there that may not be overwritten.
+    AlreadyExists,
+}
+
+/// How sharing ended: the cases of the library's `ShareResult`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Sharing {
+    Shared,
+    Copied,
+    Cancelled,
 }
 
 /// What a server answered.
@@ -47,6 +59,7 @@ pub(crate) enum Answer {
     Frame(f64),
     /// Whether it was done.
     Done(bool),
+    Shared(Sharing),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -54,6 +67,8 @@ pub(crate) enum Answer {
     FileBytes(Result<Vec<u8>, FileProblem>),
     FileNames(Result<Vec<String>, FileProblem>),
     FileDone(Result<(), FileProblem>),
+    /// Somebody else has changed what was waited for.
+    Changed,
     /// Files that the user has chosen, with their names.
     Files(Vec<(String, Vec<u8>)>),
 }
@@ -61,6 +76,8 @@ pub(crate) enum Answer {
 /// Something for the main thread.
 pub(crate) enum Arrival {
     Answer(Ticket, Answer),
+    /// A foreign function has given its result.
+    Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, Option<mosaic_paint::Pixmap>),
     /// Files, or a text, that were dropped here.
@@ -73,6 +90,10 @@ struct Inbox {
     /// Makes the main thread look here.
     wake: Option<Box<dyn Fn() + Send>>,
 }
+
+/// For tests that look at what arrives, which is the same for all of them.
+#[cfg(test)]
+pub(crate) static ALONE: Mutex<()> = Mutex::new(());
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     arrivals: Vec::new(),
@@ -110,20 +131,28 @@ pub(crate) fn arrivals() -> Vec<Arrival> {
 
 /// Does some work on another thread. Where there are none, it is done at once.
 pub(crate) fn work(name: &str, job: impl FnOnce() + Send + 'static) {
+    // Enough for everything that is done there, on every system.
+    work_with(name, 1 << 20, job);
+}
+
+/// The same with so many bytes for the stack. False when the system doesn't give a thread, and the job is lost.
+pub(crate) fn work_with(name: &str, stack: usize, job: impl FnOnce() + Send + 'static) -> bool {
     #[cfg(not(target_family = "wasm"))]
     {
-        // Enough for everything that is done there, on every system.
         let thread = std::thread::Builder::new()
             .name(name.to_owned())
-            .stack_size(1 << 20);
-        if let Err(error) = thread.spawn(job) {
+            .stack_size(stack);
+        let made = thread.spawn(job);
+        if let Err(error) = &made {
             crate::stop::warn("platform.thread", &format!("no thread for {name}: {error}"));
         }
+        made.is_ok()
     }
     #[cfg(target_family = "wasm")]
     {
-        let _ = name;
+        let _ = (name, stack);
         job();
+        true
     }
 }
 
@@ -177,7 +206,7 @@ pub(crate) fn finish_line() {
 pub(crate) struct Dropped(Arc<AtomicBool>);
 
 impl Dropped {
-    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    #[cfg(not(target_family = "wasm"))]
     pub fn is(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -210,7 +239,7 @@ impl Ops {
         self.waiting.len() > self.frames.len()
     }
 
-    fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
+    pub fn take(&mut self, ticket: Ticket) -> Option<*mut Op> {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);
         self.costly.remove(&ticket);
@@ -230,6 +259,18 @@ pub(crate) fn start_in_order(op: *mut Op, job: impl FnOnce() -> Answer + Send + 
     work_in_order(move || arrive(Arrival::Answer(ticket, job())));
 }
 
+/// Notes an operation for a thread that wants to know whether someone still waits.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn add_with_drop(op: *mut Op) -> (Ticket, Dropped) {
+    let dropped = Dropped::default();
+    let ticket = with(|rt| {
+        let ticket = rt.ops.add(op);
+        rt.ops.costly.insert(ticket, dropped.clone());
+        ticket
+    });
+    (ticket, dropped)
+}
+
 /// Starts an operation on a thread of its own, which looks now and then whether someone still waits.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn start(
@@ -237,12 +278,7 @@ pub(crate) fn start(
     name: &str,
     job: impl FnOnce(&Dropped) -> Answer + Send + 'static,
 ) {
-    let dropped = Dropped::default();
-    let ticket = with(|rt| {
-        let ticket = rt.ops.add(op);
-        rt.ops.costly.insert(ticket, dropped.clone());
-        ticket
-    });
+    let (ticket, dropped) = add_with_drop(op);
     work(name, move || {
         let answer = job(&dropped);
         arrive(Arrival::Answer(ticket, answer));
@@ -268,6 +304,7 @@ fn file_error(problem: &FileProblem) -> FileError {
         FileProblem::NotFound => (0, ptr::null_mut()),
         FileProblem::Denied => (1, ptr::null_mut()),
         FileProblem::Failed(why) => (2, give_new(why)),
+        FileProblem::AlreadyExists => (3, ptr::null_mut()),
     };
     FileError { tag, failed }
 }
@@ -351,6 +388,8 @@ pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
     match answer {
         Answer::Frame(ms) => done(op, *ms),
         Answer::Done(yes) => done(op, *yes),
+        Answer::Shared(how) => done(op, *how as u8),
+        Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);

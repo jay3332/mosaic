@@ -29,7 +29,8 @@ fn keeping() -> OptOptions {
 
 /// Optimizes and checks the result.
 #[track_caller]
-fn run(program: Program, options: &OptOptions) -> Program {
+fn run(mut program: Program, options: &OptOptions) -> Program {
+    text::record(&mut program);
     assert_valid(&program, Stage::Mono);
     let after = opt(program, options);
     assert_valid(&after, Stage::Mono);
@@ -188,6 +189,41 @@ fn small_functions_become_part_of_their_callers() {
     );
 }
 
+/// What a `mount` itself defers waits until the instance is removed. What a function defers doesn't, also as a part of a `mount`.
+#[test]
+fn a_function_in_a_mount_keeps_its_end() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let busy = b.state(page, "busy", int(1));
+    let ready = b.state(page, "ready", int(0));
+    let text = b.code(|_| {
+        let both = add(cell(busy, T::INT), cell(ready, T::INT));
+        convert(Conversion::ToString, both, T::STR)
+    });
+    b.view(page, ROOT, View::Node(Box::new(text_node(text))));
+    let load = b.method(page, ROOT, "load", &[], T::VOID, |_| {
+        let end = Stmt {
+            kind: StmtKind::Defer(steps(vec![assign_cell(busy, int(0))])),
+            span: Span::default(),
+        };
+        steps(vec![end, assign_cell(ready, int(1))])
+    });
+    let mount = b.method(page, ROOT, "mount", &[], T::VOID, |f| f.call(load, vec![]));
+    b.program.funcs[mount].is_async = true;
+    b.program.comps[page].mounts.push(mount);
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "mount"),
+        "{
+  {
+    defer {
+      @busy = 0
+    }
+    @ready = 1
+  }
+}"
+    );
+}
+
 #[test]
 fn options_and_variants_that_are_only_looked_into_are_never_made() {
     let mut b = Builder::new();
@@ -280,6 +316,74 @@ fn what_could_stop_the_program_stays() {
             T::INT,
         )
     });
+}
+
+/// A component has cells of its own for what it reads of services and contexts, and reading these can stop the program too.
+#[test]
+fn what_stops_in_a_service_or_context_stays() {
+    let mut b = Builder::new();
+    let default = b.component("Sizes");
+    let sizes = b.program.services.push(Service {
+        name: "sizes".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![("near".into(), T::INT), ("far".into(), T::INT)],
+        default: Some(default),
+    });
+    let one = b.state(default, "one", int(1));
+    let change = b.method(default, ROOT, "change", &[], T::VOID, |_| {
+        steps(vec![assign_cell(one, int(2))])
+    });
+    b.program.funcs[change].is_async = true;
+    b.program.comps[default].mounts.push(change);
+    let computed = |b: &mut Builder, name, op, by| {
+        let code = b.code(|_| binary(op, cell(one, T::INT), int(by)));
+        b.cell(default, name, T::INT, CellKind::Computed(code))
+    };
+    let cells = vec![
+        computed(&mut b, "near", BinaryOp::BitAnd, 3),
+        computed(&mut b, "far", BinaryOp::Shl, 64),
+    ];
+    b.program.comps[default].kind = CompKind::Service;
+    b.program.comps[default].implements = Some(Implements {
+        service: sizes,
+        methods: vec![],
+        cells,
+    });
+    let mut context = |name: &str, by| {
+        b.program.contexts.push(Context {
+            name: name.into(),
+            ty: T::INT,
+            default: Code::constant(binary(BinaryOp::Div, int(1), int(by))),
+            span: Span::default(),
+        })
+    };
+    let (whole, share) = (context("whole", 1), context("share", 0));
+
+    let page = b.component("Page");
+    b.program.comps[page].consumes = vec![sizes];
+    let mut reads = Vec::new();
+    for (name, kind) in [
+        ("near", CellKind::Service(sizes, 0)),
+        ("far", CellKind::Service(sizes, 1)),
+        ("whole", CellKind::Context(whole)),
+        ("share", CellKind::Context(share)),
+    ] {
+        reads.push(discard(cell(b.cell(page, name, T::INT, kind), T::INT)));
+    }
+    b.method(page, ROOT, "read", &[], T::VOID, |_| steps(reads));
+    b.view(
+        page,
+        ROOT,
+        View::Node(Box::new(text_node(Code::constant(string("x"))))),
+    );
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "read"),
+        "{
+  @far
+  @share
+}"
+    );
 }
 
 #[test]
@@ -429,7 +533,7 @@ fn static_styles_are_constants() {
             "B",
             vec![
                 Attr::constant(PropId::Color, light),
-                Attr::constant(PropId::BorderColor, white),
+                Attr::constant(PropId::BorderTopColor, white),
             ],
         );
         let after = run(b.finish(), &options);
@@ -458,7 +562,11 @@ fn static_styles_are_constants() {
         );
         assert_eq!(
             attrs(&after, second),
-            ["Text: \"Hi\"", "Color: derived.2", "BorderColor: #636363ff"]
+            [
+                "Text: \"Hi\"",
+                "Color: derived.2",
+                "BorderTopColor: #636363ff"
+            ]
         );
     }
 }
@@ -921,6 +1029,43 @@ fn reads_of_a_service_stay_in_order() {
     assert_eq!(body(&after, "stops"), "{\n  make Clock().1\n}");
 }
 
+/// The computed value of a service can stop the program, also when it is read through a cell of a component.
+#[test]
+fn what_a_service_computes_can_stop() {
+    let mut b = Builder::new();
+    let service = b.program.services.push(Service {
+        name: "sum".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![("total".into(), T::INT), ("half".into(), T::INT)],
+        default: Some(CompId(0)),
+    });
+    let comp = b.component("Sum");
+    let start = b.prop(comp, "start", T::INT, Some(int(1)));
+    let total = b.code(|_| add(cell(start, T::INT), int(1)));
+    let total = b.cell(comp, "total", T::INT, CellKind::Computed(total));
+    let half = b.code(|_| binary(BinaryOp::BitAnd, cell(start, T::INT), int(1)));
+    let half = b.cell(comp, "half", T::INT, CellKind::Computed(half));
+    b.program.comps[comp].kind = CompKind::Service;
+    b.program.comps[comp].implements = Some(Implements {
+        service,
+        methods: vec![],
+        cells: vec![total, half],
+    });
+    let ignore = b.func("ignore", &[("x", T::INT)], T::STR, |_| string("ignored"));
+    let page = b.component("Page");
+    let texts = ["total", "half"].into_iter().enumerate().map(|(i, name)| {
+        let read = b.cell(page, name, T::INT, CellKind::Service(service, i as u32));
+        let call = ExprKind::Call(ignore, vec![], vec![cell(read, T::INT)]);
+        View::Node(Box::new(text_node(Code::constant(make(call, T::STR)))))
+    });
+    let texts = column(texts.collect());
+    b.view(page, ROOT, View::Node(Box::new(texts)));
+    let after = run(b.finish(), &release());
+    let page = print::component(&after, page);
+    assert!(page.contains("@total") && !page.contains("@half"), "{page}");
+}
+
 /// What `TestClock(at: …)` is given is read by its functions, which are parts of the runtimes.
 #[test]
 fn intrinsics_of_a_service_keep_its_properties() {
@@ -986,4 +1131,130 @@ fn nothing_of_a_node_is_lost() {
     b.view(comp, ROOT, view);
     let after = run(b.finish(), &release());
     assert_eq!(attrs(&after, CompId::new(0)).len(), 2);
+}
+
+#[test]
+fn a_block_whose_names_nothing_sets_is_empty() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let count = b.state(page, "count", int(1));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, int(9))])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    let shown = b.block(page, ROOT);
+    let n = b.block_cell(page, shown, "n", T::INT, CellKind::Item);
+    let text = |id| {
+        let text = convert(Conversion::ToString, cell(id, T::INT), T::STR);
+        View::Node(Box::new(text_node(Code::constant(text))))
+    };
+    b.view(page, shown, text(n));
+    // As a lambda in the block that nothing calls anymore. It goes too, also where unused functions stay.
+    b.method(page, shown, "read", &[], T::INT, |_| cell(n, T::INT));
+    // The sum may be too large, so it stays. But nothing sets `n` after it.
+    let maybe = b.optional(T::INT);
+    let names = Pattern::Some(Box::new(Pattern::Bind(PatternVar::Cell(n))));
+    let never = make(
+        ExprKind::Is(Box::new(make(ExprKind::None, maybe)), Box::new(names)),
+        T::BOOL,
+    );
+    let two = eq(add(cell(count, T::INT), cell(count, T::INT)), int(2));
+    let branch = View::If {
+        cond: Code::constant(make(ExprKind::And(Box::new(two), Box::new(never)), T::BOOL)),
+        then: shown,
+        or_else: None,
+        span: Span::default(),
+    };
+    let root = column(vec![branch, text(count)]);
+    b.view(page, ROOT, View::Node(Box::new(root)));
+    let after = run(b.finish(), &keeping());
+    assert_eq!(
+        print::component(&after, CompId(0)),
+        r#"component Page export {
+  state @count: int = 1
+  mount grow#0
+  block 0() {
+    Column {
+      if ((@count + @count) == 2) && false deps {@count} => block 1
+      Text {
+        text = text(@count) deps {@count}
+      }
+    }
+  }
+  block 1 in 0() {}
+}
+"#
+    );
+}
+
+#[test]
+fn steps_before_a_test_with_names_stay_there() {
+    let mut b = Builder::new();
+    let maybe = b.optional(T::INT);
+    let params: &[(&str, TyId)] = &[("a", T::INT), ("x", maybe)];
+    b.func("f", params, T::INT, |f| {
+        let n = f.name("n", T::INT);
+        let is = make(
+            ExprKind::Is(
+                Box::new(f.param(1)),
+                Box::new(Pattern::Some(Box::new(bound(n)))),
+            ),
+            T::BOOL,
+        );
+        let and = |a, b| make(ExprKind::And(Box::new(a), Box::new(b)), T::BOOL);
+        let may_stop = discard(binary(BinaryOp::Div, int(1), f.param(0)));
+        let inner = and(block(vec![may_stop], lt(f.param(0), int(9))), is);
+        if_else(and(lt(int(-9), f.param(0)), inner), f.get(n), int(0))
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "if (-9 < a) && ({
+  1 / a
+  a < 9
+} && (x is some(n))) then n else 0"
+    );
+}
+
+/// A `defer` that stands directly in a `mount` runs when the instance goes away, and every other one at the end of its block. So the
+/// block of a function that a `mount` calls can't take the place of the block of the `mount`.
+#[test]
+fn a_defer_of_a_block_in_a_mount_ends_with_the_block() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let count = b.state(page, "count", int(1));
+    let grow = |by: i32| steps(vec![assign_cell(count, add(cell(count, T::INT), int(by)))]);
+    let later = |by: i32| stmt(StmtKind::Defer(grow(by)));
+    let inner = b.method(page, ROOT, "inner", &[], T::VOID, |_| steps(vec![later(1)]));
+    let calls = b.method(page, ROOT, "calls", &[], T::VOID, |f| {
+        steps(vec![discard(f.call(inner, vec![]))])
+    });
+    let branch = b.method(page, ROOT, "branch", &[], T::VOID, |_| {
+        steps(vec![discard(if_only(boolean(true), steps(vec![later(2)])))])
+    });
+    let direct = b.method(page, ROOT, "direct", &[], T::VOID, |_| {
+        steps(vec![later(3)])
+    });
+    for mount in [calls, branch, direct] {
+        b.program.funcs[mount].is_async = true;
+        b.program.comps[page].mounts.push(mount);
+    }
+    let shown = convert(Conversion::ToString, cell(count, T::INT), T::STR);
+    b.view(
+        page,
+        ROOT,
+        View::Node(Box::new(text_node(Code::constant(shown)))),
+    );
+    let after = run(b.finish(), &release());
+    // What stands directly in the block of each.
+    let direct = after.comps[CompId(0)].mounts.iter().map(|mount| {
+        let FuncBody::Expr(body) = &after.funcs[*mount].body else {
+            panic!("a mount without a body")
+        };
+        let ExprKind::Block(stmts, _) = &body.kind else {
+            panic!("{body:?}")
+        };
+        stmts.iter().any(|s| matches!(s.kind, StmtKind::Defer(_)))
+    });
+    assert_eq!(direct.collect::<Vec<_>>(), [false, false, true]);
 }

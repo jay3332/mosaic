@@ -30,6 +30,8 @@ impl Body<'_> {
         match as_bool(b) {
             Some(known) if known != decides => *e = take(a),
             Some(_) if self.droppable(a) => *e = take(b),
+            // Like a test with names.
+            _ if gives_names(e) => {}
             _ => self.hoist(e),
         }
     }
@@ -448,6 +450,15 @@ impl Body<'_> {
     }
 }
 
+/// Whether this condition gives names to anything where it holds.
+fn gives_names(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::And(a, b) => gives_names(a) || gives_names(b),
+        ExprKind::Is(_, pattern) => binds(pattern),
+        _ => false,
+    }
+}
+
 /// Whether this condition never holds: evaluating it gives `false`, or never ends.
 pub(super) fn never_holds(e: &Expr) -> bool {
     match &e.kind {
@@ -480,7 +491,7 @@ fn same_scalar(body: &Body<'_>, a: &Expr, b: &Expr) -> bool {
         && bits(a) == bits(b)
         && (bits(a).is_some()
             || match (body.value(a), body.value(b)) {
-                (Some(a), Some(b)) => a.equals(&b) == Some(true),
+                (Some(a), Some(b)) => a.equals(&b),
                 _ => false,
             })
 }

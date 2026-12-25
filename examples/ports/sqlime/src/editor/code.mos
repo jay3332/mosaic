@@ -1,0 +1,384 @@
+//! A text with a caret and a selection, and what keys do to it. Nothing here knows about pixels.
+
+import editor.rows.{Rows}
+
+/// A text at some time. Undo goes back to it.
+export struct Moment {
+  text: string
+  anchor: int
+  caret: int
+}
+
+/// How many steps undo remembers.
+const longest_past = 200
+
+/// What the Tab key writes.
+const indent = "  "
+
+/// Positions count characters, and are always between two that people see as one.
+export struct Code {
+  text: string = ""
+  /// Where the selection began. It is where the caret is, if nothing is selected.
+  anchor: int = 0
+  caret: int = 0
+  past: List<Moment> = []
+  future: List<Moment> = []
+  /// Where the last typed character ended. What is typed right there belongs to the same step of undo.
+  typed_to: int? = none
+  /// Up and Down stay in this cell, also when a row between is shorter.
+  aim: int? = none
+
+  computed start: int = min(anchor, caret)
+  computed end: int = max(anchor, caret)
+  computed has_selection: bool = anchor != caret
+  computed selected: string = text.slice(start, end)
+
+  /// What is run: the selected part, or everything.
+  func query() -> string {
+    let part = selected.trim()
+    return if part == "" { text } else { part }
+  }
+
+  /// The caret is at the end, ready for more.
+  static func of(text: string) -> Code {
+    let clean = with_plain_breaks(text)
+    return Code(clean, anchor: clean.count, caret: clean.count)
+  }
+
+  mutating func go(to: int, selecting: bool = false) {
+    caret = to.clamp(0, text.count)
+    if !selecting { anchor = caret }
+    typed_to = none
+    aim = none
+  }
+
+  mutating func select(from: int, to: int) {
+    go(from)
+    go(to, selecting: true)
+  }
+
+  /// Writes over what is selected, or at the caret.
+  mutating func write(input: string) {
+    let new = with_plain_breaks(input)
+    let is_typing = new.count == 1 && new != "\n"
+    if !is_typing || has_selection || typed_to != caret { remember() }
+    let at = start
+    text = "${text.slice(0, at)}$new${text.slice(end)}"
+    go(at + new.count)
+    typed_to = if is_typing { caret } else { none }
+  }
+
+  /// Takes out what is selected, or everything between the caret and `to`.
+  mutating func remove(to: int) {
+    if !has_selection { caret = to.clamp(0, text.count) }
+    if has_selection { write("") }
+  }
+
+  mutating func undo() {
+    if let last = past.last {
+      future.push(Moment(text, anchor, caret))
+      past = past.slice(0, past.count - 1)
+      show(last)
+    }
+  }
+
+  mutating func redo() {
+    if let next = future.last {
+      past.push(Moment(text, anchor, caret))
+      future = future.slice(0, future.count - 1)
+      show(next)
+    }
+  }
+
+  mutating func remember() {
+    past.push(Moment(text, anchor, caret))
+    if past.count > longest_past { past = past.drop(1) }
+    future = []
+  }
+
+  mutating func show(moment: Moment) {
+    text = moment.text
+    anchor = moment.anchor
+    caret = moment.caret
+    typed_to = none
+    aim = none
+  }
+
+  /// Does what a key does in a field with several lines, and says whether it did something.
+  ///
+  /// `rows` are those on the screen, and `page` is how many of them fit into it.
+  mutating func press(k: Key, rows: Rows, page: int) -> bool {
+    let is_apple = k.command && k.modifiers.meta
+    let by_word = k.modifiers.alt || (k.command && !is_apple)
+    let selecting = k.modifiers.shift
+    let row = rows.row_of(caret)
+    match k.named {
+      case left => if has_selection && !selecting && !k.command {
+        go(start)
+      } else {
+        go(if is_apple { rows.start_of(row) } else { left_of(by_word) }, selecting)
+      }
+      case right => if has_selection && !selecting && !k.command {
+        go(end)
+      } else {
+        go(if is_apple { rows.end_of(row) } else { right_of(by_word) }, selecting)
+      }
+      case up => if is_apple { go(0, selecting) } else { step(rows, -1, selecting) }
+      case down => if is_apple { go(text.count, selecting) } else { step(rows, 1, selecting) }
+      case page_up => step(rows, -page, selecting)
+      case page_down => step(rows, page, selecting)
+      case home => go(if k.command { 0 } else { rows.start_of(row) }, selecting)
+      case end => go(if k.command { text.count } else { rows.end_of(row) }, selecting)
+      case backspace => remove(if is_apple { rows.start_of(row) } else { left_of(by_word) })
+      case delete => remove(right_of(by_word))
+      case enter if !k.command => write("\n")
+      case tab if !selecting && !k.command => write(indent)
+      case _ => return press_shortcut(k)
+    }
+    return true
+  }
+
+  mutating func press_shortcut(k: Key) -> bool {
+    if k.shortcut("a") {
+      select(0, text.count)
+    } else if k.shortcut("z") && k.modifiers.shift {
+      redo()
+    } else if k.shortcut("z") {
+      undo()
+    } else if k.shortcut("y") {
+      redo()
+    } else {
+      return false
+    }
+    return true
+  }
+
+  mutating func step(rows: Rows, by: int, selecting: bool) {
+    let row = rows.row_of(caret)
+    let cell = aim ?? rows.cell_of(caret)
+    let next = row + by
+    if next < 0 || next >= rows.lines.count {
+      go(if by < 0 { 0 } else { text.count }, selecting)
+    } else {
+      go(rows.at(next, float(cell)), selecting)
+      aim = cell
+    }
+  }
+
+  func left_of(by_word: bool) -> int {
+    if by_word { return start_of_word(caret) }
+    // One that is longer than this isn't a character that a person knows.
+    let before = text.slice(max(caret - 32, 0), caret)
+    return caret - (before.graphemes().last?.count ?? 0)
+  }
+
+  func right_of(by_word: bool) -> int {
+    if by_word { return end_of_word(caret) }
+    return caret + (text.slice(caret, caret + 32).graphemes().first?.count ?? 0)
+  }
+
+  /// The start of the word before a position.
+  func start_of_word(from: int) -> int {
+    let chars = text.slice(0, from).chars()
+    var i = from
+    while i > 0 && !is_of_word(chars[i - 1]) { i -= 1 }
+    while i > 0 && is_of_word(chars[i - 1]) { i -= 1 }
+    return i
+  }
+
+  func end_of_word(from: int) -> int {
+    let chars = text.chars()
+    var i = from
+    while i < chars.count && !is_of_word(chars[i]) { i += 1 }
+    while i < chars.count && is_of_word(chars[i]) { i += 1 }
+    return i
+  }
+
+  /// Selects the word, or the run of other characters, that is at a position. Behind a line it is the last one of it.
+  mutating func select_word(at: int) {
+    let chars = text.chars()
+    let here = if at < chars.count && chars[at] != '\n' { at } else { min(at, chars.count) - 1 }
+    if here < 0 || chars[here] == '\n' { return go(at) }
+    var from = here
+    var to = here + 1
+    while from > 0 && is_alike(chars[from - 1], chars[here]) { from -= 1 }
+    while to < chars.count && is_alike(chars[to], chars[here]) { to += 1 }
+    select(from, to)
+  }
+
+  /// Selects the line at a position, with the break behind it.
+  mutating func select_line(at: int) {
+    var from = at.clamp(0, text.count)
+    while from > 0 && text.slice(from - 1, from) != "\n" { from -= 1 }
+    let to = text.index_of("\n", from: at)
+    select(from, if let i = to { i + 1 } else { text.count })
+  }
+}
+
+func with_plain_breaks(text: string) -> string = text.replace("\r\n", with: "\n").replace("\r", with: "\n")
+
+func is_of_word(c: char) -> bool = c.is_letter() || c.is_digit() || c == '_'
+
+func is_alike(a: char, b: char) -> bool =
+  a != '\n' && b != '\n' && is_of_word(a) == is_of_word(b) && a.is_space() == b.is_space()
+
+/// A text with `|` where the caret is, and `[` where the selection began.
+func code(marked: string) -> Code {
+  let caret = marked.replace("[", with: "").index_of("|") ?? 0
+  let anchor = marked.replace("|", with: "").index_of("[") ?? caret
+  return Code(marked.replace("[", with: "").replace("|", with: ""), anchor: anchor, caret: caret)
+}
+
+func marked(code: Code) -> string {
+  let before = "${code.text.slice(0, code.caret)}|${code.text.slice(code.caret)}"
+  if !code.has_selection { return before }
+  let at = if code.anchor < code.caret { code.anchor } else { code.anchor + 1 }
+  return "${before.slice(0, at)}[${before.slice(at)}"
+}
+
+/// What a key makes of a text in rows of 20 cells, 3 of which are on a page.
+func after(start: string, keys: List<Key>) -> string {
+  var it = code(start)
+  for k in keys { it.press(k, Rows.of(it.text, 20), 3) }
+  return marked(it)
+}
+
+func key(
+  named: NamedKey,
+  shift: bool = false,
+  control: bool = false,
+  alt: bool = false,
+  meta: bool = false,
+) -> Key = Key(named, modifiers: Modifiers(shift, control, alt, meta), command: control || meta)
+
+func letter(text: string, shift: bool = false) -> Key =
+  Key(.character, text: text, modifiers: Modifiers(shift: shift, control: true), command: true)
+
+test "the caret moves by characters that people see" {
+  expect after("ab|", [key(.left)]) == "a|b"
+  expect after("a👩‍👩‍👧|b", [key(.left)]) == "a|👩‍👩‍👧b"
+  expect after("a|👩‍👩‍👧b", [key(.right)]) == "a👩‍👩‍👧|b"
+  expect after("|ab", [key(.left)]) == "|ab"
+  expect after("ab|", [key(.right)]) == "ab|"
+}
+
+test "without Shift, a selection ends where the arrow points" {
+  expect after("a[bc|d", [key(.left)]) == "a|bcd"
+  expect after("a|bc[d", [key(.right)]) == "abc|d"
+  expect after("a[b|cd", [key(.right, shift: true)]) == "a[bc|d"
+  expect after("a|bcd", [key(.right, shift: true), key(.left, shift: true)]) == "a|bcd"
+}
+
+test "the caret moves by words" {
+  expect after("select na_me, b|", [key(.left, control: true)]) == "select na_me, |b"
+  expect after("select na_me, |b", [key(.left, control: true)]) == "select |na_me, b"
+  expect after("select| na_me, b", [key(.right, alt: true)]) == "select na_me|, b"
+  expect after("select na_me|, b", [key(.backspace, control: true)]) == "select |, b"
+  expect after("select| na_me, b", [key(.delete, alt: true)]) == "select|, b"
+}
+
+test "Up and Down remember where they came from" {
+  expect after("one two\nab\nthree fo|ur", [key(.up)]) == "one two\nab|\nthree four"
+  expect after("one two three\nab\nthree fo|ur", [key(.up), key(.up)]) == "one two |three\nab\nthree four"
+  expect after("a|b\ncd", [key(.up)]) == "|ab\ncd"
+  expect after("ab\nc|d", [key(.down)]) == "ab\ncd|"
+  expect after("1|1\n22\n33\n44\n55", [key(.page_down)]) == "11\n22\n33\n4|4\n55"
+}
+
+test "Home and End stay in the row, and with Control go to the ends" {
+  expect after("one\ntw|o\nthree", [key(.home)]) == "one\n|two\nthree"
+  expect after("one\ntw|o\nthree", [key(.end)]) == "one\ntwo|\nthree"
+  expect after("one\ntw|o\nthree", [key(.home, control: true)]) == "|one\ntwo\nthree"
+  expect after("one\ntw|o\nthree", [key(.end, control: true, shift: true)]) == "one\ntw[o\nthree|"
+}
+
+test "Command and arrows on a Mac" {
+  expect after("one\ntw|o", [key(.left, meta: true)]) == "one\n|two"
+  expect after("one\nt|wo", [key(.right, meta: true)]) == "one\ntwo|"
+  expect after("one\ntw|o", [key(.up, meta: true)]) == "|one\ntwo"
+  expect after("one\ntw|o", [key(.backspace, meta: true)]) == "one\n|o"
+}
+
+test "writes over what is selected" {
+  var it = code("select [a|, b")
+  it.write("name")
+  expect marked(it) == "select name|, b"
+  expect after("a|b", [key(.enter)]) == "a\n|b"
+  expect after("a|b", [key(.tab)]) == "a  |b"
+  expect after("[abc|", [key(.backspace)]) == "|"
+  expect after("a|b", [key(.backspace)]) == "|b"
+  expect after("a|b", [key(.delete)]) == "a|"
+}
+
+test "leaves keys to others that it has no use for" {
+  var it = code("a|b")
+  let rows = Rows.of(it.text, 20)
+  let keys = [
+    key(.enter, control: true),
+    key(.tab, shift: true),
+    key(.escape),
+    letter("s"),
+    letter("/"),
+    Key(.character, text: "x"),
+  ]
+  for k in keys { expect !it.press(k, rows, 3) }
+  expect marked(it) == "a|b"
+}
+
+test "line breaks of other systems become plain ones" {
+  var it = Code.of("a\r\nb")
+  expect it.text == "a\nb"
+  it.write("\r\nc\rd")
+  expect marked(it) == "a\nb\nc\nd|"
+}
+
+test "undo takes a word back, not a letter" {
+  var it = Code.of("")
+  for c in ["a", "b", "c"] { it.write(c) }
+  it.press(key(.enter), Rows.of(it.text, 20), 3)
+  it.write("d")
+  expect it.text == "abc\nd"
+  it.undo()
+  expect it.text == "abc\n"
+  it.undo()
+  expect it.text == "abc"
+  it.undo()
+  expect it.text == ""
+  it.undo()
+  it.redo()
+  expect marked(it) == "abc|"
+  it.write("x")
+  it.redo()
+  expect it.text == "abcx"
+}
+
+test "undo selects again what was replaced" {
+  expect after("a [b|", [key(.backspace), letter("z")]) == "a [b|"
+  expect after("a [b|", [key(.backspace), letter("z"), letter("z", shift: true)]) == "a |"
+  expect after("a|b", [letter("a")]) == "[ab|"
+}
+
+test "a second click selects a word, and a third one the line" {
+  var it = code("select na|me,\n  b")
+  it.select_word(8)
+  expect it.selected == "name"
+  it.select_word(12)
+  expect it.selected == ","
+  it.select_word(11)
+  expect it.selected == ","
+  it.select_line(8)
+  expect it.selected == "select name,\n"
+  it.select_line(15)
+  expect it.selected == "  b"
+  it.select_word(99)
+  expect it.selected == "b"
+  var gap = code("a\n|\nb")
+  gap.select_word(2)
+  expect marked(gap) == "a\n|\nb"
+}
+
+test "runs the selected part, or everything" {
+  expect code("select 1; |select 2").query() == "select 1; select 2"
+  expect code("select 1;[ select 2 |").query() == "select 2"
+  expect code("select 1;[ |").query() == "select 1; "
+}

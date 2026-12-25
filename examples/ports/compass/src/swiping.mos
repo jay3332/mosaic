@@ -1,0 +1,145 @@
+//! A row that somebody can push away to the side, toward its start. The library has nothing like it.
+
+/// This part of the width is far enough.
+const far = 0.4
+/// In px per second. So fast, it goes however far it is.
+const fast = 700px
+
+/// Whether the row leaves when it is let go.
+func leaves(offset: px, speed: px, width: px) -> bool =
+  offset < 0px && speed <= fast && (offset < -width * far || speed < -fast)
+
+/// Where a finger was in the last tenth of a second.
+struct Track {
+  points: List<(Instant, px)> = []
+
+  mutating func add(x: px, at: Instant) {
+    points.push((at, x))
+    points.remove_where(p => at.since(p.0) > 100ms)
+  }
+
+  /// In px per second.
+  func speed() -> px {
+    let first = points.first else { return 0px }
+    let last = points.last else { return 0px }
+    let time = last.0.since(first.0)
+    return if time > 0s { (last.1 - first.1) / (time / 1s) } else { 0px }
+  }
+}
+
+/// A push to the side. `on drag` would also take the finger that only wants to scroll the list.
+gesture Push {
+  event move(offset: px)
+  event end(offset: px, speed: px)
+  event cancel()
+  consume clock
+  state start: Point = .zero
+  state track = Track()
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      track = Track()
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      let way = p.position.minus(start)
+      if way.x.abs() > 10px && way.x.abs() > way.y.abs() {
+        claim()
+        go pushing
+      }
+    }
+    on pointer_up => go idle
+  }
+  when pushing {
+    on pointer_move(p) {
+      track.add(p.position.x, clock.now())
+      move(p.position.x - start.x)
+    }
+    on pointer_up(p) {
+      // A finger that rested before it was lifted isn't fast any more
+      track.add(p.position.x, clock.now())
+      end(p.position.x - start.x, track.speed())
+      go idle
+    }
+    on pointer_cancel {
+      cancel()
+      go idle
+    }
+  }
+}
+
+export component SwipeToDelete {
+  property children: View
+  /// It is being deleted. The row stays out of sight until it is gone or, if that fails, comes back.
+  property leaving: bool
+  event delete()
+  state offset = 0px
+  state held = false
+  state width = 0px
+  let place = if leaving { -width } else { offset }
+
+  Box(
+    width: .fill,
+    // As high as the row, although what lies behind the row fills it
+    height: .hug,
+    radius: radius.xl,
+    // The ring of the focus needs the room outside
+    clip: place != 0px,
+    disabled: leaving,
+    use Push(
+      on move(to) {
+        held = true
+        offset = to.clamp(-width, 0px)
+      },
+      on end(to, speed) {
+        held = false
+        offset = 0px
+        if leaves(to, speed: speed, width: width) { delete() }
+      },
+      on cancel {
+        held = false
+        offset = 0px
+      },
+    ),
+    on resize(size) => width = size.width,
+  ) {
+    if place != 0px {
+      Box(
+        width: .fill,
+        height: .fill,
+        align: .end,
+        pad_end: space.xl,
+        hidden: true,
+        background: color.danger,
+        color: color.on_danger,
+      ) { Icon(.trash, size: 22px) }
+    }
+    Box(width: .fill, offset_x: place, animate: if held { .instant } else { motion.settle }) { children }
+  }
+}
+
+test "a row leaves when it was pushed far enough" {
+  expect leaves(-150px, speed: 0px, width: 350px)
+  expect !leaves(-130px, speed: 0px, width: 350px)
+  expect !leaves(150px, speed: 0px, width: 350px)
+}
+
+test "a fast push needs no distance" {
+  expect leaves(-20px, speed: -800px, width: 350px)
+  expect !leaves(-20px, speed: -600px, width: 350px)
+  // Thrown back again
+  expect !leaves(-200px, speed: 800px, width: 350px)
+}
+
+test "a finger that rests isn't fast any more" {
+  let at = (ms: float) => Instant(ms)
+  var track = Track()
+  track.add(0px, at(0.0))
+  track.add(-60px, at(50.0))
+  expect track.speed() < -1000px
+  track.add(-60px, at(400.0))
+  expect track.speed() == 0px
+}

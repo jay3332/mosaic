@@ -2,6 +2,7 @@
 // the browser's. Every entry of the browser's history has the whole list as its state, so that going back and loading the page again find it.
 import { turn } from './tree.js';
 import { watch } from './watch.js';
+import { viewWith } from './block.js';
 
 export const currentPlace = () => location.pathname + location.search + location.hash;
 /** The first value of `router.history`. */
@@ -47,8 +48,14 @@ export const followHistory = (o, read, write) => {
     turn(write, known.slice());
   });
 };
-/** An address of this site, which the router can show. */
-export const isInternal = href => /^\/(?!\/)/.test(href);
+/**
+ * Whether an address is a place in the program, which the router can show, or something that the system opens. No link leads anywhere else, whoever has written
+ * the address: the rule is `Address` in `mosaic_abi`, for all targets, with `addresses.txt` as its test.
+ */
+export const isInternal = href => /^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/.test(href);
+export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
+/** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
+export const setLink = (n, href) => isInternal(href) || isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
 /**
  * The first of some patterns such as `/notes/:id` and `/files/*rest` that matches a place, as `[number, values of its names]`. A rest that is empty may come
  * without its slash.
@@ -64,4 +71,10 @@ export const route = (patterns, place) => {
       })) return [i, values];
     } catch {}
   }
+};
+/** The view of a place: `pages` has the views for the patterns, whose arguments are the values of the names. Nothing for a place that no pattern fits. */
+export const routeView = (patterns, pages, place) => {
+  const found = route(patterns, place);
+  if (found) return viewWith(pages[found[0]], found[1]);
+  console.warn(`no route fits \`${place}\``);                  //?DEV
 };

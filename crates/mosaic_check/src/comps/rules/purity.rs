@@ -29,6 +29,22 @@ impl Checker<'_> {
                     // This is the call that loads.
                     effects = before;
                 }
+                if noted.role == CodeRole::Spec
+                    && let Some(print) = effects.iter().find(|e| prints(e, does))
+                {
+                    if self.has_no_value(print) {
+                        continue;
+                    }
+                    self.report(
+                        Diagnostic::error(
+                            "effect.not_pure",
+                            print.span,
+                            "this prints something, and a `spec` only says what is true",
+                        )
+                        .note("a statement holds for all runs, and none of them is done while it is checked"),
+                    );
+                    continue;
+                }
                 let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
                     continue;
                 };
@@ -77,17 +93,22 @@ impl Checker<'_> {
         }
     }
 
-    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
-        // A call that gives nothing can't stand here whatever it does, and that was said.
-        let is_void = |d: &Diagnostic| {
-            matches!(d.code, "view.type" | "type.void")
+    /// A call that gives nothing can't stand in pure code whatever it does, nor can one that starts a task, and that was
+    /// said.
+    fn has_no_value(&self, effect: &Effect) -> bool {
+        self.diagnostics.iter().any(|d| {
+            matches!(d.code, "view.type" | "type.void" | "async.task_value")
                 && d.span.file == effect.span.file
                 && d.span.start <= effect.span.start
                 && effect.span.end <= d.span.end
-        };
-        if self.diagnostics.iter().any(is_void) {
+        })
+    }
+
+    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
+        if self.has_no_value(effect) {
             return;
         }
+        let effect = &self.in_lambda(*effect, does);
         let found = self.reached(*effect, does);
         if !matches!(found, EffectKind::Write(_) | EffectKind::Emit(_)) {
             let mut diagnostic = self.not_pure(effect, does);
@@ -99,6 +120,7 @@ impl Checker<'_> {
                 CodeRole::Computed => {
                     diagnostic.note("a `state` can keep the result, set by `mount`, `watch` or a handler")
                 }
+                CodeRole::Spec => diagnostic.note("a `spec` only says what is true"),
                 _ => diagnostic,
             };
             self.report(diagnostic);
@@ -107,6 +129,7 @@ impl Checker<'_> {
         let when = match role {
             CodeRole::View => "while views are made",
             CodeRole::State => "while a state gets its first value",
+            CodeRole::Spec => "in a statement about the component",
             _ => "while a value is computed",
         };
         let message = match (effect.kind, found) {
@@ -126,10 +149,28 @@ impl Checker<'_> {
             }
             _ => format!("this lambda changes something {when}"),
         };
-        self.report(
-            Diagnostic::error("state.in_view", effect.span, message)
+        self.report(match role {
+            CodeRole::Spec => Diagnostic::error("effect.not_pure", effect.span, message)
+                .note("a `spec` only says what is true"),
+            _ => Diagnostic::error("state.in_view", effect.span, message)
                 .note("change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value"),
-        );
+        });
+    }
+
+    /// What a lambda does that runs here, at its place in the lambda.
+    fn in_lambda(&self, effect: Effect, does: &[Does]) -> Effect {
+        let mut at = effect;
+        for _ in 0..self.funcs.len() {
+            let EffectKind::Closure(func) = at.kind else {
+                break;
+            };
+            let mut inside = self.funcs[func].effects.iter().copied();
+            let Some(next) = inside.find(|e| self.is_effect(e, does)) else {
+                break;
+            };
+            at = next;
+        }
+        at
     }
 
     /// What an effect is in the end, after all calls.
@@ -274,5 +315,14 @@ impl Checker<'_> {
             }
         }
         copies
+    }
+}
+
+/// Whether something prints, itself or in what it calls.
+fn prints(effect: &Effect, does: &[Does]) -> bool {
+    match effect.kind {
+        EffectKind::Print => true,
+        EffectKind::Call(func) | EffectKind::Closure(func) => does[func.0 as usize].prints,
+        _ => false,
     }
 }

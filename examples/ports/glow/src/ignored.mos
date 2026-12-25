@@ -1,0 +1,131 @@
+//! Which files a `.gitignore` leaves out.
+
+export struct Rule {
+  /// The parts between the slashes. `**` stands for any number of folders.
+  parts: List<string>
+  /// True for `!name`, which takes a file back in.
+  is_exception: bool
+  is_for_folders: bool
+}
+
+export struct Ignored {
+  rules: List<Rule> = []
+
+  static func read(text: string) -> Ignored = Ignored(text.lines().compact_map(rule_of))
+
+  /// Whether a path in the folder is left out. The last rule that fits decides.
+  func has(path: string, is_folder: bool) -> bool {
+    let parts = path.split("/")
+    let rule = rules.reversed().find(rule => (is_folder || !rule.is_for_folders) && fits(rule.parts, parts))
+    return if let rule = rule { !rule.is_exception } else { false }
+  }
+}
+
+func rule_of(line: string) -> Rule? {
+  if line.starts_with("#") { return none }
+  let is_exception = line.starts_with("!")
+  let pattern = line.trim_prefix("!").trim_prefix("\\").trim()
+  let path = pattern.trim_suffix("/")
+  if path == "" { return none }
+  // Without a slash, or with one only at the end, the name can be in any folder.
+  let parts = path.trim_prefix("/").split("/")
+  let is_anywhere = !path.contains("/")
+  return Rule(
+    parts: if is_anywhere { ["**"].concat(parts) } else { parts },
+    is_exception: is_exception,
+    is_for_folders: pattern.ends_with("/"),
+  )
+}
+
+func fits(pattern: List<string>, path: List<string>) -> bool {
+  if pattern.is_empty { return path.is_empty }
+  if pattern[0] == "**" {
+    let rest = pattern.slice(1)
+    if rest.is_empty { return !path.is_empty }
+    return (0..<path.count).any(i => fits(rest, path.slice(i)))
+  }
+  return !path.is_empty
+    && fits_name(pattern[0].chars(), path[0].chars())
+    && fits(pattern.slice(1), path.slice(1))
+}
+
+/// `*` for any letters, `?` for one, `[a-c]` for one of these.
+export func fits_name(pattern: List<char>, name: List<char>) -> bool {
+  var at = 0
+  var i = 0
+  // Where to go on when the last `*` has to take one more letter.
+  var star = -1
+  var after_star = 0
+  while i < name.count {
+    let next = one_of(pattern, at)
+    if at < pattern.count && pattern[at] == '*' {
+      star = at
+      after_star = i
+      at += 1
+    } else if let (letters, end) = next, letters.is_empty || is_in(name[i], letters) {
+      at = end
+      i += 1
+    } else if star >= 0 {
+      after_star += 1
+      i = after_star
+      at = star + 1
+    } else {
+      return false
+    }
+  }
+  return pattern.slice(at).all(c => c == '*')
+}
+
+/// The letters that fit at a place of the pattern, and where it goes on. No letters stand for all of them.
+func one_of(pattern: List<char>, at: int) -> (List<char>, int)? {
+  let c = pattern.get(at) else { return none }
+  if c == '?' { return ([], at + 1) }
+  if c == '\\' && at + 1 < pattern.count { return ([pattern[at + 1]], at + 2) }
+  let end = pattern.slice(at + 1).index_of(']') ?? 0
+  return if c == '[' && end > 0 { (pattern.slice(at + 1, at + 1 + end), at + end + 2) } else { ([c], at + 1) }
+}
+
+func is_in(c: char, letters: List<char>) -> bool {
+  let is_not = letters[0] == '!' && letters.count > 1
+  let letters = letters.slice(if is_not { 1 } else { 0 })
+  let is_found = letters.enumerated().any(entry => {
+    let (i, letter) = entry
+    let is_range = letter == '-' && i > 0 && i + 1 < letters.count
+    return if is_range { letters[i - 1] <= c && c <= letters[i + 1] } else { letter == c }
+  })
+  return is_found != is_not
+}
+
+test "names" {
+  let fits = (pattern: string, name: string) => fits_name(pattern.chars(), name.chars())
+  expect fits("a.md", "a.md") && !fits("a.md", "a.mdx") && !fits("a.md", "b.md")
+  expect fits("*.md", "a.md") && fits("*.md", ".md") && !fits("*.md", "a.md.txt")
+  expect fits("a*b*c", "aXbbYc") && fits("a*", "a") && !fits("a*b", "a")
+  expect fits("a?c", "abc") && !fits("a?c", "ac")
+  expect fits("[a-c]1", "b1") && !fits("[a-c]1", "d1") && fits("[!a]", "b") && !fits("[!a]", "a")
+  expect fits("\\*", "*") && !fits("\\*", "a") && fits("[", "[")
+  expect fits("", "") && !fits("", "a")
+}
+
+test "what is left out" {
+  let ignored = Ignored.read("""
+    # built
+    /out
+    *.tmp
+    !keep.tmp
+    vendor/
+    docs/*.md
+    a/**/z
+    \\#b
+    """)
+  let has = (path: string) => ignored.has(path, is_folder: false)
+  expect has("out") && !has("src/out")
+  expect has("a.tmp") && has("src/a.tmp") && !has("src/keep.tmp")
+  expect !has("vendor")
+    && ignored.has("vendor", is_folder: true)
+    && ignored.has("src/vendor", is_folder: true)
+  expect has("docs/a.md") && !has("docs/b/a.md") && !has("a.md")
+  expect has("a/z") && has("a/b/c/z") && !has("b/z")
+  expect has("#b")
+  expect !Ignored().has("a", is_folder: false)
+}

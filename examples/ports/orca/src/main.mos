@@ -282,7 +282,7 @@ service Collected for output {
 test "a patch plays, and its notes are sent" {
   let time = TestClock()
   let sent = Collected()
-  let view = render Main() at (780, 462) with { clock: time, output: sent }
+  let view = render Main() with { clock: time, output: sent } at (780px, 462px)
   for text in ["D", "1"] {
     view.type(text)
     view.press(.right)
@@ -315,6 +315,8 @@ test "another device gives the beat for as long as it sends pulses" {
   let device = Wire()
   let view = render Main() with { clock: time, input: device }
   device.add(.pulse)
+  // The window hears it when the test lets the program go on.
+  time.advance(0ms)
   expect view.text.contains("midi")
   time.advance(1s)
   device.add(.pulse)
@@ -334,7 +336,7 @@ test "the prompt opens, does something and closes" {
 }
 
 test "typing goes on in the prompt while the mouse selects" {
-  let view = render Main() at (780, 462) with { clock: TestClock() }
+  let view = render Main() with { clock: TestClock() } at (780px, 462px)
   view.shortcut("k")
   view.type("bpm:")
   view.by_id("grid").click()
@@ -343,10 +345,10 @@ test "typing goes on in the prompt while the mouse selects" {
 }
 
 test "the lines below the grid stay in a lower window" {
-  let view = render Main() at (780, 800) with { clock: TestClock() }
-  view.resize(780, 360)
+  let view = render Main() with { clock: TestClock() } at (780px, 800px)
+  view.resize(780px, 360px)
   let status = view.find(.group, "Status")
-  expect status.bounds.bottom <= 360 && status.text.contains("73x18")
+  expect status.bounds.bottom <= 360px && status.text.contains("73x18")
 }
 
 test "the guide goes away with the first move" {

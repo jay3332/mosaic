@@ -7,7 +7,7 @@ use mosaic_abi::EventId;
 use super::Runtime;
 use crate::instance::Scope;
 use crate::task::{Body, Task};
-use crate::views::{Item, NodeView, Shown, nodes_of, scopes_in};
+use crate::views::{Item, NodeView, Shown, add_scopes_in, nodes_of};
 use crate::{Trap, Value};
 
 impl Runtime {
@@ -49,8 +49,15 @@ impl Runtime {
         if self.is_traced() && scope.inst.is_some() {
             self.trace_removed(scope);
         }
-        for inner in scopes_in(scope).iter().rev() {
-            self.remove_scope(inner)?;
+        let before = self.going.0.len();
+        add_scopes_in(scope, &mut self.going.0);
+        while self.going.0.len() > before
+            && let Some(inner) = self.going.0.pop()
+        {
+            if let Err(trap) = self.remove_scope(&inner) {
+                self.going.0.truncate(before);
+                return Err(trap);
+            }
         }
         if let Some(inst) = &scope.inst {
             loop {
@@ -60,13 +67,24 @@ impl Runtime {
             }
         }
         let window = scope.inst().window;
-        let mut nodes = Vec::new();
         let items = scope.contents.take();
-        items.iter().for_each(|item| own_nodes(item, &mut nodes));
-        for node in nodes.iter().rev() {
+        let first = self.going.1.len();
+        items
+            .iter()
+            .for_each(|item| own_nodes(item, &mut self.going.1));
+        let result = self.remove_nodes(scope, first, window);
+        self.going.1.truncate(first);
+        result
+    }
+
+    /// The second half of this, for the nodes from the one at `first` on that were found in the scope.
+    fn remove_nodes(&mut self, scope: &Rc<Scope>, first: usize, window: u32) -> Result<(), Trap> {
+        for at in (first..self.going.1.len()).rev() {
+            let node = &self.going.1[at];
             // Whoever didn't hear that it is there doesn't hear that it is gone.
             if !node.is_fresh.get() && node.listens(EventId::Disappear) {
-                self.tell(node, EventId::Disappear, &mut [])?;
+                let node = node.clone();
+                self.tell(&node, EventId::Disappear, &mut [])?;
             }
         }
         if let Some(inst) = &scope.inst {
@@ -75,19 +93,15 @@ impl Runtime {
                 let Some(task) = last else { break };
                 self.run_kept(&task)?;
             }
-            for service in inst.services.borrow().iter() {
-                service
-                    .1
-                    .inst()
-                    .users
-                    .borrow_mut()
-                    .retain(|user| !std::ptr::eq(user.as_ptr(), Rc::as_ptr(scope)));
-            }
-            self.removed.push(Rc::downgrade(scope));
+            // What ran for these belongs to the instance, which would keep itself.
+            inst.watches.take();
+            inst.loads.take();
         } else {
             scope.leave();
         }
-        for node in nodes {
+        self.removed.push(Rc::downgrade(scope));
+        for at in first..self.going.1.len() {
+            let node = self.going.1[at].clone();
             self.forget_node(window, &node);
             node.sized.take();
         }
@@ -117,14 +131,6 @@ impl Runtime {
             self.call_func(func, scope.as_ref(), &mut args)?;
         }
         Ok(())
-    }
-
-    /// Forgets the scopes that were removed and that nobody can reach any more.
-    pub(super) fn sweep_removed(&mut self) {
-        if self.removed.len() > 2 * self.removed_before.max(64) {
-            self.removed.retain(|scope| scope.strong_count() > 0);
-            self.removed_before = self.removed.len();
-        }
     }
 }
 

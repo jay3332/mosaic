@@ -57,6 +57,13 @@ const WORDS: &[&str] = &[
     "🇳🇱🇳🇱",
     "=========",
     "ｶﾅ",
+    "\u{301}marks\u{200B} \u{200D}\u{FE0F}first",
+    "soft\u{AD}hy\u{AD}phens and\u{A0}more",
+    "\x1b[2J\x1b]2;x\x07",
+    "\u{202E}back\u{2066}wards",
+    "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}👩‍👩‍👧‍👦",
+    "漢漢漢漢漢漢漢漢漢漢漢漢",
+    "▏▌▐▕ ● ◉",
 ];
 
 /// Values that can change, by their slots.
@@ -72,19 +79,25 @@ const SLOTS: &[(u8, PropId)] = &[
     (9, PropId::BorderEnd),
     (10, PropId::BorderBottom),
     (11, PropId::BorderStart),
-    (12, PropId::BorderColor),
+    (12, PropId::BorderTopColor),
     (13, PropId::OffsetX),
     (14, PropId::OffsetY),
     (15, PropId::Gap),
     (16, PropId::RadiusTopStart),
     (17, PropId::Underline),
     (18, PropId::Fill),
-    (19, PropId::BorderStyle),
+    (19, PropId::BorderTopStyle),
     (20, PropId::Z),
     (21, PropId::Clip),
     (22, PropId::BackdropBlur),
     (23, PropId::TextAlign),
     (24, PropId::Strikethrough),
+    (25, PropId::BorderEndColor),
+    (26, PropId::BorderBottomColor),
+    (27, PropId::BorderStartColor),
+    (28, PropId::BorderEndStyle),
+    (29, PropId::BorderBottomStyle),
+    (30, PropId::BorderStartStyle),
 ];
 
 fn value(random: &mut Random, prop: PropId) -> Value {
@@ -95,9 +108,12 @@ fn value(random: &mut Random, prop: PropId) -> Value {
             *random.pick(&[0.0, 45.0, 90.0, 180.0]),
             &[*random.pick(COLORS), *random.pick(COLORS)],
         ),
-        PropId::Background | PropId::Color | PropId::BorderColor => {
-            Value::Color(*random.pick(COLORS))
-        }
+        PropId::Background
+        | PropId::Color
+        | PropId::BorderTopColor
+        | PropId::BorderEndColor
+        | PropId::BorderBottomColor
+        | PropId::BorderStartColor => Value::Color(*random.pick(COLORS)),
         PropId::Width | PropId::Height => Value::Extent(match random.below(6) {
             0..=2 => Extent::Auto,
             3 => Extent::Fill(1.0),
@@ -109,7 +125,9 @@ fn value(random: &mut Random, prop: PropId) -> Value {
             _ => 0.0,
         }),
         PropId::BorderTop | PropId::BorderEnd | PropId::BorderBottom | PropId::BorderStart => {
-            Value::F32(*random.pick(&[0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 3.0, 6.0]))
+            Value::F32(*random.pick(&[
+                0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 3.0, 6.0, 8.0, 12.0, 20.0, 40.0,
+            ]))
         }
         PropId::OffsetX | PropId::OffsetY => Value::F32(match random.below(8) {
             0 => length(random) - 20.0,
@@ -118,7 +136,10 @@ fn value(random: &mut Random, prop: PropId) -> Value {
         PropId::Opacity => Value::F32(if random.one_in(6) { random.part() } else { 1.0 }),
         PropId::RadiusTopStart => Value::F32(*random.pick(&[0.0, 8.0, 999.0])),
         PropId::Fill => Value::F32(*random.pick(&[0.0, 0.0, 1.0, 0.3])),
-        PropId::BorderStyle => Value::Enum(random.below(LineStyle::ALL.len()) as u8),
+        PropId::BorderTopStyle
+        | PropId::BorderEndStyle
+        | PropId::BorderBottomStyle
+        | PropId::BorderStartStyle => Value::Enum(random.below(LineStyle::ALL.len()) as u8),
         PropId::Z => Value::I32(random.below(3) as i32),
         PropId::BackdropBlur => Value::F32(if random.one_in(12) { 4.0 } else { 0.0 }),
         PropId::TextAlign => Value::Enum(random.below(TextAlign::ALL.len()) as u8),
@@ -347,7 +368,7 @@ fn change(world: &mut World, random: &mut Random) -> String {
                 world.resize(columns, rows);
                 return format!("{columns} by {rows}");
             }
-            if random.one_in(2) && !world.in_lines {
+            if random.one_in(2) {
                 world.screen.forget();
                 world.terminal.spoil();
             }
@@ -365,12 +386,14 @@ fn change(world: &mut World, random: &mut Random) -> String {
 pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let random = &mut Random::new(seed);
     let mut yes = || random.below(4) > 0;
-    let any_can = Abilities {
+    let mut any_can = Abilities {
         joins: yes(),
         erases_in_color: yes(),
         repeats: yes(),
         margins: yes(),
+        slips: false,
     };
+    any_can.slips = !any_can.joins && seed.is_multiple_of(2);
     let can = real.unwrap_or(any_can);
     let depth = *random.pick(&[
         Depth::True,

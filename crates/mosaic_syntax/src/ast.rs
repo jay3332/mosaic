@@ -137,6 +137,8 @@ pub struct Generic {
 pub struct Func {
     /// `///` lines, for functions inside other declarations.
     pub docs: Option<String>,
+    /// Has `private` in front: only its module knows it.
+    pub is_private: bool,
     /// The whole declaration.
     pub span: Span,
     /// `async func`
@@ -205,6 +207,8 @@ pub struct Struct {
 pub struct Field {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front.
+    pub is_private: bool,
     /// Its name.
     pub name: Ident,
     /// Its type.
@@ -217,11 +221,20 @@ pub struct Field {
 #[derive(Clone, Debug)]
 pub enum TypeMember {
     /// `const zero: Point = …`
-    Const(Option<String>, Const),
+    Const {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
+        /// The constant.
+        decl: Const,
+    },
     /// `computed count: int = e`: read without parentheses.
     Computed {
         /// `///` lines.
         docs: Option<String>,
+        /// Has `private` in front.
+        is_private: bool,
         /// Has `intrinsic`; then there is no value.
         is_intrinsic: bool,
         /// Its name.
@@ -233,6 +246,25 @@ pub enum TypeMember {
     },
     /// `func`, `static func` or `mutating func`
     Func(Func),
+}
+
+impl TypeMember {
+    /// Its name.
+    pub fn name(&self) -> Ident {
+        match self {
+            Self::Const { decl, .. } => decl.name,
+            Self::Computed { name, .. } => *name,
+            Self::Func(func) => func.name,
+        }
+    }
+
+    /// Whether it has `private` in front.
+    pub fn is_private(&self) -> bool {
+        match self {
+            Self::Const { is_private, .. } | Self::Computed { is_private, .. } => *is_private,
+            Self::Func(func) => func.is_private,
+        }
+    }
 }
 
 /// `enum E<T> { cases, methods }`
@@ -314,6 +346,8 @@ pub struct Component {
 pub struct Member {
     /// `///` lines.
     pub docs: Option<String>,
+    /// Has `private` in front, in a service: only its module knows it.
+    pub is_private: bool,
     /// The whole member.
     pub span: Span,
     /// What it is.
@@ -343,9 +377,18 @@ pub enum MemberKind {
         /// Name, optional type and expression.
         decl: Const,
     },
+    /// `state s: T` and `computed c: T` in a service, which leaves the value to its implementations.
+    Open {
+        /// `computed`
+        is_computed: bool,
+        /// Its name.
+        name: Ident,
+        /// Its type.
+        ty: Type,
+    },
     /// `consume locale, cart`
     Consume(Vec<Ident>),
-    /// `watch e needs { … } { … }`
+    /// `watch e needs { … } { … }` or `watch e needs { … } => s`
     Watch {
         /// The value watched.
         value: Expr,
@@ -516,7 +559,7 @@ pub struct Service {
     pub name: Ident,
     /// The service implemented.
     pub implements: Option<Path>,
-    /// Properties, state, computed, consume, functions. Functions without a body are the interface.
+    /// Properties, state, computed, consume, functions. What has no body or value is left to implementations.
     pub members: Vec<Member>,
 }
 
@@ -736,6 +779,13 @@ pub struct Block {
     pub span: Span,
     /// Statements in order.
     pub stmts: Vec<Stmt>,
+}
+
+impl Block {
+    /// Whether this is the statement after a `=>`, without braces.
+    pub fn is_bare(&self) -> bool {
+        matches!(&self.stmts[..], [stmt] if stmt.span == self.span)
+    }
 }
 
 /// A statement or a view.

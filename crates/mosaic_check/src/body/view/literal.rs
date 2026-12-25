@@ -1,10 +1,13 @@
 //! Values that belong into a theme.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{TokenId, Ty, TyId};
+use mosaic_base::{Span, Symbol};
+use mosaic_ir::visit::each_expr;
+use mosaic_ir::{Expr, Ty, TyId};
 use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
 
 use super::super::Body;
+use crate::text::is_inside;
+use crate::themes::literals::Literal;
 
 /// Properties whose values are the business of the theme, and what a token for them is called.
 const WITH_TOKENS: &[&str] = &[
@@ -45,126 +48,49 @@ struct Found {
 }
 
 impl<'a> Body<'_, 'a> {
-    /// Warns about a value that is written out where there should be a token.
-    pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr) {
-        if !WITH_TOKENS.contains(&name.as_str()) {
+    /// Notes a value that is written out where there should be a token. `code` is what became of it.
+    pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr, code: &Expr) {
+        if !WITH_TOKENS.contains(&name.as_str()) || self.quiet {
+            return;
+        }
+        // Something of another type was reported, with what belongs there.
+        let mut last = self.c.diagnostics.iter().rev().take(4);
+        if last.any(|d| d.is_error() && is_inside(d.span, value.span)) {
             return;
         }
         let is_border = name.as_str().starts_with("border");
-        if !self.is_literal(value, is_border) {
+        let Some(literal) = self.literal_part(value, is_border) else {
             return;
-        }
-        let (kind, group) = match name.as_str() {
-            "pad" | "pad_x" | "pad_y" | "pad_top" | "pad_end" | "pad_bottom" | "pad_start"
-            | "gap" | "line_gap" => ("distance", "space"),
-            "radius" => ("radius", "radius"),
-            "font" => ("font", "font"),
-            "shadow" => ("shadow", "shadow"),
-            "animate" => ("motion", "motion"),
-            _ => ("color", "color"),
         };
-        let mut diagnostic = Diagnostic::warning(
-            "style.literal",
-            value.span,
-            format!("this {kind} is written out, so no theme can change it"),
-        );
-        if let Some(tokens) = self.c.tokens.groups.get(&Symbol::new(group)) {
-            let mut tokens: Vec<_> = tokens.iter().collect();
-            tokens.sort_by_key(|(_, id)| **id);
-            let shown: Vec<String> = tokens
-                .iter()
-                .take(5)
-                .map(|(name, _)| format!("`{group}.{name}`"))
-                .collect();
-            let more = if tokens.len() > shown.len() {
-                ", …"
-            } else {
-                ""
-            };
-            if !shown.is_empty() {
-                diagnostic = diagnostic.note(format!("there are {}{more}", shown.join(", ")));
+        let at = literal.span;
+        let mut lowered = None;
+        each_expr(code, &mut |e| {
+            if lowered.is_none() && e.span == at {
+                lowered = Some(e.clone());
             }
-        }
-        diagnostic = self.with_token(diagnostic, value, group);
-        self.report(diagnostic.fix(
-            FixStatus::Likely,
-            "say that it is meant to be the same in every theme",
-            value.span.at_start(),
-            "raw ",
-        ));
+        });
+        self.c.themes.literals.push(Literal {
+            name,
+            at,
+            whole: value.span,
+            value: lowered,
+            module: self.env.module,
+        });
     }
 
-    /// Proposes the token of a group that is the same in the standard theme, or nearly, for each distance or color.
-    fn with_token(&self, diagnostic: Diagnostic, value: &ast::Expr, group: &str) -> Diagnostic {
-        let mut ends = Vec::new();
-        each_end(value, &mut ends);
-        let mut edits = Vec::new();
-        let mut shown = Vec::new();
-        for end in ends {
-            if matches!(&end.kind, ExprKind::Number(n) if is_zero(n)) {
-                continue;
-            }
-            if let Some((name, note)) = self.token_for(end, group) {
-                let token = format!("{group}.{name}");
-                shown.push(format!("`{token}`{note}"));
-                edits.push(Edit {
-                    span: end.span,
-                    text: token,
-                });
-            } else if matches!(end.kind, ExprKind::Number(_) | ExprKind::Color(_)) {
-                return diagnostic;
-            }
-        }
-        if edits.is_empty() {
-            return diagnostic;
-        }
-        shown.dedup();
-        diagnostic.fix_edits(
-            FixStatus::Likely,
-            format!("use {}", shown.join(" and ")),
-            edits,
-        )
-    }
-
-    /// The token with a size or color, or the one with the nearest size, with what the difference is.
-    fn token_for(&self, value: &ast::Expr, group: &str) -> Option<(Symbol, String)> {
-        let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
-        let mut tokens: Vec<_> = tokens.iter().collect();
-        tokens.sort_by_key(|(_, id)| **id);
-        let value_of = |id: TokenId| &self.c.tokens.infos[id].ast.value;
-        if let ExprKind::Color(color) = value.kind {
-            let mut same = tokens.iter();
-            let same = same
-                .find(|(_, id)| matches!(value_of(**id).kind, ExprKind::Color(c) if c == color));
-            return same.map(|(name, _)| (**name, String::new()));
-        }
-        let size = size_of(value)?;
-        let sizes = tokens
-            .iter()
-            .filter_map(|(name, id)| Some((**name, size_of(value_of(**id))?)));
-        let far = |other: f64| (other - size).abs();
-        let (name, nearest) = sizes.min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
-        if nearest == size {
-            return Some((name, String::new()));
-        }
-        // Something much larger or smaller is meant to be another one.
-        (far(nearest) <= size / 3.0).then(|| (name, format!(" ({nearest}px)")))
-    }
-
-    /// Whether a value is written out. Of a choice, this is asked of each branch.
-    fn is_literal(&mut self, e: &'a ast::Expr, is_border: bool) -> bool {
+    /// The part of a value that is written out. Of a choice, that is one of the branches.
+    fn literal_part(&mut self, e: &'a ast::Expr, is_border: bool) -> Option<&'a ast::Expr> {
         match &e.kind {
-            ExprKind::Paren(inner) => self.is_literal(inner, is_border),
-            ExprKind::If(i) => {
-                let or_else = i.or_else.as_ref();
-                self.is_literal_block(&i.then, is_border)
-                    || or_else.is_some_and(|b| self.is_literal_block(b, is_border))
+            ExprKind::Paren(inner) => self.literal_part(inner, is_border),
+            ExprKind::If(i) => self.literal_in(&i.then, is_border).or_else(|| {
+                let or_else = i.or_else.as_ref()?;
+                self.literal_in(or_else, is_border)
+            }),
+            ExprKind::Match(m) => {
+                let mut arms = m.arms.iter();
+                arms.find_map(|arm| self.literal_in(&arm.body, is_border))
             }
-            ExprKind::Match(m) => m
-                .arms
-                .iter()
-                .any(|arm| self.is_literal_block(&arm.body, is_border)),
-            ExprKind::Block(block) => self.is_literal_block(block, is_border),
+            ExprKind::Block(block) => self.literal_in(block, is_border),
             ExprKind::Call(call) if is_border && self.makes(e.span, &["Border"]) => {
                 let args = call.args.iter().flatten();
                 let mut values = args.filter_map(|arg| match &arg.kind {
@@ -172,20 +98,20 @@ impl<'a> Body<'_, 'a> {
                     _ => None,
                 });
                 let color = values.find(|(name, _)| name.is_none_or(|n| n.name == "color"));
-                color.is_some_and(|(_, color)| self.is_literal(color, false))
+                self.literal_part(color?.1, false)
             }
             _ => {
                 let mut found = Found::default();
                 self.look(e, &mut found);
-                found.is_literal && !found.has_names
+                (found.is_literal && !found.has_names).then_some(e)
             }
         }
     }
 
-    fn is_literal_block(&mut self, block: &'a ast::Block, is_border: bool) -> bool {
+    fn literal_in(&mut self, block: &'a ast::Block, is_border: bool) -> Option<&'a ast::Expr> {
         match block.stmts.last().map(|s| &s.kind) {
-            Some(StmtKind::Expr(e)) => self.is_literal(e, is_border),
-            _ => false,
+            Some(StmtKind::Expr(e)) => self.literal_part(e, is_border),
+            _ => None,
         }
     }
 
@@ -251,51 +177,6 @@ impl<'a> Body<'_, 'a> {
             // Whatever else it is, it isn't only written out.
             _ => found.has_names = true,
         }
-    }
-}
-
-/// The values that a choice can give.
-fn each_end<'e>(value: &'e ast::Expr, out: &mut Vec<&'e ast::Expr>) {
-    let mut block = |block: &'e ast::Block| {
-        if let Some(StmtKind::Expr(e)) = block.stmts.last().map(|s| &s.kind) {
-            each_end(e, out);
-        }
-    };
-    match &value.kind {
-        ExprKind::Paren(inner) => each_end(inner, out),
-        ExprKind::If(i) => {
-            block(&i.then);
-            i.or_else.iter().for_each(block);
-        }
-        ExprKind::Match(m) => m.arms.iter().for_each(|arm| block(&arm.body)),
-        ExprKind::Block(b) => block(b),
-        _ => out.push(value),
-    }
-}
-
-/// How many pixels a distance has. That of a token can also depend on the look, whose factors are 1 in the standard theme.
-fn size_of(value: &ast::Expr) -> Option<f64> {
-    match &value.kind {
-        ExprKind::Number(ast::Number {
-            value,
-            unit: Some(ast::Unit::Px),
-        }) => Some(match value {
-            ast::NumberValue::Int(n) => *n as f64,
-            ast::NumberValue::Float(n) => *n,
-        }),
-        ExprKind::Paren(a) | ExprKind::Binary(ast::BinaryOp::Mul, a, _) => size_of(a),
-        ExprKind::Call(call) => match call.args.as_deref() {
-            Some(
-                [
-                    ast::Arg {
-                        kind: ArgKind::Value { value, .. },
-                        ..
-                    },
-                ],
-            ) => size_of(value),
-            _ => None,
-        },
-        _ => None,
     }
 }
 

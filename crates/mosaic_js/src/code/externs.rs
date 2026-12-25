@@ -101,8 +101,10 @@ impl<'p> Gen<'p> {
             .opaques
             .iter()
             .any(|opaque| opaque.close == Some(id));
-        let run = if params.is_empty() {
-            self.call("ofForeign", vec![callee], nowhere())
+        // An expression of the program gives a function, for constants too.
+        let linked = &of.funcs[i as usize];
+        let run = if linked.is_const && linked.foreign.is_none() {
+            callee
         } else {
             call(callee, args)
         };
@@ -507,13 +509,9 @@ impl<'p> Gen<'p> {
                 | E::None
                 | E::Some(_) => false,
                 E::Block(stmts, _) => !stmts.is_empty(),
-                E::Binary(op, ..)
-                    if matches!(op, B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge) =>
-                {
-                    false
-                }
+                E::Binary(B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge, ..) => false,
                 E::Binary(_, a, _) | E::Unary(_, a) => {
-                    self.types.int(a.ty).is_some() && !self.facts.proofs.is_safe(e)
+                    self.types.int(a.ty).is_some() && !self.facts.is_safe(e)
                 }
                 E::Call(id, ..) => match &self.program.funcs[*id].body {
                     FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).stops,

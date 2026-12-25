@@ -4028,6 +4028,10 @@
         "required": true,
         "types": [
           {
+            "type": "character",
+            "named": true
+          },
+          {
             "type": "float",
             "named": true
           },
@@ -4063,6 +4067,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "character",
+            "named": true
+          },
           {
             "type": "float",
             "named": true
@@ -5397,6 +5405,10 @@
           {
             "type": "block",
             "named": true
+          },
+          {
+            "type": "statement",
+            "named": true
           }
         ]
       },
@@ -5984,6 +5996,10 @@
   },
   {
     "type": "platform",
+    "named": false
+  },
+  {
+    "type": "private",
     "named": false
   },
   {

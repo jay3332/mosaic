@@ -1,0 +1,92 @@
+// Translated from Jetsnack, `ui/components/Filters.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Filters to switch on and off.
+
+import filters.{FilterGroup, filters, quick}
+import paints.{diagonal, part_of}
+
+/// The round button with which the screen of filters opens. It grows from it, and goes back into it.
+export const filters_name = "filters"
+
+export component FilterBar {
+  /// The screen of filters is open.
+  property open: bool
+  event show()
+
+  Scroll(axis: .horizontal) {
+    Row(min_height: 56px, pad_start: space.md, pad_end: space.sm, gap: space.sm) {
+      Box(
+        role: .button,
+        label: "Filters",
+        size: 48px,
+        radius: radius.full,
+        align: .center,
+        cursor: .pointer,
+        on click => show(),
+      ) {
+        if !open {
+          Box(
+            size: 24px,
+            pad: raw 2px,
+            radius: radius.full,
+            background: diagonal(blend.secondary),
+            shared: filters_name,
+          ) {
+            Box(size: 100%, radius: radius.full, background: color.surface, align: .center) {
+              Icon(.list_filter, size: 14px, color: color.brand)
+            }
+          }
+        }
+        Tooltip("Filters")
+      }
+      for choice in quick.choices key choice { FilterChip(group: quick, choice: choice) }
+    }
+  }
+}
+
+export component FilterChip {
+  property group: FilterGroup
+  property choice: string
+  consume filters
+  computed on = filters.has(group, choice)
+  state held = false
+  computed inside = if on { color.brand_secondary } else { color.surface }
+
+  // The ring is what the inside leaves free. If the filter is on, both have the same color.
+  Box(
+    role: .checkbox,
+    checked: on,
+    label: choice,
+    pad: raw 2px,
+    radius: radius.full,
+    shadow: shadow.sm,
+    background: diagonal(if on { [inside, inside] } else { blend.secondary }),
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set shadow = shadow.md },
+    on pointer_down => held = true,
+    on pointer_up => held = false,
+    on pointer_cancel => held = false,
+    on click => filters.toggle(group, choice),
+  ) {
+    Box(
+      pad_x: raw 18px,
+      pad_y: space.xs,
+      radius: radius.full,
+      background: if held {
+        part_of(blend.secondary, span: 76px, from: 0px, width: 100px)
+      } else {
+        inside
+      },
+      animate: motion.quick,
+    ) {
+      Text(
+        choice,
+        font: font.chip,
+        color: if on || held { color.on_brand_secondary } else { color.text },
+        max_lines: 1,
+      )
+    }
+  }
+}

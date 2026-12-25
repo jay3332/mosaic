@@ -1,0 +1,138 @@
+//! An article to read, and what one can do with it.
+
+import api.{comments, delete_article, follow, like, load, outbox, story, submit}
+import article_list.{Tags}
+import buttons.{FollowButton, HeartButton}
+import comments.{Comments}
+import models.{Article, Author, Slug, Story}
+import optimistic.{Optimistic}
+import page.{Page}
+import people.{Byline}
+import places.{Place}
+import reader.{Reader}
+import session.{session}
+import waiting.{Loaded}
+
+export component ArticleScreen {
+  property slug: Slug
+  consume http
+  consume session
+  // Both are asked for at once. The comments show with the article, however early they come.
+  async computed found = load(story(slug, cred: session.cred))
+  async computed said = load(comments(slug, cred: session.cred))
+
+  Page(title: found.value?.article.title ?? "Article") {
+    Loaded<Story>(
+      found.value,
+      failed: found is .failed,
+      what: "article",
+      rows: 12,
+      on retry => found.reload(),
+      view: story => Column(gap: space.group) {
+        StoryView(story)
+        Comments(slug, found: said.value, failed: said is .failed, on retry => said.reload())
+      },
+    )
+  }
+}
+
+component StoryView {
+  property story: Story
+  let article = story.article
+
+  // The heart and the button of the author stand above the text and below it, and both have one state.
+  Optimistic<Article>(
+    article,
+    next: a => a.liked(!a.favorited),
+    ask: (a, cred) => like(a.slug, on: a.favorited, cred: cred),
+    trouble: "Your heart didn't arrive.",
+    view: (liked, press_heart) => Optimistic<Author>(
+      article.author,
+      next: a => a.with(bond: if a.bond is .following { .stranger } else { .following }),
+      ask: (a, cred) => follow(a.username, on: a.bond is .following, cred: cred),
+      trouble: "The server didn't take that. ${article.author.username.text} is as before.",
+      view: (author, press_follow) => StoryText(
+        story.with(article: liked.with(author: author)),
+        on heart => press_heart(),
+        on follow => press_follow(),
+      ),
+    ),
+  )
+}
+
+component StoryText {
+  property story: Story
+  event heart()
+  event follow()
+  consume router
+  let article = story.article
+
+  Column(gap: space.xl) {
+    let bar = StoryBar(
+      article,
+      on heart => heart(),
+      on follow => follow(),
+      on deleted => router.replace(Place.home.path),
+    )
+    Column(gap: space.lg, pad_top: space.lg) {
+      Heading(article.title, level: 1)
+      if article.description != "" {
+        Text(article.description, font: font.lead.slanted, color: color.text_muted)
+      }
+      bar
+    }
+    Divider()
+    Reader(story.body)
+    if !article.tags.is_empty { Tags(article.tags) }
+    Divider()
+    bar
+  }
+}
+
+/// Who has written it, and the buttons.
+component StoryBar {
+  property article: Article
+  event heart()
+  event follow()
+  /// The server has deleted it. This doesn't come when the reader has gone on in the meantime.
+  event deleted()
+  consume outbox
+  consume session
+  consume toasts
+  state asking = false
+
+  func delete() {
+    asking = false
+    let cred = session.cred else { return }
+    submit(delete_article(article.slug, cred: cred), done: answer => match answer {
+      case ok(_) => deleted()
+      case error(_) => toasts.show("“${article.title}” couldn't be deleted.", tone: .danger)
+    })
+  }
+
+  Flow(gap: space.lg, line_gap: space.md, justify: .between) {
+    Byline(article.author, date: article.created, large: true)
+    if session.cred != none {
+      Flow(gap: space.sm) {
+        if article.author.bond is .me {
+          Button(use Small, icon: .pencil, href: Place.edit_article(article.slug).path) { "Edit Article" }
+          Button(use Small, icon: .trash, color: color.text_danger, on click => asking = true) {
+            "Delete Article"
+          }
+        } else {
+          FollowButton(article.author, on click => follow())
+          HeartButton(article, words: true, on click => heart())
+        }
+      }
+    }
+    if asking {
+      Dialog(
+        title: "Delete this article?",
+        on close => asking = false,
+        actions: Button(use Danger, on click => delete()) { "Delete Article" },
+      ) {
+        "“${article.title}” and its comments will be gone for good."
+      }
+    }
+  }
+}

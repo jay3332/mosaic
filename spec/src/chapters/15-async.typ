@@ -25,8 +25,33 @@ A #term[task] is one run of code that can wait. Each call of an `async` function
 - for a function of a module or a type, the current instance of the code that called it;
 - in a test, outside of what it renders, the test.
 
-A call that is awaited belongs to the task that awaits it. Every other task belongs to the current instance of the code that contains the call.
-So a component's task ends with the component, also while it waits for a function of a service. What a service has started by itself goes on.
+A call that is awaited is a part of the task that awaits it, whatever it calls. The call of an `async computed` counts as awaited by the instance that has it (#sec("async-load")).
+Every other task belongs to the instance whose function it runs: the current instance of the code of this function. So a function of a component gives a task of the component, one of a service a task of the service, and one of a module or a type a task of the current instance of the code that called it. The same holds for `spawn`.
+
+In other words, a component's own tasks end with the component, also while they wait for a function of a service. What it has asked a service to do, without waiting for it, goes on.
+
+#example[After a click, the note is saved, though the form is gone by then: the task belongs to `notes`. With `await notes.save(text)` it would be a part of a task of the form, and `sent()` would have to come after it.
+```mosaic
+component Form {
+  event sent()
+  consume notes
+  state text = ""
+  Button(
+    on click {
+      notes.save(text)
+      sent()                                 // the owner removes the form
+    },
+  ) { "Save" }
+}
+service notes {
+  consume clock
+  state all: List<string> = []
+  async func save(text: string) {
+    await clock.sleep(400ms)
+    all.push(text)
+  }
+}
+```]
 
 === Calls <async-calls>
 
@@ -149,12 +174,13 @@ The task that called it waits for the operation. When the operation has finished
 - Two operations that finish are two turns, also if both finish at the same moment.
 - An operation of a foreign function works in the same way (#sec("interop-extern")).
 
-*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later.
+*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later. `clock.until(m)` is a `sleep` for the time from now to the moment $m$, so what waits for moments that are a second apart doesn't fall behind.
 Timers that become due while other timers fire wait until the platform had an opportunity to handle input and paint.
 
 #choice[How much later than its time a timer fires depends on the platform. It never fires earlier than its time, by the clock that `clock.now()` shows.]
 
-`clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time from the call to that frame, so in a loop, the time between two frames. A task that waits for it makes a frame needed.
+`clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time from the turn of the call to that frame, and never less than 0. The turn that it causes has the time of the frame, so in a loop, `frame()` gives the time between two frames. A task that waits for it makes a frame needed.
+The next frame is the first one with a later time than the last frame before the call. So if two windows are painted at the same moment, this is one frame for a loop, not two.
 
 == Cancellation <async-cancellation>
 
@@ -171,7 +197,7 @@ In words: a task is cancelled from the inside out, and only its `defer`s run. It
 
 - A task is never cancelled while it runs. In the three cases above, the code that runs belongs to no task or to another one. A `watch` can't start again while its own block runs, for example, but only when that block waits.
 - `defer`s can write state and start tasks as usual. If the owner is removed, such a task is cancelled at its first wait, together with all calls that it awaits. In `await (f(), g())`, `g` is still started.
-- A task that isn't awaited by its call but by its name, as `await t`, isn't cancelled with the task that waits for it. It belongs to the instance.
+- A task that isn't awaited by its call but by its name, as `await t`, isn't cancelled with the task that waits for it. It belongs to the instance whose function it runs.
 - A task that waits for a cancelled one waits until it is cancelled itself. This can happen only if a lambda with the name of the task has outlived the owner of the task.
 
 *Dropped operations.* A timer that is dropped never fires. For everything else, the platform tries to stop what it is doing, and ignores the result.
@@ -227,6 +253,8 @@ The #term[inputs] of an `async computed` are the cells that its call can read, a
 + but not the cells that are named in functions of other services;
 + and not a cell that the call can write, in the same sense.
 
+As with #t("own size")[sizes], the text alone decides this, not what runs. A name in a branch that is never taken counts, both for reading and for writing.
+
 A value of an input differs from another as in #sec("execution-cells"), except that functions and views in it never differ.
 
 #note[The last two exceptions keep a run from being the reason for the next one: a function that counts its tries, or a service that remembers answers, would otherwise run forever. The functions are left out because most are made anew whenever the owner's views are updated.]
@@ -240,7 +268,7 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
   + Remember the values of the inputs.
-  + Evaluate the arguments, and start the call as a task of the instance.
+  + Evaluate the arguments, and start the call as a task of the instance, also if the function is one of a service.
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
 
@@ -305,14 +333,16 @@ service Bank for payments {
 
 A service can have properties, `state`, `computed`, `async computed`, `consume`, `watch`, `mount` and functions. It has no views and no events. Its members work like those of a component, and it runs as an #t[instance].
 
-- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. If each of its functions has a body and each of its properties a default, it is also its own _default implementation_.
-- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function that has no body in $s$.
-  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type.
+- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. A function without a body is left open. If there is one, the service can also leave values open, which then have a type and no `=`: `state token: string?`, `computed signed_in: bool`.
+  If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
+- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
+  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
   What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
+- #Sec("declarations-private") says who can use and implement members with `private`.
 
-#error-rule("service.incomplete")[An implementation lacks a function that has no body in the service.]
-#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
+#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
+#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service, or is private although the one in the service isn't.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 
 *Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
@@ -324,7 +354,7 @@ Code that calls a function must declare everything that this function declares i
 
 Only code of the service writes its states. Everyone else reads them, and what has read them follows, as for the cells of a component. This includes `watch`.
 
-Functions of a service run in its instance. Their tasks belong to whoever called them, as #sec("async-tasks") says.
+Functions of a service run in its instance. A call of an async one that nobody awaits is a task of the service, and goes on when the caller is gone. An awaited one is a part of the caller's task (#sec("async-tasks")).
 
 == Providing services <async-provide>
 
@@ -395,9 +425,9 @@ These services are part of every target. Their functions without a body are call
 #table(
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
-  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far local time is from UTC at that moment], [Never fail],
+  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
-  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
@@ -407,7 +437,7 @@ These services are part of every target. Their functions without a body are call
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
   [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`false` if the user has cancelled it],
-  [`system`], [`platform()`: fixed when the program is built. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
+  [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
 

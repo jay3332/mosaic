@@ -4,12 +4,15 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
-use mosaic_ir::{Optimize, Program};
+use mosaic_syntax::lex;
+use mosaic_syntax::token::TokenKind;
 
 use super::Finding;
+use super::levels::{Level, Levels};
+use crate::change::is_added;
 
 /// The path of the only file.
 pub const PATH: &str = "app/main.mos";
@@ -29,6 +32,8 @@ pub struct Accepted {
     pub program: Rc<Program>,
     /// The same after all passes that make it faster.
     pub fast: Rc<Program>,
+    /// The same in all levels of the optimizer.
+    pub levels: Rc<Levels>,
     /// The file that this one was in.
     pub file: FileId,
 }
@@ -57,6 +62,20 @@ impl Checker {
     /// Checks programs. A right one has no errors and no warnings, and what comes out of the
     /// checker is well made.
     pub fn accepts(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
+        let mut results = self.accepts_together(sources);
+        if sources.len() > 1 {
+            // What an `extend int: Trait` adds is known in all files, and comes before the names of
+            // the module in another `extend int`. So such a program is asked about alone.
+            for (source, result) in sources.iter().zip(&mut results) {
+                if result.is_err() && source.lines().any(|line| line.starts_with("extend ")) {
+                    *result = Self::default().accepts_together(&[source]).remove(0);
+                }
+            }
+        }
+        results
+    }
+
+    fn accepts_together(&mut self, sources: &[&str]) -> Vec<Result<Accepted, Finding>> {
         for (i, source) in sources.iter().enumerate() {
             match self.files.get(i) {
                 Some(file) => self.project.set_file(*file, *source),
@@ -93,20 +112,28 @@ impl Checker {
                 continue;
             }
             let ready = Self::prepared(checked.program);
-            if ready.is_err() && results.iter().filter(|r| r.is_none()).count() > 1 {
-                // One of them is the reason. Each is looked at alone.
-                return (sources.iter().zip(results))
-                    .map(|(source, result)| {
-                        result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err)
-                    })
+            let open: Vec<&str> = (sources.iter().zip(&results))
+                .filter_map(|(source, result)| result.is_none().then_some(*source))
+                .collect();
+            if ready.is_err() && open.len() > 1 {
+                // One of them is the reason.
+                let (some, others) = open.split_at(open.len() / 2);
+                let mut found = self.accepts(some);
+                found.extend(self.accepts(others));
+                let mut found = found.into_iter();
+                let mut next = || found.next().expect("one for each that is open");
+                return results
+                    .into_iter()
+                    .map(|result| result.map_or_else(&mut next, Err))
                     .collect();
             }
             return (self.files.iter().zip(results))
                 .map(|(file, result)| match (result, &ready) {
                     (Some(finding), _) => Err(finding),
-                    (None, Ok((program, fast))) => Ok(Accepted {
-                        program: Rc::clone(program),
+                    (None, Ok((levels, fast))) => Ok(Accepted {
+                        program: Rc::clone(levels.plain()),
                         fast: Rc::clone(fast),
+                        levels: Rc::clone(levels),
                         file: *file,
                     }),
                     (None, Err(finding)) => Err(finding.clone()),
@@ -124,7 +151,7 @@ impl Checker {
     }
 
     /// The program as backends get it, without and with the passes that make it faster.
-    fn prepared(program: Program) -> Result<(Rc<Program>, Rc<Program>), Finding> {
+    fn prepared(program: Program) -> Result<(Rc<Levels>, Rc<Program>), Finding> {
         let valid = |program: &Program, stage, name: &str| match validate(program, stage).first() {
             Some(first) => Err(Finding::new(
                 format!("{name}: invalid IR"),
@@ -132,8 +159,6 @@ impl Checker {
             )),
             None => Ok(()),
         };
-        let mut program = program;
-        super::theme::complete(&mut program);
         valid(&program, Stage::Checked, "check")?;
         // Without a test, nothing leads to the function that does everything.
         let options = MonoOptions {
@@ -143,42 +168,19 @@ impl Checker {
         let program = mono_with(program, &options)
             .map_err(|d| Finding::new(format!("mono: {}", d.code), d.message.clone()))?;
         valid(&program, Stage::Mono, "mono")?;
-        let options = OptOptions {
-            keep_unused: options.keep_all,
-            ..OptOptions::release(Optimize::Balanced)
-        };
-        let fast = opt(program.clone(), &options);
-        valid(&fast, Stage::Mono, "opt")?;
-        Ok((Rc::new(program), Rc::new(fast)))
+        let levels = Levels::new(Rc::new(program), options.keep_all);
+        let fast = levels.get(Level::Balanced)?;
+        Ok((Rc::new(levels), fast))
     }
 
     /// What the checker says about a file, errors first, because a warning can follow from one.
     fn finding(&self, checked: &Checked, file: FileId) -> Option<Finding> {
         let source = &*self.project.sources().file(file).text;
-        // Many programs have names that nothing uses, and names are different everywhere in a
-        // program. So this one is right if it is about a name that isn't mentioned again.
-        let is_unused = move |d: &Diagnostic| {
-            let name = self.project.sources().slice(d.span);
-            let is_word = |c: char| c.is_alphanumeric() || c == '_';
-            source
-                .split(|c| !is_word(c))
-                .filter(|word| *word == name)
-                .count()
-                == 1
-        };
         let all = || {
-            // Whether children fit is a question for the prover, and the generator doesn't know the
-            // answer. Nor does it know whether something reads a variable after its last change, and it
-            // drops results.
-            let is_known = |d: &Diagnostic| match d.code {
-                "layout.overflow" | "statement.lost_change" | "statement.lost_error" => true,
-                "name.unused" => is_unused(d),
-                _ => false,
-            };
             checked
                 .diagnostics
                 .iter()
-                .filter(move |d| d.span.file == file && !is_known(d))
+                .filter(move |d| d.span.file == file && !is_foreseen(source, d))
         };
         let of = |severity| all().filter(move |d| d.severity == severity);
         let mut sorted = of(Severity::Error).chain(of(Severity::Warning)).peekable();
@@ -191,6 +193,82 @@ impl Checker {
     }
 }
 
+/// Whether the checker is right to say this about any random program, or may be.
+pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
+    let named = &source[d.span.start as usize..d.span.end as usize];
+    match d.code {
+        // Whether children fit is a question for the prover, and the generator doesn't know the
+        // answer. Nor does it know whether something reads a variable after its last change, whether
+        // the condition of a `watch` can become true, or whether a `watch` still waits after it has
+        // changed what it watches, and it drops results.
+        "layout.overflow"
+        | "statement.lost_change"
+        | "statement.lost_error"
+        | "watch.never_starts"
+        | "watch.stops_itself" => true,
+        "statement.unreachable" => is_added(named),
+        // Many programs have names that nothing uses, and names are different everywhere in a
+        // program. So this is right about a name that isn't mentioned again.
+        "name.unused" => mentions(source, named) == 1,
+        "needs.unused" => !is_needed(source, d.span.start as usize, named),
+        _ => false,
+    }
+}
+
+/// How often a name is mentioned in code. Words in texts don't count.
+fn mentions(code: &str, name: &str) -> usize {
+    mentions_after(code, name, |_| true)
+}
+
+/// The same with only those that stand after some kinds of tokens.
+fn mentions_after(code: &str, name: &str, fits: impl Fn(TokenKind) -> bool) -> usize {
+    let lexed = lex(FileId::default(), code);
+    let mut before = TokenKind::Eof;
+    let mut count = 0;
+    for token in &lexed.tokens {
+        let text = &code[token.span.start as usize..token.span.end as usize];
+        // In a text it is written `$name`.
+        let is_it = token.kind != TokenKind::StrText && text.trim_start_matches('$') == name;
+        count += usize::from(is_it && fits(before));
+        before = token.kind;
+    }
+    count
+}
+
+/// Whether the declaration around `at`, which consumes or needs a service there, mentions its name again, or calls a function of the
+/// module that needs it.
+fn is_needed(source: &str, at: usize, name: &str) -> bool {
+    // Every declaration starts at the beginning of a line, and nothing inside of it does.
+    let mut declarations = Vec::new();
+    let mut start = 0;
+    for (end, _) in source.match_indices('\n') {
+        let next = source[end + 1..].chars().next();
+        if next.is_some_and(char::is_alphabetic) {
+            declarations.push(&source[start..=end]);
+            start = end + 1;
+        }
+    }
+    declarations.push(&source[start..]);
+    let mut from = 0;
+    let own = declarations.iter().find(|text| {
+        from += text.len();
+        at < from
+    });
+    let Some(own) = own else {
+        return true;
+    };
+    // `provide name = …` doesn't use the one that is consumed.
+    mentions_after(own, name, |before| before != TokenKind::Provide) > 1
+        || declarations.iter().any(|other| {
+            let head = other.lines().next().unwrap_or_default();
+            let called = head
+                .strip_prefix("func ")
+                .and_then(|h| h.split(['(', '<']).next());
+            let needs = head.split_once(" needs {").map_or("", |(_, needs)| needs);
+            called.is_some_and(|called| mentions(own, called) > 0) && mentions(needs, name) > 0
+        })
+}
+
 /// A message without the parts of the program in it, so that messages about other programs are the
 /// same.
 fn without_names(message: &str) -> String {
@@ -199,4 +277,53 @@ fn without_names(message: &str) -> String {
         .step_by(2)
         .collect::<Vec<_>>()
         .join("`…`")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PROGRAM: &str = "func load() needs { store } {
+  store.load()
+}
+
+service queue {
+  consume store, clock
+  func wait() { await clock.sleep(1s) }
+}
+
+component App {
+  consume store, clock
+  mount { load() }
+  \"the store, ß and $size\"
+  \"ß\"
+}
+";
+
+    #[test]
+    fn words_in_texts_are_no_names() {
+        assert_eq!(mentions(PROGRAM, "ß"), 0);
+        assert_eq!(mentions(PROGRAM, "size"), 1);
+        assert_eq!(mentions(PROGRAM, "store"), 4);
+    }
+
+    #[test]
+    fn a_service_is_needed_by_what_mentions_it_or_calls_what_needs_it() {
+        let needed = |from: &str, name: &str| {
+            let start = PROGRAM.find(from).expect("it is there");
+            let at = start + PROGRAM[start..].find(name).expect("it is there");
+            is_needed(PROGRAM, at, name)
+        };
+        assert!(needed("func load", "store"));
+        assert!(!needed("service", "store"));
+        assert!(needed("service", "clock"));
+        assert!(needed("component", "store"));
+        assert!(!needed("component", "clock"));
+        let provides = "component App {\n  consume size\n  provide size = 1 { \"\" }\n}\n";
+        assert!(!is_needed(
+            provides,
+            provides.find("size").expect("it is there"),
+            "size"
+        ));
+    }
 }

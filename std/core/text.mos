@@ -12,7 +12,13 @@ export extend string {
   static intrinsic func from_chars(chars: List<char>) -> string
   /// What people see as single characters: `"👩‍👩‍👧é".graphemes()` has two items.
   intrinsic func graphemes() -> List<string>
+  /// How many cells it takes in a terminal, where `漢` and `✅` take two, and an accent on a letter none. Line breaks and tabs count as none. A few
+  /// old terminals show an emoji that is made of several characters in another width.
+  intrinsic computed cells: int
   /// Characters from `start` up to but not including `end`. Positions outside the text are moved to its ends.
+  ///
+  /// It copies them, and has to count from the beginning when there is a character outside of ASCII. To go through a long
+  /// text, take its `chars()` once. To look for something at one place, use `has`.
   intrinsic func slice(start: int, end: int = 2147483647) -> string
   /// Position of the first `part`, at or after `from`.
   intrinsic func index_of(part: string, from: int = 0) -> int?
@@ -30,11 +36,20 @@ export extend string {
   intrinsic func split(separator: string) -> List<string>
   /// Without spaces and line breaks at both ends.
   intrinsic func trim() -> string
+  /// Without spaces and line breaks at the start.
+  func trim_start() -> string {
+    let kept = "${self}|".trim()
+    return kept.slice(0, kept.count - 1)
+  }
+  /// Without spaces and line breaks at the end.
+  func trim_end() -> string = "|$self".trim().slice(1)
 
   /// True when `part` appears in it.
   func contains(part: string) -> bool = index_of(part) != none
+  /// True when `part` stands at the position `at`: `"a//b".has("//", at: 1)`.
+  func has(part: string, at: int) -> bool = at >= 0 && slice(at, saturating_add(at, part.count)) == part
   /// True when it begins with `part`.
-  func starts_with(part: string) -> bool = slice(0, part.count) == part
+  func starts_with(part: string) -> bool = has(part, at: 0)
   /// True when it ends with `part`.
   func ends_with(part: string) -> bool = count >= part.count && slice(count - part.count) == part
   /// Without `part` at the start, when it is there.

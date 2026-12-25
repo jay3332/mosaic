@@ -4,6 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::Span;
 use mosaic_ir::{Func, FuncId, Program, StructId, Ty, TyId};
+use mosaic_locale::Languages;
+use mosaic_paint::Backdrop;
 use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
 
 use crate::drawing::Images;
@@ -20,13 +22,14 @@ pub struct Cx<'a> {
     pub(crate) span: Span,
 }
 
-/// What the scene lends to the code of a `draw` or `layout` while it runs.
+/// What the scene lends to the code of a `draw`, `effect` or `layout` while it runs.
 #[derive(Default)]
 pub(crate) enum Outside<'a> {
     #[default]
     Nothing,
     Canvas(&'a mut dyn LendCanvas),
     Children(&'a mut dyn LendChildren),
+    Behind(&'a Backdrop<'a>),
 }
 
 impl Outside<'_> {
@@ -36,6 +39,7 @@ impl Outside<'_> {
             Self::Nothing => Outside::Nothing,
             Self::Canvas(canvas) => Outside::Canvas(&mut **canvas),
             Self::Children(children) => Outside::Children(&mut **children),
+            Self::Behind(behind) => Outside::Behind(behind),
         }
     }
 }
@@ -110,6 +114,11 @@ impl Cx<'_> {
         self.runtime.platform()
     }
 
+    /// The languages of the program.
+    pub fn languages(&self) -> Rc<Languages> {
+        self.runtime.languages()
+    }
+
     /// Calls a function value and gives its result. For an `async` one, that is a task.
     pub fn call(&mut self, func: &Closure, args: &mut [Value]) -> Result<Value, Trap> {
         self.runtime.call_closure(func, args, &mut self.outside)
@@ -144,6 +153,17 @@ impl Cx<'_> {
         let (mut f, mut result) = (Some(f), None);
         canvas.with(&mut |canvas| result = f.take().map(|f| f(canvas)));
         Ok(result.expect("called once"))
+    }
+
+    /// What is behind the effect whose `pixel` runs.
+    pub fn behind(&self) -> Result<&Backdrop<'_>, Trap> {
+        match &self.outside {
+            Outside::Behind(behind) => Ok(behind),
+            _ => Err(Trap::new(
+                Code::Unsupported,
+                "what is behind an effect can be used only while its `pixel` runs",
+            )),
+        }
     }
 
     /// The children of the `arrange` that runs, and the host that measuring them needs.

@@ -1,13 +1,13 @@
 //! Which parameter each argument of a call is for.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::Ty;
-use mosaic_syntax::ast::Ident;
+use mosaic_ir::{Ty, TyId};
+use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
 use super::infer::{Arg, Class, Given};
 use crate::decl::{ParamSig, Sig};
-use crate::text::{count_of, similar};
+use crate::text::{count_of, list_of_names, similar};
 
 impl<'a> Body<'_, 'a> {
     /// Finds the parameter of each argument, and gives which parameters have one.
@@ -25,7 +25,8 @@ impl<'a> Body<'_, 'a> {
         let mut moved = Vec::new();
         let mut in_place_of = None;
         let names: Vec<Symbol> = args.iter().filter_map(|a| a.name).map(|n| n.name).collect();
-        for arg in args.iter_mut() {
+        let mut late = Vec::new();
+        for (i, arg) in args.iter_mut().enumerate() {
             let param = match arg.name {
                 Some(name) => {
                     named = true;
@@ -39,23 +40,7 @@ impl<'a> Body<'_, 'a> {
                 }
                 None if named => {
                     *failed = true;
-                    let mut diagnostic = Diagnostic::error(
-                        "call.order",
-                        arg.span,
-                        "an argument without a name can't follow one with a name",
-                    );
-                    if let Some(free) = by.iter().position(Option::is_none)
-                        && sig.params[free].name != Symbol::EMPTY
-                    {
-                        let name = sig.params[free].name;
-                        diagnostic = diagnostic.fix(
-                            FixStatus::Likely,
-                            format!("name it `{name}`"),
-                            arg.span.at_start(),
-                            format!("{name}: "),
-                        );
-                    }
-                    self.report(diagnostic);
+                    late.push(i);
                     continue;
                 }
                 None => {
@@ -97,6 +82,9 @@ impl<'a> Body<'_, 'a> {
                 .argument(at, arg.name.is_some(), &sig.params[param]);
         }
         self.arguments_here(sig, given, &by);
+        if !late.is_empty() {
+            self.late_arguments(sig, args, &late, &mut by, &mut too_many);
+        }
         if let Some(place) = in_place_of {
             self.misplaced(sig, place, &moved);
         }
@@ -148,16 +136,74 @@ impl<'a> Body<'_, 'a> {
                 ),
                 None => given.name,
             };
-            self.report(
-                Diagnostic::error(
-                    "call.arguments",
-                    at,
-                    format!("`{}` also needs {shown}", sig.name),
-                )
-                .label(missing[0].span, "declared here"),
+            let mut diagnostic = Diagnostic::error(
+                "call.arguments",
+                at,
+                format!("`{}` also needs {shown}", sig.name),
             );
+            // Some are part of the language.
+            if missing[0].span != Span::default() {
+                diagnostic = diagnostic.label(missing[0].span, "declared here");
+            }
+            self.report(diagnostic);
         }
         by.iter().map(Option::is_some).collect()
+    }
+
+    /// Reports the arguments without a name that follow one with a name, and names all of them at once.
+    fn late_arguments(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        late: &[usize],
+        by: &mut [Option<Span>],
+        too_many: &mut Vec<Span>,
+    ) {
+        let mut named = Vec::new();
+        let mut last = None;
+        for (i, arg) in args.iter_mut().enumerate() {
+            if !late.contains(&i) {
+                last = arg.param.or(last);
+                continue;
+            }
+            // Most likely it has the name of its parameter, or its place behind the argument before.
+            let next = last.map_or(0, |last| last + 1);
+            let free = (next..by.len()).chain(0..next);
+            let mut free = free.filter(|p| by[*p].is_none()).peekable();
+            let first = free.peek().copied();
+            let is_lambda = matches!(self.class_of(arg.value), Class::Lambda);
+            let meant = free.find(|p| match arg.value.kind {
+                ast::ExprKind::Name(name) => sig.params[*p].name == name,
+                _ => is_lambda && self.takes_function(&sig.params[*p]),
+            });
+            let Some(param) = meant.or(first) else {
+                too_many.push(arg.span);
+                continue;
+            };
+            by[param] = Some(arg.span);
+            // A value has a type of its own, and may be for another parameter.
+            if arg.class != Class::Plain {
+                arg.param = Some(param);
+            }
+            last = Some(param);
+            named.push((arg.span, sig.params[param].name));
+        }
+        let Some((first, _)) = named.first() else {
+            return;
+        };
+        let message = match named.len() {
+            1 => "an argument without a name can't follow one with a name",
+            _ => "arguments without a name can't follow one with a name",
+        };
+        let diagnostic = Diagnostic::error("call.order", *first, message);
+        let diagnostic = name_them(diagnostic, &named);
+        self.report(diagnostic);
+    }
+
+    /// Whether a lambda can be the argument for a parameter.
+    fn takes_function(&self, param: &ParamSig) -> bool {
+        let ty = self.c.below_optionals(param.ty);
+        matches!(self.c.kind(ty), Ty::Func { .. } | Ty::Param(..) | Ty::Error)
     }
 
     /// For a lambda in the place of a parameter that isn't a function: a later one that is, and that must be given.
@@ -171,18 +217,81 @@ impl<'a> Body<'_, 'a> {
         if !matches!(self.class_of(arg.value), Class::Lambda) {
             return None;
         }
-        let takes = |param: &ParamSig| {
-            let ty = self.c.below_optionals(param.ty);
-            matches!(self.c.kind(ty), Ty::Func { .. } | Ty::Param(..) | Ty::Error)
-        };
-        if takes(&sig.params[at]) {
+        if self.takes_function(&sig.params[at]) {
             return None;
         }
         let mut later = sig.params.iter().enumerate().skip(at + 1);
         let is_free = |p: &ParamSig| p.name != Symbol::EMPTY && !names.contains(&p.name);
         later
-            .find(|(_, p)| !p.has_default && is_free(p) && takes(p))
+            .find(|(_, p)| !p.has_default && is_free(p) && self.takes_function(p))
             .map(|(i, _)| i)
+    }
+
+    /// Says in one message that some arguments stand in another order than the parameters, if each of them fits just one of
+    /// the others' places: `Border(2px, color.text)`, as in CSS. `marks` is where the messages about the arguments start.
+    pub(super) fn other_order(
+        &mut self,
+        sig: &Sig,
+        args: &[Arg<'a>],
+        types: &[TyId],
+        marks: usize,
+    ) {
+        let messages = &self.c.diagnostics[marks..];
+        let is_wrong =
+            |d: &Diagnostic, arg: &Arg| d.code == "type.mismatch" && d.span == arg.value.span;
+        let wrong = args.iter().filter(|arg| {
+            arg.name.is_none() && arg.param.is_some() && messages.iter().any(|d| is_wrong(d, arg))
+        });
+        let wrong: Vec<&Arg> = wrong.collect();
+        if !(2..=4).contains(&wrong.len()) {
+            return;
+        }
+        let places: Vec<usize> = wrong.iter().filter_map(|arg| arg.param).collect();
+        // For each argument, the only one of these places that it fits.
+        let mut right = Vec::new();
+        for arg in &wrong {
+            let found = self.quietly_expr(arg.value).ty;
+            if self.c.has_error(found) {
+                return;
+            }
+            let mut fits = places.iter().filter(|p| self.fits(found, types[**p]));
+            let (Some(place), None) = (fits.next().copied(), fits.next()) else {
+                return;
+            };
+            if right.contains(&place) {
+                return;
+            }
+            right.push(place);
+        }
+        let spans: Vec<Span> = wrong.iter().map(|arg| arg.value.span).collect();
+        let edits = places.iter().zip(&spans).filter_map(|(place, span)| {
+            let from = right.iter().position(|p| p == place)?;
+            Some(Edit {
+                span: *span,
+                text: self.c.text(spans[from]).to_owned(),
+            })
+        });
+        let edits = edits.collect();
+        let mut names = places.clone();
+        names.sort_unstable();
+        let names = names.iter().map(|p| format!("`{}`", sig.params[*p].name));
+        let names: Vec<String> = names.collect();
+        let message = match &names[..] {
+            [first, second] => format!("`{}` takes {first} before {second}", sig.name),
+            _ => format!("`{}` takes {} in this order", sig.name, names.join(", ")),
+        };
+        let mut place = 0;
+        self.c.diagnostics.retain(|d| {
+            place += 1;
+            place <= marks || !(d.code == "type.mismatch" && spans.contains(&d.span))
+        });
+        self.report(
+            Diagnostic::error("type.mismatch", spans[0], message).fix_edits(
+                FixStatus::Certain,
+                "put them in this order",
+                edits,
+            ),
+        );
     }
 
     /// Reports an argument that stands in the place of another parameter, and names it and those after it.
@@ -242,4 +351,21 @@ impl<'a> Body<'_, 'a> {
         }
         self.report(diagnostic);
     }
+}
+
+/// The fix that writes the names of arguments in front of them.
+pub(super) fn name_them(diagnostic: Diagnostic, named: &[(Span, Symbol)]) -> Diagnostic {
+    if named.is_empty() || named.iter().any(|(_, name)| *name == Symbol::EMPTY) {
+        return diagnostic;
+    }
+    let names = list_of_names(named.iter().map(|(_, name)| name));
+    let title = match named.len() {
+        1 => format!("name it {names}"),
+        _ => format!("name them {names}"),
+    };
+    let edits = named.iter().map(|(at, name)| Edit {
+        span: at.at_start(),
+        text: format!("{name}: "),
+    });
+    diagnostic.fix_edits(FixStatus::Likely, title, edits.collect())
 }

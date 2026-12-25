@@ -5,7 +5,35 @@ mod common;
 use std::process::Command;
 
 use mosaic_locale::data::{self, Use};
-use mosaic_locale::{DateStyle, Locale};
+use mosaic_locale::{DateStyle, Languages, Locale, decimal};
+
+/// Every function of the standard library that needs languages.
+const ALL: &[&str] = &[
+    "ago_text",
+    "compact_text",
+    "date_text",
+    "dates_text",
+    "days_ago_text",
+    "duration_text",
+    "list_text",
+    "locale_first_weekday",
+    "locale_has_24_hours",
+    "locale_is_weekend",
+    "locale_name",
+    "locale_right_to_left",
+    "locale_tag",
+    "moment_text",
+    "money_digits",
+    "money_text",
+    "month_text",
+    "number_text",
+    "percent_text",
+    "read_number",
+    "time_text",
+    "times_text",
+    "unit_text",
+    "weekday_text",
+];
 
 /// What both are asked, for each language and region.
 fn keys() -> Vec<String> {
@@ -128,6 +156,12 @@ fn browsers_get_the_same_texts() {
         eprintln!("skipped: there is no Node");
         return;
     }
+    // Rules and lines about regions, for a program that calls everything.
+    let program = |tag: &str| {
+        let own = tag.split("-u-").next().unwrap();
+        let packed = data::packed(&[own], ALL, &[]);
+        [&packed.rules, &packed.regions, "\u{1}", own].concat()
+    };
     let uses = [
         Use::Plural,
         Use::Places,
@@ -165,14 +199,10 @@ fn browsers_get_the_same_texts() {
         .iter()
         .map(|tag| data::pack(tag, &uses).unwrap())
         .collect();
-    let input = [
-        keys.join("\t"),
-        tags.iter()
-            .zip(&tables)
-            .map(|(tag, table)| [tag, "\n", table].concat())
-            .collect::<Vec<_>>()
-            .join("\0"),
-    ];
+    let programs = tags.iter().zip(&tables);
+    let programs = programs.map(|(tag, table)| [tag, "\u{1}", &program(tag), "\n", table].concat());
+    let mut input = vec!["texts".to_string(), keys.join("\t")];
+    input.extend(programs);
     let output = common::node(&node, "web.mjs", &input.join("\0"));
     let mut lines = output.lines();
     for (tag, table) in tags.iter().zip(&tables) {
@@ -187,4 +217,233 @@ fn browsers_get_the_same_texts() {
     }
     assert_eq!(lines.next(), None);
     println!("{} texts are the same", keys.len() * tags.len());
+}
+
+/// Which language somebody gets, what languages are called, and the functions as the standard library calls them, also with days and
+/// times that don't exist.
+#[test]
+fn browsers_choose_the_same_languages() {
+    let node = common::node_name();
+    if Command::new(&node).arg("--version").output().is_err() {
+        eprintln!("skipped: there is no Node");
+        return;
+    }
+    let all: Vec<&str> = data::languages().collect();
+    let programs: &[&[&str]] = &[
+        &["en"],
+        &["de", "en"],
+        &["en-GB", "en", "pt-BR", "pt-PT", "es-419", "es"],
+        &["pt-PT"],
+        &["zh-Hant", "zh-Hans", "sr-Latn", "sr", "ar"],
+        &["tlh"],
+        &all,
+    ];
+    let mut wanted: Vec<String> = common::tags();
+    for tag in [
+        "",
+        "C",
+        "POSIX",
+        "de_DE.UTF-8@euro",
+        "zh_TW",
+        "zh-hant-hk",
+        "yue-HK",
+        "zh-yue-HK",
+        "sh",
+        "sr-ME",
+        "iw-IL",
+        "gsw-CH",
+        "nb",
+        "no-NO",
+        "tl",
+        "de-CH-1996",
+        "sl-rozaj-IT",
+        "en-u-hc-h23",
+        "en-US-u-fw-mon-hc-h23",
+        "DE-u-fw-sun-rg-atzzzz",
+        "pt-PT-u-rg-frzzzz",
+        "es-419",
+        "es-XX",
+        "fr-JP",
+        "x-klingon",
+        "de-é",
+    ] {
+        wanted.push(tag.into());
+    }
+
+    let mut input = vec!["programs".to_string()];
+    let mut expected = Vec::new();
+    for (i, tags) in programs.iter().enumerate() {
+        let packed = data::packed(tags, ALL, &["km", "c"]);
+        let tables: Vec<_> = (packed.tables.iter())
+            .map(|(tag, table)| (tag.clone().into(), &*table.clone().leak()))
+            .collect();
+        let languages = Languages::new(packed.rules.clone(), tables);
+        let mut calls = Vec::new();
+        macro_rules! ask {
+            ($name:literal, $tag:expr, [$($arg:expr),*], $answer:expr) => {{
+                let args: &[String] = &[$(format!("{:?}", $arg)),*];
+                let args: String = args.iter().map(|arg| [",", arg].concat()).collect();
+                calls.push(format!("[{:?},{:?}{args}]", $name, $tag));
+                expected.push((format!("{:?} {}", tags, calls.last().unwrap()), $answer.to_string()));
+            }};
+        }
+        for tag in &wanted {
+            ask!("localeTag", tag, [], languages.locale_tag(tag));
+            ask!("localeName", tag, [], languages.locale_name(tag));
+        }
+        let some = [
+            "en",
+            "de-AT",
+            "ar-EG",
+            "pt-FR",
+            "zh-TW",
+            "hi",
+            "en-u-hc-h23",
+        ];
+        for tag in some.iter().take(if i > 3 { 7 } else { 3 }) {
+            for (y, m, d) in [
+                (2026, 12, 24),
+                (2026, 2, 31),
+                (2026, 13, 40),
+                (2026, 0, -5),
+                (-44, 3, 15),
+                (99999, 1, 1),
+            ] {
+                for style in 0..11 {
+                    ask!(
+                        "dateText",
+                        tag,
+                        [y, m, d, style],
+                        languages.date_text(y, m, d, style, tag)
+                    );
+                }
+                ask!(
+                    "datesText",
+                    tag,
+                    [y, m, d, 2026, 12, 40, 1],
+                    languages.dates_text(y, m, d, 2026, 12, 40, 1, tag)
+                );
+                ask!(
+                    "momentText",
+                    tag,
+                    [y, m, d, 25, 61, 0],
+                    languages.moment_text(y, m, d, 25, 61, 0, tag)
+                );
+                for seconds in [0.0, -0.5, 59.9, -7200.9, 1e300, f64::MIN, -4e6] {
+                    ask!(
+                        "agoText",
+                        tag,
+                        [seconds, y, m, d, 2026, 12, 24, 0],
+                        languages.ago_text(seconds, y, m, d, 2026, 12, 24, 0, tag)
+                    );
+                }
+                ask!(
+                    "daysAgoText",
+                    tag,
+                    [y, m, d, 2026, 12, 24, 1],
+                    languages.days_ago_text(y, m, d, 2026, 12, 24, 1, tag)
+                );
+            }
+            for ms in [
+                0.0,
+                0.4,
+                0.5,
+                -0.4,
+                -1.5,
+                999.5,
+                9950.0,
+                5.4e6,
+                -3.6e6,
+                1e18,
+                f64::MAX,
+            ] {
+                for units in [-1, 0, 1, 2, 9] {
+                    ask!(
+                        "durationText",
+                        tag,
+                        [ms, units, 1],
+                        languages.duration_text(ms, units, 1, tag)
+                    );
+                }
+            }
+            for (hour, minute) in [(0, 0), (12, 5), (24, 60), (-1, -1), (18, 30)] {
+                ask!(
+                    "timeText",
+                    tag,
+                    [hour, minute, 61, true],
+                    languages.time_text(hour, minute, 61, true, tag)
+                );
+                ask!(
+                    "timesText",
+                    tag,
+                    [9, 0, hour, minute],
+                    languages.times_text(9, 0, hour, minute, tag)
+                );
+            }
+            for month in [-1, 0, 1, 12, 13] {
+                ask!(
+                    "monthText",
+                    tag,
+                    [month, 2],
+                    languages.month_text(month, 2, tag)
+                );
+            }
+            ask!(
+                "listText",
+                tag,
+                [["A", "I \"b\"", "iglesia"], true],
+                languages.list_text(&["A", "I \"b\"", "iglesia"], true, tag)
+            );
+            ask!(
+                "unitText",
+                tag,
+                ["3", "c", 0],
+                languages.unit_text("3", "c", 0, tag)
+            );
+            ask!(
+                "unitText",
+                tag,
+                ["3", "none", 0],
+                languages.unit_text("3", "none", 0, tag)
+            );
+        }
+        for currency in ["EUR", "JPY", "KWD", "XYZ", ""] {
+            ask!("moneyDigits", currency, [], Locale::money_digits(currency));
+        }
+        for value in [
+            0.0,
+            -0.0004,
+            2.5,
+            1.0005,
+            1e21,
+            -1.5e300,
+            1e-7,
+            0.1 + 0.2,
+            1234.5678,
+        ] {
+            for digits in [-1, 0, 3, 200] {
+                ask!("decimal", "", [value, digits], decimal(value, digits));
+            }
+        }
+        let tables: String = (packed.tables.iter())
+            .map(|(tag, table)| ["\u{1}", tag, "\n", table].concat())
+            .collect();
+        input.push(
+            [
+                &calls.join("\t"),
+                "\u{1}",
+                &packed.rules,
+                &packed.regions,
+                &tables,
+            ]
+            .concat(),
+        );
+    }
+    let output = common::node(&node, "web.mjs", &input.join("\0"));
+    let mut lines = output.lines();
+    for (call, answer) in &expected {
+        assert_eq!(lines.next().unwrap(), answer, "{call}");
+    }
+    assert_eq!(lines.next(), None);
+    println!("{} answers are the same", expected.len());
 }

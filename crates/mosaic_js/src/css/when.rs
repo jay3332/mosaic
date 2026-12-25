@@ -1,5 +1,7 @@
 //! Conditions in a form that selectors and queries can express: one of several lists of facts, all of which hold.
 
+use std::collections::HashSet;
+
 use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
 
@@ -163,6 +165,14 @@ impl When {
         }
     }
 
+    /// Whether it can only hold while the other one does. `false` if that can't be seen.
+    pub fn is_within(&self, other: &Self) -> bool {
+        let covers = |all: &All, more: &All| more.iter().all(|term| says(all, term));
+        self.0
+            .iter()
+            .all(|all| other.0.iter().any(|more| covers(all, more)))
+    }
+
     pub fn not(&self) -> Self {
         let mut out = Self::always();
         for all in &self.0 {
@@ -250,6 +260,59 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 }
 
 /// The part that two ranges have in common.
+/// More sets of conditions than this aren't looked at.
+const MOST_SETS: usize = 1500;
+
+/// Conditions that hold together: their numbers, and when they all do.
+pub(crate) type Together = (Vec<usize>, When);
+
+/// The sets of conditions that can hold together, each with all others that then hold too, the empty one first. What can be true while the program runs is
+/// one of them. `is_next` says whether a condition matters for some that hold. Those for which it doesn't are left out.
+pub(crate) fn together(whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool) -> Vec<Together> {
+    let mut all: Vec<Together> = vec![(Vec::new(), When::always())];
+    let mut seen: HashSet<Vec<usize>> = HashSet::new();
+    let mut done = 0;
+    while done < all.len() {
+        let (on, when) = all[done].clone();
+        for i in (0..whens.len()).filter(|i| !on.contains(i)) {
+            if !on.is_empty() && !is_next(&on, i) {
+                continue;
+            }
+            let both = when.clone().and(&whens[i]);
+            if both.is_never() {
+                continue;
+            }
+            let mut next = on.clone();
+            next.push(i);
+            while let Some(more) = (0..whens.len())
+                .find(|j| !next.contains(j) && is_next(&next, *j) && both.is_within(&whens[*j]))
+            {
+                next.push(more);
+            }
+            next.sort_unstable();
+            if all.len() < MOST_SETS && seen.insert(next.clone()) {
+                all.push((next, both));
+            }
+        }
+        done += 1;
+    }
+    all
+}
+
+/// Whether something is true whenever all of this is.
+fn says(all: &All, term: &Term) -> bool {
+    let is_in = |a: &Widths, b: &Widths| a.from >= b.from && a.below <= b.below;
+    all.iter().any(|t| match (&t.fact, &term.fact) {
+        _ if t.holds != term.holds => false,
+        (Fact::Window(a), Fact::Window(b)) => is_in(a, b),
+        (Fact::Container(one, a), Fact::Container(other, b)) => one == other && is_in(a, b),
+        (Fact::Parent(one, a), Fact::Parent(other, b)) if t.holds => {
+            one == other && b.iter().all(|term| says(a, term))
+        }
+        (one, other) => one == other,
+    })
+}
+
 fn both(a: Widths, b: Widths) -> Widths {
     Widths {
         from: a.from.max(b.from),
@@ -403,6 +466,54 @@ mod tests {
         assert_eq!(small.clone().or(large.clone()).not(), window(600.0, 1200.0));
         assert!(small.clone().or(small.not()).0.len() == 2);
         assert!(window(5.0, 5.0).is_never());
+    }
+
+    #[test]
+    fn one_is_within_another() {
+        let state = |state| When::fact(Fact::State(state));
+        let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
+        let window = |from, below| When::fact(Fact::Window(Widths { from, below }));
+        let both = hovered.clone().and(&pressed);
+        assert!(both.is_within(&hovered) && !hovered.is_within(&both));
+        assert!(both.is_within(&hovered.clone().or(window(0.0, 5.0))));
+        assert!(window(2.0, 3.0).is_within(&window(1.0, 3.0)));
+        assert!(!window(2.0, 3.0).is_within(&window(2.0, 2.5)));
+        assert!(!hovered.not().is_within(&hovered));
+        // Of the view around.
+        let inside = |when: &When| when.seen_inside(1, false);
+        assert!(inside(&both).is_within(&inside(&hovered)));
+        assert!(!inside(&hovered).is_within(&hovered));
+        assert!(When::never().is_within(&pressed) && !When::always().is_within(&pressed));
+    }
+
+    #[test]
+    fn some_conditions_hold_together() {
+        let window = |below| {
+            let from = f32::NEG_INFINITY;
+            When::fact(Fact::Window(Widths { from, below }))
+        };
+        let state = |state| When::fact(Fact::State(state));
+        let hovered = state(Interaction::Hovered);
+        let sets = |whens: &[When], is_next: &dyn Fn(&[usize], usize) -> bool| {
+            let sets = together(whens, is_next).into_iter();
+            sets.map(|(on, _)| on).collect::<Vec<_>>()
+        };
+        // What is narrower than 200 is also narrower than 500.
+        let whens = [window(500.0), window(200.0), hovered.clone()];
+        assert_eq!(
+            sets(&whens, &|_, _| true),
+            [&[][..], &[0], &[0, 1], &[2], &[0, 2], &[0, 1, 2]]
+        );
+        // Being hovered has nothing to do with the others.
+        let apart = sets(&whens, &|on, i| (i == 2) == on.contains(&2));
+        assert_eq!(apart, [&[][..], &[0], &[0, 1], &[2]]);
+        assert_eq!(
+            sets(&[hovered.clone(), hovered.not()], &|_, _| true),
+            [&[][..], &[0], &[1]]
+        );
+        // Each follows from the next one, so there are few sets and not 2^40.
+        let many: Vec<When> = (0..40).map(|i| window(900.0 - i as f32)).collect();
+        assert_eq!(together(&many, &|_, _| true).len(), 41);
     }
 
     #[test]

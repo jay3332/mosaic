@@ -45,7 +45,7 @@ A flag of the node says whether it is in a list, so a list never has a node twic
 1. `sweep`. Deliver events that are waiting. `motion::advance`. `Host::settle` if a timer is due.
 2. Repeat, at most 100 times:
    1. `arrange`: styles, paragraphs, layout, heights of lazy items, scrolls, `Host::items`, sticky views, layers, until nothing is noted anymore. Layout calls `Host::arrange`.
-   2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame.
+   2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame: `again` says that it was, and a host that knows more about who uses which side of the size decides itself what waits for the next frame.
    3. `Host::mounted`. If it changed something, start again.
    4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again. Looking under the pointer stops after 3 times: a view that moves away when it is hovered would never come to an end. `input::keep_states` makes the states agree with what was told last.
 3. `motion::after_layout`, and `arrange` once more for what it changed.
@@ -59,12 +59,12 @@ A flag of the node says whether it is in a list, so a list never has a node twic
 - **No recursion.** Trees can be 10,000 deep. Walks have a stack of their own; `Scene::work` is memory for that.
 - **`remember(ix)` comes first.** Call it before changing the look, the transition, the offset of a scroll or the place of a layer of a node. It keeps how the node was painted last (`Old`), and `present` needs that to find what to paint again. Then change it, and call `mark_paint` with the reason: `REPAINT` if only what the node paints itself differs, `MOVED` if everything inside is affected.
 - **Boxes come from layout alone.** `Node::rect` is relative to the parent, in px, without scrolling, sticking or transforms. `geometry()` adds those. `Node::shown` is the box in the last picture. A child that a `layout` didn't place has the box `NOWHERE` and isn't shown; `Node::was_placed` says how that was in the last picture.
-- **Whole pixels are found in one place**, `place.rs`: the edges of boxes are added up in px and rounded last, so neighbors always meet. Scrolled content moves by whole pixels, so moved pixels are the same as painted ones. (Edges of turned and scaled views may differ by 1 of 255, since they aren't on whole pixels.)
+- **Whole pixels are found in one place**, `place.rs`: the edges of boxes are added up in px and rounded last, so neighbors always meet. Scrolled content moves by whole pixels, so moved pixels are the same as painted ones. (Edges of turned and scaled views may differ by 1 of 255, since they aren't on whole pixels, and blurs of 6 pixels or more by 3, since the painter calculates them with larger pixels.)
 - **Painting a part gives the same pixels as painting everything.** Only blurred backdrops need what is around them, which `include_backdrops` adds to the damage. Each damage rectangle has to be painted with one call of `paint`.
-- **`Node::over`** says how far a node and what is inside it paint beyond its box. It may be too large, never too small: painting skips what is outside the damage by it.
+- **`Node::over`** says how far a node and what is inside it paint beyond its box. It may be too large, never too small: painting skips what is outside the damage by it. So a box that only touches an edge has to be skipped by itself, or a turned edge would show something of it.
 - **Shared values are never written.** Looks, layout styles and inherited values are `Rc`s that many nodes have. A node gets its own only if a slot, a transition or a font asks for it.
 - **Values depend on what is around a node**, so nothing is computed before it is in the tree, and everything again after it moved to another parent. Parents come first in `restyle`.
-- **Layers** are painted in the order in which they came into the tree, above the window. `z` only counts among siblings. Layers aren't part of their parent's layout.
+- **Layers** are painted above the window, in the order of their `z`, and with the same one in the order in which they were made. `Scene::order_layers` keeps `layers` in this order. The `z` of all other views only counts among siblings. Layers aren't part of their parent's layout.
 - **Hosts may do anything** in the methods that give them the scene, except calling `frame` or `input`. After calling one, look nodes up again by `NodeId`; an index may be gone.
 - An `f32` from outside may be NaN or infinite. It is cleaned up where it comes in.
 
@@ -83,8 +83,8 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 | `detached(ix)` | `scene.rs`, for each node with state that leaves the tree | Its state goes, but presses and the focus wait to see whether it comes back in the same turn |
 | `after_layout()` | `frame`, step 2.4, up to 3 times | Hover, the focus and `pressed` may have to change without input, and long presses are due |
 | `next()` | end of `frame` | When something happens without input: long presses, hints, bars that fade |
-| `wants_focus(ix)` | `restyle.rs`, for a new view with `autofocus` | `after_layout` gives it the focus if nobody else asked for it |
-| `held_children(ix)` | `lazy.rs` | Items that stay though they are out of sight, since they are pressed or have the focus |
+| `wants_focus(ix)` | `restyle.rs`, for a new view with `autofocus` | `after_layout` gives it the focus if nobody else asked for it, or the first view inside that can have it |
+| `held_children(ix)` | `lazy.rs` | Items that stay though they are out of sight, since the focus, a press, a gesture or the start of a drag is in them |
 | `layer_is_open(ix)` | `layer.rs`, while layers are placed | Whether a `hover_only` layer is shown. `layers_stale` is set when the answer changes |
 | `update_bars()` | `frame`, before `present` | How bars look now, and what has to be painted for that |
 | `over_scroll(ix, out)` | `present.rs`, before pixels of a scroll are moved | Areas that `paint_over` paints and that must not move along |
@@ -100,7 +100,7 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 
 **Scrolling** (`wheel.rs`) offers a movement to the innermost scroll that can still move that way, and what it leaves over to the next around it. A finger pulls a scroll beyond its end; `motion::fling` takes it from there. Bars are drawn over the content, 4 px thick in the color of the text, or 8 px while the pointer is at that edge.
 
-`hit` finds the view at a point, without a list of boxes: it takes the layers from the front to the back, goes through each in the order in which it is painted, and leaves out what `Node::over` says is elsewhere.
+`hit` finds the view at a point, without a list of boxes: it takes the layers from the front to the back, goes through each in the order in which it is painted, and leaves out what `Node::over` says is elsewhere and what is `inert`, with the layers in it.
 
 `tests/input/random.rs` compares hits with the pixels, plays random input to handlers that change the tree, and checks that what each view hears makes sense: no `pointer_up` without `pointer_down`, no drag without an end, `hover` and `focus` in turn.
 
@@ -224,7 +224,8 @@ A program that is only for terminals leaves out the features `shaping`, `fonts` 
 - `Host::arrange` gets the limits as a `Size` with `UNLIMITED` for no limit, and passes itself on to `ArrangeCx`.
 - `Host::image_wanted` and `set_image` bring pictures; `take_asks` gives what only the platform can do.
 - `set_system` says whose key bindings and habits text editing has. `Input::Select` is for input methods that move the caret, and `TextInputState` has the text around it for them. `selection` and `select` are for everyone else.
-- `set_items`, `splice_items` and `items` are for lazy containers. `splice_items` says where items came and went, so that what is visible stays in place.
+- `set_items`, `splice_items`, `name_items`, `items` and `held` are for lazy containers. `splice_items` says where items came and went, so that what is visible stays in place. `Host::items` gets the ranges of all items that have to exist: those near the visible part, and each that is held by the focus or a press, however far away. The children are always in the order of the list. When a host has made or removed some, `name_items` says which item each child is.
+- `take_places` gives the addresses that begin with `/` of links that were followed. The host gives them to `router.push`, each in a turn, after everything that it tells the scene. The rest of `Ask::Open` is for the system.
 
 ## Tests and measurements
 

@@ -32,7 +32,8 @@ impl Drawer<'_> {
             if self.look.depth <= Depth::Ansi {
                 lines.widths = lines.widths.map(|w| if w > 0.0 { w.max(2.0) } else { w });
             }
-            return self.draw_border(area, &lines, color);
+            lines.colors = [color; 4];
+            return self.draw_border(area, &lines);
         }
         if height == 1 && width <= 3 {
             // Too small for marks inside.

@@ -1,7 +1,9 @@
 //! Values, types, arguments and everything else that the checker knows by name.
 
-use mosaic_base::Symbol;
-use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter};
+use std::collections::HashSet;
+
+use mosaic_base::{FileId, Symbol};
+use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{Item, ItemKind, Member, MemberKind};
 use mosaic_syntax::token::TokenKind;
@@ -12,7 +14,22 @@ use super::place::{Place, Probe};
 use super::{List, color_of};
 use crate::analysis::Analysis;
 use crate::declared::{item_at, name_of};
+use crate::facts;
 use crate::theme::Look;
+
+/// Types that most declarations are made of.
+const USUAL_TYPES: &[&str] = &["string", "int", "bool", "float", "List", "Map"];
+
+/// Components that most views are made of.
+const USUAL_VIEWS: &[&str] = &[
+    "Text",
+    "Row",
+    "Column",
+    "Button",
+    "Icon",
+    "Image",
+    "TextField",
+];
 
 impl List<'_> {
     /// All names that the checker has found for the place.
@@ -24,7 +41,7 @@ impl List<'_> {
         let look = Look::of(&self.probe.project);
         let before = self.before_dot();
         for choice in &choices {
-            if self.is_wrong(choice) {
+            if self.is_wrong(&analysis, choice) {
                 continue;
             }
             let kind = Kind::of(choice.kind, choice.origin);
@@ -48,6 +65,9 @@ impl List<'_> {
             if entry.color.is_some() {
                 entry.kind = Kind::Color;
             }
+            if choice.kind == ChoiceKind::Fact {
+                entry.docs = facts::docs(choice.name.as_str()).map(str::to_owned);
+            }
             entry.insert = self.call_of(&analysis, choice);
             self.entries.push(entry);
         }
@@ -67,8 +87,21 @@ impl List<'_> {
     }
 
     /// Whether something that has a name in the place makes no sense there.
-    fn is_wrong(&self, choice: &Choice) -> bool {
+    fn is_wrong(&self, analysis: &Analysis, choice: &Choice) -> bool {
+        if choice.kind == ChoiceKind::Other {
+            // They have a name, but aren't values.
+            let item = choice.definition.and_then(|id| item_of(analysis, id));
+            if item
+                .is_some_and(|item| matches!(item.kind, ItemKind::App(_) | ItemKind::Template(_)))
+            {
+                return true;
+            }
+        }
+        let before = self.probe.around.before.map(|token| token.kind);
         match self.place {
+            Place::Value if before == Some(TokenKind::Render) => {
+                !matches!(choice.kind, ChoiceKind::Component | ChoiceKind::Module)
+            }
             Place::Service => !matches!(
                 choice.kind,
                 ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module
@@ -89,11 +122,19 @@ impl List<'_> {
             Origin::Module => 20,
             Origin::Library => 30,
         };
-        // Nothing begins with a group of tokens but a value.
-        if choice.kind == ChoiceKind::Group
-            && matches!(self.place, Place::Statement { .. } | Place::Member(_))
-        {
-            rank += 40;
+        // Nothing begins with a group of tokens but a value. Where a token fits, all of them are offered with their groups.
+        if choice.kind == ChoiceKind::Group {
+            return match self.place {
+                Place::Statement { .. } | Place::Member(_) => 40,
+                _ => 24,
+            };
+        }
+        if choice.origin == Origin::Library {
+            rank -= match self.place {
+                Place::Type if USUAL_TYPES.contains(&choice.name.as_str()) => 15,
+                _ if in_view && USUAL_VIEWS.contains(&choice.name.as_str()) => 2,
+                _ => 0,
+            };
         }
         if in_view {
             rank += match choice.kind {
@@ -104,13 +145,18 @@ impl List<'_> {
                     _ => 25,
                 },
             };
-        }
-        if let (Some(wanted), Some(ty)) = (self.here.wanted, choice.ty) {
-            let is_type = matches!(choice.kind, ChoiceKind::Type | ChoiceKind::Trait);
-            rank += match fits(analysis, ty, wanted) {
-                true if !is_type => -30,
-                // Its members can still fit.
-                _ => 5,
+        } else if let Some(wanted) = self.here.wanted.filter(|ty| *ty != TypeTable::VIEW) {
+            rank += match choice.ty {
+                // A struct is made by calling its name. Of others, members can still fit.
+                _ if choice.kind == ChoiceKind::Type => {
+                    match is_named(analysis, wanted, choice.name) {
+                        true => -30,
+                        false => 5,
+                    }
+                }
+                Some(ty) if choice.kind != ChoiceKind::Trait && fits(analysis, ty, wanted) => -30,
+                Some(_) => 5,
+                None => 0,
             };
         }
         rank
@@ -133,6 +179,10 @@ impl List<'_> {
         };
         match choice.kind {
             ChoiceKind::Case { payload: true } => has_call(None),
+            // `inside(v)`
+            ChoiceKind::Fact if self.place == &Place::Dot && facts::call(name).is_some() => {
+                has_call(None)
+            }
             ChoiceKind::Func => {
                 // Where a function is expected, it isn't called.
                 let wanted = self.here.wanted.map(|ty| below(analysis, ty));
@@ -183,7 +233,8 @@ impl List<'_> {
         let look = Look::of(&self.probe.project);
         let text = self.question.text();
         let param = self.param_name();
-        for (i, choice) in std::mem::take(&mut self.here.implied).iter().enumerate() {
+        let is_many = self.here.implied.len() > 40;
+        for choice in &std::mem::take(&mut self.here.implied) {
             let name = choice.name.as_str();
             let mut entry = Entry::new(
                 format!(".{name}"),
@@ -191,7 +242,8 @@ impl List<'_> {
                 -10,
             );
             entry.filter = Some(name.to_owned());
-            entry.rank += i32::from(i >= 40);
+            // One of many, such as an icon, is less likely than what has only a few possibilities.
+            entry.rank += i32::from(is_many) * 14;
             // Functions that make a value are needed much less often than cases and constants.
             entry.rank += i32::from(choice.kind == ChoiceKind::Func) * 25;
             entry.definition = choice.definition;
@@ -340,10 +392,11 @@ impl List<'_> {
         let Some(analysis) = self.analysis.clone() else {
             return;
         };
+        let (project, file) = (&analysis.project, self.question.file());
         let own = of
             .filter(|name| *name != "View")
-            .and_then(|name| component_called(&analysis, name));
-        let every = component_called(&analysis, Symbol::new("View"));
+            .and_then(|name| component_called(project, file, name));
+        let every = component_called(project, file, Symbol::new("View"));
         for (i, item) in [own, every].into_iter().enumerate() {
             for (name, ty, member) in item.into_iter().flat_map(properties_of) {
                 if name == "children" {
@@ -358,8 +411,31 @@ impl List<'_> {
         }
     }
 
-    /// Templates for a component.
-    pub fn templates(&mut self, of: Option<Symbol>) {
+    /// Whether a module that can be seen from here has templates only for the component that is called.
+    pub fn has_templates(&self) -> bool {
+        let (project, own) = (&self.probe.project, self.question.file());
+        let Some(call) = &self.here.call else {
+            return false;
+        };
+        let name = project.sources().slice(call.name);
+        let name = name.rsplit('.').next().unwrap_or(name);
+        let mut files = project.files();
+        files.any(|file| {
+            let is_near = file == own || project.is_std(file);
+            let mut items = project.parsed(file).module.items.iter();
+            is_near
+                && items.any(|item| match &item.kind {
+                    ItemKind::Template(template) => {
+                        (file == own || item.exported)
+                            && project.sources().slice(template.target.span) == name
+                    }
+                    _ => false,
+                })
+        })
+    }
+
+    /// Templates for a component, and gestures if a view can have one there.
+    pub fn templates(&mut self, of: Option<Symbol>, is_argument: bool) {
         let project = self.probe.project.clone();
         let own = self.question.file();
         let of = of.or_else(|| {
@@ -373,18 +449,18 @@ impl List<'_> {
             .filter(|file| *file == own || project.is_std(*file))
         {
             for item in &project.parsed(file).module.items {
-                if let Some(entry) = template(&project, item, of, 0) {
-                    if file == own || item.exported {
-                        known.extend(name_of(item).map(|name| name.name));
-                        self.entries.push(entry);
-                    }
+                if (file == own || item.exported)
+                    && let Some(entry) = used(&project, item, of, is_argument, 0)
+                {
+                    known.extend(name_of(item).map(|name| name.name));
+                    self.entries.push(entry);
                 }
             }
         }
-        let found = imports::elsewhere(&project, own, "", Wanted::Template, &known);
+        let found = imports::elsewhere(&project, own, "", Wanted::Used, &known);
         let (document, text) = (self.question.parsed(), self.question.text());
         for one in &found {
-            let Some(entry) = template(&project, one.item, of, 5) else {
+            let Some(entry) = used(&project, one.item, of, is_argument, 5) else {
                 continue;
             };
             let imported = document.module.items.iter().any(|item| match &item.kind {
@@ -403,15 +479,26 @@ impl List<'_> {
     }
 }
 
-/// A template, if it can be used on a component.
-fn template(
-    project: &mosaic_check::Project,
+/// A template, if it can be used on a component, or a gesture among the arguments of a view.
+fn used(
+    project: &Project,
     item: &Item,
     of: Option<Symbol>,
+    is_argument: bool,
     rank: i32,
 ) -> Option<Entry> {
-    let ItemKind::Template(template) = &item.kind else {
-        return None;
+    let template = match &item.kind {
+        ItemKind::Template(template) => template,
+        ItemKind::Gesture(gesture) if is_argument => {
+            let name = gesture.name.name.as_str();
+            let mut entry = Entry::new(name, Kind::Event, rank + 5);
+            entry.detail = "gesture".into();
+            entry.docs = item.docs.as_deref().map(|docs| docs.trim().to_owned());
+            // Without something to hear, it does nothing.
+            entry.insert = format!("{name}($0)");
+            return Some(entry);
+        }
+        _ => return None,
     };
     let target = project.sources().slice(template.target.span);
     if target != "View" && of.is_some_and(|of| of != target) {
@@ -530,26 +617,51 @@ fn event_takes(analysis: &Analysis, id: DefinitionId) -> Option<bool> {
     event_params(analysis, id).map(|params| !params.is_empty())
 }
 
-/// The component with a name, in the file or the library first.
-fn component_called(analysis: &Analysis, name: Symbol) -> Option<&Item> {
-    let project = &analysis.project;
-    let all = project
-        .files()
-        .flat_map(|file| &project.parsed(file).module.items);
-    let mut all = all.filter(|item| {
-        matches!(
-            item.kind,
-            ItemKind::Component(_)
-                | ItemKind::Layout(_)
-                | ItemKind::Draw(_)
-                | ItemKind::Platform(_)
-        ) && name_of(item).is_some_and(|own| own.name == name)
+/// The component that a name means in a file: its own, one that it imports, or one of the library. If it is none of
+/// them, any with this name, which the file may import next.
+pub fn component_called(project: &Project, own: FileId, name: Symbol) -> Option<&Item> {
+    let mut imported = HashSet::new();
+    for item in &project.parsed(own).module.items {
+        if let ItemKind::Import(import) = &item.kind
+            && import.names.iter().flatten().any(|it| it.name.name == name)
+        {
+            let path: Vec<&str> = import.path.iter().map(|part| part.name.as_str()).collect();
+            imported.insert(path.join("."));
+        }
+    }
+    let nearness = |file: FileId| {
+        let is_imported = || {
+            let path = project.import_path(file, own);
+            path.is_some_and(|path| imported.contains(&path))
+        };
+        match () {
+            () if file == own => 0,
+            () if !imported.is_empty() && is_imported() => 1,
+            () if project.is_std(file) => 2,
+            () => 3,
+        }
+    };
+    let found = project.files().filter_map(|file| {
+        let mut items = project.parsed(file).module.items.iter();
+        let item = items.find(|item| {
+            let is_component = matches!(
+                item.kind,
+                ItemKind::Component(_)
+                    | ItemKind::Layout(_)
+                    | ItemKind::Draw(_)
+                    | ItemKind::Platform(_)
+            );
+            is_component && name_of(item).is_some_and(|own| own.name == name)
+        })?;
+        Some((nearness(file), item))
     });
-    all.next()
+    found
+        .min_by_key(|(nearness, _)| *nearness)
+        .map(|(_, item)| item)
 }
 
 /// The properties of a component with their types and documentation.
-fn properties_of(item: &Item) -> Vec<(Symbol, mosaic_base::Span, Option<&str>)> {
+pub fn properties_of(item: &Item) -> Vec<(Symbol, mosaic_base::Span, Option<&str>)> {
     let of_member = |member: &'_ Member| match &member.kind {
         MemberKind::Property(param) => Some((param.name.name, param.ty.as_ref()?.span)),
         _ => None,
@@ -617,5 +729,14 @@ fn goes_with(argument: Option<&str>, group: &str) -> bool {
         }
         "control" => argument.contains("height") || argument.contains("size"),
         _ => argument == group,
+    }
+}
+
+/// Whether a type is a struct with this name.
+fn is_named(analysis: &Analysis, ty: TyId, name: Symbol) -> bool {
+    let program = &analysis.checked.program;
+    match program.types.get(below(analysis, ty)) {
+        Ty::Struct(id, _) => program.structs[*id].name == name,
+        _ => false,
     }
 }

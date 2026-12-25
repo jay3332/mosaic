@@ -250,8 +250,8 @@ impl<'a> Validator<'a> {
                 };
                 let (a, b) = (param_types(declared_f, 0), param_types(f, 0));
                 let fits = a.len() == b.len()
-                    && (a.iter().zip(&b)).all(|(a, b)| matches(&program.types, *a, env, *b))
-                    && matches(&program.types, declared_f.ret, env, f.ret)
+                    && (a.iter().zip(&b)).all(|(a, b)| matches(program, *a, env, *b))
+                    && matches(program, declared_f.ret, env, f.ret)
                     && f.is_async == declared_f.is_async
                     && f.inout_self == declared_f.inout_self;
                 self.ensure(fits, || {
@@ -310,14 +310,31 @@ impl<'a> Validator<'a> {
             self.ensure(matches!(f.body, FuncBody::Kernel(i) if i == id), || {
                 "its function has another body".into()
             });
-            for version in std::iter::once(k.reference).chain(k.impls.iter().map(|(_, f)| *f)) {
+            let versions = std::iter::once((None, k.reference))
+                .chain(k.impls.iter().map(|(target, f)| (Some(*target), *f)));
+            for (target, version) in versions {
                 let v = &program.funcs[version];
-                let same = param_types(v, 0) == param_types(f, 0)
-                    && v.ret == f.ret
+                let on_lanes = target.is_some_and(|target| target != "portable");
+                let fits = |own: TyId, declared: TyId| match on_lanes {
+                    true => self.are_lanes_of(own, declared),
+                    false => own == declared,
+                };
+                let (own, declared) = (param_types(v, 0), param_types(f, 0));
+                let same = own.len() == declared.len()
+                    && own.iter().zip(&declared).all(|(a, b)| fits(*a, *b))
+                    && fits(v.ret, f.ret)
                     && !v.is_async
                     && v.owner.is_none();
                 self.ensure(same, || {
                     format!("version `{}` has another signature", v.name)
+                });
+            }
+            if let Some(keep) = k.keep {
+                let keep = &program.funcs[keep];
+                let fits =
+                    param_types(keep, 0) == [TypeTable::RATIO] && keep.ret == TypeTable::BOOL;
+                self.ensure(fits, || {
+                    format!("`{}` doesn't decide about a speedup", keep.name)
                 });
             }
         }
@@ -333,10 +350,26 @@ impl<'a> Validator<'a> {
         }
     }
 
+    /// Whether `lanes` is the `Lanes<T>` for a type, or for the base of a refinement type.
+    fn are_lanes_of(&self, lanes: TyId, mut ty: TyId) -> bool {
+        while let Ty::Refined(id) = self.program.types.get(ty) {
+            ty = self.program.refined[*id].base;
+        }
+        let Ty::Opaque(id) = self.program.types.get(lanes) else {
+            return false;
+        };
+        let name = self.program.opaques[*id].name;
+        name == format!("Lanes<{}>", crate::print::ty(self.program, ty)).as_str()
+    }
+
     fn linked_extern(&mut self, id: FuncId, library: ExternId, index: u32) {
         let linked = &self.program.externs[library].funcs[index as usize];
         self.ensure(linked.func == id, || {
             "isn't the function listed in its library".into()
+        });
+        let is_plain = self.program.funcs[id].params == 0 && !self.program.funcs[id].is_async;
+        self.ensure(!linked.is_const || is_plain, || {
+            "reads a constant, so it has no parameters".into()
         });
     }
 
@@ -552,11 +585,18 @@ impl<'a> Validator<'a> {
             f.defaults.is_empty() || f.defaults.len() == f.params as usize,
             || "doesn't have a default for each parameter".into(),
         );
+        // Functions about views can only be called from specs.
+        let is_fact = |ty: &TyId| {
+            matches!(
+                program.types.get(*ty),
+                Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_)
+            )
+        };
         let at = At {
             comp: f.owner.map(|(comp, _)| comp),
             block: f.owner.map(|(_, block)| block),
             generics: f.generics.len(),
-            spec: false,
+            spec: f.locals.iter().any(|local| is_fact(&local.ty)),
         };
         if let Some((comp, block)) = f.owner {
             let blocks = &program.comps[comp].blocks;

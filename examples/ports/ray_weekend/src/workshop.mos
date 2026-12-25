@@ -1,0 +1,260 @@
+//! The window around the picture.
+
+import camera.{Camera}
+import finder.{Finder, answer}
+import png.{png}
+import ppm.{ppm}
+import scenes.{Scene}
+import settings.{Settings}
+import studio.{Studio, next_portion}
+
+export component Workshop {
+  /// The scene and the size of the picture at the beginning.
+  property start: Studio = Studio.of(.final, 320)
+  consume clock
+  consume files
+  consume toasts
+
+  state studio: Studio = start
+  /// The last picture that was finished, of any size.
+  state shown: image? = none
+  /// Samples of each pixel after which the picture is done.
+  state goal: int = 100
+  state is_on_screen: bool = false
+  state is_running: bool = true
+  /// Samples until the next frame. It finds its own number, because machines differ much.
+  state portion: int = 64
+
+  computed camera: Camera = studio.camera
+  computed is_done: bool = studio.samples >= goal
+  computed is_working: bool = is_on_screen && is_running && !is_done
+  computed is_narrow: bool = self.width < 840px
+  /// So wide that the picture and what is below it fit into the window. In a narrow one, half of the height is for the controls.
+  computed widest: px =
+    max((if is_narrow { self.height / 2 } else { self.height - 140px }) * camera.aspect_ratio, 240px)
+
+  mount { is_on_screen = true }
+
+  watch is_working {
+    while is_working {
+      let began = clock.now()
+      if studio.go_on(portion) {
+        let made = studio.rendering
+        shown = png(made.camera.image_width, made.camera.image_height, made.bytes)
+      }
+      portion = next_portion(portion, clock.now().since(began))
+      await clock.frame()
+    }
+  }
+
+  /// Begins again with another camera, also after a stop: whoever moves the camera wants to see where it goes.
+  func aim(camera: Camera) {
+    if camera == studio.camera { return }
+    studio.camera = camera
+    is_running = true
+  }
+
+  func choose(scene: Scene) {
+    studio = Studio.of(scene, camera.image_width)
+    is_running = true
+  }
+
+  /// A picture that is done can't be stopped. If it could, it wouldn't go on when somebody asks for more samples.
+  func stop_or_go_on() {
+    if !is_done { is_running = !is_running }
+  }
+
+  async func save() {
+    if studio.samples == 0 {
+      toasts.show("There is no picture of this size yet")
+      return
+    }
+    let made = studio.rendering
+    let text = ppm(made.camera.image_width, made.camera.image_height, made.bytes)
+    if await files.save_as("${studio.scene.name}.ppm", text.to_bytes()) {
+      toasts.show("Picture saved", tone: .success)
+    }
+  }
+
+  func picture() -> View {
+    Column(gap: space.md, width: 100%, max_width: widest, align_self: .center) {
+      Finder(shown, title: studio.scene.title, camera: camera, world: studio.world, on aim(next) => aim(next))
+      Progress(label: "Picture", value: 1x * studio.part_of(goal), background: color.line)
+      Flow(gap: space.sm, justify: .between) {
+        Text(studio.status(goal, is_running: is_running), font: font.small.numeric, color: color.text_muted)
+        Text(
+          "Drag to turn, scroll to go nearer, click to make sharp",
+          font: font.small,
+          color: color.text_muted,
+        )
+      }
+      if is_narrow { buttons() }
+    }
+  }
+
+  func controls() -> View {
+    Settings(
+      studio.scene,
+      camera: camera,
+      goal: goal,
+      on choose(scene) => choose(scene),
+      on aim(next) => aim(next),
+      on set_goal(samples) => goal = samples,
+    )
+  }
+
+  func buttons() -> View {
+    Flow(gap: space.sm) {
+      Button(icon: if is_running { .pause } else { .play }, disabled: is_done, on click => stop_or_go_on()) {
+        if is_running { "Stop" } else { "Go on" }
+      }
+      Button(use Primary, icon: .download, disabled: studio.samples == 0, on click => await save()) {
+        "Save picture"
+      }
+    }
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    background: color.surface,
+    on key(k) {
+      if k.shortcut("s") {
+        // A key that is held asks once.
+        if !k.repeated { save() }
+      } else if k.is(.space) {
+        if !k.repeated { stop_or_go_on() }
+      } else if let next = answer(k, camera, studio.scene.camera(), studio.world) {
+        aim(next)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    if is_narrow {
+      Column(pad: space.lg, border_bottom: color.line) { picture() }
+      Scroll(fill: true, min_height: 0px) {
+        Box(pad: space.lg) { controls() }
+      }
+    } else {
+      Row(fill: true, min_height: 0px, align: .stretch) {
+        Column(fill: true, pad: space.xl, justify: .center, background: color.surface_sunken) { picture() }
+        Column(width: 320px, border_start: color.line) {
+          Scroll(fill: true, min_height: 0px) {
+            Box(pad: space.lg) { controls() }
+          }
+          Box(pad: space.lg, border_top: color.line) { buttons() }
+        }
+      }
+    }
+    Toasts()
+  }
+}
+
+/// Keeps what is saved, and lets a test look at it.
+service FakeFiles for files {
+  state written: Map<string, Bytes> = [:]
+  async func save_as(name: string, data: Bytes) -> bool {
+    written[name] = data
+    return true
+  }
+}
+
+test "the picture gets better by itself, until it is stopped" {
+  let clock = TestClock()
+  let view = render Workshop(start: Studio.of(.two_balls, 40)) with { clock }
+  clock.advance(1s)
+  expect view.has(.image, "Two balls, as far as it is done")
+  view.press(.space)
+  let status = view.text
+  expect status.contains("Stopped: ")
+  clock.advance(1s)
+  expect view.text == status
+  view.find(.button, "Go on").click()
+  clock.advance(1s)
+  expect !view.text.contains("Stopped: ")
+}
+
+test "a picture is saved as the original writes it" {
+  let clock = TestClock()
+  let files = FakeFiles()
+  let view = render Workshop(start: Studio.of(.two_balls, 40)) with { clock, files }
+  expect view.find(.button, "Save picture").disabled
+  clock.advance(1s)
+  view.shortcut("s")
+  let text = string.from_bytes(files.written["two_balls.ppm"] ?? []) ?? ""
+  expect text.starts_with("P3\n40 22\n255\n")
+  expect view.text.contains("Picture saved")
+}
+
+test "a picture that is done can't be stopped, and goes on for more samples" {
+  let clock = TestClock()
+  let view = render Workshop(start: Studio.of(.two_balls, 40)) with { clock }
+  clock.advance(5s)
+  expect view.text.contains("Done: 100 samples per pixel")
+  view.press(.space)
+  view.find(.slider, "Samples per pixel").focus()
+  view.press(.right)
+  clock.advance(5s)
+  expect view.text.contains("Done: 110 samples per pixel")
+}
+
+test "arrow keys turn the camera, and a button brings it back" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40))
+  expect view.find(.button, "Back to the start").disabled
+  view.press(.left)
+  expect !view.find(.button, "Back to the start").disabled
+  view.find(.button, "Back to the start").click()
+  expect view.find(.button, "Back to the start").disabled
+}
+
+test "the pointer turns the camera, the wheel moves it, and a click makes sharp what is there" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40))
+  let picture = view.find(.group, "Picture")
+  let distance = view.find(.slider, "Distance")
+  let sharp = view.find(.slider, "Sharp at a distance of")
+  expect (distance.value, sharp.value) == ("1.0", "10.0")
+  picture.drag(Point(100px, 30px))
+  expect !view.find(.button, "Back to the start").disabled
+  // The end of a turn isn't a click.
+  expect (distance.value, sharp.value) == ("1.0", "10.0")
+  view.find(.button, "Back to the start").click()
+  picture.click()
+  expect (distance.value, sharp.value) == ("1.0", "1.0")
+  view.find(.button, "Back to the start").click()
+  picture.scroll(Point(0px, 100px))
+  expect distance.value == "1.2"
+}
+
+test "keys go nearer and further away, make the middle sharp, and go back to the start" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40))
+  let distance = view.find(.slider, "Distance")
+  let sharp = view.find(.slider, "Sharp at a distance of")
+  view.type("-")
+  expect distance.value == "1.1"
+  view.type("+")
+  expect distance.value == "1.0"
+  view.type("f")
+  expect sharp.value == "1.0"
+  view.type("0")
+  expect sharp.value == "10.0"
+  expect view.find(.button, "Back to the start").disabled
+}
+
+test "there is nothing to save before the first picture of a size" {
+  let files = FakeFiles()
+  let view = render Workshop(start: Studio.of(.two_balls, 80)) with { files }
+  view.shortcut("s")
+  expect view.text.contains("There is no picture of this size yet")
+  expect files.written.is_empty
+}
+
+test "another scene comes with its own camera" {
+  let view = render Workshop(start: Studio.of(.two_balls, 40)) at (390px, 844px)
+  expect view.find(.slider, "Field of view").value == "90°"
+  view.find(.combo_box, "Scene").click()
+  view.find(.option, "A wide lens").click()
+  expect view.find(.slider, "Field of view").value == "20°"
+  expect view.find(.slider, "Width of the lens").value == "10.0°"
+}

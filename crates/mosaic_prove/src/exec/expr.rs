@@ -158,7 +158,7 @@ impl Machine<'_> {
             ExprKind::Concat(parts) => {
                 let parts = self.all(parts, frame);
                 let texts: Vec<Text> = parts.iter().map(|p| self.text(p)).collect();
-                Value::Str(Text::joined(texts))
+                Value::Str(self.one_of_few(Text::joined(texts)))
             }
             ExprKind::Call(func, _, args) => {
                 let args = self.on_side(None, |m| m.all(args, frame));
@@ -318,7 +318,8 @@ impl Machine<'_> {
             }
             ExprKind::Quantifier(q) => Value::Bool(self.quantifier(q, frame)),
             ExprKind::SpecAttr(_, name)
-                if matches!(name.as_str(), "states" | "transitions") && self.more_facts.is_some() =>
+                if matches!(name.as_str(), "states" | "transitions")
+                    && self.more_facts.is_some() =>
             {
                 // It doesn't matter what is on the screen now.
                 self.fact_of(&Value::Time(Time::States), name.as_str(), e.ty)

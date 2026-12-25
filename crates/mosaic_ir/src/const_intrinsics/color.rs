@@ -31,10 +31,11 @@ pub fn oklch(lightness: f64, chroma: f64, hue: f64, alpha: f64) -> u32 {
         0.0
     };
     let hue = if hue.abs() < f64::INFINITY { hue } else { 0.0 };
+    let (sin, cos) = math::turn_of_hue(hue);
     let lab = Lab {
         l: unit(lightness),
-        a: c * math::cos_degrees(hue),
-        b: c * math::sin_degrees(hue),
+        a: c * cos,
+        b: c * sin,
     };
     pack(to_rgb(lab), alpha)
 }
@@ -100,7 +101,7 @@ pub fn hue(color: u32) -> f64 {
         return 0.0;
     }
     let lab = lab(color);
-    let degrees = math::atan2(lab.b, lab.a) * 57.29577951308232;
+    let degrees = math::atan2(lab.b, lab.a);
     if degrees < 0.0 {
         degrees + 360.0
     } else {

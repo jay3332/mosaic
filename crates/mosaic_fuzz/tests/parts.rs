@@ -4,21 +4,61 @@
 
 use mosaic_fuzz::change::changed;
 use mosaic_fuzz::command::on_large_stack;
+use mosaic_fuzz::compare::corpus::{folder, programs};
 use mosaic_fuzz::compare::interp::Interpreter;
-use mosaic_fuzz::compare::parts::{Parts, TOGETHER, same};
+use mosaic_fuzz::compare::mistakes::mistakes;
+use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
-use mosaic_fuzz::make::{Case, Settings, any, pure};
+use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
+use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the features in which there are mistakes that aren't corrected yet. They are in
+/// Without the features in which there are often mistakes that aren't corrected yet. They are in
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["counting", "unsigned_minus", "nested_none", "refinements"] {
+    for name in ["unsigned_minus", "nested_none"] {
         assert!(set.allowed.set(name, false));
     }
     set
+}
+
+/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows. A
+/// random program can come upon it too.
+fn known() -> Vec<String> {
+    let open = programs(&folder().join("open")).expect("the files can be read");
+    let mut parts = Parts::default();
+    let mut kinds: Vec<String> = open
+        .iter()
+        .flat_map(|(_, entry)| entry.findings(&mut parts))
+        .map(|finding| finding.kind)
+        .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
+        .collect();
+    kinds.sort();
+    kinds.dedup();
+    kinds
+}
+
+/// Compares programs, and stops at the first finding that isn't known.
+fn compare(count: u64, make: impl Fn(u64) -> Case) {
+    let mut parts = Parts::default();
+    let known = known();
+    let seeds: Vec<u64> = (0..count).collect();
+    for seeds in seeds.chunks(TOGETHER) {
+        let cases: Vec<Case> = seeds.iter().map(|seed| make(*seed)).collect();
+        for (i, found) in parts.compare(&cases).iter().enumerate() {
+            if let Some(finding) = found.iter().find(|f| !known.contains(&f.kind)) {
+                panic!(
+                    "program {}: {}\n{}\n{}",
+                    seeds[i],
+                    finding.kind,
+                    finding.detail,
+                    cases[i].source()
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -49,41 +89,50 @@ fn right_programs_are_parsed_and_formatted() {
 
 #[test]
 fn programs_do_what_is_known_about_them() {
+    on_large_stack(|| compare(128, |seed| pure(seed, settings())));
+}
+
+#[test]
+fn interfaces_do_what_is_known_about_them() {
+    on_large_stack(|| compare(96, |seed| interface(seed, settings())));
+}
+
+#[test]
+fn both_forms_of_a_program_do_the_same() {
     on_large_stack(|| {
+        let known = known();
         let mut parts = Parts::default();
-        for from in (0..4).map(|i| i * TOGETHER as u64) {
-            let cases: Vec<Case> = (from..from + TOGETHER as u64)
-                .map(|seed| pure(seed, settings()))
-                .collect();
-            for (i, found) in parts.compare(&cases).iter().enumerate() {
-                assert!(
-                    found.is_empty(),
-                    "program {}: {found:#?}\n{}",
-                    from + i as u64,
-                    cases[i].source()
+        let pair = |seed| {
+            let old = any(seed, settings());
+            let (new, way) = changed(&old, seed)?;
+            Some((seed, Pair::new(old, new, way)))
+        };
+        let (seeds, pairs): (Vec<u64>, Vec<Pair>) = (0..48).filter_map(pair).unzip();
+        for ((seed, pair), found) in seeds.iter().zip(&pairs).zip(same(&mut parts, &pairs)) {
+            if let Some(finding) = found.filter(|f| !known.contains(&f.kind)) {
+                let new = pair.new.source();
+                panic!(
+                    "program {seed}: {}\n{}\n{new}",
+                    finding.kind, finding.detail
                 );
             }
         }
     });
 }
 
+/// The tables of mistakes and the checker agree: each code is said, at its place, and nothing else.
 #[test]
-fn both_forms_of_a_program_do_the_same() {
+fn every_mistake_of_the_tables_is_found() {
     on_large_stack(|| {
-        for seed in 0..24 {
-            let old = pure(seed, settings());
-            let Some((new, way)) = changed(&old, seed) else {
-                continue;
-            };
-            if let Some(finding) = same(&old, &new, way) {
-                panic!(
-                    "program {seed}: {}\n{}\n{}",
-                    finding.kind,
-                    finding.detail,
-                    new.source()
-                );
-            }
-        }
+        let kept: Vec<Rule> = (rules().into_iter())
+            .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
+            .collect();
+        let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
+            .flatten()
+            .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
+            .collect();
+        assert!(found.is_empty(), "{}", found.join("\n\n"));
     });
 }
 
@@ -152,4 +201,40 @@ fn a_backend_that_fails_is_found() {
         let kinds: Vec<&str> = found.iter().map(|f| f.kind.as_str()).collect();
         assert_eq!(kinds, ["nothing: broken: it can't do `…` 0 times"]);
     });
+}
+
+/// Programs without an interface, as a generator and its compilers make them. The checker and the
+/// interpreter are asked too, so that a difference is one of the generator.
+#[cfg(any(feature = "js", feature = "c"))]
+fn generated(backend: impl Backend + 'static) {
+    on_large_stack(move || {
+        let only = ["check", "interp", backend.name()].map(str::to_owned);
+        let mut parts = Parts::new(only.into()).with(backend);
+        let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
+        let mut wrong = String::new();
+        for (seed, found) in parts.compare(&cases).iter().enumerate() {
+            for finding in found {
+                wrong.push_str(&format!("{seed}: {}\n{}\n", finding.kind, finding.detail));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong}");
+    });
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn programs_do_the_same_in_javascript() {
+    use mosaic_fuzz::compare::js::JavaScript;
+    for is_dev in [false, true] {
+        generated(JavaScript::new(is_dev).expect("there is room for its files"));
+    }
+}
+
+#[cfg(feature = "c")]
+#[test]
+fn programs_do_the_same_in_c() {
+    use mosaic_fuzz::compare::c::{C, Way};
+    for way in Way::ALL {
+        generated(C::new(way).expect("the compilers are there"));
+    }
 }

@@ -7,7 +7,7 @@
 use super::{Glyph, Request};
 use crate::{
     paragraph::Char,
-    unicode::{Props, gcb},
+    unicode::{Graphemes, Props, gcb},
 };
 
 /// How a terminal shows text. See [`FontDb::cells`](crate::FontDb::cells).
@@ -53,7 +53,9 @@ fn measure(cells: &Cells, cluster: &[Char]) -> (u32, usize) {
     let regional = base.grapheme() == gcb::REGIONAL_INDICATOR;
     for (n, c) in cluster.iter().enumerate() {
         let code = c.code();
-        if !cells.joins && (code == JOINER && picture || code == AS_EMOJI || SKIN.contains(&code)) {
+        // The first one is always sent, whatever it is.
+        let ends = code == JOINER && picture || code == AS_EMOJI || SKIN.contains(&code);
+        if !cells.joins && n > 0 && ends {
             return (width.clamp(1, 2), n);
         }
         if cells.joins && picture && (code == JOINER || code == AS_EMOJI) {
@@ -71,6 +73,33 @@ fn measure(cells: &Cells, cluster: &[Char]) -> (u32, usize) {
     let width = if regional { 2 } else { width.min(2) };
     // An accent without a letter still needs a place.
     (width, cluster.len())
+}
+
+/// How many cells a text takes in a terminal that treats everything that a person sees as one character as one. Line breaks and other control
+/// characters take none.
+pub fn count_cells(text: &str) -> usize {
+    let cells = Cells {
+        width: 1.0,
+        height: 1.0,
+        joins: true,
+    };
+    let mut rules = Graphemes::new();
+    let mut cluster = Vec::new();
+    let mut count = 0;
+    let mut finish = |cluster: &mut Vec<Char>| {
+        if cluster.first().is_some_and(|c| !c.get().is_control()) {
+            count += measure(&cells, cluster).0 as usize;
+        }
+        cluster.clear();
+    };
+    for c in text.chars() {
+        if rules.starts_cluster(Props::of(c)) {
+            finish(&mut cluster);
+        }
+        cluster.push(Char::new(c));
+    }
+    finish(&mut cluster);
+    count
 }
 
 /// Turns the characters of a request into glyphs, one place per cluster.
@@ -292,6 +321,39 @@ mod tests {
         assert_eq!(all("a🇩🇪b", false), ["0a", "1D", "2E", "3b"]);
     }
 
+    /// What changes the character before it can also stand alone, at the start or after a sign that isn't shown.
+    #[test]
+    fn clusters_without_a_first_character() {
+        for joins in [true, false] {
+            for text in [
+                "\u{FE0F}\u{301}א",
+                "\u{1F3FB}\u{FE0F}א",
+                "\u{200D}\u{FE0F}א",
+                "a\u{202E}\u{1F3FB}\u{301}ب",
+            ] {
+                assert!(!cells(text, Cells { joins, ..CELLS }).is_empty(), "{text}");
+            }
+            assert_eq!(width("\u{1F3FB}\u{301}א", joins), 3.0);
+            assert_eq!(width("\u{FE0F}\u{301}א", joins), 1.0);
+        }
+    }
+
+    /// A text can't tell the terminal to do anything.
+    #[test]
+    fn no_commands_get_through() {
+        let all: String = (0..0xA0u32).filter_map(char::from_u32).collect();
+        for joins in [true, false] {
+            for text in [&*all, "\u{1B}[2J", "a\u{9B}31mא\u{7}"] {
+                let shown = cells(text, Cells { joins, ..CELLS });
+                let bad = |c: char| c.is_control();
+                assert!(
+                    !shown.iter().any(|(_, text)| text.contains(bad)),
+                    "{shown:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn lines_are_as_high_as_cells() {
         let mut db = FontDb::cells(CELLS);
@@ -325,5 +387,34 @@ mod tests {
     #[test]
     fn the_table_of_forms_is_sorted() {
         assert!(FORMS.windows(2).all(|w| w[0].0 < w[1].0));
+    }
+
+    #[test]
+    fn texts_in_cells() {
+        for (text, cells) in [
+            ("", 0),
+            ("abc", 3),
+            ("a\r\nb\t", 2),
+            ("漢字", 4),
+            ("ｶﾞ", 2),
+            ("Ａ", 2),
+            ("한국", 4),
+            ("\u{1112}\u{1161}\u{11ab}", 2),
+            ("é", 1),
+            ("e\u{301}", 1),
+            ("\u{301}", 0),
+            ("สวัสดี", 4),
+            ("न\u{93f}", 1),
+            ("✅❌", 4),
+            ("❤", 1),
+            ("❤\u{fe0f}", 2),
+            ("1\u{fe0f}\u{20e3}", 2),
+            ("👨\u{200d}👩\u{200d}👧", 2),
+            ("👍🏽", 2),
+            ("🇩🇪🇫", 3),
+            ("\u{200b}", 0),
+        ] {
+            assert_eq!(count_cells(text), cells, "{text:?}");
+        }
     }
 }

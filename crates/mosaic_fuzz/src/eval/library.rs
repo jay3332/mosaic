@@ -271,6 +271,24 @@ impl Eval<'_> {
                     (true, false) => ops::binary(Op::Add, &rest, &by),
                 };
             }
+            "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+            | "saturating_sub" => {
+                let other = number(0, "other");
+                let exact = match name {
+                    "wrapping_mul" => n.wrapping_mul(other),
+                    "wrapping_sub" | "saturating_sub" => n - other,
+                    _ => n + other,
+                };
+                let (low, high) = kind.range();
+                Value::Int(
+                    kind,
+                    if name.starts_with("wrapping") {
+                        ops::wrap(kind, exact)
+                    } else {
+                        exact.clamp(low, high)
+                    },
+                )
+            }
             "clamp" => Value::Int(kind, number(0, "low").max(n.min(number(1, "high")))),
             "pow" => {
                 let (mut result, mut base, mut left) = (1i128, n, number(0, "exponent"));
@@ -285,13 +303,13 @@ impl Eval<'_> {
                 }
                 Value::Int(kind, result)
             }
-            "grouped" => {
-                let separator = arg(args, 0, "separator").map_or(",", Value::as_str);
+            // As in English, the language of a program that names no other.
+            "text" => {
                 let digits = n.unsigned_abs().to_string();
                 let mut out = String::from(if n < 0 { "-" } else { "" });
                 for (i, c) in digits.chars().enumerate() {
                     if i > 0 && (digits.len() - i).is_multiple_of(3) {
-                        out.push_str(separator);
+                        out.push(',');
                     }
                     out.push(c);
                 }
@@ -655,7 +673,9 @@ impl Eval<'_> {
                     },
                     "pop" => Value::optional(items.pop()),
                     "append" => {
-                        items.extend(first(&args).items().iter().cloned());
+                        let more = first(&args).items();
+                        self.pay(items.len() + more.len())?;
+                        items.extend(more.iter().cloned());
                         Value::Unit
                     }
                     "remove_where" => {
@@ -724,13 +744,14 @@ impl Eval<'_> {
 
 fn parse_float(text: &str) -> Option<f64> {
     let rest = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let is_digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    let digits = |s: &str| !s.is_empty() && is_digits(s);
     let (number, exponent) = match rest.find(['e', 'E']) {
         Some(at) => (&rest[..at], Some(&rest[at + 1..])),
         None => (rest, None),
     };
     let fits = match number.split_once('.') {
-        Some((a, b)) => digits(a) && digits(b),
+        Some((a, b)) => is_digits(a) && is_digits(b) && a.len() + b.len() > 0,
         None => digits(number),
     } && exponent.is_none_or(|e| digits(e.strip_prefix(['+', '-']).unwrap_or(e)));
     if fits { text.parse().ok() } else { None }

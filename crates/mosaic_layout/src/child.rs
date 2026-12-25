@@ -1,6 +1,6 @@
 //! A node as its parent sees it: what it asks for, and how large that makes it.
 
-use mosaic_abi::{Align, Extent};
+use mosaic_abi::{Align, Extent, NodeKind};
 
 use crate::{
     LayoutStyle, NodeCache, Tree, UNLIMITED, Widths,
@@ -25,6 +25,12 @@ pub(crate) fn inside<T: Tree>(tree: &T, id: T::Id) -> impl Iterator<Item = Child
         .iter()
         .map(|&id| Child::known(tree, id))
         .filter(|child| !child.is_layer())
+}
+
+/// The same without the children of a column that stand at places of their own.
+#[inline]
+pub(crate) fn in_line<T: Tree>(tree: &T, id: T::Id) -> impl Iterator<Item = Child<'_, T>> + Clone {
+    inside(tree, id).filter(|child| !child.is_apart())
 }
 
 impl<'a, T: Tree> Child<'a, T> {
@@ -72,6 +78,12 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn is_layer(&self) -> bool {
         self.has(Flags::LAYER)
+    }
+
+    /// Isn't in line with the others: see [`Tree::apart`].
+    #[inline]
+    pub fn is_apart(&self) -> bool {
+        self.has(Flags::APART)
     }
 
     /// No limits, `align_self` or ratio, and not a picture.
@@ -232,7 +244,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn limit_width(&self, w: f32) -> f32 {
         if self.has(Flags::PLAIN) {
-            w
+            at_most(w, UNLIMITED)
         } else {
             self.limit_width_by_style(w)
         }
@@ -251,7 +263,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn limit_height(&self, h: f32) -> f32 {
         if self.has(Flags::PLAIN) {
-            h
+            at_most(h, UNLIMITED)
         } else {
             self.limit_height_by_style(h)
         }
@@ -275,21 +287,23 @@ impl<'a, T: Tree> Child<'a, T> {
     /// Width that goes with a height, for a node with a ratio.
     pub fn width_for(&self, height: f32) -> f32 {
         let ratio = self.cache.ratio.get();
-        if self.has(Flags::PICTURE) {
+        let width = if self.has(Flags::PICTURE) {
             at_least(height - self.style().inset_y(), 0.0) * ratio + self.style().inset_x()
         } else {
             height * ratio
-        }
+        };
+        at_most(width, UNLIMITED)
     }
 
     /// Height that goes with a width, for a node with a ratio.
     pub fn height_for(&self, width: f32) -> f32 {
         let ratio = self.cache.ratio.get();
-        if self.has(Flags::PICTURE) {
+        let height = if self.has(Flags::PICTURE) {
             at_least(width - self.style().inset_x(), 0.0) / ratio + self.style().inset_y()
         } else {
             width / ratio
-        }
+        };
+        at_most(height, UNLIMITED)
     }
 
     /// Natural and least width of the node's content, border and padding included, before `min_width` and `max_width`.
@@ -427,6 +441,10 @@ impl<'a, T: Tree> Child<'a, T> {
             Extent::Ratio(p) => p * space,
             Extent::Fill(_) => space,
             Extent::Auto if stretch => space,
+            // A word that is longer than its place breaks.
+            _ if self.tree.kind(self.id) == NodeKind::Text => {
+                at_most(self.content_widths().natural, space)
+            }
             _ => {
                 let w = self.content_widths();
                 at_most(w.natural, at_least(space, w.least))
@@ -480,16 +498,44 @@ impl<'a, T: Tree> Child<'a, T> {
     /// A scroll shows more by being as high as possible, and nothing else in CSS keeps it from being higher than its row.
     #[inline]
     fn stretches_for_scroll(&self) -> bool {
-        self.has(Flags::SHRINKS_Y)
+        self.has(Flags::HOLDS_SCROLL)
             && self.wants.y() == Tall::Auto
             && self.style().align_self.is_none()
             && self.style().max_height.is_nan()
     }
 
-    /// A scroll, or something that holds one, whose height depends on its content or surroundings.
+    /// Can be less high than its content where its parent says so.
     #[inline]
     pub fn can_shrink(&self) -> bool {
         self.has(Flags::SHRINKS_Y) && self.wants.is_flexible_height()
+    }
+
+    /// A scroll, or something that holds one, whose height depends on its content or surroundings.
+    #[inline]
+    pub fn holds_scroll(&self) -> bool {
+        self.has(Flags::HOLDS_SCROLL) && self.wants.is_flexible_height()
+    }
+
+    /// Its least height in a column if it can shrink, before its limits and without its frame.
+    #[inline]
+    pub fn least_height(&self) -> f32 {
+        if self.has(Flags::LEAF) {
+            self.tree
+                .one_line(self.id)
+                .map_or(0.0, |line| length(line) + self.frame_y())
+        } else {
+            0.0
+        }
+    }
+
+    /// What it adds to the widths of a `Box` that it fills, where something else says how wide that is.
+    #[inline]
+    pub fn narrowest(&self) -> Widths {
+        let width = self.limit_width(0.0);
+        Widths {
+            natural: width,
+            least: width,
+        }
     }
 }
 

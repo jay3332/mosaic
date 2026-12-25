@@ -29,6 +29,9 @@ impl Machine<'_> {
         if let Some(value) = self.on_numbers(&name, func, &args) {
             return (value, None);
         }
+        if let Some(value) = self.on_locale(&name, &args) {
+            return (value, None);
+        }
         let info = intrinsics::info(&name);
         let what = format!("what `{}` gives", func.name);
         if info.stops {
@@ -130,6 +133,11 @@ impl Machine<'_> {
 
     fn on_numbers(&mut self, name: &str, func: &Func, args: &[Value]) -> Option<Value> {
         let int32 = int_range(IntTy::I32);
+        // Of functions that every type of whole numbers has.
+        let int = match self.program.types.get(func.ret) {
+            Ty::Int(ty) => *ty,
+            _ => IntTy::I32,
+        };
         let narrow = |m: &mut Self, ty: IntTy| {
             let value = m.num(&args[0]);
             let (least, most) = ty.range();
@@ -154,9 +162,9 @@ impl Machine<'_> {
                     "wrapping_sub" => a - b,
                     _ => self.g.cx.mul_where(&a, &b, &self.path),
                 };
-                let half = Rational::from(1i64 << 31);
-                let all = Rational::from(1i64 << 32);
-                let moved = &exact + half;
+                let (least, most) = int.range();
+                let all = whole(most - least + 1);
+                let moved = &exact - whole(least);
                 let rounds = self.g.cx.floor(&(moved / all.clone()));
                 Value::Num(exact - rounds * all)
             }
@@ -167,7 +175,8 @@ impl Machine<'_> {
                 } else {
                     a - b
                 };
-                let (least, most) = (int32.lo.map(Term::from), int32.hi.map(Term::from));
+                let range = int_range(int);
+                let (least, most) = (range.lo.map(Term::from), range.hi.map(Term::from));
                 Value::Num(self.g.cx.clamp(exact, least, most))
             }
             "uint8.clamped" => {
@@ -209,6 +218,13 @@ impl Machine<'_> {
                 let inside = self.g.cx.le(&least, &result) & self.g.cx.le(&result, &most);
                 self.stop_if(!inside, "this number is too large for `int`");
                 Value::Num(result)
+            }
+            "float.fixed" => {
+                let digits = self.num(&args[1]);
+                let inside =
+                    self.g.cx.le(&Term::zero(), &digits) & self.g.cx.le(&digits, &100.into());
+                self.stop_if(!inside, "this many digits aren't possible");
+                self.any("a number with its digits", func.ret)
             }
             "float.floored" => {
                 let x = self.num(&args[0]);
@@ -460,7 +476,8 @@ impl Machine<'_> {
                     }
                     parts.push(self.text(item));
                 }
-                (Value::Str(Text::joined(parts)), None)
+                let text = self.one_of_few(Text::joined(parts));
+                (Value::Str(text), None)
             }
             _ => return None,
         })

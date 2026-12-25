@@ -26,7 +26,7 @@ export service FakeSpeech for speech {
   async func request_authorization() { authorization = answer }
 
   async func transcribe(heard: (string) -> void) -> Result<void, SpeechError> {
-    await clock.sleep(after)
+    if after > 0s { await clock.sleep(after) }
     if says != "" { heard(says) }
     return if fails { .error(.failed) } else { .ok }
   }
@@ -46,7 +46,7 @@ export service FakeFiles for files {
   async func read(path: string) -> Result<string, FileError> =
     if let text = written[path] ?? texts[path] { .ok(text) } else { .error(.not_found) }
 
-  async func write(path: string, text: string) -> Result<void, FileError> {
+  async func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError> {
     if is_full { return .error(.failed("The disk is full")) }
     written[path] = text
     return .ok

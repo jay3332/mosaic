@@ -508,19 +508,19 @@ pub(super) fn mask_scale<S: Simd>(s: S, dst: &mut [u8], a: u8) {
 }
 
 #[inline(always)]
-pub(super) fn swap_rb<S: Simd>(s: S, dst: &mut [u32], src: &[u32]) {
+pub(super) fn swap_rb<S: Simd>(s: S, dst: &mut [u32]) {
     let (green_alpha, low) = (s.splat(0xff00_ff00), s.splat(0xff));
-    let (p, q) = (dst.as_mut_ptr(), src.as_ptr());
+    let p = dst.as_mut_ptr();
     steps!(
-        dst.len().min(src.len()),
+        dst.len(),
         S::PX,
         |i| {
-            let v = s.load(q.add(i));
+            let v = s.load(p.add(i));
             let blue = s.and(s.shr32::<16>(v), low);
             let red = s.shl32::<16>(s.and(v, low));
             s.store(p.add(i), s.or(s.and(v, green_alpha), s.or(blue, red)));
         },
-        |i| scalar::swap_rb(&mut dst[i..], &src[i..])
+        |i| scalar::swap_rb(&mut dst[i..])
     );
 }
 
@@ -626,7 +626,7 @@ macro_rules! table {
             blend: $crate::kernels::vector::wrap!($attr $token, blend(mode: super::Blend, dst: &mut [u32], src: &[u32])),
             mask_mul: $crate::kernels::vector::wrap!($attr $token, mask_mul(dst: &mut [u8], mask: &[u8])),
             mask_scale: $crate::kernels::vector::wrap!($attr $token, mask_scale(dst: &mut [u8], a: u8)),
-            swap_rb: $crate::kernels::vector::wrap!($attr $token, swap_rb(dst: &mut [u32], src: &[u32])),
+            swap_rb: $crate::kernels::vector::wrap!($attr $token, swap_rb(dst: &mut [u32])),
             halve: $crate::kernels::vector::wrap!($attr $token, halve(dst: &mut [u32], top: &[u32], bottom: &[u32])),
             linear: $crate::kernels::vector::wrap!($attr $token, linear(out: &mut [f32], x0: i32, step: f32, start: f32)),
             radial: $crate::kernels::vector::wrap!($attr $token, radial(out: &mut [f32], x0: i32, m: &[f32; 4])),

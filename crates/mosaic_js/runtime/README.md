@@ -11,7 +11,7 @@ examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, par
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
 ```
 
-Four modules have no section below, only comments: `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
@@ -180,7 +180,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 |---|---|
 | `int` and smaller | number, never -0. `add sub mul div rem neg shl shr`; the check can go where ranges show that it can't fail. Smaller types: `fit(a + b, 0, 255)`, `wrapSigned` |
 | `int64`, `uint64`, `ByteSize` | BigInt. `int64(a + b)`, `uint64(a * b)`, `div64 rem64 shl64 shr64`, `toInt` |
-| `float`, `px`, `deg`, `Ratio`, … | number. `round floor ceil truncate` to `int`, `intFrom`, `fixed`, `percent`, `parseFloat64` |
+| `float`, `px`, `deg`, `Ratio`, … | number. `round floor ceil truncate` to `int`, `intFrom`, `fixed`, `percent`, `float32Text`, `parseFloat64` |
 | `Duration`, `Instant` | number of ms |
 | `bool`, `string` | the same. `count slice indexOf split replace trim compareText …`. `==` is `===`, `<` is `compareText(a, b) < 0`, or `<` if one side is a constant without characters above U+FFFF |
 | `char` | the number of the character |
@@ -203,7 +203,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 |---|---|---|
 | `bool` | `'' + v` | `expect(v, path, false)` |
 | `int` and smaller; 64 bits | `'' + v` | `readInt(v, path, 0, 255)`; `readInt64(v, path, 0n, 255n)` |
-| `float`, dimensions | `writeNumber` | `readNumber`, with `Math.fround` for `float32` |
+| `float`, dimensions | `writeNumber`, `writeFloat32` | `readNumber`, with `Math.fround` for `float32` |
 | `string`, `char`, `Color` | `writeText(v)`, of `String.fromCodePoint(v)`, of `hex(v)` | `readString`, `readChar`, `parseColor(readString(v, path)) ?? bad(path, '…')` |
 | `T?` | `v === undefined ? 'null' : …` | `readOptional(read)` |
 | tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
@@ -424,7 +424,8 @@ const r0 = spot(o, undefined, n0, [b => {
 ```
 
 - With `modal: true` the element is a `<dialog class="m L C">`, and the function is `openModal`, with the same arguments. If `modal` isn't a constant, there are two blocks.
-
+- It isn't opened with `showModal`, because then nothing in front of it could be used, such as a message. `openModal` puts an empty element right behind it, over everything else, which catches what a pointer does, and keeps the focus in it and in the layers in front of it.
+- With a `z`, `_z` is in that object too. If it changes, set it there and call `orderLayers()`.
 - `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again before the next frame after each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
 - `_dismiss` can be left out without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
 - A press on the parent counts as outside if the layer is modal, in the window, or at `.pointer`.
@@ -461,7 +462,7 @@ n0._motion = settle;                               // animate
 
 ## 14. Links and the router
 
-- `<a href>` works by itself. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
+- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
 - The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
@@ -473,13 +474,14 @@ n0._motion = settle;                               // animate
 | `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
 | `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
-| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)` |
+| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
+| `image.pixels` | `pixelsOf(bytes, width)`, an object and not an address. Only in a program that uses this, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image`. In CSS, `url()` gets `pictureAddress(picture)` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 

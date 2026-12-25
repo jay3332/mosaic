@@ -143,6 +143,9 @@ impl<'a> Body<'_, 'a> {
             PatternKind::Or(all) => {
                 self.alternatives(all, ty, true, names, |s, p, names| s.opened(p, ty, names))
             }
+            PatternKind::Name(name) if self.foreign_none(*name, p.span, ty, names) => {
+                (Pattern::None, PatKind::None)
+            }
             _ => {
                 let (ir, kind) = self.one(p, inner, true, names);
                 some(p.span, ir, kind)
@@ -253,6 +256,12 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return (Pattern::Any, PatKind::Any);
         }
+        if self.foreign_none(name.name, name.span, ty, names) {
+            return match self.c.kind(self.c.underlying(ty)) {
+                Ty::Optional(_) => (Pattern::None, PatKind::None),
+                _ => (Pattern::Any, PatKind::Any),
+            };
+        }
         let is_case_place = names.is_case_place(top);
         // Elsewhere a case has its dot.
         if is_case_place {
@@ -288,6 +297,35 @@ impl<'a> Body<'_, 'a> {
             }
             None => (Pattern::Any, PatKind::Any),
         }
+    }
+
+    /// Whether a word means `none` in another language and no case here. That is reported.
+    fn foreign_none(&mut self, name: Symbol, span: Span, ty: TyId, names: &Names) -> bool {
+        let word = name.as_str();
+        if !matches!(word, "null" | "nil" | "undefined" | "None")
+            || matches!(names.role, Role::Bind(_))
+            || self.enum_case(ty, name).is_some()
+        {
+            return false;
+        }
+        let is_optional = matches!(self.c.kind(self.c.underlying(ty)), Ty::Optional(_));
+        let diagnostic = if is_optional || self.c.has_error(ty) {
+            Diagnostic::error("syntax.none", span, format!("`{word}` is written `none`")).fix(
+                FixStatus::Certain,
+                "write `none`",
+                span,
+                "none",
+            )
+        } else {
+            let shown = self.show(ty);
+            Diagnostic::error(
+                "match.pattern_type",
+                span,
+                format!("`{word}` is written `none`, and a `{shown}` is never `none`"),
+            )
+        };
+        self.report(diagnostic);
+        true
     }
 
     /// A case that is written as a single word.
@@ -585,7 +623,7 @@ impl<'a> Body<'_, 'a> {
     // Cases
 
     /// The case with a name, if values of the type are of an enum that has it, or can be `none`.
-    fn enum_case(&self, ty: TyId, name: Symbol) -> Option<(EnumId, u32)> {
+    pub(super) fn enum_case(&self, ty: TyId, name: Symbol) -> Option<(EnumId, u32)> {
         let below = self.c.below_optionals(self.c.underlying(ty));
         match *self.c.kind(self.c.underlying(below)) {
             Ty::Enum(id, _) => Some((id, self.case_of(id, name)?)),
@@ -598,7 +636,7 @@ impl<'a> Body<'_, 'a> {
         cases.iter().position(|c| c.name == name).map(|i| i as u32)
     }
 
-    fn refer_case(&mut self, id: EnumId, case: u32, span: Span) {
+    pub(super) fn refer_case(&mut self, id: EnumId, case: u32, span: Span) {
         let head = crate::decl::Head::Enum(id);
         let name = self.c.program.enums[id].cases[case as usize].name;
         let found = self.c.by_name.get(&(head, name));
@@ -945,6 +983,9 @@ impl<'a> Body<'_, 'a> {
         let tested = value.span;
         let value = self.value(value, None);
         let ty = value.ty;
+        if let Ty::StateRef(comp) = *self.c.kind(ty) {
+            return self.state_is(value, comp, pattern, span);
+        }
         let lowered = self.pattern(pattern, ty, true, Role::Test(tested));
         if ty == TypeTable::ERROR {
             return mosaic_ir::Expr::new(ExprKind::Error, TypeTable::BOOL, span);

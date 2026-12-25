@@ -8,7 +8,7 @@ use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::Mutex;
 
-use common::{apply, project, sound};
+use common::{apply, project, same_with_less, sound};
 use mosaic_base::Diagnostic;
 use mosaic_check::check;
 
@@ -163,6 +163,9 @@ fn nothing_makes_it_fail() {
 fn examine(text: &str) -> Option<String> {
     let project = project(text);
     let checked = check(&project);
+    if let Err(problem) = same_with_less(&project, &checked) {
+        return Some(problem);
+    }
     let sources = project.sources();
     for d in &checked.diagnostics {
         let spans = std::iter::once(d.span)
@@ -175,7 +178,12 @@ fn examine(text: &str) -> Option<String> {
             }
         }
         for fix in &d.fixes {
-            apply(text, fix)?;
+            if apply(&project, text, fix).is_none() {
+                return Some(format!(
+                    "the fix `{}` has a place that doesn't exist",
+                    fix.title
+                ));
+            }
         }
         mosaic_base::render::text(sources, d, false);
     }

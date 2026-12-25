@@ -198,6 +198,16 @@ impl Styles {
         self.widths.uses_size(comp)
     }
 
+    /// Whether they use their width.
+    pub fn uses_width(&self, comp: crate::CompId) -> bool {
+        self.widths.uses_width(comp)
+    }
+
+    /// Whether they use their height.
+    pub fn uses_height(&self, comp: crate::CompId) -> bool {
+        self.widths.uses_height(comp)
+    }
+
     /// The style that a node has by itself.
     pub fn node<'p>(
         &mut self,
@@ -308,7 +318,7 @@ impl<'p> Split<'p> {
 
     fn attrs(&mut self, attrs: &'p [Attr]) {
         // The theme isn't part of a style: a backend sets it for the node, and what is in it.
-        for attr in attrs.iter().filter(|attr| attr.prop.name() != "theme") {
+        for attr in attrs.iter().filter(|attr| attr.prop != PropId::Theme) {
             match self.given(attr, self.lowest) {
                 Given::Nothing => {}
                 Given::Value(value) => self.style.base.push((attr.prop, value)),

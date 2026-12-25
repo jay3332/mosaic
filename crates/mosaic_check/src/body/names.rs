@@ -2,7 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{CellId, Expr, ExprKind, GlobalId, ServiceId, Ty, TyId};
+use mosaic_ir::{CellId, Expr, ExprKind, FuncId, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::instance::FACTS;
@@ -14,7 +14,6 @@ use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
-use crate::text::similar;
 use crate::types::Wanted;
 
 /// What was found for a name.
@@ -29,10 +28,12 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`
+    /// `dark`, `reduced_motion`, `direction`
     Fact(&'static str),
     /// `window`
     Window,
+    /// A function of the theme around the code.
+    ThemeFunc(FuncId),
     /// A member of `self`.
     Member(VarId, Vec<Candidate>),
     Entry(Entry),
@@ -159,6 +160,11 @@ impl<'a> Body<'_, 'a> {
         matches!(need, Needed::Service(_))
     }
 
+    /// Whether a name means something here already.
+    pub(super) fn is_known(&mut self, name: Symbol) -> bool {
+        self.find(name).is_some()
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
@@ -171,17 +177,34 @@ impl<'a> Body<'_, 'a> {
         if crate::collect::is_reserved(name) {
             return self.c.lookup(module, name).map(Named::Entry);
         }
+        if let Some(theme) = self.theme {
+            if self.c.knows_group(module, name) {
+                return Some(Named::Group(name));
+            }
+            if let Some(func) = self.c.themes.infos[theme].funcs.get(&name) {
+                return Some(Named::ThemeFunc(*func));
+            }
+        }
         let param = self.scope.names.iter().rposition(|(n, _)| *n == name);
         if let Some(i) = param {
             let ty = self.c.ty(Ty::Param(i as u32, name));
             return Some(Named::Param(ty));
         }
         if let Some(comp) = self.comp() {
-            let is_made = self.c.comps[comp].sort == Sort::Made;
-            if !is_made && self.c.tokens.groups.contains_key(&name) {
+            let sort = self.c.comps[comp].sort;
+            // The default of a parameter doesn't see the others, as in a function.
+            let is_default =
+                matches!(sort, Sort::Template(_)) && self.role == Some(CodeRole::Default);
+            if let Sort::Template(id) = sort
+                && !is_default
+                && let Some(param) = self.c.template_param(id, name)
+            {
+                return Some(Named::Instance(param));
+            }
+            if sort != Sort::Made && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
-            if let Some(found) = self.instance_name(name) {
+            if !is_default && let Some(found) = self.instance_name(name) {
                 return Some(Named::Instance(found));
             }
             if let Some(i) = self.consumed(name) {
@@ -209,7 +232,7 @@ impl<'a> Body<'_, 'a> {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
-        let is_group = self.c.tokens.groups.contains_key(&name);
+        let is_group = self.c.knows_group(module, name);
         is_group.then_some(Named::Group(name))
     }
 
@@ -292,6 +315,16 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
             Some(Named::Param(ty)) => Target::Type(TypeOrName::Type(ty)),
+            Some(Named::ThemeFunc(func)) => {
+                if let Some(def) = self.c.funcs[func].def {
+                    self.c.index.refer(name.span, def);
+                }
+                Target::Func {
+                    func,
+                    known: Vec::new(),
+                    this: None,
+                }
+            }
             Some(Named::Instance(member)) => self.instance_member(&member, name.span),
             Some(Named::Member(var, found)) => {
                 let object = self.read(var, name.span);
@@ -315,7 +348,8 @@ impl<'a> Body<'_, 'a> {
         if let Some(need) = self.needs.iter_mut().find(|n| n.what == what) {
             need.used = true;
         }
-        self.consumed_context(what, span)
+        let found = self.consumed_context(what, span);
+        found.or_else(|| self.context_in_test(id, span))
     }
 
     /// A fact about the window or the instance.
@@ -383,8 +417,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     pub(super) fn instance_member(&mut self, member: &InstanceName, span: Span) -> Target<'a> {
-        self.c.index.refer(span, member.def);
         let name = self.c.index.definitions[member.def].name;
+        if let Some(comp) = self.comp()
+            && self.is_private_elsewhere(member, comp, Ident { name, span })
+        {
+            return Target::Error;
+        }
+        self.c.index.refer(span, member.def);
         if let Some(comp) = self.comp() {
             self.c.comps[comp].used.insert(name);
         }
@@ -429,6 +468,12 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn entry(&mut self, entry: Entry, name: Ident) -> Target<'a> {
         match entry.def {
             Def::Error => Target::Error,
+            Def::Func(func) if self.c.is_foreign_const(func) => {
+                self.effect(EffectKind::Call(func), name.span);
+                let ty = self.c.program.funcs[func].ret;
+                let read = ExprKind::Call(func, Vec::new(), Vec::new());
+                Target::Value(Expr::new(read, ty, name.span))
+            }
             Def::Func(func) => Target::Func {
                 func,
                 known: Vec::new(),
@@ -436,12 +481,20 @@ impl<'a> Body<'_, 'a> {
             },
             Def::Const(global) => Target::Value(self.global(global, name.span)),
             Def::Type(def) => Target::Type(self.type_named(def)),
-            Def::Other(id) => Target::Other(id),
+            Def::Other(id) if self.c.others[id].is_gesture() => Target::NotAValue(entry.def),
+            Def::Other(id) => match self.c.theme_named(id, name.span) {
+                Some(theme) => Target::Value(theme),
+                None => Target::Other(id),
+            },
+            Def::Service(_) if self.test.is_some() => Target::NotAValue(entry.def),
             Def::Service(_) => {
                 self.not_consumed(name, "service");
                 Target::Error
             }
             Def::Context(id) => {
+                if let Some(value) = self.context_in_test(id, name.span) {
+                    return Target::Value(value);
+                }
                 self.not_consumed(name, "context");
                 let ty = self.c.program.contexts[id].ty;
                 Target::Value(Expr::new(ExprKind::Error, ty, name.span))
@@ -569,6 +622,7 @@ impl<'a> Body<'_, 'a> {
             Def::Module(module) => Prefix::Module(module),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
+            Def::Service(id) if self.test.is_some() => Prefix::Service(id),
             Def::Service(id) => {
                 self.not_consumed(name, "service");
                 // Then other mistakes in what the code does with it are found at once.
@@ -582,6 +636,8 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(entry.def, name.span);
                 Prefix::Error
             }
+            // The name of a theme is a value.
+            Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,
             Def::Other(id) => Prefix::Other(id),
             Def::Const(_) | Def::Func(_) | Def::Context(_) => return None,
         };
@@ -601,13 +657,17 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if self.is_constant {
+            let (of, all) = match self.theme {
+                Some(_) => ("a token", "values of tokens"),
+                None => ("a constant", "constants"),
+            };
             self.report(
                 Diagnostic::error(
                     "const.not_pure",
                     name.span,
-                    format!("a constant can't use the {what} `{}`", name.name),
+                    format!("{of} can't use the {what} `{}`", name.name),
                 )
-                .note("constants are evaluated while compiling; a function with `needs`, a component or a service can use it"),
+                .note(format!("{all} are evaluated while compiling; a function with `needs`, a component or a service can use it")),
             );
             return;
         }
@@ -623,6 +683,7 @@ impl<'a> Body<'_, 'a> {
         self.needs_wrong = true;
         if let Some(func) = self.func
             && self.default_of.is_none()
+            && !self.c.is_in_drawing(func)
             && let Some(edit) = self.c.needs_edit(func, &[name.name])
         {
             diagnostic = diagnostic
@@ -685,7 +746,12 @@ impl<'a> Body<'_, 'a> {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
             }
-            None => false,
+            None => match self.comp().map(|comp| self.c.comps[comp].sort) {
+                Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {
+                    self.c.template_param(id, name).is_some()
+                }
+                _ => false,
+            },
         }
     }
 
@@ -695,44 +761,17 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if !self.unknown.insert(name.name) {
+            self.c.fix_again(name);
+            return;
+        }
+        if self.report_meant(name) {
             return;
         }
         if FACTS.iter().any(|f| name.name == **f) {
             self.fact_elsewhere(name.span);
             return;
         }
-        if self.in_rule
-            && let Some(better) = interaction_like(name.name.as_str())
-        {
-            self.report(
-                Diagnostic::error(
-                    "name.unknown",
-                    name.span,
-                    format!("there is no name `{}` here", name.name),
-                )
-                .fix(
-                    FixStatus::Certain,
-                    format!("use `{better}`"),
-                    name.span,
-                    better,
-                ),
-            );
-            return;
-        }
-        if self.has_facts()
-            && let Some(found) = Interaction::from_name(name.name.as_str())
-        {
-            let word = found.name();
-            self.report(
-                Diagnostic::error(
-                    "style.condition",
-                    name.span,
-                    format!("`{word}` is only known in the condition of a `when`"),
-                )
-                .note(format!(
-                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-                )),
-            );
+        if self.report_interaction(name, None) {
             return;
         }
         if let Some(this) = self.scope.this {
@@ -800,7 +839,7 @@ impl<'a> Body<'_, 'a> {
             let info = &self.c.comps[comp];
             known.extend(info.members.keys());
             known.extend(info.consumed.iter().map(|c| c.name.name));
-            known.extend(self.c.tokens.groups.keys());
+            known.extend(self.c.known_groups(self.env.module));
         }
         if self.in_rule {
             known.extend(Interaction::ALL.iter().map(|i| Symbol::new(i.name())));
@@ -808,20 +847,26 @@ impl<'a> Body<'_, 'a> {
         self.uses_similar(name.name);
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);
+        self.has_ended(name);
     }
 
-    /// What was meant by a wrong name isn't unused.
-    fn uses_similar(&mut self, name: Symbol) {
-        let own = self.needs.iter_mut().map(|n| (n.name.name, &mut n.used));
-        let consumed = match self.inside {
-            Some((comp, _)) => &mut self.c.comps[comp].consumed[..],
-            None => &mut [],
+    /// Says where a name was known that is used after its block.
+    fn has_ended(&mut self, name: Ident) {
+        let before = self.vars.iter().rev().find(|var| {
+            var.span.file == name.span.file
+                && var.span.start < name.span.start
+                && var.name == name.name
+        });
+        let Some(place) = before.map(|var| var.span) else {
+            return;
         };
-        let consumed = consumed.iter_mut().map(|c| (c.name.name, &mut c.used));
-        let needs: Vec<(Symbol, &mut bool)> = own.chain(consumed).collect();
-        let meant = similar(name.as_str(), needs.iter().map(|n| n.0.as_str()));
-        for (_, used) in needs.into_iter().filter(|n| Some(n.0.as_str()) == meant) {
-            *used = true;
+        let about_it = |d: &&mut Diagnostic| d.code == "name.unknown" && d.span == name.span;
+        if let Some(diagnostic) = self.c.diagnostics.last_mut().filter(about_it) {
+            // A similar name isn't meant.
+            let fixes = &mut diagnostic.fixes;
+            fixes.retain(|fix| fix.status == FixStatus::Certain);
+            let message = format!("this `{}` is only known in its block", name.name);
+            *diagnostic = diagnostic.clone().label(place, message);
         }
     }
 
@@ -842,7 +887,13 @@ impl<'a> Body<'_, 'a> {
                 diagnostic =
                     diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
             }
-            Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
+            Def::Other(id) if self.c.others[id].is_gesture() => {
+                diagnostic = diagnostic.note(attaches(text));
+            }
+            Def::Other(id)
+                if (self.c.others[id].is_view() || self.c.others[id].is_service())
+                    && !self.is_constant =>
+            {
                 let sig = self.c.view_sig(id);
                 let is_enough = sig.is_some_and(|sig| {
                     sig.sig.params.iter().all(|p| p.has_default)
@@ -853,24 +904,29 @@ impl<'a> Body<'_, 'a> {
                     false => diagnostic.note(format!("`{text}(…)` makes one")),
                 };
             }
+            Def::Other(id) => match self.c.others[id].item.kind {
+                ast::ItemKind::Gesture(_) => {
+                    diagnostic = diagnostic.note(format!(
+                        "`use {text}(…)` in the arguments of a view attaches it"
+                    ));
+                }
+                ast::ItemKind::Template(_) => {
+                    diagnostic = diagnostic.note(format!(
+                        "`use {text}(…)` in the arguments of a view gives it this look"
+                    ));
+                }
+                ast::ItemKind::Service(_) if !self.is_constant => {
+                    diagnostic = diagnostic.note(format!("`{text}(…)` makes one"));
+                }
+                _ => {}
+            },
             _ => {}
         }
         self.report(diagnostic);
     }
 }
 
-/// What a rule can ask about a view, for a word that CSS or another library has for it.
-fn interaction_like(word: &str) -> Option<&'static str> {
-    let word = word.trim_start_matches("is_").trim_start_matches("is");
-    let found = match word.to_ascii_lowercase().as_str() {
-        "hover" | "hovering" => Interaction::Hovered,
-        "press" | "pressing" | "active" | "down" => Interaction::Pressed,
-        "focus" | "focus_within" | "has_focus" => Interaction::Focused,
-        "focusvisible" => Interaction::FocusVisible,
-        "disable" => Interaction::Disabled,
-        "check" => Interaction::Checked,
-        "select" => Interaction::Selected,
-        _ => return None,
-    };
-    Some(found.name())
+/// How a gesture is used, for messages.
+pub(super) fn attaches(gesture: &str) -> String {
+    format!("`use {gesture}` among the arguments of a view attaches it")
 }

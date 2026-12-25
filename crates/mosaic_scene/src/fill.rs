@@ -1,8 +1,8 @@
 //! Fills, borders and shadows of boxes.
 
 use mosaic_paint::{
-    Border, Color, Gradient, ImagePaint, LineStyle, Painter, Point as PxPoint, RRect,
-    Rect as PxRect, Shadow, Stop as PxStop,
+    Color, Gradient, ImagePaint, LineStyle, Painter, Point as PxPoint, RRect, Rect as PxRect,
+    Shadow, Side, Stop as PxStop,
 };
 
 use crate::look::{Fill, Look};
@@ -139,31 +139,51 @@ impl Filler<'_> {
         }
     }
 
-    /// Paints a border along the inside of a shape.
-    pub fn border(&self, painter: &mut dyn Painter, look: &Look, widths: [f32; 4], shape: &RRect) {
-        if look.border_color & 0xff == 0 || widths == [0.0; 4] {
+    /// Paints a border along the inside of a shape. Widths are those on the screen: top, right, bottom, left.
+    pub fn border(
+        &self,
+        painter: &mut dyn Painter,
+        look: &Look,
+        widths: [f32; 4],
+        shape: &RRect,
+        rtl: bool,
+    ) {
+        if widths == [0.0; 4] {
             return;
         }
-        let border = Border {
-            widths,
-            style: line_style(look.border_style),
-        };
-        painter.border(shape, &border, &self.color(look.border_color).into());
+        let colors = on_screen(look.border_colors, rtl);
+        let styles = on_screen(look.border_styles, rtl);
+        let sides = std::array::from_fn(|i| Side {
+            width: widths[i],
+            style: line_style(styles[i]),
+            color: self.color(colors[i]),
+        });
+        painter.border_sides(shape, &sides);
+    }
+}
+
+/// Values for the top, end, bottom and start as values for the top, right, bottom and left.
+pub(crate) fn on_screen<T: Copy>([top, end, bottom, start]: [T; 4], rtl: bool) -> [T; 4] {
+    if rtl {
+        [top, start, bottom, end]
+    } else {
+        [top, end, bottom, start]
     }
 }
 
 /// The part of a box to fill: less of it under an opaque border, whose edge would otherwise show a little of what is
 /// behind it.
-pub(crate) fn behind_border(look: &Look, widths: [f32; 4], shape: &RRect) -> RRect {
-    let hides = look.border_color & 0xff == 0xff
-        && look.border_style == mosaic_abi::LineStyle::Solid
-        && widths != [0.0; 4];
-    if hides {
-        let [top, right, bottom, left] = widths.map(|w| w * 0.5);
-        shape.inset(top, right, bottom, left)
-    } else {
-        *shape
+pub(crate) fn behind_border(look: &Look, widths: [f32; 4], shape: &RRect, rtl: bool) -> RRect {
+    if widths == [0.0; 4] {
+        return *shape;
     }
+    let colors = on_screen(look.border_colors, rtl);
+    let styles = on_screen(look.border_styles, rtl);
+    let [top, right, bottom, left] = std::array::from_fn(|i| {
+        let hides = colors[i] & 0xff == 0xff && styles[i] == mosaic_abi::LineStyle::Solid;
+        if hides { widths[i] * 0.5 } else { 0.0 }
+    });
+    shape.inset(top, right, bottom, left)
 }
 
 fn line_style(style: mosaic_abi::LineStyle) -> LineStyle {
@@ -171,6 +191,15 @@ fn line_style(style: mosaic_abi::LineStyle) -> LineStyle {
         mosaic_abi::LineStyle::Solid => LineStyle::Solid,
         mosaic_abi::LineStyle::Dashed => LineStyle::Dashed,
         mosaic_abi::LineStyle::Dotted => LineStyle::Dotted,
+    }
+}
+
+/// Calls a function with every picture that is a part of a paint.
+pub(crate) fn each_image(paint: &Paint, f: &mut dyn FnMut(ImageRef)) {
+    match paint {
+        Paint::Picture(image) => f(*image),
+        Paint::Layers(all) => all.iter().for_each(|paint| each_image(paint, f)),
+        _ => {}
     }
 }
 

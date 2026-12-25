@@ -1,0 +1,67 @@
+//! Something to look at without a file.
+
+import parser.{parse}
+
+/// Made up, with everything that JSON has: names that JavaScript doesn't take, escapes, deep and long values.
+export const sample: string = """{
+  "library": "Mole Lane",
+  "open": true,
+  "founded": 1908,
+  "rating": 4.75,
+  "motto": null,
+  "address": { "street": "12 Mole Lane", "city": "Port Alder", "country": "NZ", "geo": [-41.2866, 174.7756] },
+  "opening hours": {
+    "weekdays": { "from": "09:00", "to": "18:00" },
+    "weekend": { "from": "10:00", "to": "16:00", "closed": ["2024-12-25", "2025-01-01"] }
+  },
+  "books": [
+    {
+      "title": "The Tide Tables",
+      "authors": ["Ines Moreau"],
+      "isbn": "978-0-00-000000-2",
+      "pages": 312,
+      "copies": 4,
+      "tags": ["sea", "novel"],
+      "loans": [{ "member": 1041, "due": "2025-02-11" }, { "member": 2210, "due": "2025-02-20" }]
+    },
+    {
+      "title": "A Short History of Bread",
+      "authors": ["Tomasz Zielinski", "Ama Owusu"],
+      "isbn": "978-0-00-000001-9",
+      "pages": 548,
+      "copies": 2,
+      "tags": ["history", "food", "reference"],
+      "loans": []
+    },
+    {
+      "title": "Knots, Splices and Other \\"Simple\\" Things",
+      "authors": ["Berit Lund"],
+      "isbn": "978-0-00-000002-6",
+      "pages": 96,
+      "copies": 1,
+      "tags": [],
+      "loans": [{ "member": 77, "due": "2025-01-30" }]
+    },
+    {
+      "title": "海の地図",
+      "authors": ["Sora Ito"],
+      "isbn": "978-0-00-000003-3",
+      "pages": 208,
+      "copies": 3,
+      "tags": ["maps", "sea"],
+      "loans": []
+    }
+  ],
+  "notes": "The roof over the reading room was mended in spring.\\nThe clock still runs four minutes fast, and nobody wants it changed.\\nVisitors who ask for the ghost are sent to the map cabinet: \\uD83D\\uDC7B is written on its third drawer.",
+  "limits": { "loan_days": 21, "books_per_member": 12, "fine": { "currency": "NZD", "per_day": 0.2, "most": 10 } },
+  "events": [
+    { "name": "Story hour", "every": "Saturday", "for": "children", "seats": 24, "free": true },
+    { "name": "Book repair", "every": "first Monday", "for": "everyone", "seats": 8, "free": false }
+  ],
+  "matrix": [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+  "empty": {},
+  "a very long name that has to end somewhere, because lines are not endless": false
+}
+"""
+
+test "the sample can be read" { expect parse(sample) is .ok }

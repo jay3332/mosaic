@@ -151,6 +151,7 @@ static uint32_t write_part(char *out, const mos_part *p) {
     case MOS_PART_INT: return mos_write_i64(out, p->as.i);
     case MOS_PART_UINT: return mos_write_u64(out, p->as.u);
     case MOS_PART_FLOAT: return mos_write_f64(out, p->as.f);
+    case MOS_PART_FLOAT32: return mos_write_f32(out, (float)p->as.f);
     case MOS_PART_RATIO: return mos_write_percent(out, p->as.f);
     case MOS_PART_CHAR: return encode(out, (mos_char)p->as.u);
     case MOS_PART_BOOL: return p->as.u ? (memcpy(out, "true", 4), 4) : (memcpy(out, "false", 5), 5);
@@ -273,7 +274,7 @@ void mos_str_append(mos_str *slot, mos_str part) {
   mos_str s = *slot;
   uint32_t before = s->bytes, more = part->bytes, chars = s->chars + part->chars;
   // Most texts fit where the string is.
-  if (MOS_LIKELY(s->owners == 1 && s != part && more <= mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
+  if (MOS_LIKELY(s->owners == 1 && s != part && more < mos_str_size(before) - sizeof *s - before && chars <= INT32_MAX)) {
     s->bytes = before + more, s->chars = chars;
     memcpy(s->text + before, part->text, more);
   } else {
@@ -442,6 +443,13 @@ mos_strs mos_str_graphemes(mos_str s) {
   return mos_str_split(s, MOS_EMPTY);
 }
 
+int32_t mos_str_cells(mos_str s) {
+  if (!is_ascii(s)) return mos_unicode_cells(s);
+  uint32_t cells = 0;
+  for (uint32_t i = 0; i < s->bytes; i++) cells += s->text[i] >= ' ' && s->text[i] < 127;
+  return (int32_t)cells;
+}
+
 mos_chars mos_str_chars(mos_str s) {
   mos_chars out = mos_chars_new(s->chars);
   uint32_t i = 0;
@@ -467,7 +475,8 @@ mos_bytes mos_str_to_bytes(mos_str s) {
   return out;
 }
 
-static bool valid(const unsigned char *p, const unsigned char *end) {
+bool mos_utf8_valid(const char *text, size_t bytes) {
+  const unsigned char *p = (const unsigned char *)text, *end = p + bytes;
   while (p < end) {
     uint32_t c = *p++;
     if (c < 0x80) continue;
@@ -483,7 +492,7 @@ static bool valid(const unsigned char *p, const unsigned char *end) {
 }
 
 mos_str mos_str_from_bytes(mos_bytes bytes) {
-  if (!valid(bytes->at, bytes->at + bytes->head.count)) return NULL;
+  if (!mos_utf8_valid((const char *)bytes->at, bytes->head.count)) return NULL;
   return mos_str_utf8((const char *)bytes->at, bytes->head.count);
 }
 

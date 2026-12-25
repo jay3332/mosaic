@@ -10,8 +10,8 @@ use mosaic_paint::{IRect, Pixmap};
 
 use super::{Spec, World, block, column, row, text, view};
 use crate::{
-    Cond, Icon, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size, Stop, Stroke, Tracks,
-    Value,
+    Cond, FillRule, Icon, Input, Paint, Path, Picture, Point, Rect, ShadowLayer, Size, Stop, Str,
+    Stroke, Tracks, Value,
 };
 
 const WHITE: u32 = 0xffff_ffff;
@@ -62,6 +62,7 @@ fn icon(path: &str, side: f32, color: u32) -> Spec {
         size: 24.0,
         path: path.into(),
         stroke: 2.0,
+        fill_rule: FillRule::NonZero,
     };
     view(NodeKind::Icon)
         .size(side, side)
@@ -123,7 +124,7 @@ fn app() -> Spec {
         .pad(12.0)
         .fill(0xf7f7_fbff)
         .f(PropId::BorderEnd, 1.0)
-        .p(PropId::BorderColor, Value::Color(LINE))
+        .lines(LINE)
         .with([
             text("Workspace").font(12.0, 24.0, 600).color(MUTED),
             entry("Home", HOUSE, true),
@@ -133,7 +134,7 @@ fn app() -> Spec {
     let top = gap(centered(row()), 8.0)
         .wide()
         .f(PropId::BorderBottom, 1.0)
-        .p(PropId::BorderColor, Value::Color(LINE))
+        .lines(LINE)
         .pad(12.0)
         .with([
             text("Projects").font(20.0, 28.0, 700).f(PropId::Fill, 1.0),
@@ -370,7 +371,7 @@ fn effects() {
             sample()
                 .f(PropId::BorderStart, 6.0)
                 .f(PropId::BorderBottom, 2.0)
-                .p(PropId::BorderColor, Value::Color(ACCENT))
+                .lines(ACCENT)
                 .radius(12.0),
             "two edges",
         ),
@@ -645,4 +646,39 @@ fn a_dialog_over_the_application() {
     world.input(insets);
     world.check();
     world.save("dialog-insets");
+}
+
+/// A square in a square that is drawn the same way round: small ones are kept as masks, large and turned ones are painted.
+#[test]
+fn holes_of_icons() {
+    // All have the same path data, so that only the rule tells them apart.
+    let path = Str::from("M2 2h20v20h-20zM8 8h8v8h-8z");
+    let filled = |side: f32, turn: f32, fill_rule: FillRule| {
+        let icon = Icon {
+            name: "test".into(),
+            size: 24.0,
+            path: path.clone(),
+            stroke: 0.0,
+            fill_rule,
+        };
+        view(NodeKind::Icon)
+            .size(side, side)
+            .f(PropId::Rotate, turn)
+            .p(PropId::Data, Value::Icon(Rc::new(icon)))
+            .color(0x0000_00ff)
+    };
+    let mut world = World::new(700.0, 320.0);
+    let kinds = [(24.0, 0.0), (24.0, 45.0), (300.0, 0.0)];
+    let icons = kinds.map(|(side, turn)| {
+        [FillRule::NonZero, FillRule::EvenOdd].map(|rule| filled(side, turn, rule))
+    });
+    let row = world.add(row().fill(WHITE).with(icons.into_iter().flatten()));
+    world.check();
+    world.save("holes");
+    let middle = |world: &World, n: usize| {
+        let [x, y, w, h] = world.at(world.child(row, n));
+        pixel(world, (x + w / 2.0) as i32, (y + h / 2.0) as i32)
+    };
+    let all = [0, 1, 2, 3, 4, 5].map(|n| middle(&world, n));
+    assert_eq!(all, [0, 0xffffff, 0, 0xffffff, 0, 0xffffff]);
 }

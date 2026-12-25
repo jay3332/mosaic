@@ -36,16 +36,36 @@ pub fn tan(x: f64) -> f64 {
     let (quadrant, a, b) = quarter_turns(x);
     sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
 }
-/// The angle between -π/2 and π/2 whose sine this is.
+/// The angle in degrees between -90 and 90 whose sine this is.
 pub fn asin(x: f64) -> f64 {
-    atan2(x, ((1.0 - x) * (1.0 + x)).sqrt())
+    if abs(x) == 0.5 {
+        60_f64 * x
+    } else {
+        degrees(direction(x, ((1.0 - x) * (1.0 + x)).sqrt()))
+    }
 }
-/// The angle between 0 and π whose cosine this is.
+/// The angle in degrees between 0 and 180 whose cosine this is.
 pub fn acos(x: f64) -> f64 {
-    atan2(((1.0 - x) * (1.0 + x)).sqrt(), x)
+    if abs(x) == 0.5 {
+        90_f64 - 60_f64 * x
+    } else {
+        degrees(direction(((1.0 - x) * (1.0 + x)).sqrt(), x))
+    }
 }
-/// The angle between -π/2 and π/2 whose tangent this is.
-pub fn atan(v: f64) -> f64 {
+/// The angle in degrees between -90 and 90 whose tangent this is.
+pub fn atan(x: f64) -> f64 {
+    degrees(arc(x))
+}
+/// The direction from the origin to the point (`x`, `y`) in degrees, between -180 and 180.
+pub fn atan2(y: f64, x: f64) -> f64 {
+    degrees(direction(y, x))
+}
+/// `deg.radians`, as a number of degrees.
+fn degrees(radians: f64) -> f64 {
+    radians * 57.29577951308232
+}
+/// The angle between -π/2 and π/2 whose tangent this is, in radians.
+pub fn arc(v: f64) -> f64 {
     if v.is_nan() {
         return v;
     }
@@ -76,7 +96,7 @@ pub fn atan(v: f64) -> f64 {
     if is_negative(v) { -result } else { result }
 }
 /// The direction from the origin to the point (`x`, `y`), between -π and π.
-pub fn atan2(y: f64, x: f64) -> f64 {
+pub fn direction(y: f64, x: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         return x + y;
     }
@@ -95,7 +115,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     } else if abs(y) == INFINITY {
         1.5707963267948966
     } else {
-        atan(abs(y / x))
+        arc(abs(y / x))
     };
     let result = if ahead || angle == 1.5707963267948966 {
         angle
@@ -219,25 +239,36 @@ pub fn hypot(v: f64, other: f64) -> f64 {
     }
     let long = if x < y { y } else { x };
     if long > 1e150 {
-        let (a, b) = (x * 1e-160, y * 1e-160);
-        return (a * a + b * b).sqrt() * 1e160;
+        let scale = power_of_two(-600);
+        let (a, b) = (x * scale, y * scale);
+        return (a * a + b * b).sqrt() * power_of_two(600);
     }
     if long < 1e-140 {
-        let (a, b) = (x * 1e160, y * 1e160);
-        return (a * a + b * b).sqrt() * 1e-160;
+        let scale = power_of_two(600);
+        let (a, b) = (x * scale, y * scale);
+        return (a * a + b * b).sqrt() * power_of_two(-600);
     }
     (x * x + y * y).sqrt()
 }
 
-/// Sine of an angle in degrees; exact for multiples of 90.
+/// Sine of an angle in degrees; the nearest number for multiples of 30 and 45.
 pub fn sin_degrees(degrees: f64) -> f64 {
-    let (quadrant, radians) = quarter_degrees(degrees);
-    sin_of_quadrant(quadrant, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(degrees);
+    sin_of_degrees(quadrant, rest)
 }
-/// Cosine of an angle in degrees; exact for multiples of 90.
+/// Cosine of an angle in degrees; the nearest number for multiples of 30 and 45.
 pub fn cos_degrees(degrees: f64) -> f64 {
-    let (quadrant, radians) = quarter_degrees(degrees);
-    sin_of_quadrant(quadrant + 1, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(degrees);
+    sin_of_degrees(quadrant + 1, rest)
+}
+/// Sine and cosine of a hue. Every runtime has this in its colors, where multiples of 30 are nothing special.
+pub(crate) fn turn_of_hue(degrees: f64) -> (f64, f64) {
+    let (quadrant, rest) = quarter_degrees(degrees);
+    let radians = rest * 0.017453292519943295;
+    (
+        sin_of_quadrant(quadrant, radians, 0.0),
+        sin_of_quadrant(quadrant + 1, radians, 0.0),
+    )
 }
 
 fn finite(x: f64) -> bool {
@@ -368,10 +399,26 @@ fn quarter_degrees(degrees: f64) -> (i32, f64) {
     }
     let turn = degrees % 360.0;
     let count = (turn / 90.0 + 0.5).floor();
-    (
-        (count as i32).rem_euclid(4),
-        (turn - 90.0 * count) * 0.017453292519943295,
-    )
+    ((count as i32).rem_euclid(4), turn - 90.0 * count)
+}
+fn sin_of_degrees(quadrant: i32, rest: f64) -> f64 {
+    let size = abs(rest);
+    if size != 30.0 && size != 45.0 {
+        return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0);
+    }
+    let q = quadrant % 4;
+    let value = if size == 45.0 {
+        0.7071067811865476
+    } else if q % 2 == 0 {
+        0.5
+    } else {
+        0.8660254037844386
+    };
+    if (q >= 2) != (q % 2 == 0 && rest < 0.0) {
+        -value
+    } else {
+        value
+    }
 }
 fn sin_of_quadrant(quadrant: i32, a: f64, b: f64) -> f64 {
     let q = quadrant % 4;

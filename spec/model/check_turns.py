@@ -746,6 +746,55 @@ def branches_that_depend_on_the_width():
 
 
 @scenario
+def a_height_that_nobody_uses():
+    """The panel uses only its width, so it hears of the new one in the frame in which its height has changed too."""
+    panel = Comp(
+        "Panel",
+        props={"children": []},
+        view=[Node("box", children=[Slot(lambda x: x.children)])],
+        watches=[(lambda x: x.width, lambda x: x.log(f"panel is {x.width} wide"))],
+    )
+
+    def lower(x):
+        x.log(f"low is {x.height} high")
+        x.emit("told")
+
+    low = Comp("Low", props={"high": 0}, view=[Node("box", {"height": lambda x: x.high})], watches=[(lambda x: x.height, lower)])
+    new = Comp("New", view=[text("new")], mounts=[logs("new is mounted")])
+    inside = [Use(low, {"high": lambda x: x.high}, {"told": lambda x: x.set(wide=300)})]
+    grow = text("grow", click=lambda x: x.set(high=150))
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"high": 100, "wide": 200},
+            view=[Node("column", children=[grow, Node("box", {"width": lambda x: x.wide}, [Use(panel, {"children": inside})]), If(lambda x: x.high > 100, [Use(new)])])],
+        )
+    )
+    m.run()
+    m.click("grow")
+    assert len(m.frames) == 2
+    return m
+
+
+@scenario
+def a_root_that_is_replaced():
+    """The instance stays the same when its root view is another one, so it hears of one other size in each frame."""
+
+    def mounted(x):
+        x.log(f"the {x.name} page is mounted")
+        x.defer_in_mount(lambda: x.log(f"the {x.name} page goes"))
+
+    one = Comp("Page", props={"name": ""}, view=[text(lambda x: x.name)], mounts=[mounted])
+    wide, middle, narrow = ([Node("box", {"width": width}, [Use(one, {"name": name})])] for name, width in (("wide", 500), ("middle", 300), ("narrow", 200)))
+    m = Machine()
+    m.open(Comp("App", view=[If(lambda x: x.width >= 800, wide, [If(lambda x: x.width >= 400, middle, narrow)])]))
+    m.run()
+    assert len(m.frames) == 3
+    return m
+
+
+@scenario
 def things_that_wait_for_a_size():
     cell = Comp("Cell", props={"number": 0}, loads={"content": Load((), lambda x: x.log(f"make cell {x.number}"))}, view=[text(lambda x: x.number)])
 
@@ -964,6 +1013,135 @@ def the_end_of_the_program():
         provide={"clock": m.clock.impl()},
     )
     m.run()
+    return m
+
+
+@scenario
+def services_take_their_places():
+    """`store` uses `journal`, so `journal` is complete first and stands before it. At the end they go the other way round, in one turn: the
+    watch of `journal` doesn't hear what `store` writes there last."""
+
+    def there(x):
+        x.defer_in_mount(lambda: (x.log(f"store ends with {x.count}"), x.use("journal").write("store is gone")))
+        x.log("store")
+        x.use("journal").write("store is there")
+
+    def ready(x):
+        x.defer_in_mount(lambda: x.log(f"journal ends with {len(x.lines)} lines"))
+        x.log("journal")
+
+    def shown(x):
+        x.defer_in_mount(lambda: x.log("window ends"))
+        x.log("window")
+
+    def write(x, line):
+        x.set(lines=(*x.lines, line))
+
+    store = Comp("store", uses=("journal",), state={"made": logs("make store"), "count": 0}, funcs={"add": lambda x: x.set(count=x.count + 1)}, mounts=[there])
+    journal = Comp("journal", funcs={"write": lambda x, line: None})
+    numbered = Comp(
+        "Numbered",
+        state={"made": logs("make journal"), "lines": ()},
+        funcs={"write": write},
+        watches=[(lambda x: x.lines[-1] if x.lines else "", lambda x: x.log(f"{len(x.lines)}: {x.lines[-1]}"))],
+        mounts=[ready],
+    )
+    m = Machine({"store": store, "journal": journal})
+    m.open(Comp("App", uses=("store",), mounts=[shown], view=[text("add", click=lambda x: x.use("store").add())]), provide={"journal": Impl(numbered)})
+    m.run()
+    m.click("add")
+    return m
+
+
+@scenario
+def the_time_between_two_frames():
+    def turn(x):
+        start = x.use("clock").now()
+        for _ in range(3):
+            time = yield x.use("clock").frame()
+            x.log(f"{time:g}, at {x.use('clock').now() - start:g}")
+        yield sleep(x, 10)
+        time = yield x.use("clock").frame()
+        x.log(f"{time:g}, at {x.use('clock').now() - start:g}")
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), mounts=[turn], view=[text("turning")]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.clock.advance(20)
+    m.trace.append("20")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def tasks_of_a_service():
+    """Who owns a task is seen by what is cancelled with the screen."""
+
+    def add(x, name):
+        end = "cancelled"
+        try:
+            yield sleep(x, 400)
+            x.set(items=(*x.items, name))
+            end = "saved"
+        finally:
+            x.log(f"{name}: {end}")
+
+    def read(x):
+        try:
+            yield sleep(x, 1000)
+        finally:
+            x.log("reading ends")
+        return len(x.items)
+
+    def later(x, name):
+        """A function of a module: it runs for its caller, and what it calls in the store belongs to the store."""
+        try:
+            yield sleep(x, 100)
+            m.call(x, lambda x: x.use("store").add(name))
+            yield sleep(x, 1000)
+        finally:
+            x.log("later ends")
+
+    def wait(x, name):
+        yield Call(x.use("store").add(name))
+
+    store = Comp("store", uses=("clock",), state={"items": ()}, funcs={"add": add, "read": read})
+    screen = Comp(
+        "Screen",
+        uses=("store", "clock"),
+        loads={"all": Load((), lambda x: x.use("store").read())},
+        view=[
+            text("call", click=lambda x: x.use("store").add("called")),
+            text("spawn", click=lambda x: x.spawn(x.use("store").add("spawned")) and None),
+            text("await", click=lambda x: wait(x, "awaited")),
+            text("own", click=lambda x: x.spawn(wait(x, "by its own function")) and None),
+            text("module", click=lambda x: later(x, "from a module")),
+            text("close", click=lambda x: x.emit("close")),
+        ],
+    )
+    m = Machine({"store": store})
+    m.open(
+        Comp(
+            "App",
+            uses=("store",),
+            state={"open": True},
+            view=[
+                If(lambda x: x.open, [Use(screen, on={"close": lambda x: x.set(open=False)})]),
+                text("open", click=lambda x: x.set(open=True)),
+            ],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    for name in ("call", "spawn", "await", "own", "module"):
+        m.trace.append(f"-- {name}")
+        m.click(name)
+        m.clock.advance(200)
+        m.click("close")
+        m.clock.advance(400)
+        m.click("open")
+    m.trace.append("-- the end")
+    m.click("call")
     return m
 
 

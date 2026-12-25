@@ -1,11 +1,13 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId};
+use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
-use mosaic_ir::builder::{boolean, color, float, make};
-use mosaic_ir::style::{Cond, Style, StyleRule, StyleValue};
-use mosaic_ir::{Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, TypeTable};
-use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, ViewCss};
+use mosaic_ir::builder::{boolean, color, float, int, make, string};
+use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
+use mosaic_ir::{
+    CellId, Code, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+};
+use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
 
 use super::style::{structure, value, variant};
 
@@ -161,6 +163,35 @@ body { color: var(--color-text); }
 }
 
 /// `Transition(…)`
+/// The shorthand `font` sets ligatures back, and they are inherited, so every font says what it has once one is without them.
+#[test]
+fn fonts_can_be_without_ligatures() {
+    let font = |ligatures| {
+        let off = || boolean(false);
+        let sizes = [string("system_mono"), float(13.0), float(20.0)];
+        let mut parts = Vec::from(sizes);
+        parts.extend([int(400), float(0.0), off(), off(), boolean(ligatures)]);
+        structure(parts)
+    };
+    let of = |code| {
+        let program = program(&[("font.body", [font(true)]), ("font.code", [font(code)])]);
+        let text = |token| Style {
+            base: vec![(PropId::Font, StyleValue::Token(TokenId(token)))],
+            rules: Vec::new(),
+        };
+        let views = [(NodeKind::Text, text(1))];
+        own(&sheet(&program, Options::default(), &views)).to_owned()
+    };
+    let family = "font:13px/20px ui-monospace,Menlo,Consolas,monospace";
+    assert_eq!(of(true), format!("body{{{family}}}.a{{{family}}}"));
+    assert_eq!(
+        of(false),
+        format!(
+            "body{{{family};font-variant-ligatures:normal}}.a{{{family};font-variant-ligatures:none}}"
+        )
+    );
+}
+
 fn transition(opacity: f64, scale: f64, rotate: f64, repeats: u32, with_parent: bool) -> Expr {
     let motion = variant(1, [300.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
     let mut parts = [opacity, 0.0, 0.0, scale, rotate].map(float).to_vec();
@@ -172,6 +203,39 @@ fn transition(opacity: f64, scale: f64, rotate: f64, repeats: u32, with_parent: 
         boolean(with_parent),
     ]);
     structure(parts)
+}
+
+#[test]
+fn icons_are_filled_by_their_rule() {
+    let icon = |stroke: f64, rule: u32| {
+        let name = || string("x");
+        let data = structure(vec![
+            name(),
+            float(24.0),
+            name(),
+            float(stroke),
+            variant(rule, vec![]),
+        ]);
+        let base = vec![(PropId::Data, value(&data))];
+        let style = Style {
+            base,
+            rules: Vec::new(),
+        };
+        (NodeKind::Icon, style)
+    };
+    let look = |stroke, rule| {
+        let program = Program::default();
+        let sheet = sheet(&program, Options::default(), &[icon(stroke, rule)]);
+        own(&sheet).to_owned()
+    };
+    assert!(
+        look(0.0, 1).contains("fill-rule:evenodd"),
+        "{}",
+        look(0.0, 1)
+    );
+    assert!(look(0.0, 0).contains("fill:currentColor"));
+    // Nothing is written where it changes nothing.
+    assert!(!look(0.0, 0).contains("fill-rule") && !look(2.0, 1).contains("fill-rule"));
 }
 
 #[test]
@@ -298,4 +362,86 @@ fn equal_rules_are_shared() {
         .map(|view| view.classes[0].as_str())
         .collect();
     assert_eq!(classes, ["m R a", "m C a", "m R b", "m R"]);
+}
+
+/// Without `fit` a picture covers, and without a style a border is solid. Browsers begin with other values.
+#[test]
+fn values_that_are_missing_are_those_of_mosaic() {
+    let mut program = Program::default();
+    let ty = program.types.intern(Ty::Optional(TypeTable::VOID));
+    let style = |base, rules| Style { base, rules };
+    let optional = mosaic_ir::builder::cell(CellId(0), ty);
+    let code = Code {
+        locals: Default::default(),
+        deps: Default::default(),
+        needs_size: false,
+        expr: make(
+            ExprKind::If(
+                Box::new(boolean(true)),
+                Box::new(make(ExprKind::None, ty)),
+                Some(Box::new(optional)),
+            ),
+            ty,
+        ),
+    };
+    let slot = Slot {
+        index: 0,
+        source: Source::Code {
+            code: &code,
+            expr: &code.expr,
+        },
+        kind: ValueKind::Enum,
+        some: None,
+    };
+    let mut css = Css::new(&program, Options::default());
+    for (kind, prop) in [
+        (NodeKind::Image, PropId::Fit),
+        (NodeKind::Box, PropId::BorderTopStyle),
+    ] {
+        let hovered = when(
+            Cond::Interaction(Interaction::Hovered),
+            vec![(prop, StyleValue::Slot(0))],
+        );
+        let style = style(vec![], vec![hovered]);
+        let view = css.view(kind, (&style, &[slot]), None, Meaning::default(), "view");
+        css.put_in_window(view);
+    }
+    let sheet = css.finish();
+    assert!(sheet.text.contains("img{object-fit:cover}"));
+    let unset: Vec<_> = sheet
+        .views
+        .iter()
+        .flat_map(|view| &view.values)
+        .map(|value| (&value.target, value.can_be_none, value.unset()))
+        .collect();
+    let variable = Target::Variable("--0".into());
+    assert_eq!(
+        unset,
+        [(&variable, true, "cover"), (&variable, true, "solid")]
+    );
+}
+
+/// The height of an icon that is as wide as what it is in comes from `::before`, and that has to know the size too when a condition brings it.
+#[test]
+fn an_icon_that_begins_to_fill_has_its_size() {
+    let program = Program::default();
+    let filled = when(
+        Cond::Interaction(Interaction::Hovered),
+        vec![
+            (
+                PropId::Width,
+                value(&super::style::extent(mosaic_abi::Extent::Fill(1.0))),
+            ),
+            (PropId::MinHeight, value(&float(40.0))),
+        ],
+    );
+    let style = Style {
+        base: Vec::new(),
+        rules: vec![filled],
+    };
+    let sheet = sheet(&program, Options::default(), &[(NodeKind::Icon, style)]);
+    let (_, hovered) = own(&sheet).split_once(":hover{").expect("a rule");
+    for part in ["--by:100%", "--icon:40px"] {
+        assert!(hovered.contains(part), "{part} in {hovered}");
+    }
 }

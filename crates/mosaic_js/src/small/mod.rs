@@ -7,10 +7,11 @@ mod count;
 mod expr;
 mod inline;
 mod join;
+mod known;
 mod settle;
 
 use crate::js::Script;
-use crate::js::tree::{Expr, Func, Stmt, StmtKind};
+use crate::js::tree::{Expr, Func, Stmt, StmtKind, Vars};
 use crate::js::walk::{Visit, VisitMut, write};
 use count::Counts;
 
@@ -25,20 +26,25 @@ pub fn make_small(script: &mut Script) {
     for (var, _) in &script.exports {
         counts.read(*var);
     }
-    let mut pass = Pass { counts, finally: 0 };
+    let mut pass = Pass {
+        counts,
+        vars: &mut script.vars,
+        finally: 0,
+    };
     for item in &mut script.items {
         pass.expr(&mut item.value);
     }
     pass.stmts(&mut script.start);
 }
 
-struct Pass {
+struct Pass<'a> {
     counts: Counts,
+    vars: &'a mut Vars,
     /// How many `finally` run after a `return`.
     finally: u32,
 }
 
-impl VisitMut for Pass {
+impl VisitMut for Pass<'_> {
     fn stmts(&mut self, stmts: &mut Vec<Stmt>) {
         flatten(stmts);
         inline::copies(stmts, &mut self.counts);
@@ -48,6 +54,16 @@ impl VisitMut for Pass {
         }
         stmts.iter_mut().for_each(join::branches);
         without_else(stmts);
+        let places = known::take_apart(stmts, &mut self.counts, self.vars);
+        for i in &places {
+            if let StmtKind::If(_, then, or_else) = &mut stmts[*i].kind {
+                self.stmts(then);
+                self.stmts(or_else);
+            }
+        }
+        if !places.is_empty() {
+            inline::copies(stmts, &mut self.counts);
+        }
         if settle::settle(stmts, &mut self.counts, self.finally == 0) {
             inline::copies(stmts, &mut self.counts);
         }
@@ -132,7 +148,7 @@ fn without_else(stmts: &mut Vec<Stmt>) {
             && !or_else.is_empty()
         {
             if !then.last().is_some_and(leaves) && or_else.last().is_some_and(leaves) {
-                *test = std::mem::replace(test, Expr::Undefined).not();
+                *test = std::mem::replace(test, Expr::Undefined).negated();
                 std::mem::swap(then, or_else);
             }
             if then.last().is_some_and(leaves) {

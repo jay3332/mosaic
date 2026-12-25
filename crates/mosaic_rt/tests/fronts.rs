@@ -41,6 +41,11 @@ fn has_kept(data: &Path, text: &str) -> bool {
 
 /// A display of its own, that nobody sees.
 fn display() -> Option<(Running, String)> {
+    display_with(&[])
+}
+
+/// The same, with more arguments.
+fn display_with(more: &[&str]) -> Option<(Running, String)> {
     if !has("Xvfb") {
         return None;
     }
@@ -56,6 +61,7 @@ fn display() -> Option<(Running, String)> {
             // Otherwise it starts anew whenever its last client leaves, and refuses who comes at that moment.
             "-noreset",
         ])
+        .args(more)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -119,6 +125,84 @@ fn a_window() {
         running.0.try_wait().expect("it can be asked").is_none(),
         "it still runs"
     );
+}
+
+/// The pixels of a display, out of the file in which `Xvfb` keeps them: a header of numbers, a table of colors, and rows.
+fn pixels(folder: &Path) -> Vec<u8> {
+    let file = std::fs::read(folder.join("Xvfb_screen0")).expect("the display writes it");
+    let number = |i: usize| {
+        let bytes = file[4 * i..].first_chunk().expect("the header is there");
+        u32::from_be_bytes(*bytes) as usize
+    };
+    let (header, colors) = (number(0), number(19));
+    file[header + 12 * colors..].to_vec()
+}
+
+/// The painter only gets what changed, and pixels are moved in the memory that is shown. After some scrolling the window looks as if all of it
+/// had been painted at once, which is what happens when it gets another size.
+#[test]
+fn a_window_stays_whole() {
+    let folder = common::folder().join("display");
+    std::fs::create_dir_all(&folder).expect("the folder can be written");
+    let path = folder.to_str().expect("a path of cargo");
+    let Some((_server, display)) = display_with(&["-fbdir", path]) else {
+        return;
+    };
+    let Some(program) = example("rows").filter(|_| has("xdotool")) else {
+        return;
+    };
+    let tool = |arguments: &str| {
+        let done = Command::new("xdotool")
+            .env("DISPLAY", &display)
+            .args(arguments.split(' '))
+            .output();
+        let done = done.expect("xdotool starts");
+        String::from_utf8_lossy(&done.stdout).trim().to_owned()
+    };
+    // Nothing changes any more for longer than scroll bars stay.
+    let still = || {
+        let (mut last, mut since) = (pixels(&folder), Instant::now());
+        until("a window at rest", || {
+            let now = pixels(&folder);
+            if now != last {
+                (last, since) = (now, Instant::now());
+            }
+            since.elapsed() > Duration::from_secs(3)
+        });
+        last
+    };
+    let empty = pixels(&folder);
+    let mut command = command(&program);
+    command
+        .env("DISPLAY", &display)
+        .env("MOSAIC_RUN", "window")
+        .env("MOSAIC_DATA", common::folder().join("window-rows"));
+    let _running = Running(command.spawn().expect("it starts"));
+    let mut window = String::new();
+    until("the window", || {
+        window = tool("search --name ^rows$");
+        !window.is_empty()
+    });
+    tool(&format!("windowmove {window} 0 0"));
+    tool(&format!("windowsize {window} 780 580"));
+    let before = still();
+    assert!(before != empty, "it shows something");
+    tool("mousemove 80 85 click 1");
+    let rows = still();
+    assert!(rows != before, "the button makes rows");
+    tool("mousemove 300 400");
+    for button in [5, 5, 5, 4, 5, 5, 4, 4, 5] {
+        tool(&format!("click {button}"));
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let scrolled = still();
+    assert!(scrolled != rows, "the wheel moves them");
+    tool(&format!("windowsize {window} 770 580"));
+    still();
+    tool(&format!("windowsize {window} 780 580"));
+    let painted = still();
+    let wrong = scrolled.iter().zip(&painted).filter(|(a, b)| a != b);
+    assert_eq!(wrong.count(), 0, "bytes that differ");
 }
 
 /// What a screen reader finds, and what happens when it presses a button. The bridge to the system is tested in `mosaic_shell`.
@@ -260,8 +344,8 @@ fn a_terminal() {
         .env("MOSAIC_DATA", &data);
     // There is no display, so nothing has to be said.
     let (mut terminal, mut running) = Terminal::new(&mut command);
+    // The first field has the focus from the beginning.
     terminal.until("What needs doing?");
-    terminal.press("\t");
     terminal.press("Feed the cat");
     terminal.until("cat");
     terminal.press("\r");

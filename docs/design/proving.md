@@ -34,7 +34,8 @@ Every item is either covered by a containment test or is a limit of this list, n
 - `px` are exact real numbers in code. `float` and `float32` are rounded after each operation, and a result that doesn't fit is *unknown*.
 - A font can make a text as wide as it wants within limits: a digit, a sign or a small letter of ASCII is at most as wide as its size, and any other letter that is usual in texts of the program (Latin, Greek, Cyrillic, `m`, `w`, `%`, `&`, `@`) 1.5 times, or 8 px if that is more. So `"99+"` at 12 px surely fits into 36 px, as does a number that is known to have at most three digits, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
 - What a component gets as `children` can be any views of any size. Their boxes are among `children` and `descendants`. What they are and what is inside of them belongs to whoever passes them in, so `texts`, `images` and `controls` don't have them.
-- Without an `app`, every theme of the program may be in use; with one, only its themes.
+- With an `app`, only its themes are in use. Without one, any theme of the program may be, except for `TerminalTheme`, whose sizes are for cells of a terminal.
+- What a function from outside gives (`format` of a property, for example) can be anything at every call. In an example it gives the same each time.
 
 ## Values
 
@@ -122,11 +123,12 @@ Each turn is run once, symbolically, from a state about which nothing is known. 
 |---|---|
 | The component is made | Its cells get their values, and loads start |
 | `mount` and `on appear` | The first `mount` comes before every event of a person. Those of components inside can come at any time |
-| Event of a view | Only if the view is there, isn't disabled (or `read_only`, for a change of text) and isn't behind a modal layer. A text is any text, and an item any item. Gestures see the event first, in any phase |
-| A task goes on | From where it waits, with any result of its type. Before that point, it ran at some time in the past, of which only the locals are known, as far as they don't come from cells. Tasks that are awaited together go on in the turn in which the last of them ends |
+| Event of a view | Only if the view is there, isn't disabled (or `read_only`, for a change of text; Enter still submits it) and isn't behind a modal layer. A text is any text, and an item any item. Gestures see the event first, in any phase |
+| A task goes on | From where it waits, with any result of its type. Before that point, it ran at some time in the past, of which only the locals are known, as far as they don't come from cells. Answers of services that are awaited together, `await (api.a(), api.b())`, come as one, in the turn of the last one |
 | Something outside changes | Properties, contexts, cells of services, size and theme get any other values that meet the `given`s |
 
 - **Answers at once.** A function of a service may answer before anybody waits. The turn has both ways. A foreign function never does, and neither does `clock`.
+- **Several functions of the program awaited together**, `await (load(1), load(2))`, are tasks of their own. Whoever waits for them goes on in some turn afterwards: the model doesn't compare that with which of them still wait. This allows steps that no run makes, so such a step is never certain, and what depends on it is *unknown*.
 - **Watches and loads** run again until nothing is due, at most 8 rounds. A second start cancels the task of the first. The inputs of a load are those that `mosaic_ir::text` finds, as for the backends. Which tasks a turn starts and ends is put into a normal form (first all ends, then what is still there), so a load that starts twice in a turn makes no more outcomes than one.
 - **Before the first layout** the size is that of the window. A load or a first value that needs the size, and a `watch` that reads it in such an early turn, make the graph open.
 - **Components inside** are entered like the library's controls: `TextField` is what a person can do with the `TextInput` in it. Their cells have any value of their type at the start of a turn, so an event that they send is one that they could send in some state.
@@ -148,7 +150,7 @@ What the IR of these facts looks like: `s is p` is `SpecStateIs(s, cell, pattern
 
 ### Runs
 
-*Refuted* needs a run. The graph only says that there may be one, since a state of a class isn't every state of it. So a search goes from the start with known values: in each step the solver gets the values of all cells, says what a turn makes of them, and chooses what comes from outside with the next class in mind. The way that is shortest in turns comes first; an answer at once counts as a turn, plus a little, because nobody expects it. What it finds is a plan, and `mosaic_interp` runs it in a world that does what the plan says: services with the answers of the plan, a clock, a person who clicks. After each step, calls and cells have to be those of the plan. At the end the assertion is asked again with the values of the run. If it is wrong because of what can come next, the run makes that turn as well.
+*Refuted* needs a run. The graph only says that there may be one, since a state of a class isn't every state of it. So a search goes from the start with known values: in each step the solver gets the values of all cells, says what a turn makes of them, and chooses what comes from outside with the next class in mind. The way that is shortest in turns comes first; an answer at once counts as a turn, plus a little, because nobody expects it. What it finds is a plan, and `mosaic_interp` runs it in a world that does what the plan says: services with the answers of the plan, a clock, a person who clicks. After each step, the calls have to be those of the plan. The cells needn't: about the items of a list after one was added, or a product, the model knows less than the program. After a turn that leaves such cells, the search runs the way so far and goes on from what they are there (at most 60 times for an assertion). At the end the assertion is asked again with the values of the run. If it is wrong because of what can come next, the run makes that turn as well.
 
 ```text
 refuted
@@ -218,7 +220,8 @@ An assertion is a tree of `&&`, `||` and quantifiers, and with a few views it so
 ## Smallest examples
 
 A case in which an assertion is wrong is made concrete, and run by `mosaic_layout`. The solver may have found one that only the model has: a product that is off, items of a summary that can't be alike, a text with an impossible number of lines. What such a case got wrong is added, and the search goes on, up to 5 times. Nothing is known about single rounds of a loop that isn't unrolled, so the last try is a model in which such loops have at most 3 rounds. That isn't true, but only a run counts here.
-Among the cases the simplest is taken: first the violation is made visible (at least 1 px if there is such an example), then the fewest list items and shortest path through conditions, then the smallest `|self.width - w₀|` where *w₀* is the nearest of 320, 768, 1280 px, then natural widths. Numbers are rounded to whole pixels if the replay still fails. In a run, unmentioned items of a list are like the ones that are known.
+
+Among the cases the simplest is taken: first the violation is made visible (at least 1 px if there is such an example), then the fewest list items and shortest path through conditions, then the smallest `|self.width - w₀|` where *w₀* is the nearest of 320, 768, 1280 px, then natural widths. Numbers are rounded to whole pixels if the replay still fails. After that the window becomes as wide as the component and 800 px high, if it still fails, so that most examples need no other size than `self.width`. In a run, unmentioned items of a list are like the ones that are known.
 Texts are shown as an example string whose width in the theme's font is closest above the number: *"a name of 311 px, such as "Wolfeschlegelstein…"*.
 
 ## What people read
@@ -256,7 +259,11 @@ Independent of specs, and cheap because it asks the same model:
 | Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
 | `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
 
-The last two take for granted that what is passed as `children` fits where the component puts it. Whoever passes it is asked as well, with its real size.
+Nobody wrote the last two into the program, so they are only about what people do with it:
+
+- What is passed as `children` fits where the component puts it, has a height of its own and stays where it is put. Whoever passes it is asked as well, with its real size. (A `Scroll` that is passed to a `Column` could make it as high as the window, however low that is.)
+- The window is at least 320 px wide and 256 px high: what is left of 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10. The component is at least that high, and at most as large as the window.
+- If it isn't clear whether the component gets into a state in which something doesn't fit, the search for a way to it is short.
 
 `accessible(c)`, `fits(c)` and `no_dead_ends(c)` are ordinary spec functions in `std/ui/specs.mos`.
 

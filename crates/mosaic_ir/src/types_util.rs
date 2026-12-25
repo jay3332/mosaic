@@ -1,6 +1,7 @@
 //! Relations between types that several passes need.
 
-use crate::{BinaryOp, Conversion, Dim, Program, Ty, TyId, TypeTable};
+use crate::visit::{Visitor, read};
+use crate::{BinaryOp, Conversion, Dim, OpaqueId, Program, Ty, TyId, TypeTable};
 
 /// What type parameters stand for at a use of something generic, as seen from the code that uses it.
 ///
@@ -46,25 +47,40 @@ impl<'a> Env<'a> {
     }
 }
 
+/// Whether a type says something about type parameters.
+pub(crate) fn is_generic(types: &TypeTable, ty: TyId) -> bool {
+    struct Generic<'a>(&'a TypeTable, bool);
+    impl Visitor for Generic<'_> {
+        fn ty(&mut self, ty: &TyId) {
+            let ty = self.0.get(*ty);
+            self.1 |= matches!(ty, Ty::Param(..) | Ty::SelfTy | Ty::Infer(_));
+            read::walk_ty(self, ty);
+        }
+    }
+    let mut generic = Generic(types, false);
+    generic.ty(&ty);
+    generic.1
+}
+
 /// Whether `actual` is the type that `pattern` is in `env`.
-pub(crate) fn matches(types: &TypeTable, pattern: TyId, env: Env<'_>, actual: TyId) -> bool {
+pub(crate) fn matches(program: &Program, pattern: TyId, env: Env<'_>, actual: TyId) -> bool {
     let all = |a: &[TyId], b: &[TyId]| {
-        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| matches(types, *a, env, *b))
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| matches(program, *a, env, *b))
     };
-    let actual_ty = types.get(actual);
-    match types.get(pattern) {
+    let actual_ty = program.types.get(actual);
+    match program.types.get(pattern) {
         Ty::Param(i, _) if *i < env.same => matches!(actual_ty, Ty::Param(j, _) if i == j),
         Ty::Param(i, _) => env.args.get((*i - env.same) as usize) == Some(&actual),
         Ty::SelfTy => match env.self_ty {
             Some(ty) => ty == actual,
             None => pattern == actual,
         },
-        Ty::Optional(a) => matches!(actual_ty, Ty::Optional(b) if matches(types, *a, env, *b)),
-        Ty::List(a) => matches!(actual_ty, Ty::List(b) if matches(types, *a, env, *b)),
-        Ty::Set(a) => matches!(actual_ty, Ty::Set(b) if matches(types, *a, env, *b)),
-        Ty::Task(a) => matches!(actual_ty, Ty::Task(b) if matches(types, *a, env, *b)),
+        Ty::Optional(a) => matches!(actual_ty, Ty::Optional(b) if matches(program, *a, env, *b)),
+        Ty::List(a) => matches!(actual_ty, Ty::List(b) if matches(program, *a, env, *b)),
+        Ty::Set(a) => matches!(actual_ty, Ty::Set(b) if matches(program, *a, env, *b)),
+        Ty::Task(a) => matches!(actual_ty, Ty::Task(b) if matches(program, *a, env, *b)),
         Ty::Map(k, v) => {
-            matches!(actual_ty, Ty::Map(l, w) if matches(types, *k, env, *l) && matches(types, *v, env, *w))
+            matches!(actual_ty, Ty::Map(l, w) if matches(program, *k, env, *l) && matches(program, *v, env, *w))
         }
         Ty::Tuple(a) => matches!(actual_ty, Ty::Tuple(b) if all(a, b)),
         Ty::Struct(id, a) => matches!(actual_ty, Ty::Struct(other, b) if id == other && all(a, b)),
@@ -75,10 +91,19 @@ pub(crate) fn matches(types: &TypeTable, pattern: TyId, env: Env<'_>, actual: Ty
             ret,
         } => {
             matches!(actual_ty, Ty::Func { is_async: b, params: q, ret: r }
-                if is_async == b && all(params, q) && matches(types, *ret, env, *r))
+                if is_async == b && all(params, q) && matches(program, *ret, env, *r))
         }
+        // Their type arguments are only in their names, where `mono` doesn't replace parameters.
+        Ty::Opaque(a) => matches!(actual_ty, Ty::Opaque(b)
+            if a == b || base_name(program, *a).is_some_and(|name| Some(name) == base_name(program, *b))),
         _ => pattern == actual,
     }
+}
+
+/// `Lanes` for `Lanes<T>`.
+fn base_name(program: &Program, id: OpaqueId) -> Option<&str> {
+    let name = program.opaques[id].name.as_str();
+    name.split_once('<').map(|(name, _)| name)
 }
 
 /// The type below any refinements.
@@ -101,14 +126,7 @@ pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
         }
         seen.push(ty);
         match program.types.get(ty) {
-            Ty::Func { .. }
-            | Ty::View
-            | Ty::Task(_)
-            | Ty::Service(..)
-            | Ty::Rendered(_)
-            | Ty::ViewRef
-            | Ty::StateRef(_)
-            | Ty::TransitionRef(_) => false,
+            Ty::Func { .. } | Ty::View | Ty::Task(_) | Ty::Service(..) | Ty::Rendered(_) => false,
             // Pictures compare by where they come from. Other handles have no equality, but there is no way to tell from the IR.
             Ty::Opaque(_) => true,
             Ty::Optional(a) | Ty::List(a) | Ty::Set(a) => go(program, *a, seen),
@@ -175,7 +193,15 @@ pub(crate) fn converts(program: &Program, c: Conversion, from: TyId, to: TyId) -
         Conversion::FloatToFloat => {
             matches!((a, b), (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float))
         }
-        Conversion::Retag => (plain_dim(a) && *b == Ty::Float) || (*a == Ty::Float && plain_dim(b)),
+        Conversion::Retag => {
+            let is_view = |ty: &Ty| {
+                matches!(ty, Ty::Opaque(id)
+                    if program.opaques[*id].name.as_str().starts_with("TestView<"))
+            };
+            (plain_dim(a) && *b == Ty::Float)
+                || (*a == Ty::Float && plain_dim(b))
+                || (matches!(a, Ty::Rendered(_)) && is_view(b))
+        }
         Conversion::FromNever => *a == Ty::Never,
         Conversion::Refine => {
             matches!(a, Ty::Refined(id) if program.refined[*id].base == to)

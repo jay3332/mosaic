@@ -1,14 +1,15 @@
 //! `if`, `match` and blocks, as statements and where their value is used.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, BlockId, Code, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
-use super::expr::can_be_none;
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::expr::{can_be_none, lacks_else};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
+use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
 use crate::patterns;
 use crate::refine::Facts;
@@ -37,15 +38,40 @@ impl<'a> Body<'_, 'a> {
     // Conditions
 
     /// The conditions of an `if` or `while` as one expression. The names that they bind stay in scope.
-    pub(super) fn condition_list(&mut self, condition: &'a ast::Condition) -> Expr {
+    /// `body` is what runs if they hold.
+    pub(super) fn condition_list(
+        &mut self,
+        condition: &'a ast::Condition,
+        body: Option<Span>,
+    ) -> Expr {
         let binding = self.binding.take();
         let mut all: Option<Expr> = None;
+        let mut parts: Vec<(Option<&'a ast::Pattern>, &'a ast::Expr, Option<Span>)> = Vec::new();
         for part in &condition.parts {
-            let part = match part {
-                ast::ConditionPart::Expr(e) => self.condition(e),
+            match part {
+                ast::ConditionPart::Expr(e) => parts.push((None, e, None)),
                 ast::ConditionPart::Let(pattern, value) => {
-                    self.let_condition(pattern, value, binding)
+                    // `let x = y && z`, where a comma was meant.
+                    let mut rest = Vec::new();
+                    let mut first = value;
+                    if !matches!(pattern.kind, ast::PatternKind::Literal(_)) {
+                        while let ast::ExprKind::Binary(ast::BinaryOp::And, a, b) = &first.kind {
+                            rest.push((None, &**b, None));
+                            first = a;
+                        }
+                    }
+                    let next = rest
+                        .last()
+                        .map(|(_, e, _)| Span::new(e.span.file, first.span.end, e.span.start));
+                    parts.push((Some(pattern), first, next));
+                    parts.extend(rest.into_iter().rev());
                 }
+            }
+        }
+        for (pattern, value, joined) in parts {
+            let part = match pattern {
+                Some(pattern) => self.let_condition(pattern, value, joined, binding),
+                None => self.condition_for(value, body, binding),
             };
             self.assume(&part, true);
             all = Some(match all {
@@ -61,11 +87,12 @@ impl<'a> Body<'_, 'a> {
         all.unwrap_or_else(|| Expr::new(ExprKind::Error, TypeTable::BOOL, Span::default()))
     }
 
-    /// `let p = e` in a condition
+    /// `let p = e` in a condition. If `&&` joins it with the next one, `joined` is where that stands.
     fn let_condition(
         &mut self,
         pattern: &'a ast::Pattern,
         value: &'a ast::Expr,
+        joined: Option<Span>,
         binding: Option<BlockId>,
     ) -> Expr {
         let value = self.value(value, None);
@@ -78,8 +105,15 @@ impl<'a> Body<'_, 'a> {
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
-        if self.c.always_matches(ty, &pat) {
-            self.always_matches(pattern, ty, "`let … = …` alone gives names to a value");
+        let is_always = self.c.always_matches(ty, &pat);
+        if let Some(joined) = joined
+            && !is_always
+        {
+            self.joined_by_and(joined);
+        }
+        if is_always {
+            let note = "`let … = …` alone gives names to a value";
+            self.always_matches(pattern, ty, Some(&value), note);
         }
         if let ast::PatternKind::Name(_) = pattern.kind
             && matches!(self.c.kind(ty), Ty::Optional(_))
@@ -106,26 +140,72 @@ impl<'a> Body<'_, 'a> {
         Expr::new(kind, TypeTable::BOOL, span)
     }
 
-    /// A pattern that should test something, and doesn't.
-    pub(super) fn always_matches(&mut self, pattern: &ast::Pattern, ty: TyId, note: &str) {
-        let shown = self.show(ty);
-        let is_optional = matches!(self.c.kind(ty), Ty::Optional(_));
+    /// `if let p = a && b { … }`, from Rust, where `between` is what stands between `a` and `b`.
+    fn joined_by_and(&mut self, between: Span) {
+        let text = self.c.text(between);
+        let Some(at) = text.find("&&") else {
+            return;
+        };
+        let start = between.start + at as u32;
+        let sign = Span::new(between.file, start, start + 2);
+        let before = &text[..at];
+        // `a, b`, and a comment or a new line in front of the sign stays behind the comma.
+        let edits = if before.trim().is_empty() && !before.contains('\n') {
+            vec![Edit {
+                span: Span::new(between.file, between.start, sign.end),
+                text: ",".into(),
+            }]
+        } else {
+            let space = text[at + 2..].len() - text[at + 2..].trim_start_matches(' ').len();
+            vec![
+                Edit {
+                    span: between.at_start(),
+                    text: ",".into(),
+                },
+                Edit {
+                    span: Span::new(between.file, sign.start, sign.end + space as u32),
+                    text: String::new(),
+                },
+            ]
+        };
         self.report(
             Diagnostic::error(
                 "match.always",
-                pattern.span,
-                if is_optional {
-                    "`_` also stands for `none`, so this always matches".to_string()
-                } else {
-                    format!("this matches every `{shown}`, so there is nothing to test")
-                },
+                sign,
+                "`&&` joins two values here, and not two conditions",
             )
-            .note(if is_optional {
+            .note("a comma joins conditions: `if let name = name, name != \"\" { … }`")
+            .fix_edits(FixStatus::Certain, "write a comma", edits),
+        );
+    }
+
+    /// A pattern that should test something, and doesn't.
+    pub(super) fn always_matches(
+        &mut self,
+        pattern: &ast::Pattern,
+        ty: TyId,
+        value: Option<&Expr>,
+        note: &str,
+    ) {
+        let shown = self.show(ty);
+        let is_optional = matches!(self.c.kind(ty), Ty::Optional(_));
+        let message = if is_optional {
+            "`_` also stands for `none`, so this always matches".to_string()
+        } else {
+            format!("this matches every `{shown}`, so there is nothing to test")
+        };
+        let diagnostic = Diagnostic::error("match.always", pattern.span, message);
+        let with_note = |d: Diagnostic| {
+            d.note(if is_optional {
                 "`!= none` tests whether there is a value"
             } else {
                 note
-            }),
-        );
+            })
+        };
+        self.report(match value {
+            Some(value) => self.is_never_none(diagnostic, value, with_note),
+            None => with_note(diagnostic),
+        });
     }
 
     // Branches
@@ -189,9 +269,14 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = vec![None; branches.len()];
         let mut ends: Vec<End> = vec![None; branches.len()];
         let mut parts = Vec::new();
-        for (i, branch) in branches.iter().enumerate() {
+        let is_float = |b: &Branch<'a>| last_value(b.block).is_some_and(is_float_literal);
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..branches.len()).collect();
+        order.sort_by_key(|i| is_float(&branches[*i]));
+        for i in order {
+            let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible {
+            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -202,6 +287,7 @@ impl<'a> Body<'_, 'a> {
             found[i] = Some(value);
             ends[i] = end;
         }
+        parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             let own = branches.iter().enumerate().find(|(i, b)| {
@@ -251,7 +337,10 @@ impl<'a> Body<'_, 'a> {
         for ((i, branch), found) in branches.iter().enumerate().zip(found) {
             let value = match found {
                 Some(value) if ty == TypeTable::ERROR => value,
-                Some(value) => self.settle(value, ty, branch.block),
+                Some(value) => {
+                    let value = self.below_optional(value, ty);
+                    self.settle(value, ty, branch.block)
+                }
                 None => {
                     let (value, end) = self.branch(branch, |b, block| {
                         let value = b.block_value(block, Some(ty));
@@ -278,14 +367,18 @@ impl<'a> Body<'_, 'a> {
             .find(|p| !matches!(p.ty, TypeTable::VOID | TypeTable::NEVER));
         match other {
             None if parts.len() == branches.len() => TypeTable::VOID,
-            None => {
-                self.no_value(void.span, "the other branches have a value");
-                TypeTable::ERROR
-            }
             Some(other) if other.ty == TypeTable::ERROR => TypeTable::ERROR,
-            Some(other) => {
-                let shown = self.show(other.ty);
-                self.no_value(void.span, &format!("the other branches give a `{shown}`"));
+            _ => {
+                let values = branches.iter().filter_map(|b| last_value(b.block));
+                let mut without = values.filter(|e| e.span == void.span && lacks_else(e));
+                if let Some(e) = without.next() {
+                    self.missing_else(e);
+                } else if let Some(other) = other {
+                    let shown = self.show(other.ty);
+                    self.no_value(void.span, &format!("the other branches give a `{shown}`"));
+                } else {
+                    self.no_value(void.span, "the other branches have a value");
+                }
                 TypeTable::ERROR
             }
         }
@@ -352,17 +445,34 @@ impl<'a> Body<'_, 'a> {
                 return value;
             }
             let ty = value.ty;
-            let kind = if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+            if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
                 stmts.push(Stmt {
                     span: value.span,
                     kind: StmtKind::Expr(value),
                 });
-                ExprKind::Block(stmts, None)
-            } else {
-                ExprKind::Block(stmts, Some(Box::new(value)))
-            };
-            Expr::new(kind, ty, block.span)
+                return Expr::new(ExprKind::Block(stmts, None), ty, block.span);
+            }
+            let kind = ExprKind::Block(stmts, Some(Box::new(value)));
+            b.prove_value(Expr::new(kind, ty, block.span), want, last.span)
         })
+    }
+
+    /// Converts the value of a block to a refinement type where it stands, because what is known there proves the condition. A block that
+    /// is a constant is evaluated as a whole.
+    fn prove_value(&mut self, mut block: Expr, want: Want, span: Span) -> Expr {
+        let Some(want) = want else {
+            return block;
+        };
+        let inner = self.c.below_optionals(want);
+        if !matches!(self.c.kind(inner), Ty::Refined(_)) || is_constant(&block) {
+            return block;
+        }
+        if let ExprKind::Block(_, Some(value)) = &mut block.kind {
+            let own = std::mem::replace(&mut **value, Expr::new(ExprKind::Error, want, span));
+            **value = self.convert(own, want, span);
+            block.ty = want;
+        }
+        block
     }
 
     // If
@@ -372,7 +482,7 @@ impl<'a> Body<'_, 'a> {
         let before = self.flow.fork();
         let from = self.names.len();
         let outer = std::mem::replace(&mut self.block, from);
-        let condition = self.condition_list(&i.cond);
+        let condition = self.condition_list(&i.cond, Some(i.then.span));
         let names = self.names.split_off(from);
         self.block = outer;
         let then = Branch {
@@ -642,6 +752,12 @@ impl<'a> Body<'_, 'a> {
                 format!("no arm is for {list}")
             },
         );
+        let diagnostic = match self.c.kind(ty) {
+            Ty::Refined(_) => diagnostic.note(format!(
+                "a `match` doesn't look at the condition of `{shown}`; `case _` can be the last arm"
+            )),
+            _ => diagnostic,
+        };
         let mut patterns: Vec<&str> = Vec::new();
         for missing in &coverage.missing {
             patterns.push(&missing.pattern);

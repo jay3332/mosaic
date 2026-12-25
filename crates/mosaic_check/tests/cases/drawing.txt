@@ -1,0 +1,392 @@
+## a drawing with helpers
+draw Ring(value: float, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    for part in 0..3 { arc_of(canvas, size, part) }
+  }
+  func arc_of(canvas: Canvas, size: Size, part: int) {
+    canvas.arc(size.center, width(size) / 2 - 4px * part, -90deg, 360deg * value, Stroke(3px, tint))
+  }
+  func width(size: Size) -> px = min(size.width, size.height)
+}
+component Page {
+  state value = 0.5
+  Ring(value, tint: color.accent, width: 48px, height: 48px, label: "Progress")
+}
+
+## columns of different heights
+layout Masonry(columns: int, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let column = (limits.width - gap * (columns - 1)) / columns
+    var heights = List.filled(columns, 0px)
+    for child in children {
+      let i = heights.index_of_min()
+      child.place(x: (column + gap) * i, y: heights[i], width: column)
+      heights[i] += child.height + gap
+    }
+    return Size(limits.width, max(heights.max() - gap, 0px))
+  }
+}
+component Page {
+  property titles: List<string>
+  Masonry(columns: 2, gap: space.sm) { for title in titles key title { Text(title) } }
+}
+
+## a layout whose helper places
+layout Steps(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    for (i, child) in children.enumerated() { step(child, i) }
+    return Size(limits.width, by * children.count)
+  }
+  func step(child: Child, i: int) { child.place(x: by * i, y: by * i) }
+}
+component Page { Steps(by: 4px) { "a"; "b" } }
+
+## a shader
+draw Aurora(time: Duration, low: Color, high: Color) {
+  func pixel(at: Point, size: Size) -> Color {
+    let x = at.x / size.width
+    let y = at.y / size.height
+    let wave = (x * 6.0 + time / 1s).sin() * 0.1
+    return low.mix(high, 100% * (y + wave).clamp(0.0, 1.0))
+  }
+}
+component Page {
+  Aurora(time: 2s, low: color.accent, high: color.surface, height: 200px)
+}
+
+## an effect
+draw Waves(time: float) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let moved = Point(at.x + size.height * (at.y / 9px + time).sin(), at.y)
+    return behind.at(moved).mix(#2060ff, amount(at, size))
+  }
+  func amount(at: Point, size: Size) -> Ratio = if at.y > size.height - 4px { 50% } else { 0% }
+}
+component Page { Waves(time: 0.5, width: 100px, height: 100px) }
+
+## what is behind an effect in a loop
+draw Soft(far: px) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    var red = 0
+    for i in 0..4 { red += behind.at(Point(at.x + far * i, at.y)).red }
+    return Color.from_channels(red / 4, 0, 0, 255)
+  }
+}
+component Page { Soft(far: 2px, width: 100px, height: 100px) }
+
+## what is behind an effect is kept
+draw Kept(time: float) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    let again = behind
+    let both = [behind, behind]
+    let color = () => behind.at(at)
+    let lazy = () => behind
+    return again.at(at).mix(both[0].at(at), 50%).mix(color(), 50%).mix(lazy().at(at), 50%)
+  }
+}
+component Page { Kept(time: 1.0, width: 100px, height: 100px) }
+>> gpu.unsupported 3:17 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 4:17 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 4:25 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 6:22 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+
+## what is behind an effect is given away
+func same<T>(value: T) -> T = value
+draw Given(time: float) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = same(behind).at(at)
+}
+draw Returned(time: float) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind
+}
+component Page { Column { Given(time: 1.0); Returned(time: 1.0) } }
+>> gpu.unsupported 3:68 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> type.mismatch 6:63 `behind`: this is the picture behind the effect, and a `Color` is expected
+>>   fix (likely): take the color at the same position: 6:63 `behind` -> `behind.at(at)`
+
+## functions that help an effect
+func blurred(behind: Layer, at: Point, by: px) -> Color {
+  var sum = (0.0, 0.0, 0.0)
+  for i in -2..2 { sum = plus(sum, behind.at(Point(at.x + by * i, at.y))) }
+  return Color.from_channels((sum.0 / 5).round(), (sum.1 / 5).round(), (sum.2 / 5).round(), 255)
+}
+func plus(sum: (float, float, float), color: Color) -> (float, float, float) = (sum.0 + float(color.red), sum.1 + float(color.green), sum.2 + float(color.blue))
+extend Point {
+  func seen(behind: Layer) -> Color = behind.at(self)
+}
+draw Glass(tint: Color) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = tinted(behind, at).mix(at.seen(behind), 50%)
+  func tinted(behind: Layer, at: Point) -> Color = blurred(behind, at, by: 2px).mix(tint, 10%)
+}
+component Page { Glass(tint: #ffffff, height: 40px, label: "Glass") }
+
+## a function that helps an effect keeps what is behind
+func keeps(behind: Layer, at: Point) -> Color {
+  let again = behind
+  return again.at(at)
+}
+func same<T>(value: T) -> T = value
+func passes(behind: Layer, at: Point) -> Color = same(behind).at(at)
+>> gpu.unsupported 2:15 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+>> gpu.unsupported 6:55 `behind`: the picture behind an effect can't be kept
+>>   note: it is only there to be asked for the color at a position, as in `behind.at(at)`, and for functions with a parameter `behind: Layer`
+
+## nothing else can have what is behind
+func several(all: List<Layer>, one: Layer?) {}
+func none_yet() -> Layer = none_yet()
+async func later(behind: Layer) {}
+struct Holder { layer: Layer }
+service Layers { func show(behind: Layer) }
+draw Far(behind: Layer) {
+  func pixel(at: Point, size: Size) -> Color = #ff0000
+}
+draw Swapped(time: float) {
+  func pixel(behind: Layer, at: Point, size: Size) -> Color = behind.at(at)
+}
+draw Painted(time: float) {
+  func paint(canvas: Canvas, size: Size, behind: Layer) { canvas.fill_circle(size.center, 4px, behind.at(size.center)) }
+}
+>> type.not_a_type 1:24 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 1:37 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 2:20 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 3:26 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 4:24 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 5:36 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> type.not_a_type 6:18 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+>> layout.function 10:8 `pixel`: `Swapped` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
+>>   fix (certain): put them in this order: 10:14 `behind: Layer` -> `at: Point`, 10:29 `at: Point` -> `size: Size`, 10:40 `size: Size` -> `behind: Layer`
+>> layout.function 13:8 `paint`: `Painted` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>> type.not_a_type 13:50 `Layer`: `Layer` is only a type for the picture behind an effect
+>>   note: only the last parameter of `func pixel(at: Point, size: Size, behind: Layer) -> Color` in a `draw` has it, and a function that this one calls can take it as a parameter
+>>   note: for a view, use the type `View`
+
+## shaders with other types
+draw NoColor(time: float) {
+  func pixel(at: Point, size: Size) { at.minus(at) }
+}
+draw Channels(time: float) {
+  func pixel(at: Point, size: Size) -> int = 5
+}
+draw Alone(time: float) {
+  func pixel(at: Point) -> Color = #ff0000
+}
+draw Third(time: float) {
+  func pixel(at: Point, size: Size, time: float) -> Color = #ff0000
+}
+draw Named(time: float) {
+  func color(at: Point, size: Size) -> Color = #ff0000
+}
+>> layout.function 2:8 `pixel`: `NoColor` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> warning statement.unused 2:39 `at.minus(at)`: nothing uses this value, and making it does nothing else
+>> layout.function 5:8 `pixel`: `Channels` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> layout.function 8:8 `pixel`: `Alone` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>> layout.function 11:8 `pixel`: `Third` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
+>> layout.function 13:6 `Named`: `Named` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
+>>   fix (certain): call `color` so: 14:8 `color` -> `pixel`
+
+## a pixel next to a paint
+draw Both(time: float) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 4px, #ff0000) }
+  func pixel(at: Point, size: Size) -> Color = #ff0000
+}
+draw Helped(time: float) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 4px, pixel(size.center, size)) }
+  func pixel(at: Point, size: Size) -> Color = #ff0000
+}
+>> warning name.unused 3:8 `pixel`: nothing in `Both` uses the function `pixel`
+>>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
+>>   fix (likely): remove it: 3:3 `func pixel(at: Point, size: Size) -> Color = #ff0000…` -> ``
+
+## what a graphics card can't do
+enum Shape { case dot(px)  case line }
+func rounds(n: int) -> int {
+  var left = n
+  while left > 1 { left = left / 2 }
+  return left
+}
+func down(n: int) -> int = if n == 0 { 0 } else { down(n - 1) }
+draw Loop(level: int) {
+  func pixel(at: Point, size: Size) -> Color = Color.from_channels(rounds(level), 0, 0, 255)
+}
+draw Again(level: int) {
+  func pixel(at: Point, size: Size) -> Color = Color.from_channels(down(level), 0, 0, 255)
+}
+draw Words(name: string) {
+  func pixel(at: Point, size: Size) -> Color = if name.is_empty { #ff0000 } else { #00ff00 }
+}
+draw Shapes(shape: Shape) {
+  func pixel(at: Point, size: Size) -> Color = match shape { case .dot(_) => #ff0000; case .line => #00ff00 }
+}
+draw Lists(levels: List<float>) {
+  func pixel(at: Point, size: Size) -> Color {
+    let first = levels.first ?? 0.0
+    return if first > 1.0 { #ff0000 } else { #00ff00 }
+  }
+}
+component Page {
+  Column {
+    Loop(level: 1); Again(level: 1); Words(name: "a"); Shapes(shape: .line); Lists(levels: [1.0])
+  }
+}
+>> gpu.unsupported 4:3 `while left > 1 { left = left / 2 }`: `while` can't be used on a graphics card
+>>   9:68 `rounds(level)`: called from here
+>>   note: A loop that never ends would hang the screen. `for i in 0..<100` with `break` says how often it runs at most.
+>> gpu.unsupported 7:51 `down(n - 1)`: a call of `down` inside of itself can't be used on a graphics card
+>>   12:68 `down(level)`: called from here
+>>   note: It has no room to remember calls that aren't finished. A loop may do the same.
+>> gpu.unsupported 15:51 `name`: text can't be used on a graphics card
+>>   note: It has no memory for texts, and nothing that could show them.
+>> gpu.unsupported 18:54 `shape`: the enum `Shape` can't be used on a graphics card
+>>   note: Its cases hold values. Enums whose cases hold nothing can be used.
+>> gpu.unsupported 22:17 `levels`: a list of unknown length can't be used on a graphics card
+>>   note: It has no memory that grows. A list can be used where its number of items is known when the program is built, as in `[0.25, 0.5, 0.25]`.
+
+## too much for a shader
+struct Eight { a: float, b: float, c: float, d: float, e: float, f: float, g: float, h: float }
+struct Many { a: Eight, b: Eight, c: Eight, d: Eight, e: Eight, f: Eight, g: Eight, h: Eight }
+func sum(m: Many) -> float = m.a.a + m.h.h
+draw Much(a: Many, b: Many, c: Many, d: Many) {
+  func pixel(at: Point, size: Size) -> Color = if sum(a) + sum(b) + sum(c) + sum(d) > 1.0 { #ff0000 } else { #00ff00 }
+}
+>> gpu.unsupported 5:8 `pixel`: `Much.pixel` as a shader can't be used on a graphics card
+>>   note: It reads 256 numbers besides its arguments, and there is room for 49. A color or an integer takes two.
+
+## drawings and layouts with effects
+func save() needs { random } { print(random.id()) }
+async func load() -> int needs { } { return 1 }
+draw Told(on_painted: () -> void) {
+  func paint(canvas: Canvas, size: Size) { on_painted() }
+}
+draw Saved(level: float) {
+  func paint(canvas: Canvas, size: Size) { note() }
+  func note() { save() }
+}
+draw Later(level: float) {
+  func paint(canvas: Canvas, size: Size) { spawn load() }
+}
+layout Row2(on_placed: (int) -> void) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    for (i, child) in children.enumerated() { child.place(x: 0px, y: 0px); on_placed(i) }
+    return Size(limits.width, limits.height)
+  }
+}
+draw Changed(level: float) {
+  func paint(canvas: Canvas, size: Size) { level = 2.0 }
+}
+draw Asks(level: float) {
+  func paint(canvas: Canvas, size: Size) { print(random.id()) }
+}
+draw Needs(level: float) {
+  func paint(canvas: Canvas, size: Size) needs { random } { print(random.id()) }
+}
+draw Waits(level: float) {
+  async func paint(canvas: Canvas, size: Size) { await load() }
+}
+draw Shaded(on_seen: () -> void) {
+  func pixel(at: Point, size: Size) -> Color { on_seen(); return #ff0000 }
+}
+component Page {
+  Row2(on_placed: i => {}) { Told(on_painted: () => {}) }
+}
+>> effect.not_pure 4:44 `on_painted`: this calls a function value that can have effects, which pure code can't do
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+>> needs.missing 8:17 `save`: `save` needs `random`, and `note` doesn't have it
+>>   note: layouts and drawings only know their parameters: pass the value as one
+>> async.no_wait 11:44 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
+>>   note: layouts and drawings run as often as the screen needs, so they start nothing
+>> effect.not_pure 15:76 `on_placed`: this calls a function value that can have effects, which pure code can't do
+>>   note: a `layout` only places its children, and does it as often as their sizes are asked for
+>> component.assign_property 20:44 `level`: `level` is a property, which only the parent changes
+>>   note: let a variable begin with it, as in `var next = level`
+>> context.not_consumed 23:50 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: layouts and drawings only know their parameters: pass the value as one
+>> effect.not_pure 26:42 `needs { random }`: `paint` is in a `draw`, where no function can need something
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+>>   note: layouts and drawings only know their parameters: pass the value as one
+>> effect.not_pure 29:3 `async`: `paint` is in a `draw`, where no function can wait
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+>> effect.not_pure 32:48 `on_seen`: this calls a function value that can have effects, which pure code can't do
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+>> warning name.unused 35:19 `i`: nothing uses the parameter `i`
+>>   fix (certain): use `_` where a value isn't needed: 35:19 `i` -> `_`
+
+## a type of the program that is called like what is behind
+struct Layer { depth: int }
+draw Deep(top: Layer) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, radius_of(top), #ff0000) }
+  func radius_of(layer: Layer) -> px = 1px * layer.depth
+}
+draw Below(time: float) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = Color.from_channels(behind.depth, 0, 0, 255)
+}
+>> layout.function 7:8 `pixel`: `Below` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
+>>   note: `Layer` is a type of the program here, and not what is behind the effect: give the type another name
+
+## a color of the theme, and a function of the library that a graphics card can't run
+draw Themed(name: string) {
+  func pixel(at: Point, size: Size) -> Color = color.accent.mix(color.surface, 50%)
+}
+draw Library(level: int) {
+  func pixel(at: Point, size: Size) -> Color = shade(level)
+  func shade(level: int) -> Color = Color.from_channels(level.pow(2), 0, 0, 255)
+}
+>> gpu.unsupported 6:57 `level.pow(2)`: `while` can't be used on a graphics card
+>>   5:48 `shade(level)`: called from here
+>>   note: A loop that never ends would hang the screen. `for i in 0..<100` with `break` says how often it runs at most.
+>>   note: it is in the function of the library that is called here
+
+## parameters in another order
+layout Turned(gap: px) {
+  func arrange(limits: Limits, children: Children) -> Size = Size(gap * children.count, limits.width)
+}
+draw Spot(tint: Color) {
+  func pixel(size: Size, at: Point) -> Color = if at.x < size.width / 2 { tint } else { #ff0000 }
+}
+>> layout.function 2:8 `arrange`: `Turned` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>>   fix (certain): put them in this order: 2:16 `limits: Limits` -> `children: Children`, 2:32 `children: Children` -> `limits: Limits`
+>> layout.function 5:8 `pixel`: `Spot` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (certain): put them in this order: 5:14 `size: Size` -> `at: Point`, 5:26 `at: Point` -> `size: Size`
+
+## a drawing from the description of the language
+draw Ring(progress: Percent, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = size.width / 2 - 3px
+    canvas.arc(center: size.center, radius: radius, start: -90deg, sweep: 360deg * progress / 100, stroke: Stroke(6px, tint, cap: .round))
+  }
+}
+type Percent = int where 0 <= it && it <= 100
+component Page { Ring(progress: 40, tint: color.accent, width: 48px, height: 48px, label: "Progress") }
+>> name.unknown 7:31 `it`: there is no name `it` here
+
+## lambdas in drawings
+draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {
+  func paint(canvas: Canvas, size: Size) {
+    let heights = levels.map(level => scale(level))
+    for (i, height) in heights.enumerated() { canvas.fill_circle(Point(4px * i, height), 2px, #ff0000) }
+    let doubled = levels.map(level => { on_painted(); level * 2.0 })
+    canvas.fill_circle(size.center, 1px * doubled.count, #ff0000)
+  }
+}
+>> effect.not_pure 5:26 `map`: this lambda has effects, so it can't run in pure code
+>>   note: it calls a function value that can have effects
+>>   note: a `draw` only paints, and does it again whenever something that it uses has changed
+>> warning statement.unused 5:55 `level * 2.0`: nothing uses this value, and making it does nothing else

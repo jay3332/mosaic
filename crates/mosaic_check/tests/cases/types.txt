@@ -8,7 +8,7 @@ func f() -> int = "a"
 ## a number in place of a text
 func f(n: int) -> string = n
 >> type.mismatch 1:28 `n`: this is an `int`, and a `string` is expected
->>   fix (certain): put it into a text: 1:28 `n` -> `"$n"`
+>>   fix (likely): put it into a text: 1:28 `n` -> `"$n"`
 
 ## a float in place of an int
 func f(x: float) -> int = x
@@ -50,6 +50,7 @@ func a(n: int8) -> uint8 = n
 func a(x: float32) -> float = x
 func b(x: float) -> float32 = x
 >> type.mismatch 2:31 `x`: this is a `float`, and a `float32` is expected
+>>   fix (likely): take the nearest `float32`: 2:31 `x` -> `x.to_float32()`
 
 ## literals out of range
 const a = 9_000_000_000
@@ -90,9 +91,40 @@ const g: fr = 1fr
 const a: px = 12
 const b: Duration = 300
 >> type.mismatch 1:15 `12`: this is an `int`, and a `px` is expected
->>   fix (certain): give it the unit `px`: 1:17 `` -> `px`
+>>   fix (likely): give it the unit `px`: 1:17 `` -> `px`
 >> type.mismatch 2:21 `300`: this is an `int`, and a `Duration` is expected
 >>   fix (likely): give it the unit `ms`: 2:24 `` -> `ms`
+
+## a float literal beside a float32
+func a(x: float32) -> float32 = min(x, 0.5)
+func b(x: float32) -> float32 = max(-1.5, x)
+func c(x: float32?) -> List<float32?> = [0.5, x]
+func d(x: float32, is_small: bool) -> float32 {
+  let size = if is_small { 0.5 } else { x }
+  let kind = match size { case 1.0 => x  case _ => (2.5) }
+  let of = (n: int) => {
+    if n == 0 { return 0.25 }
+    return kind
+  }
+  let all = [x, 1.5, 2, size]
+  return of(1) + all[0]
+}
+func e(x: float32) -> float32 = x.clamp(0.0, 1.0)
+
+## a float literal beside other numbers
+func a(x: float32, y: float) -> List<float> = [x, 0.5, y]
+func b(n: int) -> float = min(n, 0.5)
+func c(x: float32) -> float = max(0.5, 1.5)
+func d(x: float32) -> List<float> = [1.5, 2, 2.5]
+func e(x: float32, n: int) {
+  let mixed = [0.5, n, x]
+}
+>> type.no_join 2:34 `0.5`: this is a `float`, and the values before it are an `int`
+>>   2:31 `n`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+>> type.no_join 6:21 `n`: this is an `int`, and the values before it are a `float`
+>>   6:16 `0.5`: a `float`
+>>   note: if both fit one type, write that type where the value goes
 
 ## the unit of something else
 const a: px = 2s
@@ -102,9 +134,9 @@ const a: px = 2s
 func f(n: int) -> px = n
 func g(x: float) -> px = x
 >> type.mismatch 1:24 `n`: this is an `int`, and a `px` is expected
->>   fix (certain): make it a `px`: 1:24 `n` -> `px(n)`
+>>   fix (likely): make it a `px`: 1:24 `n` -> `px(n)`
 >> type.mismatch 2:26 `x`: this is a `float`, and a `px` is expected
->>   fix (certain): make it a `px`: 2:26 `x` -> `px(x)`
+>>   fix (likely): make it a `px`: 2:26 `x` -> `px(x)`
 
 ## a dimension in place of a number
 func f(w: px) -> float = w
@@ -128,6 +160,11 @@ func a(x: float) -> int = int(x)
 func b(n: int64) -> int = int(n)
 func c(n: int) -> uint8 = uint8(n)
 func d(n: int64) -> float = float(n)
+func e(celsius: float) -> float32 = float32(celsius * 1.8 + 32.0)
+func f(n: int, most: int64) -> List<float32> = [float32(n), float32(most), float32(0.1)]
+func g(width: px) -> float32 = float32(width)
+func h(x: float) -> float32 = x
+func i(a: int, b: int, change: float32?) -> List<float32> = [a, a / b, change ?? 0.5]
 >> type.conversion 1:27 `int`: a `float` can't always become an `int` without losing something
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 1:27 `int(x)` -> `x.round()`
@@ -139,6 +176,22 @@ func d(n: int64) -> float = float(n)
 >>   fix (likely): use 0 where there is no such number: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
 >> type.conversion 4:29 `float`: an `int64` can't always become a `float` without losing something
 >>   fix (likely): take the nearest `float`: 4:29 `float(n)` -> `n.to_float()`
+>> type.conversion 5:37 `float32`: a `float` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 5:37 `float32(celsius * 1.8 + 32.0)` -> `(celsius * 1.8 + 32.0).to_float32()`
+>> type.conversion 6:49 `float32`: an `int` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 6:49 `float32(n)` -> `float(n).to_float32()`
+>> type.conversion 6:61 `float32`: an `int64` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 6:61 `float32(most)` -> `most.to_float().to_float32()`
+>> type.conversion 7:32 `float32`: a `px` has a unit, so it isn't clear which number is meant
+>>   fix (likely): divide by a unit: the number of `px`: 7:32 `float32(width)` -> `(width / 1px).to_float32()`
+>> type.mismatch 8:31 `x`: this is a `float`, and a `float32` is expected
+>>   fix (likely): take the nearest `float32`: 8:31 `x` -> `x.to_float32()`
+>> type.mismatch 9:62 `a`: this is an `int`, and a `float32` is expected
+>>   note: a `float32` holds whole numbers up to 2^24 exactly
+>>   fix (likely): take the nearest `float32`: 9:62 `a` -> `float(a).to_float32()`
+>> type.whole_division 9:65 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b).to_float32()`
+>>   fix (likely): divide with a fraction: 9:65 `a / b` -> `(float(a) / float(b)).to_float32()`
 
 ## the functions that a lossy conversion needs
 func a(x: float) -> int = x.round()
@@ -176,6 +229,35 @@ func d() -> int = none
 func a(n: int) -> int?? = n
 func b(n: int?) -> int?? = n
 
+## a value after `?.` in a function that can give `none`
+struct Track { parts: List<int?>, next: List<Track> }
+func channel(parts: List<int?>) -> int? {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+func later(tracks: List<Track>) -> int? {
+  let found: int = tracks.first?.next.first?.parts.count
+  return found
+}
+func none_here(parts: List<int?>) -> int {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+>> type.optional 3:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `(parts[0]?).clamp(0, 15)` leaves the function with `none` in that case
+>> type.optional 7:20 `tracks.first?.next.first?.parts.count`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `((tracks.first?).next.first?).parts.count` leaves the function with `none` in that case
+>> type.optional 11:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## `none` in place of `none`
+func own(files: Map<string, string?>) -> string? = files["a"] ?? none
+func same(files: Map<string, string?>, short: bool) -> string? = files["a"] ?? if short { none } else { "b" }
+func other(files: Map<string, string?>, b: string??) -> string?? = files["a"] ?? b
+func plain(a: int?) -> int? = a ?? none
+
 ## none without a type
 func f() {
   let x = none
@@ -189,7 +271,7 @@ func f() {
   let x = []
   print("${x.count}")
 }
->> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` has
+>> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` have
 >>   note: write the type where the value goes, as in `let names: List<string> = []`
 
 ## lists
@@ -212,7 +294,7 @@ const a: Map<string, int> = ["a": 1, "b": 2]
 const b: Map<string, int> = [:]
 const c = ["a": 1, "b": 2]
 const d = [:]
->> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` has
+>> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` have
 >>   note: write the type where the value goes, as in `let ages: Map<string, int> = [:]`
 
 ## the same key twice
@@ -241,7 +323,7 @@ const d = a.0
 const e = a.2
 const f: (float, float) = (1, 2)
 >> type.mismatch 2:30 `2`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 2:30 `2` -> `"2"`
+>>   fix (likely): write it as a text: 2:30 `2` -> `"2"`
 >> type.mismatch 3:26 `(1, "a", 2)`: this is a `(int, string, int)`, and a `(int, string)` is expected
 >> type.tuple_index 5:13 `2`: `(int, string)` has no part `.2`
 >>   note: parts are counted from 0, so the last one is `.1`

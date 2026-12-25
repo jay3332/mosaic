@@ -1,11 +1,14 @@
 //! Runs functions as C, for all tests of the generator.
 #![allow(dead_code, reason = "each test uses another part")]
 
+pub mod foreign;
 pub mod interp;
+pub mod parts;
 pub mod show;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -129,18 +132,49 @@ pub const WAYS: &[Way] = &[
         sanitize: true,
         develop: false,
     },
+    // Lanes are different there. The programs run in an emulator.
+    Way {
+        name: "gcc for arm64",
+        command: "aarch64-linux-gnu-gcc",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
 ];
+
+impl Way {
+    fn is_for_arm(&self) -> bool {
+        self.command.starts_with("aarch64")
+    }
+
+    fn target(&self) -> Target {
+        if self.is_for_arm() {
+            Target::parse("aarch64-linux-gnu").expect("a target")
+        } else {
+            Target::host()
+        }
+    }
+
+    /// Whether this computer has the emulator, and the compiler for it.
+    fn is_there(&self) -> bool {
+        let has = |command: &str| Command::new(command).arg("--version").output().is_ok();
+        !self.is_for_arm() || has(self.command) && has(EMULATOR)
+    }
+}
+
+const EMULATOR: &str = "qemu-aarch64";
 
 /// The ways that `MOSAIC_WAYS` names, such as `clang checked,gcc -O2`, or `count` of all.
 pub fn ways(count: usize) -> Vec<Way> {
-    match std::env::var("MOSAIC_WAYS") {
-        Ok(names) => WAYS
-            .iter()
-            .filter(|way| names.split(',').any(|name| name == way.name))
-            .cloned()
-            .collect(),
-        Err(_) => WAYS.iter().take(count).cloned().collect(),
-    }
+    let names = std::env::var("MOSAIC_WAYS").ok();
+    let all = WAYS.iter().enumerate().filter(|(i, way)| match &names {
+        Some(names) => names.split(',').any(|name| name == way.name),
+        None => *i < count,
+    });
+    all.map(|(_, way)| way)
+        .filter(|way| way.is_there())
+        .cloned()
+        .collect()
 }
 
 /// A number from the environment, for longer runs.
@@ -186,7 +220,7 @@ pub fn generate(
     funcs: &[FuncId],
     way: &Way,
 ) -> (Options, mosaic_c::Output) {
-    let target = Target::host();
+    let target = way.target();
     let mut options = if way.develop {
         Options::develop(target)
     } else {
@@ -219,6 +253,52 @@ pub fn run_until(
     times: &[f64],
 ) -> Result<Vec<Vec<Ran>>, String> {
     run_with(program, sources, funcs, way, times, &[], &[])
+}
+
+/// The library with the functions that write texts in languages, which is in Rust. Made once by each test program.
+fn languages() -> Result<&'static [String], String> {
+    static LINK: OnceLock<Result<Vec<String>, String>> = OnceLock::new();
+    let make = || {
+        let target = folder().join("languages");
+        let mut cargo = Command::new(env!("CARGO"));
+        cargo
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .args(["rustc", "-p", "mosaic_rt", "--lib"])
+            .args(["--crate-type", "staticlib"])
+            .args(["--no-default-features", "--features", "locale"])
+            .arg("--target-dir")
+            .arg(&target);
+        let done = cargo.output().map_err(|error| error.to_string())?;
+        if !done.status.success() {
+            return Err(String::from_utf8_lossy(&done.stderr).into_owned());
+        }
+        let library = target.join("debug").join("libmosaic_rt.a");
+        let system = ["-lpthread", "-ldl"].map(str::to_owned);
+        Ok([library.display().to_string()]
+            .into_iter()
+            .chain(system)
+            .collect())
+    };
+    LINK.get_or_init(make).as_deref().map_err(Clone::clone)
+}
+
+/// Whether a program calls one of these functions: `mosaic.h` has them all behind one comment.
+fn has_languages(output: &mosaic_c::Output) -> bool {
+    static NAMES: OnceLock<Vec<&str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        let header = include_str!("../../runtime/include/mosaic.h");
+        let from = header
+            .split_once("// Texts in the language")
+            .map_or("", |(_, rest)| rest);
+        let lines = from.lines().skip(1).take_while(|line| !line.is_empty());
+        lines
+            .filter(|line| !line.starts_with("//"))
+            .filter_map(|line| line.split_once('(')?.0.rsplit(' ').next())
+            .collect()
+    });
+    assert!(names.len() > 20, "{names:?}");
+    let has = |text: &str| names.iter().any(|name| text.contains(&format!("{name}(")));
+    output.files.iter().any(|file| has(&file.text))
 }
 
 /// The same with other C files, and folders with headers.
@@ -266,11 +346,19 @@ pub fn run_with(
     let path = folder().join("programs").join(name);
     let cache = folder().join("cache");
     clean_cache(&cache);
+    let mut link = Vec::new();
+    if has_languages(&output) {
+        link.extend_from_slice(languages()?);
+    }
+    link.push("-lm".to_owned());
+    if way.is_for_arm() {
+        link.push("-static".into());
+    }
     let build = Build {
         options: &options,
         output: &output,
         extra: &extra,
-        link: &["-lm".to_owned()],
+        link: &link,
         include,
         folders: &[],
         cache: &cache,
@@ -281,7 +369,7 @@ pub fn run_with(
         .map_err(|error| keep(&output, &error.to_string()))?;
     let ran: Vec<Vec<Ran>> = times
         .iter()
-        .map(|time| run_program(&path, funcs.len(), *time))
+        .map(|time| run_program(way, &path, funcs.len(), *time))
         .collect();
     if std::env::var_os("MOSAIC_KEEP").is_some()
         || ran
@@ -338,10 +426,15 @@ pub fn difference(ran: &Ran, right: &Ran) -> String {
     }
 }
 
-fn run_program(path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
+fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
-        let done = Command::new(path)
+        let mut command = Command::new(path);
+        if way.is_for_arm() {
+            command = Command::new(EMULATOR);
+            command.arg(path);
+        }
+        let done = command
             .args([
                 all.len().to_string(),
                 count.to_string(),

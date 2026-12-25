@@ -1,0 +1,241 @@
+//! The themes of the app, and which others the program uses.
+
+use mosaic_base::{Span, Symbol};
+use mosaic_ir::opt::evaluate::Evaluator;
+use mosaic_ir::{Const, Expr, ExprKind, GlobalId, ThemeId};
+use mosaic_syntax::ast::{self, ItemKind};
+
+use crate::checker::Checker;
+use crate::consts::STEPS;
+use crate::decl::OtherId;
+use crate::hash::Map;
+
+/// The themes that an app starts with.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct AppThemes {
+    pub light: ThemeId,
+    /// What stands in the `app`, or the dark form of `light`.
+    pub dark: ThemeId,
+    /// For terminals.
+    pub terminal: ThemeId,
+    /// Its dark form, for terminals with a dark background.
+    pub terminal_dark: ThemeId,
+    /// The app has a terminal among its targets, or says which theme it has there.
+    pub has_terminal: bool,
+    /// Where `theme` is set, or the name of the app.
+    pub place: Span,
+    /// `theme` is set.
+    pub is_set: bool,
+}
+
+/// A theme that the program uses, with where it says so.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct UsedTheme {
+    pub id: ThemeId,
+    /// Its name in an expression, or the app.
+    pub place: Option<Span>,
+    /// The app uses it without saying so.
+    pub is_implied: bool,
+}
+
+impl<'a> Checker<'a> {
+    /// Finds the themes of the app, if there is one. A program without one is shown in `Base` and `BaseDark`, and terminals
+    /// show it in `TerminalTheme` and its dark form.
+    pub fn find_app_themes(&mut self) {
+        // A package that this one uses can have an app too, which isn't the one that is built.
+        let root = self.project.root();
+        let apps = self.others.iter_enumerated();
+        let app = apps
+            .filter(|(_, other)| matches!(other.item.kind, ItemKind::App(_)))
+            .find(|(_, other)| root.is_none_or(|root| self.modules[other.module].package == root));
+        let Some((id, _)) = app else {
+            if let Some(terminal) = self.std_theme("TerminalTheme") {
+                self.theme_form(terminal, true);
+            }
+            return;
+        };
+        self.themes.app = self.app_themes(id);
+        let (Some(found), Some(app)) = (self.themes.app, &mut self.program.app) else {
+            return;
+        };
+        (app.theme, app.dark_theme) = (found.light, found.dark);
+        (app.terminal_theme, app.terminal_dark_theme) = (found.terminal, found.terminal_dark);
+    }
+
+    fn app_themes(&mut self, id: OtherId) -> Option<AppThemes> {
+        let ItemKind::App(ast) = &self.others[id].item.kind else {
+            return None;
+        };
+        let setting = |name: &str| {
+            let mut settings = ast.settings.iter();
+            settings
+                .find(|(n, _)| n.name == name)
+                .map(|(_, value)| value)
+        };
+        let base = self.std_theme("Base")?;
+        let light = setting("theme").map(|value| (value.span, self.theme_setting(id, value)));
+        let dark = setting("dark_theme").and_then(|value| self.theme_setting(id, value));
+        let terminal = setting("terminal_theme");
+        let terminal_dark = setting("terminal_dark_theme");
+        let has_terminal = terminal.is_some()
+            || terminal_dark.is_some()
+            || ast.targets.iter().any(|t| t.name == "terminal");
+        let terminal = terminal.and_then(|value| self.theme_setting(id, value));
+        let terminal_dark = terminal_dark.and_then(|value| self.theme_setting(id, value));
+        let of_app = light.and_then(|(_, theme)| theme).unwrap_or(base);
+        let terminal = match terminal {
+            Some(terminal) => terminal,
+            None => self.std_theme("TerminalTheme").unwrap_or(base),
+        };
+        Some(AppThemes {
+            light: of_app,
+            dark: match dark {
+                Some(dark) => dark,
+                None => self.theme_form(of_app, true),
+            },
+            terminal,
+            terminal_dark: terminal_dark.unwrap_or_else(|| self.theme_form(terminal, true)),
+            has_terminal,
+            place: light.map_or(ast.name.span, |(span, _)| span),
+            is_set: light.is_some(),
+        })
+    }
+
+    /// A theme of the library.
+    pub fn std_theme(&self, name: &str) -> Option<ThemeId> {
+        let themes = self.themes.infos.iter_enumerated();
+        let mut themes = themes.filter(|(_, info)| self.modules[info.module].is_std);
+        themes
+            .find(|(id, _)| self.program.themes[*id].name == name)
+            .map(|(id, _)| id)
+    }
+
+    /// The theme that a setting of the app names. What is wrong with it is reported with the other settings.
+    fn theme_setting(&mut self, app: OtherId, value: &'a ast::Expr) -> Option<ThemeId> {
+        let ty = self.theme_ty()?;
+        let env = crate::members::Env::module(self.others[app].module);
+        let before = self.before();
+        let (code, ..) = self.constant_code(value, Some(ty), env, None);
+        self.take_back(before, value.span);
+        self.theme_number(&code.expr)
+    }
+
+    /// The theme that a constant expression gives.
+    fn theme_number(&self, e: &Expr) -> Option<ThemeId> {
+        if let ExprKind::Const(Const::Int(number)) = e.kind {
+            return u32::try_from(number).ok().map(ThemeId);
+        }
+        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        evaluator.globals((0..self.globals.len()).map(|i| GlobalId(i as u32)));
+        let none = evaluator.tokens(|_| None);
+        match evaluator.in_theme(&none, e).1?.kind {
+            ExprKind::Const(Const::Int(number)) => u32::try_from(number).ok().map(ThemeId),
+            _ => None,
+        }
+    }
+
+    /// Makes the dark and light forms that the running program can ask for.
+    pub fn asked_forms(&mut self) {
+        for dark in [false, true] {
+            if !self.themes.turned[usize::from(dark)] {
+                continue;
+            }
+            for used in self.used_themes() {
+                let form = self.theme_form(used.id, dark);
+                if let Some(place) = used.place {
+                    self.themes.named.entry(form).or_insert(place);
+                }
+            }
+        }
+    }
+
+    /// Themes of the project that say something about the dark form are checked in it too, also before a program uses them.
+    pub fn own_forms(&mut self) {
+        let Some(dark) = self.dark_token() else {
+            return;
+        };
+        let has_dark = |info: &super::ThemeInfo<'_>| {
+            let mut values = info.values.values();
+            values.any(|value| self.tokens_of(value).contains(&dark))
+        };
+        let themes = self.themes.infos.iter_enumerated();
+        let themes: Vec<ThemeId> = themes
+            .filter(|(id, info)| {
+                info.item.is_some()
+                    && self.is_own_theme(*id)
+                    && !info.tokens.contains_key(&dark)
+                    && has_dark(info)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        for theme in themes {
+            self.theme_form(theme, true);
+        }
+    }
+
+    /// The themes that can be in force, each once: those of the app, and those that are named.
+    pub(super) fn used_themes(&self) -> Vec<UsedTheme> {
+        let mut used = Vec::new();
+        let mut known: Map<ThemeId, ()> = Map::default();
+        let mut add = |id: ThemeId, place: Option<Span>, is_implied: bool| {
+            if known.insert(id, ()).is_none() {
+                used.push(UsedTheme {
+                    id,
+                    place,
+                    is_implied,
+                });
+            }
+        };
+        if let Some(app) = &self.themes.app {
+            add(app.light, Some(app.place), !app.is_set);
+            add(app.dark, Some(app.place), !app.is_set);
+            if app.has_terminal {
+                add(app.terminal, Some(app.place), !app.is_set);
+                add(app.terminal_dark, Some(app.place), !app.is_set);
+            }
+        }
+        let mut named: Vec<(ThemeId, Span)> = self
+            .themes
+            .named
+            .iter()
+            .map(|(id, at)| (*id, *at))
+            .collect();
+        named.sort_unstable_by_key(|(_, at)| (at.file, at.start));
+        for (id, place) in named {
+            add(id, Some(place), false);
+        }
+        used
+    }
+
+    /// Themes whose values are checked: those that the program uses, and all that the project declares.
+    pub(super) fn checked_themes(&self) -> Vec<ThemeId> {
+        let mut all: Vec<ThemeId> = self.used_themes().iter().map(|used| used.id).collect();
+        all.extend(
+            self.themes
+                .infos
+                .indices()
+                .filter(|id| self.is_own_theme(*id)),
+        );
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// The name of a theme for messages: `` `Studio` ``, or `` the dark form of `Studio` ``.
+    pub(super) fn theme_shown(&self, theme: ThemeId) -> String {
+        let info = &self.themes.infos[theme];
+        match (info.is_dark, info.base) {
+            (Some(dark), Some(base)) => {
+                let form = if dark { "dark" } else { "light" };
+                format!("the {form} form of `{}`", self.program.themes[base].name)
+            }
+            _ => format!("`{}`", self.program.themes[theme].name),
+        }
+    }
+
+    /// A color token with this name, without the group.
+    pub(super) fn color_called(&self, name: &str) -> Option<mosaic_ir::TokenId> {
+        let group = self.tokens.groups.get(&Symbol::new("color"))?;
+        group.get(&Symbol::new(name)).copied()
+    }
+}

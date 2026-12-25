@@ -79,12 +79,16 @@ fn definitions() {
         "times: int",
         "main.mos:6",
     );
+    // Wherever it is in the library now.
+    let library = include_str!("../../../std/core/text.mos");
+    let line = library.lines().position(|l| l.contains("func repeated("));
+    let line = line.expect("the library has it") + 1;
     is(
         "text.repeated(",
         "repeated",
         K::Func,
         "func repeated(times: int) -> string",
-        "text.mos:49",
+        &format!("text.mos:{line}"),
     );
     is("[Track(", "Track", K::Struct, "struct Track", "model.mos:1");
     is(

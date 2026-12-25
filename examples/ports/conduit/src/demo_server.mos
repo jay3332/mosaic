@@ -1,0 +1,387 @@
+//! A server inside of the program: it answers the same requests as the real one, with the same words, from a few articles of its own.
+//! `Backend` is plain data that changes with each request, so tests can ask it without waiting.
+
+import demo_articles.{demo_posts}
+import demo_people.{demo_people, demo_remarks}
+import json
+import wire.{from_server, to_server, unescaped, write_time}
+
+/// An account. The passwords are for show only. A real server never keeps them like this.
+export struct Person {
+  username: string
+  email: string
+  password: string
+  bio: string? = none
+  image: string? = none
+  follows: List<string> = []
+}
+
+export struct Post {
+  slug: string
+  title: string
+  description: string
+  body: string
+  tags: List<string>
+  author: string
+  created: Instant
+  liked_by: List<string> = []
+  /// Hearts of people who aren't in `people`.
+  more_likes: int = 0
+}
+
+export struct Remark {
+  id: int
+  slug: string
+  author: string
+  body: string
+  created: Instant
+}
+
+export struct Backend {
+  people: List<Person>
+  /// The newest first, and so are the remarks.
+  posts: List<Post>
+  remarks: List<Remark>
+
+  static func sample(now: Instant) -> Backend =
+    Backend(demo_people(), posts: demo_posts(now), remarks: demo_remarks(now))
+
+  mutating func answer(request: Request, now: Instant) -> Result<Response, HttpError> {
+    let (path, query) = parts(request.url)
+    let at = (i: int) => path.get(i) ?? ""
+    let me = people.find(p => request.headers["authorization"] == "Token ${token(p)}")
+    match (at(0), at(1), at(2), at(3)) {
+      case ("tags", "", _, _) => return .ok(tags())
+      case ("users", "login", _, _) => return login(request.body)
+      case ("users", "", _, _) => return register(request.body)
+      case ("articles", "", _, _) if request.method is .get =>
+        return .ok(list(query, me, only_followed: false))
+      case ("articles", slug, "", _) if slug != "feed" && request.method is .get => return article(slug, me)
+      case ("articles", slug, "comments", "") if request.method is .get => return comments(slug, me)
+      case ("profiles", name, "", _) => return profile(name, me)
+      case _ {}
+    }
+    let who = me else {
+      return refused(401, "{\"status\":\"error\",\"message\":\"missing authorization credentials\"}")
+    }
+    return match (request.method, at(0), at(1), at(2), at(3)) {
+      case (.get, "user", _, _, _) => .ok(user(who))
+      case (.put, "user", _, _, _) => change_user(who, request.body)
+      case (.get, "articles", "feed", _, _) => .ok(list(query, who, only_followed: true))
+      case (.post, "articles", "", _, _) => publish(who, request.body, now)
+      case (.put, "articles", slug, "", _) => edit(slug, who, request.body)
+      case (.delete, "articles", slug, "", _) => remove_post(slug, who)
+      case (.post, "articles", slug, "favorite", _) => like(slug, who, on: true)
+      case (.delete, "articles", slug, "favorite", _) => like(slug, who, on: false)
+      case (.post, "articles", slug, "comments", "") => comment(slug, who, request.body, now)
+      case (.delete, "articles", slug, "comments", id) => remove_remark(slug, int.parse(id) ?? 0, who)
+      case (.post, "profiles", name, "follow", _) => follow(name, who, on: true)
+      case (.delete, "profiles", name, "follow", _) => follow(name, who, on: false)
+      case _ => not_found()
+    }
+  }
+
+  // Accounts
+
+  mutating func login(body: string) -> Result<Response, HttpError> {
+    let sent = sent<SentUser>(body, "user") ?? SentUser()
+    let found = people.find(p => p.email.lower() == sent.email?.lower() && p.password == sent.password)
+    return if let person = found { .ok(user(person)) } else { invalid(["email or password": ["is invalid"]]) }
+  }
+
+  mutating func register(body: string) -> Result<Response, HttpError> {
+    let sent = sent<SentUser>(body, "user") ?? SentUser()
+    let person = Person(sent.username ?? "", email: sent.email ?? "", password: sent.password ?? "")
+    let errors = faults(person, others: people)
+    if !errors.is_empty { return invalid(errors) }
+    people.push(person)
+    return .ok(user(person))
+  }
+
+  mutating func change_user(who: Person, body: string) -> Result<Response, HttpError> {
+    let sent = sent<SentUser>(body, "user") ?? SentUser()
+    let changed = who.with(
+      username: sent.username ?? who.username,
+      email: sent.email ?? who.email,
+      password: sent.password ?? who.password,
+      bio: if sent.bio == unchanged { who.bio } else { sent.bio },
+      image: if sent.image == unchanged { who.image } else { sent.image },
+    )
+    let errors = faults(changed, others: people.filter(p => p.username != who.username))
+    if !errors.is_empty { return invalid(errors) }
+    let renamed = (name: string) => if name == who.username { changed.username } else { name }
+    people = people.map(p => {
+      let person = if p.username == who.username { changed } else { p }
+      return person.with(follows: person.follows.map(renamed))
+    })
+    posts = posts.map(p => p.with(author: renamed(p.author), liked_by: p.liked_by.map(renamed)))
+    remarks = remarks.map(r => r.with(author: renamed(r.author)))
+    return .ok(user(changed))
+  }
+
+  func profile(name: string, me: Person?) -> Result<Response, HttpError> {
+    let person = people.find(p => p.username == name) else { return not_found() }
+    return .ok(reply(json.encode(["profile": profile_reply(person, me)])))
+  }
+
+  mutating func follow(name: string, who: Person, on: bool) -> Result<Response, HttpError> {
+    let without = who.follows.filter(f => f != name)
+    let changed = who.with(follows: if on { without.concat([name]) } else { without })
+    people = people.map(p => if p.username == who.username { changed } else { p })
+    return profile(name, changed)
+  }
+
+  // Articles
+
+  func tags() -> Response {
+    let counts = posts.flat_map(p => p.tags).grouped(t => t).entries.sorted(e => -e.1.count)
+    return reply(json.encode(["tags": counts.map(e => e.0).take(20)]))
+  }
+
+  func list(query: Map<string, string>, me: Person?, only_followed: bool) -> Response {
+    let limit = int.parse(query["limit"] ?? "") ?? 20
+    let offset = int.parse(query["offset"] ?? "") ?? 0
+    let tag = query["tag"]
+    let author = query["author"]
+    let fan = query["favorited"]
+    let found = posts
+      .filter(p => !only_followed || (me?.follows ?? []).contains(p.author))
+      .filter(p => tag == none || p.tags.any(t => t == tag))
+      .filter(p => author == none || p.author == author)
+      .filter(p => fan == none || p.liked_by.any(l => l == fan))
+    // Lists come without the texts of the articles, because nobody reads them there.
+    let shown = found.slice(offset, offset + limit).map(p => post_reply(p, people, me).with(body: none))
+    return reply(to_server(json.encode(ListReply(articles: shown, articles_count: found.count))))
+  }
+
+  func article(slug: string, me: Person?) -> Result<Response, HttpError> {
+    let post = posts.find(p => p.slug == slug) else { return not_found() }
+    return .ok(reply(to_server(json.encode(["article": post_reply(post, people, me)]))))
+  }
+
+  mutating func publish(who: Person, body: string, now: Instant) -> Result<Response, HttpError> {
+    let sent = sent<SentPost>(body, "article") ?? SentPost()
+    let errors = blanks(["title": sent.title ?? "", "body": sent.body ?? ""])
+    if !errors.is_empty { return invalid(errors) }
+    let title = sent.title ?? ""
+    let post = Post(
+      slug: free_slug(title),
+      title: title,
+      description: sent.description ?? "",
+      body: sent.body ?? "",
+      tags: sent.tag_list ?? [],
+      author: who.username,
+      created: now,
+    )
+    posts.insert(post, at: 0)
+    return article(post.slug, who)
+  }
+
+  mutating func edit(slug: string, who: Person, body: string) -> Result<Response, HttpError> {
+    let post = posts.find(p => p.slug == slug) else { return not_found() }
+    if post.author != who.username { return forbidden() }
+    let sent = sent<SentPost>(body, "article") ?? SentPost()
+    let title = sent.title ?? post.title
+    let changed = post.with(
+      // The address follows the title, so old links to the article end here.
+      slug: if title == post.title { slug } else { free_slug(title) },
+      title: title,
+      description: sent.description ?? post.description,
+      body: sent.body ?? post.body,
+    )
+    let errors = blanks(["title": changed.title, "body": changed.body])
+    if !errors.is_empty { return invalid(errors) }
+    posts = posts.map(p => if p.slug == slug { changed } else { p })
+    remarks = remarks.map(r => if r.slug == slug { r.with(slug: changed.slug) } else { r })
+    return article(changed.slug, who)
+  }
+
+  mutating func remove_post(slug: string, who: Person) -> Result<Response, HttpError> {
+    let post = posts.find(p => p.slug == slug) else { return not_found() }
+    if post.author != who.username { return forbidden() }
+    posts.remove_where(p => p.slug == slug)
+    remarks.remove_where(r => r.slug == slug)
+    return .ok(reply("{}"))
+  }
+
+  mutating func like(slug: string, who: Person, on: bool) -> Result<Response, HttpError> {
+    posts = posts.map(p => {
+      if p.slug != slug { return p }
+      let without = p.liked_by.filter(l => l != who.username)
+      return p.with(liked_by: if on { without.concat([who.username]) } else { without })
+    })
+    return article(slug, who)
+  }
+
+  func free_slug(title: string) -> string {
+    let words =
+      title.lower().chars().map(c => if c.is_letter() || c.is_digit() { "$c" } else { " " }).join("").words()
+    let slug = if words.is_empty { "article" } else { words.join("-") }
+    // An article can't be called `feed`, because that is another address.
+    let taken = posts.map(p => p.slug).concat(["feed"])
+    if !taken.contains(slug) { return slug }
+    var number = 2
+    while taken.contains("$slug-$number") { number += 1 }
+    return "$slug-$number"
+  }
+
+  // Comments
+
+  func comments(slug: string, me: Person?) -> Result<Response, HttpError> {
+    if !posts.any(p => p.slug == slug) { return not_found() }
+    let shown = remarks.filter(r => r.slug == slug).map(r => remark_reply(r, people, me))
+    return .ok(reply(to_server(json.encode(["comments": shown]))))
+  }
+
+  mutating func comment(
+    slug: string,
+    who: Person,
+    body: string,
+    now: Instant,
+  ) -> Result<Response, HttpError> {
+    if !posts.any(p => p.slug == slug) { return not_found() }
+    let text = (sent<SentComment>(body, "comment") ?? SentComment()).body
+    let errors = blanks(["body": text])
+    if !errors.is_empty { return invalid(errors) }
+    let id = remarks.fold(0, (highest, r) => max(highest, r.id)) + 1
+    let remark = Remark(id: id, slug: slug, author: who.username, body: text, created: now)
+    remarks.insert(remark, at: 0)
+    return .ok(reply(to_server(json.encode(["comment": remark_reply(remark, people, who)]))))
+  }
+
+  mutating func remove_remark(slug: string, id: int, who: Person) -> Result<Response, HttpError> {
+    let remark = remarks.find(r => r.slug == slug && r.id == id) else { return not_found() }
+    if remark.author != who.username { return forbidden() }
+    remarks.remove_where(r => r.id == id)
+    return .ok(reply("{}"))
+  }
+}
+
+// What answers look like
+
+struct ProfileReply { username: string, bio: string?, image: string?, following: bool }
+struct RemarkReply { id: int, body: string, created_at: string, author: ProfileReply }
+struct ListReply { articles: List<PostReply>, articles_count: int }
+struct UserReply { username: string, email: string, token: string, bio: string?, image: string? }
+struct PostReply {
+  slug: string
+  title: string
+  description: string
+  body: string?
+  tag_list: List<string>
+  created_at: string
+  favorited: bool
+  favorites_count: int
+  author: ProfileReply
+}
+
+func profile_reply(person: Person, me: Person?) -> ProfileReply = ProfileReply(
+  username: person.username,
+  bio: person.bio,
+  image: person.image,
+  following: (me?.follows ?? []).contains(person.username),
+)
+
+func author_reply(name: string, people: List<Person>, me: Person?) -> ProfileReply =
+  profile_reply(people.find(p => p.username == name) ?? Person(name, email: "", password: ""), me)
+
+func post_reply(post: Post, people: List<Person>, me: Person?) -> PostReply = PostReply(
+  slug: post.slug,
+  title: post.title,
+  description: post.description,
+  body: post.body,
+  tag_list: post.tags,
+  created_at: write_time(post.created),
+  favorited: post.liked_by.any(l => l == me?.username),
+  favorites_count: post.liked_by.count + post.more_likes,
+  author: author_reply(post.author, people, me),
+)
+
+func remark_reply(remark: Remark, people: List<Person>, me: Person?) -> RemarkReply = RemarkReply(
+  remark.id,
+  body: remark.body,
+  created_at: write_time(remark.created),
+  author: author_reply(remark.author, people, me),
+)
+
+// What requests bring
+
+// `null` clears a value, and one that is missing keeps it.
+const unchanged = "\u{0}"
+
+struct SentUser {
+  username: string? = none
+  email: string? = none
+  password: string? = none
+  bio: string? = unchanged
+  image: string? = unchanged
+}
+
+struct SentComment { body: string = "" }
+
+struct SentPost {
+  title: string? = none
+  description: string? = none
+  body: string? = none
+  tag_list: List<string>? = none
+}
+
+/// Changes with the name and the password, so other windows are signed out when these change.
+func token(person: Person) -> string = "demo-${person.username}-${person.password.count}"
+
+func user(person: Person) -> Response = reply(json.encode([
+  "user": UserReply(
+    username: person.username,
+    email: person.email,
+    token: token(person),
+    bio: person.bio,
+    image: person.image,
+  ),
+]))
+
+func reply(body: string) -> Response =
+  Response(200, headers: ["content-type": "application/json"], body: body)
+func refused(code: int, body: string) -> Result<Response, HttpError> = .error(.status(code: code, body: body))
+func not_found() -> Result<Response, HttpError> = refused(404, "{\"status\":\"404\",\"error\":\"Not Found\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+func invalid(errors: Map<string, List<string>>) -> Result<Response, HttpError> =
+  refused(422, json.encode(["errors": errors]))
+
+/// What is wrong with an account, by field.
+func faults(person: Person, others: List<Person>) -> Map<string, List<string>> {
+  var errors = blanks(["username": person.username, "email": person.email])
+  if person.password.count < 6 {
+    errors["password"] = ["is too short (minimum is 6 characters)"]
+  }
+  if person.username != "" && others.any(p => p.username.lower() == person.username.lower()) {
+    errors["username"] = ["has already been taken"]
+  }
+  if person.email != "" && !person.email.contains("@") { errors["email"] = ["is invalid"] }
+  if others.any(p => p.email.lower() == person.email.lower()) { errors["email"] = ["has already been taken"] }
+  return errors
+}
+
+func blanks(values: Map<string, string>) -> Map<string, List<string>> {
+  var errors: Map<string, List<string>> = [:]
+  for (name, value) in values {
+    if value.trim() == "" { errors[name] = ["can't be blank"] }
+  }
+  return errors
+}
+
+/// The parts of the path behind `/api`, and the query.
+func parts(url: string) -> (List<string>, Map<string, string>) {
+  let path = url.slice((url.index_of("/api/") ?? -5) + 5)
+  let end = path.index_of("?") ?? path.count
+  var query: Map<string, string> = [:]
+  for pair in path.slice(end + 1).split("&") {
+    let middle = pair.index_of("=") ?? pair.count
+    query[unescaped(pair.slice(0, middle))] = unescaped(pair.slice(middle + 1))
+  }
+  return (path.slice(0, end).split("/").map(unescaped), query)
+}
+
+/// What stands in the body of a request behind a name.
+func sent<T: Codable>(body: string, name: string) -> T? =
+  (json.decode<Map<string, T>>(from_server(body)).value ?? [:])[name]

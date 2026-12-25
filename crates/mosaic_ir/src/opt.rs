@@ -7,7 +7,8 @@
 //!   their calls, and takes out what isn't used: locals, functions, cells, properties and views.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
-//! an effect or prints, and what the tests of a program see. Pure code may be evaluated less often, and pure code whose result is never used not
+//! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and
+//! when an `async computed` runs again also stay, because [`text`] has written them down before. Pure code may be evaluated less often, and pure code whose result is never used not
 //! at all when it can't stop the program. Properties and cells that nothing reads are taken out with what computes them, since a cell is
 //! only computed when it is read.
 //!
@@ -26,15 +27,14 @@ mod simplify;
 mod tail;
 mod value;
 mod views;
-mod waits;
 
 use std::cell::Cell;
 
-use mosaic_base::IndexVec;
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 
 use crate::{
-    Code, CompId, Component, Expr, FuncBody, FuncId, Local, LocalId, Optimize, Program, effects,
-    mono, text,
+    Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Optimize, Program,
+    Stmt, StmtKind, effects, mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -61,7 +61,8 @@ pub struct OptOptions {
     pub level: OptLevel,
     /// What to favor when making code faster would make it larger.
     pub favor: Optimize,
-    /// How much work evaluating one constant may take, in steps of about one expression each.
+    /// How much work evaluating a part of the code may take, in steps of about one expression each. For constants and tokens it's always
+    /// [`evaluate::MOST_WORK`].
     pub steps: u64,
     /// Keep functions, components and other declarations that nothing uses.
     pub keep_unused: bool,
@@ -101,16 +102,15 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     }
     // For programs that don't come from `mono`.
     text::record(&mut program);
-    waits::mark(&mut program);
-    // Evaluating constants all over a program can't take longer than this.
+    // Evaluating parts of code all over a program can't take longer than this.
     let left = Cell::new(options.steps.saturating_mul(200));
     if options.level == OptLevel::Dev {
-        Constants::fold(&mut program, options, &left);
+        Constants::fold(&mut program, options, &left, true);
     } else {
         // What one round leaves out or writes down lets the next one see more.
         let mut before = facts::fingerprint_all(&program);
-        for _ in 0..ROUNDS {
-            let constants = Constants::fold(&mut program, options, &left);
+        for round in 0..ROUNDS {
+            let constants = Constants::fold(&mut program, options, &left, round == 0);
             let mut round = Round {
                 constants: &constants,
                 options,
@@ -132,7 +132,6 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             before = after;
         }
     }
-    waits::settle(&mut program);
     if options.level == OptLevel::Release {
         effects::compute(&mut program);
     }
@@ -232,9 +231,11 @@ struct Round<'a> {
 impl Round<'_> {
     fn simplify(&mut self, program: &mut Program) {
         let cells = cells::constant_cells(program);
+        let mounts = program.comps.iter().flat_map(|comp| &comp.mounts);
+        let mounts: BitSet = mounts.map(|id| id.index()).collect();
         // Callees first, so that what is put in place of calls is already as small as it gets.
         for id in self.facts.order.clone() {
-            self.func(program, &cells, id);
+            self.func(program, &cells, id, mounts.contains(id.index()));
         }
         for id in program.comps.indices() {
             let empty = mono::empty_component(&program.comps[id]);
@@ -286,6 +287,7 @@ impl Round<'_> {
         program: &mut Program,
         cells: &IndexVec<CompId, Vec<Option<Value>>>,
         id: FuncId,
+        is_mount: bool,
     ) {
         let func = &mut program.funcs[id];
         let FuncBody::Expr(_) = &func.body else {
@@ -300,6 +302,7 @@ impl Round<'_> {
         let result = func.inout_self.then_some(LocalId(func.captures));
         let comp = func.owner.map(|(comp, _)| comp);
         let cells = comp.map_or(&[][..], |comp| &cells[comp]);
+        let own = is_mount.then(|| direct_defers(&body));
         run_body(
             &self.cx(program, comp, cells),
             &mut locals,
@@ -307,11 +310,33 @@ impl Round<'_> {
             result,
             &mut body,
         );
+        // What stands directly in a `mount` waits until the instance is removed. The `defer` of a function that became part of it
+        // doesn't, so it keeps a block of its own.
+        if own.is_some_and(|own| direct_defers(&body).iter().any(|span| !own.contains(span))) {
+            let (ty, span) = (body.ty, body.span);
+            let inner = Stmt {
+                kind: StmtKind::Expr(body),
+                span,
+            };
+            body = Expr::new(ExprKind::Block(vec![inner], None), ty, span);
+        }
         self.facts.funcs[id].size = facts::size(&body);
         let func = &mut program.funcs[id];
         func.locals = locals;
         func.body = FuncBody::Expr(body);
     }
+}
+
+/// Where the `defer`s stand that belong to this block itself.
+fn direct_defers(e: &Expr) -> Vec<Span> {
+    let stmts = match &e.kind {
+        ExprKind::Block(stmts, _) => &stmts[..],
+        _ => &[],
+    };
+    let defers = stmts
+        .iter()
+        .filter(|s| matches!(s.kind, StmtKind::Defer(_)));
+    defers.map(|s| s.span).collect()
 }
 
 fn run_body(

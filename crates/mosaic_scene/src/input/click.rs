@@ -1,10 +1,10 @@
 //! What the end of a press does: clicks, links and closing layers.
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{Address, EventId, PropId};
 
 use super::Moment;
 use super::press::Press;
-use crate::{Ask, Button, EventData, Host, Modifiers, NodeId, PointerKind, Scene, Str, Value};
+use crate::{Ask, Button, EventData, Host, Modifiers, NodeId, PointerKind, Scene, Value};
 
 impl Scene {
     /// A press has ended that nobody has claimed.
@@ -61,16 +61,10 @@ impl Scene {
         let id = self.nodes.id(ix);
         self.tell_with(id, EventId::Click, data, host);
         if let Some(ix) = self.there(id)
-            && let Some(to) = self.link(ix)
+            && let Value::Str(to) = self.value(ix, PropId::Href)
+            && let Some(Address::Inside(to) | Address::Outside(to)) = Address::read(&to)
         {
-            self.asks.push(Ask::Open(to));
-        }
-    }
-
-    fn link(&self, ix: u32) -> Option<Str> {
-        match self.value(ix, PropId::Href) {
-            Value::Str(to) if !to.is_empty() => Some(to),
-            _ => None,
+            self.asks.push(Ask::Open(to.into()));
         }
     }
 
@@ -111,11 +105,12 @@ impl Scene {
             let Some(ix) = self.there(layer) else {
                 continue;
             };
-            let Some(modal) = self.nodes[ix].layer().map(|layer| layer.modal) else {
+            let Some(node) = self.nodes[ix].layer() else {
                 continue;
             };
+            let (modal, beside) = (node.modal, !node.modal && node.is_beside_parent());
             let parent = self.nodes.parent(ix).map(|parent| self.nodes.id(parent));
-            let anchor = parent.filter(|_| !modal);
+            let anchor = parent.filter(|_| beside);
             let inside = [&press.path, end].into_iter().any(|path| {
                 path.is_in_layer(layer) || anchor.is_some_and(|anchor| path.is_in(anchor))
             });

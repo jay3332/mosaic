@@ -1,0 +1,182 @@
+//! Tests for the whole program without its views: keys that were pressed, and what is on the screen then.
+
+import actions.{name_of_key}
+import documents.{Document}
+import options.{Options}
+import session.{Draft, Session}
+
+const readme = Document("README.md", name: "README.md")
+const plan = Document("docs/plan.md", name: "docs/plan.md")
+
+func started() -> Session {
+  var session = Session()
+  session.resize(80, 24)
+  session.start_search(".")
+  session.stash.add([readme, plan])
+  session.stash.is_loaded = true
+  return session
+}
+
+/// With the first document open.
+func reading() -> Session {
+  var session = started()
+  let _ = session.press("enter")
+  session.show(readme, "# Hello\n${"\ntext\n".repeated(40)}")
+  return session
+}
+
+test "open a document and go back" {
+  var session = started()
+  expect session.press("j") == none
+  expect session.press("enter") == .open(plan) && session.stash.opening == plan
+  session.show(plan, "# Plan")
+  expect session.stash.opening == none && session.pager?.document == plan
+  expect session.press("esc") == .close
+  expect session.pager == none && session.stash.chosen == plan
+}
+
+test "keys while a document is read" {
+  var session = started()
+  let _ = session.press("enter")
+  expect session.press("j") == none && session.stash.opening == readme
+  expect session.press("esc") == none && session.stash.opening == none
+}
+
+test "quit" {
+  var session = started()
+  expect session.press("q") == .quit && session.press("ctrl+c") == .quit
+  var pager = reading()
+  expect pager.press("q") == .quit
+  // While a filter is typed, `q` is a letter.
+  let _ = session.press("/")
+  expect session.press("q") != .quit && session.press("ctrl+c") == .quit
+}
+
+test "the filter" {
+  var session = started()
+  let _ = session.press("/")
+  session.stash.type_filter("plan")
+  expect session.press("enter") == .open(plan)
+  let _ = session.press("esc")
+  let _ = session.press("/")
+  expect session.press("esc") == none && !session.stash.is_typing
+}
+
+test "a document keeps its place" {
+  var session = reading()
+  let _ = session.press("f")
+  let top = session.pager?.top
+  expect top == 23
+  session.show(readme, "# Hello\n${"\nmore\n".repeated(40)}")
+  expect session.pager?.top == top
+  // One that is shorter now ends at the end, and another one starts at its start.
+  session.show(readme, "# Hello")
+  expect session.pager?.top == 0
+  let _ = session.press("G")
+  session.show(plan, "a\n\n".repeated(40))
+  expect session.pager?.top == 0
+  // Files that were dropped have no path, only names.
+  session.show(Document("", name: "a.md"), "a\n\n".repeated(40))
+  let _ = session.press("G")
+  session.show(Document("", name: "b.md"), "b\n\n".repeated(40))
+  expect session.pager?.top == 0
+}
+
+test "options change the document on the screen" {
+  var session = reading()
+  session.set_options(Options(shows_line_numbers: true, width: 20))
+  expect session.pager?.shows_numbers == true && session.pager?.document == readme
+  let _ = session.press("esc")
+  session.show(plan, "a")
+  expect session.pager?.shows_numbers == true
+}
+
+test "hidden files need another list" {
+  var session = started()
+  session.set_options(Options(width: 60))
+  expect session.stash.documents.count == 2
+  session.set_options(Options(shows_all: true))
+  expect session.stash.documents.is_empty && session.stash.width == 80
+  session.stash.add([readme])
+  session.set_options(Options())
+  expect session.stash.documents.is_empty
+}
+
+test "errors" {
+  var session = started()
+  let _ = session.press("enter")
+  session.fail("open README.md: permission denied")
+  expect session.stash.shows_error && session.stash.opening == none
+  expect session.press("j") == none && !session.stash.shows_error && session.stash.chosen == readme
+  let _ = session.press("!")
+  expect session.stash.shows_error
+}
+
+test "what is watched" {
+  var session = started()
+  expect session.watched == none
+  session = reading()
+  expect session.watched == "README.md"
+  session.draft = Draft(readme, "text")
+  expect session.watched == none
+}
+
+test "the line that asks" {
+  var session = started()
+  expect session.press("o") == .ask
+  var pager = reading()
+  expect pager.press("o") == .ask
+  let _ = session.press("/")
+  expect session.press("o") != .ask
+}
+
+test "views fill screen" {
+  // The rows of the pager are always all rows but the status line and the help.
+  for height in [1, 2, 10, 24, 60] {
+    var session = reading()
+    session.resize(80, height)
+    expect session.pager?.rows == height - 1
+    expect session.pager?.shown.count == height - 1
+    let _ = session.press("?")
+    expect session.pager?.rows == max(height - 9, 0)
+  }
+}
+
+test "another folder" {
+  var session = started()
+  let _ = session.press("?")
+  session.start_search("docs")
+  expect session.stash.documents.is_empty && !session.stash.is_loaded && session.folder == "docs"
+  // A search in the same folder keeps the documents.
+  session.stash.add([plan])
+  session.start_search("docs")
+  expect session.stash.documents.count == 1
+}
+
+test "keys for links and buttons" {
+  let session = started()
+  expect session.leaves("tab") && !session.leaves("enter") && !session.leaves("j")
+  let pager = reading()
+  expect pager.leaves("tab") && pager.leaves("shift+tab") && pager.leaves("enter") && !pager.leaves("space")
+  var filtered = started()
+  let _ = filtered.press("/")
+  filtered.stash.type_filter("m")
+  let _ = filtered.press("enter")
+  expect filtered.stash.sections.count == 2 && !filtered.leaves("tab")
+  // With no document there is something else to press.
+  expect Session().leaves("enter")
+  // The page with an error goes away with every key.
+  filtered.fail("no")
+  expect !filtered.leaves("tab") && !filtered.leaves("enter")
+}
+
+test "names of keys" {
+  let typed = (text: string) => name_of_key(Key(named: .character, text: text))
+  expect typed("j") == "j" && typed("G") == "G" && typed("/") == "/"
+  expect name_of_key(Key(named: .character, text: "k", modifiers: Modifiers(control: true))) == "ctrl+k"
+  expect name_of_key(Key(named: .character, text: "G", modifiers: Modifiers(shift: true))) == "G"
+  expect name_of_key(Key(named: .tab, text: "", modifiers: Modifiers(shift: true))) == "shift+tab"
+  expect name_of_key(Key(named: .escape, text: "")) == "esc"
+  expect name_of_key(Key(named: .page_down, text: "")) == "pgdown"
+  expect name_of_key(Key(named: .space, text: " ")) == "space"
+}

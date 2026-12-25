@@ -12,6 +12,24 @@ func f(x: int) -> int? = if x > 0 { x } else { none }
 >> type.mismatch 3:47 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
+## a value from an if without else is one mistake
+func same<T>(value: T) -> T = value
+func a(x: int, list: List<int>) -> bool = if x > 0 { list.all(n => n > 1) }
+func b(x: int) -> string = "${if x > 0 { "a" } else { if x < 0 { "b" } }}"
+func c(x: int) -> string = "${if x > 0 { "a" } else if x < 0 { "b" }}"
+func d(x: int) -> int = same<List<int>>(if x > 0 { [] }).count
+func e(x: int) -> int = same<List<int>>((if x > 0 { [] })).count
+>> type.missing_else 2:43 `if x > 0 { list.all(n => n > 1) }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 3:55 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 4:53 `if x < 0 { "b" }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 5:41 `if x > 0 { [] }`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.missing_else 6:41 `(if x > 0 { [] })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+
 ## branches of different types
 func f(x: int) {
   let a = if x > 0 { 1 } else { "a" }
@@ -114,6 +132,51 @@ func pair(a: Size, b: Size) -> Size = match (a, b) {
 >> warning match.unreachable 24:8 `_`: no value gets here, because the arms before match all of them
 >>   22:8 `(s, m)`: this matches them
 
+## cases that are called like nothing in another language
+enum Token { case null; case number(x: int); case part(of: Token2) }
+enum Token2 { case nil; case end }
+func f(t: Token) -> int = match t { case null => 1; case number(x) => x; case .part(.nil) => 2; case .part(_) => 3 }
+func g(t: Token) -> bool = t is null || t is .null
+
+## nothing in another language
+func f(x: int?, y: (int?, int)) -> int {
+  match x { case null => { return 1 }; case nil => { }; case _ => { } }
+  match y { case (undefined, 1) => { return 1 }; case (_, None) => { }; case _ => { } }
+  return if x is None { 1 } else { 2 }
+}
+>> syntax.none 2:18 `null`: `null` is written `none`
+>>   fix (certain): write `none`: 2:18 `null` -> `none`
+>> syntax.none 2:45 `nil`: `nil` is written `none`
+>>   fix (certain): write `none`: 2:45 `nil` -> `none`
+>> syntax.none 3:19 `undefined`: `undefined` is written `none`
+>>   fix (certain): write `none`: 3:19 `undefined` -> `none`
+>> match.pattern_type 3:59 `None`: `None` is written `none`, and an `int` is never `none`
+>> syntax.none 4:18 `None`: `None` is written `none`
+>>   fix (certain): write `none`: 4:18 `None` -> `none`
+
+## conditions that `&&` joins, as in Rust
+enum State { case ready(count: int); case idle }
+func f(name: string?, state: State, on: bool) -> int {
+  if let name = name && name != "" { return 1 }
+  if on, let .ready(n) = state
+    && n > 3
+    && on { return n }
+  while let name = name && on && name == "x" { return 2 }
+  if let both = on && on { return 3 }
+  return 0
+}
+>> match.always 3:22 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 3:21 ` &&` -> `,`
+>> match.always 5:5 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 4:31 `` -> `,`, 5:5 `&& ` -> ``
+>> match.always 7:25 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 7:24 ` &&` -> `,`
+>> match.always 8:10 `both`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+
 ## a case without its dot
 enum Size { case s  case m  case l }
 enum Load { case ready(Size)  case failed(why: string) }
@@ -180,7 +243,7 @@ func f(s: Shape) -> int { let circle(r) = s else { return 0 }; return r }
 >> statement.else_continues 2:54 `}`: the block after `else` must leave, because the names before it have no value then
 >>   note: `return`, `break`, `continue` and `panic(…)` leave
 >> match.always 3:29 `y`: this matches every `int`, so the block after `else` never runs
->>   fix (certain): remove the `else`: 3:34 ` else { return 0 }` -> ``
+>>   fix (likely): remove the `else`: 3:34 ` else { return 0 }` -> ``
 >> match.missing_dot 11:31 `circle`: the case is written `.circle` here, with a dot
 >>   note: without one, a word is a case only at the top of a `case` and after `is`
 >>   fix (certain): add the dot: 11:31 `` -> `.`
@@ -365,7 +428,7 @@ func d(s: Shape) -> int = match s {
 >> match.alternatives 7:27 `m`: only this alternative binds `m`
 >>   note: all alternatives bind the same names, so that the code can use them
 >> warning name.unused 11:15 `n`: nothing uses the name `n`
->>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`
+>>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`, 11:25 `n` -> `_`
 >> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
 >>   11:15 `n`: an `int`
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
@@ -556,6 +619,39 @@ func c(todo: Todo) -> string {
 >> warning statement.lost_change 33:3 `b.take()`: nothing reads `b` after this, so the change is lost
 >>   32:7 `b`: this is a copy, and what it was copied from stays as it is
 
+## changes after defer that nothing reads
+func a() {
+  defer {
+    var list = [1, 2]
+    list.push(3)
+    print("a")
+  }
+}
+func b() {
+  defer {
+    var n = 1
+    print("$n")
+    n = 2
+    var read = 1
+    defer print("$read")
+    read = 2
+  }
+}
+func c() {
+  var n = 1
+  defer { print("$n"); n = 3 }
+  for i in 0..3 { defer { var last = i; last += 1 }; n += i }
+}
+func d(items: List<int>) -> int {
+  var sum = 0
+  if true { defer { sum += 1 }; print("d") }
+  return sum
+}
+>> warning statement.lost_change 4:5 `list.push(3)`: nothing reads `list` after this, so the change is lost
+>> warning statement.lost_change 12:5 `n = 2`: nothing reads `n` after this, so the change is lost
+>> warning statement.lost_change 21:41 `last += 1`: nothing reads `last` after this, so the change is lost
+>>   21:31 `last`: this is a copy, and what it was copied from stays as it is
+
 ## changes that are read
 struct Tray { cups: List<int> }
 extend Tray {
@@ -603,3 +699,25 @@ func d() -> List<int> {
 }
 >> warning lambda.stale 26:20 `found`: this lambda keeps the value that `found` has now
 >>   27:3 `found`: `found` gets another value here, which the lambda doesn't see
+
+## several places at once
+func f(at: int) -> int {
+  var x = 1
+  var y = 2
+  (x, y) = (y, x)
+  var xs = [1, 2]
+  (xs[at], xs[1]) = (xs[1], xs[at])
+  (x, y) = g()
+  (x) = 3
+  return x + y + xs[0]
+}
+func g() -> (int, int) = (1, 2)
+>> assign.target 4:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+>> assign.target 6:3 `(xs[at], xs[1])`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = xs[at]; xs[at] = xs[1]; xs[1] = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+>> assign.target 7:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then

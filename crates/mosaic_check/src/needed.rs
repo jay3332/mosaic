@@ -1,7 +1,5 @@
 //! Which files matter when an editor looks at a few of them: see [`crate::Look::files`].
 
-use std::collections::HashMap;
-
 use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_syntax::ast::{
@@ -13,16 +11,17 @@ use crate::hash::{Map, Set};
 use crate::project::{FileIx, PackageId, Project};
 
 /// The files that a few files need: the library, what they import, and what the declarations in there mention. Also themes,
-/// whose tokens are known everywhere, and what extends a type that is among all that.
+/// whose tokens are known everywhere, the app, of which there is only one, and what extends a type that is among all that.
 pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
     let mut finder = Finder {
         project,
-        paths: HashMap::new(),
+        paths: Map::with_capacity_and_hasher(project.files.len(), Default::default()),
         found: Set::default(),
         open: Vec::new(),
     };
-    // Themes and what extends the library. Others wait until the type is known to be needed.
+    // Themes, the app, and what extends the library. Others wait until the type is known to be needed.
     let mut extending = Vec::new();
+    let root = project.root();
     for file in project.files() {
         let entry = &project.files[FileIx(file.0)];
         let path = without_ending(&entry.path).unwrap_or(&entry.path);
@@ -34,6 +33,9 @@ pub(crate) fn needed(project: &Project, of: &[FileId]) -> Set<FileId> {
         for item in &project.parsed(file).module.items {
             match &item.kind {
                 ItemKind::Theme(_) => finder.add(file),
+                ItemKind::App(_) if root.is_none_or(|root| entry.package == root) => {
+                    finder.add(file);
+                }
                 ItemKind::Extend(_) => extending.push((file, item)),
                 _ => {}
             }
@@ -82,7 +84,7 @@ enum Extended {
 
 struct Finder<'a> {
     project: &'a Project,
-    paths: HashMap<(PackageId, &'a str), FileId>,
+    paths: Map<(PackageId, &'a str), FileId>,
     found: Set<FileId>,
     /// Those whose declarations haven't been followed.
     open: Vec<FileId>,
@@ -213,7 +215,12 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Component(of) => members(&of.members, false, out),
         ItemKind::Platform(of) => members(&of.members, false, out),
         ItemKind::Service(of) => members(&of.members, true, out),
-        ItemKind::Gesture(of) => members(&of.members, false, out),
+        ItemKind::Gesture(of) => {
+            out.extend(of.params.iter().filter_map(default));
+            members(&of.members, false, out);
+            let handlers = of.phases.iter().flat_map(|phase| &phase.handlers);
+            out.extend(handlers.map(|handler| handler.span));
+        }
         ItemKind::Layout(of) | ItemKind::Draw(of) => {
             out.extend(of.funcs.iter().map(|f| f.span));
         }
@@ -222,8 +229,19 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Alias(_)
         | ItemKind::IntrinsicType(..)
         | ItemKind::Template(_)
-        | ItemKind::Extern(_)
-        | ItemKind::Kernel(_) => {}
+        | ItemKind::Extern(_) => {}
+        ItemKind::Kernel(of) => {
+            let from = out.len();
+            out.extend(of.params.iter().filter_map(default));
+            let code = of.reference.iter();
+            out.extend(
+                code.chain(of.impls.iter().map(|(_, code)| code))
+                    .map(span_of),
+            );
+            out.extend(of.verify.iter().chain(&of.keep).map(|e| e.span));
+            // They can stand in any order.
+            out[from..].sort_by_key(|span| span.start);
+        }
     }
 }
 
@@ -236,10 +254,13 @@ fn constant(of: &Const, out: &mut Vec<Span>) {
 
 fn func(of: &Func, out: &mut Vec<Span>) {
     out.extend(of.params.iter().filter_map(default));
-    match &of.body {
-        Some(FuncBody::Block(block)) => out.push(block.span),
-        Some(FuncBody::Expr(e)) => out.push(e.span),
-        None => {}
+    out.extend(of.body.as_ref().map(span_of));
+}
+
+fn span_of(code: &FuncBody) -> Span {
+    match code {
+        FuncBody::Block(block) => block.span,
+        FuncBody::Expr(e) => e.span,
     }
 }
 
@@ -251,7 +272,7 @@ fn default(param: &Param) -> Option<Span> {
 fn type_members(members: &[TypeMember], out: &mut Vec<Span>) {
     for member in members {
         match member {
-            TypeMember::Const(_, of) => constant(of, out),
+            TypeMember::Const { decl: of, .. } => constant(of, out),
             TypeMember::Computed { value, .. } => out.extend(value.iter().map(|v| v.span)),
             TypeMember::Func(of) => func(of, out),
         }
@@ -267,6 +288,7 @@ fn members(members: &[Member], is_service: bool, out: &mut Vec<Span>) {
             MemberKind::State(of) | MemberKind::Computed { decl: of, .. } if is_service => {
                 constant(of, out);
             }
+            MemberKind::Open { .. } => {}
             MemberKind::Func(of) if is_service => func(of, out),
             _ => out.push(member.span),
         }

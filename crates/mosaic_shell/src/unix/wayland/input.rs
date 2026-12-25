@@ -2,25 +2,27 @@
 
 use super::Wayland;
 use super::ffi::{Arg, Connection, Incoming, Proxy};
-use super::frame::Part;
+use super::frame::{BAR, Part};
 use super::protocol::*;
 use super::touch::{Tool, Touch};
+use super::window::WWindow;
 use crate::event::{
     Button, Buttons, Event, Ime, Key, Pointer, PointerPhase, Wheel, WheelPhase, WheelUnit,
 };
 use crate::geometry::Point;
 use crate::key::{
-    Modifiers, NamedKey, dead_character, from_evdev, named_from_keysym, named_from_physical,
-    shortcut_character,
+    Modifiers, NamedKey, base_character, dead_character, from_evdev, named_from_keysym,
+    named_from_physical,
 };
 use crate::options::{Cursor, Edge, WindowId};
+use crate::platform::settings::{TitleAction, TitleButton};
 use crate::platform::xkb::{Composed, Keyboard};
 use crate::platform::{event_time, memory, now};
 
 /// Lines that a notch of a mouse wheel scrolls.
 const LINES: f32 = 3.0;
-/// Milliseconds and distance between the clicks of a double click on the title bar.
-const DOUBLE_CLICK: (f64, f32) = (400.0, 5.0);
+/// The longest distance between the clicks of a double click on the title bar.
+const DOUBLE_CLICK: f32 = 5.0;
 
 /// What a wheel or trackpad did since the last `wl_pointer.frame`.
 #[derive(Default)]
@@ -53,6 +55,10 @@ pub(super) struct Seat {
     tablets: Option<Proxy>,
     /// Of the last key or button, which the server wants to see with requests.
     pub(super) serial: u32,
+    /// Of the last key.
+    pub(super) typed: u32,
+    /// Of the keyboard's last arrival.
+    pub(super) focused: u32,
     /// Of the pointer's last arrival, which setting its shape needs.
     entered: u32,
     over: Option<Proxy>,
@@ -61,7 +67,7 @@ pub(super) struct Seat {
     scrolled: Scrolled,
     scrolling: bool,
     /// The last click on a title bar.
-    click: Option<(f64, Point)>,
+    click: Option<(WindowId, f64, Point)>,
     pub(super) touches: Vec<Touch>,
     pub(super) tools: Vec<Tool>,
     /// The window with the keyboard.
@@ -69,6 +75,8 @@ pub(super) struct Seat {
     layout: Option<Keyboard>,
     pub(super) modifiers: Modifiers,
     held: Option<Held>,
+    /// The keys whose press the window has heard of.
+    down: Vec<u32>,
     /// Time between repetitions and before the first, in milliseconds.
     repeat: Option<(f64, f64)>,
 }
@@ -84,6 +92,8 @@ impl Seat {
             touch: None,
             tablets: None,
             serial: 0,
+            typed: 0,
+            focused: 0,
             entered: 0,
             over: None,
             position: Point::default(),
@@ -97,6 +107,7 @@ impl Seat {
             layout: None,
             modifiers: Modifiers::default(),
             held: None,
+            down: Vec::new(),
             // What most desktops use, for servers that don't say.
             repeat: Some((40.0, 400.0)),
         }
@@ -178,15 +189,15 @@ impl Seat {
 impl Wayland {
     /// The mouse, keyboard or touch screen was plugged in or out.
     pub(super) fn on_seat(&mut self, e: &Incoming) {
-        let Some(seat) = self.seat.as_mut().filter(|s| s.proxy == e.object) else {
-            return;
-        };
-        if e.opcode != wl_seat::ON_CAPABILITIES {
+        let ours = self.seat.as_ref().is_some_and(|s| s.proxy == e.object);
+        if !ours || e.opcode != wl_seat::ON_CAPABILITIES {
             return;
         }
-        let c = &self.c;
         let has = |bit: u32| e.uint(0) & bit != 0;
         let (pointer, keyboard, touch) = (has(1), has(2), has(4));
+        self.devices_lost(!pointer, !keyboard, !touch);
+        let Some(seat) = &mut self.seat else { return };
+        let c = &self.c;
         seat.release_devices(c, !pointer, !keyboard, !touch);
         if pointer && seat.pointer.is_none() {
             let proxy = c.create(seat.proxy, wl_seat::GET_POINTER, &WL_POINTER, &[Arg::New]);
@@ -200,9 +211,25 @@ impl Wayland {
         if keyboard && seat.keyboard.is_none() {
             seat.keyboard =
                 Some(c.create(seat.proxy, wl_seat::GET_KEYBOARD, &WL_KEYBOARD, &[Arg::New]));
+            // The server says at once where it is. Until then nothing changes.
+            seat.focus = self.focus;
         }
         if touch && seat.touch.is_none() {
             seat.touch = Some(c.create(seat.proxy, wl_seat::GET_TOUCH, &WL_TOUCH, &[Arg::New]));
+        }
+        self.update_focus();
+    }
+
+    /// Tells the windows that nothing comes from these devices any more. The server may not say so when they are unplugged.
+    pub(super) fn devices_lost(&mut self, pointer: bool, keyboard: bool, touch: bool) {
+        if pointer {
+            self.pointer_gone();
+        }
+        if keyboard {
+            self.keys_lost();
+        }
+        if touch {
+            self.touches_lost();
         }
     }
 
@@ -230,17 +257,7 @@ impl Wayland {
                 self.pointer_moved(now());
                 self.update_cursor();
             }
-            wl_pointer::ON_LEAVE => {
-                let held = std::mem::take(&mut seat.buttons).any();
-                if let Some(surface) = seat.over.take() {
-                    let phase = if held {
-                        PointerPhase::Cancel
-                    } else {
-                        PointerPhase::Leave
-                    };
-                    self.pointer_left(surface, phase);
-                }
-            }
+            wl_pointer::ON_LEAVE => self.pointer_gone(),
             wl_pointer::ON_MOTION => {
                 seat.position = Point::new(e.fixed(1), e.fixed(2));
                 self.pointer_moved(event_time(e.uint(0)));
@@ -308,7 +325,7 @@ impl Wayland {
             && let Some(frame) = &mut self.windows[i].frame
         {
             let before = frame.hover;
-            frame.set_hover(Some(part));
+            frame.set_hover(part);
             if before != frame.hover {
                 self.update_cursor();
             }
@@ -316,23 +333,41 @@ impl Wayland {
         }
     }
 
-    fn pointer_left(&mut self, surface: Proxy, phase: PointerPhase) {
-        let Some(seat) = &self.seat else { return };
+    /// The pointer is over nothing of ours any more.
+    fn pointer_gone(&mut self) {
+        let Some(seat) = &mut self.seat else { return };
+        if seat.scrolling {
+            // Whoever comes next hears that the fingers are lifted.
+            seat.scrolled = Scrolled {
+                stopped: true,
+                time: now(),
+                ..Scrolled::default()
+            };
+            self.pointer_scrolled();
+        }
+        let Some(seat) = &mut self.seat else { return };
+        let held = std::mem::take(&mut seat.buttons).any();
+        let Some(surface) = seat.over.take() else {
+            return;
+        };
         for w in &mut self.windows {
             if w.surface == surface {
-                let pointer = Pointer {
-                    phase,
-                    position: seat.position,
-                    modifiers: seat.modifiers,
-                    time: now(),
-                    ..Pointer::default()
-                };
-                self.common.event(w.id, Event::Pointer(pointer));
+                // What was pressed never happened, and nothing is under the pointer any more.
+                let cancel = held.then_some(PointerPhase::Cancel);
+                for phase in cancel.into_iter().chain([PointerPhase::Leave]) {
+                    let pointer = Pointer {
+                        phase,
+                        position: seat.position,
+                        modifiers: seat.modifiers,
+                        time: now(),
+                        ..Pointer::default()
+                    };
+                    self.common.event(w.id, Event::Pointer(pointer));
+                }
             } else if let Some(frame) = &mut w.frame
                 && frame.piece(surface).is_some()
             {
-                frame.pressed = None;
-                frame.set_hover(None);
+                frame.let_go();
             }
         }
     }
@@ -359,31 +394,50 @@ impl Wayland {
             };
             self.common.event(w.id, Event::Pointer(pointer));
         } else if let Some((i, part)) = self.frame_part(surface, position) {
+            let style = &self.common.portal.settings.style;
+            let on_title = down && part == Some(Part::Title);
             match button {
                 Button::Primary => self.frame_button(i, part, down, position, time),
-                Button::Secondary if down && part == Part::Title => {
-                    let w = &self.windows[i];
-                    let Some(seat) = &self.seat else { return };
-                    let args = [
-                        Arg::Object(seat.proxy),
-                        Arg::Uint(seat.serial),
-                        Arg::Int(position.x as i32),
-                        Arg::Int(position.y as i32),
-                    ];
-                    self.c
-                        .call(w.toplevel, xdg_toplevel::SHOW_WINDOW_MENU, &args);
-                }
+                Button::Secondary if on_title => self.title_action(i, style.right_click, position),
+                Button::Middle if on_title => self.title_action(i, style.middle_click, position),
                 _ => {}
             }
         }
     }
 
-    /// Which part of which window's frame is at a place.
-    pub(super) fn frame_part(&self, surface: Proxy, position: Point) -> Option<(usize, Part)> {
+    /// Does what the user has chosen for a click on title bars.
+    fn title_action(&mut self, i: usize, action: TitleAction, position: Point) {
+        let w = &self.windows[i];
+        match action {
+            TitleAction::Nothing => {}
+            TitleAction::Maximize if !w.options.resizable => {}
+            TitleAction::Maximize => w.request_maximized(&self.c, !w.states.maximized),
+            TitleAction::Minimize => self.c.call(w.toplevel, xdg_toplevel::SET_MINIMIZED, &[]),
+            TitleAction::Menu => {
+                let Some(seat) = &self.seat else { return };
+                let args = [
+                    Arg::Object(seat.proxy),
+                    Arg::Uint(seat.serial),
+                    // From the corner of the content, which is below the bar.
+                    Arg::Int(position.x as i32),
+                    Arg::Int((position.y - BAR) as i32),
+                ];
+                self.c
+                    .call(w.toplevel, xdg_toplevel::SHOW_WINDOW_MENU, &args);
+            }
+        }
+    }
+
+    /// Which window's frame a surface belongs to, and what is at a place in it. A pointer that is held down can be outside of all parts.
+    pub(super) fn frame_part(
+        &self,
+        surface: Proxy,
+        position: Point,
+    ) -> Option<(usize, Option<Part>)> {
         self.windows.iter().enumerate().find_map(|(i, w)| {
             let frame = w.frame.as_ref()?;
             let piece = frame.piece(surface)?;
-            Some((i, frame.part(piece, position, w.options.resizable)))
+            Some((i, frame.part(piece, position)))
         })
     }
 
@@ -391,7 +445,7 @@ impl Wayland {
     pub(super) fn frame_button(
         &mut self,
         i: usize,
-        part: Part,
+        part: Option<Part>,
         down: bool,
         position: Point,
         time: f64,
@@ -402,37 +456,35 @@ impl Wayland {
         let pressed = frame.pressed.take();
         frame.changed();
         if !down {
-            if pressed == Some(part) {
-                match part {
-                    Part::Close => self.common.event(id, Event::CloseRequested),
-                    Part::Maximize => {
-                        let on = !w.states.maximized;
-                        w.request_maximized(&self.c, on);
+            if let Some(Part::Button(button)) = part.filter(|_| pressed == part) {
+                match button {
+                    TitleButton::Close => self.common.event(id, Event::CloseRequested),
+                    TitleButton::Maximize => w.request_maximized(&self.c, !w.states.maximized),
+                    TitleButton::Minimize => {
+                        self.c.call(w.toplevel, xdg_toplevel::SET_MINIMIZED, &[]);
                     }
-                    Part::Minimize => self.c.call(w.toplevel, xdg_toplevel::SET_MINIMIZED, &[]),
-                    Part::Title | Part::Edge(_) => {}
                 }
             }
             return;
         }
         match part {
-            Part::Title => {
+            Some(Part::Title) => {
                 let Some(seat) = &mut self.seat else { return };
-                let double = seat.click.is_some_and(|(t, p)| {
+                let style = &self.common.portal.settings.style;
+                let double = seat.click.take().is_some_and(|(window, t, p)| {
                     let distance = (p.x - position.x).abs().max((p.y - position.y).abs());
-                    time - t < DOUBLE_CLICK.0 && distance < DOUBLE_CLICK.1
+                    let soon = time - t < style.double_click_time.into();
+                    window == id && soon && distance < DOUBLE_CLICK
                 });
-                if double && w.options.resizable {
-                    seat.click = None;
-                    let on = !w.states.maximized;
-                    w.request_maximized(&self.c, on);
+                if double {
+                    self.title_action(i, style.double_click, position);
                 } else {
-                    seat.click = Some((time, position));
-                    frame.pressed = Some(Part::Title);
+                    seat.click = Some((id, time, position));
+                    frame.pressed = part;
                 }
             }
-            Part::Edge(edge) => self.drag_window(i, Some(edge)),
-            button => frame.pressed = Some(button),
+            Some(Part::Edge(edge)) => self.drag_window(i, Some(edge)),
+            button => frame.pressed = button,
         }
     }
 
@@ -443,8 +495,8 @@ impl Wayland {
         let Some(frame) = &mut self.windows[i].frame else {
             return;
         };
-        let far = start.is_some_and(|(_, p)| {
-            (p.x - position.x).abs().max((p.y - position.y).abs()) > DOUBLE_CLICK.1
+        let far = start.is_some_and(|(.., p)| {
+            (p.x - position.x).abs().max((p.y - position.y).abs()) > DOUBLE_CLICK
         });
         if frame.pressed == Some(Part::Title) && far {
             frame.pressed = None;
@@ -538,16 +590,14 @@ impl Wayland {
         let cursor = match content {
             Some(w) => w.cursor,
             None => match self.frame_part(surface, seat.position) {
-                Some((_, Part::Edge(edge))) => edge.cursor(),
+                Some((_, Some(Part::Edge(edge)))) => edge.cursor(),
                 Some(_) => Cursor::Arrow,
                 None => return,
             },
         };
-        let scale = self
-            .windows
-            .iter()
-            .map(|w| w.metrics.scale)
-            .fold(1.0, f32::max);
+        let frame = |w: &&WWindow| w.frame.as_ref().is_some_and(|f| f.piece(surface).is_some());
+        let window = content.or_else(|| self.windows.iter().find(frame));
+        let scale = window.map_or(1.0, |w| w.metrics.scale);
         self.cursors.show(
             &self.c,
             &self.globals,
@@ -580,32 +630,44 @@ impl Wayland {
                 }
             }
             wl_keyboard::ON_ENTER => {
+                // Not every server says before that it has left another window.
+                self.keys_lost();
+                let Some(seat) = &mut self.seat else { return };
                 seat.serial = e.uint(0);
+                seat.focused = seat.serial;
                 let window = self.windows.iter().find(|w| Some(w.surface) == e.object(1));
                 seat.focus = window.map(|w| w.id);
-                if let Some(id) = seat.focus {
-                    self.common.event(id, Event::Focus(true));
-                }
+                self.update_focus();
             }
-            wl_keyboard::ON_LEAVE => self.focus_lost(),
+            wl_keyboard::ON_LEAVE => {
+                self.keys_lost();
+                self.update_focus();
+            }
             wl_keyboard::ON_KEY => {
                 let (code, state) = (e.uint(2), e.uint(3));
                 let pressed = state == 1;
                 if pressed {
                     seat.serial = e.uint(0);
+                    seat.typed = seat.serial;
                 }
                 let time = event_time(e.uint(1));
                 if pressed {
                     let repeats = seat.layout.as_ref().is_none_or(|l| l.repeats(code));
                     if let Some((_, delay)) = seat.repeat.filter(|_| repeats) {
-                        // Counted from when it was pressed, not from when we got to it.
-                        seat.held = Some(Held {
-                            code,
-                            next: time + delay,
-                        });
+                        // Counted from now: when the server is late with this one, it also is with the release.
+                        let next = now() + delay;
+                        seat.held = Some(Held { code, next });
                     }
                 } else if seat.held.as_ref().is_some_and(|h| h.code == code) {
                     seat.held = None;
+                }
+                let known = seat.down.iter().position(|d| *d == code);
+                match (pressed, known) {
+                    (true, None) => seat.down.push(code),
+                    (false, Some(i)) => drop(seat.down.swap_remove(i)),
+                    // It was pressed in another window, such as a dialog that it has closed.
+                    (false, None) => return,
+                    (true, Some(_)) => {}
                 }
                 self.key(code, pressed, false, time);
                 if pressed {
@@ -636,20 +698,40 @@ impl Wayland {
         }
     }
 
-    fn focus_lost(&mut self) {
+    /// The keyboard is for somebody else, or gone.
+    fn keys_lost(&mut self) {
         self.set_modifiers(Modifiers::default());
         let Some(seat) = &mut self.seat else { return };
         seat.held = None;
+        seat.down.clear();
         let composing = seat.layout.as_mut().is_some_and(|l| {
             let composing = !l.pending.is_empty();
             l.reset();
             composing
         });
-        if let Some(id) = seat.focus.take() {
-            if composing {
-                self.common.event(id, no_preedit());
+        if let Some(id) = seat.focus.take().filter(|_| composing) {
+            self.common.event(id, no_preedit());
+        }
+    }
+
+    /// Tells windows when another one has the focus.
+    pub(super) fn update_focus(&mut self) {
+        let focus = match &self.seat {
+            Some(seat) if seat.keyboard.is_some() => seat.focus,
+            // Tablets have no keyboard. There it is the window that the server shows as active.
+            _ => {
+                let active = self.windows.iter().find(|w| w.states.active);
+                active.map(|w| w.id)
             }
-            self.common.event(id, Event::Focus(false));
+        };
+        let before = std::mem::replace(&mut self.focus, focus);
+        if before != focus {
+            if let Some(id) = before {
+                self.common.event(id, Event::Focus(false));
+            }
+            if let Some(id) = focus {
+                self.common.event(id, Event::Focus(true));
+            }
         }
     }
 
@@ -711,6 +793,11 @@ impl Wayland {
             }
             _ => {}
         }
+        let mut base = String::new();
+        if matches!(named, NamedKey::Character | NamedKey::Dead) {
+            let plain = layout.character(layout.plain_symbol(code));
+            base = base_character(&plain.map(String::from).unwrap_or_default(), physical);
+        }
         let shortcut = now.shortcut();
         let types = pressed && !(now.control || now.alt || now.meta);
         let field = self
@@ -756,6 +843,7 @@ impl Wayland {
         if composed.is_some() {
             named = NamedKey::Process;
             character.clear();
+            base.clear();
         } else if types {
             match named {
                 NamedKey::Space => text.push(' '),
@@ -763,14 +851,12 @@ impl Wayland {
                 _ => {}
             }
         }
-        if shortcut && named == NamedKey::Character {
-            character = shortcut_character(&character, physical);
-        }
         self.set_modifiers(now);
         let key = Key {
             pressed,
             named,
             character,
+            base,
             text,
             physical,
             repeat,

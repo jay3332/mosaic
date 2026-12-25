@@ -32,9 +32,10 @@ typedef uint32_t mos_char;
 #define MOS_STR_MOST (SIZE_MAX > UINT32_MAX ? UINT32_MAX - 64 : (uint32_t)INT32_MAX / 2)
 
 // How much is allocated for this many bytes. Sizes grow in steps of about an eighth to a quarter, so appending within a step is in place,
-// and appending many times costs time in proportion to the result, without storing a capacity.
+// and appending many times costs time in proportion to the result, without storing a capacity. There is always room for one byte more, where
+// `mos_foreign_text` writes the zero that C wants. Nothing else can count on a zero there.
 MOS_INLINE size_t mos_str_size(uint32_t bytes) {
-  size_t size = sizeof(mos_text) + (size_t)bytes;
+  size_t size = sizeof(mos_text) + (size_t)bytes + 1;
   if (size <= 64) return (size + 15) & ~(size_t)15;
 #if defined(MOS_BUILTINS)
   int top = 8 * (int)sizeof(unsigned long long) - 1 - __builtin_clzll(size - 1);
@@ -77,6 +78,7 @@ MOS_INLINE void mos_str_set_some(mos_str *slot, mos_str value) {
 mos_str mos_str_alloc(uint32_t bytes, uint32_t chars); // the text must be written before anything reads it
 mos_str mos_str_ascii(const char *text, uint32_t bytes);
 mos_str mos_str_utf8(const char *text, size_t bytes); // counts characters
+bool mos_utf8_valid(const char *text, size_t bytes);
 mos_str mos_str_of_char(mos_char c);
 
 bool mos_str_same(mos_str a, mos_str b);    // the slow half of mos_str_eq
@@ -103,11 +105,12 @@ typedef struct mos_part {
     double f;
   } as;
 } mos_part;
-enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES };
+enum { MOS_PART_STR, MOS_PART_INT, MOS_PART_UINT, MOS_PART_FLOAT, MOS_PART_RATIO, MOS_PART_CHAR, MOS_PART_BOOL, MOS_PART_PX, MOS_PART_FR, MOS_PART_DEG, MOS_PART_MS, MOS_PART_BYTES, MOS_PART_FLOAT32 };
 #define MOS_S(x) {MOS_PART_STR, {.s = (x)}}
 #define MOS_I(x) {MOS_PART_INT, {.i = (x)}} // int and smaller, int64
 #define MOS_U(x) {MOS_PART_UINT, {.u = (x)}}
-#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}} // float, float32
+#define MOS_F(x) {MOS_PART_FLOAT, {.f = (x)}}
+#define MOS_F32(x) {MOS_PART_FLOAT32, {.f = (x)}}
 #define MOS_C(x) {MOS_PART_CHAR, {.u = (x)}}
 #define MOS_B(x) {MOS_PART_BOOL, {.u = (x)}}
 #define MOS_RATIO(x) {MOS_PART_RATIO, {.f = (x)}}
@@ -140,6 +143,13 @@ mos_opt_i64 mos_i64_parse(mos_str text);
 mos_opt_f64 mos_f64_parse(mos_str text);
 mos_str mos_color_hex(uint32_t color);
 mos_opt_u32 mos_color_parse(mos_str text);
+// `2026-12-25T09:30:00.250Z`, `2026-12-25` and `09:30:00`. Reading gives milliseconds since 1970, days since 1970, and seconds since midnight.
+mos_str mos_instant_iso(double ms);
+mos_opt_f64 mos_instant_parse(mos_str text);
+mos_str mos_date_iso(int32_t year, int32_t month, int32_t day);
+mos_opt_i32 mos_date_parse(mos_str text);
+mos_str mos_time_iso(int32_t hour, int32_t minute, int32_t second);
+mos_opt_i32 mos_time_parse(mos_str text);
 // The library writes these with `slice` and `index_of`; here they copy nothing.
 bool mos_str_starts_with(mos_str s, mos_str part);
 bool mos_str_ends_with(mos_str s, mos_str part);
@@ -155,6 +165,7 @@ mos_bytes mos_str_to_bytes(mos_str s);
 mos_str mos_str_from_bytes(mos_bytes bytes); // null when they aren't UTF-8
 mos_strs mos_str_split(mos_str s, mos_str separator);
 mos_strs mos_str_graphemes(mos_str s);
+int32_t mos_str_cells(mos_str s); // of a terminal
 mos_str mos_strs_join(mos_strs parts, mos_str separator);
 
 bool mos_char_is_space(mos_char c);

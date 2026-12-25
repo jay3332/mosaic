@@ -1,0 +1,349 @@
+//! Where one is in the file, and what the window shows of it. Everything that keys and clicks do is an `Action`.
+
+import flatjson.{FlatJson}
+
+export enum Mode {
+  /// JSON as it is written, with a line for each closing bracket and commas.
+  case line
+  /// Only the data: no closing brackets, no commas, and names without quotes.
+  case data
+}
+
+export enum Action {
+  case up(lines: int)
+  case down(lines: int)
+  /// Collapses a container, or goes to the parent.
+  case left
+  /// Expands a container, or goes into it.
+  case right
+  case up_until_depth_changes
+  case down_until_depth_changes
+  case parent
+  /// To the neighbor at the same depth. Behind the last child these go on to what comes next outside, but remember the depth, and
+  /// go back to it as soon as there is something.
+  case previous_sibling(times: int)
+  case next_sibling(times: int)
+  case first_sibling
+  case last_sibling
+  case top
+  case bottom
+  case matching_bracket
+
+  case scroll_up(lines: int)
+  case scroll_down(lines: int)
+  case page_up(times: int)
+  case page_down(times: int)
+  /// Half a window, or as many lines as the last number said. The focus stays where it is in the window, as long as the window can move.
+  case jump_up(lines: int?)
+  case jump_down(lines: int?)
+  case jump_to(row: int, make_visible: bool)
+
+  case focus_to_top
+  case focus_to_center
+  case focus_to_bottom
+
+  /// On a line of the window, counted from 0.
+  case click(line: int)
+  case toggle_collapsed
+  case collapse_siblings
+  case deep_collapse_siblings
+  case expand_siblings
+  case deep_expand_siblings
+  case toggle_mode
+  case resize(height: int)
+
+  /// What the window does after it.
+  computed tracking: Tracking = match self {
+    case top | scroll_up | scroll_down | page_up | page_down | jump_up | jump_down => .off
+    case focus_to_top | focus_to_center | focus_to_bottom | toggle_collapsed => .off
+    case toggle_mode | collapse_siblings | deep_collapse_siblings | expand_siblings | deep_expand_siblings =>
+      .same_line
+    case _ => .show_focus
+  }
+
+  /// Whether going to siblings remembers its depth over it.
+  computed keeps_depth: bool = match self {
+    case previous_sibling | next_sibling | scroll_up | scroll_down | toggle_mode | resize => true
+    case focus_to_top | focus_to_center | focus_to_bottom => true
+    case _ => false
+  }
+}
+
+export enum Tracking {
+  /// The action has moved the window itself.
+  case off
+  /// Scrolls as little as possible to show the focus.
+  case show_focus
+  /// Keeps the focus on the same line of the window.
+  case same_line
+}
+
+export struct Viewer {
+  json: FlatJson
+  mode: Mode = .data
+  top_row: int = 0
+  focused_row: int = 0
+  /// Where `previous_sibling` and `next_sibling` want to be.
+  desired_depth: int = 0
+  /// What `jump_up` and `jump_down` were last told.
+  jump_distance: int? = none
+  /// Lines in the window, at least one.
+  height: int = 80
+  /// How many lines should stay visible above and below the focus. In a low window it is less, see `scrolloff`.
+  scrolloff_setting: int = 3
+
+  mutating func perform(action: Action) {
+    let line = focused_line
+    match action {
+      case up(n) => focused_row = lines_before(focused_row, n)
+      case down(n) => focused_row = lines_behind(focused_row, n)
+      case left => move_left()
+      case right => move_right()
+      case up_until_depth_changes => move_up_until_depth_changes()
+      case down_until_depth_changes => move_down_until_depth_changes()
+      case parent => focused_row = json.rows[focused_row].parent ?? focused_row
+      case previous_sibling(n) => focus_previous_sibling(n)
+      case next_sibling(n) => focus_next_sibling(n)
+      case first_sibling => focus_first_sibling()
+      case last_sibling => focus_last_sibling()
+      case top => focus_top()
+      case bottom => focused_row = last_row
+      case matching_bracket => focus_matching_bracket()
+      case scroll_up(n) => scroll_up(n)
+      case scroll_down(n) => scroll_down(n)
+      case page_up(n) => scroll_up(pages(n))
+      case page_down(n) => scroll_down(pages(n))
+      case jump_up(n) => jump_up(n)
+      case jump_down(n) => jump_down(n)
+      case jump_to(row, make_visible) => jump_to(row, make_visible)
+      case focus_to_top => top_row = lines_before(focused_row, scrolloff)
+      case focus_to_center => top_row = lines_before(focused_row, height / 2)
+      case focus_to_bottom => top_row = lines_before(focused_row, height - scrolloff - 1)
+      case click(n) => click(n)
+      case toggle_collapsed => toggle_collapsed()
+      case collapse_siblings => collapse_siblings()
+      case deep_collapse_siblings => deep_collapse_siblings()
+      case expand_siblings => set_siblings(collapsed: false)
+      case deep_expand_siblings => set_all_below_siblings(collapsed: false)
+      case toggle_mode => toggle_mode()
+      case resize(lines) => height = max(lines, 1)
+    }
+    if !action.keeps_depth { desired_depth = json.rows[focused_row].depth }
+    match action.tracking {
+      case show_focus => show_focus()
+      case same_line => top_row = lines_before(focused_row, line)
+      // Collapsing at a closing bracket goes to the opening one, which may stand above the window.
+      case off => if focused_row < top_row { show_focus() }
+    }
+  }
+
+  // One line further
+
+  func previous(row: int) -> int? =
+    if mode == .line { json.prev_visible_row(row) } else { json.prev_item(row) }
+  func next(row: int) -> int? = if mode == .line { json.next_visible_row(row) } else { json.next_item(row) }
+  computed last_row: int = if mode == .line { json.last_visible_row } else { json.last_visible_item }
+
+  /// The row that stands `count` lines above, or the first one.
+  func lines_before(row: int, count: int) -> int {
+    var at = row
+    var left = count
+    while left > 0, let above = previous(at) {
+      at = above
+      left -= 1
+    }
+    return at
+  }
+
+  /// The row that stands `count` lines below, or the last one.
+  func lines_behind(row: int, count: int) -> int {
+    var at = row
+    var left = count
+    while left > 0, let below = next(at) {
+      at = below
+      left -= 1
+    }
+    return at
+  }
+
+  // Moving
+
+  mutating func move_right() {
+    let row = json.rows[focused_row]
+    if row.is_primitive { return }
+    if row.is_collapsed {
+      json.expand(focused_row)
+    } else {
+      focused_row = json.first_child(focused_row) ?? json.prev_visible_row(focused_row) ?? focused_row
+    }
+  }
+
+  mutating func move_left() {
+    let row = json.rows[focused_row]
+    if row.is_container && row.is_expanded {
+      json.collapse(focused_row)
+      focus_opening()
+    } else if let parent = row.parent {
+      focused_row = parent
+    }
+  }
+
+  /// Goes to the first row of a run of rows with the same depth. If such a run ends right above, to its first row. This is the way back
+  /// from `move_down_until_depth_changes`, which goes to rows further out, but not further in.
+  mutating func move_up_until_depth_changes() {
+    var depth = json.rows[focused_row].depth
+    var has_moved = false
+    while let above = previous(focused_row) {
+      let new_depth = json.rows[above].depth
+      if new_depth != depth {
+        if has_moved { return }
+        if new_depth < depth {
+          focused_row = above
+          return
+        }
+        depth = new_depth
+      }
+      focused_row = above
+      has_moved = true
+    }
+  }
+
+  /// Goes to the next row that is further out, or to the last one before a row that is further in, but always at least one.
+  mutating func move_down_until_depth_changes() {
+    let depth = json.rows[focused_row].depth
+    var has_moved = false
+    while let below = next(focused_row) {
+      let new_depth = json.rows[below].depth
+      if new_depth > depth && has_moved { return }
+      focused_row = below
+      if new_depth != depth { return }
+      has_moved = true
+    }
+  }
+
+  mutating func focus_previous_sibling(times: int) {
+    for _ in 0..<times {
+      var row = previous(focused_row) ?? focused_row
+      while json.rows[row].depth > desired_depth, let parent = json.rows[row].parent { row = parent }
+      if row == focused_row { return }
+      focused_row = row
+    }
+  }
+
+  mutating func focus_next_sibling(times: int) {
+    for _ in 0..<times {
+      let place = json.rows[focused_row]
+      let steps_over = place.depth == desired_depth && place.is_opening && place.is_expanded
+      let row = if steps_over && mode == .line {
+        place.pair
+      } else if steps_over {
+        json.next_item(place.pair ?? focused_row)
+      } else {
+        next(focused_row)
+      }
+      let found = row else { return }
+      focused_row = found
+    }
+  }
+
+  mutating func focus_first_sibling() {
+    if let parent = json.rows[focused_row].parent {
+      focused_row = parent + 1
+    } else {
+      focus_top()
+    }
+  }
+
+  mutating func focus_last_sibling() {
+    if let parent = json.rows[focused_row].parent, let end = json.rows[parent].pair {
+      focused_row = json.rows[end].last_child ?? focused_row
+    } else {
+      focused_row = json.last_visible_row
+      focus_opening()
+    }
+  }
+
+  mutating func focus_top() {
+    top_row = 0
+    focused_row = 0
+  }
+
+  mutating func focus_matching_bracket() {
+    let row = json.rows[focused_row]
+    if mode == .line && row.is_expanded { focused_row = row.pair ?? focused_row }
+  }
+
+  /// From a closing bracket to the opening one.
+  mutating func focus_opening() {
+    let row = json.rows[focused_row]
+    if row.is_closing { focused_row = row.pair ?? focused_row }
+  }
+
+  /// Goes to any row, also one that can't be seen. With `make_visible`, everything around it is expanded. Otherwise the focus goes to the
+  /// container that hides it.
+  mutating func jump_to(row: int, make_visible: bool) {
+    focused_row = min(row, json.rows.count - 1)
+    let place = json.rows[focused_row]
+    if mode == .data {
+      while json.rows[focused_row].is_closing { focused_row -= 1 }
+    } else if place.is_closing && place.is_collapsed {
+      if make_visible { json.expand(focused_row) } else { focus_opening() }
+    }
+    if make_visible {
+      var at = focused_row
+      while let parent = json.rows[at].parent {
+        json.expand(parent)
+        at = parent
+      }
+    } else {
+      focused_row = json.first_visible_ancestor(focused_row)
+    }
+  }
+
+  // Collapsing
+
+  mutating func click(line: int) {
+    focused_row = lines_behind(top_row, line)
+    if json.rows[focused_row].is_opening { json.toggle_collapsed(focused_row) }
+  }
+
+  mutating func toggle_collapsed() {
+    focus_opening()
+    json.toggle_collapsed(focused_row)
+  }
+
+  mutating func collapse_siblings() {
+    focus_opening()
+    set_siblings(collapsed: true)
+  }
+
+  mutating func deep_collapse_siblings() {
+    focus_opening()
+    set_all_below_siblings(collapsed: true)
+  }
+
+  mutating func set_siblings(collapsed: bool) {
+    var at: int? = if let parent = json.rows[focused_row].parent { parent + 1 } else { 0 }
+    while let row = at {
+      json.collapse(row, to: collapsed)
+      at = json.rows[row].next_sibling
+    }
+  }
+
+  mutating func set_all_below_siblings(collapsed: bool) {
+    let parent = json.rows[focused_row].parent
+    let start = if let row = parent { row + 1 } else { 0 }
+    let end = if let row = parent { json.rows[row].pair ?? start } else { json.rows.count }
+    for row in start..<end {
+      if json.rows[row].is_opening { json.collapse(row, to: collapsed) }
+    }
+  }
+
+  /// Closing brackets have no line among the data. The focus goes to what comes behind, so that the data seems to be pulled up to it.
+  mutating func toggle_mode() {
+    if mode == .line && json.rows[focused_row].is_closing {
+      focused_row = json.next_item(focused_row) ?? json.prev_item(focused_row) ?? focused_row
+    }
+    mode = if mode == .line { .data } else { .line }
+  }
+}

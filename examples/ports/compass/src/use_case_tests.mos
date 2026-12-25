@@ -1,0 +1,55 @@
+//! What the original has in its use cases and view models, as plain functions.
+
+import booking.{share_text}
+import fakes.{first_place, one_activity, one_booking, second_place, winter}
+import languages.{english, german}
+import models.{Itinerary}
+import results.{on_continent, summary}
+import trips.{booking_from, chosen}
+
+const plan: Itinerary =
+  Itinerary(continent: "Europe", dates: winter, guests: 2, destination: "ref1", activities: ["REF"])
+
+func made(plan: Itinerary) -> string {
+  let result = booking_from(plan, destinations: [first_place, second_place], activities: [one_activity])
+  return match result {
+    case ok(booking) => booking.name
+    case error(trouble) => trouble.why
+  }
+}
+
+test "Create booking" {
+  let booking = booking_from(plan, destinations: [second_place, first_place], activities: [one_activity])
+  expect booking.value == one_booking
+}
+
+test "a booking needs a place, something to do, and dates" {
+  expect made(plan) == "name1, Europe"
+  expect made(plan.with(destination: none)) == "Destination is not set"
+  expect made(plan.with(destination: "gone")) == "Destination is not set"
+  expect made(plan.with(activities: [])) == "Activities are not set"
+  expect made(plan.with(dates: none)) == "Dates are not set"
+}
+
+test "activities stand in their own order, not in the order of the presses" {
+  let later = one_activity.with(ref: "LATER")
+  expect chosen([one_activity, later], refs: ["LATER", "REF"]) == [one_activity, later]
+}
+
+test "Share booking" {
+  expect share_text(one_booking, english) == "Trip to name1\non 1 Jan - 12 Feb\nActivities:\n - NAME."
+  expect share_text(one_booking, german).contains("1. Jan. - 12. Feb.")
+}
+
+test "should load items" {
+  let elsewhere = second_place.with(continent: "Asia")
+  expect on_continent([first_place, second_place], "Europe").count == 2
+  expect on_continent([first_place, elsewhere], "Europe") == [first_place]
+  expect on_continent([first_place], none).is_empty
+}
+
+test "the search is named only when nothing is missing" {
+  expect summary(plan, english) == "Europe - 1 Jan - 12 Feb - Guests: 2"
+  expect summary(plan.with(dates: none), english) == ""
+  expect summary(plan.with(guests: 0), english) == ""
+}

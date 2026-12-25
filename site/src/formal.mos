@@ -1,0 +1,58 @@
+//! How the specification writes its rules: what has to hold, a line, and what follows from it.
+
+import content.{Rule, Term, Words}
+import floor.{tablet}
+import formula.{Formula}
+import place.{Place}
+import sizes.{sizes}
+import words.{Sentence}
+
+/// Rules beside each other, as far as there is room.
+export component Rules {
+  property rules: List<Rule>
+  consume sizes
+  Flow(gap: sizes.text * 2.2, line_gap: sizes.text, align: .center) {
+    for rule in rules key rule.id {
+      Place(id: rule.id) { One(rule: rule) }
+    }
+  }
+}
+
+component One {
+  property rule: Rule
+  consume sizes
+
+  Flow(gap: raw 16px, line_gap: raw 4px, align: .center) {
+    Column(gap: raw 2px, align: .stretch) {
+      if !rule.above.is_empty {
+        Flow(gap: sizes.text * 2, line_gap: raw 4px, justify: .center) {
+          for premise in rule.above { Formula(terms: premise) }
+        }
+        // As long as the longer one of the two lines.
+        Box(height: 1px, background: color.text)
+      }
+      Formula(terms: rule.below, justify: .center)
+      if !rule.says.is_empty { Sentence(rule.says, color: color.text_muted) }
+    }
+    Text(rule.name, font: font.caption, color: color.text_muted)
+  }
+}
+
+/// A form in a frame, and beside it how one reads it.
+export component Judgment {
+  property form: List<Term>
+  property says: List<Words>
+  consume sizes
+  computed is_wide = window.width >= tablet
+  Grid(
+    columns: if is_wide { [.hug, 1fr] } else { 1 },
+    gap: raw 18px,
+    line_gap: raw 6px,
+    align: if is_wide { .center } else { .start },
+  ) {
+    Row {
+      Formula(terms: form, border: Border(color.line, sizes.joint), pad_x: raw 12px, pad_y: raw 4px)
+    }
+    Sentence(says, font: font.caption, color: color.text_muted, width: .fill)
+  }
+}

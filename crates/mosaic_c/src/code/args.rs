@@ -2,8 +2,8 @@
 
 use mosaic_ir::{Expr, ExprKind, TyId};
 
-use super::Fun;
 use super::value::{Own, Val};
+use super::{Fun, Key};
 use crate::types::owners::address;
 
 /// What the user of a value does with it.
@@ -53,15 +53,16 @@ impl<'p> Fun<'_, 'p> {
                 vals.push(Val::constant("0", Own::Plain));
                 continue;
             }
-            if vals.iter().all(Val::is_fixed) || matches!(e.kind, ExprKind::Const(_)) {
+            let leaves = self.flow.leaves(e);
+            if !leaves && vals.iter().all(Val::is_fixed) || matches!(e.kind, ExprKind::Const(_)) {
                 // Nothing before it has to be written first.
                 vals.push(self.wanted(e, *want));
                 continue;
             }
-            if self.flow.leaves(e) {
+            if leaves {
                 let waits = self.flow.awaits(e);
                 for (val, (before, want)) in vals.iter_mut().zip(parts) {
-                    if !val.is_fixed() {
+                    if !self.is_ready(val, before, waits) {
                         *val = self.keep_ready(val.clone(), before.ty, *want, waits);
                     }
                 }
@@ -95,6 +96,33 @@ impl<'p> Fun<'_, 'p> {
             };
         }
         self.spill(val, ty)
+    }
+
+    /// Whether nothing has to be done with a value before something that leaves this code, or waits.
+    fn is_ready(&mut self, val: &Val, e: &Expr, waits: bool) -> bool {
+        if matches!(e.kind, ExprKind::Const(_)) {
+            return true;
+        }
+        if !val.is_fixed() || val.own == Own::Given {
+            return false;
+        }
+        // Variables of C are gone after a wait.
+        let key = match (val.own, &e.kind) {
+            _ if !waits => return true,
+            (Own::Slot(id), _) if self.slots[id].place == val.text => self.slots[id].key,
+            (_, ExprKind::Local(id)) => Key::Local(*id),
+            _ => return false,
+        };
+        self.is_kept(&val.text, key)
+    }
+
+    /// Whether a variable is there after a wait. If it isn't yet, this function is translated once more, and then it is, unless it can't be.
+    pub(crate) fn is_kept(&mut self, place: &str, key: Key) -> bool {
+        place.starts_with("f->")
+            || !self.choices.framed.contains(&key) && {
+                self.learned.framed.insert(key);
+                true
+            }
     }
 
     /// Writes a value into a variable that is released when what comes next leaves this code.

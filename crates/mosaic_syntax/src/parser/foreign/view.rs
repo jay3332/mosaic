@@ -13,7 +13,7 @@ use super::func::FUNC_WORDS;
 use crate::ast::{
     Component, Const, Expr, ExprKind, Ident, Member, MemberKind, Param, Type, TypeKind,
 };
-use crate::token::TokenKind as T;
+use crate::token::{Token, TokenKind as T};
 
 /// Bases that make a class a view.
 const VIEW_BASES: &[&str] = &[
@@ -83,11 +83,14 @@ impl Parser<'_> {
         let Some(close) = self.pair(self.pos + 2) else {
             return false;
         };
-        let brace = self.tokens[close..]
+        // A `{` after `=` or on a later line is of something else, such as the next item.
+        let is_head = |t: &&Token| t.kind != T::Eq && (t.kind == T::LBrace || !t.newline_before);
+        let brace = self.tokens[close + 1..]
             .iter()
             .take(16)
+            .take_while(is_head)
             .position(|t| t.kind == T::LBrace)
-            .map(|i| close + i);
+            .map(|i| close + 1 + i);
         brace.is_some_and(|brace| self.shows_views(brace))
     }
 
@@ -127,7 +130,9 @@ impl Parser<'_> {
 
     /// True when the braces at `open` directly hold or return a view.
     fn shows_views(&mut self, open: usize) -> bool {
-        let close = self.pair(open).unwrap_or(self.tokens.len() - 1);
+        // One that isn't closed would reach to the end of the file, and so would the next.
+        let last = self.tokens.len() - 1;
+        let close = self.pair(open).unwrap_or(last.min(open + 256));
         let mut depth = 0u32;
         for i in open + 1..close {
             let token = self.tokens[i];
@@ -182,6 +187,7 @@ impl Parser<'_> {
             }
             if let Some(stmt) = self.one_stmt() {
                 members.push(Member {
+                    is_private: false,
                     docs: None,
                     span: stmt.span,
                     kind: MemberKind::View(stmt),
@@ -634,6 +640,7 @@ impl Parser<'_> {
             ),
         );
         out.push(Member {
+            is_private: false,
             docs: None,
             span,
             kind: MemberKind::State(Const {

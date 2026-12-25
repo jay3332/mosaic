@@ -49,6 +49,7 @@ impl Runtime {
         }
         self.look = Look::default();
         self.usual.is_still = true;
+        self.is_test = true;
         let test = &program.tests[test];
         let done = self
             .provide_around(test)
@@ -215,6 +216,14 @@ impl Runtime {
     /// Lets the program run until it is idle, as it does after everything that a test does.
     pub(super) fn run_until_idle(&mut self) -> Result<(), Trap> {
         self.do_what_is_left().map(drop)
+    }
+
+    /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
+    pub(super) fn follow_test(&mut self) -> Result<(), Trap> {
+        if self.is_in_turn || !self.is_unsettled() {
+            return Ok(());
+        }
+        self.run_until_idle()
     }
 
     /// The time of the clock that a window of a test has.

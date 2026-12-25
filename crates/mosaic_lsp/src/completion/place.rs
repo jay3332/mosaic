@@ -8,7 +8,9 @@ use std::sync::Arc;
 use mosaic_base::{Span, Symbol};
 use mosaic_check::Project;
 use mosaic_syntax::Parsed;
-use mosaic_syntax::ast::{ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind};
+use mosaic_syntax::ast::{
+    ArgKind, Expr, ExprKind, Func, ItemKind, MemberKind, StmtKind, ThemeEntry, TypeKind,
+};
 use mosaic_syntax::token::{Token, TokenKind};
 
 use crate::question::Question;
@@ -52,7 +54,13 @@ pub enum Place {
     Template {
         /// The component that it has to be for.
         of: Option<Symbol>,
+        /// It is among the arguments of a view, where gestures can stand as well.
+        is_argument: bool,
     },
+    /// A phase after `go`.
+    Phase,
+    /// What an `explore` changes, after these names and a dot.
+    Varied(Vec<Symbol>),
     /// A part of the path of an import, after these.
     ImportPath(Vec<Symbol>),
     /// Something that is imported from this module.
@@ -61,16 +69,68 @@ pub enum Place {
     Pattern,
     /// The beginning of an arm of a `match`.
     Arm,
+    /// The beginning of a clause of a `spec`.
+    Clause,
+    /// After something that goes on with one of a few words.
+    Next(Next),
     /// A service or context.
     Service,
     /// A group of a theme.
     Group,
     /// A token in a group of a theme.
     Token(Symbol),
-    /// A setting of an app.
-    Setting,
+    /// One of a few names that only mean something there.
+    Fixed(Fixed),
     /// Something of which there is no list, such as a name that is being invented.
     Nothing,
+}
+
+/// Names that the language has for one place.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fixed {
+    /// `targets { web }`
+    Target,
+    /// `window Main(width: 960px)`
+    WindowArgument,
+    /// `vary dark in …`
+    Dimension,
+    /// `judge contrast`
+    Measure,
+    /// `impl simd`
+    Version,
+    /// `impl web "…"`
+    Platform,
+    /// `verify exhaustive`
+    Proof,
+}
+
+/// What has begun before a place, and goes on there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Next {
+    /// `for x`
+    For,
+    /// `for x in all`, in a component.
+    Key,
+    /// `if a { … }`, on the same line.
+    If {
+        /// It gives a value in the middle of something.
+        is_value: bool,
+    },
+    /// `async`
+    Async,
+    /// `func f() -> T`
+    Signature,
+    /// `service A` and `template A`
+    Name,
+    /// `render A()` and `test "a"`
+    Rendered {
+        /// Services can still be given. They stand before the size.
+        with: bool,
+        /// A size can be given.
+        at: bool,
+    },
+    /// `budget a <= b`
+    Budget,
 }
 
 /// The declaration around a member.
@@ -86,8 +146,13 @@ pub enum Inside {
     Theme,
     App,
     Gesture,
-    Primitive,
+    /// A phase of a gesture.
+    Phase,
+    Layout,
+    Draw,
+    Platform,
     Kernel,
+    Explore,
 }
 
 /// The document with a name at the cursor that nothing has.
@@ -166,9 +231,126 @@ impl Probe {
 
     /// Where the name stands.
     pub fn place(&self) -> Place {
+        if let Some(next) = self.next() {
+            return Place::Next(next);
+        }
+        match self.around.before.map(|token| token.kind) {
+            Some(TokenKind::Impl) => {
+                return Place::Fixed(match self.item_around() {
+                    Some(ItemKind::Platform(_)) => Fixed::Platform,
+                    _ => Fixed::Version,
+                });
+            }
+            Some(TokenKind::Verify) => return Place::Fixed(Fixed::Proof),
+            _ => {}
+        }
         let path = path_to(&self.parsed().module, self.name);
         let place = path.and_then(|path| self.in_tree(&path));
         place.unwrap_or_else(|| self.in_tokens())
+    }
+
+    /// The item around the name.
+    pub fn item_around(&self) -> Option<&ItemKind> {
+        let mut items = self.parsed().module.items.iter();
+        let around =
+            items.find(|item| item.span.start <= self.name.start && self.name.end <= item.span.end);
+        around.map(|item| &item.kind)
+    }
+
+    /// Whether the name is in a test.
+    pub fn is_in_test(&self) -> bool {
+        matches!(self.item_around(), Some(ItemKind::Test(_)))
+    }
+
+    fn next(&self) -> Option<Next> {
+        let tokens = &self.parsed().tokens;
+        let at = tokens.partition_point(|token| token.span.start < self.name.start);
+        let before = &tokens[..at];
+        let last = before.last()?.kind;
+        if last == TokenKind::Async {
+            return Some(Next::Async);
+        }
+        // `private` is a name, too, but a member goes on behind it.
+        if self.around.starts_line || last == TokenKind::Private {
+            return None;
+        }
+        let ends_value = last.is_name()
+            || matches!(
+                last,
+                TokenKind::RParen
+                    | TokenKind::RBracket
+                    | TokenKind::Number
+                    | TokenKind::Str
+                    | TokenKind::StrEnd
+            );
+        if last != TokenKind::RBrace && !ends_value {
+            return None;
+        }
+        let mut depth = 0;
+        let (mut has_in, mut has_if) = (false, false);
+        // What can still be given to something that is rendered: first services, then a size.
+        let (mut with, mut at_size) = (true, true);
+        for (i, token) in before.iter().enumerate().rev() {
+            match token.kind {
+                TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => depth += 1,
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket if depth > 0 => {
+                    depth -= 1;
+                }
+                TokenKind::LBrace | TokenKind::LParen | TokenKind::LBracket => return None,
+                _ if depth > 0 => {}
+                TokenKind::If if last == TokenKind::RBrace => {
+                    let above = i.checked_sub(1).map(|i| before[i].kind);
+                    if above != Some(TokenKind::Else) {
+                        let is_first = token.newline_before
+                            || matches!(above, None | Some(TokenKind::LBrace | TokenKind::Semi));
+                        let is_value = !is_first;
+                        return Some(Next::If { is_value });
+                    }
+                    has_if = true;
+                }
+                TokenKind::Else if !has_if => return None,
+                TokenKind::Semi
+                | TokenKind::Comma
+                | TokenKind::Key
+                | TokenKind::Eq
+                | TokenKind::FatArrow
+                | TokenKind::Needs => return None,
+                // After the name come parentheses, and then this.
+                TokenKind::Func if i + 2 < before.len() => return Some(Next::Signature),
+                TokenKind::Service | TokenKind::Template if i + 2 == before.len() => {
+                    return Some(Next::Name);
+                }
+                TokenKind::With => with = false,
+                TokenKind::At => (with, at_size) = (false, false),
+                TokenKind::Render if i + 1 < before.len() && (with || at_size) => {
+                    return Some(Next::Rendered { with, at: at_size });
+                }
+                TokenKind::Test if i + 1 < before.len() && with => {
+                    return Some(Next::Rendered { with, at: false });
+                }
+                TokenKind::Budget if i + 1 < before.len() => return Some(Next::Budget),
+                TokenKind::In => has_in = true,
+                TokenKind::For | TokenKind::Forall | TokenKind::Given
+                    if last == TokenKind::RBrace || i + 1 == before.len() =>
+                {
+                    return None;
+                }
+                TokenKind::For | TokenKind::Forall | TokenKind::Given if !has_in => {
+                    return Some(Next::For);
+                }
+                TokenKind::Forall | TokenKind::Given => return None,
+                TokenKind::For => {
+                    let item = self.item_around();
+                    let is_view = matches!(item, Some(ItemKind::Component(_)));
+                    return is_view.then_some(Next::Key);
+                }
+                _ => {}
+            }
+            if depth == 0 && token.newline_before {
+                return None;
+            }
+        }
+        None
     }
 
     fn in_tree(&self, path: &[Node]) -> Option<Place> {
@@ -188,13 +370,25 @@ impl Probe {
                     _ => Place::Nothing,
                 }
             }
-            (Node::Expr(_), _) => self.value(path),
+            (Node::Expr(_), _) => match explored(path) {
+                Some(found) => Place::Fixed(found),
+                None => self.value(path),
+            },
             (Node::Ident(_), Node::Expr(e)) => match &e.kind {
-                ExprKind::Member { .. } | ExprKind::Implied(_) => Place::Dot,
+                ExprKind::Member { object, .. } => match varied(above, object) {
+                    Some(before) => Place::Varied(before),
+                    None => Place::Dot,
+                },
+                ExprKind::Implied(_) => Place::Dot,
+                // `render A() with { clock }`
+                ExprKind::Render(_) => Place::Service,
                 _ => Place::Nothing,
             },
             (Node::Ident(_), Node::Pattern(_)) => Place::Dot,
-            (Node::Ident(_), Node::Arg(_)) => Place::ArgumentName,
+            (Node::Ident(_), Node::Arg(_)) => match is_of_window(above) {
+                true => Place::Fixed(Fixed::WindowArgument),
+                false => Place::ArgumentName,
+            },
             (Node::Ident(ident), Node::Handler(handler)) if handler.event.span == ident.span => {
                 Place::Event
             }
@@ -219,8 +413,16 @@ impl Probe {
                 }
                 // `struct A { count }`: a field without its type can be anything.
                 ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
-                ItemKind::Enum(it) if it.name.span != ident.span => Place::Nothing,
-                ItemKind::App(it) if it.name.span != ident.span => Place::Nothing,
+                // Without `case` before it, this is going to be that word.
+                ItemKind::Enum(it)
+                    if it.name.span != ident.span
+                        && self.around.before.map(|t| t.kind) != Some(TokenKind::Case) =>
+                {
+                    Place::Member(Inside::Enum)
+                }
+                ItemKind::App(it) if it.targets.iter().any(|target| target.span == ident.span) => {
+                    Place::Fixed(Fixed::Target)
+                }
                 _ => Place::Nothing,
             },
             (Node::Ident(_), Node::Member(member)) => match &member.kind {
@@ -229,6 +431,9 @@ impl Probe {
                 }
                 _ => Place::Nothing,
             },
+            (Node::Ident(_), Node::Stmt(stmt)) if matches!(stmt.kind, StmtKind::Go(_)) => {
+                Place::Phase
+            }
             (Node::Ident(ident), Node::Func(func)) => match is_need(func, ident.span) {
                 true => Place::Service,
                 false => Place::Nothing,
@@ -240,7 +445,12 @@ impl Probe {
                 },
                 _ => Place::Group,
             },
-            (Node::Ident(_), Node::Setting(..)) => Place::Setting,
+            (Node::Ident(_), Node::Setting(..)) => match above.first() {
+                Some(Node::Item(item)) if matches!(item.kind, ItemKind::App(_)) => {
+                    Place::Member(Inside::App)
+                }
+                _ => Place::Nothing,
+            },
             _ => Place::Nothing,
         })
     }
@@ -258,7 +468,10 @@ impl Probe {
         let above = &path[..path.len() - 1];
         match above.last() {
             Some(Node::Arg(arg)) => match &arg.kind {
-                mosaic_syntax::ast::ArgKind::Value { name: None, .. } => Place::Argument,
+                ArgKind::Value { name: None, .. } if is_of_window(above) => {
+                    Place::Fixed(Fixed::WindowArgument)
+                }
+                ArgKind::Value { name: None, .. } => Place::Argument,
                 _ => Place::Value,
             },
             Some(Node::Stmt(stmt)) => {
@@ -283,7 +496,11 @@ impl Probe {
             || matches!(
                 before,
                 None | Some(
-                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semi | TokenKind::FatArrow
+                    TokenKind::LBrace
+                        | TokenKind::RBrace
+                        | TokenKind::Semi
+                        | TokenKind::FatArrow
+                        | TokenKind::Private
                 )
             )
     }
@@ -293,6 +510,7 @@ impl Probe {
             Some(Node::Item(item)) => match &item.kind {
                 ItemKind::Service(_) => Inside::Service,
                 ItemKind::Gesture(_) => Inside::Gesture,
+                ItemKind::Platform(_) => Inside::Platform,
                 _ => Inside::Component,
             },
             _ => Inside::Component,
@@ -307,6 +525,7 @@ impl Probe {
         Some(match above.iter().nth_back(1)? {
             Node::Use(_) => Place::Template {
                 of: target(above).or_else(|| callee(above)),
+                is_argument: matches!(above.iter().nth_back(2), Some(Node::Arg(_))),
             },
             _ if !is_first => Place::Dot,
             Node::Type(ty) => match above.iter().nth_back(2) {
@@ -341,7 +560,17 @@ impl Probe {
         let text = |token: &Token| Symbol::new(self.project.sources().slice(token.span));
         match last {
             Some(TokenKind::On) => return Place::Event,
-            Some(TokenKind::Use) => return Place::Template { of: None },
+            Some(TokenKind::Vary | TokenKind::Across) => return Place::Fixed(Fixed::Dimension),
+            Some(TokenKind::Judge) => return Place::Fixed(Fixed::Measure),
+            Some(TokenKind::Go) => return Place::Phase,
+            Some(TokenKind::Use) => {
+                // A template begins a line with it, a view has it in its arguments.
+                let of = before.iter().rev().nth(1).map(|token| token.kind);
+                return Place::Template {
+                    of: None,
+                    is_argument: matches!(of, Some(TokenKind::LParen | TokenKind::Comma)),
+                };
+            }
             Some(TokenKind::Set) => return Place::Set { of: None },
             Some(TokenKind::Consume | TokenKind::Needs) => return Place::Service,
             Some(TokenKind::Import) => return Place::ImportPath(Vec::new()),
@@ -396,7 +625,8 @@ impl Probe {
         let mut words = words
             .skip_while(|token| matches!(token.kind, TokenKind::Export | TokenKind::Intrinsic));
         let inside = match words.next().map(|token| token.kind) {
-            Some(TokenKind::Component | TokenKind::Platform) => Inside::Component,
+            Some(TokenKind::Component) => Inside::Component,
+            Some(TokenKind::Platform) => Inside::Platform,
             Some(TokenKind::Service) => Inside::Service,
             Some(TokenKind::Struct) => Inside::Struct,
             Some(TokenKind::Enum) => Inside::Enum,
@@ -406,8 +636,11 @@ impl Probe {
             Some(TokenKind::Theme) => Inside::Theme,
             Some(TokenKind::App) => Inside::App,
             Some(TokenKind::Gesture) => Inside::Gesture,
-            Some(TokenKind::Layout | TokenKind::Draw) => Inside::Primitive,
+            Some(TokenKind::Layout) => Inside::Layout,
+            Some(TokenKind::Draw) => Inside::Draw,
             Some(TokenKind::Kernel) => Inside::Kernel,
+            Some(TokenKind::Explore) => Inside::Explore,
+            Some(TokenKind::Spec) => return Place::Clause,
             Some(TokenKind::Import) => {
                 let words = tokens[start..open]
                     .iter()
@@ -417,6 +650,15 @@ impl Probe {
             }
             Some(TokenKind::Ident) if self.is_in_theme(&tokens[..start]) => {
                 return Place::Token(text(&tokens[start]));
+            }
+            _ if tokens[start..open]
+                .iter()
+                .any(|t| t.kind == TokenKind::When) =>
+            {
+                match self.item_around() {
+                    Some(ItemKind::Gesture(_)) => Inside::Phase,
+                    _ => Inside::Template,
+                }
             }
             _ if tokens[start..open]
                 .iter()
@@ -464,6 +706,68 @@ fn target(path: &[Node]) -> Option<Symbol> {
         },
         _ => None,
     })
+}
+
+/// Whether an argument at the end of a path is one of a window.
+fn is_of_window(path: &[Node]) -> bool {
+    matches!(path, [.., Node::Item(item), Node::Arg(_)] if matches!(item.kind, ItemKind::App(_)))
+}
+
+/// What a value directly in an `explore` stands for.
+fn explored(path: &[Node]) -> Option<Fixed> {
+    let [Node::Item(item), rest @ ..] = path else {
+        return None;
+    };
+    let ItemKind::Explore(explore) = &item.kind else {
+        return None;
+    };
+    let [Node::Expr(e), ..] = rest else {
+        return None;
+    };
+    let mut dimensions = explore.vary.iter().chain(&explore.across);
+    if explore
+        .judge
+        .as_ref()
+        .is_some_and(|judge| judge.span == e.span)
+    {
+        return Some(Fixed::Measure);
+    }
+    (rest.len() == 1 && dimensions.any(|(what, _)| what.span == e.span)).then_some(Fixed::Dimension)
+}
+
+/// What stands before the dot, if an `explore` changes what comes after it: `theme.color` or `self`.
+fn varied(above: &[Node], object: &Expr) -> Option<Vec<Symbol>> {
+    let [Node::Item(item), Node::Expr(what), ..] = above else {
+        return None;
+    };
+    let ItemKind::Explore(explore) = &item.kind else {
+        return None;
+    };
+    let mut dimensions = explore.vary.iter().chain(&explore.across);
+    if !dimensions.any(|(e, _)| e.span == what.span) {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut e = object;
+    loop {
+        match &e.kind {
+            ExprKind::Member { object, name, .. } => {
+                names.push(name.name);
+                e = object;
+            }
+            ExprKind::Name(name) => {
+                names.push(*name);
+                break;
+            }
+            ExprKind::SelfValue => {
+                names.push(Symbol::new("self"));
+                break;
+            }
+            _ => return None,
+        }
+    }
+    names.reverse();
+    Some(names)
 }
 
 /// The component that is used around a place.
@@ -554,7 +858,8 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
             {
                 // A `$` that nothing follows yet is text.
                 let before = &text[..offset as usize];
-                if !before.ends_with('$') || before.ends_with("\\$") {
+                let is_raw = text[span.start as usize..].starts_with('#');
+                if is_raw || !before.ends_with('$') || before.ends_with("\\$") {
                     return None;
                 }
             }

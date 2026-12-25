@@ -451,8 +451,8 @@ func shown(title: string?) -> string = title ?? "Untitled"
     ),
     error(
         "syntax.visibility",
-        "Only `export` changes who sees something",
-        "Everything can be seen in its own file only, unless it has `export` in front of it. There is no `private` and no `public`.",
+        "`export` and `private` say who sees something",
+        "A declaration can be seen in its own file only, unless it has `export` in front of it. Its members can be seen wherever it can, except for those with `private`. There is no `public`.",
         r#"
 private func double(n: int) -> int = n * 2
 "#,

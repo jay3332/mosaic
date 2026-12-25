@@ -24,9 +24,13 @@ pub fn simplify(e: &mut Expr) {
             let mut take = || std::mem::replace(&mut parts.0, Expr::Undefined);
             if is_true(&parts.1) && is_false(&parts.2) {
                 let test = take();
-                *e = if has_bool { test } else { test.not().not() };
+                *e = if has_bool {
+                    test
+                } else {
+                    test.negated().negated()
+                };
             } else if is_false(&parts.1) && is_true(&parts.2) {
-                *e = take().not();
+                *e = take().negated();
             } else if has_bool && is_false(&parts.2) {
                 let test = take();
                 let then = std::mem::replace(&mut parts.1, Expr::Undefined);

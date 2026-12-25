@@ -1,0 +1,27 @@
+//! paint 354 fit
+
+const steps = [
+  "Fold the sheet in half, from top to bottom.",
+  "Fold both upper corners to the middle.",
+  "Fold the rims up, and pull the boat open.",
+]
+
+export component Preview {
+  state step = 1
+  state liked = true
+  Card {
+    Row {
+      Heading("Paper boat")
+      Spacer()
+      IconButton(icon: .heart, label: "Favorite", active: liked, on click => liked = !liked)
+    }
+    Text(steps[step])
+    Row {
+      Button(disabled: step == 0, on click => step -= 1) { "Back" }
+      Spacer()
+      Text("Step ${step + 1} of ${steps.count}", font: font.small, color: color.text_muted)
+      Spacer()
+      Button(disabled: step == steps.count - 1, on click => step += 1) { "Next" }
+    }
+  }
+}

@@ -1,7 +1,9 @@
 //! Expressions.
 
 use mosaic_base::{Idx, Span};
-use mosaic_ir::{Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Conversion, Expr, ExprKind, FuncBody, LocalId, Pattern, StmtKind, Ty, TyId, TypeTable,
+};
 
 use super::make::object;
 use super::stmt::leaves;
@@ -165,6 +167,9 @@ impl<'p> Gen<'p> {
 
     /// The value of an expression. Statements that it needs are generated before.
     pub(super) fn value(&mut self, e: &'p Expr, want: Want) -> js::Expr {
+        if let Some(value) = self.end_of(e) {
+            return value;
+        }
         if let Some(value) = self.decided(e) {
             return js::Expr::Bool(value);
         }
@@ -174,18 +179,22 @@ impl<'p> Gen<'p> {
     /// The value of a condition that is always the same, if nobody would miss the condition.
     pub(super) fn decided(&self, e: &Expr) -> Option<bool> {
         if e.ty != TypeTable::BOOL
-            || !self.options.is_release()
-            || !matches!(e.kind, ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::And(..) | ExprKind::Or(..))
+            || !matches!(
+                e.kind,
+                ExprKind::Binary(..) | ExprKind::Unary(..) | ExprKind::And(..) | ExprKind::Or(..)
+            )
         {
             return None;
         }
-        let value = self.facts.proofs.truth(e)?;
+        let value = self.facts.proofs.as_ref()?.truth(e)?;
         let mut does_nothing = true;
         mosaic_ir::visit::each_expr(e, &mut |e| {
-            does_nothing &= self.facts.proofs.is_safe(e)
+            does_nothing &= self.facts.is_safe(e)
                 && match &e.kind {
                     ExprKind::Call(id, ..) => match &self.program.funcs[*id].body {
-                        FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
+                        FuncBody::Intrinsic(name) => {
+                            mosaic_ir::intrinsics::info(name.as_str()).pure
+                        }
                         _ => false,
                     },
                     ExprKind::Const(_)
@@ -232,9 +241,9 @@ impl<'p> Gen<'p> {
                     op: *op,
                     left: a.ty,
                     right: b.ty,
-                    is_safe: self.facts.proofs.is_safe(e),
-                    a: self.facts.proofs.range(a),
-                    b: self.facts.proofs.range(b),
+                    is_safe: self.facts.is_safe(e),
+                    a: self.facts.range(a),
+                    b: self.facts.range(b),
                     at,
                 };
                 self.operate(&operation, left, right)
@@ -294,8 +303,7 @@ impl<'p> Gen<'p> {
             ExprKind::Call(..) | ExprKind::CallValue(..) | ExprKind::CallService(..)
                 if is_async_call(self.program, e) =>
             {
-                let steps = self.steps(e);
-                self.started(steps)
+                self.started(e)
             }
             ExprKind::Call(id, _, args) => self.call_func(e, *id, args, want),
             ExprKind::CallMut(id, _, place, args) => {
@@ -340,10 +348,7 @@ impl<'p> Gen<'p> {
                 let (value, held) = self.wait(task);
                 self.own(value, e.ty, held, want)
             }
-            ExprKind::Spawn(call) => {
-                let steps = self.steps(call);
-                self.started(steps)
-            }
+            ExprKind::Spawn(call) => self.started(call),
             ExprKind::Panic(message) => {
                 let message = self.value(message, Want::Read);
                 self.call("stop", vec![js::Expr::str("program.panic"), message], at)
@@ -363,7 +368,10 @@ impl<'p> Gen<'p> {
             }
             ExprKind::Json(op, a) => {
                 let value = self.value(a, Want::Read);
-                self.json(*op, value, a.ty, e.ty, None, at)
+                match op {
+                    mosaic_ir::JsonOp::Encode => self.encode(value, a.ty, None, None, at),
+                    mosaic_ir::JsonOp::Decode => self.decode(value, e.ty, None, at),
+                }
             }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.view_value(e),
             ExprKind::MakeService(comp, props) => self.make_service(*comp, props),
@@ -410,7 +418,7 @@ impl<'p> Gen<'p> {
         let test = if op == Binary::And {
             js::Expr::from(var)
         } else {
-            js::Expr::from(var).not()
+            js::Expr::from(var).negated()
         };
         self.out.push(Stmt::new(Js::If(test, then, Vec::new())));
         var.into()
@@ -474,7 +482,7 @@ impl<'p> Gen<'p> {
             self.out.push(Stmt::expr(test));
         } else if then.is_empty() {
             self.out
-                .push(Stmt::new(Js::If(test.not(), or_else, Vec::new())));
+                .push(Stmt::new(Js::If(test.negated(), or_else, Vec::new())));
         } else {
             self.out.push(Stmt::new(Js::If(test, then, or_else)));
         }

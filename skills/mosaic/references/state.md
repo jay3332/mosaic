@@ -20,7 +20,7 @@ component Order {
   computed price = 4.5 * float(count)       // derived, so not a state
   Column(gap: space.md) {
     Stepper(value: bind count)               // same as: value: count, on change(v) => count = v
-    Text("€${price.fixed(2)}")
+    Text(price.money("EUR"))
   }
 }
 ```
@@ -31,6 +31,7 @@ component Order {
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
 - Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
+- A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
 - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
 - A state can't hold a `View`, but a function that makes one: `state body: (() -> View)? = none`.
 
@@ -51,6 +52,8 @@ component CartButton {
   Button(on click => cart.add(product)) { "Add (${cart.items.count})" }
 }
 ```
+
+A service can leave to its implementations what differs: `func logout()` without a body, and beside such a function `state token: string?` and `computed signed_in: bool` without a value. `service Local for session { … }` must have them all.
 
 Only its own functions change the state of a service. Use one for what belongs to the whole app (session, cart, settings), not to avoid passing two properties.
 A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
@@ -120,7 +123,9 @@ component Editor {
 - Everything a component started stops when it goes away.
 - That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 - `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
-- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time.
+- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
+- A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
+- An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 
 ## Screens
 
@@ -134,8 +139,7 @@ app Shop {
 }
 
 component Home {
-  consume router
-  Button(on click => router.push("/product/42")) { "Open" }
+  Button(href: "/product/42") { "Open" }
 }
 
 component ProductScreen {
@@ -144,7 +148,9 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", to: "/help")` and `NavItem` go to places too. `router.back()` returns.
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`.
+
+A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
 
 ## The system
 

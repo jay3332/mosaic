@@ -5,6 +5,11 @@ struct Point {
   y: float
 }
 
+struct Options {
+  from: int = 1
+  name: string? = none
+}
+
 struct Look {
   size: int? = none
   name: string? = none
@@ -17,6 +22,8 @@ type Percent = int where self >= 0 && self <= 100
 
 extern js "./library.mjs" {
   type Counter close: stop_counter
+  const most: int
+  func moment() -> string
   func start_counter(from: int) -> Counter
   func next(counter: Counter) -> int = "c => ++c.n"
   func stop_counter(counter: Counter) = "stop"
@@ -36,6 +43,7 @@ extern js "./library.mjs" {
   func told(a: int, b: int? = none, c: int? = none) -> int
   func walk(items: List<int>, visit: ((int) -> int)? = none) -> int
   func each(items: List<int>, change: (int) -> int) -> List<int>
+  func visit(words: List<string>?, options: Options = Options(), seen: (string, int) -> void) -> List<int>?
   async func later(n: int) -> int
   async func later_or_not(n: int) -> Result<int, string> = "later"
 }
@@ -58,44 +66,55 @@ func ok_counter() -> int needs { } {
   stop_counter(c)
   return n
 }
-func ok_result() -> string {
+func ok_result() -> string needs { } {
   return match parse("12") {
     case ok(n) => "$n"
     case error(e) => e
   }
 }
-func ok_error() -> string {
+func ok_error() -> string needs { } {
   return match parse("x") {
     case ok(n) => "$n"
     case error(e) => e
   }
 }
-func ok_each() -> string {
+func ok_each() -> string needs { } {
   let step = 10
   return each([1, 2, 3], n => n + step).map(n => "$n").join(" ")
+}
+func ok_visit() -> string needs { } {
+  let seen: List<string> = []
+  var all = seen
+  let none_there = visit(none, seen: (word, i) => {})
+  let some = visit(["a", "b", "c"], Options(from: 2, name: "x"), (word, i) => { print("$word $i") })
+  all.push("${none_there == none}")
+  all.push((some ?? []).map(n => "$n").join(","))
+  all.push("${(visit(["a", "b"], seen: (word, i) => { print("$word $i") }) ?? []).count}")
+  return all.join(" ")
 }
 // What is left out isn't there, so that it doesn't take the place of what the library has.
 func ok_fields() -> string = "${draw(Look())} ${draw(Look(name: "b"))} ${draw(Look(size: 3, wide: true))}"
 func ok_arguments() -> string = "${told(1)} ${told(1, 2)} ${told(1, c: 3)}"
 func ok_walk() -> string = "${walk([1, 2])} ${walk([1, 2], n => n * 10)}"
 func ok_whole() -> int = echo(5.0)
+func ok_constants() -> string needs { } = "${most} ${moment()}"
 func ok_percent() -> int = int(percent(100))
 func bad_fraction() -> int = echo(1.5)
 func bad_range() -> int = echo(4294967296.0)
 func bad_mode() -> bool = mode("medium") == .fast
 func bad_percent() -> int = int(percent(101))
-func bad_call() -> int = fail("no luck")
+func bad_call() -> int needs { } = fail("no luck")
 func bad_closed() -> int needs { } {
   let c = start_counter(1)
   stop_counter(c)
   return next(c)
 }
-func bad_change() -> int = each([1, 2147483647], n => n + 1).count
-async func test_later() needs { } {
+func bad_change() -> int needs { } = each([1, 2147483647], n => n + 1).count
+test "later" {
   let (a, b) = await (later(1), later(2))
   print("${a * 10 + b}")
 }
-async func test_failed_later() needs { } {
+test "failed later" {
   match await later_or_not(-1) {
     case ok(n) => print("$n")
     case error(e) => print(e)

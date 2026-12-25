@@ -112,7 +112,18 @@ impl Scene {
         }
         painter.save();
         painter.clip_rrect(&to_px(clip).into());
-        painter.fill_rect(to_px(clip), Color::hex(self.backdrop));
+        if let Some(color) = self.backdrop {
+            if color & 0xff != 0xff {
+                // What was painted before must not shine through.
+                let behind = if self.themes[0].dark {
+                    0xff
+                } else {
+                    0xffff_ffff
+                };
+                painter.fill_rect(to_px(clip), Color::hex(behind));
+            }
+            painter.fill_rect(to_px(clip), Color::hex(color));
+        }
         let geometry = Geometry {
             nodes: &self.nodes,
             old: &self.old,
@@ -309,7 +320,7 @@ impl Walk<'_> {
         }
         let widths = self.geometry.borders(&node.layout);
         if !look.background.is_clear() {
-            let inner = behind_border(look, widths, shape);
+            let inner = behind_border(look, widths, shape, self.geometry.rtl);
             filler.fill(self.painter, &look.background, &inner, &to_px(edges));
         }
         if look.shadow.is_some() {
@@ -317,7 +328,7 @@ impl Walk<'_> {
             let inner = shape.inset(top, right, bottom, left);
             filler.shadows(self.painter, look, &inner, true);
         }
-        filler.border(self.painter, look, widths, shape);
+        filler.border(self.painter, look, widths, shape, self.geometry.rtl);
     }
 
     /// Paints what only some kinds of nodes have.
@@ -456,6 +467,7 @@ impl Walk<'_> {
         }
         let scale = side as f32 / own;
         let lines = icon.lines * scale;
+        let rule = icon.icon.fill_rule;
         let x = inside.left + (inside.width() as i32 - side as i32) / 2;
         let y = inside.top + (inside.height() as i32 - side as i32) / 2;
         if let Some(instead) = self.instead {
@@ -466,13 +478,13 @@ impl Walk<'_> {
             self.painter.save();
             self.painter
                 .transform(&Affine::translate(x as f32, y as f32));
-            paint_icon(self.painter, &icon.path, scale, lines, color);
+            paint_icon(self.painter, &icon.path, scale, lines, rule, color);
             self.painter.restore();
             return;
         }
         let number = self
             .glyphs
-            .icon(icon.number, &icon.path, scale, side, lines);
+            .icon(icon.number, &icon.path, scale, side, lines, rule);
         if let Drawn::Mask(mask) = self.glyphs.get(number) {
             self.painter
                 .glyphs(&[PlacedGlyph { mask, x, y }], &color.into());
@@ -621,11 +633,11 @@ impl Walk<'_> {
 fn paints_once(node: &Node) -> bool {
     let look = &node.look;
     let b = &node.layout.border;
-    let border =
-        look.border_color & 0xff != 0 && [b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0);
+    let border = look.has_border([b.top, b.end, b.bottom, b.start]);
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
         Content::Image(_) | Content::Icon(_) => 1,
+        Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
         {

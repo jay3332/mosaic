@@ -5,7 +5,6 @@ use mosaic_ir::{Ty, TyId};
 use super::layout::Repr;
 use crate::context::Cx;
 use crate::items::{Item, Needs, Op};
-use crate::names;
 
 /// The address of a place: `&x`, or `x` for `*x`.
 pub fn address(place: &str) -> String {
@@ -191,11 +190,7 @@ impl Cx<'_> {
         if matches!(op, Op::Read | Op::ReadKey | Op::Unpack)
             && let Ty::Refined(id) = self.program.types.get(ty)
         {
-            return format!(
-                "{}_{}",
-                names::plain(self.program.refined[*id].name.as_str()),
-                op.name()
-            );
+            return format!("{}_{}", self.layouts.refined_name(*id), op.name());
         }
         let layout = self.layouts.get(ty);
         let name = match &layout.repr {

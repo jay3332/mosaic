@@ -433,7 +433,9 @@ impl Machine<'_> {
     pub(super) fn append(&mut self, a: &Value, b: &Value) -> Value {
         let (x, y) = (self.settle(a), self.settle(b));
         match (&x, &y) {
-            (Value::Str(x), Value::Str(y)) => Value::Str(Text::joined([x.clone(), y.clone()])),
+            (Value::Str(x), Value::Str(y)) => {
+                Value::Str(self.one_of_few(Text::joined([x.clone(), y.clone()])))
+            }
             (Value::List(List::Known(x)), Value::List(List::Known(y))) => {
                 Value::list(x.iter().chain(y.iter()).cloned().collect())
             }
@@ -523,7 +525,8 @@ impl Machine<'_> {
                 return Value::Str(Text::either(&when, yes, no));
             }
             Ty::Int(_) => Shown::Int,
-            Ty::Float | Ty::Float32 => Shown::Float,
+            Ty::Float => Shown::Float,
+            Ty::Float32 => Shown::Float32,
             Ty::Dim(dim) => Shown::Dim(dim),
             Ty::Char => Shown::Char,
             Ty::Color => Shown::Color,

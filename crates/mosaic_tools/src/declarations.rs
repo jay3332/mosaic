@@ -150,6 +150,8 @@ pub struct Part {
     pub span: Span,
     /// The value that it has or starts with.
     pub value: Option<Span>,
+    /// Only its module knows it. The text says so, too.
+    pub is_private: bool,
 }
 
 /// Everything that a module declares, except for imports and tests.
@@ -432,6 +434,7 @@ impl Source<'_> {
                 docs: String::new(),
                 span,
                 value: None,
+                is_private: false,
             });
         };
         for (name, value) in &app.settings {
@@ -496,7 +499,9 @@ impl Source<'_> {
         if let Some(default) = &field.default {
             text.push_str(&format!(" = {}", self.value(default.span)));
         }
-        part(PartKind::Field, field.name, text, &field.docs).with_value(field.default.as_ref())
+        part(PartKind::Field, field.name, text, &field.docs)
+            .with_value(field.default.as_ref())
+            .private(field.is_private)
     }
 
     fn case(&self, case: &ast::Case) -> Part {
@@ -512,22 +517,25 @@ impl Source<'_> {
     }
 
     fn members<'a>(&'a self, members: &'a [TypeMember]) -> impl Iterator<Item = Part> + 'a {
-        members.iter().map(|member| match member {
-            TypeMember::Const(docs, c) => {
-                let text = format!("const {}", self.constant(c));
-                part(PartKind::Const, c.name, text, docs).with_value(Some(&c.value))
-            }
-            TypeMember::Computed {
-                docs,
-                name,
-                ty,
-                value,
-                ..
-            } => {
-                let text = format!("computed {}: {}", name.name, self.text(ty.span));
-                part(PartKind::Computed, *name, text, docs).with_value(value.as_ref())
-            }
-            TypeMember::Func(f) => self.func_part(f),
+        members.iter().map(|member| {
+            let part = match member {
+                TypeMember::Const { docs, decl: c, .. } => {
+                    let text = format!("const {}", self.constant(c));
+                    part(PartKind::Const, c.name, text, docs).with_value(Some(&c.value))
+                }
+                TypeMember::Computed {
+                    docs,
+                    name,
+                    ty,
+                    value,
+                    ..
+                } => {
+                    let text = format!("computed {}: {}", name.name, self.text(ty.span));
+                    part(PartKind::Computed, *name, text, docs).with_value(value.as_ref())
+                }
+                TypeMember::Func(f) => self.func_part(f),
+            };
+            part.private(member.is_private())
         })
     }
 
@@ -535,7 +543,7 @@ impl Source<'_> {
     fn component_members<'a>(&'a self, members: &'a [Member]) -> impl Iterator<Item = Part> + 'a {
         members.iter().filter_map(|member| {
             let docs = &member.docs;
-            Some(match &member.kind {
+            let part = match &member.kind {
                 MemberKind::Property(param) => self.property(param, docs.clone()),
                 MemberKind::Event {
                     name,
@@ -562,6 +570,18 @@ impl Source<'_> {
                     }
                     part(PartKind::Computed, decl.name, text, docs).with_value(Some(&decl.value))
                 }
+                MemberKind::Open {
+                    is_computed,
+                    name,
+                    ty,
+                } => {
+                    let (kind, word) = match is_computed {
+                        true => (PartKind::Computed, "computed"),
+                        false => (PartKind::State, "state"),
+                    };
+                    let text = format!("{word} {}: {}", name.name, self.text(ty.span));
+                    part(kind, *name, text, docs)
+                }
                 MemberKind::Func(f) => {
                     let mut part = self.func_part(f);
                     if part.docs.is_empty() {
@@ -570,7 +590,8 @@ impl Source<'_> {
                     part
                 }
                 _ => return None,
-            })
+            };
+            Some(part.private(member.is_private))
         })
     }
 
@@ -610,6 +631,7 @@ impl Source<'_> {
                         docs: String::new(),
                         span: target.span,
                         value: None,
+                        is_private: false,
                     });
                 }
                 // Nobody else can call them.
@@ -692,12 +714,21 @@ fn part(kind: PartKind, name: Ident, text: String, docs: &Option<String>) -> Par
         docs: docs.clone().unwrap_or_default(),
         span: name.span,
         value: None,
+        is_private: false,
     }
 }
 
 impl Part {
     fn with_value(mut self, value: Option<&Expr>) -> Self {
         self.value = value.map(|value| value.span);
+        self
+    }
+
+    fn private(mut self, is_private: bool) -> Self {
+        if is_private {
+            self.is_private = true;
+            self.text.insert_str(0, "private ");
+        }
         self
     }
 }

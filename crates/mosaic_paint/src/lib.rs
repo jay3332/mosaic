@@ -17,6 +17,8 @@
 //! assert_eq!(pixmap.get(50, 25), Color::rgb(43, 192, 222).premultiplied());
 //! ```
 //!
+//! [`Target`] is for painting on other memory, such as that of a window, also with blue as the first byte.
+//!
 //! The same calls give the same bytes on every platform: with any set of [`kernels`], for the whole picture or part by
 //! part, and with any number of threads. To keep it that way, nothing here uses functions of the platform's math
 //! library or fused multiplication.
@@ -26,6 +28,7 @@ mod border;
 mod canvas;
 mod color;
 mod compose;
+mod computed;
 mod coverage;
 mod fingerprint;
 mod geom;
@@ -43,14 +46,17 @@ mod pixmap;
 pub mod png;
 mod raster;
 mod shadow;
+mod sides;
 mod stroke;
 mod svg;
+mod target;
 #[cfg(test)]
 mod test_util;
 mod wide;
 
 pub use canvas::{Canvas, Renderer};
 pub use color::Color;
+pub use computed::{Backdrop, Computed, PixelShader, Reference};
 pub use coverage::{BlurredBox, Coverage, Part, Span};
 pub use fingerprint::Fingerprint;
 pub use geom::{Affine, IRect, Point, RRect, Rect};
@@ -58,10 +64,11 @@ pub use glyph::{GlyphMask, GlyphRasterizer, PlacedGlyph};
 pub use image::Image;
 pub use kernels::Blend;
 pub use paint::{
-    Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint, Shadow, Stop,
-    Stroke,
+    Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint, Shadow, Side,
+    Stop, Stroke,
 };
 pub use painter::Painter;
 pub use parallel::ParallelRenderer;
 pub use path::{FillRule, Path};
 pub use pixmap::Pixmap;
+pub use target::{Order, Target};

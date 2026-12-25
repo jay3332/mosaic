@@ -3,6 +3,7 @@
 //! Every file in `cases` has many programs. Each starts with `## name`, and ends with the diagnostics, marked with `>>`.
 //! A program without any must be right, and then its code is validated, made concrete and optimized too.
 //! `UPDATE=1 cargo test -p mosaic_check --test golden` writes the diagnostics anew. Read them all before keeping them.
+//! `CASES=views,state` takes only files with these names, and `CASES_IN=folder` those of another folder.
 
 mod common;
 
@@ -11,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{apply, check_all, project, sound};
+use common::{apply, check_all, project, same_with_less, sound};
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_check::Project;
 
@@ -113,8 +114,9 @@ fn run(case: &Case) -> (String, Vec<String>) {
     let checked = check_all(&project);
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
+    problems.extend(same_with_less(&project, &checked).err());
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
-        fixes_help(&case.code, &checked.diagnostics, &mut problems);
+        fixes_help(&project, &case.code, &checked.diagnostics, &mut problems);
     } else {
         problems.extend(sound(checked.program));
     }
@@ -122,7 +124,12 @@ fn run(case: &Case) -> (String, Vec<String>) {
 }
 
 /// Each fix by itself removes its diagnostic, and brings no error that wasn't there.
-fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>) {
+fn fixes_help(
+    project: &Project,
+    code: &str,
+    diagnostics: &[Diagnostic],
+    problems: &mut Vec<String>,
+) {
     let errors = |diagnostics: &[Diagnostic]| -> Vec<&'static str> {
         diagnostics
             .iter()
@@ -133,7 +140,7 @@ fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>
     let before = errors(diagnostics);
     for d in diagnostics {
         for fix in &d.fixes {
-            let Some(fixed) = apply(code, fix) else {
+            let Some(fixed) = apply(project, code, fix) else {
                 problems.push(format!("`{}` changes something else", fix.title));
                 continue;
             };
@@ -141,7 +148,7 @@ fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>
             if fixed.contains('…') {
                 continue;
             }
-            let after = check_all(&project(&fixed)).diagnostics;
+            let after = check_all(&common::project(&fixed)).diagnostics;
             let left = errors(&after);
             let count = |all: &[&str], code: &str| all.iter().filter(|c| **c == code).count();
             // Without a mistake in the syntax, more of the code is checked.
@@ -159,11 +166,15 @@ fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>
 }
 
 fn files() -> Vec<PathBuf> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cases");
+    let folder = std::env::var_os("CASES_IN").map_or(own, PathBuf::from);
     let entries = std::fs::read_dir(folder).unwrap();
     let mut files: Vec<PathBuf> = entries.map(|e| e.unwrap().path()).collect();
     if let Ok(only) = std::env::var("CASES") {
-        files.retain(|f| f.file_stem().unwrap().to_str().unwrap().contains(&only));
+        files.retain(|f| {
+            let name = f.file_stem().unwrap().to_str().unwrap();
+            only.split(',').any(|only| name.contains(only))
+        });
     }
     files.sort();
     files

@@ -6,8 +6,10 @@ use mosaic_syntax::ast;
 
 use super::call::unit_word;
 use super::infer::Given;
+use super::names::attaches;
 use super::{Body, Want};
 use crate::decl::Def;
+use crate::text::in_text;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn call_type_name(
@@ -61,6 +63,11 @@ impl<'a> Body<'_, 'a> {
             given.name,
             format!("`{text}` can't be called"),
         );
+        if ty.is_some() && ty == self.c.theme_ty() {
+            diagnostic = diagnostic.note(
+                "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: Mine) { … }`",
+            );
+        }
         match ty.map(|ty| self.c.kind(ty)) {
             Some(Ty::Refined(_)) => {
                 diagnostic = Diagnostic::error(
@@ -87,14 +94,7 @@ impl<'a> Body<'_, 'a> {
                 if let [arg] = given.args
                     && let Some(parens) = given.parens
                 {
-                    let value = self.c.text(arg.span).to_string();
-                    let plain = value.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        && value.starts_with(|c: char| c.is_lowercase());
-                    let new = if plain {
-                        format!("\"${value}\"")
-                    } else {
-                        format!("\"${{{value}}}\"")
-                    };
+                    let new = in_text(self.c.text(arg.span));
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         "use an interpolation",
@@ -119,11 +119,17 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn not_callable(&mut self, def: Def, given: Given<'a>) {
         let what = self.c.what(def);
         let text = self.shorten(given.name);
-        self.report(Diagnostic::error(
+        let mut diagnostic = Diagnostic::error(
             "call.not_callable",
             given.name,
             format!("`{text}` is {what}, so it can't be called"),
-        ));
+        );
+        if let Def::Other(id) = def
+            && self.c.others[id].is_gesture()
+        {
+            diagnostic = diagnostic.note(attaches(&text));
+        }
+        self.report(diagnostic);
     }
 
     /// The single argument of `float(x)` or `Percent.from(x)`.
@@ -213,6 +219,9 @@ impl<'a> Body<'_, 'a> {
             Ok(value) => Expr { span, ..value },
             Err(value) => {
                 self.lossy(ty, &value, arg, given, want);
+                // What reads a text gives an optional, so what is around this may be right.
+                let is_text = *self.c.kind(value.ty) == Ty::Str;
+                let ty = if is_text { TypeTable::ERROR } else { ty };
                 Expr::new(ExprKind::Error, ty, span)
             }
         }
@@ -257,13 +266,11 @@ impl<'a> Body<'_, 'a> {
                         format!("{object}.round()"),
                     );
             }
-            (Ty::Int(_), Ty::Float) => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "take the nearest `float`",
-                    whole,
-                    format!("{object}.to_float()"),
-                );
+            (Ty::Int(_) | Ty::Float, Ty::Float | Ty::Float32) => {
+                if let Some(new) = self.as_float(value.ty, ty, arg.span) {
+                    let title = format!("take the nearest `{to}`");
+                    diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, new);
+                }
             }
             (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
                 if let Some(new) = self.fallible(value.ty, ty, arg.span) {
@@ -273,7 +280,7 @@ impl<'a> Body<'_, 'a> {
                     diagnostic = or_zero(diagnostic, new, whole, needs_value);
                 }
             }
-            (Ty::Dim(_), Ty::Float | Ty::Int(_)) => {
+            (Ty::Dim(_), Ty::Float | Ty::Float32 | Ty::Int(_)) => {
                 let unit = unit_word(value.ty);
                 diagnostic = Diagnostic::error(
                     "type.conversion",
@@ -287,8 +294,12 @@ impl<'a> Body<'_, 'a> {
                         unit.trim_start_matches('1')
                     ),
                     whole,
-                    format!("{object} / {unit}"),
+                    match ty {
+                        TypeTable::FLOAT32 => format!("({object} / {unit}).to_float32()"),
+                        _ => format!("{object} / {unit}"),
+                    },
                 );
+                diagnostic = super::mismatch::with_radians(diagnostic, self.c.underlying(value.ty));
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 diagnostic = Diagnostic::error(

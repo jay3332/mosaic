@@ -499,7 +499,10 @@ impl Machine<'_> {
         if self.follows && self.acts != acts {
             // What the rounds did together isn't what one of them did.
             let after = std::mem::replace(&mut self.path, entered);
-            self.outside_if(first_when, "a loop that calls services or starts tasks in rounds that aren't counted");
+            self.outside_if(
+                first_when,
+                "a loop that calls services or starts tasks in rounds that aren't counted",
+            );
             self.path = after;
         }
     }

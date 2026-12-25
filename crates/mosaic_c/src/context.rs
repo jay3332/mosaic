@@ -1,8 +1,12 @@
 //! What every part of the generator looks at: the program, and everything that was decided about it before any text is written.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+use crate::maps::{HashMap, HashSet};
 
 use crate::known::Known;
+use crate::parallel::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;
@@ -82,6 +86,10 @@ pub struct Cx<'p> {
     pub options: &'p Options,
     /// Types in C.
     pub layouts: Layouts,
+    /// Every name that is taken.
+    pub(crate) names: Names,
+    /// Types that stand in JSON in a way of their own.
+    pub json_forms: mosaic_ir::json::JsonForms,
     /// Names of functions.
     pub funcs: IndexVec<FuncId, String>,
     /// Names of constants.
@@ -102,11 +110,19 @@ pub struct Cx<'p> {
     pub values_fx: HashMap<TyId, Fx>,
     /// Names of the functions that work on lanes.
     pub lane_names: HashSet<String>,
+    /// Functions of the library that need the tables of the program's languages, as far as something calls them.
+    pub(crate) language_calls: Mutex<BTreeSet<&'static str>>,
 }
 
 /// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
+    "answer",
+    "arrange",
+    "ask",
     "at",
+    "call",
+    "called",
+    "cells",
     "change",
     "close",
     "concat",
@@ -115,43 +131,88 @@ const MADE: &[&str] = &[
     "cut",
     "data",
     "decode",
+    "disappear",
+    "done",
+    "dress",
+    "dress_cx",
     "drop",
     "drop_all",
     "drop_at",
+    "drop_entries",
+    "drop_result",
+    "drop_some",
+    "each",
+    "each_kind",
     "entry",
     "eq",
     "eq_at",
+    "events",
+    "fetch",
     "find",
     "free",
     "get",
+    "global",
     "hash",
     "hash_at",
     "insert",
+    "item_type",
     "keep",
     "keep_all",
     "keep_at",
+    "keep_entries",
+    "keep_some",
     "keys",
     "kind",
+    "leave",
     "list",
+    "loading",
+    "made",
+    "make",
+    "mounted",
     "names",
     "new",
+    "nodes",
+    "on",
+    "op_kind",
     "open",
     "order",
     "own",
+    "pack",
+    "paint",
+    "props",
+    "provided",
     "push",
     "put",
     "read",
     "read_key",
     "remove",
+    "resized",
+    "result",
+    "rules",
     "same",
     "same_at",
     "same_key",
     "same_key_at",
     "set",
+    "set_some",
     "show",
     "slice",
+    "some_type",
+    "spread",
+    "start",
+    "tell",
+    "theme",
+    "tokens",
+    "told",
     "type",
+    "unpack",
+    "update",
+    "use",
+    "value",
     "values",
+    "view",
+    "visit",
+    "watch",
     "write",
     "write_key",
 ];
@@ -159,18 +220,24 @@ const MADE: &[&str] = &[
 impl<'p> Cx<'p> {
     /// Looks at a program that went through [`mosaic_ir::mono`] and [`mosaic_ir::opt`].
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
-        let mut names = Names::default();
-        let layouts = Layouts::new(program, &mut names);
-        let funcs = func_names(program, &mut names);
-        let globals = program
-            .globals
-            .iter()
-            .map(|g| names.unique(func_name(g.name.as_str())))
-            .collect();
-        let calls = Calls::of(program);
-        let proofs = Known::of(program, !options.develop);
-        let effects = effects::analyze(program);
-        let services = Services::of(program);
+        // Four that need nothing of each other, and take most of the time for large programs.
+        let (proofs, calls, effects, services, (layouts, funcs, globals, names)) =
+            std::thread::scope(|scope| {
+                let proofs = beside(scope, || Known::of(program, !options.develop));
+                let calls = beside(scope, || Calls::of(program));
+                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let mut names = Names::default();
+                let layouts = Layouts::new(program, &mut names);
+                let funcs = func_names(program, &mut names);
+                let globals = program
+                    .globals
+                    .iter()
+                    .map(|g| names.unique(func_name(g.name.as_str())))
+                    .collect();
+                let (effects, services) = effects();
+                let named = (layouts, funcs, globals, names);
+                (proofs(), calls(), effects, services, named)
+            });
         let analysis = Analysis::of(
             program,
             &calls,
@@ -180,12 +247,14 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
-        let values_fx = HashMap::new();
+        let values_fx = HashMap::default();
         let mut cx = Self {
             program,
             sources,
             options,
+            json_forms: mosaic_ir::json::JsonForms::of(program),
             layouts,
+            names,
             funcs,
             globals,
             calls,
@@ -195,7 +264,8 @@ impl<'p> Cx<'p> {
             services,
             wrappers,
             values_fx,
-            lane_names: HashSet::new(),
+            lane_names: HashSet::default(),
+            language_calls: Mutex::default(),
         };
         cx.values_fx = closure::values_fx(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
@@ -211,7 +281,7 @@ impl<'p> Cx<'p> {
 
     /// Whether a function gets the instance of the component or service that it belongs to.
     pub fn has_instance(&self, func: FuncId) -> bool {
-        self.services.has_instance(&self.program.funcs[func])
+        self.services.has_instance(func)
     }
 
     /// Whether a function is the built-in one with this name.
@@ -287,12 +357,17 @@ impl<'p> Cx<'p> {
 /// Endings of names that are made for one function.
 const PARTS: &[&str] = &[
     "accepts",
+    "call",
     "cancel",
     "case",
     "data",
+    "done",
     "drop",
     "frame",
     "kind",
+    "lanes",
+    "lanes_wide",
+    "over",
     "run",
     "task_kind",
     "value",

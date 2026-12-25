@@ -2,25 +2,24 @@
 
 use crate::geom::{Affine, IRect, Point};
 use crate::glyph::PlacedGlyph;
-use crate::kernels::{Blend, Kernels, Ramp, Texture, add_px, scale_px};
+use crate::kernels::{Blend, Kernels, Ramp, Texture, add_px, div255, scale_px};
 use crate::mask::{Clipped, Mask, RowBuf};
 use crate::paint::{GradientShape, ImagePaint};
 use crate::raster::{Cover, Run, Sink};
+use crate::target::Order;
 
 /// Pixels being painted. Positions are those of the whole picture, also when the surface is only a part of it.
 pub(crate) struct Surface<'a> {
     pub pixels: &'a mut [u32],
     pub bounds: IRect,
+    /// Pixels from the start of one row to the next.
+    pub stride: usize,
 }
 
 impl Surface<'_> {
-    pub fn stride(&self) -> usize {
-        self.bounds.width()
-    }
-
     /// Position of a pixel within `pixels`.
     pub fn index(&self, x: i32, y: i32) -> usize {
-        (y - self.bounds.top) as usize * self.stride() + (x - self.bounds.left) as usize
+        (y - self.bounds.top) as usize * self.stride + (x - self.bounds.left) as usize
     }
 
     pub fn span(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u32] {
@@ -39,12 +38,11 @@ impl Surface<'_> {
         // Rows are followed by zeros up to the stride, which leave pixels as they are.
         let end = all.left.saturating_add(mask.stride() as i32);
         if part == all && end <= self.bounds.right {
-            let stride = self.stride();
             let from = self.index(all.left, all.top);
             let to = self.index(all.left, all.bottom - 1) + mask.stride();
             k.glyph(
                 &mut self.pixels[from..to],
-                stride,
+                self.stride,
                 mask.data(),
                 mask.stride(),
                 color,
@@ -137,8 +135,10 @@ pub(crate) struct Shader<'a> {
     kind: Kind<'a>,
     /// Whether every pixel is opaque.
     opaque: bool,
-    /// Whether colors take the place of what is there, even if they aren't opaque.
+    /// Whether colors take the place of what is there, even if they aren't opaque: with `opacity`, only a part of it.
     replaces: bool,
+    /// Whether the pixels of a picture have red and blue in another order than what is painted on.
+    swapped: bool,
     /// `0..=255`
     opacity: u8,
 }
@@ -165,12 +165,13 @@ enum Kind<'a> {
 }
 
 impl<'a> Shader<'a> {
-    /// One premultiplied color.
+    /// One premultiplied color, in the order of what is painted on, like all others but those of pictures.
     pub fn solid(color: u32) -> Self {
         Self {
             kind: Kind::Solid(color),
             opaque: color >> 24 == 255,
             replaces: false,
+            swapped: false,
             opacity: 255,
         }
     }
@@ -181,15 +182,16 @@ impl<'a> Shader<'a> {
             kind: Kind::Pixels { pixels, bounds },
             opaque: opaque && opacity == 255,
             replaces: false,
+            swapped: false,
             opacity,
         }
     }
 
     /// Pixels that are already in place and take the place of what is there.
-    pub fn replacement(pixels: &'a [u32], bounds: IRect) -> Self {
+    pub fn replacement(pixels: &'a [u32], bounds: IRect, opacity: u8) -> Self {
         Self {
             replaces: true,
-            ..Self::pixels(pixels, bounds, true, 255)
+            ..Self::pixels(pixels, bounds, true, opacity)
         }
     }
 
@@ -239,12 +241,13 @@ impl<'a> Shader<'a> {
             kind: Kind::Ramp { ramp, kind, map },
             opaque,
             replaces: false,
+            swapped: false,
             opacity: 255,
         })
     }
 
     /// A picture seen through a transform, for painting inside `area`. Nothing if it can't be seen.
-    pub fn image(paint: &ImagePaint<'a>, m: &Affine, area: &IRect) -> Option<Self> {
+    pub fn image(paint: &ImagePaint<'a>, m: &Affine, area: &IRect, order: Order) -> Option<Self> {
         const ONE: f64 = 4_294_967_296.0;
         let opacity = (paint.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let (width, height) = (paint.rect.width(), paint.rect.height());
@@ -292,7 +295,10 @@ impl<'a> Shader<'a> {
                     image.height() as i32,
                 );
                 if bounds.contains(area) {
-                    return Some(Self::pixels(pixmap.pixels(), bounds, opaque, opacity));
+                    return Some(Self {
+                        swapped: order != Order::Rgba,
+                        ..Self::pixels(pixmap.pixels(), bounds, opaque, opacity)
+                    });
                 }
                 Kind::Texture {
                     texture,
@@ -312,6 +318,7 @@ impl<'a> Shader<'a> {
             kind,
             opaque,
             replaces: false,
+            swapped: order != Order::Rgba,
             opacity,
         })
     }
@@ -346,13 +353,14 @@ impl<'a> Shader<'a> {
         }
     }
 
-    /// The pixels themselves, if they are stored somewhere.
+    /// The pixels themselves, if they are stored somewhere in the right order.
     fn stored(&self, y: i32, x0: i32, x1: i32) -> Option<&'a [u32]> {
         let Kind::Pixels { pixels, bounds } = &self.kind else {
             return None;
         };
         let at = (y - bounds.top) as usize * bounds.width() + (x0 - bounds.left) as usize;
-        (self.opacity == 255).then(|| &pixels[at..at + (x1 - x0) as usize])
+        let as_they_are = self.opacity == 255 || self.replaces;
+        (as_they_are && !self.swapped).then(|| &pixels[at..at + (x1 - x0) as usize])
     }
 
     /// Computes the colors of part of a row.
@@ -389,6 +397,9 @@ impl<'a> Shader<'a> {
                 let at = (y - bounds.top) as usize * bounds.width() + (x0 - bounds.left) as usize;
                 out.copy_from_slice(&pixels[at..at + out.len()]);
             }
+        }
+        if self.swapped {
+            k.swap_rb(out);
         }
         if self.opacity != 255 {
             k.scale(out, self.opacity);
@@ -494,7 +505,12 @@ impl Compose<'_, '_> {
         for y in rows.0..rows.1 {
             let to = surface.span(y, run.x0, run.x1);
             let normal = *blend == Blend::Normal;
+            let covers = normal && shader.opaque && matches!(run.cover, Cover::Even(255));
             let stored = shader.stored(y, run.x0, run.x1);
+            if covers && stored.is_none() && !shader.same_rows() {
+                shader.row(k, y, run.x0, to, &mut scratch.positions);
+                continue;
+            }
             if stored.is_none() && !ready {
                 shader.row(k, y, run.x0, colors, &mut scratch.positions);
                 // In the other cases the colors are changed below.
@@ -505,12 +521,13 @@ impl Compose<'_, '_> {
             match (normal, run.cover) {
                 (true, Cover::Even(255)) if shader.opaque => to.copy_from_slice(from),
                 (true, cover) if shader.replaces => {
-                    // Only pixels along edges, so there is no kernel for it.
+                    // Mostly pixels along edges, so there is no kernel for it.
                     for (i, (to, from)) in to.iter_mut().zip(from).enumerate() {
                         let part = match (cover, mask) {
                             (Cover::Even(v), _) => v.into(),
                             (_, mask) => mask.map_or(0, |m| u32::from(m[i])),
                         };
+                        let part = div255(part * u32::from(shader.opacity));
                         *to = add_px(scale_px(*to, 255 - part), scale_px(*from, part));
                     }
                 }

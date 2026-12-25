@@ -1,16 +1,19 @@
-//! Compares scenes with stored pictures, byte by byte, for every set of kernels and every way to paint.
+//! Compares scenes with stored pictures, byte by byte, for every set of kernels, both orders of the colors, and every way
+//! to paint.
 //!
 //! To accept new pictures after looking at them, run this with `MOSAIC_BLESS=1`. A new scene needs an empty file and a
 //! place in `GOLDEN` first. `tests/compare.sh` shows how scenes differ from what Chromium paints.
 
 #![cfg(feature = "png")]
 
+mod orders;
 mod scenes;
 
 use std::path::PathBuf;
 
 use mosaic_paint::kernels::Kernels;
 use mosaic_paint::{IRect, Painter, ParallelRenderer, Pixmap, Renderer, png};
+use orders::Window;
 use scenes::{HEIGHT, Scene, WIDTH};
 
 macro_rules! golden {
@@ -20,8 +23,8 @@ macro_rules! golden {
 }
 
 /// The stored pictures. They are part of the program because it also runs where there are no files.
-static GOLDEN: [(&str, &[u8]); 40] = golden! {
-    rects fractions rounded four_radii borders border_sides border_corners dashed_corners dashed dotted shadow_card shadow_large
+static GOLDEN: [(&str, &[u8]); 41] = golden! {
+    rects fractions rounded four_radii borders border_sides border_colors border_corners dashed_corners dashed dotted shadow_card shadow_large
     shadow_shapes    shadow_inset linear_gradients gradient_stops radial_gradients conic_gradients button fills line_caps line_joins
     curved_lines dashed_lines gradient_line image_same_size image_larger image_smaller glyphs gradient_glyphs
     clip_rounded clips_in_clips layer_opacity layer_blur backdrop_blur blend_modes rotated scaled rotated_details
@@ -41,7 +44,7 @@ fn bless() {
 fn paint(scene: &Scene, renderer: &mut Renderer) -> Pixmap {
     let mut pixmap = Pixmap::new(WIDTH, HEIGHT);
     let area = pixmap.bounds();
-    scenes::paint(scene, &mut renderer.paint(&mut pixmap, area));
+    orders::paint(renderer, &mut pixmap, area, |p| scenes::paint(scene, p));
     pixmap
 }
 
@@ -92,6 +95,10 @@ fn parts_equal_the_whole() {
         let bounds = banded.bounds();
         parallel.paint(&mut banded, bounds, &|p| scenes::paint(&scene, p));
         assert_eq!(difference(&banded, &expected), None, "{}", scene.name);
+        let mut window = Window::new(&Pixmap::new(WIDTH, HEIGHT));
+        parallel.paint(window.target(), bounds, &|p| scenes::paint(&scene, p));
+        let banded = window.pixmap();
+        assert_eq!(difference(&banded, &expected), None, "{}", scene.name);
         if scene.name == "backdrop_blur" {
             // Needs everything behind the shape.
             continue;
@@ -100,7 +107,9 @@ fn parts_equal_the_whole() {
         for y in (0..HEIGHT as i32).step_by(37) {
             for x in (0..WIDTH as i32).step_by(29) {
                 let part = IRect::new(x, y, 29, 37);
-                scenes::paint(&scene, &mut renderer.paint(&mut pixmap, part));
+                orders::paint(&mut renderer, &mut pixmap, part, |p| {
+                    scenes::paint(&scene, p);
+                });
             }
         }
         assert_eq!(

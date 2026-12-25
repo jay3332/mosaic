@@ -1,0 +1,214 @@
+//! The editor on the screen. A `TextInput` keeps to itself where its caret is and what is selected, so this one draws the text.
+
+import editor.code.{Code}
+import editor.rows.{Line, Rows}
+
+const row_height = 22px
+/// Between the frame and the text.
+const edge = 8px
+
+export component CodeEditor {
+  property code: Code
+  property placeholder: string = ""
+  property label: string
+  /// It grows with the text up to this number of rows. Then the text moves in it.
+  property most_rows: int = 24
+  event change(code: Code)
+  consume clipboard
+  consume focus
+
+  state cell = 9px
+  state top = 0
+  /// Whether the mouse is held.
+  state is_selecting = false
+  /// Whether the next Tab leaves.
+  state is_leaving = false
+  /// Whether the keyboard is here.
+  state is_active = false
+
+  computed columns = max(((self.width - edge * 2 - 2px) / cell).floor(), 2)
+  computed rows = Rows.of(code.text, columns)
+  computed count = min(rows.lines.count, most_rows)
+  computed row = rows.row_of(code.caret)
+
+  /// Shows the row with the caret.
+  func follow() {
+    if row < top { top = row }
+    if row >= top + count { top = row - count + 1 }
+    top = top.clamp(0, rows.lines.count - count)
+  }
+
+  func position_of(p: Pointer, before: float = 0.0) -> int =
+    rows.at(top + ((p.position.y - edge) / row_height).floor(), (p.position.x - edge) / cell - before)
+
+  func pressed(p: Pointer) {
+    focus.to("keys")
+    var new = code
+    if p.clicks == 1 {
+      new.go(position_of(p), selecting: p.modifiers.shift)
+    } else if p.clicks == 2 {
+      new.select_word(position_of(p, before: 0.5))
+    } else {
+      new.select_line(position_of(p, before: 0.5))
+    }
+    change(new)
+  }
+
+  func moved(p: Pointer) {
+    // The button may have been let go outside.
+    if p.pressure == 0.0 { is_selecting = false }
+    if !is_selecting { return }
+    var new = code
+    new.go(position_of(p), selecting: true)
+    change(new)
+  }
+
+  func typed(text: string) {
+    var new = code
+    new.write(text)
+    change(new)
+  }
+
+  func used(k: Key) -> bool {
+    // Tab writes spaces. After Escape it goes on to the next control, so that nobody is caught here.
+    if k.named is .tab && is_leaving { return false }
+    is_leaving = k.is(.escape)
+    var new = code
+    if (k.shortcut("c") || k.shortcut("x")) && code.has_selection {
+      clipboard.write_text(code.selected)
+      if k.text == "x" { new.write("") }
+    } else if !new.press(k, rows, max(count - 1, 1)) {
+      return false
+    }
+    change(new)
+    return true
+  }
+
+  mount {
+    focus.to("keys")
+    follow()
+  }
+  watch code { follow() }
+  watch columns { follow() }
+
+  Box(
+    width: .fill,
+    role: .group,
+    tab_index: -1,
+    focus_ring: .clear,
+    align: .top_start,
+    clip: true,
+    background: color.surface_raised,
+    border: if is_active { color.focus } else { color.line_strong },
+    font: font.code,
+    cursor: .text,
+    pad: edge,
+    // Fingers scroll the page, and only a tap is for the editor.
+    on pointer_down(p) => if !(p.kind is .touch) && p.button is .primary {
+      is_selecting = true
+      pressed(p)
+    },
+    on pointer_move(p) => moved(p),
+    on pointer_up => is_selecting = false,
+    on click(p) => if p.kind is .touch { pressed(p) },
+    on key(k) => used(k),
+  ) {
+    // Its width says how wide a cell is.
+    Text("0".repeated(20), opacity: 0%, hidden: true, on resize(size) => cell = size.width / 20)
+    if code.text == "" { Text(placeholder, color: color.text_muted, hidden: true) }
+    // Always empty. It takes what is typed and pasted, and has the caret.
+    TextInput(
+      id: "keys",
+      label: label,
+      value: "",
+      multiline: true,
+      caret_color: color.text,
+      width: cell * 3,
+      height: 24px,
+      offset_x: cell * min(rows.cell_of(code.caret), columns),
+      offset_y: row_height * (row - top),
+      opacity: if row >= top && row < top + count { 100% } else { 0% },
+      on change(text) => typed(text),
+      on focus => is_active = true,
+      on blur => is_active = false,
+    )
+    // Nobody can read a drawing aloud, so it says what is written in it.
+    CodeText(
+      id: "code",
+      role: .text,
+      label: code.text,
+      hidden: code.text == "",
+      lines: rows.lines.slice(top, top + count),
+      from: code.start,
+      to: code.end,
+      cell: cell,
+      width: .fill,
+      height: row_height * count,
+    )
+    // Whoever listens to the wheel keeps it from the page, so this is here only if there is more to see.
+    if count < rows.lines.count {
+      Box(
+        width: .fill,
+        height: row_height * count,
+        on wheel(w) => top = (top + (w.delta.y / row_height).round()).clamp(0, rows.lines.count - count),
+      )
+    }
+  }
+}
+
+/// Some rows of a text, and what is selected in them.
+draw CodeText(
+  lines: List<Line>,
+  from: int,
+  to: int,
+  cell: px,
+  letters: Font = font.code,
+  ink: Color = color.text,
+  marker: Color = color.selection,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    for (i, line) in lines.enumerated() {
+      let y = row_height * i
+      if from < to && from <= line.end && to > line.start {
+        let left = cell_at(line, from)
+        // A line break that is selected shows as half a cell.
+        let right = if to > line.end && line.is_whole { float(line.cells) + 0.5 } else { cell_at(line, to) }
+        canvas.fill_rect(Rect(cell * left, y, cell * (right - left), row_height), marker)
+      }
+      for (text, at) in runs(line) {
+        canvas.text(
+          text,
+          at: Point(cell * at, y + row_height / 2 + letters.size * 0.35),
+          font: letters,
+          color: ink,
+        )
+      }
+    }
+  }
+
+  func cell_at(line: Line, position: int) -> float =
+    float(line.pieces.find(p => p.at >= position)?.cell ?? line.cells)
+}
+
+/// Texts that can be drawn at once, with the cells where they start. Only those of plain letters are as wide as their cells.
+func runs(line: Line) -> List<(string, int)> {
+  var out: List<(string, int)> = []
+  var plain: List<string> = []
+  for piece in line.pieces {
+    if piece.cells == 1 && piece.text.count == 1 && piece.text.chars()[0].code < 0x250 {
+      plain.push(piece.text)
+    } else {
+      if !plain.is_empty { out.push((plain.join(""), piece.cell - plain.count)) }
+      plain = []
+      if piece.text != "\t" { out.push((piece.text, piece.cell)) }
+    }
+  }
+  if !plain.is_empty { out.push((plain.join(""), line.cells - plain.count)) }
+  return out
+}
+
+test "draws plain letters together, and everything else in its own place" {
+  let line = Rows.of("ab漢c\td", 40).lines[0]
+  expect runs(line) == [("ab", 0), ("漢", 2), ("c", 4), ("d", 8)]
+  expect runs(Rows.of("", 40).lines[0]) == []
+}

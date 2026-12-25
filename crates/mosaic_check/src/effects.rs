@@ -11,6 +11,7 @@ use mosaic_ir::{FuncId, TokenId};
 use crate::checker::Checker;
 use crate::comps::Sort;
 use crate::decl::{Needed, Owner, Source};
+use crate::painters::WHY_PURE;
 
 /// Something that code does besides giving its value, or that constants can't do.
 #[derive(Clone, Copy, Debug)]
@@ -24,8 +25,10 @@ pub(crate) struct Effect {
 pub(crate) enum EffectKind {
     /// Gives a state a new value.
     Write(Symbol),
-    /// Tells the parent, or does something with a gesture.
+    /// Tells the parent.
     Emit(Symbol),
+    /// `claim()`
+    Claim,
     /// Calls a function. What that means is known when all code has been checked.
     Call(FuncId),
     /// Calls a function value whose type allows effects.
@@ -53,7 +56,7 @@ impl EffectKind {
     fn is_certain(self) -> bool {
         matches!(
             self,
-            Self::Write(_) | Self::Emit(_) | Self::Action | Self::Wait | Self::Start
+            Self::Write(_) | Self::Emit(_) | Self::Claim | Self::Action | Self::Wait | Self::Start
         )
     }
 
@@ -123,7 +126,9 @@ impl<'a> Checker<'a> {
         self.component_effects(&does);
         self.hidden_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
-            self.function_effects(id, &does);
+            if !self.func_waits(id) {
+                self.function_effects(id, &does);
+            }
         }
         for pending in std::mem::take(&mut self.pending_unused) {
             let does_something = pending.calls.iter().any(|f| {
@@ -188,13 +193,13 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         let has_code = match info.source {
             Source::Func(ast) => ast.body.is_some(),
-            Source::Value(_) => true,
-            Source::Intrinsic | Source::None => false,
+            Source::Value(_) | Source::Version(..) | Source::Keep(_) => true,
+            Source::Intrinsic | Source::Kernel(_) | Source::None => false,
         };
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: !has_code,
+                effects: !has_code && !self.is_platform(id),
                 prints: false,
                 reads: true,
             },
@@ -203,6 +208,12 @@ impl<'a> Checker<'a> {
                 prints: false,
                 reads: needs,
             },
+            // Foreign code only runs with the program. A constant can be read there at any time.
+            Owner::Extern(_) => Does {
+                effects: needs || info.source.func().is_some_and(|ast| !ast.is_pure),
+                prints: false,
+                reads: true,
+            },
             // An `intrinsic` function of a service that has its own implementation.
             Owner::Component(comp)
                 if matches!(info.source, Source::Func(_))
@@ -210,7 +221,7 @@ impl<'a> Checker<'a> {
                     && matches!(self.comps[comp].sort, Sort::Service(_)) =>
             {
                 Does {
-                    effects: true,
+                    effects: !self.is_platform(id),
                     prints: false,
                     reads: true,
                 }
@@ -228,13 +239,23 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.
+    fn is_platform(&self, id: FuncId) -> bool {
+        self.is_std_func(id) && self.program.funcs[id].name == "system.platform"
+    }
+
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
-    fn must_be_pure(&self, id: FuncId) -> bool {
+    pub fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
-        matches!(
-            info.owner,
-            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
-        ) && info.needs.is_none()
+        match info.owner {
+            Owner::Module
+            | Owner::Extend(_)
+            | Owner::Trait(_)
+            | Owner::Condition(_)
+            | Owner::Theme(_) => info.needs.is_none(),
+            Owner::Component(_) => self.is_in_drawing(id) && !self.promises_effects(id),
+            _ => false,
+        }
     }
 
     fn hidden_effects(&mut self, does: &[Does]) {
@@ -243,10 +264,17 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let is_lambda = self.funcs[passed.func].owner == Owner::Made;
+            let text = self.text(passed.span);
+            // An event is a function of its own, too.
+            let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
             let mut diagnostic = Diagnostic::error(
                 "effect.hidden",
                 passed.span,
-                if is_lambda {
+                if is_lambda && is_name {
+                    format!(
+                        "`{text}` has effects, and the type that is expected here is for functions without"
+                    )
+                } else if is_lambda {
                     "this lambda has effects, and the type that is expected here is for functions without".to_string()
                 } else {
                     format!(
@@ -263,6 +291,7 @@ impl<'a> Checker<'a> {
                         self.func_name(to)
                     ));
                 }
+                None if self.has_canvas(passed.func) => diagnostic = diagnostic.note(WHY_PURE),
                 None => {
                     diagnostic = diagnostic
                         .note("only the types `(…) -> void` and `async (…) -> T` allow effects");
@@ -330,6 +359,7 @@ impl<'a> Checker<'a> {
                     | Owner::Extend(_)
                     | Owner::Trait(_)
                     | Owner::Condition(_)
+                    | Owner::Theme(_)
                     | Owner::Component(_)
             )
         {
@@ -340,7 +370,7 @@ impl<'a> Checker<'a> {
         if self.missing_needs(id, &calls) {
             return;
         }
-        self.unused_needs(id);
+        self.unused_needs(id, does);
         if !self.must_be_pure(id) {
             return;
         }
@@ -355,6 +385,17 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note("the condition of a refinement type must be pure");
             }
             (_, Source::Value(_)) => diagnostic = diagnostic.note("a computed value must be pure"),
+            (_, Source::Version(..)) => diagnostic = diagnostic.note("a kernel must be pure"),
+            (_, Source::Keep(_)) => {
+                diagnostic.code = "kernel.keep";
+                diagnostic = diagnostic
+                    .note("`keep if` compares what was measured, `self.speedup`, with constants");
+            }
+            (Owner::Component(comp), _) => {
+                diagnostic = diagnostic.note(self.why_pure_drawing(comp));
+            }
+            // With `needs`, nothing that paints could call it.
+            _ if self.has_canvas(id) => diagnostic = diagnostic.note(WHY_PURE),
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(
@@ -451,6 +492,18 @@ impl<'a> Checker<'a> {
         let is_code = matches!(self.funcs[id].source, Source::Func(_));
         let owner = self.funcs[id].owner;
         let first = missing.first().map(|m| (m.2, m.3));
+        // It may have it by a name that is still unknown, which is reported.
+        let needs = self.funcs[id].needs.iter().flatten();
+        let mut unknown: Vec<Symbol> = needs
+            .filter(|n| n.what == Needed::Error)
+            .map(|n| n.name.name)
+            .collect();
+        if let Owner::Component(comp) = owner {
+            let consumed = self.comps[comp].consumed.iter();
+            let consumed = consumed.filter(|c| c.what == Needed::Error);
+            unknown.extend(consumed.map(|c| c.name.name));
+        }
+        missing.retain(|m| !unknown.contains(&m.1));
         if let Owner::Component(comp) = owner {
             // Adding what was reported before cures this too.
             missing.retain(|m| self.comps[comp].missing.insert(m.1));
@@ -491,7 +544,7 @@ impl<'a> Checker<'a> {
         true
     }
 
-    fn unused_needs(&mut self, id: FuncId) {
+    fn unused_needs(&mut self, id: FuncId, does: &[Does]) {
         let info = &self.funcs[id];
         let Source::Func(ast) = info.source else {
             return;
@@ -506,6 +559,14 @@ impl<'a> Checker<'a> {
             return;
         }
         let needs = info.needs.clone().unwrap_or_default();
+        let effects = &info.effects;
+        // An empty `needs` allows effects without a service.
+        let keep = !matches!(info.owner, Owner::Component(_))
+            && effects.iter().any(|e| self.is_effect(e, does));
+        let whole = match (keep, needs.len()) {
+            (false, 1) => ast.needs_span.and_then(|span| self.without_needs(span)),
+            _ => None,
+        };
         for (i, need) in needs.iter().enumerate().filter(|(_, n)| !n.used) {
             let name = need.name;
             let span = match (needs.get(i + 1), i.checked_sub(1).map(|b| &needs[b])) {
@@ -513,7 +574,7 @@ impl<'a> Checker<'a> {
                 (None, Some(before)) => {
                     Span::new(name.span.file, before.name.span.end, name.span.end)
                 }
-                (None, None) => name.span,
+                (None, None) => whole.unwrap_or(name.span),
             };
             self.report(
                 Diagnostic::warning(
@@ -529,6 +590,17 @@ impl<'a> Checker<'a> {
                 ),
             );
         }
+    }
+
+    /// What to remove so that a function has no `needs`: also the space before it.
+    fn without_needs(&self, needs: Span) -> Option<Span> {
+        let text = &self.project.sources.file(needs.file).text;
+        let inside = &text[needs.start as usize..needs.end as usize];
+        if inside.contains("//") || inside.contains("/*") {
+            return None;
+        }
+        let before = text[..needs.start as usize].trim_end().len() as u32;
+        Some(Span::new(needs.file, before, needs.end))
     }
 
     /// Adds names to the `needs` of a function, or `needs { }` if there are none to add.
@@ -578,6 +650,7 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Write(_) => "changes a state",
         EffectKind::Emit(_) => "sends an event",
+        EffectKind::Claim => "claims a press",
         EffectKind::Action => "calls a function value that can have effects",
         EffectKind::Wait => "waits",
         EffectKind::Start => "starts a task",

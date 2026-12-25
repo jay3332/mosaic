@@ -9,6 +9,7 @@ reads cells (`x.count`), writes them (`x.set(count=1)`), sends events (`x.emit("
 """
 
 import math
+import weakref
 from dataclasses import dataclass, field, fields, is_dataclass
 from types import GeneratorType
 
@@ -216,8 +217,9 @@ class Instance(Frame):
         self.blocks = []  # live block instances of its blocks, wherever they are shown
         self.links, self.asked, self.inputs, self.runs = {}, set(), {}, {}
         self.watches, self.tasks, self.finished_mounts = [], [], []
-        self.width, self.known, self.sized = Cell("self.width"), False, False
-        self.room = 0  # what its place in the parent offers, for the time in which it has no root view
+        self.width, self.height = Cell("self.width"), Cell("self.height")
+        self.known, self.sized = False, False  # whether it has a size, and whether it was told another one in this frame
+        self.room = 0  # the width that its place in the parent offers, for the time in which it has no root view
         self.late = set()  # `async computed`s that wait for the size
         self.reactions = []  # that set its properties
 
@@ -226,7 +228,7 @@ class SceneNode:
     def __init__(self, decl, frame):
         self.decl, self.frame = decl, frame
         self.values, self.contents, self.reactions = {}, [], []
-        self.gone, self.width, self.sent_width, self.sized = False, None, None, False
+        self.gone, self.size, self.sent_size, self.sized = False, None, None, False
 
 
 class Spot:
@@ -292,6 +294,13 @@ class X:
         width = self._m.read(i.width)
         return width if i.known else self._m.read(self._m.window)
 
+    @property
+    def height(self):
+        """`self.height`, in the same way."""
+        i = self._frame.inst
+        height = self._m.read(i.height)
+        return height if i.known else self._m.read(self._m.window_height)
+
     def use(self, name):
         i = self._frame.inst
         return Service(self._m, i.links.get(name) or self._m.service(i.scope, name))
@@ -326,7 +335,14 @@ class Service:
     def __getattr__(self, name):
         func = self._inst.comp.funcs.get(name)
         x = X(self._m, self._inst)
-        return (lambda *args: func(x, *args)) if func else getattr(x, name)
+
+        def call(*args):
+            result = func(x, *args)
+            if isinstance(result, GeneratorType):
+                self._m.homes[result] = self._inst
+            return result
+
+        return call if func else getattr(x, name)
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -341,15 +357,16 @@ class Machine:
         self.input = []
         self.trace, self.frames, self.stopped = [], [], None
         self.tracking, self.running = [], []
+        self.homes = weakref.WeakKeyDictionary()  # of calls of async functions of services: the instance
         self.fresh = []  # instances and nodes that wait for their first layout
         self.clock = Clock(self)
         self.defaults = {"clock": self.clock.comp, **(defaults or {})}
-        self.window = Cell("window.width", 1280)
+        self.window, self.window_height = Cell("window.width", 1280), Cell("window.height", 800)
         self.services, self.windows = [], []  # the top of the tree, in this order
         self.base = Scope(None, {})  # default implementations, made when needed
         self.root = Scope(self.base, {})  # what `app` or `with` provides
         self.painted, self.appeared, self.there = None, set(), set()
-        self.sizes = {}  # which components use their size
+        self.sides = {}  # which sides of their size components use
         self.phase = "quiet"
 
     # Cells ----------------------------------------------------------------------------------------------------------
@@ -396,10 +413,10 @@ class Machine:
         return not i.known and any(self.needs_size(i, code) for code in codes)
 
     def needs_size(self, i, code, seen=()):
-        """Its text has `x.width`, or the name of a computed value or function of the component whose text does."""
+        """Its text has `x.width` or `x.height`, or the name of a computed value or function of the component whose text does."""
         names = names_in(code)
         others = {n: c for n, c in {**i.comp.computed, **i.comp.funcs}.items() if n in names and n not in seen}
-        return "width" in names or any(self.needs_size(i, c, (*seen, n)) for n, c in others.items())
+        return bool(names & {"width", "height"}) or any(self.needs_size(i, c, (*seen, n)) for n, c in others.items())
 
     # Running code ---------------------------------------------------------------------------------------------------
 
@@ -413,7 +430,10 @@ class Machine:
         return result
 
     def start(self, owner, code, told=None, mount=False):
-        """T-Start: a task that belongs to an instance runs at once, up to its first wait."""
+        """T-Start: a task runs at once, up to its first wait. It belongs to the instance whose function it runs, which is `owner` unless the
+        function is one of a service. An `async computed`, which is told the result, awaits its call and so owns it in any case."""
+        home = self.homes.get(code) if isinstance(code, GeneratorType) and not told else None
+        owner = home or owner
         t = Task(owner, code)
         t.told, t.kept = told, [] if mount else None
         owner.tasks.append(t)
@@ -889,7 +909,7 @@ class Machine:
 
     def frame_is_needed(self):
         self.layout()
-        waits = any(self.told_width(x) != self.new_width(x) for x in self.measured())
+        waits = any(self.has_new_size(x) for x in self.measured())
         new = any(n not in self.appeared for w in self.windows for n in self.all_nodes(w))  # also if it looks like what was there
         return bool(self.painted != self.picture() or self.fresh or waits or new) and not self.stopped
 
@@ -921,26 +941,31 @@ class Machine:
         self.trace.append(f"stops: {code}")
 
     def layout(self):
-        """Enough of chapter 11 to have widths that depend on each other: a node is as wide as `width` says, or fills its parent."""
+        """Enough of chapter 11 to have sizes that depend on each other: a node is as wide as `width` says, or fills its parent. What is in
+        it is one below the other, and it is as high as `height` says, or as all of that."""
 
         def place(x, width):
+            high = 0
             for item in x.contents:
                 if isinstance(item, SceneNode):
-                    item.width = item.values.get("width") or width
-                    place(item, item.width - 2 * (item.values.get("pad") or 0))
+                    wide, pad = item.values.get("width") or width, item.values.get("pad") or 0
+                    inside = place(item, wide - 2 * pad) + 2 * pad
+                    item.size = (wide, item.values.get("height") or inside)
+                    high += item.size[1]
                 else:
                     item.room = width
-                    place(item, width)
+                    high += place(item, width)
+            return high
 
         for w in self.windows:
             w.room = self.window.value
             place(w, w.room)
 
-    def root_width(self, i):
-        """The width of the root view, or of the box that stands in for it while it waits for this very size."""
+    def root_size(self, i):
+        """The size of the root view, or of the box that stands in for it while it waits for this very size."""
         root = next(self.all_nodes(i), None)
         waits = not i.known and any(r.waits is i for r in self.view_code(i))
-        return root.width if root else i.room if waits else self.told_width(i)  # without a view it keeps the size that it had
+        return root.size if root else (i.room, 0) if waits else self.told_size(i)  # without a view it keeps the size that it had
 
     def all_nodes(self, x):
         for item in x.contents:
@@ -955,34 +980,44 @@ class Machine:
                 yield x
 
     def uses_size(self, comp):
-        """`x.width` stands somewhere in the component."""
-        if comp.name not in self.sizes:
-            self.sizes[comp.name] = any("width" in names_in(code) for code in codes_in(comp))
-        return self.sizes[comp.name]
+        """Which of `x.width` and `x.height` stand somewhere in the component."""
+        if comp.name not in self.sides:
+            self.sides[comp.name] = {side for code in codes_in(comp) for side in names_in(code) & {"width", "height"}}
+        return self.sides[comp.name]
+
+    def has_new_size(self, x):
+        """Only the sides that an instance uses count. A node that listens to `resize` hears of both."""
+        old, new = self.told_size(x), self.new_size(x)
+        if old is None or new is None:
+            return old != new
+        sides = self.uses_size(x.comp) if isinstance(x, Instance) else {"width", "height"}
+        return any(old[at] != new[at] for at, side in enumerate(("width", "height")) if side in sides)
 
     def resized(self):
         """Those with another size than they were told, and that weren't told one in this frame, not counting their first."""
-        return [x for x in self.measured() if not x.sized and self.told_width(x) != self.new_width(x)]
+        return [x for x in self.measured() if not x.sized and self.has_new_size(x)]
 
-    def told_width(self, x):
-        return (x.width.value if x.known else None) if isinstance(x, Instance) else x.sent_width
+    def told_size(self, x):
+        return ((x.width.value, x.height.value) if x.known else None) if isinstance(x, Instance) else x.sent_size
 
-    def new_width(self, x):
-        return self.root_width(x) if isinstance(x, Instance) else x.width
+    def new_size(self, x):
+        return self.root_size(x) if isinstance(x, Instance) else x.size
 
     def give_sizes(self):
         found = self.resized()
         for x in found:
-            x.sized = self.told_width(x) is not None
+            x.sized = self.told_size(x) is not None
         for i in [x for x in found if isinstance(x, Instance)]:
-            i.width.set(self.root_width(i))
+            width, height = self.root_size(i)
+            i.width.set(width)
+            i.height.set(height)
             i.known = True
         for w in [w for i in found if isinstance(i, Instance) for w in i.watches if w.waits]:
             w.known = self.evaluate(w)
         for n in found:
             if isinstance(n, SceneNode):
-                n.sent_width = n.width
-                self.call(X(self, n.frame), n.decl.on["resize"], n.width)
+                n.sent_size = n.size
+                self.call(X(self, n.frame), n.decl.on["resize"], n.size[0])
 
     def mount(self):
         order = [x for w in self.services + self.windows for x in self.all_in_order(w)]
@@ -1000,12 +1035,12 @@ class Machine:
             yield from self.all_in_order(item)
 
     def picture(self):
-        """What a frame shows: the nodes with what they were given, and their width."""
+        """What a frame shows: the nodes with what they were given, and their size."""
 
         def of(x):
             for item in x.contents:
                 if isinstance(item, SceneNode):
-                    yield (item.decl.kind, *sorted(item.values.items()), ("width*", item.width), *of(item))
+                    yield (item.decl.kind, *sorted(item.values.items()), ("size*", item.size), *of(item))
                 else:
                     yield from of(item)
 
@@ -1057,8 +1092,12 @@ class Machine:
             self.operations.remove(op)
             self.turn(lambda: self.resume(op.task, result))
 
-    def resize(self, width):
-        self.turn(lambda: self.window.set(width))
+    def resize(self, width, height=None):
+        def change():
+            self.window.set(width)
+            self.window_height.set(self.window_height.value if height is None else height)
+
+        self.turn(change)
 
     def wake(self, clock, time):
         """Timers that are due: each is a turn. Those that these turns make wait for the next moment."""

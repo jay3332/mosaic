@@ -1,0 +1,78 @@
+//! What travels to the server and back, as it writes it. The data that lies in the app has the same form.
+//! Everything that reads gives `none` for a text that can't be understood.
+
+import dates.{DateRange}
+import json
+import models.{Activity, BookingSummary, Destination, User}
+
+/// Names of the server, and those of the fields here. `json` takes the names of a struct as they are.
+const names = [
+  ("knownFor", "known_for"),
+  ("locationName", "location_name"),
+  ("timeOfDay", "time_of_day"),
+  ("familyFriendly", "family_friendly"),
+  ("destinationRef", "destination_ref"),
+  ("activitiesRef", "activities_ref"),
+  ("startDate", "start_date"),
+  ("endDate", "end_date"),
+  ("userId", "user_id"),
+]
+
+/// JSON of the server with the names of the fields here. In a JSON text, `"knownFor":` with both quotes can only be a name, because a
+/// quote inside of a text has a backslash before it.
+export func from_server(text: string) -> string =
+  names.fold(text, (t, name) => t.replace("\"${name.0}\":", with: "\"${name.1}\":"))
+
+export func to_server(text: string) -> string =
+  names.fold(text, (t, name) => t.replace("\"${name.1}\":", with: "\"${name.0}\":"))
+
+/// A booking as the server keeps it. It has the name of the destination and not what belongs to it.
+export struct BookingEntry {
+  /// Given by the server.
+  id: int? = none
+  name: string
+  start_date: string
+  end_date: string
+  destination_ref: string
+  activities_ref: List<string>
+
+  computed dates: DateRange? = if let first = read_date(start_date), let last = read_date(end_date) {
+    DateRange(first, end: last)
+  } else {
+    none
+  }
+
+  computed summary: BookingSummary? =
+    if let number = id, let days = dates { BookingSummary(number, name: name, dates: days) } else { none }
+}
+
+/// What somebody gets who has signed in.
+export struct Pass { token: string, user_id: string }
+
+struct ContinentEntry { name: string }
+
+func read<T: Codable>(text: string) -> T? = json.decode<T>(from_server(text)).value
+
+export func read_continents(text: string) -> List<string>? =
+  read<List<ContinentEntry>>(text)?.map(c => c.name)
+
+export func read_destinations(text: string) -> List<Destination>? = read(text)
+
+export func read_activities(text: string) -> List<Activity>? = read(text)
+
+export func read_user(text: string) -> User? = read(text)
+
+export func read_pass(text: string) -> Pass? = read(text)
+
+export func read_booking(text: string) -> BookingEntry? = read(text)
+
+export func read_bookings(text: string) -> List<BookingSummary>? {
+  let entries = read<List<BookingEntry>>(text)?
+  let known = entries.compact_map(b => b.summary)
+  return if known.count == entries.count { known } else { none }
+}
+
+/// Reads the day of `2024-07-20T00:00:00.000`. The server writes days as midnight without saying where.
+func read_date(text: string) -> Date? = Date.parse(text.slice(0, 10))
+
+export func write_date(date: Date) -> string = "${date.iso}T00:00:00.000"

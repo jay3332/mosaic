@@ -22,19 +22,6 @@ const NATIVE: &[(&str, &str)] = &[
 
 /// Intrinsics that are one call of a helper.
 const HELPERS: &[(&str, &str, Shape)] = &[
-    ("wrapping_add", "mo_wrapping_add", Shape::Int(IntTy::I32)),
-    ("wrapping_sub", "mo_wrapping_sub", Shape::Int(IntTy::I32)),
-    ("wrapping_mul", "mo_wrapping_mul", Shape::Int(IntTy::I32)),
-    (
-        "saturating_add",
-        "mo_saturating_add",
-        Shape::Int(IntTy::I32),
-    ),
-    (
-        "saturating_sub",
-        "mo_saturating_sub",
-        Shape::Int(IntTy::I32),
-    ),
     ("float.sqrt", "native_sqrt", Shape::Float),
     ("float.floored", "native_floor", Shape::Float),
     ("color.from_channels", "mo_from_channels", Shape::Color),
@@ -87,6 +74,37 @@ impl<'a> Body<'a, '_> {
         }
     }
 
+    /// `wrapping_add` and the others like it. Numbers with less than 32 bits are an `int` in a shader.
+    fn fitting(&mut self, name: &str, a: &Val, b: &Val) -> Val {
+        let Shape::Int(ty) = a.shape else {
+            return Val::error();
+        };
+        let args = [a.clone(), b.clone()];
+        let of = |text: String| Val::of(text, a.shape, &[a, b]);
+        let symbol = match name.rsplit('_').next() {
+            Some("add") => "+",
+            Some("sub") => "-",
+            _ => "*",
+        };
+        match (ty, name.starts_with("wrapping")) {
+            (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
+            (IntTy::U32, true) => of(format!("({} {symbol} {})", a.text, b.text)),
+            (IntTy::U32, false) => of(call_text(&format!("mo_{name}_uint"), &args)),
+            // The upper bits don't count.
+            (_, true) => {
+                let value = of(call_text(&format!("mo_{name}"), &args));
+                self.wrapped(value, ty)
+            }
+            (_, false) => {
+                let (least, most) = ty.range();
+                of(format!(
+                    "mo_clamp(({} {symbol} {}), {least}, {most})",
+                    a.text, b.text
+                ))
+            }
+        }
+    }
+
     fn intrinsic(&mut self, name: &str, args: Vec<Val>) -> Val {
         let name = intrinsics::normalized(name);
         let all: Vec<_> = args.iter().collect();
@@ -107,6 +125,11 @@ impl<'a> Body<'a, '_> {
                 let text = format!("mo_whole(RUN, {helper}({}), {site})", x.text);
                 self.pin(Val::new(text, INT))
             }
+            (
+                "wrapping_add" | "wrapping_sub" | "wrapping_mul" | "saturating_add"
+                | "saturating_sub",
+                [a, b],
+            ) => self.fitting(&name, a, b),
             ("uint8.clamped", [x]) => {
                 Val::of(format!("mo_clamp({}, 0, 255)", x.text), Shape::Int(IntTy::U8), &all)
             }
@@ -118,6 +141,16 @@ impl<'a> Body<'a, '_> {
                     _ => 0,
                 };
                 Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+            }
+            ("layer.at", [_, at]) => {
+                let fields: Vec<_> = (0..2)
+                    .filter_map(|i| Some(self.cx.shapes.field(at.shape, i)?.0.to_owned()))
+                    .collect();
+                let [x, y] = &fields[..] else {
+                    return Val::error();
+                };
+                let text = format!("mo_behind(RUN, {0}.{x}, {0}.{y})", at.text);
+                self.pin(Val::new(text, Shape::Color))
             }
             ("list.at", [list, position]) => self.item(list.clone(), position),
             ("list.count", [list]) => match self.cx.shapes.as_list(list.shape) {

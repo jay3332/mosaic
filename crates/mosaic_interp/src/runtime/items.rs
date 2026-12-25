@@ -1,6 +1,8 @@
 //! The blocks of a `for`: which item has which block, and the few that a lazy column needs.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::iter::successors;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -10,9 +12,89 @@ use super::{Runtime, Warning};
 use crate::context::Outside;
 use crate::instance::Scope;
 use crate::plan::{ForPlan, Matching, Quick, ViewPlan};
-use crate::value::{hash, same_key};
+use crate::value::{hash, room_for, same_key};
 use crate::views::{Item, Items, Lazy, NodeView, Place};
 use crate::{Trap, Value};
+
+/// For each new key the place of the old one that is the same. The first of several equal ones belongs to the first, and so on. With `asks`,
+/// it is also found out whether some of the new ones are equal, unless nothing has changed.
+fn pair(old: &[Value], new: &[Value], asks: bool) -> (Vec<Option<usize>>, bool) {
+    let same = old.iter().zip(new);
+    let same = same.take_while(|(old, new)| same_key(old, new)).count();
+    let mut found: Vec<Option<usize>> =
+        (0..new.len()).map(|at| (at < same).then_some(at)).collect();
+    let mut is_twice = false;
+    if same == old.len() && same == new.len() {
+        return (found, is_twice);
+    }
+    // The first place with each hash, and for each place the next one with the same hash.
+    let mut first = HashMap::with_capacity_and_hasher(new.len(), Spread::default());
+    let mut next = vec![NOWHERE; new.len()];
+    for (at, key) in new.iter().enumerate().rev() {
+        if let Some(after) = first.insert(hash(key), at as u32) {
+            next[at] = after;
+            is_twice =
+                is_twice || asks && chain(&next, after).any(|other| same_key(&new[other], key));
+        }
+    }
+    for (at, key) in old.iter().enumerate() {
+        let Some(start) = first.get_mut(&hash(key)) else {
+            continue;
+        };
+        let mut before = None;
+        let place = chain(&next, *start).find(|place| {
+            let is_same = same_key(&new[*place], key);
+            if !is_same {
+                before = Some(*place);
+            }
+            is_same
+        });
+        let Some(place) = place else { continue };
+        found[place] = Some(at);
+        // Nothing else gets it.
+        match before {
+            Some(before) => next[before] = next[place],
+            None => *start = next[place],
+        }
+    }
+    (found, is_twice)
+}
+
+/// In place of the next one with the same hash, when there is none.
+const NOWHERE: u32 = u32::MAX;
+
+/// The places that follow each other from the first one on.
+fn chain(next: &[u32], first: u32) -> impl Iterator<Item = usize> + '_ {
+    let at = |place: u32| (place != NOWHERE).then_some(place as usize);
+    successors(at(first), move |place| at(next[*place]))
+}
+
+/// For numbers as keys that nobody chooses to be slow: hashes and the numbers of nodes.
+pub(super) type Spread = BuildHasherDefault<Hashed>;
+
+#[derive(Default)]
+pub(super) struct Hashed(u64);
+
+impl Hasher for Hashed {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.write_u64(u64::from(*byte) ^ self.0);
+        }
+    }
+
+    fn write_u32(&mut self, number: u32) {
+        self.write_u64(u64::from(number));
+    }
+
+    fn write_u64(&mut self, number: u64) {
+        let product = u128::from(number) * 0x9e37_79b9_7f4a_7c15;
+        self.0 = (product as u64) ^ (product >> 64) as u64;
+    }
+}
 
 impl Runtime {
     /// Gives names to the parts of a value, in a block without views. False if the pattern doesn't match.
@@ -50,14 +132,26 @@ impl Runtime {
         let value = self.run_part(&plan.items, Some(scope), None)?;
         if let Some(without_end) = plan.range {
             let ends = value.as_struct();
+            if let Value::UInt64(from) = ends[0] {
+                let to = ends[1].as_uint64();
+                let last = if without_end {
+                    to.checked_sub(1)
+                } else {
+                    Some(to)
+                };
+                return Ok(
+                    last.map_or_else(Vec::new, |last| (from..=last).map(Value::UInt64).collect())
+                );
+            }
             let (from, to) = (ends[0].as_int(), ends[1].as_int());
-            return Ok((from..if without_end {
+            let items = from..if without_end {
                 to
             } else {
                 to.saturating_add(1)
-            })
-                .map(Value::Int)
-                .collect());
+            };
+            let count = usize::try_from(items.end.saturating_sub(items.start)).unwrap_or(0);
+            room_for(count, size_of::<Value>()).map_err(|trap| trap.at(plan.span))?;
+            return Ok(items.map(Value::Int).collect());
         }
         Ok(match value {
             Value::List(list) => list.iter().collect(),
@@ -215,32 +309,17 @@ impl Runtime {
         self.remove_items(&[Item::For(Box::new(gone))], place.window)
     }
 
-    /// For each new key the place of the old one that is the same. The first of several equal ones belongs to the first, and so on.
+    /// For each new key the place of the old one that is the same, and a warning if there are equal ones.
     fn matches(&mut self, plan: &ForPlan, old: &[Value], new: &[Value]) -> Vec<Option<usize>> {
-        if old.len() == new.len() && old.iter().zip(new).all(|(old, new)| same_key(old, new)) {
-            return (0..new.len()).map(Some).collect();
-        }
-        let mut places: HashMap<u32, VecDeque<usize>> = HashMap::with_capacity(new.len());
-        for (at, key) in new.iter().enumerate() {
-            let same = places.entry(hash(key)).or_default();
-            if !plan.warned.get() && same.iter().any(|other| same_key(&new[*other], key)) {
-                plan.warned.set(true);
-                let message = "two items of this `for` have the same key, so what belongs to which may change";
-                self.warn(Warning {
-                    message: message.to_owned(),
-                    span: plan.span,
-                });
-            }
-            same.push_back(at);
-        }
-        let mut found = vec![None; new.len()];
-        for (at, key) in old.iter().enumerate() {
-            if let Some(same) = places.get_mut(&hash(key))
-                && let Some(first) = same.iter().position(|other| same_key(&new[*other], key))
-                && let Some(place) = same.remove(first)
-            {
-                found[place] = Some(at);
-            }
+        let (found, is_twice) = pair(old, new, !plan.warned.get());
+        if is_twice {
+            plan.warned.set(true);
+            let message =
+                "two items of this `for` have the same key, so what belongs to which may change";
+            self.warn(Warning {
+                message: message.to_owned(),
+                span: plan.span,
+            });
         }
         found
     }
@@ -322,15 +401,18 @@ impl Runtime {
         }
         let lazy = items.lazy.as_mut().expect("the column is lazy");
         (lazy.places, items.blocks) = stay.into_iter().unzip();
+        // Some may have changed places, and one that has the focus stays, wherever it is now.
+        let places = lazy.places.iter().map(|at| *at as u32);
+        self.scene_of(place.window).name_items(node, places);
         place.moved.set(true);
         Ok(())
     }
 
     /// Makes exactly these items of a lazy column exist.
-    pub(super) fn lazy_range(
+    pub(super) fn lazy_ranges(
         &mut self,
         view: &Rc<NodeView>,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         window: u32,
     ) -> Result<(), Trap> {
         let Some(node) = view.plan.clone() else {
@@ -345,7 +427,7 @@ impl Runtime {
         let mut children = view.children.take();
         let result = match &mut children[..] {
             [Item::For(items)] if items.lazy.is_some() => {
-                self.make_range(plan, items, range, &view.scope, &place)
+                self.make_ranges(plan, items, ranges, &view.scope, &place)
             }
             _ => Ok(()),
         };
@@ -357,31 +439,35 @@ impl Runtime {
         result
     }
 
-    fn make_range(
+    fn make_ranges(
         &mut self,
         plan: &ForPlan,
         items: &mut Items,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         scope: &Rc<Scope>,
         place: &Place,
     ) -> Result<(), Trap> {
         let lazy = items.lazy.as_mut().expect("the column is lazy");
-        let range = range.start as usize..(range.end as usize).min(lazy.values.len());
+        let count = lazy.values.len();
+        let wanted = |at: &usize| {
+            let holds = |range: &Range<u32>| range.contains(&(*at as u32));
+            ranges.iter().any(holds)
+        };
         let places = std::mem::take(&mut lazy.places);
         let blocks = std::mem::take(&mut items.blocks);
         let kept: Vec<Option<usize>> = places
             .iter()
             .enumerate()
-            .map(|(i, at)| range.contains(at).then_some(i))
+            .map(|(i, at)| wanted(at).then_some(i))
             .collect();
         self.remove_others(&blocks, &kept, place)?;
-        let wanted = range.clone();
         let mut old = places
             .into_iter()
             .zip(blocks)
-            .filter(|(at, _)| wanted.contains(at))
+            .filter(|(at, _)| wanted(at))
             .peekable();
-        for at in range {
+        let all = ranges.iter().cloned().flatten().map(|at| at as usize);
+        for at in all.take_while(|at| *at < count) {
             let block = match old.next_if(|(place, _)| *place == at) {
                 Some((_, block)) => block,
                 None => {
@@ -468,5 +554,43 @@ impl Runtime {
                 node,
             }),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pair;
+    use crate::Value;
+
+    /// The same as [`pair`], in the simplest way.
+    fn looked_for(old: &[i64], new: &[i64]) -> (Vec<Option<usize>>, bool) {
+        let mut found = vec![None; new.len()];
+        for (at, key) in old.iter().enumerate() {
+            let place = (0..new.len()).find(|place| new[*place] == *key && found[*place].is_none());
+            if let Some(place) = place {
+                found[place] = Some(at);
+            }
+        }
+        let is_twice = (1..new.len()).any(|at| new[..at].contains(&new[at]));
+        (found, is_twice && old != new)
+    }
+
+    #[test]
+    fn equal_keys_belong_together() {
+        let mut state = 1u64;
+        let mut below = |n: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % n
+        };
+        for _ in 0..20_000 {
+            let kinds = 1 + below(12);
+            let mut list = || -> Vec<i64> { (0..below(9)).map(|_| below(kinds) as i64).collect() };
+            let (old, new) = (list(), list());
+            let values = |list: &[i64]| list.iter().map(|key| Value::Int(*key)).collect::<Vec<_>>();
+            let paired = pair(&values(&old), &values(&new), true);
+            assert_eq!(paired, looked_for(&old, &new), "{old:?} to {new:?}");
+        }
     }
 }

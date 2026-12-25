@@ -145,6 +145,14 @@ impl Table {
         }
     }
 
+    /// Gives back memory that is only needed for making tables, which this one was the last time.
+    #[cfg(feature = "webp")]
+    pub fn finished(mut self) -> Table {
+        self.sorted = Vec::new();
+        self.entries.shrink_to_fit();
+        self
+    }
+
     /// Makes the table for a code given by its lengths, which are at most 15. `entry` says what a symbol means; 0 stands
     /// for one that must not appear. Returns whether every sequence of bits is a code.
     pub fn build(&mut self, lens: &[u8], entry: fn(u32) -> u32) -> Result<bool, Error> {

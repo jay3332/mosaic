@@ -1,0 +1,119 @@
+//! What readers say below an article.
+
+import api.{delete_comment, outbox, post_comment, submit}
+import forms.{Problem, problems_of}
+import models.{Comment, Cred, Slug, picture}
+import people.{Byline}
+import places.{Place}
+import session.{session}
+import waiting.{Loaded}
+
+export component Comments {
+  property slug: Slug
+  property found: List<Comment>?
+  property failed: bool
+  event retry()
+
+  Column(role: .region, label: "Comments", gap: space.xl) {
+    Heading("Comments", level: 2)
+    // The field for a new one comes with the others: what somebody wants to say may have been said already.
+    Loaded<List<Comment>>(
+      found,
+      failed: failed,
+      what: "comments",
+      rows: 4,
+      on retry => retry(),
+      view: list => CommentList(slug, loaded: list),
+    )
+  }
+}
+
+component CommentList {
+  property slug: Slug
+  property loaded: List<Comment>
+  consume outbox
+  consume session
+  consume toasts
+  state list = loaded
+  watch loaded { list = loaded }
+
+  func delete(comment: Comment, cred: Cred) {
+    submit(delete_comment(slug, id: comment.id, cred: cred), done: answer => match answer {
+      case ok(_) => list = list.filter(c => c.id != comment.id)
+      case error(_) => toasts.show("The comment couldn't be deleted.", tone: .danger)
+    })
+  }
+
+  Column(gap: space.lg) {
+    if let cred = session.cred {
+      NewComment(slug, cred: cred, on posted(comment) => list = [comment].concat(list))
+    } else {
+      Flow(gap: space.xs, font: font.body, color: color.text_muted) {
+        Link("Sign in", href: Place.sign_in.path)
+        Text("or")
+        Link("sign up", href: Place.sign_up.path)
+        Text("to comment.")
+      }
+    }
+    Column(role: .list, label: "Comments") {
+      for comment in list key comment.id {
+        Column(role: .list_item, gap: space.md, pad_y: space.lg, border_top: Border(color.line)) {
+          Row(gap: space.md) {
+            Byline(comment.author, date: comment.created, fill: true, min_width: 0px)
+            if comment.author.bond is .me, let cred = session.cred {
+              IconButton(icon: .trash, label: "Delete Comment", on click => delete(comment, cred))
+            }
+          }
+          // Only the words, without Markdown.
+          Text(comment.body, selectable: true)
+        }
+      }
+    }
+  }
+}
+
+component NewComment {
+  property slug: Slug
+  property cred: Cred
+  event posted(comment: Comment)
+  consume outbox
+  consume session
+  state text = ""
+  state sending = false
+  state problems: List<Problem> = []
+
+  func send() {
+    // An empty comment isn't a mistake that somebody has to be told about.
+    let body = text.trim()
+    if sending || body == "" { return }
+    sending = true
+    problems = []
+    submit(post_comment(slug, body: body, cred: cred), done: answer => {
+      sending = false
+      match answer {
+        case ok(comment) {
+          text = ""
+          posted(comment)
+        }
+        // The words stay, so that they can be sent again.
+        case error(e) => problems = problems_of(e)
+      }
+    })
+  }
+
+  Column(gap: space.md) {
+    TextArea(
+      label: "Your comment",
+      hide_label: true,
+      placeholder: "Write a comment...",
+      value: bind text,
+      rows: 3,
+      disabled: sending,
+      error: problems.map(p => p.text.capitalized()).join(" "),
+    )
+    Row(justify: .between) {
+      Avatar(name: cred.username.text, photo: picture(session.viewer?.avatar), hidden: true)
+      Button(use Primary, busy: sending, on click => send()) { "Post Comment" }
+    }
+  }
+}

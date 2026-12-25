@@ -1,6 +1,6 @@
 //! What goes in and what comes out.
 
-use mosaic_base::{SourceMap, Span, Symbol};
+use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
 use crate::code::{Facts, Gen, Missing};
@@ -93,7 +93,8 @@ pub struct File {
 pub struct Output {
     /// The files, the first of which is the script.
     pub files: Vec<File>,
-    /// Packages and files of others that the script imports, by `import * as x from "source"`.
+    /// Packages and files of others that the script imports, by `import * as x from "source"`. They aren't part of the files. Their versions stand in
+    /// the `externs` of the program.
     pub packages: Vec<Symbol>,
 }
 
@@ -111,6 +112,12 @@ impl Output {
     }
 }
 
+/// The address of a file of the program, as pages use it. `#`, `?` and `%` mean something else in addresses.
+pub(crate) fn asset_address(path: &str) -> String {
+    let path = path.replace('%', "%25").replace('#', "%23");
+    format!("assets/{}", path.replace('?', "%3F"))
+}
+
 /// Generates the files for a program, which must be the result of `mono`, and better also of `opt`. With `sources`, there is a source map.
 ///
 /// # Errors
@@ -120,13 +127,10 @@ pub fn generate(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<Output, Vec<Missing>> {
-    let facts = Facts::of(program);
+    let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     match &options.entry {
-        Entry::App => g.missing.push(Missing {
-            what: "an app with views".to_owned(),
-            at: Span::default(),
-        }),
+        Entry::App => g.app(),
         Entry::Tests => g.tests(),
         Entry::Functions(wanted) => {
             for (id, name) in wanted {
@@ -135,7 +139,19 @@ pub fn generate(
             }
         }
     }
-    Ok(files(&g.script()?, sources, options))
+    g.finish();
+    // Tests show views too.
+    let page = (options.entry == Entry::App || g.has_views()).then(|| g.page());
+    let mut output = files(&g.script()?, sources, options);
+    if let Some(page) = page {
+        for (path, text) in [("app.css", page.css), ("index.html", page.html)] {
+            output.files.push(File {
+                path: path.to_owned(),
+                text,
+            });
+        }
+    }
+    Ok(output)
 }
 
 fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {
@@ -160,5 +176,16 @@ fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Out
     Output {
         files,
         packages: script.imports.iter().map(|(_, source)| *source).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asset_address;
+
+    #[test]
+    fn addresses_of_files() {
+        assert_eq!(asset_address("ui/logo.png"), "assets/ui/logo.png");
+        assert_eq!(asset_address("100% #1?.png"), "assets/100%25 %231%3F.png");
     }
 }

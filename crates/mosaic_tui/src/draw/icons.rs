@@ -10,71 +10,79 @@ const UNKNOWN: &str = "▪";
 /// Names and characters. Sorted.
 #[rustfmt::skip]
 static SYMBOLS: &[(&str, &str)] = &[
-    ("a-arrow-down", "A↓"), ("a-arrow-up", "A↑"), ("a-large-small", "Aa"), ("activity", "∿"), ("ampersand", "&"),
-    ("angle", "∠"), ("arrow-down", "↓"), ("arrow-down-left", "↙"), ("arrow-down-right", "↘"),
-    ("arrow-down-to-line", "↓"), ("arrow-down-up", "↕"), ("arrow-left", "←"), ("arrow-left-right", "↔"),
-    ("arrow-left-to-line", "⇤"), ("arrow-right", "→"), ("arrow-right-left", "↔"), ("arrow-right-to-line", "⇥"),
-    ("arrow-up", "↑"), ("arrow-up-down", "↕"), ("arrow-up-left", "↖"), ("arrow-up-right", "↗"),
-    ("arrow-up-to-line", "↑"), ("asterisk", "*"), ("asterism", "⁂"), ("at-sign", "@"), ("atom", "⚛"), ("ban", "⊘"),
-    ("binary", "01"), ("biohazard", "☣"), ("bitcoin", "₿"), ("box", "▢"), ("braces", "{}"), ("brackets", "[]"),
-    ("calendar", "▦"), ("calendar-days", "▦"), ("case-lower", "aa"), ("case-sensitive", "Aa"), ("case-upper", "AA"),
-    ("chart-area", "▁▅"), ("chart-bar", "≡"), ("chart-column", "▃▇"), ("chart-column-big", "▃▇"),
-    ("chart-column-decreasing", "▇▃"), ("chart-column-increasing", "▃▇"), ("chart-line", "⟋"),
-    ("chart-no-axes-column", "▃▇"), ("chart-no-axes-column-increasing", "▃▇"), ("chart-pie", "◔"), ("check", "✓"),
-    ("check-check", "✓✓"), ("check-line", "✓"), ("chess-bishop", "♗"), ("chess-king", "♔"), ("chess-knight", "♘"),
-    ("chess-pawn", "♙"), ("chess-queen", "♕"), ("chess-rook", "♖"), ("chevron-down", "▾"), ("chevron-first", "«"),
-    ("chevron-last", "»"), ("chevron-left", "◂"), ("chevron-right", "▸"), ("chevron-up", "▴"), ("chevrons-down", "▾"),
+    ("a-arrow-down", "A↓"), ("a-arrow-up", "A↑"), ("a-large-small", "Aa"), ("activity", "∿"), ("air-vent", "≈"),
+    ("ampersand", "&"), ("angle", "∠"), ("archive", "⊟"), ("arrow-down", "↓"), ("arrow-down-left", "↙"),
+    ("arrow-down-right", "↘"), ("arrow-down-to-line", "↓"), ("arrow-down-up", "↕"), ("arrow-left", "←"),
+    ("arrow-left-right", "↔"), ("arrow-left-to-line", "⇤"), ("arrow-right", "→"), ("arrow-right-left", "↔"),
+    ("arrow-right-to-line", "⇥"), ("arrow-up", "↑"), ("arrow-up-down", "↕"), ("arrow-up-left", "↖"),
+    ("arrow-up-right", "↗"), ("arrow-up-to-line", "↑"), ("asterisk", "*"), ("asterism", "⁂"), ("at-sign", "@"),
+    ("atom", "⚛"), ("ban", "⊘"), ("bell", "♪"), ("binary", "01"), ("biohazard", "☣"), ("bitcoin", "₿"), ("book", "▥"),
+    ("bookmark", "⚑"), ("box", "▢"), ("braces", "{}"), ("brackets", "[]"), ("building", "▥"), ("calendar", "▦"),
+    ("calendar-days", "▦"), ("case-lower", "aa"), ("case-sensitive", "Aa"), ("case-upper", "AA"), ("chart-area", "▁▅"),
+    ("chart-bar", "≡"), ("chart-column", "▃▇"), ("chart-column-big", "▃▇"), ("chart-column-decreasing", "▇▃"),
+    ("chart-column-increasing", "▃▇"), ("chart-line", "⟋"), ("chart-no-axes-column", "▃▇"),
+    ("chart-no-axes-column-increasing", "▃▇"), ("chart-pie", "◔"), ("check", "✓"), ("check-check", "✓✓"),
+    ("check-line", "✓"), ("chess-bishop", "♗"), ("chess-king", "♔"), ("chess-knight", "♘"), ("chess-pawn", "♙"),
+    ("chess-queen", "♕"), ("chess-rook", "♖"), ("chevron-down", "▾"), ("chevron-first", "«"), ("chevron-last", "»"),
+    ("chevron-left", "◂"), ("chevron-right", "▸"), ("chevron-up", "▴"), ("chevrons-down", "▾"),
     ("chevrons-down-up", "↕"), ("chevrons-left", "«"), ("chevrons-left-right", "↔"), ("chevrons-right", "»"),
     ("chevrons-up", "▴"), ("chevrons-up-down", "↕"), ("circle", "○"), ("circle-dashed", "◌"), ("circle-dot", "◉"),
     ("circle-ellipsis", "…"), ("circle-exclamation-point", "!"), ("circle-minus", "⊖"), ("circle-off", "⊘"),
     ("circle-plus", "⊕"), ("circle-slash", "⊘"), ("circle-small", "•"), ("circle-stop", "◉"), ("circle-user", "☺"),
     ("circle-x", "✗"), ("clock", "◷"), ("cloud", "☁"), ("clover", "☘"), ("club", "♣"), ("code", "<>"),
-    ("code-xml", "</"), ("cog", "⚙"), ("columns-2", "◫"), ("command", "⌘"), ("contact", "☺"), ("contrast", "◐"),
-    ("copy", "❐"), ("copyleft", "©"), ("corner-down-left", "↵"), ("corner-down-right", "↳"),
+    ("code-xml", "</"), ("cog", "⚙"), ("columns-2", "◫"), ("command", "⌘"), ("compass", "◈"), ("contact", "☺"),
+    ("contrast", "◐"), ("copy", "❐"), ("copyleft", "©"), ("corner-down-left", "↵"), ("corner-down-right", "↳"),
     ("corner-left-down", "↲"), ("corner-left-up", "↰"), ("corner-right-up", "↱"), ("corner-up-left", "↰"),
     ("corner-up-right", "↱"), ("cross", "✝"), ("crown", "♛"), ("database", "≣"), ("delete", "⌫"), ("diameter", "∅"),
-    ("diamond", "◇"), ("diamond-minus", "◇"), ("diamond-plus", "◇"), ("dice-1", "⚀"), ("dice-2", "⚁"),
-    ("dice-3", "⚂"), ("dice-4", "⚃"), ("dice-5", "⚄"), ("dice-6", "⚅"), ("diff", "±"), ("disc", "◉"), ("divide", "÷"),
-    ("dollar-sign", "$"), ("dot", "•"), ("download", "↓"), ("earth", "◍"), ("eighth-note", "♪"),
-    ("eighth-notes", "♫"), ("ellipse", "○"), ("ellipsis", "…"), ("ellipsis-vertical", "⋮"), ("equal", "="),
-    ("equal-approximately", "≈"), ("equal-not", "≠"), ("euro", "€"), ("exclamation-mark", "!"),
-    ("external-link", "↗"), ("eye", "◉"), ("face-angry", "☹"), ("face-grinning", "☺"),
-    ("face-slightly-frowning", "☹"), ("face-slightly-smiling", "☺"), ("fast-forward", "»"), ("file", "▯"),
-    ("file-code", "<>"), ("file-text", "▤"), ("files", "❐"), ("flag", "⚑"), ("flower", "✿"), ("flower-2", "✿"),
-    ("focus", "◎"), ("forward", "→"), ("funnel", "▽"), ("git-branch", "├╴"), ("git-commit-horizontal", "─○"),
-    ("git-merge", "├╯"), ("globe", "◍"), ("grid-2x2", "⊞"), ("grid-3x3", "▦"), ("grip", "⠿"),
-    ("grip-horizontal", "⠶"), ("grip-vertical", "⠿"), ("hammer", "⚒"), ("hash", "#"), ("heading-1", "H1"),
-    ("heading-2", "H2"), ("heading-3", "H3"), ("heading-4", "H4"), ("heading-5", "H5"), ("heading-6", "H6"),
-    ("heart", "♥"), ("history", "↺"), ("house", "⌂"), ("image", "▨"), ("indian-rupee", "₹"), ("infinity", "∞"),
-    ("info", "i"), ("italic", "I"), ("japanese-yen", "¥"), ("keyboard", "⌨"), ("lambda", "λ"),
-    ("layout-dashboard", "⊞"), ("layout-grid", "⊞"), ("layout-list", "≡"), ("link", "∞"), ("list", "≡"),
-    ("list-checks", "✓≡"), ("list-collapse", "≡"), ("list-filter", "▽"), ("list-ordered", "1≡"), ("list-todo", "□≡"),
-    ("list-tree", "├╴"), ("loader", "◌"), ("loader-circle", "◌"), ("loader-pinwheel", "◌"), ("locate", "◎"),
-    ("locate-fixed", "◎"), ("log-in", "→"), ("log-out", "←"), ("mail", "✉"), ("mars", "♂"), ("maximize", "□"),
-    ("maximize-2", "□"), ("menu", "≡"), ("minus", "−"), ("moon", "☾"), ("moon-star", "☾"), ("move", "✥"),
-    ("move-down", "↓"), ("move-horizontal", "↔"), ("move-left", "←"), ("move-right", "→"), ("move-up", "↑"),
-    ("move-vertical", "↕"), ("octagon-exclamation-point", "!"), ("octagon-x", "✗"), ("omega", "Ω"), ("option", "⌥"),
-    ("panel-left", "◧"), ("panel-left-close", "◧"), ("panel-left-open", "◧"), ("panel-right", "◨"),
-    ("panel-right-close", "◨"), ("panel-right-open", "◨"), ("parentheses", "()"), ("pause", "‖"), ("pen", "✎"),
-    ("pen-line", "✎"), ("pen-tool", "✒"), ("pencil", "✎"), ("pencil-line", "✎"), ("percent", "%"), ("phi", "φ"),
-    ("phone", "☎"), ("pi", "π"), ("pilcrow", "¶"), ("plane", "✈"), ("play", "►"), ("plus", "+"),
+    ("diamond", "◇"), ("diamond-minus", "◇"), ("diamond-plus", "◇"), ("dice-1", "⚀"), ("dice-2", "⚁"), ("dice-3", "⚂"),
+    ("dice-4", "⚃"), ("dice-5", "⚄"), ("dice-6", "⚅"), ("diff", "±"), ("disc", "◉"), ("disc-3", "◉"), ("divide", "÷"),
+    ("dollar-sign", "$"), ("dot", "•"), ("download", "↓"), ("earth", "◍"), ("eighth-note", "♪"), ("eighth-notes", "♫"),
+    ("ellipse", "○"), ("ellipsis", "…"), ("ellipsis-vertical", "⋮"), ("equal", "="), ("equal-approximately", "≈"),
+    ("equal-not", "≠"), ("euro", "€"), ("exclamation-mark", "!"), ("external-link", "↗"), ("eye", "◉"),
+    ("face-angry", "☹"), ("face-grinning", "☺"), ("face-slightly-frowning", "☹"), ("face-slightly-smiling", "☺"),
+    ("fast-forward", "»"), ("file", "▯"), ("file-code", "<>"), ("file-text", "▤"), ("files", "❐"), ("flag", "⚑"),
+    ("flower", "✿"), ("flower-2", "✿"), ("focus", "◎"), ("folder", "▰"), ("folder-open", "▱"), ("forward", "→"),
+    ("frame", "#"), ("function", "ƒ"), ("funnel", "▽"), ("gem", "◆"), ("git-branch", "├╴"),
+    ("git-commit-horizontal", "─○"), ("git-merge", "├╯"), ("globe", "◍"), ("grid-2x2", "⊞"), ("grid-3x3", "▦"),
+    ("grip", "⠿"), ("grip-horizontal", "⠶"), ("grip-vertical", "⠿"), ("hammer", "⚒"), ("hand", "☞"), ("hash", "#"),
+    ("heading-1", "H1"), ("heading-2", "H2"), ("heading-3", "H3"), ("heading-4", "H4"), ("heading-5", "H5"),
+    ("heading-6", "H6"), ("heart", "♥"), ("history", "↺"), ("hourglass", "◷"), ("house", "⌂"), ("image", "▨"),
+    ("inbox", "↧"), ("indian-rupee", "₹"), ("infinity", "∞"), ("info", "i"), ("italic", "I"), ("japanese-yen", "¥"),
+    ("keyboard", "⌨"), ("lambda", "λ"), ("landmark", "⌂"), ("layout-dashboard", "⊞"),
+    ("layout-grid", "⊞"), ("layout-list", "≡"), ("library", "▥"), ("lightbulb", "☼"), ("link", "∞"), ("list", "≡"),
+    ("list-checks", "✓≡"), ("list-collapse", "≡"), ("list-filter", "▽"), ("list-music", "♫"), ("list-ordered", "1≡"),
+    ("list-todo", "□≡"), ("list-tree", "├╴"), ("loader", "◌"), ("loader-circle", "◌"), ("loader-pinwheel", "◌"),
+    ("locate", "◎"), ("locate-fixed", "◎"), ("log-in", "→"), ("log-out", "←"), ("mail", "✉"), ("map", "▨"),
+    ("map-pin", "◎"), ("map-pinned", "◎"), ("mars", "♂"), ("maximize", "□"), ("maximize-2", "□"), ("menu", "≡"),
+    ("message-circle", "”"), ("message-square", "”"), ("messages-square", "”"), ("mic", "◉"), ("minus", "−"),
+    ("moon", "☾"), ("moon-star", "☾"), ("mountain", "▲"), ("mouse-pointer", "↖"), ("move", "✥"), ("move-down", "↓"),
+    ("move-horizontal", "↔"), ("move-left", "←"), ("move-right", "→"), ("move-up", "↑"), ("move-vertical", "↕"),
+    ("music", "♫"), ("notebook", "▥"), ("notebook-pen", "✎"), ("octagon-exclamation-point", "!"), ("octagon-x", "✗"),
+    ("omega", "Ω"), ("option", "⌥"), ("package", "▢"), ("palette", "◑"), ("panel-left", "◧"),
+    ("panel-left-close", "◧"), ("panel-left-open", "◧"), ("panel-right", "◨"), ("panel-right-close", "◨"),
+    ("panel-right-open", "◨"), ("parentheses", "()"), ("pause", "‖"), ("pen", "✎"), ("pen-line", "✎"),
+    ("pen-tool", "✒"), ("pencil", "✎"), ("pencil-line", "✎"), ("percent", "%"), ("phi", "φ"), ("phone", "☎"),
+    ("pi", "π"), ("pilcrow", "¶"), ("pin", "◆"), ("plane", "✈"), ("play", "►"), ("plus", "+"), ("pointer", "☞"),
     ("pound-sterling", "£"), ("question-mark", "?"), ("quote", "”"), ("radiation", "☢"), ("radical", "√"),
     ("recycle", "♻"), ("redo", "↷"), ("redo-2", "↷"), ("refresh-ccw", "↺"), ("refresh-cw", "↻"), ("regex", ".*"),
     ("repeat", "↻"), ("reply", "↩"), ("rewind", "«"), ("rotate-ccw", "↺"), ("rotate-ccw-clock", "↺"),
-    ("rotate-cw", "↻"), ("rows-2", "⊟"), ("russian-ruble", "₽"), ("scale", "⚖"), ("scissors", "✂"), ("search", "⌕"),
-    ("search-x", "⌕"), ("section", "§"), ("send", "➤"), ("send-horizontal", "➤"), ("server", "≣"), ("settings", "⚙"),
-    ("settings-2", "⚙"), ("sigma", "Σ"), ("signal", "▂▆"), ("skip-back", "«"), ("skip-forward", "»"), ("skull", "☠"),
-    ("slash", "/"), ("sliders-horizontal", "⚙"), ("sliders-vertical", "⚙"), ("snowflake", "❄"), ("spade", "♠"),
-    ("sparkle", "✦"), ("sparkles", "✦"), ("square", "□"), ("square-check", "☑"), ("square-check-big", "☑"),
-    ("square-dashed", "▫"), ("square-minus", "⊟"), ("square-pen", "✎"), ("square-plus", "⊞"), ("square-stop", "■"),
-    ("square-terminal", ">_"), ("square-x", "☒"), ("star", "★"), ("strikethrough", "S"), ("subscript", "x₂"),
-    ("sun", "☼"), ("superscript", "x²"), ("swords", "⚔"), ("table", "▦"), ("table-2", "▦"), ("target", "◎"),
-    ("terminal", ">_"), ("text-align-center", "≡"), ("text-align-end", "≡"), ("text-align-justify", "≡"),
-    ("text-align-start", "≡"), ("text-cursor", "I"), ("timer", "◷"), ("toggle-left", "◐"), ("toggle-right", "◑"),
-    ("trash", "⌫"), ("trending-down", "↘"), ("trending-up", "↗"), ("triangle", "△"),
-    ("triangle-exclamation-point", "⚠"), ("type", "T"), ("umbrella", "☂"), ("underline", "U"), ("undo", "↶"),
-    ("undo-2", "↶"), ("upload", "↑"), ("user", "☺"), ("user-round", "☺"), ("users", "☺☺"), ("users-round", "☺☺"),
-    ("variable", "x"), ("venus", "♀"), ("watch", "◷"), ("x", "×"), ("zap", "↯"), ("zoom-in", "⊕"), ("zoom-out", "⊖"),
+    ("rotate-cw", "↻"), ("route", "↝"), ("rows-2", "⊟"), ("russian-ruble", "₽"), ("save", "▣"), ("scale", "⚖"),
+    ("scissors", "✂"), ("search", "⌕"), ("search-x", "⌕"), ("section", "§"), ("send", "➤"), ("send-horizontal", "➤"),
+    ("server", "≣"), ("settings", "⚙"), ("settings-2", "⚙"), ("share", "↗"), ("shopping-bag", "⊔"),
+    ("shopping-basket", "⊔"), ("shopping-cart", "⊔"), ("shuffle", "⇄"), ("sigma", "Σ"), ("signal", "▂▆"),
+    ("skip-back", "«"), ("skip-forward", "»"), ("skull", "☠"), ("slash", "/"), ("sliders-horizontal", "⚙"),
+    ("sliders-vertical", "⚙"), ("snowflake", "❄"), ("spade", "♠"), ("sparkle", "✦"), ("sparkles", "✦"),
+    ("square", "□"), ("square-check", "☑"), ("square-check-big", "☑"), ("square-dashed", "▫"), ("square-minus", "⊟"),
+    ("square-pen", "✎"), ("square-plus", "⊞"), ("square-stop", "■"), ("square-terminal", ">_"), ("square-x", "☒"),
+    ("star", "★"), ("strikethrough", "S"), ("subscript", "x₂"), ("sun", "☼"), ("superscript", "x²"), ("swords", "⚔"),
+    ("table", "▦"), ("table-2", "▦"), ("tag", "◊"), ("target", "◎"), ("tent", "△"), ("terminal", ">_"),
+    ("text-align-center", "≡"), ("text-align-end", "≡"), ("text-align-justify", "≡"), ("text-align-start", "≡"),
+    ("text-cursor", "I"), ("timer", "◷"), ("toggle-left", "◐"), ("toggle-right", "◑"), ("trash", "⌫"),
+    ("tree-deciduous", "♣"), ("tree-pine", "♠"), ("trees", "♣"), ("trending-down", "↘"), ("trending-up", "↗"),
+    ("triangle", "△"), ("triangle-exclamation-point", "⚠"), ("type", "T"), ("umbrella", "☂"), ("underline", "U"),
+    ("undo", "↶"), ("undo-2", "↶"), ("upload", "↑"), ("user", "☺"), ("user-round", "☺"), ("users", "☺☺"),
+    ("users-round", "☺☺"), ("variable", "x"), ("venus", "♀"), ("video", "►"), ("watch", "◷"), ("waves", "≈"),
+    ("wind", "≈"), ("wrench", "⚒"), ("x", "×"), ("zap", "↯"), ("zoom-in", "⊕"), ("zoom-out", "⊖"),
 ];
 
 /// One round of something that turns.
@@ -84,6 +92,9 @@ static SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "
 static ARROWS: [&str; 8] = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
 static CHEVRONS: [&str; 4] = ["▴", "▸", "▾", "◂"];
 
+/// What says that something isn't there, so that the character for it would mean the opposite.
+static WITHOUT: [&str; 4] = ["off", "x", "slash", "minus"];
+
 /// Frames around what matters, and variants that look nearly the same.
 static AROUND: [&str; 4] = ["circle-", "square-", "octagon-", "badge-"];
 static VARIANTS: [&str; 3] = ["-2", "-big", "-round"];
@@ -91,6 +102,19 @@ static VARIANTS: [&str; 3] = ["-2", "-big", "-round"];
 fn find(name: &str) -> Option<&'static str> {
     let at = SYMBOLS.binary_search_by_key(&name, |s| s.0).ok()?;
     Some(SYMBOLS[at].1)
+}
+
+/// The character of what an icon is a special case of: `file-heart` is a file.
+fn find_general(name: &str) -> Option<&'static str> {
+    let (general, special) = name.rsplit_once('-')?;
+    let is_shape = matches!(
+        general,
+        "circle" | "square" | "diamond" | "triangle" | "octagon" | "badge"
+    );
+    if is_shape || WITHOUT.contains(&special) {
+        return None;
+    }
+    find(general).or_else(|| find_general(general))
 }
 
 /// One or two characters for an icon that is turned by some degrees.
@@ -109,6 +133,7 @@ pub(crate) fn symbol(name: &str, turn: f32) -> &'static str {
         let plain = VARIANTS.iter().find_map(|v| short.strip_suffix(v))?;
         find(plain)
     });
+    let found = found.or_else(|| find_general(name));
     let Some(found) = found else {
         return UNKNOWN;
     };
@@ -145,6 +170,9 @@ mod tests {
             ("loader-circle", 0.0, "⠋"),
             ("loader-circle", -36.0, "⠏"),
             ("bell-off", 0.0, "▪"),
+            ("file-heart", 0.0, "▯"),
+            ("arrow-down-a-z", 90.0, "←"),
+            ("circle-parking", 0.0, "▪"),
             ("my-own", 0.0, "▪"),
             ("", 0.0, "▪"),
         ] {

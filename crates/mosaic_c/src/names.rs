@@ -1,6 +1,6 @@
 //! Names in the C text. They say where something comes from, and are the same in every run.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 /// Words that a name in C can't be, or shouldn't, because headers of the core use them.
 const TAKEN: &[&str] = &[
@@ -74,7 +74,7 @@ pub fn hash(text: &str) -> u64 {
 }
 
 /// Gives every global name once.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Names {
     used: HashMap<String, u32>,
 }

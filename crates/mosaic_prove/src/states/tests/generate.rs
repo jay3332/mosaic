@@ -55,10 +55,12 @@ pub fn component(random: &mut Random) -> String {
     );
     w.out.push_str("  state a = false\n  state b = start > 2\n");
     w.out.push_str("  state n = 0\n  state m = start\n");
-    w.out.push_str("  state s: Step = .idle\n  state o: int? = none\n");
+    w.out
+        .push_str("  state s: Step = .idle\n  state o: int? = none\n");
     let has_load = w.random.one_in(4);
     if has_load {
-        w.out.push_str("  async func load(n: int) -> int = await api.get(n)\n");
+        w.out
+            .push_str("  async func load(n: int) -> int = await api.get(n)\n");
         w.out.push_str("  async computed l = load(n)\n");
     }
     for name in ["h", "g", "f"] {
@@ -90,7 +92,8 @@ pub fn component(random: &mut Random) -> String {
     if has_load {
         w.out.push_str("    match l { case loading => \"Loading\" case failed(e) => \"No\" case ready(x) => Button(on click => n = x) { \"Take\" } }\n");
     }
-    w.out.push_str("    Button(on click => f()) { \"F\" }\n  }\n");
+    w.out
+        .push_str("    Button(on click => f()) { \"F\" }\n  }\n");
     w.out.push_str("  spec { given start in 0..5 }\n}\n");
     w.out
 }
@@ -107,7 +110,8 @@ impl Writer<'_> {
                 self.out.push_str(" }\n");
             }
             2 => {
-                self.out.push_str("match s { case idle => \"Idle\" case busy(x) => ");
+                self.out
+                    .push_str("match s { case idle => \"Idle\" case busy(x) => ");
                 self.numbers.push("x".into());
                 self.button();
                 self.numbers.pop();

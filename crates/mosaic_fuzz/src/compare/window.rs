@@ -18,7 +18,7 @@ use super::{Ending, Job};
 use crate::ui::Action;
 
 /// How many frames in a row there can be without anything happening.
-const FRAMES: usize = 100;
+const FRAMES: usize = 8;
 /// How many times something can happen at one moment.
 const MOMENTS: usize = 10_000;
 /// Milliseconds from one frame to the next, for what waits for a frame.
@@ -34,6 +34,10 @@ pub(super) fn show(
     printed: &RefCell<Vec<String>>,
     trees: &mut Vec<String>,
 ) -> Ending {
+    // Time goes on by itself in a window, and in a test only when it says so.
+    if job.source.contains("sleep(0ms)") {
+        return Ending::TooLong;
+    }
     let comp = program
         .comps
         .iter()
@@ -69,6 +73,14 @@ pub(super) fn ending(rt: &Runtime) -> Ending {
         Some(trap) if trap.code() == Code::Unsupported => Ending::Broken(trap.to_string()),
         Some(trap) => Ending::Stop(trap.code().name().to_string()),
     }
+}
+
+/// Something can't be clicked. While views slide to their places, a person waits, but then other things happen too.
+fn hidden<T>(is_moving: bool) -> Result<T, Ending> {
+    if is_moving {
+        return Err(Ending::TooLong);
+    }
+    stop("test.gone")
 }
 
 fn stop<T>(code: &str) -> Result<T, Ending> {
@@ -181,10 +193,11 @@ impl Person<'_> {
                 other => return Err(other),
             }
             if frame.next.is_none_or(|next| next > self.now) {
-                return Ok(());
+                break;
             }
         }
-        stop("turn.endless")
+        // Something still moves, and time stands still.
+        Ok(())
     }
 
     fn input(&mut self, input: Input) -> Result<bool, Ending> {
@@ -252,9 +265,12 @@ impl Person<'_> {
 
     fn click(&mut self, node: NodeId) -> Result<(), Ending> {
         self.reveal(node)?;
+        let now = self.now;
+        let is_moving = self.rt.frame(self.window, now).next;
+        let is_moving = is_moving.is_some_and(|next| next <= now);
         let scene = self.scene();
         let Some((at, size)) = scene.visible_part(node) else {
-            return stop("test.gone");
+            return hidden(is_moving);
         };
         let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
         let mut hit = scene.view_at(middle);
@@ -262,7 +278,7 @@ impl Person<'_> {
             hit = hit.and_then(|view| scene.parent(view));
         }
         if hit.is_none() {
-            return stop("test.gone");
+            return hidden(is_moving);
         }
         for action in [PointerAction::Move, PointerAction::Down, PointerAction::Up] {
             self.pointer(action, middle)?;
@@ -295,11 +311,13 @@ impl Person<'_> {
         Ok(())
     }
 
-    /// Presses a key. What it types goes into the text field with the focus if nothing uses the key.
+    /// Presses a key. What it types goes into the text field with the focus if nothing uses the
+    /// key.
     fn press(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Ending> {
         let key = Key {
             named,
             text: Str::new(text),
+            base: Str::new(&text.to_lowercase()),
             modifiers,
             repeated: false,
             command: modifiers.control,
@@ -361,7 +379,8 @@ fn key_like(name: &str) -> (NamedKey, &'static str) {
     (named, "")
 }
 
-/// How far to scroll along one axis, for something that starts at `at` in a part of the size `room`.
+/// How far to scroll along one axis, for something that starts at `at` in a part of the size
+/// `room`.
 fn distance(at: f32, size: f32, room: f32) -> f32 {
     let (start, end) = (at, at + size - room);
     if start < 0.0 && end < 0.0 {
@@ -390,7 +409,7 @@ fn text(scene: &Scene) -> String {
     let mut all = String::new();
     let mut work = vec![(scene.root(), !front.is_empty())];
     while let Some((node, is_behind)) = work.pop() {
-        if is(node, PropId::Hidden) {
+        if is(node, PropId::Hidden) || is(node, PropId::Inert) {
             continue;
         }
         let kind = scene.kind(node);

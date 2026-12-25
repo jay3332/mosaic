@@ -8,8 +8,6 @@ use crate::{Button, EventData, Key, Modifiers, NamedKey, Point, Value};
 
 const RED: u32 = 0xff00_00ff;
 
-const NOTHING: [&str; 0] = [];
-
 fn stop() -> Spec {
     block(40.0, 40.0, RED).p(PropId::Focusable, yes())
 }
@@ -20,7 +18,7 @@ fn from_the_inside_out_until_one_uses_it() {
     let middle = row().on(EventId::Key).with([inner]);
     let mut stage = Stage::new(column().on(EventId::Key).with([middle, stop()]));
     stage.key(NamedKey::Tab);
-    assert_eq!(stage.log(), NOTHING, "nothing had the focus");
+    assert_eq!(stage.log(), ["a key"], "nothing had the focus");
     assert_eq!(stage.focused(), "c");
     assert!(stage.key(NamedKey::Tab));
     assert_eq!(stage.log(), ["c key", "b key", "a key"]);
@@ -44,6 +42,7 @@ fn what_a_key_says() {
     let key = Key {
         named: NamedKey::Character,
         text: "s".into(),
+        base: "s".into(),
         modifiers: Modifiers {
             control: true,
             ..Modifiers::default()
@@ -106,6 +105,7 @@ fn a_key_that_removes_what_has_the_focus() {
     let inner = stop().on(EventId::Key).on(EventId::Click);
     let mut stage = Stage::new(row().on(EventId::Key).with([inner, stop()]));
     stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["a key"]);
     stage.on_event(|scene, node, _, _| {
         if scene.focused() == Some(node) {
             scene.remove(node);
@@ -211,13 +211,41 @@ fn the_menu_key() {
     );
 }
 
+/// What is disabled can't have the focus, so keys go to the outermost view, unless that is disabled too.
 #[test]
-fn a_disabled_view_keeps_keys_from_those_around_it() {
-    let inner = row().p(PropId::Disabled, yes()).with([stop()]);
-    let mut stage = Stage::new(row().on(EventId::Key).with([inner]));
-    stage.click(10.0, 10.0);
-    assert_eq!(stage.focused(), "");
-    assert!(!stage.key(NamedKey::Tab));
-    stage.key(NamedKey::Enter);
-    assert_eq!(stage.log(), NOTHING);
+fn keys_and_disabled_views() {
+    let inner = || row().p(PropId::Disabled, yes()).with([stop()]);
+    for (outer, log) in [(row(), vec!["a key"]), (inner(), vec![])] {
+        let mut stage = Stage::new(outer.on(EventId::Key).with([inner()]));
+        stage.click(10.0, 10.0);
+        assert_eq!(stage.focused(), "");
+        for named in [NamedKey::Tab, NamedKey::Enter] {
+            assert!(!stage.key(named));
+            assert_eq!(stage.log(), log);
+        }
+    }
+}
+
+/// Without a focus, a key goes to the layer in front that can be closed or is modal, but never to a hint.
+#[test]
+fn layers_that_get_keys_without_a_focus() {
+    let layer = || {
+        let layer = view(NodeKind::Layer).on(EventId::Key);
+        layer.with([block(10.0, 10.0, RED)])
+    };
+    let mut stage = Stage::new(row().on(EventId::Key));
+    let mut key = |layer: Option<Spec>| {
+        if let Some(layer) = layer {
+            stage.put(layer);
+            stage.check();
+        }
+        stage.scene.focus(None, false);
+        stage.key(NamedKey::Enter);
+        stage.log()
+    };
+    assert_eq!(key(None), ["a key"]);
+    assert_eq!(key(Some(layer())), ["a key"]);
+    assert_eq!(key(Some(layer().on(EventId::Dismiss))), ["d key"]);
+    assert_eq!(key(Some(layer())), ["d key"]);
+    assert_eq!(key(Some(layer().p(PropId::Modal, yes()))), ["h key"]);
 }

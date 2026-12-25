@@ -1,0 +1,433 @@
+Templates: what they are for, their parameters, and what they say where they are used.
+
+## a template for a button
+component Bar {
+  Row {
+    Button("Save", use Primary, on click => { })
+    Button("Delete", use Danger, use Small, on click => { })
+  }
+}
+
+## a template of its own
+template Calm for Button {
+  set background = color.surface
+  when hovered { set background = color.hover }
+}
+
+component Bar {
+  Button("Save", use Calm, on click => { })
+}
+
+## a template for everything
+template Card for View {
+  set background = color.surface_raised
+  set pad = space.lg
+  set radius = radius.lg
+}
+
+component Bar {
+  Column(use Card) {
+    Text("Hi", use Card)
+    Button("Save", use Card, on click => { })
+  }
+}
+
+## parameters
+template Tag(active: bool, wide: px = 2 * space.sm) for Button {
+  set pad_x = wide
+  when active { set background = color.accent_soft  set color = color.on_accent_soft }
+}
+
+component Bar {
+  state open = false
+
+  Row {
+    Button("One", use Tag(active: true), on click => { })
+    Button("Two", use Tag(active: open, wide: space.lg), on click => { open = !open })
+    Button("Three", use Tag(false), on click => { })
+  }
+}
+
+## properties of the component
+component Badge {
+  property text: string
+  property strong: bool = false
+  property level: int = 1
+
+  Box(pad: space.sm) { Text(text) }
+}
+
+template Loud for Badge {
+  set level = 3
+  when strong { set background = color.accent }
+  when level > 2 { set pad = space.lg }
+  when text.is_empty { set opacity = 50% }
+}
+
+component Bar {
+  Column {
+    Badge("One", use Loud)
+    Badge("Two", strong: true, use Loud)
+    Badge("Three", strong: true, level: 5, use Loud)
+  }
+}
+
+## a template that uses others
+template Soft for View {
+  set radius = radius.lg
+}
+
+template Calm(quiet: bool = true) for Button {
+  use Soft
+  use Small
+  when quiet { use Quiet }
+  set pad_x = space.sm
+}
+
+component Bar {
+  Button("Save", use Calm, on click => { })
+}
+
+## a template in a rule
+component Bar {
+  property narrow: bool = false
+
+  Button("Save", when narrow { use Small }, on click => { })
+}
+
+## a function in a template
+template Labelled(names: List<string>) for Button {
+  set label = names.filter(n => !n.is_empty).join(", ")
+}
+
+component Bar {
+  Button("Save", use Labelled(["a", "b"]), on click => { })
+}
+
+## properties of a built-in view
+template Short for Text {
+  when max_lines == 1 { set color = color.text_muted }
+  when underline { set opacity = 90% }
+}
+
+component Bar {
+  Column {
+    Text("One", max_lines: 1, use Short)
+    Text("Two", use Short)
+  }
+}
+
+## the same name for different components
+template Calm for Button { set opacity = 90% }
+template Calm for Text { set opacity = 80% }
+template Calm for View { set opacity = 70% }
+
+component Bar {
+  Column {
+    Button("Save", use Calm, on click => { })
+    Text("Hi", use Calm)
+    Row(use Calm) { }
+  }
+}
+
+## an unknown template
+component Bar {
+  Button("Save", use Primry, on click => { })
+}
+>> template.unknown 2:22 `Primry`: there is no template `Primry` for `Button`
+>>   fix (likely): use `Primary`: 2:22 `Primry` -> `Primary`
+
+## a template for something else
+template Calm for Button { set opacity = 90% }
+
+component Bar {
+  Text("Hi", use Calm)
+}
+>> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
+>>   1:10 `Calm`: this one is for `Button`
+>>   note: there is only `Outline`
+
+## no template at all
+component Calm { Text("Hi") }
+
+component Bar {
+  Text("Hi", use Calm)
+}
+>> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
+>>   note: `Calm` is a component
+>>   note: there is only `Outline`
+
+## a template twice
+template Calm for Button { set opacity = 90% }
+template Calm for Text { set opacity = 90% }
+template Calm for Button { set opacity = 80% }
+>> template.duplicate 3:10 `Calm`: this module already has a template `Calm` for `Button`
+>>   1:10 `Calm`: the first one is here
+>>   note: templates for different components can have the same name
+
+## an unknown property
+template Calm for Button {
+  set colour = color.text
+}
+>> template.property 2:7 `colour`: `Button` has no property `colour`
+>>   fix (certain): use `color`: 2:7 `colour` -> `color`
+
+## the theme in a template
+theme Sea {
+  color { brand = #0a5f7a }
+}
+
+template Calm for Button {
+  set theme = Sea
+}
+>> template.property 6:7 `theme`: a template can't set the theme, which decides what tokens and templates mean
+>>   note: give the view an argument `theme: …` where the template is used
+
+## a value that doesn't fit
+template Calm for Button {
+  set opacity = "half"
+}
+>> type.mismatch 2:17 `"half"`: this is a `string`, and a `Ratio` is expected
+
+## a template that uses itself
+template Calm for Button {
+  use Calm
+}
+>> template.cycle 2:7 `Calm`: the template `Calm` uses itself
+
+## a circle of templates
+template One for Button { use Two }
+template Two for Button { use Three }
+template Three for Button { use One }
+>> template.cycle 3:33 `One`: the template `One` uses itself through others
+>>   1:31 `Two`: `One` uses `Two` here
+>>   2:31 `Three`: `Two` uses `Three` here
+
+## arguments that are wrong
+template Tag(active: bool) for Button {
+  when active { set opacity = 90% }
+}
+
+component Bar {
+  Column {
+    Button("One", use Tag, on click => { })
+    Button("Two", use Tag("yes"), on click => { })
+    Button("Three", use Tag(on: true), on click => { })
+  }
+}
+>> call.arguments 7:23 `Tag`: `Tag` also needs `active: bool`
+>>   1:14 `active`: declared here
+>> type.mismatch 8:27 `"yes"`: this is a `string`, and a `bool` is expected
+>> call.unknown_name 9:29 `on`: `Tag` has no parameter `on`
+>>   note: the one that isn't given yet is `active`
+
+## a required property isn't given by a template
+component Badge {
+  property text: string
+
+  Text(text)
+}
+
+template Named for Badge { set text = "Hi" }
+
+component Bar { Badge(use Named) }
+>> component.missing_property 9:17 `Badge`: `Badge` also needs `text: string`
+>>   2:12 `text`: declared here
+
+## a property that can't depend on the pointer
+template Calm for Button {
+  when hovered { set busy = true }
+}
+>> style.rule_property 2:22 `busy`: `busy` is a property of the component, whose code can't know about the pointer and the focus
+
+## a template that sets a property, under the pointer
+template Busy for Button { set busy = true }
+
+component Bar {
+  Button("Save", when hovered { use Busy }, on click => { })
+}
+>> style.rule_property 4:37 `Busy`: the template sets `busy`, a property of `Button`, whose code can't know about the pointer and the focus
+
+## for something that is no component
+struct Point { x: int }
+
+template Calm for Point { set opacity = 90% }
+
+template Quick for Pint { set opacity = 90% }
+>> name.unknown 3:19 `Point`: `Point` is a type, and a template is for a component
+>>   note: a template `for View` can be used on everything
+>> name.unknown 5:20 `Pint`: there is no component `Pint` here
+
+## a name of the component that uses it
+template Calm for Button {
+  when wide { set opacity = 90% }
+}
+
+component Bar {
+  property wide: bool = false
+
+  Button("Save", use Calm, on click => { })
+}
+>> name.unknown 2:8 `wide`: there is no name `wide` here
+
+## a view in a template
+component Empty {
+  property hint: View
+  property count: int
+
+  Column {
+    if count == 0 { hint }
+  }
+}
+
+template Kind(names: List<string>) for Empty {
+  set hint = Column {
+    for name in names key name {
+      let upper = name.upper()
+      Text(upper)
+    }
+  }
+}
+
+component Bar {
+  Empty(count: 0, use Kind(["a"]))
+}
+
+## a theme that uses a template
+theme Sea {
+  use Round for Button
+  use Wide(by: space.xl) for Button
+}
+template Round for Button { set radius = radius.full }
+template Wide(by: px, tall: bool = false) for Button {
+  set pad_x = by
+  when tall { set height = 60px }
+}
+app Mosaic {
+  theme = Sea
+  window Main(title: "Mosaic") {
+    Row {
+      Button("One", on click => print("one"))
+      Button("Two", radius: radius.sm, on click => print("two"))
+    }
+  }
+}
+
+## a theme that uses what isn't there
+theme Sea {
+  use Rond for Button
+  use Round for View
+  use Round(3) for Button
+  use Round for Buton
+}
+template Round for Button { set radius = radius.full }
+>> template.unknown 2:7 `Rond`: there is no template `Rond` for `Button`
+>>   fix (likely): use `Round`: 2:7 `Rond` -> `Round`
+>> template.unknown 3:17 `View`: a theme uses templates for one component, and `View` is every view
+>>   note: name the component; a component of its own can have what many views share
+>> call.arguments 4:13 `3`: `Round` takes no arguments, and is given 1
+>> name.unknown 5:17 `Buton`: there is no component `Buton` here
+>>   fix (likely): use `Button`: 5:17 `Buton` -> `Button`
+
+## the size of the component
+component Panel {
+  property title: string
+  property dense: bool = false
+  event close()
+
+  Column(width: .fill, pad: if dense { space.sm } else { space.lg }) {
+    Text(title)
+    Button("Close", on click => close())
+  }
+}
+
+template Narrow(limit: px) for Panel {
+  set pad = space.md
+  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < limit { set opacity = 90% }
+}
+
+component Bar {
+  state open: bool = false
+  state limit: px = 200px
+
+  Column {
+    Panel(title: "One", use Narrow(300px), on close => open = !open)
+    Panel(title: "Two", use Narrow(300px), on close => open = false)
+    Panel(title: "Three", use Narrow(limit), on close => limit += 10px, when open { set opacity = 50% })
+  }
+}
+
+## the size of a component that its content decides
+component Panel {
+  property title: string
+
+  Column { Text(title) }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set pad = space.sm }
+}
+
+component Bar { Panel(title: "One", use Narrow) }
+>> layout.cyclic 11:41 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
+>>   4:3 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 4:9 `` -> `(width: .fill)`
+
+## the size of something that is built in
+template Narrow for Column {
+  when self.width < 400px { set gap = space.sm }
+}
+
+template Low for View {
+  when self.height < 400px { set opacity = 50% }
+}
+>> template.property 2:8 `self.width`: only components know their size, and `Column` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.width`, or use `window.width`
+>> template.property 6:8 `self.height`: only components know their size, and `View` is a view that is built in
+>>   note: make a component that shows it, which can use its own `self.height`, or use `window.height`
+
+## a template that knows the size gives a name too
+component Press {
+  event click()
+  Box(role: .button, width: .fill, focusable: true, on click => click())
+}
+
+template Named(name: string) for Press {
+  set label = name
+  when self.width < 40px { set opacity = 50% }
+}
+
+component Bar {
+  state count: int = 0
+  Column { Press(use Named("Close"), on click => count += 1) }
+}
+
+## the size of a component that its content decides, and that it needs itself
+component Panel {
+  property title: string
+
+  Column(pad: if self.width < 100px { 0px } else { space.md }) { Text(title) }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set pad = space.sm }
+}
+
+component Bar { Panel(title: "One", use Narrow) }
+>> layout.cyclic 4:18 `self.width`: `self.width` is only known if the width of `Panel` doesn't depend on what it shows
+>>   4:3 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 4:62 `` -> `, width: .fill`
+
+## a template decides the size with the size
+component Panel {
+  Column(width: .fill) { Text("a") }
+}
+
+template Narrow for Panel {
+  when self.width < 400px { set width = .hug }
+}
+
+component Bar { Column { Panel(use Narrow) Panel(use Narrow, opacity: 50%) } }
+>> layout.cyclic 9:36 `Narrow`: `self.width`, which a template needs, is only known if the width of `Panel` doesn't depend on what it shows
+>>   6:41 `.hug`: this decides the width, and needs `self.width` itself

@@ -1,0 +1,486 @@
+//! A kernel on its way through a list.
+
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+use crate::card::{Buffer, Run, Ticket, Trouble};
+use crate::costs::{Load, learn};
+use crate::data::{Data, Recipe, State, Trash, Waste};
+use crate::processor::{Column, WORTH_THREADS, compute};
+use crate::{Arg, Compute, Error, Kernel, Place, clock};
+
+/// How long one piece of the work should take, in nanoseconds. A card can't be interrupted, and also paints the screen, and the
+/// processor has other things to do between two pieces.
+const PIECE: f64 = 6_000_000.0;
+/// How long to look at the first items on the processor before anything is decided.
+const GLANCE: f64 = 300_000.0;
+/// The most items that every card can start at once, in whole rows of textures and in whole groups.
+const MOST_AT_ONCE: usize = 2047 * 2048;
+/// How many pieces a card has at once, so that it doesn't wait for the next one.
+const AT_ONCE: usize = 2;
+/// How many times faster the processor has to be so that everything on the card is thrown away for it.
+const MUCH: f64 = 4.0;
+/// After so many kernels in a row, a result is brought here, so that not everything since the beginning has to run again if the card is lost, and
+/// nobody has to keep it for that.
+const DEEP: u32 = 32;
+/// The last three bits of the reason when an item is too long for a card: `mosaic_shader::Stop::TooLong`.
+const TOO_LONG: u32 = 7;
+
+/// A kernel that runs for the items of lists: see [`Compute::over`]. Nothing happens but in [`Compute::poll`] and [`Compute::wait`].
+///
+/// If it goes away before it is done, the rest isn't computed.
+pub struct Job {
+    kernel: Rc<Kernel>,
+    args: Vec<Arg>,
+    items: usize,
+    phase: Phase,
+    /// Whether this can be done on a card, as far as is known.
+    card: bool,
+    trash: Trash,
+}
+
+enum Phase {
+    Start,
+    Here {
+        next: usize,
+        words: Vec<u32>,
+    },
+    There(Flight),
+    /// The card says that this item stopped.
+    Stopped(usize, u32),
+    /// The result has to come here.
+    Bring(Data),
+    Done,
+}
+
+/// The work on a card.
+struct Flight {
+    card: u64,
+    /// Room for the result, until that becomes a list.
+    out: Option<Buffer>,
+    /// The first item that isn't on its way.
+    next: usize,
+    /// What is on its way: how many items each has.
+    pieces: VecDeque<(Ticket, usize)>,
+    last: usize,
+    /// When the first of these began, at the earliest.
+    since: f64,
+    trash: Trash,
+}
+
+impl Drop for Flight {
+    fn drop(&mut self) {
+        let mut trash = self.trash.borrow_mut();
+        let tickets = self.pieces.drain(..);
+        trash.extend(tickets.map(|(ticket, _)| (self.card, Waste::Answer(ticket))));
+        trash.extend(self.out.map(|out| (self.card, Waste::Memory(out))));
+    }
+}
+
+impl Job {
+    pub(crate) fn new(
+        kernel: Rc<Kernel>,
+        args: Vec<Arg>,
+        items: usize,
+        card: bool,
+        trash: &Trash,
+    ) -> Self {
+        Self {
+            card,
+            kernel,
+            args,
+            items,
+            phase: Phase::Start,
+            trash: trash.clone(),
+        }
+    }
+
+    /// Where it is being computed.
+    pub fn place(&self) -> Place {
+        match self.phase {
+            Phase::There(_) | Phase::Bring(_) => Place::Card,
+            _ => Place::Processor,
+        }
+    }
+
+    fn lists(&self) -> impl Iterator<Item = &Data> {
+        self.args.iter().filter_map(|arg| match arg {
+            Arg::Each(data) => Some(data),
+            Arg::Same(_) => None,
+        })
+    }
+
+    /// Does the next piece of the work. The result, or nothing if there is more to do.
+    pub(crate) fn step(&mut self, all: &mut Compute, wait: bool) -> Result<Option<Data>, Error> {
+        loop {
+            match &mut self.phase {
+                Phase::Start => {
+                    if self.items == 0 {
+                        self.phase = Phase::Done;
+                        let none = State {
+                            here: Some(Rc::new([])),
+                            ..State::default()
+                        };
+                        return Ok(Some(Data::new(
+                            self.kernel.shader.result,
+                            0,
+                            none,
+                            &self.trash,
+                        )));
+                    }
+                    let known = all.costs.get(self.kernel.key).one > 0.0;
+                    let forced = all.only == Some(Place::Card);
+                    if !((known || forced) && self.try_card(all, self.items, wait)?) {
+                        self.go_here();
+                    }
+                }
+                Phase::Here { .. } => {
+                    for data in self.lists() {
+                        if !all.bring(data.node(), wait)? {
+                            return Ok(None);
+                        }
+                    }
+                    let left = self.compute_here(all)?;
+                    if let Some(data) = left.0 {
+                        self.phase = Phase::Done;
+                        return Ok(Some(data));
+                    }
+                    if self.try_card(all, left.1, wait)? {
+                        continue;
+                    }
+                    if !wait {
+                        return Ok(None);
+                    }
+                }
+                Phase::There(flight) => {
+                    if flight.card != all.generation {
+                        self.fall_back();
+                        continue;
+                    }
+                    match self.compute_there(all, wait) {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(None),
+                        Err(trouble) => {
+                            all.trouble(trouble);
+                            self.fall_back();
+                        }
+                    }
+                    if let Phase::Done = self.phase {
+                        return Ok(self.args.pop().and_then(|arg| match arg {
+                            Arg::Each(data) => Some(data),
+                            Arg::Same(_) => None,
+                        }));
+                    }
+                }
+                Phase::Stopped(at, why) => {
+                    let (at, why) = (*at, *why);
+                    for data in self.lists() {
+                        if !all.bring(data.node(), wait)? {
+                            return Ok(None);
+                        }
+                    }
+                    // The processor says it in its own way, so nobody has to know that a card was asked.
+                    let stop = with_columns(&self.args, |columns| {
+                        let mut out = vec![0; self.kernel.shader.result];
+                        (self.kernel.reference)(at..at + 1, columns, &mut out)
+                    });
+                    self.phase = Phase::Done;
+                    return Err(match stop {
+                        Err((at, code)) => Error::Stopped {
+                            at,
+                            code,
+                            place: Place::Processor,
+                        },
+                        // Floating-point numbers that are rounded in another way.
+                        Ok(()) => Error::Stopped {
+                            at,
+                            code: why,
+                            place: Place::Card,
+                        },
+                    });
+                }
+                Phase::Bring(data) => {
+                    let data = data.clone();
+                    if !all.bring(data.node(), wait)? {
+                        return Ok(None);
+                    }
+                    self.phase = Phase::Done;
+                    return Ok(Some(data));
+                }
+                Phase::Done => return Ok(None),
+            }
+        }
+    }
+
+    fn go_here(&mut self) {
+        self.phase = Phase::Here {
+            next: 0,
+            words: vec![0; self.items * self.kernel.shader.result],
+        };
+    }
+
+    /// The card can't do it, or not any more.
+    fn fall_back(&mut self) {
+        self.card = false;
+        self.go_here();
+    }
+
+    /// Goes to the card if that is possible and better for the items that are left.
+    fn try_card(&mut self, all: &mut Compute, left: usize, wait: bool) -> Result<bool, Error> {
+        let forced = all.only == Some(Place::Card);
+        if !self.card || all.only == Some(Place::Processor) {
+            return Ok(false);
+        }
+        let cost = all.costs.get(self.kernel.key);
+        // Whatever the card does, it isn't worth finding out if there is one.
+        if !forced && cost.processor(left, all.threads) < WORTH_THREADS / 2.0 {
+            return Ok(false);
+        }
+        let Some(latency) = all.latency() else {
+            // It may still be found.
+            self.card = all.tries > 0;
+            return Ok(false);
+        };
+        let mut load = Load {
+            items: self.items,
+            from_card: self.items * self.kernel.shader.result,
+            ..Load::default()
+        };
+        let mut lists = 0;
+        for data in self.lists() {
+            lists += 1;
+            let words = data.words() * data.len();
+            let state = data.node().state.borrow();
+            let there = state.there.is_some_and(|(card, _)| card == all.generation);
+            load.to_card += if there { 0 } else { words };
+            load.to_processor += if state.here.is_some() { 0 } else { words };
+        }
+        if lists > 0 && load.to_card == 0 {
+            // Probably more follows there.
+            load.from_card = 0;
+        }
+        if !forced && !cost.is_for_card(&load, latency, all.threads) {
+            return Ok(false);
+        }
+        // Lists that a lost card had come first. This can't be in the middle of something, because then they would be here.
+        for data in self.lists() {
+            if !all.settle(data.node(), wait)? {
+                return Ok(false);
+            }
+        }
+        match all.room(self.items, self.kernel.shader.result) {
+            Ok((card, out)) => {
+                self.phase = Phase::There(Flight {
+                    card,
+                    out: Some(out),
+                    next: 0,
+                    pieces: VecDeque::new(),
+                    last: 0,
+                    since: 0.0,
+                    trash: self.trash.clone(),
+                });
+                Ok(true)
+            }
+            Err(trouble) => {
+                all.trouble(trouble);
+                self.card = false;
+                Ok(false)
+            }
+        }
+    }
+
+    /// Computes a piece on the processor: the result if that was the last one, and otherwise how many items are left.
+    fn compute_here(&mut self, all: &mut Compute) -> Result<(Option<Data>, usize), Error> {
+        let Phase::Here { next, words } = &mut self.phase else {
+            return Ok((None, 0));
+        };
+        let result = self.kernel.shader.result;
+        let left = self.items - *next;
+        let mut cost = all.costs.get(self.kernel.key);
+        let (count, threads) = if cost.one == 0.0 {
+            // As many again as there were, until it takes long enough to be measured.
+            ((*next).max(16), 1)
+        } else if cost.one * (left as f64) < WORTH_THREADS || all.threads == 1 {
+            ((PIECE / cost.one) as usize, 1)
+        } else {
+            let each = if cost.many > 0.0 {
+                cost.many
+            } else {
+                cost.one / all.threads as f64
+            };
+            ((PIECE / each) as usize, all.threads)
+        };
+        let count = count.clamp(1, left);
+        let before = clock();
+        let out = &mut words[*next * result..][..count * result];
+        let done = with_columns(&self.args, |columns| {
+            compute(
+                &*self.kernel.reference,
+                *next..*next + count,
+                columns,
+                out,
+                threads,
+            )
+        });
+        let time = clock() - before;
+        if let Err((at, code)) = done {
+            self.phase = Phase::Done;
+            return Err(Error::Stopped {
+                at,
+                code,
+                place: Place::Processor,
+            });
+        }
+        let each = time / count as f64;
+        if threads > 1 {
+            learn(&mut cost.many, each);
+        } else if time > GLANCE || cost.one > 0.0 && time > GLANCE / 10.0 {
+            learn(&mut cost.one, each);
+        }
+        all.costs.set(self.kernel.key, cost);
+        *next += count;
+        if *next < self.items {
+            return Ok((None, self.items - *next));
+        }
+        let state = State {
+            here: Some(std::mem::take(words).into()),
+            ..State::default()
+        };
+        Ok((Some(Data::new(result, self.items, state, &self.trash)), 0))
+    }
+
+    /// Goes on with the work on the card. `false` if it isn't ready for more. Afterwards the job is in another phase if all is done.
+    fn compute_there(&mut self, all: &mut Compute, wait: bool) -> Result<bool, Trouble> {
+        let Phase::There(flight) = &mut self.phase else {
+            return Ok(true);
+        };
+        let kernel = &self.kernel;
+        let key = kernel.key;
+        // What is done.
+        while let Some((ticket, count)) = flight.pieces.front().copied() {
+            let full = flight.pieces.len() == AT_ONCE || flight.next == self.items;
+            let Some(answer) = all.card()?.answer(ticket, wait && full)? else {
+                if full {
+                    return Ok(false);
+                }
+                break;
+            };
+            flight.pieces.pop_front();
+            let now = clock();
+            if let Some(at) = answer.stopped {
+                // Those before it are done, and so are all pieces before.
+                let why = answer.words.first().copied().unwrap_or(0);
+                if why & 7 == TOO_LONG {
+                    // Of the items on the processor, the first one that stops is the right one, too.
+                    self.kernel.is_long.set(true);
+                    self.fall_back();
+                } else {
+                    self.phase = Phase::Stopped(at, why);
+                }
+                return Ok(true);
+            }
+            let mut cost = all.costs.get(key);
+            let time = answer.time.unwrap_or(now - flight.since);
+            learn(&mut cost.card, time / count as f64);
+            all.costs.set(key, cost);
+            flight.since = now;
+        }
+        if flight.next == self.items {
+            if !flight.pieces.is_empty() {
+                return Ok(true);
+            }
+            let recipe = Recipe::new(kernel, &self.args);
+            let state = State {
+                there: flight.out.take().map(|out| (flight.card, out)),
+                depth: recipe.depth(),
+                recipe: Some(Rc::new(recipe)),
+                ..State::default()
+            };
+            let depth = state.depth;
+            let data = Data::new(kernel.shader.result, self.items, state, &self.trash);
+            if depth >= DEEP {
+                self.phase = Phase::Bring(data);
+            } else {
+                self.phase = Phase::Done;
+                self.args.clear();
+                self.args.push(Arg::Each(data));
+            }
+            return Ok(true);
+        }
+        // The next piece.
+        let cost = all.costs.get(key);
+        let step = all.card()?.step();
+        let wanted = if cost.card > 0.0 {
+            (PIECE / cost.card) as usize
+        } else if cost.one > 0.0 {
+            // A card is hardly slower than one thread.
+            (PIECE / cost.one) as usize
+        } else {
+            step
+        };
+        let most = if flight.last == 0 {
+            // What is remembered may be wrong.
+            wanted / 4
+        } else {
+            wanted.min(flight.last * 8)
+        };
+        let most = (most / step * step).clamp(step, MOST_AT_ONCE);
+        let left = self.items - flight.next;
+        let count = most.min(left);
+        if all.only.is_none()
+            && cost.card * left as f64 > MUCH * cost.processor(self.items, all.threads)
+            && cost.one > 0.0
+        {
+            return Err(Trouble::Refused("a kernel is slow on this card".into()));
+        }
+        let Some(out) = flight.out else {
+            return Err(Trouble::Refused("there is no room for the result".into()));
+        };
+        let program = all.program(kernel)?;
+        let mut numbers = vec![flight.next as u32, count as u32, 0, 0];
+        let mut lists = Vec::new();
+        for arg in &self.args {
+            match arg {
+                Arg::Each(data) => lists.push(all.send(data.node())?),
+                Arg::Same(words) => numbers.extend_from_slice(words),
+            }
+        }
+        numbers.resize(numbers.len().next_multiple_of(4), 0);
+        if flight.pieces.is_empty() {
+            flight.since = clock();
+        }
+        let ticket = all.card()?.run(&Run {
+            program,
+            shader: &kernel.shader,
+            numbers: &numbers,
+            lists: &lists,
+            out,
+        })?;
+        flight.pieces.push_back((ticket, count));
+        flight.last = count;
+        flight.next += count;
+        Ok(true)
+    }
+}
+
+/// Gives the arguments, which have to be here, as the processor takes them.
+fn with_columns<T>(args: &[Arg], work: impl FnOnce(&[Column]) -> T) -> T {
+    let here: Vec<(Rc<[u32]>, bool)> = args
+        .iter()
+        .map(|arg| match arg {
+            Arg::Each(data) => (data.here().unwrap_or_default(), true),
+            Arg::Same(words) => (words.clone(), false),
+        })
+        .collect();
+    let columns: Vec<_> = here
+        .iter()
+        .map(|(words, each)| {
+            if *each {
+                Column::Each(words)
+            } else {
+                Column::Same(words)
+            }
+        })
+        .collect();
+    work(&columns)
+}

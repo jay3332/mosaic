@@ -1,0 +1,152 @@
+// Translated from Jetsnack, `ui/home/cart/{SwipeDismissItem,Cart}.kt`, and changed.
+// Copyright 2020-2021 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! A row that somebody can push out of a list, toward the start.
+
+/// As far as this, letting go removes the row.
+const far = 56px
+/// In px per second. So fast, it goes where it was pushed, however far that is.
+const fast = 125px
+
+/// Whether the row leaves when it is let go.
+export func leaves(offset: px, speed: px) -> bool =
+  if speed.abs() >= fast { speed < 0px } else { offset < -far }
+
+/// What can be seen behind the row: a circle that grows, and becomes the whole row.
+export struct Sign {
+  width: px = 0px
+  height: px = 0px
+  radius: px = 0px
+  icon: Ratio = 0%
+  text: Ratio = 0%
+}
+
+export func sign_behind(offset: px, row: Size) -> Sign {
+  if offset >= 0px || row.width <= 0px { return Sign() }
+  let part = min(-offset / row.width, 1.0)
+  let edge = if part < 0.5 { 4px } else { 0px }
+  let width = max(row.width * part - edge * 2, 0px)
+  let height = min(width, row.height - edge * 2)
+  return Sign(
+    width: width,
+    height: height,
+    radius: min(min(width, height) * (1.0 - part), min(width, height) / 2),
+    icon: if part < 0.125 || part > 0.475 { 0% } else if part > 0.4 { 50% } else { 100% },
+    text: if part > 0.5 { 100% } else { 0% },
+  )
+}
+
+/// Where a finger was in the last tenth of a second.
+export struct Track {
+  points: List<(Instant, px)> = []
+
+  mutating func add(x: px, at: Instant) {
+    points.push((at, x))
+    points.remove_where(p => at.since(p.0) > 100ms)
+  }
+
+  /// In px per second.
+  func speed() -> px {
+    let first = points.first else { return 0px }
+    let last = points.last else { return 0px }
+    let time = last.0.since(first.0)
+    return if time > 0s { (last.1 - first.1) / (time / 1s) } else { 0px }
+  }
+}
+
+/// A push to the side. `on drag` would also take the finger that only wants to scroll the page.
+gesture Push {
+  event move(offset: px)
+  event end(offset: px, speed: px)
+  event cancel()
+  consume clock
+  state start: Point = .zero
+  state track = Track()
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      track = Track()
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      let way = p.position.minus(start)
+      if way.x.abs() > 8px && way.x.abs() > way.y.abs() {
+        claim()
+        go pushing
+      }
+    }
+    on pointer_up => go idle
+  }
+  when pushing {
+    on pointer_move(p) {
+      track.add(p.position.x, clock.now())
+      move(p.position.x - start.x)
+    }
+    on pointer_up(p) {
+      // A finger that rested before it was lifted isn't fast any more
+      track.add(p.position.x, clock.now())
+      end(p.position.x - start.x, track.speed())
+      go idle
+    }
+    on pointer_cancel => cancel()
+  }
+}
+
+export component SwipeToRemove {
+  property children: View
+  event remove()
+  consume clock
+  state offset = 0px
+  state held = false
+  state leaving = false
+  state row = Size(0px, 0px)
+  computed sign = sign_behind(offset, row)
+
+  func let_go(away: bool) {
+    held = false
+    offset = if away { -row.width } else { 0px }
+    leaving = away
+  }
+
+  Box(
+    width: .fill,
+    disabled: leaving,
+    use Push(
+      on move(to) {
+        held = true
+        offset = to.clamp(-row.width, 0px)
+      },
+      on end(to, speed) => let_go(leaves(to, speed)),
+      on cancel => let_go(false),
+    ),
+    on resize(size) => row = size,
+  ) {
+    Box(
+      align_self: .end,
+      width: sign.width,
+      height: sign.height,
+      radius: sign.radius,
+      background: color.text_danger,
+      color: color.surface,
+      clip: true,
+      hidden: true,
+      align: .center,
+      animate: if held { .instant } else { motion.settle },
+    ) {
+      Icon(.trash, size: 32px, opacity: sign.icon, animate: motion.quick)
+      Text("Remove item", font: font.name, max_lines: 1, opacity: sign.text, animate: motion.quick)
+    }
+    Box(width: .fill, offset_x: offset, animate: if held { .instant } else { motion.settle }) { children }
+  }
+
+  // The row goes out of sight first, and the others close the gap after that
+  watch leaving {
+    if leaving {
+      await clock.sleep(250ms)
+      remove()
+    }
+  }
+}

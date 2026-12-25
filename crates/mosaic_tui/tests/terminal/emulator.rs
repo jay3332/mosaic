@@ -73,6 +73,8 @@ pub struct Abilities {
     pub erases_in_color: bool,
     pub repeats: bool,
     pub margins: bool,
+    /// While lines don't wrap, marks for the letter in the last column go to the one before, as in tmux.
+    pub slips: bool,
 }
 
 impl Default for Abilities {
@@ -82,6 +84,7 @@ impl Default for Abilities {
             erases_in_color: true,
             repeats: true,
             margins: true,
+            slips: false,
         }
     }
 }
@@ -127,6 +130,8 @@ pub struct Emulator {
     is_full: bool,
     rest: Vec<u8>,
     transfer: Option<(u32, Image, Vec<u8>)>,
+    /// Its size changes while a program writes, which can't know it at once.
+    pub is_changing: bool,
 }
 
 impl Emulator {
@@ -164,6 +169,7 @@ impl Emulator {
             is_full: false,
             rest: Vec::new(),
             transfer: None,
+            is_changing: false,
         }
     }
 
@@ -321,6 +327,7 @@ impl Emulator {
         (self.width, self.height) = (width, height);
         self.rows = (0, height);
         self.columns = (0, width);
+        self.written = None;
     }
 
     /// Takes in bytes, which may end anywhere.
@@ -387,7 +394,11 @@ impl Emulator {
             })
         };
         let (x, y) = self.page.cursor;
-        let before = self.written;
+        let wraps = self.modes.contains(&7);
+        let before = match self.written {
+            Some(at) if self.can.slips && !wraps => self.slipped(at, y),
+            written => written,
+        };
         let joins = self.can.joins || self.modes.contains(&2027);
         let belongs = is_in(NONE).is_ok()
             || joins && {
@@ -423,15 +434,17 @@ impl Emulator {
             return;
         }
         let wide = is_in(WIDE).is_ok();
-        // Only what isn't a program for terminals may count on that.
-        let wraps = self.modes.contains(&7);
-        assert!(!(wraps && self.other.is_some()), "letters that may wrap");
         if wraps && std::mem::take(&mut self.is_full) {
+            // Only what isn't a program for terminals may count on that.
+            assert!(self.other.is_none(), "letters that wrap");
             self.page.cursor.0 = 0;
             self.line_feed();
             return self.put(c);
         }
-        self.is_full = wraps && x + 1 == self.width;
+        self.is_full = wraps && x + 1 + usize::from(wide) == self.width;
+        if wide && x + 1 >= self.width && self.is_changing {
+            return;
+        }
         if wide && x + 1 >= self.width {
             // There is no room for it, and terminals do different things.
             panic!("a wide character in the last column");
@@ -462,6 +475,21 @@ impl Emulator {
         self.page.cursor.0 = (x + 1 + usize::from(wide)).min(self.width - 1);
         self.last = Some(c);
         self.written = Some(x);
+    }
+
+    /// Where the marks for a letter go in tmux: to the cell before the cursor, which stays in the last column.
+    fn slipped(&self, at: usize, y: usize) -> Option<usize> {
+        let is_wide = self.cell(at, y).wide;
+        match at + 1 + usize::from(is_wide) == self.width {
+            false => Some(at),
+            // The cell before is the first half of the letter, and only the second one would do.
+            true if is_wide => None,
+            true => {
+                let before = at.checked_sub(1)?;
+                let is_half = self.cell(before, y).text.is_empty();
+                before.checked_sub(usize::from(is_half))
+            }
+        }
     }
 
     fn cell_mut(&mut self, x: usize, y: usize) -> &mut Cell {
@@ -569,10 +597,10 @@ impl Emulator {
             "H" => {
                 let column = params.get(1).copied().unwrap_or(1).max(1);
                 assert!(
-                    one <= self.height && column <= self.width,
+                    self.is_changing || one <= self.height && column <= self.width,
                     "outside: {body}H"
                 );
-                self.page.cursor = (column - 1, one - 1);
+                self.page.cursor = (column.min(self.width) - 1, one.min(self.height) - 1);
             }
             "J" if params[0] == 2 => (0..self.height).for_each(|y| self.erase(0, self.width, y)),
             "J" if params[0] == 0 => {
@@ -589,12 +617,18 @@ impl Emulator {
             "r" => {
                 let bottom = params.get(1).copied().unwrap_or(0);
                 self.rows = (one - 1, if bottom == 0 { self.height } else { bottom });
+                if self.is_changing && (self.rows.1 > self.height || one >= self.rows.1) {
+                    self.rows = (0, self.height);
+                }
                 assert!(self.rows.0 + 1 < self.rows.1 && self.rows.1 <= self.height);
                 self.page.cursor = (0, 0);
             }
             "s" => {
                 assert!(self.modes.contains(&69));
                 self.columns = (params[0] - 1, params[1]);
+                if self.is_changing && self.columns.1 > self.width {
+                    self.columns = (0, self.width);
+                }
                 self.page.cursor = (0, 0);
             }
             "S" => self.scroll(one as isize),
@@ -619,8 +653,9 @@ impl Emulator {
     }
 
     fn mode(&mut self, mode: u32, on: bool) {
-        const KNOWN: [u32; 16] = [
-            7, 25, 69, 1000, 1002, 1003, 1004, 1006, 1016, 1049, 2004, 2026, 2027, 2031, 0, 0,
+        // 1034 only comes from the shell of macOS.
+        const KNOWN: [u32; 15] = [
+            7, 25, 69, 1000, 1002, 1003, 1004, 1006, 1016, 1034, 1049, 2004, 2026, 2027, 2031,
         ];
         assert!(KNOWN.contains(&mode), "unknown mode {mode}");
         assert!(mode != 69 || self.can.margins);

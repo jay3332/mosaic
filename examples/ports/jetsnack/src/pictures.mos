@@ -1,0 +1,68 @@
+// Written for this translation of Jetsnack, instead of the photographs in `model/Snack.kt`.
+// Jetsnack: Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! A picture for every snack, drawn from its name. The original has photographs, which stay where they are.
+
+import fruit_pictures.{apple_chips, apple_juice, apple_pie, apple_sauce, apples, grapes, kiwi, mango}
+import salty_pictures.{almonds, cheese, chips, empty_plate, popcorn, pretzels, smoothie}
+import shapes.{block}
+import sweet_pictures.{
+  cookie, cupcake, donut, eclair, froyo, gingerbread, honeycomb, ice_cream_sandwich, jellybean, kulfi,
+  lollipop, marshmallow, nougat, pie,
+}
+
+/// What is behind a snack.
+export func paper_of(name: string) -> Color = match name {
+  case "Cupcake" | "Honeycomb" | "Kulfi" | "Kiwi" | "Popcorn" => #d9d0ff
+  case "Donut" | "Froyo" | "Chips" | "Cheese" | "Apples" => #bdeef3
+  case "Eclair" | "Pretzels" | "Mango" | "Apple juice" | "Gingerbread" => #ffd5e2
+  case "Jellybean" | "Nougat" | "Pie" | "Apple pie" | "Lollipop" => #ffe9ad
+  case "Ice Cream Sandwich" | "Smoothies" | "Grapes" | "Apple chips" => #c9efcf
+  case _ => #cfe0ff
+}
+
+/// A picture without words. Give the view around it a `label` if the name of the snack isn't next to it.
+export draw SnackPicture(name: string) {
+  func paint(canvas: Canvas, size: Size) {
+    let paper = paper_of(name)
+    canvas.save()
+    canvas.scale(size.shortest / 200px)
+    canvas.clip(block(0, 0, 200, 200), radius: 100px)
+    canvas.fill_rect(
+      block(0, 0, 200, 200),
+      .radial(35%, 25%, 90%, [Stop(paper.mix(#ffffff, 55%), at: 0%), Stop(paper, at: 70%)]),
+    )
+    match name {
+      case "Cupcake" => cupcake(canvas)
+      case "Donut" => donut(canvas, paper)
+      case "Eclair" => eclair(canvas)
+      case "Froyo" => froyo(canvas)
+      case "Gingerbread" => gingerbread(canvas)
+      case "Honeycomb" => honeycomb(canvas)
+      case "Ice Cream Sandwich" => ice_cream_sandwich(canvas)
+      case "Jellybean" => jellybean(canvas)
+      case "Kulfi" => kulfi(canvas)
+      case "Lollipop" => lollipop(canvas)
+      case "Marshmallow" => marshmallow(canvas)
+      case "Nougat" => nougat(canvas)
+      case "Oatmeal cookie" => cookie(canvas)
+      case "Pie" => pie(canvas)
+      case "Chips" => chips(canvas)
+      case "Pretzels" => pretzels(canvas)
+      case "Smoothies" => smoothie(canvas)
+      case "Popcorn" => popcorn(canvas)
+      case "Almonds" => almonds(canvas)
+      case "Cheese" => cheese(canvas)
+      case "Apples" => apples(canvas)
+      case "Apple sauce" => apple_sauce(canvas)
+      case "Apple chips" => apple_chips(canvas)
+      case "Apple juice" => apple_juice(canvas)
+      case "Apple pie" => apple_pie(canvas)
+      case "Grapes" => grapes(canvas)
+      case "Kiwi" => kiwi(canvas)
+      case "Mango" => mango(canvas)
+      case _ => empty_plate(canvas)
+    }
+    canvas.restore()
+  }
+}

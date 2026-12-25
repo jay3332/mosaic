@@ -4,8 +4,8 @@
 
 pub mod asked;
 
-use mosaic_base::Fix;
-use mosaic_check::{Checked, Project, check, codes};
+use mosaic_base::{Diagnostic, Fix};
+use mosaic_check::{Checked, Project, check, codes, diagnose};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::validate::{Stage, validate};
@@ -16,7 +16,11 @@ pub fn project(text: &str) -> Project {
     let mut project = Project::new();
     let package = project.add_package("example", "example/");
     for (path, text) in codes::files(text) {
-        project.add_file(package, path, text);
+        if mosaic_base::source::is_code(path) {
+            project.add_file(package, path, text);
+        } else {
+            project.add_asset(package, path);
+        }
     }
     project
 }
@@ -30,6 +34,23 @@ pub fn check_all(project: &Project) -> Checked {
         panic!("the library has a mistake: {shown}");
     }
     checked
+}
+
+/// Whether checking only what is used of the library says the same. If not, the first thing that is different.
+///
+/// What is said about the library itself doesn't count. It has no mistakes, but a program can give a type of the library a
+/// member whose name then hides another one there.
+pub fn same_with_less(project: &Project, checked: &Checked) -> Result<(), String> {
+    let less = diagnose(project).diagnostics;
+    let in_program = |d: &&Diagnostic| !project.is_std(d.span.file);
+    let all: Vec<_> = checked.diagnostics.iter().filter(in_program).collect();
+    let less: Vec<_> = less.iter().filter(in_program).collect();
+    if all == less {
+        return Ok(());
+    }
+    let mut pairs = (0..all.len().max(less.len())).map(|i| (all.get(i), less.get(i)));
+    let pair = pairs.find(|(a, b)| a != b);
+    Err(format!("`check` and `diagnose` differ: {pair:#?}"))
 }
 
 /// What is wrong with the code for a program without errors, before and after the next steps.
@@ -76,20 +97,36 @@ fn named(when: &str, problems: Vec<String>, program: &Program) -> Vec<String> {
     problems.into_iter().take(5).map(shown).collect()
 }
 
-/// A text of one file after a fix. `None` if the places in it make no sense.
-pub fn apply(text: &str, fix: &Fix) -> Option<String> {
-    if codes::files(text).len() > 1 {
-        return Some("…".into());
-    }
-    let mut edits: Vec<_> = fix.edits.iter().collect();
-    edits.sort_by_key(|e| std::cmp::Reverse((e.span.start, e.span.end)));
-    let mut text = text.to_owned();
-    for edit in edits {
-        let (start, end) = (edit.span.start as usize, edit.span.end as usize);
-        if !text.is_char_boundary(start) || !text.is_char_boundary(end) || start > end {
+/// A text after a fix. `None` if the places in it make no sense.
+pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
+    // Where each file begins in the text.
+    let files = codes::files(text).into_iter();
+    let starts: Vec<(String, usize, usize)> = files
+        .map(|(path, part)| {
+            let start = part.as_ptr() as usize - text.as_ptr() as usize;
+            (format!("example/{path}"), start, start + part.len())
+        })
+        .collect();
+    let mut edits = Vec::new();
+    for edit in &fix.edits {
+        let path = &project.sources().file(edit.span.file).path;
+        let (_, first, last) = starts.iter().find(|(name, ..)| name == path)?;
+        let (start, end) = (
+            first + edit.span.start as usize,
+            first + edit.span.end as usize,
+        );
+        if start > end || end > *last {
             return None;
         }
-        text.replace_range(start..end, &edit.text);
+        edits.push((start, end, &edit.text));
+    }
+    edits.sort_by_key(|(start, end, _)| std::cmp::Reverse((*start, *end)));
+    let mut text = text.to_owned();
+    for (start, end, new) in edits {
+        if !text.is_char_boundary(start) || !text.is_char_boundary(end) {
+            return None;
+        }
+        text.replace_range(start..end, new);
     }
     Some(text)
 }

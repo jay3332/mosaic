@@ -8,19 +8,26 @@ use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
+use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
-use crate::decl::{OtherId, ParamSig, Sig, Structural};
+use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
     pub(super) fn call(&mut self, e: &'a ast::Expr, call: &'a ast::Call, want: Want) -> Expr {
+        let marks = self.c.diagnostics.len();
         let (target, given) = self.call_head(call, e.span, want);
-        self.call_target(target, given, want)
+        let value = self.call_target(target, given, want);
+        if self.c.diagnostics.len() > marks {
+            self.call_of_hidden(call, e.span, marks);
+        }
+        value
     }
 
     /// What a call calls, and with what.
@@ -64,14 +71,30 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
         match target {
             Target::Error => {
+                let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                let goes_on = self.frames.last().and_then(|f| f.goes_on);
+                if goes_on.is_some_and(|name| is_inside(name, given.span)) {
+                    // Names of the line above aren't known in itself.
+                    self.c.diagnostics.truncate(marks);
+                }
                 self.error(given.span)
             }
             Target::Value(value) => self.call_value(value, given, want),
             Target::Func { func, known, this } => self.call_func(func, known, this, given, want),
-            Target::Several { funcs, this } => {
+            Target::Several {
+                funcs,
+                this,
+                object,
+                mutating,
+            } => {
                 let (func, known) = self.choose(&funcs, given);
-                self.call_func(func, known, this, given, want)
+                match (this, object) {
+                    (Some(this), Some(object)) if mutating.contains(&func) => {
+                        self.call_mutating(func, known, *this, object, given, want)
+                    }
+                    (this, _) => self.call_func(func, known, this, given, want),
+                }
             }
             Target::Mutating {
                 func,
@@ -152,6 +175,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 let called = self.call_with(&callee, given, want);
                 self.called(func, given);
+                self.address_given(id, func, given);
                 let expr = Expr::new(
                     ExprKind::CallService(id, method, called.values),
                     called.ret,
@@ -165,6 +189,8 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
             {
@@ -183,21 +209,27 @@ impl<'a> Body<'_, 'a> {
 
     /// Checks arguments of something that is wrong itself, so that names in them count as used.
     pub(super) fn quietly(&mut self, given: Given<'a>) {
-        let marks = self.c.diagnostics.len();
         for arg in given.args {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {
-                self.expr(value, Some(TypeTable::ERROR));
+                self.quietly_expr(value);
             }
         }
+    }
+
+    /// Checks a value that stands in a wrong place, so that names in it count as used.
+    pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
+        let marks = self.c.diagnostics.len();
+        let checked = self.expr(value, Some(TypeTable::ERROR));
         // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            )
+            ) || !is_inside(d.span, value.span)
         });
         self.c.diagnostics.extend(kept);
+        checked
     }
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
@@ -214,7 +246,8 @@ impl<'a> Body<'_, 'a> {
             };
         }
         self.quietly(given);
-        self.later(given.span)
+        self.not_a_value(Def::Other(id), given.name);
+        self.error(given.span)
     }
 
     /// Checks the arguments of something that takes none.
@@ -272,6 +305,9 @@ impl<'a> Body<'_, 'a> {
             let value = self.use_target(Target::Func { func, known, this }, want, given.name);
             return self.call_value(value, given, want);
         }
+        if self.is_out_of_place(func, given.name) {
+            return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
         let has_self = sig.this.is_some();
         let callee = Callee {
             defaults: Defaults::Func(func, u32::from(has_self)),
@@ -281,6 +317,9 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let called = self.call_with(&callee, given, want);
+        if !self.gets_components(func, u32::from(has_self), &called.values) {
+            return Expr::new(ExprKind::Error, called.ret, given.span);
+        }
         self.called(func, given);
         self.finish_call(func, this, called, &callee.sig, given)
     }
@@ -300,17 +339,23 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
+        if self.c.lang.asset == Some(func) {
+            return self.asset(func, called, given);
+        }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {
                 kind: EffectKind::Print,
                 span: given.name,
             });
         }
+        if self.c.lang.claim == Some(func) && !self.claims(func, given.name) {
+            return self.error(span);
+        }
         let lang = &self.c.lang;
         let json = match () {
-            () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {
-                Some(JsonOp::Encode)
-            }
+            // With more than the value, it is a call like others.
+            () if called.given.iter().skip(1).any(|is_given| *is_given) => None,
+            () if lang.encode == Some(func) => Some(JsonOp::Encode),
             () if lang.decode == Some(func) => Some(JsonOp::Decode),
             () => None,
         };
@@ -368,7 +413,10 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
-        diagnostic = self.c.with_bound(diagnostic, part, "Codable", given.name);
+        diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
+            Some(diagnostic) => diagnostic,
+            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+        };
         self.report(diagnostic);
     }
 
@@ -394,18 +442,27 @@ impl<'a> Body<'_, 'a> {
         let callee = Callee {
             sig,
             known,
-            this: None,
+            this: Some(this.ty),
             defaults: Defaults::Func(func, 1),
             direct: Direct::To(func),
         };
         let this_ty = this.ty;
-        let place = self.place(this, object, super::place::Use::Mutate(name));
+        let how = super::place::Use::Mutate(name);
+        let whole = match object {
+            Object::Written(e) => e.span,
+            Object::SelfValue => this.span,
+        };
+        let place = self.place(this, object, how);
+        let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
         self.called(func, given);
-        let Some(place) = place else {
+        let Some((behind, place)) = place else {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
+        if let Some(behind) = behind {
+            return self.call_behind(place, &behind, func, called, given.span);
+        }
         self.changed(&place, given.name);
         let expr = Expr::new(
             ExprKind::CallMut(func, called.type_args, Box::new(place), called.values),
@@ -450,12 +507,16 @@ impl<'a> Body<'_, 'a> {
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
                         diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
                     }
+                    _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
+                        "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
+                    )),
                     _ => diagnostic,
                 }
             };
             self.report(diagnostic);
             return self.error(given.span);
         };
+        let is_action = self.c.is_action(value.ty);
         let name = Symbol::new(&self.shorten(given.name));
         let sig = Sig {
             name,
@@ -478,14 +539,10 @@ impl<'a> Body<'_, 'a> {
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
-            direct: if is_async || ret == TypeTable::VOID {
-                Direct::No
-            } else {
-                Direct::Pure
-            },
+            direct: if is_action { Direct::No } else { Direct::Pure },
         };
         let called = self.call_with(&callee, given, want);
-        if is_async || ret == TypeTable::VOID {
+        if is_action {
             self.effect(EffectKind::Action, given.name);
         }
         let expr = Expr::new(
@@ -548,6 +605,9 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if self.c.hidden_fields(id, self.env.module).next().is_some() {
+            return self.make_elsewhere(id, known, given, want);
+        }
         let callee = Callee {
             sig: self.c.struct_sig(id),
             known,
@@ -645,6 +705,12 @@ impl<'a> Body<'_, 'a> {
         let Ty::Struct(_, args) = self.c.kind(ty).clone() else {
             return self.error(given.span);
         };
+        if self.names_private_field(id, given) {
+            return Expr::new(ExprKind::Error, ty, given.span);
+        }
+        let hidden = self.c.hidden_fields(id, self.env.module);
+        let hidden: Vec<usize> = hidden.map(|(i, _)| i).collect();
+        let declared = without(&declared, &hidden);
         for arg in given.args {
             if let ast::ArgKind::Value { name: None, .. } = &arg.kind {
                 self.quietly(given);
@@ -687,18 +753,19 @@ impl<'a> Body<'_, 'a> {
         let mut before = Vec::new();
         let value = self.name_value(value, &mut before);
         before.extend(called.before);
-        let mut fields = Vec::with_capacity(called.values.len());
-        for (i, new) in called.values.into_iter().enumerate() {
-            fields.push(if called.given[i] {
-                new
-            } else {
-                let ty = callee.sig.params[i].ty;
-                Expr::new(
-                    ExprKind::Field(Box::new(value.clone()), i as u32),
-                    ty,
-                    given.name,
-                )
-            });
+        let mut fields = Vec::with_capacity(called.values.len() + hidden.len());
+        let mut called = called.values.into_iter().zip(called.given);
+        for i in 0..self.c.program.structs[id].fields.len() {
+            let new = match hidden.contains(&i) {
+                true => None,
+                false => called.next().and_then(|(new, given)| given.then_some(new)),
+            };
+            fields.push(new.unwrap_or_else(|| {
+                let field = self.c.program.structs[id].fields[i].ty;
+                let field = self.c.subst(field, &args, None);
+                let value = Box::new(value.clone());
+                Expr::new(ExprKind::Field(value, i as u32), field, given.name)
+            }));
         }
         let expr = Expr::new(ExprKind::Struct(fields), ty, given.span);
         after(before, expr)
