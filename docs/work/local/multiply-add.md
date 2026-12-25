@@ -1,4 +1,6 @@
 # A product and a sum, rounded once
+Taken over by the Mac, 2026-12-25 20:08 UTC
+
 Status: working
 Updated: 2026-12-25 16:13 UTC
 Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrinsic.rs`, `crates/mosaic_interp/src/intrinsics/numbers.rs` and `tests/library`, `crates/mosaic_c` (one line in `num.h`, so `MOS_INTERFACE` is 20), `crates/mosaic_shader`
