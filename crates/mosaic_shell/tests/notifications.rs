@@ -270,7 +270,15 @@ fn mako_shows_them() {
     let _bus = sway.start_bus();
     let _mako = Running::start(&mut sway.command("mako"));
     let ask = |words: &[&str]| {
-        let result = sway.command("makoctl").args(words).output().unwrap();
+        let status = sway.command("makoctl").args(words).status();
+        assert!(status.unwrap().success(), "{words:?}");
+    };
+    // What `makoctl list` shows of them differs between versions.
+    let list = || {
+        let mut ask = sway.command("busctl");
+        ask.args(["-j", "--user", "call", "org.freedesktop.Notifications"]);
+        ask.args(["/fr/emersion/Mako", "fr.emersion.Mako"]);
+        let result = ask.arg("ListNotifications").output().unwrap();
         String::from_utf8_lossy(&result.stdout).into_owned()
     };
     until("mako runs", || {
@@ -281,7 +289,7 @@ fn mako_shows_them() {
     probe.tell("notify Hello|<b>bold</b> & more|Yes|No");
     probe.wait_for(&["RequestId(1), Shown"]);
     until_it_has(
-        || ask(&["list"]),
+        list,
         &[
             "\"Hello\"",
             "&lt;b&gt;bold&lt;/b&gt; &amp; more",

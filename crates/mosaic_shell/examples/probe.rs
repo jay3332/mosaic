@@ -832,9 +832,14 @@ fn play(what: &str) {
                 let _: () =
                     msg_send![&event, setAttributeDescriptor: &*logout, forKeyword: word(b"why?")];
                 const NO_REPLY: usize = 1;
-                let nothing = std::ptr::null_mut::<*mut AnyObject>();
-                let sent: Option<Retained<AnyObject>> = msg_send_id![&event, sendEventWithOptions: NO_REPLY, timeout: 5.0f64, error: nothing];
-                log!("played {}", sent.is_some());
+                // Not now, because the system wouldn't do that in the middle of the program either.
+                let send = block2::RcBlock::new(move || {
+                    let nothing = std::ptr::null_mut::<*mut AnyObject>();
+                    let sent: Option<Retained<AnyObject>> = msg_send_id![&event, sendEventWithOptions: NO_REPLY, timeout: 5.0f64, error: nothing];
+                    log!("played {}", sent.is_some());
+                });
+                let main: Retained<AnyObject> = msg_send_id![class!(NSRunLoop), mainRunLoop];
+                let _: () = msg_send![&main, performBlock: &*send];
                 return;
             }
         };

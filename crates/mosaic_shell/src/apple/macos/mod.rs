@@ -167,6 +167,11 @@ declare_class!(
             {
                 state.session.set(Session::Ended);
                 reactor::post(Item::Notice(Notice::Ending));
+                if reactor::peek(|_, _| ()).is_none() {
+                    // It is busy, and hears of it when it is done.
+                    state.wake.post();
+                    return NSApplicationTerminateReply::NSTerminateLater;
+                }
                 reactor::end();
                 return NSApplicationTerminateReply::NSTerminateNow;
             }
@@ -391,6 +396,12 @@ impl State {
     fn turn(&self) {
         self.wake.collect();
         reactor::drain();
+        if self.session.get() == Session::Ended {
+            // It has heard of the end now, which the system waits for.
+            reactor::end();
+            // SAFETY: a method with this type. It doesn't return.
+            unsafe { msg_send![&application(self.mtm), replyToApplicationShouldTerminate: true] }
+        }
         for (window, action) in self.later.take() {
             match action {
                 Later::Move => window.start_move(),

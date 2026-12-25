@@ -5,7 +5,7 @@ mod support;
 
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use support::bus::python;
 use support::*;
@@ -46,10 +46,12 @@ fn the_computer_waits_with_sleep_until_the_program_has_saved() {
     services.wait_for(&["Inhibit ('sleep:shutdown', 'Probe', ", ", 'delay')"]);
     assert_eq!(services.wait(&["released"], SOON), None);
     for _ in 0..2 {
+        let start = Instant::now();
         services.tell("sleep");
-        probe.wait_for(&["notice Sleep"]);
         services.wait_for(&["released"]);
-        assert!(probe.lines().iter().any(|l| l == "saved"));
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        probe.wait_for(&["notice Sleep"]);
+        probe.wait_for(&["saved"]);
         assert_eq!(services.wait(&["Inhibit"], SOON), None);
         services.tell("wake");
         probe.wait_for(&["notice Wake"]);
@@ -100,10 +102,12 @@ fn session_managers_wait_until_the_program_has_saved() {
         services.tell("cancel");
         services.tell("query");
         services.wait_for(&["EndSessionResponse (True, '')"]);
+        let start = Instant::now();
         services.tell("end");
         probe.wait_for(&["notice Ending"]);
         services.wait_for(&["EndSessionResponse (True, '')"]);
-        assert!(probe.lines().iter().any(|l| l == "saved"));
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        probe.wait_for(&["saved"]);
         // The program hears it once, whoever else says it.
         services.tell("off");
         assert_eq!(probe.wait(&["notice"], SOON), None);

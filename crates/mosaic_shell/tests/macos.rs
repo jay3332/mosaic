@@ -798,8 +798,12 @@ fn notifications_have_numbers() {
     if let Some(image) = screenshot(&folder) {
         image.keep("question");
     }
-    let center = output(Command::new("pgrep").args(["-x", "NotificationCenter"]));
-    let center = center.trim().parse().ok();
+    let center = Command::new("pgrep")
+        .args(["-x", "NotificationCenter"])
+        .output()
+        .unwrap();
+    let center = String::from_utf8_lossy(&center.stdout).trim().parse().ok();
+    eprintln!("the notification center is process {center:?}");
     if let Some(center) = center.filter(|_| mac::allowed()) {
         eprintln!("{}", mac::Element::program(center).describe(0));
     }

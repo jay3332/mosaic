@@ -445,10 +445,12 @@ fn notifications_are_clicked_and_bring_the_window_to_the_front() {
     click_banner(&mut desk, 0.0, 90.0);
     probe.wait_for(&["notice Notification(RequestId(1), Clicked)"]);
     probe.wait_for(&["Focus(true)"]);
-    // The arrow shows the buttons.
+    // The buttons come with the pointer, if that wasn't there before.
+    desk.point(960.0, 700.0);
     probe.tell("notify Second||Yes|No");
     probe.wait_for(&["RequestId(2), Shown"]);
-    click_banner(&mut desk, 188.0, 58.0);
+    std::thread::sleep(Duration::from_millis(700));
+    desk.point(960.0, 90.0);
     click_banner(&mut desk, 150.0, 140.0);
     probe.wait_for(&["notice Notification(RequestId(2), Action(1))"]);
     // The cross closes it.
