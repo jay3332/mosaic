@@ -105,7 +105,13 @@ func with_query(url: string, query: Map<string, string>) -> string {
   if query.is_empty { return url }
   let hash = url.index_of("#") ?? url.count
   let address = url.slice(0, hash)
-  let between = if !address.contains("?") { "?" } else if address.ends_with("?") || address.ends_with("&") { "" } else { "&" }
+  let between = if !address.contains("?") {
+    "?"
+  } else if address.ends_with("?") || address.ends_with("&") {
+    ""
+  } else {
+    "&"
+  }
   return "$address$between${UrlQuery.from(query.entries).text}${url.slice(hash)}"
 }
 

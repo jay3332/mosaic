@@ -28,7 +28,9 @@ export struct Random {
   /// that must be the only ones in the world: `random.id()` gives those.
   mutating func id() -> string {
     var out = ""
-    for _ in 1..12 { out += "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1) }
+    for _ in 1..12 {
+      out += "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)
+    }
     return out
   }
 }

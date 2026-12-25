@@ -57,7 +57,9 @@ export struct Url {
     } else {
       out += loose_path(escaped(path, "?#"))
     }
-    if query.text != "" { out += "?${escaped(query.text, if is_special { " \"#<>'" } else { " \"#<>" })}" }
+    if query.text != "" {
+      out += "?${escaped(query.text, if is_special { " \"#<>'" } else { " \"#<>" })}"
+    }
     if fragment != "" { out += "#${escaped(fragment, " \"<>`")}" }
     return out
   }
@@ -153,7 +155,13 @@ func parsed_url(text: string) -> Url? {
   let (authority, path) = (place.slice(0, slash), clean_path(place.slice(slash), is_special))
   if scheme == "file" {
     let host = parsed_host(authority, true) else { return none }
-    return Url(scheme, host: if host == "localhost" { "" } else { host }, path: path, query: query, fragment: fragment)
+    return Url(
+      scheme,
+      host: if host == "localhost" { "" } else { host },
+      path: path,
+      query: query,
+      fragment: fragment,
+    )
   }
   let pieces = authority.split("@")
   let (login, address) = (pieces.take(pieces.count - 1).join("@"), pieces.last ?? "")
@@ -182,7 +190,9 @@ func parsed_url(text: string) -> Url? {
 /// A letter, and then letters, digits, `+`, `-` and `.`, all of ASCII.
 func is_scheme(text: string) -> bool {
   let codes = text.to_bytes().map(byte => int(byte))
-  return codes.count > 0 && is_letter(codes[0]) && codes.all(c => is_letter(c) || is_number(c) || c == 43 || c == 45 || c == 46)
+  return codes.count > 0
+    && is_letter(codes[0])
+    && codes.all(c => is_letter(c) || is_number(c) || c == 43 || c == 45 || c == 46)
 }
 
 /// The number behind a colon, -1 when there is none, or `none` when something else stands there.
@@ -257,7 +267,9 @@ func parsed_ip6(text: string) -> List<int>? {
   let sides = text.split("::")
   if sides.count > 2 { return none }
   let left = ip6_side(sides[0], sides.count == 1) else { return none }
-  if sides.count == 1 { return if left.count == 8 { left } else { none } }
+  if sides.count == 1 {
+    return if left.count == 8 { left } else { none }
+  }
   let right = ip6_side(sides[1], true) else { return none }
   let missing = 8 - left.count - right.count
   // `::` stands for at least one of them.
@@ -306,7 +318,9 @@ func ip6_text(numbers: List<int>) -> string {
 
 /// A path without `.` and `..`, that starts with a slash unless it is empty in an address that can have none.
 func clean_path(path: string, is_special: bool) -> string {
-  if path == "" { return if is_special { "/" } else { "" } }
+  if path == "" {
+    return if is_special { "/" } else { "" }
+  }
   let parts = (if is_special { path.replace("\\", "/") } else { path }).slice(1).split("/")
   var out: List<string> = []
   for (i, part) in parts.enumerated() {
@@ -347,7 +361,8 @@ func unescaped(text: string) -> Unescaped {
 }
 
 /// The byte of the two hexadecimal digits from here on.
-func byte_at(codes: Bytes, i: int) -> uint8? = Bytes.from_hex(string.from_bytes(codes.slice(i, i + 2)) ?? "")?.first
+func byte_at(codes: Bytes, i: int) -> uint8? =
+  Bytes.from_hex(string.from_bytes(codes.slice(i, i + 2)) ?? "")?.first
 
 /// A piece of a query as a text. What is no UTF-8 stays as it is.
 func query_text(piece: string) -> string {
@@ -383,5 +398,6 @@ func escaped_bytes(bytes: Bytes, is_kept: (int) -> bool) -> string {
 func is_letter(code: int) -> bool = code >= 65 && code <= 90 || code >= 97 && code <= 122
 func is_number(code: int) -> bool = code >= 48 && code <= 57
 /// What means nothing special anywhere in an address, `unreserved` in RFC 3986.
-func is_plain(code: int) -> bool = is_letter(code) || is_number(code) || code == 45 || code == 46 || code == 95 || code == 126
+func is_plain(code: int) -> bool =
+  is_letter(code) || is_number(code) || code == 45 || code == 46 || code == 95 || code == 126
 func has_any(text: string, signs: string) -> bool = signs.chars().any(c => text.contains("$c"))
