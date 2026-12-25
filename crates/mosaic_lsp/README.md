@@ -70,6 +70,8 @@ Two messages aren't in the protocol. They are for a panel that runs `show.wasm` 
 - `mosaic/preview`, a request with `textDocument`, `position` and `have`, says what to show: the files of the package and of those that it needs, as they are
   in the editor, and the component that the cursor is in. Its answer has a `revision`. Whoever sends that as `have` the next time only gets the files that are different
   since then, and in `gone` those that aren't there any more. With a `have` that the server doesn't know, it is everything again, without `gone`.
+  A file has `path`, `uri` and `text`. `component` is a path such as `cards.row.Row`, or `null` for the app, `package` the name of the package, or `null` for a
+  file without one, and `packages` is for `show`, as it is. Without anything to show, the whole answer is `null`.
 - `mosaic/previewChanged`, a notification without anything in it, says that files have changed on the disk. It is only sent after somebody has asked for a preview.
 
 `preview.rs` has both. Nothing is checked for them, and they pass by other requests that wait, so a check that runs is no reason to wait. Cursors that aren't in a
