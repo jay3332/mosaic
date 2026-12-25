@@ -1142,7 +1142,8 @@ public final class Tests extends Instrumentation {
         waitFor("ClipboardContent", "None");
         Things.png = png;
         String[][] things = {
-            {"a.png", "forms", "[Png, Files]"},
+            // Old versions of Android say that there are addresses, too.
+            {"a.png", "forms", "[Png"},
             {"a.png", "read+png", sum(png)},
             {"a.png", "read+files", "/a.png\"])"},
             {"own", "read+application/x-own", sum(new byte[] {7, 0, 9})},
