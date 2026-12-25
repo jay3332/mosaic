@@ -742,7 +742,7 @@ def a_rule_in_a_view_that_is_given():
         view=[Node("column", {"width": 300}, [Slot(lambda x: x.children)])],
         mounts=[lambda x: x.log(f"half is {x.width} wide")],
     )
-    page = Comp("Page", view=[Node("box", children=[Use(half, {"children": [shown(name) for name in ("a rule", "code", "a call")]})])])
+    page = Comp("Page", view=[Node("box", children=[Use(half, {"children": [shown(name) for name in ("a rule", "a call", "code")]})])])
     shrink = text("shrink", click=lambda x: x.set(size=400))
     m = Machine()
     m.open(Comp("App", state={"size": 600}, view=[Node("column", children=[shrink, Node("box", {"width": lambda x: x.size}, [Use(page)])])]))
