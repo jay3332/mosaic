@@ -58,11 +58,11 @@ jobs:
       # Without a graphics processor these tests are skipped, and GitHub's Macs have one.
       - if: runner.os == 'macOS'
         run: cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast
-      # On Linux, Mesa emulates one with OpenGL, also for windows.
+      # On Linux, Mesa emulates one with OpenGL, also for windows, and one with Vulkan.
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
           cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast -- --nocapture
           # And with OpenGL that isn't ES, whose shaders for kernels begin in another way.
           MESA_GLES_VERSION_OVERRIDE=2.0 cargo test -p mosaic_compute --no-fail-fast -- --nocapture
