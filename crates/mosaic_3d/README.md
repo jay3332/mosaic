@@ -63,7 +63,8 @@ chose, so check them.
 - The 1 GB is counted before memory is taken. It includes the text itself, every place in which a mesh is, and the copy that each place with bones or forms
   bends for itself, so a model that is read can also be painted.
 - An object of the text may have 256 names. `extras` and unknown extensions may have more.
-- How long a picture takes isn't limited: hundreds of thousands of large triangles that cover each other take seconds on a processor.
+- How long a picture takes isn't limited. A file of less than 1 kB can ask for 30,000 see-through triangles over each other. On a processor they took 25
+  seconds for a picture of 160 by 120 pixels, so paint models of strangers where this can be stopped.
 - Panoramas may have 67 million pixels, and fewer if they are very narrow.
 
 ## How it paints
