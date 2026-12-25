@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 11:30 UTC
+Updated: 2026-12-25 11:32 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -98,12 +98,15 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 5. **What may a model of a stranger cost?** The renderer stops at 1 GB of memory, but not after some time: 30,000 see-through triangles over each other, a file of less than 1 kB, took 25 seconds for 160 by 120 px (README). *Meanwhile: at most 5 million triangles and 256 MB, and a picture that isn't there after 10 seconds is given up, and the log says so. Measured in step 5.*
 
 ## For others
+- **`pages-contents`** isn't joined yet, and this branch has the table for modules with an import too: `IMPORTED` in `mosaic_check/src/library.rs`. Whoever joins the second one keeps all rows. A name that only `scene3d` has gets a *certain* fix, as the board says; `pages-contents` gives a likely one for what isn't a component. `written_path` (`mosaic_check/src/decl.rs`) has to give `scene3d` for `ui.scene3d`.
+- **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`src/views/nodes.rs:73`, `style.rs:43`), and in `mosaic_rt` the same (`src/convert.rs:270`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240 (`src/css/form.rs:56`, `css/layout.rs:621`, `css/web.rs:367, 449`, `css/finish.rs:458`, `code/view/element.rs:264, 414`), and no elements for things. Steps 8 and 9 of the design say the rest.
+- **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` refuses a scene.
+- **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
+- **`.github/workflows/ci.yml:25`**: `PARTS` gets `-p mosaic_space`. Its tests take a second.
+- **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
-- **`pages-contents`**: `IMPORTED` in `crates/mosaic_check/src/library.rs` gets the row `("scene3d", "ui.scene3d")`, and chapter 7 a line like those for `code` and `markdown`. If it isn't joined before step 1, step 1 brings the table along.
 - **`moments-2`**: `at`, angles, `scale`, `poses` and the camera answer to `place` in `Motions`; the numbers of a shape to `size`; materials and lights to `color`. `settle` doesn't wait for clips.
 - **Assets**: `KINDS` in `crates/mosaic_check/src/assets.rs:22` gets `("ModelData", &["glb"])`. Step 5 also needs a way for the interpreter to get the bytes of an asset, and pictures in tests need the same.
-- **`mosaic_c` and `mosaic_js`**: what they need is at the end of [Steps](../../design/space.md#steps). Until they have it, a `Scene3D` is an error of the build there, not a panic (step 1).
-- **`architecture.md`**: a row for `mosaic_space`: "The things in a scene: moves them, and gives pictures, hits, pins and boxes".
 
 ## To go on
 Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of `220253b0`; paths are in `crates/mosaic_…` if they don't begin with `std`. The numbers of lines are the reviewer's estimate: about 9,400 without tests.
