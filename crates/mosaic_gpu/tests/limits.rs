@@ -22,6 +22,7 @@ use mosaic_paint::{
 
 const WHITE: Color = Color::WHITE;
 const RED: Color = Color::rgb(200, 30, 40);
+const RECT: Rect = Rect::new(20.0, 10.0, 60.0, 30.0);
 
 fn software(width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
     let mut out = Pixmap::new(width, height);
@@ -1105,4 +1106,36 @@ fn a_refused_shader_does_not_take_the_others_with_it() {
         .unwrap();
     assert_eq!(seen.borrow().refuse, None);
     same(&gpu, 200, 100, &|p| layer(p, Blend::Normal, 5.0));
+}
+
+/// Nothing is painted where the result would be, so nobody may look there: textures begin with whatever was in the memory
+/// before.
+#[test]
+fn what_cannot_be_blurred_is_left_out() {
+    for is_layer in [true, false] {
+        let Some((gpu, seen)) = checked(16384) else {
+            return;
+        };
+        let next = seen.borrow().pipelines;
+        seen.borrow_mut().refuse = Some(next);
+        for _ in 0..2 {
+            let is = gpu
+                .picture(200, 100, |p| {
+                    p.fill_rect(Rect::new(0.0, 0.0, 200.0, 100.0), WHITE);
+                    if is_layer {
+                        p.push_layer(&Layer {
+                            blur: 5.0,
+                            ..Layer::new(Rect::new(0.0, 0.0, 200.0, 100.0))
+                        });
+                        p.fill_rect(RECT, RED);
+                        p.pop_layer();
+                    } else {
+                        p.backdrop_blur(&RECT.into(), 5.0);
+                    }
+                })
+                .unwrap();
+            assert_eq!(seen.borrow().refuse, None);
+            assert!(is.pixels().iter().all(|p| *p == u32::MAX));
+        }
+    }
 }
