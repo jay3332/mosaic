@@ -13,6 +13,8 @@ const A: u32 = 30;
 // Numbers of requests.
 /// `wl_seat.get_keyboard`
 const KEYBOARD: u16 = 1;
+/// `wl_data_device.set_selection`
+const SELECTION: u16 = 1;
 /// `xdg_toplevel.set_max_size`
 const MAX: u16 = 7;
 /// `xdg_toplevel.set_min_size`
@@ -99,4 +101,30 @@ fn a_held_key_ends_with_its_window() {
     std::thread::sleep(Duration::from_millis(100));
     probe.forget();
     assert_eq!(probe.wait(&["KeyA"], Duration::from_millis(500)), None);
+}
+
+/// Each has an open file here, and a program can only have about a thousand.
+#[test]
+fn those_who_never_read_a_copy_are_forgotten() {
+    let _alone = alone();
+    let mut server = Server::start("rare-readers");
+    let mut probe = server.probe(&[("PROBE_TOLD", "1")]);
+    let keyboard = server.keyboard_enters();
+    server.press(keyboard, A, true, 0);
+    // More than fits into a pipe.
+    let text = "0123456789".repeat(20_000);
+    probe.tell(&format!("copy {text}"));
+    let source = server.wait_for("wl_data_device", SELECTION).words[0];
+    let mut pipes = Vec::new();
+    for _ in 0..300 {
+        let (ours, theirs) = std::io::pipe().unwrap();
+        server.send_file(source, 1, &[Text("text/plain")], theirs);
+        pipes.push(ours);
+    }
+    let mut last = String::new();
+    std::io::Read::read_to_string(&mut pipes.pop().unwrap(), &mut last).unwrap();
+    assert_eq!(last.len(), text.len());
+    let files = std::fs::read_dir(format!("/proc/{}/fd", probe.child.id())).unwrap();
+    let count = files.count();
+    assert!(count < 100, "{count} files are open");
 }

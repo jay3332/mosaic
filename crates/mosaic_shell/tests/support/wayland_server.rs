@@ -2,12 +2,13 @@
 
 use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 pub use super::wayland_wire::Arg::{self, List, Number, Text};
 pub use super::wayland_wire::fixed;
-use super::wayland_wire::{message, send_keymap, take};
+use super::wayland_wire::{message, send_file, send_keymap, take};
 use super::*;
 
 /// What it offers at first, with versions.
@@ -112,6 +113,13 @@ impl Server {
     pub fn send(&self, object: u32, event: u16, args: &[Arg<'_>]) -> u32 {
         self.state().as_mut().unwrap().send(object, event, args);
         object
+    }
+
+    /// The same for an event with a file at its end.
+    pub fn send_file(&self, object: u32, event: u16, args: &[Arg<'_>], file: impl Into<OwnedFd>) {
+        let state = self.state();
+        let stream = &state.as_ref().unwrap().stream;
+        send_file(stream, &message(object, event, args), &file.into());
     }
 
     /// The newest object of a kind.

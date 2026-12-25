@@ -2,7 +2,7 @@
 
 use std::fs::File;
 use std::io::Write as _;
-use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 
 /// US with dead keys, as the desktop would load it.
@@ -65,7 +65,7 @@ pub fn take(input: &mut Vec<u8>) -> Option<(u32, u16, Vec<u8>)> {
 }
 
 /// Sends a message with a file.
-pub fn send_file(stream: &UnixStream, message: &[u8], file: &File) {
+pub fn send_file(stream: &UnixStream, message: &[u8], file: &impl AsRawFd) {
     // SAFETY: all pointers are to local values that outlive the call, and the control buffer has room for one descriptor.
     unsafe {
         let mut iov = libc::iovec {

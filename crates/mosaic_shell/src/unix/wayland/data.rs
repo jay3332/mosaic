@@ -32,6 +32,8 @@ const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 const PATIENCE: f64 = 5000.0;
 /// More than anybody means to paste.
 const MAX_BYTES: usize = 256 << 20;
+/// How many programs may read what we have copied at the same time. Some never do, and a program can't have many files open.
+const MOST_READERS: usize = 64;
 /// How long the program lives on when it ends, so that a clipboard manager gets what was copied just now, in milliseconds: after copying, after
 /// somebody has asked for it (they ask several times), and for those that are still reading.
 const LINGER: [f64; 3] = [500.0, 200.0, 2000.0];
@@ -483,6 +485,9 @@ impl Wayland {
                 if let Some(copy) = &self.data.copy
                     && copy.source == e.object
                 {
+                    if self.data.writes.len() == MOST_READERS {
+                        self.data.writes.remove(0);
+                    }
                     self.data.writes.push(Write {
                         pipe,
                         text: copy.text.clone(),
