@@ -619,6 +619,10 @@ impl Finding<'_> {
                     return wants;
                 }
                 match &dependency.source {
+                    // Whether something is there is nobody's business.
+                    Source::Path { path, .. } if !stays_inside(path, depth) => {
+                        self.remote_error(REFUSED, span, &name, &leads_out(path));
+                    }
                     Source::Path { path, .. } => match find_package(&folder.join(path), path) {
                         Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
                         Ok(_) => self.remote_error(REFUSED, span, &name, &leads_out(path)),

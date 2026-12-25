@@ -2,12 +2,13 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
-use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
+use mosaic_ir::{Code, Expr, FuncBody, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
 
 use crate::checker::{Checker, GlobalState, Mention};
-use crate::decl::Owner;
+use crate::decl::{Owner, Source};
 use crate::effects::{Does, Effect, EffectKind, does_what};
 use crate::hash::{Map, Set};
+use crate::index::DefinitionKind;
 
 /// How much work computing one constant can be, in calls and rounds of loops. A build does as much, so that a constant that stops is
 /// always reported here.
@@ -40,6 +41,12 @@ impl<'a> Checker<'a> {
             let effects = self.globals[id].effects.clone();
             self.constant_effects(&effects, "a constant");
         }
+        let generic = (0..self.funcs.len()).map(|i| FuncId(i as u32));
+        let mut generic: Vec<FuncId> = generic.filter(|id| self.is_constant(*id)).collect();
+        for id in &generic {
+            let effects = self.funcs[*id].effects.clone();
+            self.constant_effects(&effects, "a constant");
+        }
         for effects in std::mem::take(&mut self.context_effects) {
             self.constant_effects(&effects, "the default of a context");
         }
@@ -61,9 +68,19 @@ impl<'a> Checker<'a> {
             }
         }
         self.const_funcs();
-        self.circles();
-        self.evaluate();
+        if self.circles(&generic) {
+            // They would call each other without end.
+            generic.clear();
+        }
+        self.evaluate(&generic);
         self.count_samples();
+    }
+
+    /// Whether a function stands for a constant. Those of a type with type parameters have a value for each type.
+    pub fn is_constant(&self, id: FuncId) -> bool {
+        let info = &self.funcs[id];
+        let is_const = |def| self.index.definitions[def].kind == DefinitionKind::Const;
+        matches!(info.source, Source::Value(_)) && info.def.is_some_and(is_const)
     }
 
     /// Whether something isn't allowed in constants although it is no effect.
@@ -239,8 +256,9 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Constants that need their own value, directly or through other constants and functions.
-    fn circles(&mut self) {
+    /// Reports constants that need their own value, directly or through other constants and functions, and says whether there are some. `generic`
+    /// are the functions that stand for constants.
+    fn circles(&mut self, generic: &[FuncId]) -> bool {
         #[derive(Clone, Copy, PartialEq)]
         enum Mark {
             Open(usize),
@@ -248,15 +266,19 @@ impl<'a> Checker<'a> {
         }
         let mut marks: Map<Mention, Mark> = Map::default();
         let mut found = Vec::new();
-        for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
-            if marks.contains_key(&Mention::Const(id)) {
+        let globals = self.globals.iter_enumerated();
+        let globals = globals.map(|(id, global)| (Mention::Const(id), global.ast.name.span));
+        let funcs = generic
+            .iter()
+            .map(|id| (Mention::Func(*id), self.program.funcs[*id].span));
+        for (id, start) in globals.chain(funcs) {
+            if marks.contains_key(&id) {
                 continue;
             }
             // The way to where the search is, with how many mentions of each have been followed.
             let mut path: Vec<(Mention, usize, Span)> = Vec::new();
-            let start = self.globals[id].ast.name.span;
-            path.push((Mention::Const(id), 0, start));
-            marks.insert(Mention::Const(id), Mark::Open(0));
+            path.push((id, 0, start));
+            marks.insert(id, Mark::Open(0));
             while let Some((at, next, _)) = path.last_mut() {
                 let uses = match *at {
                     Mention::Const(id) => &self.globals[id].uses,
@@ -273,7 +295,10 @@ impl<'a> Checker<'a> {
                     Some(Mark::Open(from)) => {
                         // Functions that call each other are fine.
                         let circle = &path[*from..];
-                        let first = circle.iter().position(|p| matches!(p.0, Mention::Const(_)));
+                        let first = circle.iter().position(|p| match p.0 {
+                            Mention::Const(_) => true,
+                            Mention::Func(id) => self.is_constant(id),
+                        });
                         if let Some(first) = first {
                             let mut steps: Vec<(Mention, Span)> =
                                 circle.iter().skip(1).map(|p| (p.0, p.2)).collect();
@@ -290,17 +315,22 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        for steps in found {
-            self.report_circle(&steps);
+        for steps in &found {
+            self.report_circle(steps);
         }
+        !found.is_empty()
     }
 
     /// `steps` are mentions, each of them inside of the one before, and the last one leads back to where the first one is.
     fn report_circle(&mut self, steps: &[(Mention, Span)]) {
-        let Some((Mention::Const(last), _)) = steps.last().copied() else {
+        let Some((last, _)) = steps.last().copied() else {
             return;
         };
-        let name = self.program.globals[last].name;
+        let named = |c: &Self, m: Mention| match m {
+            Mention::Const(id) => c.program.globals[id].name,
+            Mention::Func(id) => c.func_name(id),
+        };
+        let name = named(self, last);
         let mut diagnostic = Diagnostic::error(
             "const.cycle",
             steps[0].1,
@@ -310,10 +340,6 @@ impl<'a> Checker<'a> {
                 format!("the constant `{name}` needs its own value")
             },
         );
-        let named = |c: &Self, m: Mention| match m {
-            Mention::Const(id) => c.program.globals[id].name,
-            Mention::Func(id) => c.func_name(id),
-        };
         for pair in steps.windows(2) {
             let (from, to) = (named(self, pair[0].0), named(self, pair[1].0));
             diagnostic = diagnostic.label(pair[1].1, format!("`{from}` uses `{to}` here"));
@@ -321,8 +347,9 @@ impl<'a> Checker<'a> {
         self.report(diagnostic);
     }
 
-    /// Evaluates the constants of the project, and values whose place in a refinement type couldn't be proved.
-    fn evaluate(&mut self) {
+    /// Evaluates the constants of the project, and values whose place in a refinement type couldn't be proved. `generic` are the functions that
+    /// stand for constants.
+    fn evaluate(&mut self, generic: &[FuncId]) {
         let own: Vec<GlobalId> = self
             .globals
             .iter_enumerated()
@@ -330,7 +357,10 @@ impl<'a> Checker<'a> {
             .map(|(id, _)| id)
             .collect();
         let proofs = std::mem::take(&mut self.pending_proofs);
-        if own.is_empty() && proofs.is_empty() {
+        let generic = generic.iter().copied();
+        let generic = generic.filter(|id| !self.modules[self.funcs[*id].module].is_std);
+        let generic: Vec<FuncId> = generic.collect();
+        if own.is_empty() && proofs.is_empty() && generic.is_empty() {
             return;
         }
         let mut found = Vec::new();
@@ -347,6 +377,19 @@ impl<'a> Checker<'a> {
             if let Outcome::Stops(places, why) = outcome {
                 let value = &self.program.globals[id];
                 found.push(self.stops(value.name, value.value.expr.span, &places, &why));
+            }
+        }
+        // What depends on a type parameter has no value here.
+        for func in generic.into_iter().map(|id| &self.program.funcs[id]) {
+            let FuncBody::Expr(value) = &func.body else {
+                continue;
+            };
+            let code = Code {
+                locals: func.locals.clone(),
+                ..Code::constant(value.clone())
+            };
+            if let (Outcome::Stops(places, why), _) = evaluator.code(&code) {
+                found.push(self.stops(func.name, value.span, &places, &why));
             }
         }
         for proof in proofs {

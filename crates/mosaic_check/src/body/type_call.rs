@@ -8,6 +8,7 @@ use super::call::unit_word;
 use super::infer::Given;
 use super::unknown::attaches;
 use super::{Body, Want};
+use crate::checker::Mention;
 use crate::decl::Def;
 use crate::text::in_text;
 
@@ -369,6 +370,9 @@ impl<'a> Body<'_, 'a> {
         };
         let base = self.c.program.refined[id].base;
         let value = self.check(arg, base);
+        for condition in self.c.conditions(id) {
+            self.mention(Mention::Func(condition), given.span);
+        }
         Expr::new(ExprKind::CheckRefined(id, Box::new(value)), ret, given.span)
     }
 

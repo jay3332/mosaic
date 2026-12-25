@@ -693,6 +693,21 @@ impl<'a> Checker<'a> {
         ty
     }
 
+    /// The conditions of a refinement type: its own, and those of the types that it is based on.
+    pub fn conditions(&self, id: RefinedId) -> Vec<FuncId> {
+        let mut all = Vec::new();
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let refined = &self.program.refined[id];
+            all.push(refined.condition);
+            at = match self.program.types.get(refined.base) {
+                Ty::Refined(base) => Some(*base),
+                _ => None,
+            };
+        }
+        all
+    }
+
     /// The type below every `?` at the end.
     pub fn below_optionals(&self, mut ty: TyId) -> TyId {
         while let Ty::Optional(inner) = self.program.types.get(ty) {

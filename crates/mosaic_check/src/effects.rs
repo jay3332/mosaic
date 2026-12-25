@@ -427,6 +427,8 @@ impl<'a> Checker<'a> {
     fn function_effects(&mut self, id: FuncId, does: &[Does]) {
         let info = &self.funcs[id];
         if info.needs_wrong
+            // The rules for constants are stricter.
+            || self.is_constant(id)
             || !matches!(
                 info.owner,
                 Owner::Module

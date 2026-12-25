@@ -10,6 +10,7 @@ use super::shortcuts::named_key;
 use super::{Body, Want};
 use crate::members::{TypeOrName, Written};
 use crate::suggest::{Use, font_weight, foreign, look_value};
+use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 
 impl<'a> Body<'_, 'a> {
@@ -37,16 +38,19 @@ impl<'a> Body<'_, 'a> {
         if self.c.is_open(ty) && self.c.head(ty).is_none() {
             return self.implied(name, None);
         }
-        let ty = if matches!(self.c.kind(ty), Ty::Refined(_))
-            && self
+        if let Ty::Refined(id) = *self.c.kind(ty) {
+            // Every refinement type has these itself.
+            if name.name == sym().from || name.name == sym().clamp {
+                return self.type_member(TypeOrName::Type(ty), name);
+            }
+            let own = self
                 .c
-                .type_members(TypeOrName::Type(ty), name.name, &self.env)
-                .is_empty()
-        {
-            self.c.underlying(ty)
-        } else {
-            ty
-        };
+                .type_members(TypeOrName::Type(ty), name.name, &self.env);
+            if own.is_empty() {
+                let base = self.c.program.refined[id].base;
+                return self.implied(name, Some(base));
+            }
+        }
         self.type_members_here(name.span, TypeOrName::Type(ty));
         let found = self
             .c

@@ -42,9 +42,18 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Expr {
         match self.c.default_value(of) {
-            // A text keeps its place, by which it gets its translations.
-            Default::Simple(value) if self.c.notes.is_on && value.ty == TypeTable::STR => value,
-            Default::Simple(value) => Expr { span, ..value },
+            Default::Simple(value) => {
+                each_expr(&value, &mut |e| {
+                    if let ExprKind::Global(id) = e.kind {
+                        self.mention(Mention::Const(id), span);
+                    }
+                });
+                // A text keeps its place, by which it gets its translations.
+                match self.c.notes.is_on && value.ty == TypeTable::STR {
+                    true => value,
+                    false => Expr { span, ..value },
+                }
+            }
             Default::Func(func) => {
                 self.effect(EffectKind::Call(func), span);
                 self.mention(Mention::Func(func), span);
