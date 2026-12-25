@@ -555,8 +555,9 @@ fn a_type_has_all_its_functions() {
         page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"),
         "{page}"
     );
-    // One example is enough for both.
-    assert_eq!(page.matches("examples/").count(), 1, "{page}");
+    // Each of the two is shown by its own example.
+    assert_eq!(page.matches("\nexamples/").count(), 2, "{page}");
+    assert!(page.contains(".sorted()\n"), "{page}");
 }
 
 #[test]
@@ -597,11 +598,13 @@ fn every_component_can_be_shown() {
         if page.declarations[0].kind == Kind::Component && page.name != "View" {
             match library.example(topic) {
                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
+                // Some have one in their description.
+                None if text.contains(&format!("\n  {}(", page.name)) => {}
                 None => without_example.push(page.name.as_str()),
             }
         }
     }
-    assert!(examples::programs().count() > 10);
+    assert!(examples::programs().len() > 10);
     assert!(
         without_example.is_empty(),
         "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
@@ -701,4 +704,95 @@ fn nothing_is_an_answer_that_helps() {
     let failure = library.answer("qqqqqqqq").unwrap_err();
     assert_eq!(failure.exit, Exit::Usage);
     assert_eq!(failure.hints.len(), 1);
+}
+
+/// An example with the same name that means something else is worse than none.
+#[test]
+fn examples_mean_what_was_asked_for() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let example = |name: &str| {
+        let topics = library.named(name).into_iter();
+        let topic = topics.max_by_key(|topic| matches!(topic, Topic::Page(_)));
+        library.example(topic.unwrap())
+    };
+    for (i, page) in library.pages.iter().enumerate() {
+        let Some(example) = library.example(Topic::Page(i)) else {
+            continue;
+        };
+        let text = &example.text;
+        assert!(!text.starts_with("import "), "{}: {text}", page.name);
+        let is_only_declared = text.starts_with("property ") && !text.contains(" = ");
+        assert!(!is_only_declared, "{}: {text}", page.name);
+        // What a file calls by the name itself is something else.
+        if let Some((path, _)) = &example.place {
+            let mut programs = examples::programs().iter();
+            let shipped = programs.find(|(known, _)| known == path);
+            let names = match shipped {
+                Some((_, text)) => names_of(&Project::single("example.mos", *text), "example.mos"),
+                None => names_of(&project, path),
+            };
+            assert!(!names.contains(&page.name), "{path}:\n{text}");
+        }
+    }
+    // Programs have values, types and modules of their own with these names.
+    for (name, expected) in [
+        ("files", "files."),
+        ("Result", "Result"),
+        ("Axis", "axis: ."),
+        ("Cursor", "cursor: ."),
+    ] {
+        let text = example(name).unwrap().text;
+        assert!(text.contains(expected), "{name}:\n{text}");
+    }
+}
+
+/// What a file declares and imports.
+fn names_of(project: &Project, path: &str) -> Vec<String> {
+    let file = project.find(path).unwrap();
+    let module = &project.parsed(file).module;
+    let declared = declarations(project.sources(), file, module).into_iter();
+    let declared = declared.filter(|found| found.kind != Kind::Extend);
+    let imported = module.items.iter().flat_map(|item| match &item.kind {
+        mosaic_syntax::ast::ItemKind::Import(import) => {
+            let names = import.names.iter().flatten();
+            let names = names.map(|name| name.alias.unwrap_or(name.name));
+            let whole = import.names.is_none().then(|| import.path.last().copied());
+            names
+                .chain(whole.flatten())
+                .map(|name| name.name.to_string())
+                .collect()
+        }
+        _ => Vec::new(),
+    });
+    declared.map(|found| found.name).chain(imported).collect()
+}
+
+#[test]
+fn examples_of_a_package_are_from_it() {
+    let folder = TestFolder::package(
+        "/// One of 52.
+struct Card { suit: string rank: int = 1 }
+
+component App { property card: Card Text(card.suit) }
+
+component Label { property card: Card Text(card.suit) }
+
+struct Toast { bread: string }
+
+component Hand {
+  let ace = Card(suit: \"spades\")
+  Label(ace)
+}
+",
+    );
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let library = Library::of(&workspace);
+    let example = |name: &str| library.example(library.named(name)[0]);
+    let text = |name| example(name).unwrap().text;
+    assert_eq!(text("Card"), "let ace = Card(suit: \"spades\")");
+    assert_eq!(text("Label"), "Label(ace)");
+    // The library and its examples have both, but not these.
+    assert_eq!(example("App"), None);
+    assert_eq!(example("Toast"), None);
 }
