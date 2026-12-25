@@ -18,7 +18,6 @@ async function rest() {
 /** The displays that are open. They end with this program, also when somebody stops it. */
 const open = new Set()
 process.on('exit', () => open.forEach((screen) => screen.close()))
-for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1))
 
 /** Mesa's software for OpenGL, EGL and Vulkan, and nothing of the desktop of whoever runs this. */
 function surroundings(folder) {
@@ -136,6 +135,7 @@ export class Screen {
       const last = seen.at(-1)
       if (last && at - last.at > quiet && !latest.equals(before)) break
       if (at - began > limit) throw new Error(`no new picture after ${limit / 1000} s`)
+      if (child.problem) throw child.problem
       if (child.exitCode !== null || child.signalCode) throw new Error(`the program has ended with ${child.signalCode ?? child.exitCode}`)
       await rest()
     }
@@ -166,6 +166,27 @@ export class Screen {
     this.bus?.kill()
     this.server?.kill()
     rmSync(this.folder, { recursive: true, force: true })
+  }
+}
+
+/** Runs a program in a display as large as its window while `use` looks at it, and ends both. */
+export async function shown(command, options, use) {
+  const screen = await Screen.open(1200, 800)
+  const said = join(screen.folder, 'said')
+  const file = openSync(said, 'w')
+  const began = now()
+  const child = spawn(command[0], command.slice(1), { ...options, env: { ...screen.env, ...options.env }, stdio: ['ignore', file, file] })
+  const gone = new Promise((resolve) => child.once('exit', resolve).once('error', resolve))
+  child.on('error', (e) => (child.problem = e))
+  try {
+    return await use(screen, child, began)
+  } catch (e) {
+    throw new Error(`${e.message}\n${readFileSync(said, 'utf8').slice(-2000)}`.trim())
+  } finally {
+    child.kill('SIGKILL')
+    await gone
+    closeSync(file)
+    screen.close()
   }
 }
 

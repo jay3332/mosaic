@@ -11,7 +11,7 @@ node measure.mjs /tmp/large preview --only mosaic,slint --rounds 1 --pictures /t
 
 **There are no numbers here yet.** Somebody checks first whether the comparison is fair. Beside a table there have to be the processor and how many of its threads could be used, the date, the versions and the command.
 
-`measure.mjs` changes files in the folder and puts them back, so only one of it can work there at a time.
+`measure.mjs` changes files in the folder and puts them back, also when it is stopped. So only one of it can work there at a time.
 
 It runs on Linux, with Node 20 or newer, `xauth` and `dbus-daemon`, and with these programs, which it finds in the path or where a variable says:
 
@@ -82,6 +82,7 @@ shared/             the components that are written by hand, in both languages
 measure.mjs         measures the preview and the editor
 lib/screen.mjs      the private display
 lib/client.mjs      an editor, for a language server
+lib/changes.mjs     changes the files, and takes that back
 lib/builds.mjs      compilers and builds
 lib/numbers.mjs     the middle, the spread and the tables
 make/               what `mosaic build` will do

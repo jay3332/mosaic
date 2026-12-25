@@ -9,7 +9,7 @@ export function shuffled(list) {
   return rest
 }
 
-const text = (x) => (x >= 10_000 ? Math.round(x / 100) * 100 : x >= 100 ? Math.round(x) : x >= 10 ? x.toFixed(1) : x.toFixed(2))
+const text = (x) => (Number.isInteger(x) ? String(x) : x >= 10_000 ? Math.round(x / 100) * 100 : x >= 100 ? Math.round(x) : x >= 10 ? x.toFixed(1) : x.toFixed(2))
 
 export function middle(values) {
   const sorted = [...values].sort((a, b) => a - b)

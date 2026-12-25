@@ -18,11 +18,12 @@ export class Client {
     this.began = now()
     this.process = spawn(command[0], command.slice(1), { cwd: folder, stdio: ['pipe', 'pipe', 'pipe'] })
     this.process.stderr.on('data', (part) => (this.said = (this.said + part).slice(-4000)))
-    this.process.on('exit', (code, signal) => {
-      this.ended = `the language server ended with ${signal ?? code}: ${this.said.trim()}`
-      for (const { reject } of this.waiting.values()) reject(new Error(this.ended))
-      for (const { reject } of this.hearing) reject(new Error(this.ended))
-    })
+    const end = (why) => {
+      this.ended = `the language server ended with ${why}: ${this.said.trim()}`
+      for (const { reject } of [...this.waiting.values(), ...this.hearing]) reject(new Error(this.ended))
+    }
+    this.process.on('error', (e) => end(e.message))
+    this.process.on('exit', (code, signal) => end(signal ?? code))
     let parts = []
     let held = 0
     let wanted = null

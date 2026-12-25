@@ -5,13 +5,13 @@
 //
 // README.md says what is measured, and which programs this needs.
 
-import { spawn } from 'node:child_process'
-import { closeSync, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { Client, now } from './lib/client.mjs'
-import { idle, memory, Screen } from './lib/screen.mjs'
 import { builds } from './lib/builds.mjs'
+import { change, take_all_back, take_back } from './lib/changes.mjs'
+import { Client, now } from './lib/client.mjs'
 import { compare, shuffled } from './lib/numbers.mjs'
+import { idle, memory, shown } from './lib/screen.mjs'
 
 const words = process.argv.slice(2)
 const option = (name, otherwise) => {
@@ -54,37 +54,24 @@ const servers = [
 const before = out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}
 const results = before.components === plan.count ? before : { components: plan.count, parts: {} }
 
-/** Writes a file anew, as VS Code does it when somebody saves, and gives the time just before. */
-function save(file, text) {
-  const began = now()
-  writeFileSync(file, text)
-  return began
-}
-
 /** From the start of the program to its picture, then from saving a file to the new picture, for two files. */
-async function preview(tool, put, isTrial) {
-  const steps = plan[tool.at]
-  const at = join(base, steps.folder)
-  const texts = new Map([steps.end, steps.common].map(({ file }) => [file, readFileSync(join(at, file), 'utf8')]))
-  const screen = await Screen.open(1200, 800)
-  const said = openSync(join(screen.folder, 'said'), 'w')
-  let child
-  try {
-    const began = now()
-    child = spawn(tool.command[0], tool.command.slice(1), { cwd: at, env: { ...screen.env, ...tool.env }, stdio: ['ignore', said, said] })
+async function preview({ name, at, command, env }, put, isTrial) {
+  const { folder, end, common } = plan[at]
+  const cwd = join(base, folder)
+  const keep = (screen, what) => pictures && isTrial && screen.save(join(pictures, `${[name, plan.count, ...what].join('-')}.ppm`))
+  await shown(command, { cwd, env }, async (screen, child, began) => {
     const start = await screen.watch(began, child)
     put('start to the window', start.first)
     put('start to the picture', start.complete)
-    if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}.ppm`))
+    keep(screen, [])
     const first = screen.last
     await idle(child.pid)
     put('memory after the start', memory(child.pid))
-    for (const [what, { file, from, to }] of [['a component at the end', steps.end], ['the one that others use', steps.common]]) {
-      const text = texts.get(file)
-      const there = await screen.watch(save(join(at, file), text.replace(from, to)), child)
-      if (pictures && isTrial) screen.save(join(pictures, `${tool.name}-${plan.count}-${what.split(' ').at(-1)}.ppm`))
+    for (const [what, short, step] of [['a component at the end', 'end', end], ['the one that others use', 'common', common]]) {
+      const there = await screen.watch(change(cwd, step), child)
+      keep(screen, [short])
       await idle(child.pid)
-      const back = await screen.watch(save(join(at, file), text), child)
+      const back = await screen.watch(take_back(cwd, step), child)
       put(`saved to the picture, ${what}`, there.complete)
       put(`saved to the picture, ${what}`, back.complete)
       put(`pixels that change, ${what}`, there.changed)
@@ -93,35 +80,24 @@ async function preview(tool, put, isTrial) {
       await idle(child.pid)
     }
     put('memory after four changes', memory(child.pid))
-  } catch (e) {
-    const log = readFileSync(join(screen.folder, 'said'), 'utf8').trim()
-    throw new Error(`${e.message}${log && `\n${log.slice(-2000)}`}`)
-  } finally {
-    for (const [file, text] of texts) writeFileSync(join(at, file), text)
-    if (child?.exitCode === null && child.signalCode === null) {
-      const gone = new Promise((resolve) => child.once('exit', resolve))
-      child.kill('SIGKILL')
-      await gone
-    }
-    closeSync(said)
-    screen.close()
-  }
+  })
 }
 
+/** Whether one of these problems is a mistake that is about `says`. */
 const has = (problems, says) => problems.some(({ message, severity }) => (severity ?? 1) === 1 && message.includes(says))
-async function editor(tool, put) {
-  const steps = plan[tool.at]
-  const at = join(base, steps.folder)
-  const { end, typo, common_typo, elsewhere, complete, rename, definition, hidden } = steps
-  const hiding = readFileSync(join(at, hidden.file), 'utf8')
+
+/** What an editor asks while somebody works, one thing after the other. */
+async function editor({ at, command }, put) {
+  const { folder, language, end, typo, common_typo, elsewhere, complete, rename, definition, hidden } = plan[at]
+  const cwd = join(base, folder)
   // Someone made a mistake in a file that nobody opens here.
-  writeFileSync(join(at, hidden.file), hiding.replace(hidden.from, hidden.to))
-  const client = new Client(tool.command, at)
+  change(cwd, hidden)
+  const client = new Client(command, cwd)
   const rest = () => idle(client.process.pid, 500)
   try {
     const wrong = client.heard((uri, problems) => uri === client.uri(hidden.file) && has(problems, hidden.says)).then((at) => at - client.began, () => null)
     await client.begin()
-    client.open(end.file, steps.language)
+    client.open(end.file, language)
     for (;;) {
       const { result, at } = await client.ask('textDocument/definition', client.at(definition.file, definition.text, definition.skip))
       const [found] = [result ?? []].flat()
@@ -135,7 +111,7 @@ async function editor(tool, put) {
     const known = await wrong
     if (known === null) put('mistakes in files that nobody opened', 'not said')
     else put('opened to all mistakes of the project', known)
-    writeFileSync(join(at, hidden.file), hiding)
+    take_back(cwd, hidden)
     client.tell('workspace/didChangeWatchedFiles', { changes: [{ uri: client.uri(hidden.file), type: 2 }] })
     await rest()
 
@@ -148,7 +124,7 @@ async function editor(tool, put) {
       ['in the one that others use', common_typo],
       ['in a file that uses the changed one', elsewhere],
     ]) {
-      if (!client.texts.has(file)) client.open(file, steps.language)
+      if (!client.texts.has(file)) client.open(file, language)
       await rest()
       const is_there = client.heard((uri, problems) => uri === client.uri(other) && has(problems, says), 30_000).catch(() => null)
       const pressed = now()
@@ -166,7 +142,7 @@ async function editor(tool, put) {
       await rest()
     }
 
-    client.open(complete.file, steps.language)
+    client.open(complete.file, language)
     await rest()
     const typed = now()
     client.change(complete.file, complete.from, complete.to)
@@ -178,12 +154,13 @@ async function editor(tool, put) {
     client.change(complete.file, complete.to, complete.from)
     await rest()
 
-    client.open(rename.file, steps.language)
+    client.open(rename.file, language)
     await rest()
     const asked = now()
     const renamed = await client.ask('textDocument/rename', { ...client.at(rename.file, rename.text, rename.skip), newName: rename.to })
     const changes = renamed.result?.documentChanges ?? Object.entries(renamed.result?.changes ?? {}).map(([uri, edits]) => ({ textDocument: { uri }, edits }))
     put('renaming a property', renamed.at - asked)
+    if (changes.length !== rename.files) throw new Error(`renaming changes ${changes.length} files, but the name is in ${rename.files}`)
     put('files that it changes', changes.length)
     put('places that it changes', changes.reduce((sum, { edits }) => sum + edits.length, 0))
     await rest()
@@ -191,7 +168,6 @@ async function editor(tool, put) {
   } catch (e) {
     throw new Error(`${e.message}${client.said && `\n${client.said.trim()}`}`)
   } finally {
-    writeFileSync(join(at, hidden.file), hiding)
     await client.end()
   }
 }
@@ -211,6 +187,7 @@ async function turns(part, { tools, run }) {
         // What can't be measured is said below the table, and the others go on.
         result.failed[name] = e.message
         console.error(`${part}: ${title}: ${e.message}`)
+        take_all_back()
         continue
       }
       if (!round) continue
@@ -229,6 +206,8 @@ const parts = {
   editor: { tools: servers, run: editor },
   ...builds(base, plan, programs, pictures),
 }
+// Then what this has changed and started is put in order, as at every end.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1))
 console.log(`${plan.count} components, ${new Date().toISOString().slice(0, 10)}`)
 for (const [part, { tools, run }] of Object.entries(parts)) {
   if (!wanted.length || wanted.includes(part)) await turns(part, { tools: tools.filter(({ name }) => !only || only.includes(name)), run })

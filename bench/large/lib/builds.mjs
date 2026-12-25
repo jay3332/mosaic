@@ -2,10 +2,11 @@
 // Mosaic's generator for C with a C compiler.
 
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { change, take_back } from './changes.mjs'
 import { now } from './client.mjs'
-import { Screen } from './screen.mjs'
+import { shown } from './screen.mjs'
 
 /** Runs a command to its end, and gives its time in ms and the most memory that it had itself, in MB. */
 export async function run(command, options = {}) {
@@ -38,18 +39,11 @@ export async function run(command, options = {}) {
 }
 
 /** What a program shows in its window. */
-async function look(program, picture) {
-  const screen = await Screen.open(1200, 800)
-  const child = spawn(program, [], { env: screen.env, stdio: 'ignore' })
-  try {
-    await screen.watch(now(), child, { limit: 60_000 })
-    if (picture) screen.save(picture)
-    return screen.last
-  } finally {
-    child.kill('SIGKILL')
-    screen.close()
-  }
-}
+const look = (program, picture) => shown([program], {}, async (screen, child, began) => {
+  await screen.watch(began, child, { limit: 60_000 })
+  if (picture) screen.save(picture)
+  return screen.last
+})
 
 /** Slint's way with Rust. Its `live` is what its guide recommends while one writes: the program has the interpreter in it. */
 function cargo(base, name, { live = false } = {}) {
@@ -97,8 +91,6 @@ export function builds(base, plan, programs, pictures) {
    */
   async function develop({ name, at, way }, put, isTrial) {
     const { end, common } = plan[at]
-    const changes = [['a component at the end', end], ['the one that others use', common]]
-    const texts = new Map([end, common].map(({ file }) => [file, readFileSync(join(base, at, file), 'utf8')]))
     const program = way.program(false)
     let first
     if (isTrial) {
@@ -111,17 +103,13 @@ export function builds(base, plan, programs, pictures) {
       await way.clean(false)
       put('from nothing but the libraries', (await way.make(false)).time)
     }
-    try {
-      for (const [what, { file, from, to }] of changes) {
-        writeFileSync(join(base, at, file), texts.get(file).replace(from, to))
-        put(`after one changed line, ${what}`, (await way.make(false)).time)
-        if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${file}`)
-        writeFileSync(join(base, at, file), texts.get(file))
-        // The next change is one to what was there at first.
-        await way.make(false)
-      }
-    } finally {
-      for (const [file, text] of texts) writeFileSync(join(base, at, file), text)
+    for (const [what, step] of [['a component at the end', end], ['the one that others use', common]]) {
+      change(join(base, at), step)
+      put(`after one changed line, ${what}`, (await way.make(false)).time)
+      if (isTrial && first.equals(await look(program))) throw new Error(`the program doesn't show the change of ${step.file}`)
+      take_back(join(base, at), step)
+      // The next change is one to what was there at first.
+      await way.make(false)
     }
   }
 
