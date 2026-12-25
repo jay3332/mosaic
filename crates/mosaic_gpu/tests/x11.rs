@@ -197,6 +197,7 @@ fn a_window_that_is_resized_early() {
         Ok(gpu) => gpu,
         Err(reason) => return eprintln!("skipped: {reason}"),
     };
+    eprintln!("painted by {}", gpu.info().driver);
     // SAFETY: as above, and nothing else paints there.
     let mut window = unsafe { Window::new(&gpu, handle, width, height) }.unwrap();
     let mut real = (width, height);
@@ -227,4 +228,18 @@ fn a_window_that_is_resized_early() {
         );
         assert!(d.mean < 0.2 && d.flat <= 2, "{i}: {real:?} {d:?}");
     }
+}
+
+/// OpenGL that isn't ES paints on another buffer of the window, or on none, if nobody chooses. It is used where a driver has no OpenGL ES 3.0, which Mesa
+/// can be told, but only before it starts: so this is a program of its own.
+#[test]
+fn a_window_without_es() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "a_window_that_is_resized_early", "--nocapture"])
+        .env("MESA_GLES_VERSION_OVERRIDE", "2.0")
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    eprint!("{said}");
+    assert!(out.status.success(), "nothing or the wrong thing is shown");
 }

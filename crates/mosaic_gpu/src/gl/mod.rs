@@ -86,6 +86,8 @@ struct State {
     depth: Option<Depth>,
     cull: Option<(Cull, bool)>,
     scissor: Option<[Int; 4]>,
+    /// Whether windows have been painted on.
+    window: bool,
     /// The pass that is going on.
     pass: Option<Pass>,
 }
@@ -228,6 +230,7 @@ impl Gl {
                 depth: None,
                 cull: None,
                 scissor: None,
+                window: false,
                 pass: None,
             },
             #[cfg(not(target_arch = "wasm32"))]
@@ -496,7 +499,10 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
     /// The framebuffer for painting on a target, and its size. Nothing if the texture is gone, because 0 would be the window.
     fn framebuffer(&mut self, target: Target) -> Option<(Name, (u32, u32))> {
         let texture = match target {
-            Target::Window(width, height) => return Some((0, (width, height))),
+            Target::Window(width, height) => {
+                self.choose_buffer();
+                return Some((0, (width, height)));
+            }
             Target::Texture(texture) => texture,
         };
         let t = self.textures.get(texture.0)?;
@@ -541,6 +547,22 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
             return Some((framebuffer, size));
         }
         Some((t.framebuffer, size))
+    }
+
+    /// Makes sure that painting on a window changes the picture that is shown next.
+    ///
+    /// OpenGL that isn't ES decides that when a context becomes current for the first time, which ours do without any window. Then it is nothing, or the
+    /// picture that is shown already, and stays so with every window.
+    fn choose_buffer(&mut self) {
+        if self.embedded || std::mem::replace(&mut self.state.window, true) {
+            return;
+        }
+        self.use_framebuffer(0);
+        gl!(self.glBindFramebuffer(c::READ_FRAMEBUFFER, 0));
+        let back = c::BACK_LEFT;
+        // SAFETY: as in `gl!`, with one enumeration to read.
+        unsafe { (self.api.glDrawBuffers)(1, &raw const back) };
+        gl!(self.glReadBuffer(c::BACK));
     }
 
     fn use_framebuffer(&mut self, name: Name) {

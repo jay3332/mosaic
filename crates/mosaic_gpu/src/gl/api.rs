@@ -211,6 +211,7 @@ pub mod c {
     pub const SRC_COLOR: Enum = 0x0300;
     pub const ONE_MINUS_SRC_COLOR: Enum = 0x0301;
     pub const ONE_MINUS_SRC_ALPHA: Enum = 0x0303;
+    pub const BACK_LEFT: Enum = 0x0402;
     pub const FRONT: Enum = 0x0404;
     pub const BACK: Enum = 0x0405;
     pub const CW: Enum = 0x0900;
