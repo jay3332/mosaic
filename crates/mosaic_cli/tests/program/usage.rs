@@ -82,9 +82,9 @@ fn wrong_words_say_what_to_do() {
 #[test]
 fn commands_that_are_not_there_say_what_is() {
     let folder = Folder::new(&[]);
-    let text = folder.run(&["test"]).ended(2);
+    let text = folder.run(&["render"]).ended(2);
     assert!(
-        text.contains("yet") && text.contains("`mosaic check`"),
+        text.contains("yet") && text.contains("`mosaic run | cat`"),
         "{text}"
     );
     let text = folder.run(&["dev"]).ended(2);

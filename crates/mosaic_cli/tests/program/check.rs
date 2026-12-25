@@ -200,8 +200,8 @@ fn thousands_of_errors() {
 
 #[test]
 fn thousands_of_fixes() {
-    // Each of them needs a unit.
-    let lines = (0..300).map(|i| format!("export const a{i}: px = {i}1\n"));
+    // `and` is the word of other languages.
+    let lines = (0..300).map(|i| format!("export const a{i} = {i} > 1 and {i} < 9\n"));
     let program = lines.collect::<String>();
     let folder = Folder::package(&program);
     let text = folder.run(&["fix"]).ended(0);
