@@ -1,7 +1,7 @@
 # `build-6`: native programs from an installed `mosaic`
 
-Status: working
-Updated: 2026-12-25 15:36 UTC
+Status: ready
+Updated: 2026-12-25 16:36 UTC
 Paths: `tools/{libraries.py,install.sh,install.ps1,test-install.sh,test-install.ps1}`, `.github/workflows/tool.yml`, `crates/mosaic_tools/src/build/native.rs`, a test in `crates/mosaic_c/src/whole/library.rs`, `docs/guide/19-shipping.md`, and this
 
 It goes on from `build-5` and has all of it.
@@ -13,13 +13,15 @@ It goes on from `build-5` and has all of it.
 
 ## How it was tested
 - `tools/test-install.sh` with an archive made here, in a home of its own, with `cargo`, `rustc` and `python3` that refuse. The programs were built, and not started.
-- The other systems: `Tool` with `systems=all` runs for this branch.
+- [`Tool` with `systems=all`](https://github.com/jay3332/mosaic/actions/runs/51813514569): both installers on Linux (both processors), macOS (both) and Windows, each with a new project that becomes a program for windows and one for terminals, where Rust can't be found.
 
 ## Questions
 None.
 
 ## To go on
-- What `Tool` says about Linux, Windows and Intel.
+- `effects-6` gives programs with `pixel` or `backdrop_blur` the renderer for the card. Whoever joins both: an installed `mosaic` then needs a third library with it in `tools/libraries.py`, which I add as soon as both are in the shared branch.
 
 ## For others
 - Whoever changes `features` in `crates/mosaic_c/src/whole/library.rs` changes `tools/libraries.py` too. A test says so.
+- Tests that followed a rule that has changed since: the three cases with functions of a service that have effects (`needs { }` now), the prover's row, and the gallery for terminals, whose tiles weren't `selectable`. The better messages of the joined state are in `tests/cases`.
+- A message about components inside of each other names all of them: with forty, `view.key` is forty lines long.
