@@ -275,6 +275,7 @@ pub struct Pass {
     /// Where colors go. With nothing, only distances are painted, for shadows, and then there has to be a texture for them.
     pub target: Option<Target>,
     /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
+    /// The target is a texture then, too: with OpenGL, windows have no distances.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
