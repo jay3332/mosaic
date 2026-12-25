@@ -3,6 +3,7 @@
 //! [`Fonts::of`] is asked by everything that shows a program or builds one. A program without fonts costs one question to the system for each package.
 
 mod kept;
+mod letters;
 
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
@@ -12,9 +13,6 @@ use mosaic_text::{FontData, FontDb};
 
 use crate::workspace::Workspace;
 pub use kept::{ending, kept, kept_smaller};
-
-mod letters;
-
 pub use letters::{Shown, letters, usual};
 
 /// The files that were read before in this process.

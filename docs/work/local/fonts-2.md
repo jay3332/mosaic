@@ -1,12 +1,12 @@
 # `fonts-2`: what is left of the fonts of a package
 
 Status: handed over
-Updated: 2026-12-25 18:35 UTC
+Updated: 2026-12-25 18:42 UTC
 Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
 
-This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. **It was never compiled**, and no test of it ran.
+This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. **Only `mosaic_rt` was compiled**: `cargo test -p mosaic_rt --no-default-features --lib notices` passes, 4 of 4. `mosaic_font` with `rights.rs` and `mosaic_tools`, where nearly all of it is, were never compiled, so none of their tests ran.
 
 **What is there**
 - `mosaic_tools/src/build/native_fonts.rs` is new: `native_files` has moved there from `build/fonts.rs`, which is only for pages now. It takes `How { in_terminal, develop, letters }` and gives `Files { all, families, notes, notices }`.
@@ -21,7 +21,7 @@ This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with 
 
 **Next steps**
 1. `cargo test -p mosaic_tools --lib native_fonts`, then `kept` and `fonts::tests`, and correct what doesn't compile. The texts and numbers in the tests are what I expect, and none was seen yet.
-2. `letters: None` in `build/native.rs` (`build`) becomes the answer of `fonts/letters.rs`, when that is there. In `build/library.rs` it stays `None`: the program that calls the library can give it any text.
+2. Give `native_files` the letters. `Shown::of` in `fonts/letters.rs` wants the program after `mono` and `opt`, which `mosaic_c::whole` makes in its private `ready`, and `native::build` calls `native_files` before that. So `native::build` has to run both itself first, as `uses_network` there does with `mono_with` and the target. `letters: None` in `How` then becomes `shown.only()`, a note says `shown.others` if there are any, and fonts whose family isn't in `shown.families` stay out with a note in `leave_out`, which nothing does yet. In `build/library.rs` it stays `None`: the program that calls the library can give it any text.
 3. Build `docs/work/local/fonts-2/show.mos` as a package with the fonts of `site/fonts`, `JetBrainsMono.ttf` and `JetBrainsMono-Italic.woff2` in `fonts`, and compare its picture (`MOSAIC_PICTURE`) with that of `mosaic render`. Write down the size of each file, whole and with fewer letters. The program itself was never checked either.
 4. `docs/guide/08-look.md`, *Your own font*, still says that a `.woff2` alone is only for pages.
 
