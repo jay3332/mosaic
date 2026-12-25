@@ -419,7 +419,7 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 | `Group`, and every thing | `at: float3 = .zero`, `turn tilt roll: deg = 0deg`, `scale: float = 1`, `opacity`, `cursor`, `animate`, `enter`, `exit`, `id`, all of meaning and focus such as `label`, `role`, `inert` and `focus_group`, and [events](#events). `Light`, `Line` and `Pin` have no angles, `scale` or events |
 
 - What is in a thing moves, turns, grows and fades with it. Its places count from the `origin` of that thing.
-- **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, and for a model what the file says. `.start` is the left side, also where one writes from right to left.
+- **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, for `.rod` and `.triangles` the 0 of their places, and for a model that of the file. `.start` is the left side, also where one writes from right to left.
 - A `Pin` keeps its own size and faces the viewer. What hides its place hides it too, unless `in_front` is set or it has the focus. Glass doesn't hide it, and neither does the ball in whose middle it is. What hears nothing in it lets presses through.
 - A `Part` adds its place, angles, `scale` and `opacity` to what the file says. So a door can have a name, be pressed or hold a pin. With `opacity: 0%, inert: true` it isn't there.
 
@@ -511,7 +511,7 @@ By themselves, hands stop at a tilt of -89 and 89deg, and at a zoom of 0.25 and 
 
 ## Everywhere
 
-- **Screen readers.** A scene is an image with its `label`. If people can turn it, or something in it can be used or has a `label`, it is a group. A thing with `on click` is a button and needs a `label`. One without either is skipped, but not what is in it. The order is that of the program, also for what the camera doesn't see.
+- **Screen readers.** A scene is an image with its `label`. If people can turn it, or something in it can be used or has a `label`, it is a group. A thing with `on click` is a button and needs a name: a `label`, or a text in a pin. With only a `label` it is an image. Without either it is skipped, but not what is in it. The order is that of the program, also for what the camera doesn't see.
 - **Terminals** show the picture as for an `Image`, at most 10 a second, with each `Pin` in cells above it.
 - **Tests** find things, parts and pins by role and label. `click`, `hover` and `drag` go to a point where the thing can really be hit. `matches_picture` paints on the processor, which gives the same everywhere.
 - **Painting.** On a card in every frame that needs it. On the processor beside the program, with fewer pixels while something moves. Without a change, or out of sight, nothing is painted.
@@ -549,7 +549,7 @@ The [report](../work/local/space.md) has what the renderer lacks and the lines o
 
 ## Changes of the language
 
-The sentences are [proposed](../work/local/space-spec.md) for each chapter.
+The sentences are proposed as [a patch](../work/local/space-spec.patch): a new chapter 21 about things in space, and what the others need to say.
 
 | | Change | Chapter |
 | --- | --- | --- |
