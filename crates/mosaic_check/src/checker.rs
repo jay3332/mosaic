@@ -28,7 +28,7 @@ use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, SemanticIndex};
 use crate::kernels::Kernels;
 use crate::lang::Lang;
-use crate::library::Known;
+use crate::shared::Known;
 use crate::look::{Here, Look, Looked, look};
 use crate::project::Project;
 use crate::templates::Templates;

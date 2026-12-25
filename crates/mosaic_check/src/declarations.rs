@@ -13,7 +13,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 use crate::project::STD_PACKAGE;
 use crate::syms::sym;

@@ -11,7 +11,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::types::TypeScope;
 
 /// All tokens of the program.

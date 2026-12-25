@@ -17,7 +17,7 @@ use crate::checker::Checker;
 use crate::comps::{CellInfo, CellState, Change, InstanceKind, InstanceName, Sort, no_code};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::hash::{Map, Set};
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 use crate::text::similar;
 use crate::types::{TypeScope, Wanted};

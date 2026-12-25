@@ -17,7 +17,7 @@ use crate::decl::{
 };
 use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::syms::sym;
 use crate::types::TypeScope;
 

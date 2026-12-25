@@ -8,7 +8,7 @@ use crate::checker::Checker;
 use crate::comps::services::member_name;
 use crate::comps::{Sort, Written};
 use crate::decl::{ExtendId, ModuleId, Structural};
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 
 impl<'a> Checker<'a> {

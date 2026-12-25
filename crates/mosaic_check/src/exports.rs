@@ -6,7 +6,7 @@ use mosaic_syntax::ast::{self, ItemKind, MemberKind, TypeKind, TypeMember};
 
 use crate::checker::{Checker, GlobalState};
 use crate::decl::{Def, ModuleId, TypeDef};
-use crate::library::added;
+use crate::shared::added;
 use crate::types::TypeScope;
 
 impl<'a> Checker<'a> {

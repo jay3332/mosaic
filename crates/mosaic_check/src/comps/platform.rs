@@ -14,7 +14,7 @@ use crate::externs::Lang;
 use crate::externs::border::At;
 use crate::hash::Map;
 use crate::index::DefinitionId;
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 use crate::text::{list_of_names, similar};
 

@@ -12,7 +12,7 @@ use mosaic_syntax::ast::Ident;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
-use crate::library::added;
+use crate::shared::added;
 use crate::text::list_of_names;
 
 /// Types with more parts than this only grow, and don't lead back to a declaration.

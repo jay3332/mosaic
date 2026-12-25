@@ -17,7 +17,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 use crate::shaders::pixel_of;
 use crate::syms::sym;

@@ -15,7 +15,7 @@ use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::members::Env;
 use crate::text::{has_word, list_of_names};
 
