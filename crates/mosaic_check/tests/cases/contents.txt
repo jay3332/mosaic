@@ -166,12 +166,14 @@ const others: List<Article> = asset.value("others.json")
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:5:73 `null`: an item of `tags` has to be a text, and this is `null`
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
->> asset.content articles.json:6:46 `true`: `price` has to be a number, and this is a boolean
+>> asset.content articles.json:6:30 `true`: `price` has to be a number, and this is a boolean
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
->>   note: there are 1 more in this file
->> warning asset.content others.json:2:48 `3`: `size` has 2 items, so nobody reads this one
+>> warning asset.content others.json:2:5 `"title"`: `title` is there again below, and only the last one counts
+>>   others.json:2:21 `"title"`: this one counts
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
->> warning asset.content others.json:2:52 `"nothing_like_it"`: `Article` has no field `nothing_like_it`, so nobody reads this
+>> warning asset.content others.json:2:64 `3`: `size` has 2 items, so nobody reads this one
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> warning asset.content others.json:2:68 `"nothing_like_it"`: `Article` has no field `nothing_like_it`, so nobody reads this
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
 >> asset.content others.json:3:41 `"spicy"`: `spicy` needs values
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
