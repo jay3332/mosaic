@@ -104,6 +104,7 @@
   ("router.view", false, []),
   ("run.rs", false, [Only in the design, in #raw("typing.md"), for something that this text doesn't cover.]),
   ("runtime.interface", false, []),
+  ("runtime.rs", false, [Only in the design, in #raw("gpu.md"), for something that this text doesn't cover.]),
   ("scrolls.rs", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("self.children", false, [Only in the design, in #raw("proving.md"), for something that this text doesn't cover.]),
   ("self.focused", false, [Only in the design, in #raw("additions.md"), #raw("css-mapping.md"), #raw("language.md"), #raw("typing.md"), for something that this text doesn't cover.]),
