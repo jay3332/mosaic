@@ -63,5 +63,5 @@ fn questions_get_the_expected_answers() {
         assert_eq!(verdict.name(), answer, "{name}: {verdict}");
         count += 1;
     }
-    assert_eq!(count, 5);
+    assert_eq!(count, 7);
 }
