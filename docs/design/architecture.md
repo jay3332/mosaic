@@ -29,6 +29,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
+| `mosaic_font` | Fonts that a package brings: WOFF2, and fewer letters. Only for tools | text, `skera`, `brotli` |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
 | `mosaic_3d` | Scenes in space: meshes, glTF, materials, lights, particles, on graphics cards and without | paint; gpu, base and image as features |

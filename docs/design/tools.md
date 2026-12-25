@@ -78,7 +78,7 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
 
 ## Seeing: `render` and `tree`
 
-`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names, or from `sample` tests in the file. It uses the interpreter and the software renderer, so the result is the same on every machine.
+`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names. With `--test "a long name"` the picture shows what that test has on the screen at its end, or where it fails: so every state that a test reaches can be seen, without another way to write samples. It uses the interpreter and the software renderer, so the result is the same on every machine.
 
 `mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:
 
