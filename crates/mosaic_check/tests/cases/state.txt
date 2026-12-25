@@ -872,9 +872,25 @@ component Page {
     Button("Set", on click => item_count.set(3))
   }
 }
+>> name.unknown 5:39 `setItemCount`: there is no name `setItemCount` here
+>>   note: a `state` is assigned like a variable: `item_count = …`
+>>   fix (likely): assign `item_count`: 5:39 `setItemCount(item_count + 1)` -> `item_count = item_count + 1`
+>> name.unknown 6:33 `setOpen`: there is no name `setOpen` here
+>>   note: a `state` is assigned like a variable: `open = …`
+>>   fix (likely): assign `open`: 6:33 `setOpen(!open)` -> `open = !open`
+>> type.unknown_member 7:20 `value`: `bool` has no member `value`
+>>   note: a `state` is read as `open`, and assigned with `open = …`
+>>   fix (certain): leave out `.value`: 7:19 `.value` -> ``
+>> type.unknown_member 7:52 `value`: `int` has no member `value`
+>>   note: a `state` is read as `item_count`, and assigned with `item_count = …`
+>>   fix (certain): leave out `.value`: 7:51 `.value` -> ``
+>> type.unknown_member 8:42 `set`: `int` has no member `set`
+>>   note: a `state` is read as `item_count`, and assigned with `item_count = …`
 
 ## a state that is changed with a function of its value
 component Page {
   state count = 0
   Button("$count", on click => setCount(c => c + 1))
 }
+>> name.unknown 3:32 `setCount`: there is no name `setCount` here
+>>   note: a `state` is assigned like a variable: `count = …`

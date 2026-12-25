@@ -821,6 +821,7 @@ export component Row { property item: string; Text(item) }
 >>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
 
 ## a view without the value that it shows and changes
+component Flag { property name: string = "a"; property value: bool; event change(value: bool); Switch(name, value: value, on change(v) => change(v)) }
 
 component Page {
   state on = false
@@ -832,38 +833,35 @@ component Page {
     Switch("On", value: on)
     TextField(bind name, on change(text) => name = text.trim())
     TextField()
-    Slider(checked: bind part)
+    Slider(label: "Part", checked: bind part)
     Switch(label: "On", bind on)
-    Switch(bind on)
+    Flag(bind on)
     "$name $part"
   }
 }
->> component.missing_property 7:5 `Switch`: `Switch` also needs `value: bool`
+>> component.missing_property 8:5 `Switch`: `Switch` also needs `value: bool`
 >>   fields.mos `value`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> bind.property 8:27 `bind`: `Switch` never says that `checked` has changed, so there is nothing to bind
+>> bind.property 9:27 `bind`: `Switch` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 8:18 `checked` -> `value`
->> event.unhandled 9:5 `Switch`: nothing here handles the event `change` of `Switch`
+>>   fix (likely): bind `value`: 9:18 `checked` -> `value`
+>> event.unhandled 10:5 `Switch`: nothing here handles the event `change` of `Switch`
 >>   fields.mos `change`: declared here
 >>   note: `change` brings the new value, and nothing stores it
->>   fix (likely): let it change `on`: 9:25 `` -> `bind `
->> component.missing_property 10:5 `TextField`: `TextField` also needs `value: string`
+>>   fix (likely): let it change `on`: 10:25 `` -> `bind `
+>> component.missing_property 11:5 `TextField`: `TextField` also needs `value: string`
 >>   fields.mos `value`: declared here
->> bind.property 10:15 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
+>> bind.property 11:15 `bind`: `TextField` never says that `label` has changed, so there is nothing to bind
 >>   note: a property can be bound if there is an event `label_change(label: …)`, or `change(label: …)`
->>   fix (likely): only pass the value: 10:15 `bind ` -> ``
->> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
+>>   fix (likely): only pass the value: 11:15 `bind ` -> ``
+>> component.missing_property 12:5 `TextField`: `TextField` also needs `label: string` and `value: string`
 >>   fields.mos `label`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> bind.property 12:21 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
+>> bind.property 13:36 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 12:12 `checked` -> `value`
->> call.order 13:25 `bind on`: an argument without a name can only be the first one
->>   fix (likely): name it `value`: 13:25 `` -> `value: `
->> bind.property 14:12 `bind`: `Switch` never says that `label` has changed, so there is nothing to bind
->>   note: what it changes is its `value`
->>   fix (likely): bind `value`: 14:12 `` -> `value: `
+>>   fix (likely): bind `value`: 13:27 `checked` -> `value`
+>> call.order 14:25 `bind on`: an argument without a name can only be the first one
+>>   fix (likely): name it `value`: 14:25 `` -> `value: `
 
 ## a component that is written as in React
 
@@ -896,9 +894,15 @@ component Third {
 ## a state that is given like a property
 component Child { state count = 0; Button("$count", on click => count += 1) }
 component Page { Child(count: 3) }
+>> component.unknown_argument 2:24 `count`: `Child` has no property `count`
+>>   1:25 `count`: declared here
+>>   note: `count` is a `state`, which belongs to `Child` alone; a `property` gets its value from outside
 
 ## a name that is made twice in a block of views
 component Page { property n: int; Column { let m = n + 1; let m = m + 2; Text("$m") } }
+>> name.duplicate 1:63 `m`: this block already has a `m`
+>>   1:48 `m`: the first one is here
+>>   note: views are made again whenever something changes, so a name stands for one thing
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }
