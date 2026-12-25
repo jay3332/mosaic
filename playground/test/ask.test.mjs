@@ -188,7 +188,7 @@ test('what is somewhere else is imported, and one undo takes back both', real, a
   const page = await visit(), begin = `${'// A line.\n'.repeat(60)}export component App {\n  |\n}\n`;
   await put(page, begin);
   const top = async () => (await spot(page, 'export')).top;
-  await page.keyboard.type('LineCh', { delay: 20 });
+  await page.keyboard.type('LineCa', { delay: 20 });
   const before = await top();
   await page.waitForSelector('#suggestions .entry');
   const [first] = await page.$$eval('#suggestions .entry', all => all.map(entry => entry.textContent));
@@ -197,7 +197,7 @@ test('what is somewhere else is imported, and one undo takes back both', real, a
   assert.match(await textOf(page), /^import \{ \w+ \} from "std\//);
   assert.ok(Math.abs(await top() - before) < 2, 'the line with the caret stays where it is');
   await page.keyboard.press('Control+z');
-  assert.equal(await withCaret(page), begin.replace('|', 'LineCh|'));
+  assert.equal(await withCaret(page), begin.replace('|', 'LineCa|'));
   await page.done();
 });
 
@@ -461,9 +461,15 @@ test('to the definition in the program, and back', real, async () => {
   await put(page, program);
   const at = await spot(page, 'hello', 'Button');
   await page.keyboard.down('Control');
+  for (const y of [at.top + 1, at.bottom - 1, at.y]) {
+    await page.mouse.move(at.x, y);
+    await page.waitForSelector('.copy .link');
+    assert.equal(await page.textContent('.copy .link'), 'hello');
+    await page.mouse.move(700, 700);
+    await page.waitForFunction(() => !document.querySelector('.copy .link'));
+  }
   await page.mouse.move(at.x, at.y);
   await page.waitForSelector('.copy .link');
-  assert.equal(await page.textContent('.copy .link'), 'hello');
   await page.mouse.click(at.x, at.y);
   await page.keyboard.up('Control');
   await page.waitForFunction(() => document.getElementById('text').selectionEnd - document.getElementById('text').selectionStart === 5);

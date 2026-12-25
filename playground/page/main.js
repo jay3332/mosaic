@@ -423,11 +423,20 @@ const tellHere = (method, params, options) => tell(method, method === 'completio
 const uriOf = from => from === editor ? OWN : library.uri;
 /** @param {string} uri @param {number} line */
 const whereIs = (uri, line) => uri === OWN ? `line ${line}` : nameOf(uri);
+/** What was asked about last. The card and the links ask about the same place, and otherwise the second question would drop the first. */
+let looked = { uri: '', text: '', at: -1, known: /** @type {Promise<import('./hover.js').Known | undefined> | undefined} */ (undefined) };
 /** What is at a place, and where that is declared. @param {Editor} from @param {number} at */
-const lookUp = async (from, at) => {
-  const uri = uriOf(from), about = { textDocument: { uri }, position: from.positionOf(at) };
-  const [hover, definition] = await Promise.all([tell('textDocument/hover', about), tell('textDocument/definition', about)]);
-  return knownFrom(from, hover, definition, uri, whereIs);
+const lookUp = (from, at) => {
+  const uri = uriOf(from), { text } = from;
+  if (looked.known && looked.at === at && looked.uri === uri && looked.text === text) return looked.known;
+  const about = { textDocument: { uri }, position: from.positionOf(at) };
+  const known = Promise.all([tell('textDocument/hover', about), tell('textDocument/definition', about)]).then(([hover, definition]) => {
+    // Something newer was asked meanwhile, or there is no answer for another reason.
+    if (hover === undefined || definition === undefined) if (looked.known === known) looked.known = undefined;
+    return knownFrom(from, hover, definition, uri, whereIs);
+  });
+  looked = { uri, text, at, known };
+  return known;
 };
 /** The editor that can be seen. */
 const inSight = () => library.editor ?? editor;
