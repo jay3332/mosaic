@@ -584,6 +584,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_preview"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_paint",
+ "mosaic_scene",
+ "mosaic_shell",
+ "mosaic_text",
+ "mosaic_tools",
+ "windows-sys",
+]
+
+[[package]]
 name = "mosaic_prove"
 version = "0.1.0"
 dependencies = [
