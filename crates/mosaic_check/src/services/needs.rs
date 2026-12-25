@@ -359,13 +359,15 @@ impl<'p> Needs<'p> {
                 })
             }
             ExprKind::MakeView(usage) => self.usage(usage, at),
-            ExprKind::Closure(func, copies) => self.func(*func).with(|of| match of {
-                Given::Local(of, i) if of == *func => Some(match copies.get(i as usize) {
-                    Some(copy) => self.value(copy, at),
-                    None => Held::given(Given::Param(i - copies.len() as u32)),
-                }),
-                _ => None,
-            }),
+            ExprKind::Closure(func, copies) | ExprKind::Background(func, copies) => {
+                self.func(*func).with(|of| match of {
+                    Given::Local(of, i) if of == *func => Some(match copies.get(i as usize) {
+                        Some(copy) => self.value(copy, at),
+                        None => Held::given(Given::Param(i - copies.len() as u32)),
+                    }),
+                    _ => None,
+                })
+            }
             ExprKind::Call(func, types, values) => self.call(*func, types, values, at),
             ExprKind::CallValue(callee, values) => {
                 let mut is_known = true;

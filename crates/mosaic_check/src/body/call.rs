@@ -317,7 +317,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that a function is called.
-    fn called(&mut self, func: FuncId, given: Given<'a>) {
+    pub(super) fn called(&mut self, func: FuncId, given: Given<'a>) {
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
     }
@@ -353,6 +353,9 @@ impl<'a> Body<'_, 'a> {
         }
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background(func, sig, known, given, want);
         }
         if let Some(value) = &this
             && given.args.is_empty()

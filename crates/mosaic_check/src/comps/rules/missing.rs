@@ -359,7 +359,7 @@ impl Visitor for TestCode<'_, '_> {
                     self.needs(service, e.span);
                 }
             }
-            ExprKind::Closure(func, _) => self.func(*func),
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) => self.func(*func),
             ExprKind::MakeService(comp, _) => {
                 let start = Start {
                     comp: *comp,

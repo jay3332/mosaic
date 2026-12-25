@@ -337,6 +337,7 @@ component A {
 }
 >> load.call 4:22 `now()`: an `async computed` calls an `async` function, and this isn't such a call
 >>   note: a `computed` value without `async` has it at once
+>>   fix (likely): run it beside the window: 4:22 `` -> `in_background(() => `, 4:27 `` -> `)`
 >> load.call 5:22 `3`: an `async computed` calls an `async` function, and this isn't such a call
 >>   note: a `computed` value without `async` has it at once
 >> load.call 6:22 `await`: an `async computed` starts the call itself, and starts it again when something that it uses has changed
