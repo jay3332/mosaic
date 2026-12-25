@@ -1,0 +1,288 @@
+Apps: settings, targets, windows, routes and services. Explorations. Files of the package.
+
+## everything in an app
+component NoteList { "All notes" }
+component Note { property id: string = ""; "Note $id" }
+component Folder { property path: string; "In $path" }
+const version = 2
+service store { state notes: List<string> = [] }
+service SavedStore for store { property name: string }
+theme Night { look { dark = true } }
+app Notes {
+  id = "com.example.notes"
+  title = "Notes"
+  version = "${version}.1"
+  theme = Night
+  fidelity = .exact
+  optimize = .size
+  targets { web, macos, terminal }
+  provide store = SavedStore(name: "notes")
+  route "/" => NoteList()
+  route "/notes/:id" => Note(id: route.id)
+  route "/files/*path" => Folder(path: route.path)
+  route "/*rest" => Note(id: "nothing at ${route.rest}")
+  window Main(width: 960px, height: 640px, min_width: 320px) { Router() }
+  window Second(title: "More") { Column { NoteList(); Router() } }
+}
+
+## an app without a window
+component Home { "Home" }
+app Small { route "/" => Home() }
+
+## an app without a route
+component Home { "Home" }
+app Small { window Main { Home() } }
+
+## the router in a component
+component Home { "Home" }
+component Shell { Column { Link("Home", to: "/"); Router() } }
+app Small {
+  route "/" => Home()
+  window Main { Shell() }
+}
+
+## nothing to show
+app Small { title = "Small" }
+
+## two apps
+component Home { "Home" }
+app One { window Main { Home() } }
+app Two { window Main { Home() } }
+
+## settings that an app doesn't have
+component Home { "Home" }
+app Small {
+  name = "Small"
+  verison = "2.0"
+  colour = 3
+  window Main { Home() }
+}
+
+## the same setting twice
+component Home { "Home" }
+app Small {
+  title = "A"
+  title = "B"
+  window Main { Home() }
+}
+
+## settings with wrong values
+component Home { "Home" }
+func random_title() -> string { print("hi"); return "A" }
+app Small {
+  id = "com.exa mple"
+  title = random_title()
+  version = 3
+  fidelity = .perfect
+  icon = "logo.gif"
+  theme = Home
+  window Main { Home() }
+}
+
+## targets that don't exist
+component Home { "Home" }
+app Small {
+  targets { web, iphone, androd, web }
+  window Main { Home() }
+}
+
+## windows that can't be
+component Home { "Home" }
+func wide() -> px { print("wide"); return 3px }
+app Small {
+  window Main(titel: "A", width: 300px, min_width: 600px, min_height: 900px) { Home() }
+  window Main("A", width: wide(), height: 3) { Home() }
+  window Empty {}
+}
+
+## provide in an app
+component Home { "Home" }
+context depth: int = 0
+service store { state n = 0 }
+service Other for clock {}
+app Small {
+  provide depth = 3
+  provide Home = 3
+  provide store = 3
+  provide store = store()
+  provide clock = store()
+  provide unknown = 3
+  window Main { Home() }
+}
+
+## patterns of routes
+component Home { "Home" }
+app Small {
+  route "home" => Home()
+  route "/a//b" => Home()
+  route "/a/" => Home()
+  route "/a?b" => Home()
+  route "/a:b" => Home()
+  route "/*all/b" => Home()
+  route "/:a/:a" => Home()
+  route "" => Home()
+}
+
+## values of routes
+component Note { property id: string; "$id" }
+func f() -> string = route.id
+app Small {
+  route "/notes/:id" => Note(id: route.note)
+  route "/a/:first/:second" => Note(id: route.frist)
+  route "/b" => Note(id: route.id)
+}
+
+## what routes show
+component Note { property id: string; "$id" }
+func name() -> string { print("n"); return "" }
+app Small {
+  route "/a" => Note
+  route "/b" => "Hello"
+  route "/c" => Note()
+  route "/d" => Note(id: name())
+  route "/e" => Unknown()
+}
+
+## routes that nothing gets to
+component Note { property id: string = ""; "$id" }
+app Small {
+  route "/:id" => Note(id: route.id)
+  route "/home" => Note()
+  route "/home/:id" => Note(id: route.id)
+  route "/home/:other" => Note(id: route.other)
+}
+
+## a router without routes
+component Home { "Home" }
+component Shell { Router() }
+app Small { window Main { Shell() } }
+
+## an exploration
+component Card {
+  property title: string
+  property count: int = 1
+  Column { Text(title, color: color.accent); "$count" }
+}
+explore Card {
+  vary theme.color.accent in palette(around: #2bc0de, count: 4)
+  vary theme.look.hue in [30.0, 150.0]
+  vary count in [1, 20, 300]
+  across self.width in [320px, 768px]
+  across self.height in [200px]
+  across dark in [false, true]
+  across direction in [.left_to_right, .right_to_left]
+  across reduced_motion in [true]
+  across theme in [Base]
+  judge contrast && balance
+}
+
+## what can't be explored
+component Card { property title: string; Text(title) }
+func wide() -> px { print("wide"); return 3px }
+explore Card {
+  across self.depth in [1px, 2px]
+  vary titel in ["a"]
+  across self.width in [300px, wide()]
+  across theme in [Card]
+  vary theme.color.acent in [#000000]
+  vary theme.colors.accent in [#000000]
+}
+explore Text { vary dark in [true] }
+explore Unknown { vary dark in [true] }
+
+## lists that don't fit
+component Card { property title: string; property size: px = 3px; Column { Text(title); "$size" } }
+explore Card {
+  vary title in [1]
+  vary title in ["a"]
+  vary size in 3px
+}
+
+## what can't be judged
+component Card { "Card" }
+explore Card { across self.width in [320px]; judge beauty && contrst && balance }
+explore Card { judge contrast || balance }
+
+## files of the package
+// file: main.mos
+component Card { property dark_one: bool = false; Image(asset(if dark_one { "a.png" } else { "a.png" }), label: "Logo") }
+component Other { Image(if dark { asset("logo.png") } else { asset("pictures/Day.SVG") }, label: "Logo") }
+// file: logo.png
+// file: pictures/Day.SVG
+
+## files that are used
+// file: main.mos
+component Other { Image(if dark { asset("logo.png") } else { asset("pictures/Day.SVG") }, label: "Logo") }
+app Small { icon = "logo.png"; window Main { Other() } }
+// file: logo.png
+// file: pictures/Day.SVG
+
+## files that aren't there
+component Card { property name: string
+  Column {
+    Image(asset("logo.png"), label: "Logo")
+    Image(asset("$name.png"), label: "Logo")
+    Image(asset(name), label: "Logo")
+    Image(asset("song.wav"), label: "Logo")
+    Image(asset("logo"), label: "Logo")
+    Image(asset("../logo.png"), label: "Logo")
+    Image(asset("/logo.png"), label: "Logo")
+    Image(asset("https://example.com/logo.png"), label: "Logo")
+    Image(asset(), label: "Logo")
+  }
+}
+
+## files with other names
+// file: main.mos
+component Card {
+  Column {
+    Image(asset("logo.png"), label: "Logo")
+    Image(asset("pictures/day.png"), label: "Logo")
+    Image(asset("./pictures/dya.png"), label: "Logo")
+  }
+}
+// file: pictures/logo.png
+// file: pictures/Day.png
+
+## missing services
+struct Failure {}
+service mailer { func send(to: string) -> Result<int, Failure> }
+service store { state notes: List<string> = [] }
+service PostMailer for mailer { func send(to: string) -> Result<int, Failure> = .ok(1) }
+service SlowMailer for mailer {
+  property more: int
+  consume store
+  func send(to: string) -> Result<int, Failure> = .ok(more + store.notes.count)
+}
+component Invite { consume mailer; Button("Send", on click { if mailer.send("ana") is .ok { print("sent") } }) }
+component Page { property children: View; Column { children } }
+component Around { property children: View; Column { provide mailer = PostMailer() { children } } }
+component Good { Around { Page { Invite() }; Invite() } }
+app Small { window Main { Page { Good(); Invite() } } }
+test "invites" {
+  let a = render Good()
+  let b = render Invite()
+  let c = render Invite() with { mailer: PostMailer() }
+}
+
+## missing services of an implementation
+service api { func get(path: string) -> string }
+service store { func all() -> string; func more() }
+service ApiStore for store { consume api; func all() -> string = api.get("/all"); func more() {} }
+component Page { consume store; Button("Go", on click => print(store.all())) }
+app Small { provide store = ApiStore(); window Main { Page() } }
+
+## nothing is missing in a library
+service api { func get(path: string) -> string }
+export component Page { consume api; Button("Go", on click => print(api.get("/a"))) }
+
+## where the routes are shown
+component Home { "Home" }
+component Frame { Router() }
+component Page { Column { "Top"; Router(width: 300px) } }
+component Side { if dark { Router() } else { "Light" } }
+app Small {
+  route "/" => Home()
+  window Main { Router() }
+  window Second { Column { Router(); Frame(); Page(); Side() } }
+}

@@ -343,6 +343,17 @@ void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
 
+// Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
+typedef struct mos_work {
+  void (*run)(struct mos_work *work);              // there: uses nothing of the program but this block
+  void (*done)(struct mos_work *work, mos_op *op); // here, later: ends the block, and calls mos_finished unless `op` is null: then nobody waits any more
+  const uint64_t *lines;                           // works with the same number never run at the same time, but in the order in which they were started
+  uint32_t line_count;
+} mos_work;
+void mos_work_start(mos_op *op, mos_work *work);
+void mos_work_wait(uint64_t line); // until none of those that were started has this number
+void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
+
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
 
 mos_str mos_unicode_upper(mos_str s);

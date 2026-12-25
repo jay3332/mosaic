@@ -27,7 +27,7 @@ struct mos_task {
   uint16_t state;   // the wait it is at; 0 at the start
   uint8_t flags;
   uint8_t unused;
-  uint32_t waiting; // for how many calls
+  uint32_t waiting; // for how many calls, without those that are aside
   uint32_t got;     // which of the results of an `await` have arrived: one bit each
   uint32_t place;   // where in the struct of `awaiter` the result goes
   uint32_t which;   // its bit in `got` of `awaiter`
@@ -41,6 +41,7 @@ enum {
   MOS_TASK_READY = 1,   // is in the queue
   MOS_TASK_RESTING = 2, // a `mount` that finished and has `defer`s left for the end
   MOS_TASK_RUN = 4,     // `awaiter` is a mos_run
+  MOS_TASK_ASIDE = 8,   // the wait that `awaiter` is at isn't for this one
 };
 
 extern uint32_t mos_task_order;
@@ -77,6 +78,24 @@ MOS_INLINE void mos_wait_for(mos_task *task, uint32_t which, size_t place, mos_t
   if (call) mos_wait_link(task, which, place, call);
   else task->got |= UINT32_C(1) << which;
 }
+
+// Arguments can wait too. Those of the first call do so before mos_wait_start. When others do, the calls before them are going on already, as `a`
+// in `await (a(), b(await c()))`:
+//
+//   mos_wait_start(task, 1);
+//   mos_wait_for(task, 0, offsetof(frame, t1), a(&f->t1));
+//   mos_wait_inside(task, 1);                                 // `a` is put aside, and has its result in `got` when it ends meanwhile
+//   mos_wait_for(task, 1, offsetof(frame, t2), c(&f->t2));
+//   if (task->waiting) return false;
+//   MOS_FALLTHROUGH;
+//   case 1:;
+//   mos_wait_for(task, 2, offsetof(frame, t3), b(f->t2, &f->t3));
+//   mos_wait_rest(task, 2, 0x5);                              // now for those with these bits
+//   if (task->waiting) return false;
+//   MOS_FALLTHROUGH;
+//   case 2:;
+void mos_wait_inside(mos_task *task, uint32_t state);
+void mos_wait_rest(mos_task *task, uint32_t state, uint32_t bits);
 
 // Starts a call that nobody waits for: `mos_task_own(inst, call, …)` makes it a task of the instance. `call` may be null: then it has finished,
 // and the caller has released the result.

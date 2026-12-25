@@ -16,6 +16,9 @@ use crate::library::Library;
 use crate::protocol::Problem;
 use crate::uri;
 
+/// More old checks than this aren't kept, even if somebody always waits for an answer.
+const MOST_OLD: usize = 8;
+
 /// A package or single file that is open.
 pub struct Package {
     /// A number that no other one gets.
@@ -28,7 +31,9 @@ pub struct Package {
     /// The last check of everything, with the number of changes before it.
     full: Option<(u64, Arc<Analysis>)>,
     /// The last checks of one file with what it needs, the same way.
-    near: Vec<(u64, FileId, Arc<Analysis>)>,
+    near: Vec<(FileId, Arc<Analysis>)>,
+    /// Those from before the last changes. They are freed when nobody waits for an answer.
+    old: Vec<(FileId, Arc<Analysis>)>,
     /// When it should be checked.
     pub due: Option<Instant>,
     /// The check that is running, and what ends it.
@@ -57,6 +62,7 @@ impl Package {
             project: None,
             full: None,
             near: Vec::new(),
+            old: Vec::new(),
             due: None,
             running: None,
             fresh: Instant::now(),
@@ -84,8 +90,16 @@ impl Package {
     fn changed(&mut self) {
         self.changes += 1;
         self.project = None;
-        self.near.clear();
+        if self.old.len() > MOST_OLD {
+            self.old.clear();
+        }
+        self.old.append(&mut self.near);
         self.due = Some(Instant::now());
+    }
+
+    /// Frees what isn't needed any more.
+    pub fn clean(&mut self) {
+        self.old.clear();
     }
 
     /// The files as they are, for somebody who keeps them.
@@ -111,10 +125,11 @@ impl Package {
         self.full.as_ref().map(|(_, full)| full)
     }
 
-    /// Keeps the result of a check.
-    pub fn set_full(&mut self, changes: u64, analysis: Analysis) {
-        self.full = Some((changes, Arc::new(analysis)));
+    /// Keeps the result of a check. Gives the one before.
+    pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) -> Option<Arc<Analysis>> {
+        let old = self.full.replace((changes, analysis));
         self.fresh = Instant::now();
+        old.map(|(_, old)| old)
     }
 
     /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to.
@@ -122,12 +137,12 @@ impl Package {
         if let Some(full) = self.full() {
             return Ok(full.clone());
         }
-        if let Some((_, _, near)) = self.near.iter().find(|(_, of, _)| *of == file) {
+        if let Some((_, near)) = self.near.iter().find(|(of, _)| *of == file) {
             return Ok(near.clone());
         }
         let analysis = Analysis::among(self.snapshot(), &[file], stop).ok_or(Problem::Canceled)?;
         let analysis = Arc::new(analysis);
-        self.near.push((self.changes, file, analysis.clone()));
+        self.near.push((file, analysis.clone()));
         Ok(analysis)
     }
 

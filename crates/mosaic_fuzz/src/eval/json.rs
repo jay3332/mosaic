@@ -477,9 +477,7 @@ fn from_json(
                                 entries.iter().rev().find(|(k, _)| k == name),
                                 &field.default,
                             ) {
-                                (Some((_, json)), _) => {
-                                    inner(eval, name.to_string(), json, &ty)?
-                                }
+                                (Some((_, json)), _) => inner(eval, name.to_string(), json, &ty)?,
                                 (None, Some(default)) => eval
                                     .eval(&mut super::Frame::default(), default)
                                     .map_err(|_| Unfit)?,

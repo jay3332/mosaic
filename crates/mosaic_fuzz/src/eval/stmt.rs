@@ -52,8 +52,8 @@ impl Eval<'_> {
 
     /// Matches a pattern and binds its names.
     pub fn matches(&mut self, f: &mut Frame, pat: &Pat, value: &Value) -> Result<bool, Exit> {
-        // A name and `_` take an optional as it is. Everything else is for what is in it, and in what is
-        // in that.
+        // A name and `_` take an optional as it is. Everything else is for what is in it, and in
+        // what is in that.
         let mut value = value;
         if !matches!(pat, Pat::Any | Pat::Name(_) | Pat::None | Pat::Or(_)) {
             while let Value::Some(inner) = value {

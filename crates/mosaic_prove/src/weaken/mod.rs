@@ -301,7 +301,13 @@ fn kernels(old: &Program, new: &Program) -> Vec<Weakened> {
             let how = How::Checked;
             lost.push(Lost { how, span });
         }
-        if now.keep.unwrap_or(0.0) < before.keep.unwrap_or(0.0) {
+        let enough = |program, kernel: &Kernel, side| {
+            let keep = kernel.keep?;
+            Some(Reader::outside(program, side).enough(keep))
+        };
+        let (kept, kept_before) = (enough(new, now, "new"), enough(old, before, "old"));
+        // Something slower is kept now.
+        if kept_before.is_some_and(|before| !kept.as_ref().is_some_and(|now| now.implies(&before))) {
             let how = How::Kept;
             lost.push(Lost { how, span });
         }
@@ -310,7 +316,10 @@ fn kernels(old: &Program, new: &Program) -> Vec<Weakened> {
                 path: name,
                 name,
                 lost,
-                spec: format!("{:?} {:?}", now.verify, now.keep),
+                spec: match kept {
+                    Some(kept) => format!("{:?}, keep if {kept}", now.verify),
+                    None => format!("{:?}", now.verify),
+                },
                 span: Some(new.funcs[now.func].span),
             });
         }

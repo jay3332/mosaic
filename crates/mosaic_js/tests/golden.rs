@@ -39,7 +39,7 @@ fn compile(name: &str, source: &str, is_dev: bool) -> String {
     } else {
         Options::release(Entry::default())
     };
-    let facts = Facts::of(&program);
+    let facts = Facts::of(&program, &options);
     let mut g = Gen::new(&facts, &options);
     let file = project.find(name);
     for (id, f) in program.funcs.iter_enumerated() {

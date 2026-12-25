@@ -11,7 +11,9 @@ mod file;
 pub mod host;
 pub mod items;
 mod known;
+mod maps;
 mod names;
+mod parallel;
 pub mod services;
 pub mod target;
 pub mod types;
@@ -54,7 +56,7 @@ pub fn generate_with(
     host: &dyn Host,
     roots: impl FnOnce(&Cx) -> (Vec<FuncId>, Vec<Item>) + Send,
 ) -> Output {
-    file::with_stack(|| {
+    parallel::with_stack(|| {
         let cx = Cx::new(program, sources, options);
         let (funcs, items) = roots(&cx);
         file::assemble(&cx, host, &funcs, &items)

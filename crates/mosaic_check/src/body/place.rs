@@ -13,6 +13,8 @@ use super::{Body, VarId, VarKind};
 use crate::comps::Change;
 use crate::effects::EffectKind;
 
+const OF_SERVICE: &str = "a value of a service, which only the service changes";
+
 /// What a place is needed for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Use {
@@ -348,6 +350,10 @@ impl<'a> Body<'_, 'a> {
                 }
                 None
             }
+            ExprKind::Field(of, _) if matches!(self.c.program.types.get(of.ty), Ty::Service(..)) => {
+                self.not_a_place(whole, how, OF_SERVICE);
+                None
+            }
             ExprKind::Field(of, i) => {
                 path.push(PlaceStep::Field(i));
                 self.steps_to(*of, whole, how, false, path, ty)
@@ -391,11 +397,7 @@ impl<'a> Body<'_, 'a> {
                 None
             }
             ExprKind::ServiceCell(..) => {
-                self.not_a_place(
-                    whole,
-                    how,
-                    "a value of a service, which only the service changes",
-                );
+                self.not_a_place(whole, how, OF_SERVICE);
                 None
             }
             ExprKind::Error => None,

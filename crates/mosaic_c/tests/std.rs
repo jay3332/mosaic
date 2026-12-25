@@ -6,9 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use common::interp::expected;
+use common::parts::in_components;
 use common::show::{Refined, Rng, random};
 use common::{End, run, setting, ways};
-use mosaic_base::{FileId, IndexVec};
+use mosaic_base::{FileId, Idx, IndexVec};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -47,6 +48,7 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
         },
     );
     let summaries = effects::analyze(&program);
+    let in_components = in_components(&program);
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -54,6 +56,7 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
             && !f.inout_self
             && f.needs.is_empty()
             && summaries.func(id).is_pure()
+            && !in_components[id.index()]
             && !matches!(f.body, FuncBody::None | FuncBody::Extern(..))
     };
     let only = std::env::var("MOSAIC_ONLY").unwrap_or_default();

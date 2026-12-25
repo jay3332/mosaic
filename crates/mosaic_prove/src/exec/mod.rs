@@ -26,8 +26,7 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
-    ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 

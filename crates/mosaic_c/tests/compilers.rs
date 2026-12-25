@@ -1,8 +1,12 @@
 //! Other compilers accept the C too, without a warning: that of all functions of the library, of the examples and of the small programs.
 
+mod common;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use common::parts::in_components;
+use mosaic_base::Idx;
 use mosaic_c::{Options, Target};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -111,16 +115,21 @@ fn no_compiler_warns() {
             } else {
                 Options::release(target, Optimize::Speed)
             };
+            let in_components = in_components(&program);
             // All of the library is compiled once, with the functions that use it.
             let is_wanted = |id: FuncId| name == "std" || program.funcs[id].span.file == file;
             let has_c = |id: FuncId| {
                 is_wanted(id)
+                    && !in_components[id.index()]
                     && program.funcs[id].captures == 0
                     && program.funcs[id].owner.is_none()
                     && !matches!(program.funcs[id].body, FuncBody::None)
             };
             options.exports = program.funcs.indices().filter(|id| has_c(*id)).collect();
             let output = mosaic_c::generate(&program, project.sources(), &options);
+            if let Some(first) = output.problems.first() {
+                wrong.push(format!("{name}: {first:?}"));
+            }
             let to = folder.join(format!("{name}_{at}"));
             std::fs::create_dir_all(&to).expect("a folder");
             for file in &output.files {

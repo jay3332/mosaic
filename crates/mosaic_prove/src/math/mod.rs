@@ -178,11 +178,16 @@ impl Cx {
         if let Formula::Const(holds) = goal {
             return *holds;
         }
-        let usually = self.steps.unwrap_or(Solver::DEFAULT_STEP_LIMIT);
-        self.solver.set_step_limit(usually.min(QUICK));
+        self.at_most(QUICK);
         let holds = self.solver.prove(goal).is_unsat();
-        self.solver.set_step_limit(usually);
+        self.at_most(u64::MAX);
         holds
+    }
+
+    /// Says how many steps the solver may take for each of the next questions, if that is fewer than usual.
+    pub(crate) fn at_most(&mut self, steps: u64) {
+        let usually = self.steps.unwrap_or(Solver::DEFAULT_STEP_LIMIT);
+        self.solver.set_step_limit(usually.min(steps));
     }
 
     /// Remembers what a fact says about the values of a variable.

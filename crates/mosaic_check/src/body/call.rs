@@ -10,6 +10,7 @@ use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
 use super::target::known_types;
 use super::{Body, Direct, Want};
+use crate::again::is_inside;
 use crate::checker::Mention;
 use crate::decl::{OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -165,6 +166,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
             {
@@ -195,7 +197,7 @@ impl<'a> Body<'_, 'a> {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            )
+            ) || !is_inside(d.span, given.span)
         });
         self.c.diagnostics.extend(kept);
     }
@@ -299,6 +301,9 @@ impl<'a> Body<'_, 'a> {
             let message = message.unwrap_or_else(|| self.error(span));
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
+        }
+        if self.c.lang.asset == Some(func) {
+            return self.asset(func, called, given);
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {

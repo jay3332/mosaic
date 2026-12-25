@@ -68,7 +68,7 @@ pub enum Ty {
     Opaque(OpaqueId),
     /// An instance implementing a service, as made by `FakePayments()`.
     Service(ServiceId, CompId),
-    /// The result of `render`.
+    /// The result of `render`, which the library reads as a `TestView`.
     Rendered(CompId),
     /// A view inside a spec.
     ViewRef,

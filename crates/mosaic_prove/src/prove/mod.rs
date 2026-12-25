@@ -78,7 +78,8 @@ pub struct Prover<'p> {
 /// Restrictions of the runs that an answer is about.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Assumed {
-    /// What a component gets as `children` fits where the component puts it.
+    /// What a component gets as `children` fits where the component puts it, stays there, and has a height of its own: a `Scroll` or something
+    /// that fills the height could make the component as high as the window, however low that is.
     pub passed_fits: bool,
     /// Texts of the program are as wide as in a usual font, and words from outside aren't longer than usual. A proof means little then: it
     /// is for finding examples that a person takes seriously.
@@ -257,6 +258,7 @@ impl<'p> Prover<'p> {
         machine.more_facts.clone_from(&self.options.more);
         machine.scene.names = self.names.clone();
         machine.scene.singled_out = at_once;
+        machine.scene.passed_is_plain = self.assumed.passed_fits;
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }

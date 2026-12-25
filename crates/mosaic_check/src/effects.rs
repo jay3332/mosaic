@@ -184,8 +184,8 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         let has_code = match info.source {
             Source::Func(ast) => ast.body.is_some(),
-            Source::Value(_) => true,
-            Source::Intrinsic | Source::None => false,
+            Source::Value(_) | Source::Version(..) | Source::Keep(_) => true,
+            Source::Intrinsic | Source::Kernel(_) | Source::None => false,
         };
         let needs = info.needs.is_some();
         match info.owner {
@@ -229,7 +229,11 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         matches!(
             info.owner,
-            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
+            Owner::Module
+                | Owner::Extend(_)
+                | Owner::Trait(_)
+                | Owner::Condition(_)
+                | Owner::Theme(_)
         ) && info.needs.is_none()
     }
 
@@ -326,6 +330,7 @@ impl<'a> Checker<'a> {
                     | Owner::Extend(_)
                     | Owner::Trait(_)
                     | Owner::Condition(_)
+                    | Owner::Theme(_)
                     | Owner::Component(_)
             )
         {
@@ -351,6 +356,12 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic.note("the condition of a refinement type must be pure");
             }
             (_, Source::Value(_)) => diagnostic = diagnostic.note("a computed value must be pure"),
+            (_, Source::Version(..)) => diagnostic = diagnostic.note("a kernel must be pure"),
+            (_, Source::Keep(_)) => {
+                diagnostic.code = "kernel.keep";
+                diagnostic = diagnostic
+                    .note("`keep if` compares what was measured, `self.speedup`, with constants");
+            }
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(

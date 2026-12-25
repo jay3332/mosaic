@@ -2,18 +2,19 @@
 
 mod common;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncBody, Optimize, Program};
+use mosaic_js::code::Facts;
 use mosaic_js::{Entry, Options, generate};
 
 fn compile(source: &str) -> (Project, Program) {
     let project = Project::single("app.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -76,6 +77,13 @@ fn sizes() {
     }
 }
 
+/// How long this thread has worked, because others use the machine too. 0 where the system doesn't say.
+fn cpu_time() -> Duration {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").unwrap_or_default();
+    let nanos = text.split(' ').next().and_then(|n| n.parse().ok());
+    Duration::from_nanos(nanos.unwrap_or(0))
+}
+
 /// How long it takes for a program of 50,000 lines.
 #[test]
 #[ignore = "it only prints numbers"]
@@ -98,13 +106,15 @@ fn speed() {
                     own.extend(words.next());
                 }
             }
-            for line in part.lines() {
+            for line in part.lines().filter(|line| !line.starts_with("//!")) {
                 let mut rest = line;
                 while let Some(start) = rest.find(|c: char| c.is_alphabetic() || c == '_') {
                     let end = rest[start..].find(|c: char| !c.is_alphanumeric() && c != '_');
                     let end = end.map_or(rest.len(), |end| start + end);
                     source += &rest[..end];
-                    if own.contains(&&rest[start..end]) && !rest[..start].ends_with('.') {
+                    // Fields and arguments keep their names.
+                    let is_part = rest[..start].ends_with('.') || rest[end..].starts_with(':');
+                    if own.contains(&&rest[start..end]) && !is_part {
                         source += &format!("_{i}_{count}");
                     }
                     rest = &rest[end..];
@@ -128,12 +138,16 @@ fn speed() {
         } else {
             Options::release(entry)
         };
-        let start = Instant::now();
         let sources = is_dev.then(|| project.sources());
+        let start = Instant::now();
+        let cpu = cpu_time();
+        drop(Facts::of(&program, &options));
+        let facts = cpu_time() - cpu;
         let output = generate(&program, sources, &options).expect("a script");
+        let generated = cpu_time() - cpu - facts;
         let time = start.elapsed();
         println!(
-            "{count} lines, {}: {time:?} for {} functions and {} bytes",
+            "{count} lines, {}: {generated:?} on the processor, {facts:?} of them for facts, {time:?} for both; {} functions, {} bytes",
             if is_dev { "dev" } else { "release" },
             program.funcs.len(),
             output.files[0].text.len()

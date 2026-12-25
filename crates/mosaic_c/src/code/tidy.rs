@@ -1,8 +1,8 @@
 //! Variables that nothing reads. Some are only found once everything around them is written, such as the value of an `if` that isn't used. C
 //! compilers warn about them, so the function says that it knows.
 
+use crate::maps::HashMap;
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 /// A variable that a line declares.
 struct Declared<'a> {
@@ -38,15 +38,12 @@ pub(super) fn unread(text: &str) -> Cow<'_, str> {
     if declared.is_empty() {
         return text.into();
     }
-    let mut is_read: HashMap<&str, bool> = declared.iter().map(|d| (d.name, false)).collect();
+    let mut names = Names::default();
+    declared.iter().for_each(|d| names.add(d.name));
     for line in text.lines() {
-        reads(line, |name| {
-            if let Some(is_read) = is_read.get_mut(name) {
-                *is_read = true;
-            }
-        });
+        reads(line, &mut names);
     }
-    declared.retain(|d| !is_read[d.name]);
+    declared.retain(|d| !names.is_read[d.name]);
     if declared.is_empty() {
         return text.into();
     }
@@ -59,6 +56,33 @@ pub(super) fn unread(text: &str) -> Cow<'_, str> {
     }
     out.push_str(&text[from..]);
     out.into()
+}
+
+/// Names of variables, and whether something reads them.
+#[derive(Default)]
+struct Names<'a> {
+    is_read: HashMap<&'a str, bool>,
+    /// Says for most other words that they aren't here, without asking the map: a bit for each last letter.
+    ends: u128,
+}
+
+impl<'a> Names<'a> {
+    fn add(&mut self, name: &'a str) {
+        self.is_read.insert(name, false);
+        self.ends |= Self::end(name.as_bytes());
+    }
+
+    fn end(name: &[u8]) -> u128 {
+        name.last().map_or(0, |last| 1 << (last & 127))
+    }
+
+    /// The mark of a name that nobody has read yet.
+    fn unread(&mut self, word: &str) -> Option<&mut bool> {
+        if self.ends & Self::end(word.as_bytes()) == 0 {
+            return None;
+        }
+        self.is_read.get_mut(word).filter(|is_read| !**is_read)
+    }
 }
 
 /// Takes the empty statement away from `case 1:;` where one that isn't a declaration follows.
@@ -86,8 +110,18 @@ pub(super) fn labels(text: &str) -> String {
 }
 
 const fn is_word(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    WORD[b as usize]
 }
+
+const WORD: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut b = 0;
+    while b < 128 {
+        table[b] = (b as u8).is_ascii_alphanumeric() || b as u8 == b'_';
+        b += 1;
+    }
+    table
+};
 
 /// The name that a line without its indentation declares: `t` of `const T *t = …`, `T t;` and `static MOS_LIST_LITERAL(t, …`.
 fn declares(line: &str) -> Option<&str> {
@@ -106,8 +140,8 @@ fn declares(line: &str) -> Option<&str> {
         .then(|| &head[start..])
 }
 
-/// Calls `read` for each name in a line that is there for its value. It may be a name of something else too.
-fn reads<'a>(line: &'a str, mut read: impl FnMut(&'a str)) {
+/// Marks each of these names that is in a line for its value. It may be a name of something else there.
+fn reads(line: &str, names: &mut Names) {
     let bytes = line.as_bytes();
     let (mut i, mut depth) = (0, 0u32);
     if line.trim_start().starts_with("static MOS_") {
@@ -129,6 +163,9 @@ fn reads<'a>(line: &'a str, mut read: impl FnMut(&'a str)) {
                 while i < bytes.len() && is_word(bytes[i]) {
                     i += 1;
                 }
+                let Some(is_read) = names.unread(&line[start..i]) else {
+                    continue;
+                };
                 let is_member = start > 0
                     && (bytes[start - 1] == b'.'
                         || (start > 1 && &bytes[start - 2..start] == b"->"));
@@ -145,9 +182,7 @@ fn reads<'a>(line: &'a str, mut read: impl FnMut(&'a str)) {
                     .any(|op| rest.starts_with(op));
                 let is_declared =
                     rest == ";" && !line.contains(" = ") && declares(line.trim_start()).is_some();
-                if !is_member && !is_written && !is_declared {
-                    read(&line[start..i]);
-                }
+                *is_read = !is_member && !is_written && !is_declared;
                 continue;
             }
             _ => {}

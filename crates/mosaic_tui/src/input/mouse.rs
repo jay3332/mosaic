@@ -4,7 +4,8 @@ use mosaic_scene::{Button, Modifiers, PointerAction};
 
 use super::Sequence;
 
-/// What a mouse did. Positions start at 0, and are cells or pixels, whatever the terminal was told to send.
+/// What a mouse did. Positions start at 0, and are cells or pixels, whatever the terminal was told to send. They can be
+/// outside of the window while a button is held.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mouse {
     /// It moved, or a button went down or up.
@@ -83,8 +84,8 @@ pub(super) fn modern(found: &Sequence<'_>) -> Option<Mouse> {
     if found.count() != 3 {
         return None;
     }
-    let at = |n: usize| found.number(n).clamp(1, 1 << 20) as i32 - 1;
-    event(found.number(0), found.last == b'm', at(1), at(2))
+    let (x, y) = (found.signed(1)? - 1, found.signed(2)? - 1);
+    event(found.number(0), found.last == b'm', x, y)
 }
 
 /// `ESC [ M` and three bytes, where nobody knows which button went up.

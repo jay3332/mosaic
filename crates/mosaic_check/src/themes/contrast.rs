@@ -1,0 +1,631 @@
+//! Whether text can be read on what is behind it, in every theme.
+//!
+//! The rule is in *Contrast* in chapter 10 of the specification. A pair that hasn't enough is the fault of the theme that is
+//! furthest from `Base` among those that say something about it. What it says there is reported once, however many pairs
+//! and themes it is wrong for, with the nearest color that is right for all of them.
+
+use std::collections::BTreeSet;
+
+use mosaic_base::diagnostic::Edit;
+use mosaic_base::{Diagnostic, FixStatus, Idx, IndexVec, Span};
+use mosaic_ir::const_intrinsics::{chroma, color_hex, contrast, covered, hue, lightness, oklch};
+use mosaic_ir::opt::evaluate::TokenValues;
+use mosaic_ir::visit::Visitor;
+use mosaic_ir::{Expr, FuncBody, FuncId, ThemeId, TokenId, TypeTable};
+use mosaic_syntax::ast;
+
+use super::values::Used;
+use crate::checker::Checker;
+use crate::hash::{Map, Set};
+
+/// The contrast that text needs, and the one for lines around controls.
+const TEXT: f64 = 4.5;
+const LINE: f64 = 3.0;
+
+/// Two colors, one shown on the other.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Pair {
+    front: TokenId,
+    behind: TokenId,
+    /// The front is a line, not text.
+    is_line: bool,
+}
+
+impl Pair {
+    fn least(self) -> f64 {
+        if self.is_line { LINE } else { TEXT }
+    }
+}
+
+/// The colors of a theme that is checked.
+pub(super) struct Colors {
+    pub theme: ThemeId,
+    pub values: TokenValues,
+    pub is_dark: bool,
+}
+
+/// What a theme says, or could say, about a color.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Say {
+    theme: ThemeId,
+    token: TokenId,
+    /// The theme says nothing yet, but something that the color is made from.
+    instead_of: Option<TokenId>,
+}
+
+/// A pair without enough contrast, and in which of the checked themes.
+struct Low {
+    pair: Pair,
+    of: usize,
+    contrast: f64,
+}
+
+impl Colors {
+    /// The contrast of a pair, as if a token had another color.
+    fn contrast(&self, pair: Pair, surface: TokenId, other: Option<(TokenId, u32)>) -> Option<f64> {
+        let color = |token| match other {
+            Some((of, color)) if of == token => Some(color),
+            _ => self.values.color(token),
+        };
+        let window = if self.is_dark { 0x0000_00ff } else { 0xffff_ffff };
+        let below = covered(window, color(surface)?);
+        let behind = match pair.behind == surface {
+            true => below,
+            false => covered(below, color(pair.behind)?),
+        };
+        Some(contrast(covered(behind, color(pair.front)?), behind))
+    }
+}
+
+/// The nearest color of the same hue for which `is_enough` holds.
+fn nearest(color: u32, is_enough: impl Fn(u32) -> bool) -> Option<u32> {
+    let (l, c, h) = (lightness(color), chroma(color), hue(color));
+    let alpha = f64::from(color & 255) / 255.0;
+    for alpha in [alpha, 1.0] {
+        let mut best: Option<(f64, u32)> = None;
+        for step in 0..=512 {
+            let away = f64::from(step) / 512.0;
+            if best.is_some_and(|(distance, _)| distance <= away) {
+                break;
+            }
+            for lightness_now in [l - away, l + away] {
+                if !(0.0..=1.0).contains(&lightness_now) {
+                    continue;
+                }
+                for part in 0..=4 {
+                    let found = oklch(lightness_now, c * (1.0 - f64::from(part) / 4.0), h, alpha);
+                    let distance = (lightness(found) - l).hypot(chroma(found) - c);
+                    if best.is_none_or(|(least, _)| distance < least) && is_enough(found) {
+                        best = Some((distance, found));
+                    }
+                }
+            }
+        }
+        if let Some((_, found)) = best {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Two digits after the point, never more than there is.
+fn shown_contrast(contrast: f64) -> String {
+    format!("{}", (contrast * 100.0).floor() / 100.0)
+}
+
+impl<'a> Checker<'a> {
+    /// The pairs that every theme must make readable.
+    fn pairs(&self) -> Vec<Pair> {
+        let Some(group) = self.tokens.groups.get(&mosaic_base::Symbol::new("color")) else {
+            return Vec::new();
+        };
+        let mut colors: Vec<(&str, TokenId)> = group
+            .iter()
+            .filter(|(_, id)| self.program.tokens[**id].ty == TypeTable::COLOR)
+            .map(|(name, id)| (name.as_str(), *id))
+            .collect();
+        colors.sort_unstable_by_key(|(_, id)| *id);
+        let is_of = |name: &str, first: &str| {
+            let rest = name.strip_prefix(first);
+            rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('_'))
+        };
+        let surfaces: Vec<TokenId> = colors
+            .iter()
+            .filter(|(name, _)| is_of(name, "surface"))
+            .map(|(_, id)| *id)
+            .collect();
+        let mut pairs = Vec::new();
+        for (name, front) in &colors {
+            let front = *front;
+            if let Some(behind) = name.strip_prefix("on_") {
+                if let Some((_, behind)) = colors.iter().find(|(n, _)| *n == behind) {
+                    pairs.push(Pair {
+                        front,
+                        behind: *behind,
+                        is_line: false,
+                    });
+                }
+            }
+            let is_line = *name == "line_strong";
+            if is_line || is_of(name, "text") {
+                pairs.extend(surfaces.iter().map(|behind| Pair {
+                    front,
+                    behind: *behind,
+                    is_line,
+                }));
+            }
+        }
+        pairs
+    }
+
+    /// Reports pairs of colors without enough contrast.
+    pub(super) fn contrasts(&mut self, all: &[Colors]) {
+        let Some(surface) = self.color_called("surface") else {
+            return;
+        };
+        let pairs = self.pairs();
+        let mut low = Vec::new();
+        for (of, colors) in all.iter().enumerate() {
+            for pair in &pairs {
+                let given = [pair.front, pair.behind];
+                let is_given = given.iter().all(|t| self.giver(colors.theme, *t).is_some());
+                let Some(contrast) = colors.contrast(*pair, surface, None) else {
+                    continue;
+                };
+                if is_given && contrast < pair.least() {
+                    low.push(Low {
+                        pair: *pair,
+                        of,
+                        contrast,
+                    });
+                }
+            }
+        }
+        if low.is_empty() {
+            return;
+        }
+        let mut found = Contrasts {
+            c: self,
+            all,
+            pairs,
+            surface,
+            made_from: Map::default(),
+        };
+        let mut by_say: Vec<(Say, Vec<Low>)> = Vec::new();
+        for one in low {
+            let Some(say) = found.blame(&one) else {
+                continue;
+            };
+            match by_say.iter_mut().find(|(known, _)| *known == say) {
+                Some((_, all)) => all.push(one),
+                None => by_say.push((say, vec![one])),
+            }
+        }
+        let reports: Vec<Diagnostic> = by_say
+            .iter()
+            .map(|(say, low)| found.report(*say, low))
+            .collect();
+        self.diagnostics.extend(reports);
+    }
+}
+
+struct Contrasts<'c, 'a, 's> {
+    c: &'c Checker<'a>,
+    all: &'s [Colors],
+    pairs: Vec<Pair>,
+    surface: TokenId,
+    /// Tokens that each value of a theme is made from, directly or through others.
+    made_from: Map<ThemeId, IndexVec<TokenId, BTreeSet<TokenId>>>,
+}
+
+impl<'a> Contrasts<'_, 'a, '_> {
+    /// Who has to change something about a pair.
+    fn blame(&mut self, low: &Low) -> Option<Say> {
+        let theme = self.all[low.of].theme;
+        let Pair { front, behind, .. } = low.pair;
+        let parts = |s: &mut Self, token: TokenId| {
+            let mut parts = s.parts(theme, token).clone();
+            parts.insert(token);
+            parts
+        };
+        let (of_front, of_behind) = (parts(self, front), parts(self, behind));
+        // How far a theme is from the one in force. That a form is dark isn't something that its author has said.
+        let c = self.c;
+        let distance = |token: &TokenId| {
+            let giver = c.giver(theme, *token)?;
+            let is_form = c.themes.infos[giver].is_dark.is_some();
+            let distance = c.theme_chain(theme).position(|id| id == giver)?;
+            (!is_form).then_some((distance, giver))
+        };
+        let own = |token: TokenId| distance(&token);
+        let all = of_front.iter().chain(&of_behind).filter_map(distance);
+        let (least, giver) = all.min()?;
+        let is_there = |token| own(token).is_some_and(|(at, _)| at == least);
+        let mut says = Vec::new();
+        let mut say = |token, instead_of| {
+            says.push(Say {
+                theme: giver,
+                token,
+                instead_of,
+            });
+        };
+        if is_there(front) {
+            say(front, None);
+        }
+        if is_there(behind) {
+            say(behind, None);
+        }
+        // Something that one of them is made from. Colors say more than the values in `look`.
+        let part = |parts: &BTreeSet<TokenId>| {
+            let parts = parts.iter().copied().filter(|t| is_there(*t));
+            parts.max_by_key(|t| (c.program.tokens[*t].ty == TypeTable::COLOR, *t))
+        };
+        let cause = part(&of_front).or_else(|| part(&of_behind))?;
+        if !is_there(front) {
+            say(front, Some(cause));
+        }
+        if !is_there(behind) {
+            say(behind, Some(cause));
+        }
+        let can = says.iter().find(|say| self.better(**say).is_some());
+        can.or(says.first()).copied()
+    }
+
+    /// What a value of a theme is made from.
+    fn parts(&mut self, theme: ThemeId, token: TokenId) -> &BTreeSet<TokenId> {
+        let c = self.c;
+        let all = self.made_from.entry(theme).or_insert_with(|| {
+            let values = &c.program.themes[theme].values;
+            let mut all: IndexVec<TokenId, BTreeSet<TokenId>> =
+                values.iter().map(|value| c.tokens_of(value)).collect();
+            // Follow them until nothing new comes.
+            let mut again = true;
+            while again {
+                again = false;
+                for id in all.indices() {
+                    let inner: Vec<TokenId> = all[id]
+                        .iter()
+                        .flat_map(|part| all[*part].iter().copied())
+                        .collect();
+                    let before = all[id].len();
+                    all[id].extend(inner);
+                    again |= all[id].len() > before;
+                }
+            }
+            all
+        });
+        &all[token]
+    }
+
+    /// The checked themes in which a color would come from what a theme says.
+    fn themes_of(&self, say: Say) -> Vec<&Colors> {
+        let all = self.all.iter().filter(|colors| {
+            let chain: Vec<ThemeId> = self.c.theme_chain(colors.theme).collect();
+            let Some(at) = chain.iter().position(|id| *id == say.theme) else {
+                return false;
+            };
+            let giver = self.c.giver(colors.theme, say.token);
+            let given = giver.and_then(|giver| chain.iter().position(|id| *id == giver));
+            given.is_some_and(|given| given >= at)
+        });
+        all.collect()
+    }
+
+    /// The nearest colors with enough contrast: for light and for dark themes. `None` if there is none, and in it for those
+    /// where the color is right as it is.
+    fn better(&self, say: Say) -> Option<Better> {
+        let themes = self.themes_of(say);
+        let pairs: Vec<Pair> = self.pairs.iter().copied().collect();
+        let touched = pairs.into_iter().filter(|pair| {
+            pair.front == say.token || pair.behind == say.token || say.token == self.surface
+        });
+        let touched: Vec<Pair> = touched.collect();
+        let holds = |colors: &Colors, color: u32| {
+            touched.iter().all(|pair| {
+                let other = Some((say.token, color));
+                // Another color can't be asked to cure what has another cause.
+                let now = colors.contrast(*pair, self.surface, other);
+                now.is_none_or(|now| now >= pair.least())
+            })
+        };
+        let now = |dark: bool| {
+            let of_mode = themes.iter().find(|colors| colors.is_dark == dark);
+            of_mode.and_then(|colors| colors.values.color(say.token))
+        };
+        let of_mode = |dark: bool| -> Option<Option<u32>> {
+            let Some(color) = now(dark) else {
+                return Some(None);
+            };
+            let mode: Vec<&&Colors> = themes.iter().filter(|c| c.is_dark == dark).collect();
+            if mode.iter().all(|colors| holds(colors, color)) {
+                return Some(None);
+            }
+            nearest(color, |color| mode.iter().all(|colors| holds(colors, color))).map(Some)
+        };
+        let (light, dark) = (of_mode(false)?, of_mode(true)?);
+        // One color for both is simpler, if there was one before.
+        let both = match (now(false), now(true)) {
+            (Some(a), Some(b)) if a == b => {
+                nearest(a, |color| themes.iter().all(|colors| holds(colors, color)))
+            }
+            _ => None,
+        };
+        let better = Better {
+            light: both.or(light),
+            dark: both.or(dark),
+            now_light: now(false),
+            now_dark: now(true),
+        };
+        (better.light.is_some() || better.dark.is_some()).then_some(better)
+    }
+
+    fn report(&self, say: Say, low: &[Low]) -> Diagnostic {
+        let c = self.c;
+        let worst = low.iter().min_by(|a, b| {
+            let (a, b) = (a.contrast / a.pair.least(), b.contrast / b.pair.least());
+            a.total_cmp(&b)
+        });
+        let worst = worst.unwrap_or(&low[0]);
+        let place = |token: TokenId| c.place_under(say.theme, token);
+        let at = place(say.instead_of.unwrap_or(say.token));
+        let theme = self.all[worst.of].theme;
+        let where_ = match theme == say.theme {
+            true => String::new(),
+            false => format!(" in {}", c.theme_shown(theme)),
+        };
+        let (front, behind) = (c.token_name(worst.pair.front), c.token_name(worst.pair.behind));
+        let verb = if worst.pair.is_line { "seen" } else { "read" };
+        let mut diagnostic = Diagnostic::error(
+            "theme.contrast",
+            at,
+            format!(
+                "`{front}` can't be {verb} well on `{behind}`{where_}: the contrast is {}, and it needs {}",
+                shown_contrast(worst.contrast),
+                worst.pair.least()
+            ),
+        );
+        if let Some(cause) = say.instead_of {
+            let made = [worst.pair.front, worst.pair.behind];
+            let made = made.iter().copied().find(|token| {
+                let parts = self.made_from.get(&theme).map(|all| &all[*token]);
+                parts.is_some_and(|parts| parts.contains(&cause))
+            });
+            if let Some(made) = made {
+                diagnostic = diagnostic.note(format!(
+                    "`{}` is made from `{}`",
+                    c.token_name(made),
+                    c.token_name(cause)
+                ));
+            }
+        } else {
+            let other = match worst.pair.front == say.token {
+                true => worst.pair.behind,
+                false => worst.pair.front,
+            };
+            if c.giver(theme, other).is_some_and(|giver| c.is_own_theme(giver)) {
+                let is = if other == worst.pair.behind { "behind it" } else { "in front" };
+                diagnostic = diagnostic.label(place(other), format!("the color {is} is here"));
+            }
+        }
+        let mut others: Vec<Pair> = low.iter().map(|low| low.pair).collect();
+        others.sort_unstable();
+        others.dedup();
+        others.retain(|pair| *pair != worst.pair);
+        if !others.is_empty() {
+            let shown = others.iter().map(|pair| {
+                let (front, behind) = (c.token_name(pair.front), c.token_name(pair.behind));
+                format!("`{front}` on `{behind}`")
+            });
+            let count = shown.len();
+            let mut list: Vec<String> = shown.take(4).collect();
+            if count > 4 {
+                list.push(format!("{} more", count - 4));
+            }
+            let list = match list.split_last() {
+                Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+                _ => list.concat(),
+            };
+            diagnostic = diagnostic.note(format!("the same goes for {list}"));
+        }
+        let Some(better) = self.better(say) else {
+            return diagnostic.note("no color with this hue has enough contrast");
+        };
+        let name = c.token_name(say.token);
+        diagnostic = diagnostic.note(match (better.light, better.dark) {
+            (Some(light), Some(dark)) if light != dark => format!(
+                "the nearest colors for `{name}` with the same hue and enough contrast are `{}` in light themes and `{}` in dark ones",
+                color_hex(light),
+                color_hex(dark)
+            ),
+            (light, dark) => format!(
+                "the nearest color for `{name}` with the same hue and enough contrast is `{}`",
+                light.or(dark).map(color_hex).unwrap_or_default()
+            ),
+        });
+        match c.is_own_theme(say.theme).then(|| self.edits(say, &better)).flatten() {
+            Some((title, edits)) => diagnostic.fix_edits(FixStatus::Certain, title, edits),
+            None => diagnostic,
+        }
+    }
+
+    /// The change that gives a token its better color.
+    fn edits(&self, say: Say, better: &Better) -> Option<(String, Vec<Edit>)> {
+        let c = self.c;
+        let name = c.token_name(say.token);
+        let one = |color: u32| (format!("use `{}`", color_hex(color)), color_hex(color));
+        let two = |light: &str, dark: &str| {
+            let title = "use another color for light or dark themes".to_string();
+            (title, format!("if look.dark {{ {dark} }} else {{ {light} }}"))
+        };
+        let same = |a: Option<u32>, b: Option<u32>| match (a, b) {
+            (Some(a), Some(b)) if a != b => None,
+            (a, b) => a.or(b),
+        };
+        if say.instead_of.is_some() {
+            let light = better.light.or(better.now_light);
+            let dark = better.dark.or(better.now_dark);
+            let (_, value) = match (same(light, dark), light, dark) {
+                (Some(color), ..) => one(color),
+                (_, Some(light), Some(dark)) => two(&color_hex(light), &color_hex(dark)),
+                _ => return None,
+            };
+            let edit = c.token_edit(say.theme, say.token, &value)?;
+            return Some((format!("give `{name}` a color of its own"), vec![edit]));
+        }
+        let value = &c.themes.infos[say.theme].tokens.get(&say.token)?.value;
+        // The branches of `if look.dark { … } else { … }` are values for one mode each.
+        if let Some((dark, light)) = branches(value) {
+            let mut edits = Vec::new();
+            for (place, color) in [(dark, better.dark), (light, better.light)] {
+                if let Some(color) = color {
+                    edits.push(Edit {
+                        span: place,
+                        text: color_hex(color),
+                    });
+                }
+            }
+            let title = match same(better.light, better.dark) {
+                Some(color) => one(color).0,
+                None => two("", "").0,
+            };
+            return Some((title, edits));
+        }
+        let text = c.text(value.span);
+        let there = |now: Option<u32>, better: Option<u32>| match (now, better) {
+            (_, Some(better)) => Some(color_hex(better)),
+            (Some(_), None) => Some(text.to_string()),
+            (None, None) => None,
+        };
+        let (title, new) = match (
+            there(better.now_light, better.light),
+            there(better.now_dark, better.dark),
+        ) {
+            (Some(light), Some(dark)) if light != dark => two(&light, &dark),
+            _ => one(better.light.or(better.dark)?),
+        };
+        let edit = Edit {
+            span: value.span,
+            text: new,
+        };
+        Some((title, vec![edit]))
+    }
+}
+
+/// See [`Contrasts::better`].
+struct Better {
+    light: Option<u32>,
+    dark: Option<u32>,
+    now_light: Option<u32>,
+    now_dark: Option<u32>,
+}
+
+/// The places of `a` and `b` in `if look.dark { a } else { b }`.
+fn branches(value: &ast::Expr) -> Option<(Span, Span)> {
+    let ast::ExprKind::If(of) = &value.kind else {
+        return None;
+    };
+    let [ast::ConditionPart::Expr(cond)] = &of.cond.parts[..] else {
+        return None;
+    };
+    let ast::ExprKind::Member { object, name, .. } = &cond.kind else {
+        return None;
+    };
+    let is_look = matches!(object.kind, ast::ExprKind::Name(group) if group == "look");
+    if !is_look || name.name != "dark" {
+        return None;
+    }
+    let only = |block: &ast::Block| match &block.stmts[..] {
+        [stmt] => Some(stmt.span),
+        _ => None,
+    };
+    Some((only(&of.then)?, only(of.or_else.as_ref()?)?))
+}
+
+impl Checker<'_> {
+    /// Tokens that code uses, also in functions that it calls.
+    pub(super) fn tokens_of(&self, e: &Expr) -> BTreeSet<TokenId> {
+        let mut used = Used::default();
+        used.expr(e);
+        let mut seen: Set<FuncId> = Set::default();
+        while let Some((func, _)) = used.funcs.pop() {
+            if seen.insert(func)
+                && let FuncBody::Expr(body) = &self.program.funcs[func].body
+            {
+                used.expr(body);
+            }
+        }
+        used.tokens.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// Reports colors for text on a color that isn't there.
+    pub(super) fn lonely_colors(&mut self) {
+        let Some(group) = self.tokens.groups.get(&mosaic_base::Symbol::new("color")) else {
+            return;
+        };
+        let mut lonely: Vec<(TokenId, String)> = group
+            .iter()
+            .filter_map(|(name, id)| Some((*id, name.as_str().strip_prefix("on_")?.to_string())))
+            .filter(|(_, behind)| self.color_called(behind).is_none())
+            .collect();
+        lonely.sort_unstable_by_key(|(id, _)| id.index());
+        let names: Vec<String> = group.keys().map(|n| n.as_str().to_string()).collect();
+        for (id, behind) in lonely {
+            let info = &self.tokens.infos[id];
+            if self.modules[info.module].is_std {
+                continue;
+            }
+            let Some(name) = info.ast.map(|ast| ast.name) else {
+                continue;
+            };
+            let mut diagnostic = Diagnostic::error(
+                "theme.pair",
+                name.span,
+                format!(
+                    "`color.{}` is for text on `color.{behind}`, which doesn't exist",
+                    name.name
+                ),
+            );
+            let colors = names.iter().map(String::as_str);
+            let colors = colors.filter(|n| !n.starts_with("on_"));
+            if let Some(better) = crate::text::similar(&behind, colors) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("use `on_{better}`"),
+                    name.span,
+                    format!("on_{better}"),
+                );
+            }
+            self.report(diagnostic);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_color_is_near_and_enough() {
+        let yellow = 0xffd8_4dff;
+        let enough = |color| contrast(color, yellow) >= TEXT;
+        let gray = nearest(0xffff_ffff, enough).expect("dark ones are");
+        assert!(enough(gray) && !enough(gray + 0x0202_0200), "{gray:08x}");
+        // A color that is right stays.
+        assert_eq!(nearest(gray, enough), Some(gray));
+        let blue = nearest(0x3b82_f6ff, |c| contrast(c, 0xffff_ffff) >= TEXT).expect("darker");
+        assert!((hue(blue) - hue(0x3b82_f6ff)).abs() < 2.0, "{blue:08x}");
+        assert!(lightness(blue) > 0.5, "{blue:08x}");
+        // Too thin to be read, so it becomes solid.
+        let faint = nearest(0x0000_0020, |c| {
+            contrast(covered(0xffff_ffff, c), 0xffff_ffff) >= TEXT
+        });
+        assert_eq!(faint.map(|c| c & 255), Some(255));
+        assert_eq!(nearest(0x8080_80ff, |_| false), None);
+    }
+
+    #[test]
+    fn contrasts_are_never_shown_higher_than_they_are() {
+        assert_eq!(shown_contrast(4.499), "4.49");
+        assert_eq!(shown_contrast(3.0), "3");
+    }
+}

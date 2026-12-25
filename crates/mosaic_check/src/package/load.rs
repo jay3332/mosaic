@@ -216,6 +216,7 @@ impl Loading {
             .out
             .project
             .add_package(&name, self.here.show_folder(&folder));
+        self.out.project.set_place(id, &folder);
         self.out.packages.push(LoadedPackage {
             id,
             name,
@@ -254,6 +255,9 @@ impl Loading {
             } else {
                 self.out.project.add_package(name, shown)
             };
+            let project = &mut self.out.project;
+            project.set_version(id, &package.manifest.version.to_string());
+            project.set_place(id, &package.folder);
             self.out.packages.push(LoadedPackage {
                 id,
                 name: name.clone(),

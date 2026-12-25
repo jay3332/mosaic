@@ -4,9 +4,9 @@
 /// Codes without a rule in the chapters: code, whether it is a warning, what it means.
 #let other-codes = (
   ("access.unasked_sound", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
-  ("asset.constant", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
-  ("asset.kind", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
-  ("asset.missing", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
+  ("asset.constant", false, [A file that #raw("asset") names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an #raw("asset") for each.]),
+  ("asset.kind", false, [The ending of a file says what it is. Pictures end with #raw(".png"), #raw(".jpg"), #raw(".jpeg"), #raw(".webp"), #raw(".gif") or #raw(".svg").]),
+  ("asset.missing", false, [The path of an asset starts at the folder with #raw("mosaic.toml"), has #raw("/") between folders, and is written with the same capital letters as the file. A picture from the web is #raw("image.url(\"https://…\")").]),
   ("color.accent", false, [Only in the design, in #raw("additions.md"), #raw("language.md"), for something that this text doesn't cover.]),
   ("color.surface", false, []),
   ("component.endless", false, [The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an #raw("if"), or a #raw("for") over the parts that are left.]),
@@ -30,6 +30,8 @@
   ("platform.thread", false, []),
   ("public.folder", false, []),
   ("public.item", false, []),
+  ("router.history", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
+  ("router.view", false, []),
   ("runtime.interface", false, []),
   ("service.generic", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("storage.failed", false, []),

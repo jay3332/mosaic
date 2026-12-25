@@ -1,0 +1,106 @@
+//! A program in windows, with a clock and a pointer.
+
+use std::rc::Rc;
+
+use mosaic_interp::platform::Memory;
+use mosaic_interp::testing::items;
+use mosaic_interp::{Code, Options, Runtime};
+use mosaic_scene::{Button, Input, Modifiers, Point, PointerAction, PointerKind, Size};
+
+/// A running program and its clock.
+pub struct Shown {
+    pub rt: Runtime,
+    pub now: f64,
+}
+
+impl Shown {
+    /// Starts a program, and shows its windows.
+    pub fn with(source: &str, options: Options) -> Self {
+        let mut rt = Runtime::new(
+            Rc::new(super::lower(source)),
+            Box::new(Memory::default()),
+            options,
+        );
+        rt.start(None, 0.0);
+        let mut shown = Self { rt, now: 0.0 };
+        for window in shown.rt.windows().collect::<Vec<_>>() {
+            shown.resize(window, 400.0, 300.0);
+        }
+        shown.frame(0.0);
+        shown
+    }
+
+    /// Starts a program that never runs for ever.
+    pub fn new(source: &str) -> Self {
+        Self::with(source, super::options())
+    }
+
+    /// Gives a window a size.
+    pub fn resize(&mut self, window: u32, width: f32, height: f32) {
+        self.rt.input(
+            window,
+            Input::Resize {
+                size: Size::new(width, height),
+                scale: 1.0,
+                insets: [0.0; 4],
+            },
+        );
+    }
+
+    /// Lets time pass, and makes a frame of each window.
+    pub fn frame(&mut self, by: f64) {
+        self.now += by;
+        for window in self.rt.windows().collect::<Vec<_>>() {
+            self.rt.frame(window, self.now);
+        }
+    }
+
+    /// Does something with the mouse, which is number 0, or with a finger.
+    pub fn pointer(&mut self, window: u32, action: PointerAction, id: i32, x: f32, y: f32) -> bool {
+        self.rt.input(
+            window,
+            Input::Pointer {
+                time: self.now,
+                action,
+                position: Point::new(x, y),
+                kind: if id == 0 {
+                    PointerKind::Mouse
+                } else {
+                    PointerKind::Touch
+                },
+                id,
+                button: Button::Primary,
+                pressure: 1.0,
+                modifiers: Modifiers::default(),
+            },
+        )
+    }
+
+    /// Clicks with the mouse.
+    pub fn click(&mut self, window: u32, x: f32, y: f32) {
+        self.pointer(window, PointerAction::Down, 0, x, y);
+        self.pointer(window, PointerAction::Up, 0, x, y);
+        self.frame(0.0);
+    }
+
+    /// What has been printed since the last time.
+    pub fn printed(&mut self) -> String {
+        super::printed(&mut self.rt).join("; ")
+    }
+
+    /// The names of everything that a window shows.
+    pub fn labels(&mut self, window: u32) -> String {
+        let scene = self.rt.window_scene(window);
+        items(scene)
+            .into_iter()
+            .map(|item| item.label.to_string())
+            .filter(|label| !label.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// Why the program has stopped.
+    pub fn stopped(&self) -> Option<Code> {
+        self.rt.stopped().map(|trap| trap.code())
+    }
+}

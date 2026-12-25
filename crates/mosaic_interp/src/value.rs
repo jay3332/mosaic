@@ -337,6 +337,23 @@ impl Value {
         }
     }
 
+    /// Where the parts of the value are in memory and how many values share them, if there can be anything in them that refers to instances.
+    pub(crate) fn shared(&self) -> Option<(usize, usize)> {
+        fn at<T>(shared: &Rc<T>) -> (usize, usize) {
+            (Rc::as_ptr(shared).addr(), Rc::strong_count(shared))
+        }
+        match self {
+            Self::Some(inner) => Some(at(inner)),
+            Self::Struct(parts) | Self::Enum(_, parts) => parts.shared(),
+            Self::List(list) => list.shared(),
+            Self::Map(map) => map.shared(),
+            Self::Set(set) => set.shared(),
+            Self::Func(closure) => Some(at(closure)),
+            Self::View(view) => Some(at(view)),
+            _ => None,
+        }
+    }
+
     /// Takes the value, leaving [`Value::Void`].
     #[inline]
     pub fn take(&mut self) -> Self {

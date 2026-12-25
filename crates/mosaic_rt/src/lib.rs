@@ -19,6 +19,8 @@ mod core;
 #[cfg(feature = "runtime")]
 mod events;
 #[cfg(feature = "runtime")]
+mod foreign;
+#[cfg(feature = "runtime")]
 mod front;
 #[cfg(feature = "runtime")]
 mod host;

@@ -120,6 +120,7 @@ What takes time runs on another thread: files, HTTP, decoding of pictures. The r
 | `host.rs`, `events.rs` | what the scene asks of the program |
 | `turns.rs` | windows, input, frames, timers and results, always in the same order |
 | `ops.rs` | what goes on while the program does something else |
+| `foreign.rs` | async functions of foreign libraries, on threads of their own |
 | `images.rs`, `services/` | pictures, and the platform |
 | `front/` | windows, terminals, scripts, browsers |
 | `web/mosaic.js`, `web/include` | the page around a program for WebAssembly, and the headers of C that it needs |

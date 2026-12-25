@@ -223,7 +223,7 @@ impl<'a> Body<'_, 'a> {
                 self.block_value(block, want)
             }
             K::Quantifier(q) => self.quantifier(q, span),
-            K::Render(_) => self.later(span),
+            K::Render(render) => self.render(render, span),
         }
     }
 
@@ -239,6 +239,9 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn self_value(&mut self, span: Span) -> Expr {
+        if self.whole_kernel(span) {
+            return self.error(span);
+        }
         if let Some(var) = self.self_var {
             if self.default_of.is_some() {
                 self.default_uses(Ident {
@@ -552,7 +555,10 @@ impl<'a> Body<'_, 'a> {
         }
         let result = values.iter().zip(found).map(|(value, found)| match found {
             Some(expr) if ty == TypeTable::ERROR => expr,
-            Some(expr) => self.convert(expr, ty, value.span),
+            Some(expr) => {
+                let expr = self.below_optional(expr, ty);
+                self.convert(expr, ty, value.span)
+            }
             None if ty == TypeTable::ERROR => self.error(value.span),
             None => self.check(value, ty),
         });

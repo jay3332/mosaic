@@ -235,3 +235,15 @@ component B {
 >> context.not_consumed 8:28 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `B` use `clock`: 7:18 `` -> `, clock`
 >> type.mismatch 8:28 `clock.now()`: this is an `Instant`, and a `string` is expected
+
+## a mistake in a constant, found by way of a value that has no type yet
+export service store {
+  computed n = limit
+  func next() -> int
+}
+export service Fake for store { func next() -> int = n + 1 }
+export service Other for store { func next() -> int = n - 1 }
+const limit = twice("a")
+func twice(x: int) -> int = x * 2
+>> type.mismatch 7:21 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts

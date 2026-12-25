@@ -1,5 +1,6 @@
 //! The console of Windows, since version 1809 of Windows 10, which understands the same sequences as other terminals.
 
+use std::ffi::c_void;
 use std::io;
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
@@ -12,7 +13,7 @@ use windows_sys::Win32::System::Console::{
     CONSOLE_SCREEN_BUFFER_INFO, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
     DISABLE_NEWLINE_AUTO_RETURN, ENABLE_EXTENDED_FLAGS, ENABLE_PROCESSED_OUTPUT,
     ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
-    GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle, INPUT_RECORD,
+    FlushConsoleInputBuffer, GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo, GetStdHandle, INPUT_RECORD,
     KEY_EVENT, ReadConsoleInputW, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetConsoleCtrlHandler,
     SetConsoleMode, SetConsoleOutputCP, WINDOW_BUFFER_SIZE_EVENT, WriteConsoleW,
 };
@@ -39,6 +40,10 @@ static CHANGED: AtomicBool = AtomicBool::new(false);
 static INPUT_MODE: AtomicU32 = AtomicU32::new(0);
 static OUTPUT_MODE: AtomicU32 = AtomicU32::new(0);
 static ENCODING: AtomicU32 = AtomicU32::new(0);
+/// Input that nobody has read is dropped then.
+static DROPS: AtomicBool = AtomicBool::new(false);
+/// Wakes the program.
+static EVENT: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static CLEANUP: AtomicPtr<u8> = AtomicPtr::new(null_mut());
 static CLEANUP_LEN: AtomicUsize = AtomicUsize::new(0);
 
@@ -105,9 +110,21 @@ pub(crate) fn restore() {
     }
     // SAFETY: they have no conditions; handles that are none give an error.
     unsafe {
+        if DROPS.load(Ordering::Acquire) {
+            FlushConsoleInputBuffer(input);
+        }
         SetConsoleMode(input, INPUT_MODE.load(Ordering::Acquire));
         SetConsoleMode(output, OUTPUT_MODE.load(Ordering::Acquire));
         SetConsoleOutputCP(ENCODING.load(Ordering::Acquire));
+    }
+}
+
+/// Lets the program look at what happened, such as [`restore`] in another thread.
+pub(crate) fn nudge() {
+    let event = EVENT.load(Ordering::Acquire);
+    if !event.is_null() {
+        // SAFETY: an event that is closed already gives an error.
+        unsafe { SetEvent(event) };
     }
 }
 
@@ -168,8 +185,8 @@ impl Terminal {
         unsafe { GetConsoleMode(handles().1, &mut mode) != 0 }
     }
 
-    /// Takes over the console. Nothing is sent to it yet.
-    pub fn open() -> io::Result<Self> {
+    /// Takes over the console. Nothing is sent to it yet. Input that nobody reads is dropped in the end if `drops`.
+    pub fn open(drops: bool) -> io::Result<Self> {
         let (input, output) = handles();
         if input == INVALID_HANDLE_VALUE || output == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
@@ -189,6 +206,8 @@ impl Terminal {
         if event.is_null() {
             return Err(io::Error::last_os_error());
         }
+        EVENT.store(event, Ordering::Release);
+        DROPS.store(drops, Ordering::Release);
         static ONCE: Once = Once::new();
         // SAFETY: the function can be called from any thread.
         ONCE.call_once(|| unsafe {
@@ -274,8 +293,25 @@ impl Terminal {
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if self.is_restored() {
+            // It isn't the program's anymore, and everything is painted again when it is.
+            return Ok(());
+        }
         write_all(self.output, bytes)
     }
+
+    /// Whether it hasn't taken everything yet. The console always has.
+    pub fn is_behind(&self) -> bool {
+        false
+    }
+
+    /// Lets the console take the rest, of which there never is one.
+    pub fn finish(&mut self) -> bool {
+        true
+    }
+
+    /// Drops what it hasn't taken yet.
+    pub fn drop_rest(&mut self) {}
 
     /// Appends what can be read now.
     pub fn read(&mut self, to: &mut Vec<u8>) -> io::Result<bool> {
@@ -355,7 +391,9 @@ impl Terminal {
     }
 
     /// There is no such thing here.
-    pub fn stop(&mut self) {}
+    pub fn stop(&mut self) -> Option<i32> {
+        None
+    }
 
     /// Ends the program.
     pub fn die(self, signal: i32) {
@@ -367,6 +405,7 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         restore();
+        EVENT.store(null_mut(), Ordering::Release);
     }
 }
 

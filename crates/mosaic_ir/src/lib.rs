@@ -334,8 +334,8 @@ pub struct Kernel {
     pub impls: Vec<(Symbol, FuncId)>,
     /// How versions are checked.
     pub verify: Verify,
-    /// Least speedup needed to keep a version.
-    pub keep: Option<f64>,
+    /// Whether a version is worth having: a function that gets its speedup, a `Ratio`, and gives a `bool`. `None` keeps all.
+    pub keep: Option<FuncId>,
 }
 
 /// How kernel versions are checked against the reference.

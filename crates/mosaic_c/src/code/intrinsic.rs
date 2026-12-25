@@ -11,6 +11,8 @@ use crate::types::owners::address;
 
 /// Functions of C that get the arguments as they are, borrowed.
 const SAME: &[(&str, &str)] = &[
+    // The program finds pictures without `https:` among its own files.
+    ("asset", "mos_image_url"),
     ("char.from_code", "mos_char_from_code"),
     ("char.is_letter", "mos_char_is_letter"),
     ("char.is_space", "mos_char_is_space"),

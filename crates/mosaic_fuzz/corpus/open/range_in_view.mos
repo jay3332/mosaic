@@ -1,0 +1,16 @@
+// Chapter 6 ("Loops"): `a..b` goes over integers of any type, also in a view (chapter 8, "Repeating views").
+
+component App {
+  state from: uint8 = 3
+  Column {
+    for x in from..5 key x { "$x" }
+  }
+}
+
+test "script" {
+  let view = render App()
+  print("${view.text.words().join(" ")}")
+}
+
+// prints "3 4 5"
+// ends

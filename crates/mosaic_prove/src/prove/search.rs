@@ -27,6 +27,9 @@ const USUAL_HEIGHT: i64 = 800;
 /// How often the solver is told what was wrong with the case that it found.
 const MOST_ROUNDS: usize = 5;
 
+/// How many steps the solver may take to make an example simpler.
+const STEPS_TO_SIMPLIFY: u64 = 200_000;
+
 /// How many items of a list an example has that nothing but a condition on inputs is about.
 const MOST_ITEMS: i64 = 2;
 
@@ -465,12 +468,16 @@ impl<'p> Case<'p> {
         goals: &[Term],
         tried: &mut Tried,
     ) -> Option<Model> {
-        let solver = &mut self.machine.g.cx.solver;
-        match solver.prove_or_minimize(condition, goals) {
+        let cx = &mut self.machine.g.cx;
+        // Whoever reads an example wants a simple one, but not to wait for the simplest of all.
+        cx.at_most(STEPS_TO_SIMPLIFY);
+        let simplest = cx.solver.prove_or_minimize(condition, goals);
+        cx.at_most(u64::MAX);
+        match simplest {
             Outcome::Sat(Minimum { model, .. }) => Some(model),
             Outcome::Unsat(_) => None,
-            // The simplest one is hard to find. Is there any?
-            Outcome::Unknown(_) => match solver.prove(condition) {
+            // Is there any?
+            Outcome::Unknown(_) => match cx.solver.prove(condition) {
                 Outcome::Sat(model) => Some(model),
                 Outcome::Unsat(_) => None,
                 Outcome::Unknown(_) => {

@@ -43,7 +43,10 @@ fn label_of(m: &mut Machine<'_>, node: NodeId) -> Option<String> {
             return None;
         }
         let label = m.text(&label.value);
-        return label.as_const().map(str::to_owned).filter(|l| !l.is_empty());
+        return label
+            .as_const()
+            .map(str::to_owned)
+            .filter(|l| !l.is_empty());
     }
     let mut words: Vec<String> = Vec::new();
     for index in node.0..m.g.nodes.len() as u32 {

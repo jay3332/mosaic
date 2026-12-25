@@ -80,6 +80,7 @@ impl<'a> Body<'_, 'a> {
             ),
             Target::Event(number, sig) => self.event_value(number, &sig, span),
             Target::Reload(cell) => self.reload_value(cell, span),
+            Target::Over(kernel, _) => self.over_as_value(kernel, span),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);

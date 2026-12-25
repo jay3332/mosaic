@@ -1,7 +1,9 @@
 //! Runs functions as C, for all tests of the generator.
 #![allow(dead_code, reason = "each test uses another part")]
 
+pub mod foreign;
 pub mod interp;
+pub mod parts;
 pub mod show;
 
 use std::path::{Path, PathBuf};
@@ -129,18 +131,49 @@ pub const WAYS: &[Way] = &[
         sanitize: true,
         develop: false,
     },
+    // Lanes are different there. The programs run in an emulator.
+    Way {
+        name: "gcc for arm64",
+        command: "aarch64-linux-gnu-gcc",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
 ];
+
+impl Way {
+    fn is_for_arm(&self) -> bool {
+        self.command.starts_with("aarch64")
+    }
+
+    fn target(&self) -> Target {
+        if self.is_for_arm() {
+            Target::parse("aarch64-linux-gnu").expect("a target")
+        } else {
+            Target::host()
+        }
+    }
+
+    /// Whether this computer has the emulator, and the compiler for it.
+    fn is_there(&self) -> bool {
+        let has = |command: &str| Command::new(command).arg("--version").output().is_ok();
+        !self.is_for_arm() || has(self.command) && has(EMULATOR)
+    }
+}
+
+const EMULATOR: &str = "qemu-aarch64";
 
 /// The ways that `MOSAIC_WAYS` names, such as `clang checked,gcc -O2`, or `count` of all.
 pub fn ways(count: usize) -> Vec<Way> {
-    match std::env::var("MOSAIC_WAYS") {
-        Ok(names) => WAYS
-            .iter()
-            .filter(|way| names.split(',').any(|name| name == way.name))
-            .cloned()
-            .collect(),
-        Err(_) => WAYS.iter().take(count).cloned().collect(),
-    }
+    let names = std::env::var("MOSAIC_WAYS").ok();
+    let all = WAYS.iter().enumerate().filter(|(i, way)| match &names {
+        Some(names) => names.split(',').any(|name| name == way.name),
+        None => *i < count,
+    });
+    all.map(|(_, way)| way)
+        .filter(|way| way.is_there())
+        .cloned()
+        .collect()
 }
 
 /// A number from the environment, for longer runs.
@@ -186,7 +219,7 @@ pub fn generate(
     funcs: &[FuncId],
     way: &Way,
 ) -> (Options, mosaic_c::Output) {
-    let target = Target::host();
+    let target = way.target();
     let mut options = if way.develop {
         Options::develop(target)
     } else {
@@ -266,11 +299,15 @@ pub fn run_with(
     let path = folder().join("programs").join(name);
     let cache = folder().join("cache");
     clean_cache(&cache);
+    let mut link = vec!["-lm".to_owned()];
+    if way.is_for_arm() {
+        link.push("-static".into());
+    }
     let build = Build {
         options: &options,
         output: &output,
         extra: &extra,
-        link: &["-lm".to_owned()],
+        link: &link,
         include,
         folders: &[],
         cache: &cache,
@@ -281,7 +318,7 @@ pub fn run_with(
         .map_err(|error| keep(&output, &error.to_string()))?;
     let ran: Vec<Vec<Ran>> = times
         .iter()
-        .map(|time| run_program(&path, funcs.len(), *time))
+        .map(|time| run_program(way, &path, funcs.len(), *time))
         .collect();
     if std::env::var_os("MOSAIC_KEEP").is_some()
         || ran
@@ -338,10 +375,15 @@ pub fn difference(ran: &Ran, right: &Ran) -> String {
     }
 }
 
-fn run_program(path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
+fn run_program(way: &Way, path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
-        let done = Command::new(path)
+        let mut command = Command::new(path);
+        if way.is_for_arm() {
+            command = Command::new(EMULATOR);
+            command.arg(path);
+        }
+        let done = command
             .args([
                 all.len().to_string(),
                 count.to_string(),

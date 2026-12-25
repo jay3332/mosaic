@@ -39,7 +39,7 @@ mod text;
 mod tidy;
 pub mod value;
 
-use std::collections::HashSet;
+use crate::maps::HashSet;
 use std::fmt::Write;
 
 use mosaic_base::{Idx, IndexVec, Span};
@@ -113,6 +113,8 @@ pub(crate) struct Slot {
 pub(crate) enum End<'p> {
     Slot(usize),
     Defer(&'p Expr),
+    /// A call that goes on while the arguments of a later one wait: its number in [`task::Task::calls`].
+    Call(usize),
 }
 
 #[derive(Clone, Default, Debug)]
@@ -482,17 +484,13 @@ impl<'c, 'p> Fun<'c, 'p> {
     }
 
     /// The key of the temporary that the value is in already, if it is one that nothing else uses.
-    fn temp_key(&self, val: &Val, waits: bool) -> Option<Key> {
+    fn temp_key(&mut self, val: &Val, waits: bool) -> Option<Key> {
         if !val.is_place || !val.is_fixed() {
             return None;
         }
-        let framed = val.text.strip_prefix("f->");
-        let number = framed
-            .unwrap_or(&val.text)
-            .strip_prefix('t')?
-            .parse()
-            .ok()?;
-        (framed.is_some() || !waits).then_some(Key::Temp(number))
+        let name = val.text.strip_prefix("f->").unwrap_or(&val.text);
+        let key = Key::Temp(name.strip_prefix('t')?.parse().ok()?);
+        (!waits || self.is_kept(&val.text, key)).then_some(key)
     }
 
     // Owners -------------------------------------------------------------------------------------------------------------
@@ -585,6 +583,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         ends.iter().any(|end| match end {
             End::Slot(id) => self.slots[*id].is_live,
             End::Defer(_) => true,
+            End::Call(_) => false,
         })
     }
 
@@ -595,6 +594,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 End::Slot(id) if self.slots[*id].is_live => self.release(*id),
                 End::Slot(_) => {}
                 End::Defer(body) => self.run_defer(body),
+                End::Call(id) => self.drop_call(*id),
             }
         }
     }

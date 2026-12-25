@@ -8,6 +8,7 @@
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
 mod arguments;
+mod asset;
 mod assigned;
 mod async_;
 mod call;
@@ -21,9 +22,11 @@ mod here;
 mod infer;
 mod instance;
 mod items;
+mod kernel;
 mod lambda;
 mod members;
 mod mismatch;
+mod moments;
 mod names;
 mod operands;
 mod ops;
@@ -36,6 +39,7 @@ mod simple;
 mod stmt;
 mod target;
 mod terms;
+pub(crate) mod test;
 mod text;
 mod type_args;
 mod type_call;
@@ -45,11 +49,13 @@ mod view;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
-    PatternVar, StmtKind, Ty, TyId, TypeTable,
+    PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
+pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
+pub(crate) use view::Styling;
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
@@ -238,6 +244,8 @@ pub(crate) struct Body<'c, 'a> {
     in_text: bool,
     /// The code is the condition of a rule.
     in_rule: bool,
+    /// The rules around the code, and those beside them.
+    written: view::Written,
     /// Names in patterns after `is`, which can't give them to anything.
     not_bound: Vec<Symbol>,
     /// Names of the next pattern become cells of this block.
@@ -248,8 +256,14 @@ pub(crate) struct Body<'c, 'a> {
     default_of: Option<DefaultOf>,
     /// Contexts that callers pass along, with the parameters that have them.
     contexts: Vec<(ContextId, VarId)>,
-    /// This is the value of a constant or context.
+    /// The code belongs to a test, which has this after `with`.
+    test: Option<test::InTest>,
+    /// The code belongs to a route with these names.
+    route: Option<view::InRoute>,
+    /// This is the value of a constant, context or token.
     is_constant: bool,
+    /// The code belongs to this theme.
+    theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
@@ -299,12 +313,16 @@ impl<'c, 'a> Body<'c, 'a> {
             shown: Vec::new(),
             in_text: false,
             in_rule: false,
+            written: view::Written::default(),
             not_bound: Vec::new(),
             binding: None,
             func: None,
             default_of: None,
             contexts: Vec::new(),
+            test: None,
+            route: None,
             is_constant: false,
+            theme: None,
             needs_wrong: false,
             unknown: Set::default(),
             task_ok: false,
@@ -728,7 +746,9 @@ impl<'a> Body<'_, 'a> {
                 self.dropped(value)
             }
             ast::FuncBody::Expr(e) => self.check(e, ret),
-            ast::FuncBody::Block(block) => self.function_block(block, ret, Some(ast)),
+            ast::FuncBody::Block(block) => {
+                self.function_block(block, ret, Some(ast.name.name))
+            }
         }
     }
 
@@ -737,10 +757,10 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         block: &'a ast::Block,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) -> Expr {
         let code = self.steps(block);
-        self.block_ends(block, code, ret, ast)
+        self.block_ends(block, code, ret, name)
     }
 
     /// Reports the end of a block in `{ }` that can be reached although a result is missing.
@@ -749,12 +769,12 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         expr: Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) -> Expr {
         if expr.ty == TypeTable::NEVER || matches!(ret, TypeTable::VOID | TypeTable::ERROR) {
             return expr;
         }
-        self.missing_return(block, &expr, ret, ast);
+        self.missing_return(block, &expr, ret, name);
         Expr {
             ty: TypeTable::NEVER,
             ..expr
@@ -766,7 +786,7 @@ impl<'a> Body<'_, 'a> {
         block: &'a ast::Block,
         code: &Expr,
         ret: TyId,
-        ast: Option<&'a ast::Func>,
+        name: Option<Symbol>,
     ) {
         let end = Span::new(
             block.span.file,
@@ -774,8 +794,8 @@ impl<'a> Body<'_, 'a> {
             block.span.end,
         );
         let shown = self.show(ret);
-        let what = match ast {
-            Some(ast) => format!("`{}`", ast.name.name),
+        let what = match name {
+            Some(name) => format!("`{name}`"),
             None => "this lambda".into(),
         };
         let mut diagnostic = Diagnostic::error(

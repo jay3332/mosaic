@@ -587,7 +587,7 @@ impl<'a> Mono<'a> {
             reference: old.reference,
             impls: Vec::new(),
             verify: old.verify,
-            keep: old.keep,
+            keep: None,
         });
         self.kernels.insert(id, new);
         self.todo.push(Work::Kernel(id, new, func));
@@ -681,8 +681,9 @@ impl<'a> Mono<'a> {
                     .into_iter()
                     .map(|(target, f)| (target, self.func_id(f, &none, span)))
                     .collect();
+                let keep = kernel.keep.map(|f| self.func_id(f, &none, span));
                 let new = &mut self.new.kernels[new];
-                (new.reference, new.impls) = (reference, impls);
+                (new.reference, new.impls, new.keep) = (reference, impls, keep);
             }
         }
     }

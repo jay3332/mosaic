@@ -1,6 +1,6 @@
 //! Bytes for a terminal, as few as possible.
 
-use crate::color::{Depth, OWN, ansi, brightness, indexed, stands_out};
+use crate::color::{Depth, OWN, ansi, brightness, indexed, readable, stands_out};
 use crate::draw::Look;
 use crate::grid::{Cell, attr, text};
 
@@ -29,21 +29,18 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
             } else {
                 out.bg
             };
-            if out.fg == OWN {
-                // It is made for what is behind it.
-            } else if out.fg == behind && cell.fg != cell.bg {
-                // Something that can hardly be told from what is behind it has to stay visible, but doesn't become loud.
+            if out.fg == OWN || cell.fg == cell.bg {
+                // It is made for what is behind it, or not meant to be seen.
+            } else if !is_block(out.text) {
+                out.fg = u32::from(readable((out.fg >> 8) as u8, (behind >> 8) as u8)) << 8 | NUMBERED;
+            } else if out.fg == behind {
+                // A line that can hardly be told from what is behind it has to stay visible, but doesn't become loud.
                 let n = match behind >> 8 {
-                    0 => 8,
-                    15 if is_block(out.text) => 7,
-                    7 | 15 => 8,
+                    0 | 7 => 8,
+                    15 => 7,
                     _ => 0,
                 };
                 out.fg = n << 8 | NUMBERED;
-            } else if is_tone(out.fg, behind) && out.text != text::BLANK && !is_block(out.text) {
-                let bg = if cell.bg == OWN { look.bg } else { cell.bg };
-                let is_lighter = brightness(cell.fg) > brightness(bg);
-                out.fg = if is_lighter { 15 << 8 } else { 0 } | NUMBERED;
             }
         }
         Depth::None => {
@@ -65,11 +62,6 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
         }
     }
     out
-}
-
-/// Whether two of the 16 colors are the light and the dark form of one, so that letters could hardly be read.
-fn is_tone(a: u32, b: u32) -> bool {
-    a.abs_diff(b) == 8 << 8 && !matches!(a >> 8 & 7, 0 | 7)
 }
 
 /// Whether a character is a line or an area, which doesn't have to be read.
