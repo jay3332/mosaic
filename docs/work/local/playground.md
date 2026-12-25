@@ -1,7 +1,7 @@
 # Playground
 Status: working
 Updated: 2026-12-25 08:48 UTC
-Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
+Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
 
@@ -78,7 +78,7 @@ For whoever takes over. What is said under *Done* is on the branch, and was test
 
 **What comes next, in this order:**
 
-1. **The page at `/mosaic/play/`.** It works from any folder. `node playground/page.mjs --out <folder>` copies what a server needs, with both modules.
+1. **The page at `/mosaic/play/`**: `.github/workflows/pages.yml` makes it after the site, and runs its tests, which nothing on GitHub did before. It is published with the next `main`. What is missing is a link to it from the site, and one from each example, `play/#todo`.
 2. **What assistive technology gets of a program**: the engine knows the tree of what is shown, with roles and names, and `Stage` could keep an invisible copy of it beside the canvas.
 3. `mosaic_tools::stage`, which `seeing` has made, in place of the choice of component, size and theme in `crates/mosaic_play/src/show.rs`.
 
