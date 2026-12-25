@@ -114,3 +114,45 @@ test "the way through a program" {
   expect after(["to /a", "back to /b"]) == "/b false"
   expect after(["back"]) == "/b false"
 }
+
+/// Goes to places in one handler, and says where it is meanwhile.
+component Tour {
+  consume router
+  state seen: List<string> = []
+  watch router.path { seen.push("now ${router.path}") }
+
+  Button(
+    on click {
+      router.push("/a")
+      seen.push("still ${router.path} ${router.can_go_back}")
+      router.push("/b")
+      router.replace("/c")
+      router.back(to: "/a")
+      router.push("/d")
+    },
+  ) { "all at once" }
+  Button(
+    on click {
+      router.back()
+      router.back()
+      router.back()
+    },
+  ) { "three back" }
+  Text("${router.history.join(" ")}: ${seen.join(", ")}")
+}
+
+test "the wishes of a handler come true after it, in their order" {
+  let view = render Tour()
+  view.find(.button, "all at once").click()
+  expect view.contains("/ /a /d: still / false, now /d")
+  view.find(.button, "three back").click()
+  expect view.contains("/: still / false, now /d, now /")
+}
+
+test "a test sees where it has gone" {
+  router.push("/a")
+  router.push("/b?page=2")
+  expect router.path == "/b?page=2" && router.history.count == 3
+  router.back()
+  expect router.path == "/a"
+}
