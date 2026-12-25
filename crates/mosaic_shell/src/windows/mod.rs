@@ -10,7 +10,9 @@ mod drop;
 mod input;
 mod keyboard;
 mod messages;
+mod notes;
 mod pacing;
+mod session;
 mod settings;
 mod surface;
 #[cfg(test)]
@@ -42,7 +44,7 @@ use crate::app::App;
 use crate::event::{Appearance, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -53,7 +55,7 @@ const WAKE: u32 = WM_APP;
 
 /// What other threads have for the main one.
 enum Delivery {
-    Files(RequestId, Vec<std::path::PathBuf>),
+    Notice(Notice),
     #[cfg(feature = "accessibility")]
     Action(WindowId, Box<accesskit::ActionRequest>),
 }
@@ -101,7 +103,7 @@ impl Wake {
         );
         for delivery in deliveries {
             reactor::queue(match delivery {
-                Delivery::Files(request, files) => Item::Notice(Notice::Dialog(request, files)),
+                Delivery::Notice(notice) => Item::Notice(notice),
                 #[cfg(feature = "accessibility")]
                 Delivery::Action(window, request) => {
                     Item::Event(window, crate::Event::Accessibility(request))
@@ -213,7 +215,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         keyboard: RefCell::new(keyboard::Keyboard::default()),
     });
     STATE.set(Some(state.clone()));
-    reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
+    reactor::start(app, Shell::new(Box::new(Native(state.clone(), None))));
     turn_until_done(&state);
     reactor::end();
     let windows = state.windows.take();
@@ -326,13 +328,22 @@ impl State {
 
 /// The hidden window that messages for the whole program go to.
 fn create_helper() -> Result<HWND, Error> {
-    let name = wide("MosaicHelper");
+    create_hidden("MosaicHelper", helper_procedure, HWND_MESSAGE)
+}
+
+/// A window that nobody sees.
+fn create_hidden(
+    class: &str,
+    procedure: unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+    parent: HWND,
+) -> Result<HWND, Error> {
+    let name = wide(class);
     // SAFETY: the class and the strings are valid, and the procedure has the right type.
     let window = unsafe {
         let instance = GetModuleHandleW(null());
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
-            lpfnWndProc: Some(helper_procedure),
+            lpfnWndProc: Some(procedure),
             hInstance: instance,
             lpszClassName: name.as_ptr(),
             ..std::mem::zeroed()
@@ -347,7 +358,7 @@ fn create_helper() -> Result<HWND, Error> {
             0,
             0,
             0,
-            HWND_MESSAGE,
+            parent,
             null_mut(),
             instance,
             null(),
@@ -383,7 +394,7 @@ fn last_error(what: &str) -> Error {
 }
 
 /// What the program asks for.
-pub(crate) struct Native(Rc<State>);
+pub(crate) struct Native(Rc<State>, Option<notes::Notes>);
 
 impl Backend for Native {
     fn open_window(&mut self, options: WindowOptions) -> Result<WindowId, Error> {
@@ -567,8 +578,26 @@ impl Backend for Native {
         let wake = self.0.wake.clone();
         std::thread::spawn(move || {
             let files = dialog::run(owner as HWND, &dialog);
-            wake.deliver(Delivery::Files(request, files));
+            wake.deliver(Delivery::Notice(Notice::Dialog(request, files)));
         });
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        let state = &self.0;
+        let notes = self
+            .1
+            .get_or_insert_with(|| notes::Notes::new(&state.options, state.wake.clone()));
+        notes.show(request, notification);
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        if let Some(notes) = &self.1 {
+            notes.withdraw(request);
+        }
+    }
+
+    fn watch_session(&mut self) {
+        session::watch();
     }
 
     fn appearance(&self) -> Appearance {
