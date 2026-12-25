@@ -316,14 +316,52 @@ fn compiling() {
     // It needs nothing else, and only its own end closes the script.
     assert!(!page.contains("app.js") && !page.contains("app.css"));
     assert_eq!(page.matches("</script").count(), 1);
-    assert!(answer.get("run").is_none_or(|run| *run == Json::Null), "{answer}");
+    assert!(
+        answer.get("run").is_none_or(|run| *run == Json::Null),
+        "{answer}"
+    );
+}
+
+/// Without an app it is the last component that others can use, or the one that somebody asks for.
+#[test]
+#[cfg(feature = "web")]
+fn components_without_an_app() {
+    let mut play = Play::new();
+    let text = "export component First { Text(\"one\") }\n\nexport component Second { Text(\"two\") }\n\ncomponent Third {\n  property name: string\n  Text(name)\n}\n";
+    let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
+    let last = compile(Json::Null);
+    assert!(is_ok(&last), "{last}");
+    assert!(string(&last, "js").contains("two") && !string(&last, "js").contains("one"));
+    let first = compile(obj! { "component" => "First" });
+    assert!(string(&first, "js").contains("one") && !string(&first, "js").contains("two"));
+    assert_eq!(
+        string(&first, "html")
+            .matches("<title>First</title>")
+            .count(),
+        1
+    );
+    let third = compile(obj! { "component" => "Third" });
+    assert_eq!(string(&third, "diagnostics.0.code"), "app.missing");
+    let fourth = compile(obj! { "component" => "Fourth" });
+    assert!(string(&fourth, "reason").contains("no such component"));
+    let nothing = about(
+        &mut play,
+        "compile",
+        &[("main.mos", "const a = 1\n")],
+        Json::Null,
+    );
+    assert!(
+        string(&nothing, "reason").contains("no component"),
+        "{nothing}"
+    );
 }
 
 /// A document in a frame has no address, so the first place is said, and no paths begin with one.
 #[test]
 #[cfg(feature = "web")]
 fn routes_without_an_address() {
-    let text = "app Site {\n  routes {\n    \"/\" => Home()\n  }\n}\n\ncomponent Home() { Text(\"<base href='/x'>\") }\n";
+    let text =
+        "app Site {\n  route \"/\" => Home()\n}\n\ncomponent Home { Text(\"<base href='/x'>\") }\n";
     let answer = about(
         &mut Play::new(),
         "compile",

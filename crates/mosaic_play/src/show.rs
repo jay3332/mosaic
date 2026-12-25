@@ -13,14 +13,15 @@ use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, Symbol, obj};
 use mosaic_interp::tools::{Lost, Session, Setup};
 use mosaic_interp::{Look, Options, Trap};
+use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CompId, CompKind, Program};
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::{FontData, FontDb, Generic, assets};
 use mosaic_tools::{Failure, Report, View};
 
+use crate::components::{NOTHING, called};
 use crate::play::{Play, Result, optional, place, problems};
 use outside::Outside;
 
@@ -113,10 +114,7 @@ impl Play {
             .shown
             .as_ref()
             .and_then(|shown| shown.component.as_deref());
-        let find = |name: &str| {
-            let is_it = |path: &&String| *path == name || path.rsplit('.').next() == Some(name);
-            all.iter().rfind(is_it)
-        };
+        let find = |name: &str| called(&all, name);
         let component = match wanted.component {
             Some(name) => {
                 Some(find(name).ok_or_else(|| {
@@ -127,9 +125,8 @@ impl Play {
             None => match before.and_then(find).or(all.last()) {
                 Some(component) => Some(component),
                 None => {
-                    let reason = "there is nothing to see, because the program has no component";
                     return Ok(
-                        obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) },
+                        obj! { "ok" => false, "reason" => NOTHING, "missing" => Json::Arr(Vec::new()) },
                     );
                 }
             },
@@ -192,39 +189,6 @@ impl Play {
         self.shown
             .as_ref()
             .map_or(&[], |shown| shown.picture.bytes())
-    }
-
-    /// The components of the program itself that can be shown alone, by their paths. The last one is what the file is for, if there is
-    /// such a thing: one that others can use, and that comes after what it is made of.
-    fn components(&self) -> Vec<String> {
-        let own: Vec<_> = self.workspace.files().collect();
-        let program = &self.workspace.checked().program;
-        // The first window is what the app shows, and with it its routes. Other windows can only be seen by their names.
-        let of_app: Vec<CompId> = program
-            .app
-            .iter()
-            .flat_map(|app| {
-                let window = app.windows.first().map(|window| window.comp);
-                window
-                    .into_iter()
-                    .chain(app.routes.iter().map(|(_, comp)| *comp))
-            })
-            .collect();
-        let mut all: Vec<_> = program
-            .comps
-            .iter_enumerated()
-            .filter(|(id, _)| !of_app.contains(id))
-            .map(|(_, comp)| comp)
-            .filter(|comp| own.contains(&comp.span.file) && comp.generics.is_empty())
-            .filter(|comp| {
-                matches!(
-                    comp.kind,
-                    CompKind::View | CompKind::Layout(_) | CompKind::Draw(_)
-                )
-            })
-            .collect();
-        all.sort_by_key(|comp| comp.exported);
-        all.iter().map(|comp| comp.path.to_string()).collect()
     }
 
     /// The code of the app, and of a component, with all that they need.

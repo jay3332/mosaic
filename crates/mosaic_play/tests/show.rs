@@ -187,7 +187,11 @@ fn text_that_is_typed() {
     ]}"#;
     ask(&mut play, shortcuts);
     let answer = frame(&mut play, 50);
-    assert_eq!(answer.get("copy").and_then(Json::as_str), Some("hi"), "{answer}");
+    assert_eq!(
+        answer.get("copy").and_then(Json::as_str),
+        Some("hi"),
+        "{answer}"
+    );
 }
 
 #[test]

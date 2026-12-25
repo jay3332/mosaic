@@ -27,7 +27,7 @@
 //! | `format` | `file`: only this one | `changed`. For files with syntax errors, which stay as they are, `errors`, `warnings` and `diagnostics` |
 //! | `outline` | `file`: only this one | `name`, `files`, each with `declarations` |
 //! | `explain` | `code`: `type.mismatch` | `code`, `severity`, `title`, `text`, `wrong`, `right` |
-//! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls; for a program without an `app` it is `main`, if nothing is said | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
+//! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls. `component`: its name or its path, for one of them in place of the app. If nothing is said and the program has no `app`, it is the function `main`, or the component that `show` takes | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
 //! | `stop` | | Nothing, as it stops the module like a mistake in the compiler. That is how a page can try what it does then |
 //!
 //! `ok` says whether the program is all right, as in `mosaic check --json`. A request that can't be answered gives
@@ -72,6 +72,8 @@
 
 mod changes;
 mod compile;
+#[cfg(any(feature = "show", feature = "web"))]
+mod components;
 mod places;
 mod play;
 #[cfg(feature = "show")]

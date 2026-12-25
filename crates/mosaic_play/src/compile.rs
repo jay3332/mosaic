@@ -99,10 +99,10 @@ enum NoPage {
 }
 
 impl Play {
-    /// Makes the page, readable for people with `dev`. It shows the app, or does what the function `run` does.
+    /// Makes the page, readable for people with `dev`. It shows the app or a component, or does what the function `run` does.
     ///
-    /// A program without an `app` runs its function `main`, if it has one and nothing else is said.
-    pub fn compile(&self, dev: bool, run: Option<&str>) -> Json {
+    /// If nothing is said and the program has no `app`, it runs its function `main`. Without that it shows the same component as `show`.
+    pub fn compile(&self, dev: bool, run: Option<&str>, component: Option<&str>) -> Json {
         // More than what is wrong is needed here, so everything is checked at once.
         self.workspace.checked();
         let report = self.workspace.report(View::default());
@@ -110,7 +110,7 @@ impl Play {
             return problems(&report);
         }
         let sources = self.workspace.sources();
-        match self.page(dev, run) {
+        match self.page(dev, run, component) {
             Ok(page) => page.json(),
             Err(NoPage::Wrong(error)) => {
                 let can_edit = |file| self.workspace.can_edit(file);
@@ -142,7 +142,7 @@ impl Play {
     }
 
     #[cfg(not(feature = "web"))]
-    fn page(&self, _: bool, _: Option<&str>) -> Result<Page, NoPage> {
+    fn page(&self, _: bool, _: Option<&str>, _: Option<&str>) -> Result<Page, NoPage> {
         Err(NoPage::NotYet(
             "programs can't run here yet, because the part of the compiler that makes web pages isn't finished",
             Vec::new(),
@@ -151,43 +151,44 @@ impl Play {
 
     /// The way to the generator, which is the one that `mosaic build --target web` takes.
     #[cfg(feature = "web")]
-    fn page(&self, dev: bool, run: Option<&str>) -> Result<Page, NoPage> {
+    fn page(&self, dev: bool, run: Option<&str>, component: Option<&str>) -> Result<Page, NoPage> {
         use mosaic_ir::mono::{MonoOptions, mono_with};
         use mosaic_ir::opt::{OptLevel, OptOptions, opt};
         use mosaic_js::{Entry, Options, generate};
 
         let mut program = self.workspace.checked().program.clone();
-        let is_asked = run.is_some();
-        let run = run.or(program.app.is_none().then_some("main"));
-        let mut keep = MonoOptions::app();
         program.tests.clear();
-        if let Some(name) = run {
-            match self.function(&program, name)? {
-                Some(test) => {
-                    // What a test calls stays, whatever nobody else calls goes.
-                    program.tests.push(test);
-                    keep.tests = true;
-                }
-                None if is_asked => {
+        let has_app = program.app.is_some();
+        let mut keep = MonoOptions::app();
+        let run = match run {
+            None if has_app || component.is_some() => None,
+            _ => {
+                let test = self.function(&program, run.unwrap_or("main"))?;
+                if let (None, Some(name)) = (&test, run) {
                     let what = format!("the function `{name}`");
                     return Err(NoPage::NotYet(
                         "there is no such function",
                         vec![(what, Span::default())],
                     ));
                 }
-                None => {}
+                test
             }
+        };
+        let run = run.map(|test| {
+            let name = test.name.clone();
+            // What a test calls stays, whatever nobody else calls goes.
+            program.tests.push(test);
+            keep.tests = true;
+            name
+        });
+        if run.is_none() && (!has_app || component.is_some()) {
+            program = self.around(program, component)?;
         }
         let program = mono_with(program, &keep).map_err(NoPage::Wrong)?;
-        let entry = match (program.tests.first(), run) {
-            (Some(test), Some(name)) => Entry::Functions(vec![(test.func, name.to_owned())]),
-            _ => Entry::App,
-        };
-        let run = run.filter(|_| entry != Entry::App).map(str::to_owned);
-        let (level, options) = if dev {
-            (OptLevel::Dev, Options::dev(entry))
+        let level = if dev {
+            OptLevel::Dev
         } else {
-            (OptLevel::Release, Options::release(entry))
+            OptLevel::Release
         };
         let program = opt(
             program,
@@ -196,6 +197,15 @@ impl Play {
                 ..OptOptions::default()
             },
         );
+        let entry = match (program.tests.first(), &run) {
+            (Some(test), Some(name)) => Entry::Functions(vec![(test.func, name.clone())]),
+            _ => Entry::App,
+        };
+        let options = if dev {
+            Options::dev(entry)
+        } else {
+            Options::release(entry)
+        };
         let output = generate(&program, None, &options).map_err(|missing| {
             let missing = missing
                 .into_iter()
@@ -211,6 +221,43 @@ impl Play {
             packages: output.packages.iter().map(ToString::to_string).collect(),
             run,
         })
+    }
+
+    /// The program with an app around one of its components, as whoever runs or builds it makes one.
+    #[cfg(feature = "web")]
+    fn around(
+        &self,
+        mut program: mosaic_ir::Program,
+        component: Option<&str>,
+    ) -> Result<mosaic_ir::Program, NoPage> {
+        use crate::components::{NOTHING, called};
+
+        let all = self.components();
+        let path = match component {
+            Some(name) => called(&all, name).ok_or_else(|| {
+                let what = format!("the component `{name}`");
+                NoPage::NotYet("there is no such component", vec![(what, Span::default())])
+            })?,
+            None => all
+                .last()
+                .ok_or_else(|| NoPage::NotYet(NOTHING, Vec::new()))?,
+        };
+        // It looks for the only one that others can use, or one with the name `App`.
+        program.app = None;
+        for comp in &mut program.comps.raw {
+            comp.exported = comp.path == path.as_str();
+            if !comp.exported && comp.name == "App" {
+                comp.name = "another App".into();
+            }
+        }
+        let mut checked = mosaic_check::Checked {
+            program,
+            diagnostics: Vec::new(),
+            index: Default::default(),
+            assets: Vec::new(),
+        };
+        mosaic_check::start(self.workspace.project(), &mut checked).map_err(NoPage::Wrong)?;
+        Ok(checked.program)
     }
 
     /// A function of the program that can be called from outside, as something that is kept. `None` if there is none with
