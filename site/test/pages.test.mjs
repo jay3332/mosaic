@@ -182,6 +182,13 @@ for (const name of browsers) {
       }
     });
 
+    test('programs of the guide fit on a phone', async () => {
+      const { page, close } = await open('guide/lists', { viewport: { width: 390, height: 800 } });
+      const wide = await page.locator('pre').evaluateAll(list => list.filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent.slice(0, 60)));
+      assert.deepEqual(wide, []);
+      await close();
+    });
+
     test('the menu of a phone leads to every part', async () => {
       const { page, close } = await open('', { viewport: { width: 390, height: 800 }, javaScriptEnabled: false });
       const link = page.getByRole('navigation', { name: 'Mosaic' }).getByRole('link', { name: 'Reference' });

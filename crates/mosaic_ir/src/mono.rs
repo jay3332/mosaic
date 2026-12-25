@@ -18,6 +18,7 @@
 //! unless it has its own.
 
 mod rewrite;
+mod target;
 mod traits;
 mod types;
 
@@ -48,6 +49,9 @@ pub struct MonoOptions {
     pub specs: bool,
     /// Paths of more components to keep.
     pub roots: Vec<Symbol>,
+    /// The only target that the result is for, such as `web`. Then `system.platform()` is a constant, and what only runs on
+    /// others is left out. `None` when the platform is found out by whoever runs the program.
+    pub target: Option<Symbol>,
 }
 
 impl Default for MonoOptions {
@@ -60,6 +64,7 @@ impl Default for MonoOptions {
             explores: true,
             specs: true,
             roots: Vec::new(),
+            target: None,
         }
     }
 }
@@ -91,7 +96,10 @@ pub fn mono(program: Program) -> Result<Program, Box<Diagnostic>> {
 ///
 /// `generic.infinite` when something generic needs itself with ever larger type arguments, and `generic.missing` when a type doesn't
 /// implement a trait or a type argument can't be known, which the checker doesn't let through.
-pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
+pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program, Box<Diagnostic>> {
+    if let Some(target) = options.target {
+        target::settle(&mut program, target);
+    }
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();
@@ -170,6 +178,8 @@ struct Mono<'a> {
     decodes: bool,
     /// Structs whose fields' defaults are only needed when something is decoded.
     defaults: Vec<(StructId, StructId, Args)>,
+    /// The same for enums and the parts of their cases.
+    part_defaults: Vec<(EnumId, EnumId, Args)>,
     /// Which member functions a component had, for [`Component::funcs`].
     members: Vec<(CompId, Args, Members)>,
 }
@@ -228,6 +238,7 @@ impl<'a> Mono<'a> {
             found: HashMap::new(),
             decodes: false,
             defaults: Vec::new(),
+            part_defaults: Vec::new(),
             members: Vec::new(),
         }
     }
@@ -614,9 +625,14 @@ impl<'a> Mono<'a> {
         while self.error.is_none() {
             if let Some(work) = self.todo.pop() {
                 self.copy(work);
-            } else if (self.decodes || self.options.keep_all) && !self.defaults.is_empty() {
+            } else if (self.decodes || self.options.keep_all)
+                && !(self.defaults.is_empty() && self.part_defaults.is_empty())
+            {
                 for (old, new, args) in std::mem::take(&mut self.defaults) {
                     self.field_defaults(old, new, &args);
+                }
+                for (old, new, args) in std::mem::take(&mut self.part_defaults) {
+                    self.case_defaults(old, new, &args);
                 }
             } else {
                 break;
@@ -649,10 +665,18 @@ impl<'a> Mono<'a> {
                 let decl = &self.old.enums[old];
                 let span = decl.span;
                 let mut cases = decl.cases.clone();
-                for (_, ty) in cases.iter_mut().flat_map(|c| &mut c.payload) {
-                    *ty = self.ty(*ty, &args, span);
+                let mut has_defaults = false;
+                for case in &mut cases {
+                    for (_, ty) in &mut case.payload {
+                        *ty = self.ty(*ty, &args, span);
+                    }
+                    has_defaults |= !case.defaults.is_empty();
+                    case.defaults.clear();
                 }
                 self.new.enums[new].cases = cases;
+                if has_defaults {
+                    self.part_defaults.push((old, new, args));
+                }
             }
             Work::Refined(old, new) => {
                 let decl = &self.old.refined[old];
@@ -789,6 +813,19 @@ impl<'a> Mono<'a> {
                 self.rewrite(args, |r| r.code(&mut default));
                 self.new.structs[new].fields[i].default = Some(default);
             }
+        }
+    }
+
+    fn case_defaults(&mut self, old: EnumId, new: EnumId, args: &Args) {
+        self.names = (self.old.enums[old].generics.iter())
+            .map(|g| g.name)
+            .collect();
+        for i in 0..self.old.enums[old].cases.len() {
+            let mut defaults = self.old.enums[old].cases[i].defaults.clone();
+            for default in defaults.iter_mut().flatten() {
+                self.rewrite(args, |r| r.code(default));
+            }
+            self.new.enums[new].cases[i].defaults = defaults;
         }
     }
 
