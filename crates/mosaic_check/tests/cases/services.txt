@@ -117,6 +117,7 @@ service H for int { }
 >>   fix (likely): declare it as the service does: 10:69 `func load()` -> `async func load()`
 >> service.signature 11:29 `name`: `name` is a `string` in the service `store`, and an `int` here
 >> service.signature 12:28 `name`: `name` is a value of the service `store`, and something else here
+>>   note: the service says `state name: string`
 >> service.signature 13:28 `set`: `set` isn't declared as in the service `store`
 >>   4:8 `set`: the service has it here
 >>   note: the service says `func set(to: string) -> bool`
@@ -300,6 +301,7 @@ component F { consume session; Text("${session.signed_in}", on click => session.
 >>   note: it needs `state token: string?`, `computed signed_in: bool`
 >> service.signature 8:63 `signed_in`: `signed_in` is a `bool` in the service `session`, and an `int` here
 >> service.signature 9:30 `token`: `token` is a value of the service `session`, and something else here
+>>   note: the service says `state token: string?`
 >> syntax.missing_value 10:45 ``: `state` needs a value: `token = …`
 >> syntax.missing_value 10:71 ``: `computed` needs a value: `signed_in = …`
 >> service.signature 11:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
@@ -530,6 +532,202 @@ component Other {
 >> type.not_describable 14:20 `clock.now()`: an `Instant` has no text
 >>   note: `clock.now().iso` and `clock.now().text()` give one
 
+## code of a service that each implementation replaces
+service zone { state store = "UTC" }
+service times {
+  consume zone
+  state count: int = "a".length
+  func now() -> int
+  func place() -> string = zone.name
+  func hour() -> string { return 3 }
+}
+service Fixed for times {
+  state count = 1
+  func now() -> int = 3
+  func place() -> string = "UTC"
+}
+service Real for times {
+  state count = 2
+  func now() -> int = 4
+  func hour() -> string = "4"
+}
+>> type.unknown_member 4:26 `length`: `string` has no member `length`
+>>   fix (certain): use `count`: 4:26 `length` -> `count`
+>> type.unknown_member 6:33 `name`: the service `zone` has no member `name`
+>>   note: it has `store`
+>> type.mismatch 7:34 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 7:34 `3` -> `"3"`
+
+## code of a service in another module that its implementation replaces
+// file: main.mos
+import clocks.{times}
+service Fixed for times {
+  func now() -> int = 3
+  func place() -> string = "UTC"
+}
+component Shown {
+  consume times
+  Text(times.place())
+}
+app A {
+  provide times = Fixed()
+  window Main { Shown() }
+}
+// file: clocks.mos
+export service times {
+  func now() -> int
+  func place() -> string = missing
+}
+>> name.unknown clocks.mos:3:28 `missing`: there is no name `missing` here
+
+## functions and values in place of each other
+service a {
+  state count: int
+  computed size = count
+  func one() -> int
+  func two(a: int) -> int
+  func three() -> string
+}
+service Values for a {
+  state count = 1
+  state one = 1
+  computed two = 2
+  computed three = 3
+}
+service Functions for a {
+  func count() -> int = 1
+  func size() -> int = 1
+  func one() -> int = 1
+  func two(a: int) -> int = a
+  func three() -> string = "3"
+}
+>> service.signature 10:9 `one`: `one` is a function of the service `a`, and a value here
+>>   note: the service says `func one() -> int`
+>>   fix (likely): make it a function: 10:3 `state one = ` -> `func one() -> int = `
+>> service.signature 11:12 `two`: `two` is a function of the service `a`, and a value here
+>>   note: the service says `func two(a: int) -> int`
+>> service.signature 12:12 `three`: `three` is a function of the service `a`, and a value here
+>>   note: the service says `func three() -> string`
+>> service.signature 15:8 `count`: `count` is a value of the service `a`, and something else here
+>>   note: the service says `state count: int`
+>> service.signature 16:8 `size`: `size` is a value of the service `a`, and something else here
+>>   note: the service says `computed size: int`
+
+## the type of a value that an implementation takes over
+service a {
+  state count: int
+  computed size = count
+  computed half = count / 2
+  func one() -> int
+}
+service Values for a {
+  state count = 1
+  computed half = 0.5
+  func one() -> int = 1
+}
+service Others for a {
+  state count = 1
+  func one() -> int = 2
+}
+component Page {
+  consume a
+  let x: string = a.size
+  let y: string = a.half
+  Text(x + y)
+}
+>> service.signature 9:12 `half`: `half` is an `int` in the service `a`, and a `float` here
+>> type.mismatch 18:19 `a.size`: this is an `int`, and a `string` is expected
+>>   fix (likely): put it into a text: 18:19 `a.size` -> `"${a.size}"`
+>> type.mismatch 19:19 `a.half`: this is an `int`, and a `string` is expected
+>>   fix (likely): put it into a text: 19:19 `a.half` -> `"${a.half}"`
+
+## a service that is made with a value
+service store {
+  property name: string
+  property count: int = 1
+  func one() -> string = name
+}
+component Page {
+  consume store
+  Text(store.one())
+}
+component Outer {
+  provide store = store(name: "a") {
+    Page()
+  }
+}
+component Without {
+  provide store = store(count: 2) {
+    Page()
+  }
+}
+test "it can be made" with { store: store(name: "a") } {
+  expect store.one() == "a"
+}
+test "it needs a name" {
+  let view = render Page()
+  expect view.text == ""
+}
+app Demo {
+  window Main { Page() }
+}
+>> call.arguments 16:33 `)`: `store` also needs `name: string`
+>>   2:12 `name`: declared here
+>> service.missing 24:14 `render Page()`: `Page` needs the service `store`, and nothing provides it
+>>   7:11 `store`: it is needed here
+>>   1:9 `store`: `name` has no value, so it is only there where it is made
+>>   note: give it one: `with { store: store(name: …) }`
+>> service.missing 27:5 `Demo`: `Page` needs the service `store`, and nothing provides it
+>>   7:11 `store`: it is needed here
+>>   1:9 `store`: `name` has no value, so it is only there where it is made
+>>   note: make it in the app: `provide store = store(name: …)`
+
+## the same service, made in the app
+service store {
+  property name: string
+  func one() -> string = name
+}
+component Page {
+  consume store
+  Text(store.one())
+}
+app Demo {
+  provide store = store(name: "a")
+  window Main { Page() }
+}
+
+## a service with open functions can't be made
+service store {
+  func one() -> string
+}
+service log_of { func two() }
+service Saved for store {
+  func one() -> string = "a"
+}
+component Page {
+  consume store
+  property text: string
+  Text(text)
+}
+component Outer {
+  provide store = store() {
+    Page(text: "a")
+  }
+}
+test "a" with { store: store() } {
+  expect store.one() == "a"
+}
+func made() {
+  let _ = log_of()
+}
+>> warning needs.unused 9:11 `store`: the component `Page` doesn't use `store`
+>>   fix (certain): remove `store`: 9:3 `consume store…` -> ``
+>> service.not_a_service 14:19 `store()`: `provide store = …` takes an implementation of the service
+>>   note: `service Name for store { … }` declares one, and `Name()` makes it
+>> call.not_callable 18:24 `store`: `store` is a service, so it can't be called
+>>   note: it leaves functions open, and `Saved` implements it
+>> call.not_callable 22:11 `log_of`: `log_of` is a service, so it can't be called
+>>   note: it leaves functions open, which an implementation has: `service MyLogOf for log_of { … }`
 ## a service behind functions and defaults that show themselves
 service store { state n: int; func save() }
 service Kept for store { state n = 1; func save() { } }

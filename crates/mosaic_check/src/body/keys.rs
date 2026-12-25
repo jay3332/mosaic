@@ -195,7 +195,10 @@ impl<'a> Body<'_, 'a> {
                 ExprKind::Match(_) => return false,
                 _ => {}
             },
-            ast::StmtKind::Return(_) | ast::StmtKind::Break | ast::StmtKind::Continue => {
+            ast::StmtKind::Return(_)
+            | ast::StmtKind::Break
+            | ast::StmtKind::Continue
+            | ast::StmtKind::Go(_) => {
                 return false;
             }
             _ => {}
