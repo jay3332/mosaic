@@ -151,19 +151,19 @@ impl VisitorMut for Note {
 struct Names<'p> {
     program: &'p Program,
     comp: CompId,
-    /// Whether lambdas count.
-    lambdas: bool,
+    /// Whether the inputs of a call are wanted. Then lambdas count, and defaults of properties don't.
+    for_inputs: bool,
     cells: BitSet,
     funcs: HashSet<FuncId>,
     size: bool,
 }
 
 impl<'p> Names<'p> {
-    fn new(program: &'p Program, comp: CompId, lambdas: bool) -> Self {
+    fn new(program: &'p Program, comp: CompId, for_inputs: bool) -> Self {
         Self {
             program,
             comp,
-            lambdas,
+            for_inputs,
             cells: BitSet::new(),
             funcs: HashSet::new(),
             size: false,
@@ -178,7 +178,8 @@ impl<'p> Names<'p> {
         match &comp.cells[id].kind {
             CellKind::SelfWidth | CellKind::SelfHeight => self.size = true,
             CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
-            CellKind::Prop => {
+            // The property is an input itself, which changes when its default does.
+            CellKind::Prop if !self.for_inputs => {
                 let prop = comp.props.iter().find(|prop| prop.cell == id);
                 if let Some(code) = prop.and_then(|prop| prop.default.as_ref()) {
                     self.expr(&code.expr);
@@ -214,7 +215,7 @@ impl Visitor for Names<'_> {
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize => {}
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
-            ExprKind::Closure(func, _) if self.lambdas || self.is_declared(*func) => {
+            ExprKind::Closure(func, _) if self.for_inputs || self.is_declared(*func) => {
                 self.called(*func);
             }
             ExprKind::CheckRefined(id, _) => self.called(self.program.refined[*id].condition),

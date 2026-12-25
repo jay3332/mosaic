@@ -232,10 +232,10 @@ test "a service that another program on a screen uses stays" {
 service undo {
   consume log
   state steps: List<() -> void> = []
+  func add(step: () -> void) { steps.push(step) }
   mount {
     defer { log.info("${steps.count} steps are over") }
   }
-  func add(step: () -> void) { steps.push(step) }
 }
 
 component Sketch {

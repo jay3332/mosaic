@@ -48,11 +48,16 @@ fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> 
     if system == System::Wasm {
         return "runtime,bundled-fonts".to_owned();
     }
-    let mut all = vec!["shaping", "images"];
+    let mut all = vec!["images"];
+    // A terminal has fonts and shapes text itself.
+    let has_fonts = is_library || fronts.iter().any(|front| *front != Front::Terminal);
+    if has_fonts {
+        all.push("shaping");
+    }
     if is_library {
         all.push("embed");
     }
-    if matches!(system, System::Linux { .. } | System::Android) {
+    if has_fonts && matches!(system, System::Linux { .. } | System::Android) {
         all.push("picture-emoji");
     }
     for front in fronts {

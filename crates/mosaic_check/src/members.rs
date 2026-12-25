@@ -1,6 +1,6 @@
 //! Finding members of types.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
@@ -18,7 +18,7 @@ use crate::text::{list_of_names, similar};
 pub(crate) struct Env {
     pub module: ModuleId,
     /// Type parameters around the code, whose bounds say what they can do.
-    pub generics: Rc<[GenericParam]>,
+    pub generics: Arc<[GenericParam]>,
     /// In a trait, that trait: `Self` has its functions.
     pub this_trait: Option<TraitId>,
 }
@@ -27,7 +27,7 @@ impl Env {
     pub fn module(module: ModuleId) -> Self {
         Self {
             module,
-            generics: Rc::from([]),
+            generics: Arc::from([]),
             this_trait: None,
         }
     }

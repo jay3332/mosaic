@@ -131,6 +131,7 @@ impl Frame<'_> {
 }
 
 /// A view, or something that makes views.
+#[expect(clippy::large_enum_variant, reason = "most of them are nodes")]
 #[derive(Clone, Debug)]
 pub(crate) enum Piece<'p> {
     Node(NodePiece<'p>),

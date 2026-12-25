@@ -34,8 +34,9 @@ use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
 use crate::core::{mos_end, mos_mounted, mos_settle, turn};
+use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, Sharing};
-use crate::runtime::{Main, with};
+use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
 use tree::{can_focus, describe, is_there};
@@ -74,6 +75,7 @@ pub(crate) struct Look {
     dark: i8,
     reduced_motion: i8,
     right_to_left: i8,
+    motion: i8,
     theme: i16,
 }
 
@@ -84,6 +86,7 @@ unsafe extern "C" {
     fn mos_test_is_over() -> bool;
     fn mos_test_go_on() -> bool;
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
+    fn mos_test_clock_for(window: *mut Frame) -> *const Inst;
     fn mos_test_leave();
     fn mos_stop(code: *const c_char, message: *const c_char, bytes: usize, at: At) -> !;
 }
@@ -174,6 +177,8 @@ struct Shown {
     seen: u32,
     /// Something was done to its scene since then.
     is_stale: bool,
+    /// Motion takes time in it, by the clock that the test moves.
+    is_moving: bool,
 }
 
 struct State {
@@ -264,13 +269,16 @@ fn do_what_is_left() -> Result<bool, Trap> {
             return endless("the program needs one frame after the other, without an end");
         }
         for window in open {
-            let frame = busy(|| turns::layout(window, time::of_window(window)));
+            let mut next = busy(|| turns::layout(window, time::of_window(window))).next;
+            if state(|state| state.windows[window].is_moving) {
+                // What moves gets its frames while time passes.
+                next = at_work(window, |scene| {
+                    scene.next_besides_motion(&Program { window })
+                });
+            }
             state(|state| {
-                state.windows[window] = Shown {
-                    next: frame.next,
-                    seen: turn(),
-                    is_stale: false,
-                };
+                let shown = &mut state.windows[window];
+                (shown.next, shown.seen, shown.is_stale) = (next, turn(), false);
             });
         }
     }
@@ -377,6 +385,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
             dark: -1,
             reduced_motion: -1,
             right_to_left: -1,
+            motion: -1,
             theme: -1,
         },
         views: Vec::new(),

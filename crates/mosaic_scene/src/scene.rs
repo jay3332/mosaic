@@ -228,6 +228,7 @@ impl Scene {
         if std::mem::replace(&mut self.rtl, rtl) == rtl {
             return;
         }
+        self.adjust_layout(self.root);
         self.window_changed = true;
         access::moved(self);
         self.damage.all();

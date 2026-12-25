@@ -87,6 +87,27 @@ pub(crate) fn ask() -> bool {
     .unwrap_or(false)
 }
 
+/// A file that comes with the program. It isn't in a folder: it is still in the package.
+pub(crate) fn read_asset(name: &str) -> Option<Vec<u8>> {
+    java(|env, class| {
+        let name = env.new_string(name)?;
+        let found = env
+            .call_static_method(
+                class,
+                jni_str!("asset"),
+                jni_sig!((name: JString) -> jbyte[]),
+                &[(&name).into()],
+            )?
+            .l()?;
+        if found.is_null() {
+            return Ok(None);
+        }
+        let bytes = env.cast_local::<JByteArray>(found)?;
+        env.convert_byte_array(bytes).map(Some)
+    })
+    .flatten()
+}
+
 pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
     java(|env, class| {
         let (title, text) = (env.new_string(title)?, env.new_string(text)?);
