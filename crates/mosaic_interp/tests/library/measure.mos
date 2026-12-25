@@ -94,6 +94,22 @@ test "with the fonts of a theme" {
   expect width > small * 1.7 && width < small * 2.0
 }
 
+component Framed {
+  property name: string
+  Column(align: .start) {
+    Box(width: font.body.measure(name).width, height: 1px, id: "outside") {}
+    Column(theme: Large, align: .start) {
+      Box(width: font.body.measure(name).width, height: 1px, id: "inside") {}
+    }
+  }
+}
+
+test "with the theme of the view that it is in" {
+  let view = render Framed(name: "Rounded")
+  let (outside, inside) = (view.by_id("outside").bounds.width, view.by_id("inside").bounds.width)
+  expect inside > outside * 1.7 && inside < outside * 2.0
+}
+
 draw Measured(text: string) {
   func paint(canvas: Canvas, size: Size) {
     if canvas.measure(text, Font()) != Font().measure(text).width { panic("not the same") }
