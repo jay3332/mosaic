@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 14:36 UTC
+Updated: 2026-12-25 15:32 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -12,7 +12,7 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 - **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
 - **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`).
 - **Numbers.** A place, a shape, a material, a camera and an environment are one kind of value, `ValueKind::Numbers`: the fields of a struct one after the other, for an enum the number of the case and then its parts, four numbers from 0 to 1 for a color, degrees for an angle. No layer between the language and `mosaic_space` knows what a material is.
-- **`mosaic_space`**, new, keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi/src/space.rs`, and gets it from the interpreter with `Scene::use_space`. A program without a scene has only a pointer to a function that is never set.
+- **`mosaic_space`**, new, keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi/src/space.rs`, and gets it from the interpreter with `Scene::use_space`. In `mosaic_scene` all of it stands behind the Cargo feature `space`, which is one of its defaults. `mosaic_rt` and `mosaic_tui` take the crate without its defaults, so native programs and terminals have nothing of it.
 - **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, at once and with the middle quality.
 - **`scene3d` needs an import**, as the board has decided. A name that is only known there gets the certain fix to import it (`mosaic_check/src/library.rs`), and everything else is checked as if the import was there, so that a program without it gets all of its messages at once. People from other toolkits write a `Group` around flat views. Among those it gets the hint that nothing is needed, and no import.
 - **Messages**: `space.outside`, `space.flat`, `space.mixed` and `space.argument`, with their fixes, in `tests/cases/space.txt`.
@@ -34,6 +34,7 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 | Something that a scene tells the program | `Seen` in `mosaic_scene/src/event.rs`, `tell` in `src/space.rs` beside it, and `arguments` in `mosaic_interp/src/runtime/events.rs` |
 | Another moment for a picture, or somebody else who paints it | `Step` and `paint` in `mosaic_scene/src/space.rs`. All of `mosaic_scene` goes through `in_space` there |
 | What somebody writes who knows another library | `INSTEAD` in `mosaic_check/src/body/view/space.rs`, and `mosaic_tools/src/docs/words.rs` |
+| Scenes in native programs and terminals (step 8) | A feature of `mosaic_rt`, such as `space = ["mosaic_scene?/space", "dep:mosaic_space"]`, that `features` in `mosaic_c/src/whole/library.rs` asks for if `first_scene` finds one. A program without a scene stays as it is |
 | Another kind of views, such as `TextPart` | `Ty` and `ViewKind` in `mosaic_ir`, and an `intrinsic component` with its name for what all of them take. `Holds` in `body/view/space.rs` says what can stand where, and `comps/kinds.rs` finds the kind of a component |
 
 **Decided while building, so that somebody can object:**
@@ -43,14 +44,15 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 | A `Layer` among things is `space.flat` for now | It needs the box of the picture of a thing, which comes with step 4 |
 | A flat view among things gets the fix to stand in front of the scene, in a `Box` | `Pin(at: …)` takes this place in step 4 |
 | A `ScenePart` as the root of a component is `component.root`, as a `View` is. `Group { children }` is right | It can hold several views or none |
-| The lamp: from the upper left with a strength of 1.5 for `.studio` and `.even`, from the direction of the sun with 3 for `.sky` (`mosaic_space/src/made.rs:106`) | Chosen by looking at the pictures of the chart. In the studio, shadows and reflections come from the same side |
+| The lamp: from the upper left with a strength of 1.5 for `.studio` and `.even`, from the direction of the sun with 3 for `.sky` (`Surroundings::new` in `mosaic_space/src/made.rs`) | Chosen by looking at the pictures of the chart. In the studio, shadows and reflections come from the same side |
 | Glass is the color mixed with white, as much as the color lets through | One color has to say both |
 | `.stretch` and `.baseline` as an `origin` are errors where they are written, and the middle where a value brings them | A shape has no such places |
 | A scene with a label has the role of an image | It is one, until things can be reached by themselves in step 4 |
 | A scene is 320 px wide and 240 px high if nothing else says so, for `mosaic prove` too | As the design says for the picture |
-| `space.argument` is the code for every argument, event and state that things don't have, and for `self.width` | One text for `mosaic explain` says what things take |
+| `space.argument` is the code for every argument, event and state that things don't have, and for `self.width`, `self.height`, `self.hovered`, `self.pressed` and `self.focused` | One text for `mosaic explain` says what things take. The first two are sizes of a box, and the others come with step 4 |
 | Things in a scene are lines in `mosaic tree`, such as `Mesh in space`, without a box | Boxes of pictures come with step 4 |
-| The cylinder around everything becomes smaller only when something goes | So the design says it. It is forgotten then |
+| The cylinder around everything becomes smaller only when something comes or goes | So the design says it. It is forgotten then |
+| A thing without a `material` has `Material(.white)` | The library says so, but only what a program writes gets to the scene. So `mosaic_space` knows the defaults itself, and a test compares both ways for all shapes |
 | When the order of things changes, `mosaic_space` adds them all again | `mosaic_3d` has no function for an order (below) |
 | Padding that isn't equal: a larger picture is painted and cut | `mosaic_3d` has no offset for the projection (below) |
 | A picture has at most 16 million pixels, and is stretched above that | A window of 8K has 33 million, which take seconds without a card |
@@ -106,31 +108,51 @@ All other findings are in the design, or in the plan below.
 
 - `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Four more tests: a picture follows the state, things come from slots and functions, the camera sees everything, and the tree has the things.
 - By hand, with the command that the workflow `Tool` made from `307673b4b`: `mosaic check` finds no problem, `mosaic test` passes twice (0.29 and 0.37 s), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
-- `mosaic run --target terminal` and `mosaic build` with `--target web`, `linux` and `terminal` refuse it with `program.unsupported` at the `Scene3D`, and leave no folder.
+- `mosaic run --target terminal` and `mosaic build` with `--target web`, `linux` and `terminal` refuse it with `program.unsupported` at the `Scene3D`, and leave no program. For the web an empty `dist/chart` stays, as after everything that a page can't have yet.
+- `mosaic run --target web` refuses it too. When a scene comes into a page that is open, the page keeps the last program that worked, and the terminal says why (`live.rs`).
 - `mosaic fix` puts five missing names into one import, after which the program has no problems. In a file that isn't formatted, it makes five imports, as it does for names of any module today.
 
 **The messages** have 26 cases in `mosaic_check/tests/cases/space.txt`. Their fixes are applied by `golden.rs`, and those that are certain by `certain.rs`. Both pass for all of them.
 
-**All crates that changed**, on GitHub. Whatever fails there fails in the same words on the shared branch without this one:
+**All crates that changed**, on GitHub. Whatever fails there fails on the shared branch without this one too:
 
 | Run | What | Passed | Failed |
 | --- | --- | --- | --- |
-| 51797730847, arm64 | `mosaic_check`, `ir`, `interp`, `scene`, `space`, `layout`, `lsp`, `preview`, with `ab4539ea9` taken in | 1,435 | `golden` (seven cases, none of `space.txt`), `certain_fixes_are_what_was_meant` |
-| 51797727960, x64 | `mosaic_tools`, `cli`, `prove`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than GitHub's machines have | 454 | In `tools` `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`; in `cli` `gallery::choices`; in `prove` `problems_are_told_in_these_words` and the five of `checkout.rs` |
+| 51805285519, arm64 | `mosaic_check`, `ir`, `interp`, `scene`, `space`, `layout`, `lsp`, `preview`, `abi`, with `dd9724077` taken in | 1,453 | In `check`: `golden` (three cases, none of `space.txt`), `certain_fixes_are_what_was_meant`, `components_with_two_ways_to_the_next` |
+| 51805288656, x64 | `mosaic_tools`, `cli`, `prove`, `play`, the same state. Left out: `everything_in_the_library_fits`, `examples_do_what_they_say` and `every_example_runs`, which need more memory or time than GitHub's machines have | 487 | In `tools` `what_is_offered_is_proved` and `problems_are_told_where_they_are_written`; in `cli` `gallery::rows` |
+| 51799601646, macOS | `mosaic_cli`, with `ab4539ea9` taken in | 141 | `shells::in_bash`, `shells::in_zsh`, `gallery::choices` |
 | 51795224347, Windows | `mosaic_space`, `scene`, `interp`, with `de9f80a08` taken in | 860 | `json` in `interp` |
 | 51795221725, x64 | `mosaic_c`, `rt`, `abi`, `fuzz`, the same state | 166 | `apps`, `blocks_of_the_library`, `blocks_of_the_model`, `programs_do_what_is_known_about_them` |
-| 51794209003, arm64 | `mosaic_shader`, with others, the same state | 127 | None in `shader` |
+| 51802613494, arm64 | `mosaic_rt`, at `58f54cc4f`, so without the feature `space` | all | None |
+| 51794209003, arm64 | `mosaic_shader`, with others, with `de9f80a08` taken in | 127 | None in `shader` |
 
-I compared each message with those of the shared branch at the same state (runs 51792355986 and 51796421911), and not only the names. They differ only in the number of a file, because `scene3d.mos` is one more, and in the `\` of paths on Windows.
+I compared the messages, and not only the names. For the states before `dd9724077` with the shared branch's own runs (51792355986 and 51796421911). For `dd9724077`, which had no run of these tests yet, with its command `mosaic`: the three programs of `golden`, the one of `large.rs` and the one of `stage/tests.rs` get the same text from both commands, and the gallery writes the same 9,929 bytes to a terminal. On macOS the shared branch isn't tested, and this branch changes nothing in `mosaic_cli/src`.
 
-`cargo fmt --check` and clippy find nothing, except in two crates, where clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, and six in `mosaic_c`.
+`cargo fmt --check` and clippy find nothing, except in two crates, where clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and six in `mosaic_c`.
+
+**Pictures.** I looked at the chart, and at programs with all nine shapes, twenty materials, lights and cameras, and with scenes in boxes with borders, round corners, opacity, a turn and a scroll. That found two mistakes that no test had seen. A mesh without a `material` was black and see-through, and `material: Material(color.accent)` wasn't painted if it stood at the thing itself, because the scene has no place for such a value of a theme. Both are corrected and have tests: `what_is_not_said_has_its_default` and `colors_come_from_the_theme` in `mosaic_interp/tests/space.rs`, `a_token_for_numbers_has_a_slot` in `mosaic_ir/tests/style.rs`. In light, in dark and under `Box(theme: BaseDark)`, a thing with `lit: false` has exactly the color of a flat view with the same token.
 
 **A program without a scene**
 
 - For the web, `hello`, `counter`, `todo`, `dashboard` and `sketch` of `examples/` are the same bytes as before, with `--optimize balanced` and `size`: 1,297 for hello world.
 - `mosaic check` and `mosaic tree` take as long as before: between 0.6 % less and 3.1 % more processor time in five comparisons of 25 runs each, in turns, on 12 threads (hello world: 51.7 and 52.1 ms to check, 59.0 and 60.3 ms to draw). The least times lie between 3.5 % less and 2.2 % more, so nothing can be told from noise. The memory is the same but for 0.6 MB.
 - The command itself has 36.55 MB instead of 36.08, because it can show scenes.
-- Native programs and terminals: not measured yet.
+- **Native programs and terminals** have the same speed, and at most 384 bytes more with `--optimize size`. Compiled by turns from the same example with both commands on GitHub's x64 machine (run 51803769281, with `ab4539ea9`), in bytes:
+
+  | Example | Optimized for | Before | Now |
+  | --- | --- | --- | --- |
+  | `hello`, terminal | size | 895,016 | 895,400 |
+  | | balanced | 1,277,832 | 1,277,832 |
+  | `hello`, Linux | size | 1,986,864 | 1,987,232 |
+  | | balanced | 2,744,824 | 2,744,824 |
+  | `dashboard`, terminal | size | 1,106,088 | 1,106,424 |
+  | | balanced | 1,530,160 | 1,534,256 |
+  | `dashboard`, Linux | size | 2,188,128 | 2,188,464 |
+  | | balanced | 2,997,152 | 2,997,152 |
+
+  A file grows by whole pages of 4 kB. The code of `hello` for Linux is 304 bytes larger, and its data 152. That is mostly a few more kinds of values, which every program has to know how to throw away. Without the feature `space` it was 1,136 bytes.
+- `hello` for Linux paints its first picture with 254,932,753 instructions instead of 254,933,270 (counted by valgrind), the same picture, and the same 14.0 MB.
+- `build.yml` built all examples for the web, windows and terminals on Linux, macOS and Windows (51799681859, against the shared branch's own run, before the feature `space`). For the web all 32 have the same size. Of the others most do, and the rest have up to 5 kB more on Linux, 17 on macOS and 2 on Windows.
 
 **The specification**: `spec/build.py --check` with Typst finds no reference that leads nowhere, and I looked at the two pages of chapter 21. `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
 
@@ -151,18 +173,22 @@ With programs in `~/mosaic-work/scratch/space/next/`. `mosaic` is 0.1.0, built b
 **Not tried:** any picture of these programs; two fingers; a screen reader; a terminal; the size on the web; a real `.glb` with these names.
 
 ## Questions
-1. **May a handler for `wheel` say whether it has used the wheel**, as one for `key` does? Today the first view with a handler always takes it (chapter 13; `mosaic_scene/src/input/wheel.rs:48`, `onWheel` in `mosaic_js/runtime/src/event.js`), so a scene with one would stop the page. *Meanwhile: the built-in view of a scene takes the wheel only with Control or Command or with `wheel_zooms`, and tells it by an event of its own.*
-2. **Is anything in the table above too much?** The design had been accepted without it. *Meanwhile: it is built as it stands. Steps 1 to 3 need little of it.*
-3. **A chapter of its own in the specification**, 21, with a sentence or two in others? *Meanwhile: yes. Whoever joins a step takes in the sections that it makes true.*
-4. **`float3` gets `cross`, `turn` and `tilt`, and its parts are 0 unless they are given.** Members of a type of the library need no import, so every program sees them, and one that has added a `cross` itself gets `extend.clash`. In this repository none has. *Meanwhile: yes, in `std/core/vectors.mos`.*
-5. **What may a model of a stranger cost?** The renderer stops at 1 GB of memory, but not after some time: 30,000 see-through triangles over each other, a file of less than 1 kB, took 25 seconds for 160 by 120 px (README). *Meanwhile: at most 5 million triangles and 256 MB, and a picture that isn't there after 10 seconds is given up, and the log says so. Measured in step 5.*
+None is open. The board has answered all five:
+
+1. **A handler for `wheel` may give a `bool`**: `true` means that it has used the wheel, and `false` lets the next view outside have it. A handler without a value has used it, as today. It is built for the checker, `mosaic_scene` and the interpreter with step 4, together with chapter 13 of the specification (`wheel` in `mosaic_scene/src/input/wheel.rs`, `onWheel` in `mosaic_js/runtime/src/event.js`).
+2. **Nothing of the changed design has to go back.**
+3. **The specification gets a chapter of its own**, 21. Whoever joins a step takes in the sections that it makes true.
+4. **`float3` gets `cross`, `turn` and `tilt`, and its parts are 0 unless they are given**, in `std/core/vectors.mos`.
+5. **A model has at most 256 MB and 5 million triangles while a program runs.** While a program is built, a model above them is an error that says how large it is. A picture that isn't there after 10 seconds is given up, and the log says so. Step 5 measures it: the renderer stops at 1 GB of memory, but not after some time, and 30,000 see-through triangles over each other, a file of less than 1 kB, took 25 seconds for 160 by 120 px.
 
 ## For others
 - **`pages-contents`** isn't joined yet, and this branch has the table for modules with an import too: `IMPORTED` in `mosaic_check/src/library.rs`. Whoever joins the second one keeps all rows. A name that only `scene3d` has gets a *certain* fix, as the board says; `pages-contents` gives a likely one for what isn't a component. `written_path` (`mosaic_check/src/decl.rs`) has to give `scene3d` for `ui.scene3d`.
-- **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`src/views/nodes.rs:73`, `style.rs:43`), and in `mosaic_rt` the same (`src/convert.rs:270`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240 (`src/css/form.rs:56`, `css/layout.rs:621`, `css/web.rs:367, 449`, `css/finish.rs:458`, `code/view/element.rs:264, 414`), and no elements for things. Steps 8 and 9 of the design say the rest.
+- **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. Numbers never come to them as a token of a theme, always as a constant or in a slot (`given` in `mosaic_ir/src/style.rs`). To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`by_pointer` in `src/views/nodes.rs`, `is_small` in `src/views/style.rs`), and in `mosaic_rt` the same (`src/convert.rs`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240, everywhere where `NodeKind::Canvas` has a case of its own (`src/css/form.rs`, `layout.rs`, `web.rs`, `finish.rs`, `src/code/view/element.rs`), and no elements for things. Steps 8 and 9 of the design say the rest.
 - **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat, and `src/types/layout.rs` knows the type; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again, with the new nodes, properties and the event of a scene; `mosaic_rt/src/events.rs` gives nothing with that event; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` and `mosaic_preview/src/source.rs` refuse a scene, and so does `mosaic_tools/src/build/`.
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
-- **`.github/workflows`**, which can't be changed from here. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there. Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
+- **`.github/workflows`**, which can't be changed from here. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there, and then `compiling` in `mosaic_play/tests/requests.rs` has to be corrected, which fails with `web`, because the part `css` of `examples/counter.mos` is empty (seen with `ab4539ea9` taken in). Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
+- **A field was missing in `mosaic_play/src/show.rs:229`** since `on stop` came to the shared branch, so that the playground didn't compile with its feature `show`, which the site is built with (`pages.yml:63`). The commit `ae35d64df` adds it, and nothing else.
+- **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before.
 - **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
