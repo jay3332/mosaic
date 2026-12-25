@@ -107,13 +107,13 @@ impl Writer<'_> {
                 let Shape::Struct(fields) = &self.program.types[*def].shape else {
                     panic!("not a struct")
                 };
-                // Without a field, its default would be read.
-                let is_read = |field: &Field| {
+                // Without `null`, reading would give the default.
+                let comes_back = |field: &Field| {
                     let default = field.default.as_ref();
                     default.is_none_or(|default| matches!(default.kind, Kind::None))
                 };
                 let entries = (fields.iter().zip(parts.iter()))
-                    .filter(|(field, value)| !matches!(value, Value::None) || !is_read(field))
+                    .filter(|(field, value)| !matches!(value, Value::None) || !comes_back(field))
                     .map(|(field, value)| {
                         (
                             self.program

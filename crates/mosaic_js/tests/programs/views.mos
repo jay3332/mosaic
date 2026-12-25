@@ -162,8 +162,65 @@ test "what is made of a token is another one in another theme" {
   expect view.text.contains("32 32 64")
 }
 
-struct Lines { text: int = 1 }
-context lines: Lines = Lines(7)
+service words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push(word)
+    return said.count
+  }
+}
+
+service Loud for words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push("$word!")
+    return said.count
+  }
+}
+
+component Speaker {
+  consume words
+
+  func tell(word: string) -> List<int> = ["a", "b"].map(end => words.say(word + end))
+
+  Button("Tell", on click { let _ = tell("t") })
+}
+
+component Heard {
+  consume words
+  Column {
+    Speaker()
+    Text(words.said.join(" "))
+  }
+}
+
+test "a function inside of a function finds the services of its component" {
+  let view = render Heard() with { words: Loud() }
+  view.find(.button, "Tell").click()
+  expect view.text.contains("ta! tb!")
+}
+
+component Line {
+  property children: View
+  property off: bool
+  Box(width: .fill, disabled: off) { children }
+}
+
+component Lines {
+  state off = false
+  Column(role: .list) { Line(role: .list_item, off: off) { Button("Off", on click => off = true) } }
+}
+
+test "a list item takes what is in it along when it is disabled" {
+  let view = render Lines()
+  expect !view.find(.list_item).disabled
+  view.find(.button, "Off").click()
+  expect view.find(.list_item).disabled
+  expect view.find(.button, "Off").disabled
+}
+
+struct Ruler { text: int = 1 }
+context ruler: Ruler = Ruler(7)
 
 component Doubled {
   property from: int
@@ -171,9 +228,9 @@ component Doubled {
   Text("twice $twice")
 }
 component Set {
-  property size: int = lines.text
+  property size: int = ruler.text
   property next: int = size + 1
-  consume lines
+  consume ruler
   Text("size $size next $next")
 }
 /// A default acts like a computed value as long as nobody gives another one: it follows the property or the context that it uses.
@@ -184,7 +241,7 @@ component Followed {
     Doubled(from: n)
     Doubled(from: 3, twice: n)
     Set()
-    provide lines = Lines(n * 10) {
+    provide ruler = Ruler(n * 10) {
       Column {
         Set()
         Set(size: 3)

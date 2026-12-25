@@ -76,12 +76,7 @@ pub(crate) struct Appearance {
 }
 
 /// Opens the first window of the app, whose content has this size.
-#[cfg(any(
-    feature = "desktop",
-    feature = "headless",
-    feature = "terminal",
-    target_family = "wasm"
-))]
+#[cfg(any(feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
     open_all([(0, scene, size)], appearance);
 }
