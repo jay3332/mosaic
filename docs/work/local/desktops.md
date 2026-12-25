@@ -1,6 +1,6 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 00:36 UTC
+Updated: 2026-12-25 00:47 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 ## Done
@@ -85,3 +85,5 @@ What a person would notice, and nobody has done:
 ## For others
 
 - `.github/workflows/shell.yml`: the last line of the README's package list has to be added to the `apt-get install` there, or the new tests say `skipped`: `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 kwin-wayland kwin-wayland-backend-virtual breeze`. It takes about a minute and a half. The file isn't in the paths of this task, so it is unchanged.
+- `tests/gpu.rs`: `windows_change_when_it_is_ready`, on X11 and in sway, fails on a machine without `/dev/dri`, because `Choice::Best` then doesn't look for a driver at all. It is so on the shared branch, too. The other 8 pass here with Mesa's software, once the probe is built with the feature: `cargo build -p mosaic_shell --features gpu --example probe`, then `cargo test -p mosaic_shell --features gpu --test gpu`. The two could say `skipped` there.
+- `App::title`: an example for the documentation that cuts long titles would help. The bar gives the program the free width, and cuts what is longer without dots.
