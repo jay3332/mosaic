@@ -133,8 +133,11 @@ pub(crate) type All = Vec<Term>;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct When(pub Vec<All>);
 
-/// More alternatives than anybody writes.
-const MOST: usize = 256;
+/// More alternatives than there are in any program: a view that shows what it is given has one for each view that it is given somewhere.
+const MOST: usize = 4096;
+
+/// The same for [`When::not`], which can have many more alternatives than its condition.
+const MOST_OF_NOT: usize = 256;
 
 thread_local! {
     /// An alternative was left out, because there were too many.
@@ -248,6 +251,10 @@ impl When {
                 none = none.or(Self::always().and_term(&term.not()));
             }
             out = out.and(&none);
+            if out.0.len() > MOST_OF_NOT {
+                LOST.set(true);
+                out.0.truncate(MOST_OF_NOT);
+            }
         }
         out
     }
