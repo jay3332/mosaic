@@ -82,14 +82,23 @@ export component Link {
 }
 
 /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
+/// Code runs from left to right, also on a page that runs from right to left.
 export component Code {
   /// The piece of code.
   property text: Words
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
   if block {
-    Scroll(axis: .horizontal, background: color.fill, radius: radius.md, pad: space.lg) {
-      Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
+    Scroll(axis: .horizontal, direction: .left_to_right, background: color.fill, radius: radius.md, pad: space.lg) {
+      // So does a line that begins with a letter of another script, such as a text in quotes.
+      Text(
+        text,
+        text_direction: .left_to_right,
+        font: font.code,
+        selectable: true,
+        overflow: .clip,
+        max_lines: 0,
+      )
     }
   } else {
     Text(

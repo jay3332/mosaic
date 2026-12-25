@@ -265,3 +265,20 @@ test "layers go beside a view by its direction, and have it inside" {
     }
   }
 }
+
+component Listing {
+  Column(direction: .right_to_left, width: 300px) {
+    Text("קוד", id: "words")
+    Column(id: "listing") { Code("let a = 1\n  let b = 2", block: true) }
+  }
+}
+
+test "code runs from left to right on every page" {
+  for around in [TextDirection.left_to_right, .right_to_left] {
+    let view = render Listing() with { direction: around } at (300px, 300px)
+    let block = view.by_id("listing").bounds
+    let code = view.by_id("listing").find(.text).bounds
+    expect block.width == 300px && code.width < 200px
+    expect code.x == block.x + 16px
+  }
+}
