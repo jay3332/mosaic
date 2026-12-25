@@ -360,7 +360,14 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
             .map(Into::into),
     );
     let package = dice.pick(&packages).expect("a package");
-    let project = load(package).project;
+    let mut project = load(package).project;
+    if let Some(root) = project.root()
+        && dice.one_in(3)
+    {
+        // Somebody translates it, which makes the notes at the texts of the library count.
+        project.set_language(root, "en", Span::default());
+        project.add_translations(root, "de", "languages/de.toml", "");
+    }
     let own = project.files().filter(|f| !project.is_std(*f));
     let files = own.map(|f| (f, project.sources().file(f).text.clone()));
     let mut work = Work {
