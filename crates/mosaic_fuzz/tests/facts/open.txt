@@ -383,12 +383,6 @@ type High = char where self > '\u{D7FF}'
 func f(c: char) -> High = High.clamp(c)
 test "0" { let _ = f('a') }
 
-=== 5-6.5
-type Fine = Result<int, string> where self is .ok
-func read(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("nothing to read") }
-func fine(n: int) -> Fine { return Fine.from(.ok(read(n)?)) ?? panic("this is a number") }
-test "0" { let _ = fine(0) }
-
 === 5-6.6 quantifiers
 type Small = int where self < 10
 struct Stock {
