@@ -74,8 +74,8 @@ fn a_tree_has_things_in_space() {
 Tower
   Scene3D image \"A tower\"
     Group in space
-      Mesh in space #floor 0
-      Mesh in space #floor 1
+      Mesh #floor 0 in space
+      Mesh #floor 1 in space
 problems: none";
     assert_eq!(words(&text), expected);
 }

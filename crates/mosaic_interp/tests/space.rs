@@ -189,7 +189,8 @@ fn the_camera_sees_everything() {
     let source = r#"
 component App {
   state count = 1
-  Column(align: .start) {
+  // The button has a shadow.
+  Column(align: .start, gap: 20px) {
     Scene3D(.decorative, width: 300px, height: 200px, background: #ffffff) {
       for i in 0..<count { Mesh(.box(1, 1, 1), at: float3(i * 2, 0, 0), material: Material(#ff0000, lit: false)) }
     }
@@ -229,8 +230,11 @@ component App { Scene3D("A tower", size: 200px) { Tower(floors: 2) } }"#;
         lines.iter().any(|line| line.contains("\"A tower\"")),
         "{tree}"
     );
-    for (kind, count) in [("Group in space", 1), ("Mesh in space", 2)] {
-        let found = lines.iter().filter(|line| line.starts_with(kind)).count();
-        assert_eq!(found, count, "{kind} in\n{tree}");
-    }
+    let inside = &lines[lines.len() - 3..];
+    let expected = [
+        "Tower in space",
+        "Mesh #floor 0 in space",
+        "Mesh #floor 1 in space",
+    ];
+    assert_eq!(inside, expected, "{tree}");
 }

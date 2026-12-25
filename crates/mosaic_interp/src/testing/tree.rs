@@ -164,8 +164,16 @@ fn role(scene: &Scene, node: NodeId) -> Role {
         _ if scene.listens(node, EventId::Click) => Role::Button,
         Some(NodeKind::Text) if level(scene, node) != 0 => Role::Heading,
         Some(NodeKind::Text) if !paragraph(scene, node).is_empty() => Role::Text,
-        Some(NodeKind::Image | NodeKind::Icon) if is_labelled() => Role::Image,
-        Some(NodeKind::Text | NodeKind::Span | NodeKind::Image | NodeKind::Icon) => Role::None,
+        Some(NodeKind::Image | NodeKind::Icon | NodeKind::SceneView) if is_labelled() => {
+            Role::Image
+        }
+        Some(
+            NodeKind::Text
+            | NodeKind::Span
+            | NodeKind::Image
+            | NodeKind::Icon
+            | NodeKind::SceneView,
+        ) => Role::None,
         _ if is_labelled() => Role::Group,
         _ => Role::None,
     }
@@ -208,7 +216,9 @@ fn texts_inside(scene: &Scene, node: NodeId) -> String {
         }
         match scene.kind(at) {
             Some(NodeKind::Text | NodeKind::Span) => all.push(paragraph(scene, at)),
-            Some(NodeKind::Image | NodeKind::Icon) => all.push(string(scene, at, PropId::Label)),
+            Some(NodeKind::Image | NodeKind::Icon | NodeKind::SceneView) => {
+                all.push(string(scene, at, PropId::Label));
+            }
             _ => {
                 let from = work.len();
                 work.extend(scene.children(at));
