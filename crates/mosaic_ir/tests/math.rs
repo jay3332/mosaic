@@ -347,6 +347,82 @@ fn numbers(source: &str, keyword: &str) -> Vec<(String, Vec<f64>)> {
     out
 }
 
+/// The functions of `float32` give what the more precise ones for `float` give, rounded, except for a few arguments in a billion, where they give
+/// the number beside it. More arguments with `MATH_ROUNDS`, and the counts with `--nocapture`.
+#[test]
+fn float32_is_rounded_right() {
+    let rounds = std::env::var("MATH_ROUNDS").map_or(ROUNDS, |rounds| rounds.parse().unwrap());
+    let mut r = Rng(7);
+    let narrow = |x: f64| f64::from(x as f32);
+    // How many arguments, and how many wrong results.
+    let mut counts = [("sin", 0_u64, 0_u64), ("exp", 0, 0), ("pow", 0, 0)];
+    let mut check = |which: usize, got: f64, want: f64, x: f64, y: f64| {
+        let (name, tried, wrong) = &mut counts[which];
+        *tried += 1;
+        if got.to_bits() == narrow(want).to_bits() || got.is_nan() && want.is_nan() {
+            return;
+        }
+        *wrong += 1;
+        let apart = (got as f32).to_bits().abs_diff((want as f32).to_bits());
+        assert!(apart == 1, "{name}({x:?}, {y:?}) = {got:?}, not {want:?}");
+    };
+    for _ in 0..rounds {
+        for x in [r.range(-10.0, 10.0), r.wide(-20.0, 100.0)].map(narrow) {
+            check(0, math::sin_float32(x), math::sin(x), x, 0.0);
+        }
+        for x in [r.range(-5.0, 5.0), r.range(-110.0, 95.0)].map(narrow) {
+            check(1, math::exp_float32(x), math::exp(x), x, 0.0);
+        }
+        // Halves too, because `pow` multiplies for those.
+        let halves = r.range(-40.0, 40.0).floor() / 2.0;
+        for (x, y) in [
+            (r.range(0.0, 1.0), r.range(0.0, 3.0)),
+            (r.range(0.0, 1000.0), r.range(-3.0, 3.0)),
+            (r.wide(-149.0, 128.0).abs(), r.range(-30.0, 30.0)),
+            (r.range(0.0, 2000.0).floor() / 16.0, halves),
+        ] {
+            let x = narrow(x);
+            check(2, math::pow_float32(x, y), math::pow(x, y), x, y);
+        }
+    }
+    let infinity = f64::INFINITY;
+    for x in [
+        0.0,
+        -0.0,
+        1.0,
+        -1.0,
+        2.0,
+        -2.0,
+        infinity,
+        -infinity,
+        f64::NAN,
+    ] {
+        check(0, math::sin_float32(x), math::sin(x), x, 0.0);
+        check(1, math::exp_float32(x), math::exp(x), x, 0.0);
+        for y in [
+            0.0,
+            1.0,
+            -1.0,
+            2.0,
+            3.0,
+            0.5,
+            1e40,
+            infinity,
+            -infinity,
+            f64::NAN,
+        ] {
+            check(2, math::pow_float32(x, y), math::pow(x, y), x, y);
+        }
+    }
+    for (name, tried, wrong) in counts {
+        println!("{name}: {wrong} of {tried} are wrong");
+        assert!(
+            wrong <= 1 + tried / 10_000_000,
+            "{name}: {wrong} of {tried}"
+        );
+    }
+}
+
 #[test]
 fn both_sources_have_the_same_numbers() {
     let mosaic = numbers(include_str!("../../../std/core/math.mos"), "func ");

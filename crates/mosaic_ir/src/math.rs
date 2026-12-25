@@ -251,6 +251,69 @@ pub fn hypot(v: f64, other: f64) -> f64 {
     (x * x + y * y).sqrt()
 }
 
+/// `float32.sin`. The argument and the result are numbers that a `float32` has.
+pub fn sin_float32(x: f64) -> f64 {
+    if !(abs(x) < 100000000.0) {
+        return narrow(sin(x));
+    }
+    let count = (x * 0.6366197723675814 + 0.5).floor();
+    let a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8;
+    let quadrant = count - (count * 0.25).floor() * 4.0;
+    let z = a * a;
+    let w = z * z;
+    let value = if quadrant == 0.0 || quadrant == 2.0 {
+        let r = 0.00833333333332249
+            + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+            + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10);
+        a + z * a * (-0.16666666666666632 + z * r)
+    } else {
+        let r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+            + w * w
+                * (-2.7557314351390663e-7
+                    + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11));
+        1.0 - 0.5 * z + z * r
+    };
+    narrow(if quadrant >= 2.0 { -value } else { value })
+}
+/// `float32.exp`. The argument and the result are numbers that a `float32` has.
+pub fn exp_float32(x: f64) -> f64 {
+    narrow(exp_narrow(x))
+}
+/// `float32.pow`. `x` and the result are numbers that a `float32` has.
+pub fn pow_float32(x: f64, exponent: f64) -> f64 {
+    if x > 0.0 && x < INFINITY && abs(exponent) < 1e30 {
+        let twice = exponent * 2.0;
+        if twice >= 0.0 && twice <= 32.0 && twice.floor() == twice {
+            let mut result = 1.0;
+            let mut base = x.sqrt();
+            let mut left = twice as i32;
+            if left % 2 == 1 {
+                result = base;
+            }
+            base = x;
+            left /= 2;
+            while left > 0 {
+                if left % 2 == 1 {
+                    result *= base;
+                }
+                left /= 2;
+                if left > 0 {
+                    base *= base;
+                }
+            }
+            return narrow(result);
+        }
+        let power = exponent * ln_narrow(x);
+        if power > 89.0 {
+            return INFINITY;
+        }
+        if power > -86.0 {
+            return narrow(exp_narrow(power));
+        }
+    }
+    narrow(pow(x, exponent))
+}
+
 /// Sine of an angle in degrees; exact for multiples of 90.
 pub fn sin_degrees(degrees: f64) -> f64 {
     let (quadrant, radians) = quarter_degrees(degrees);
@@ -262,6 +325,10 @@ pub fn cos_degrees(degrees: f64) -> f64 {
     sin_of_quadrant(quadrant + 1, radians, 0.0)
 }
 
+/// The nearest `float32`.
+fn narrow(x: f64) -> f64 {
+    f64::from(x as f32)
+}
 fn finite(x: f64) -> bool {
     abs(x) < INFINITY
 }
@@ -509,4 +576,58 @@ fn exp_sum(x: f64, y: f64) -> f64 {
                 + t * (6.613756321437934e-5
                     + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))));
     scaled(1.0 - ((low - (r * c) / (2.0 - c)) - high), k as i32)
+}
+
+fn exp_narrow(x: f64) -> f64 {
+    if x.is_nan() {
+        return x;
+    }
+    if x > 89.0 {
+        return INFINITY;
+    }
+    if x < -104.0 {
+        return 0.0;
+    }
+    let k = (x * 1.4426950408889634 + 0.5).floor();
+    let r = (x - k * 0.6931471803691238) - k * 1.9082149292705877e-10;
+    let t = r * r;
+    let c = r - t
+        * (0.16666666666666602
+            + t * (-0.0027777777777015593
+                + t * (6.613756321437934e-5
+                    + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))));
+    (1.0 + (r + r * c / (2.0 - c))) * power_of_two(k as i32)
+}
+fn ln_narrow(x: f64) -> f64 {
+    let mut m = x;
+    let mut k = 0;
+    if m < 5.421010862427522e-20 {
+        m *= 7.922816251426434e28;
+        k = -96;
+    }
+    let mut step = 64;
+    let mut size: f64 = 18446744073709551616.0;
+    while step > 0 {
+        if m >= size {
+            m /= size;
+            k += step;
+        } else if m * size < 2.0 {
+            m *= size;
+            k -= step;
+        }
+        step /= 2;
+        size = size.sqrt();
+    }
+    if m > 1.4142135623730951 {
+        m /= 2.0;
+        k += 1;
+    } else if m < 0.7071067811865476 {
+        m *= 2.0;
+        k -= 1;
+    }
+    let n = f64::from(k);
+    let f = m - 1.0;
+    let s = f / (2.0 + f);
+    let half = 0.5 * f * f;
+    n * 0.6931471803691238 - ((half - (s * (half + ln_tail(s)) + n * 1.9082149292705877e-10)) - f)
 }
