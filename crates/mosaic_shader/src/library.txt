@@ -17,6 +17,12 @@ bool mo_round(RUN, uint site) {
   return true;
 }
 
+// For rounds that were only added to the others: whether these are too many now, or something else has stopped.
+bool mo_too_long(RUN, uint site) {
+  if (run.rounds > MOST_ROUNDSu) { mo_stop(RUN, site + 7u); }
+  return run.stop != 0u;
+}
+
 // Distance from zero, which for the least `int` is no `int`.
 uint mo_size(int x) {
   if (x < 0) { return 0u - uint(x); }
@@ -165,6 +171,8 @@ uint mo_amount(RUN, int amount, int bits, uint site) {
   return uint(amount);
 }
 
+// This has to stay a branch, and not become `min`: in `xs[p] = b; let t = xs; xs[q] = c; t[r]`, NVIDIA's compiler (580.159.04) forgets the second
+// change if it knows how large `q` and `r` can be, and there was no branch.
 int mo_index(RUN, int i, int count, uint site) {
   if ((i < 0) || (i >= count)) {
     mo_stop(RUN, site + 5u);

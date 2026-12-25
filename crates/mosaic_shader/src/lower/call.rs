@@ -212,8 +212,9 @@ impl<'a> Body<'a, '_> {
                 match count.known {
                     Some(Known::Int(count @ 0..=65_536)) => {
                         let shape = self.cx.shapes.list(item.shape, count as u32);
-                        let name = format!("make_{}", self.cx.shapes.name(shape));
-                        self.pin(Val::new(call_text(&name, &args[1..]), shape))
+                        let name = self.cx.shapes.name(shape);
+                        let text = format!("make_{name}({})", self.given(item));
+                        self.pin(Val::new(text, shape))
                     }
                     _ => self.unsupported(
                         "a list whose number of items isn't a constant",

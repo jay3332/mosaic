@@ -15,9 +15,10 @@ use std::process::Command;
 
 use common::kernels::{self, Given, Kernels};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
-use mosaic_shader::{Language, translate};
+use mosaic_shader::Language;
 
 const BOTH: &str = "#include <cmath>
 #include <cstdint>
@@ -138,8 +139,7 @@ fn run(language: Language, folder: &Path, program: &Program, cases: &[Case]) {
     let Some(compiler) = compiler() else {
         return;
     };
-    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    let module = translate(program, &funcs, language).expect("every one could be");
+    let module = translated(program, cases, language);
     let mut text = String::from(BOTH);
     let mut functions = module.text.clone();
     let mut calls = String::new();
@@ -243,8 +243,9 @@ fn hlsl_and_cuda_compute_the_same() {
     both(&program, &cases);
     for seed in seeds() {
         println!("seed {seed}");
-        let (program, cases) = random_cases(seed, 60, true);
-        both(&program, &cases);
+        for (program, cases) in [random_cases(seed, 60, true), random_loops(seed, 60)] {
+            both(&program, &cases);
+        }
     }
 }
 

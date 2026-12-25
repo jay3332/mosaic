@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_ir::Program;
+use mosaic_shader::MOST_ROUNDS;
 
 use super::{Case, Rng, compile, setting, with_arguments};
 
@@ -82,7 +83,7 @@ pub fn random_cases(seed: u64, count: usize, computes: bool) -> (Program, Vec<Ca
         std::fs::write(format!("{to}/random.mos"), &g.out).expect("a folder");
     }
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(compile(&g.out), &names)
+    with_arguments(compile(&g.out), &names, MOST_ROUNDS)
 }
 
 /// The seeds that a test runs: `MOSAIC_SEEDS` of them, from `MOSAIC_SEED` on.

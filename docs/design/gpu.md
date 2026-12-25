@@ -44,6 +44,8 @@ draw Aurora(time: Duration, low: Color, high: Color) {
   nearest pixels are mixed in the shader itself, so that all cards and the processor give the same. A picture that isn't loaded yet is clear.
 - Integers are exact, and stop where they do on the processor. `float` is computed in 32 bits there. `float32` makes that explicit, and is equal on the processor with Metal and CUDA. GLSL and WGSL let the
   compiler round `a * b + c` once and divide by multiplying, so the last digits can differ there. `sin`, `pow` and the like are the graphics card's, except with CUDA for `float32`, where they give the processor's bits.
+  Arithmetic that gives NaN, such as `0.0 / 0.0`, may give any number there. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`, except in a browser whose
+  WebGL or WebGPU has no NaN, which their standards allow.
 - A card can't stop, so a run notes its first stop, and what comes after doesn't count. While developing, such a pixel is magenta, and the problem is shown with its place. In a finished program it is clear.
 - The loops of one pixel have at most 65,536 rounds together, those of one item of a kernel 16,777,216. More stops with `gpu.too_long`, because a shader that doesn't end freezes the screen.
 - Without a GPU the same function runs on the CPU: in parallel bands once it is compiled, and on one thread while it is interpreted. Compiled for a system, it is the text of the shader in C: with 32 bits, the same stops, and the same limit for loops. It only gets the numbers

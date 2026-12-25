@@ -202,35 +202,66 @@ fn a_stop_says_why_and_where() {
 }
 
 /// In how many of the loops a round can skip everything, how many can only be left, and the loops.
-const LOOPS: &str = "1 1 for i in 0..<a { for j in 0..<(i & 3) { n += j } }
-1 1 for i in 1..a { for j in 0..(i & 3) { n += j } }
-1 0 for i in 0..<9 { for j in 0..<9 { if j == i { break } } }
-1 0 for i in [a, 5] { for j in [a, 5] { if j == i { return i } } }
-1 0 for i in 0..<9 { for j in 0..<9 { if i == a { panic(\"a\") } } }
-2 1 for i in 0..<9 { for j in 0..<9 { for k in 0..<a { n += k } } }
-1 1 for i in 0..<9 { n += open(i) }
-0 1 for i in 0..<a { if n == i { break } }
-0 0 for i in 0..<9 { if n == i { break }; for j in 0..<9 { n += j } }
-0 1 for i in 0..<99 { for j in 0..<99 { n = n ^ (i + j) } }";
+/// Loops, and how the shader counts them. In the order of the text:
+/// - `end`: a look at the count in each round that can end the loop, and adds the round. `skip` goes to the last number and skips the rest instead.
+/// - `+8`: so many rounds are added.
+/// - `leave`: a look that can end the function. `last` is the one before it ends anyway.
+const LOOPS: &str = "
+  for i in 0..<9 { for j in 0..<9 { n += i } }
+  for i in 0..<255 { for j in 0..<255 { n += i ^ j } }
+  for i in 0..<65536 { n += i & 1 }
+end last  for i in 0..<65537 { n += i & 1 }
++1 end +255 last  for i in 0..<256 { for j in 0..<255 { n += i ^ j } }; for i in 0..<1 { n += i }
+end last  for i in 0..<a { n += i }
+end last  for i in 0..<a { if n == i { break } }
+end +2 last  for i in 0..<a { for j in [1, 2] { n += j } }
+end +90 last  for i in 0..<a { for j in 0..<9 { for k in 0..<9 { n += k } } }
+end +1024 last  for i in 0..<a { for j in 0..<9 { n += j }; for j in 0..<1015 { n += j } }
+end +1025 leave last  for i in 0..<a { for j in 0..<9 { n += j }; for j in 0..<1016 { n += j } }
+end end +8 last  for i in 0..<a { for j in 0..<1000 { for k in 0..<8 { n += k } } }
+end +9 +4 last  for i in 0..<a { for j in 0..<9 { n += j; if n == j { for k in 0..<4 { n += k } } } }
+end +4 +5 last  for i in 0..<a { if i == n { for j in 0..<4 { n += j } } else { for j in 0..<5 { n += j } } }
+end +9 +8 last  for i in 0..<a { for j in 0..<9 { n += j }; if n == i { continue }; for j in 0..<8 { n += j } }
+end +9 +8 last  for i in 0..<a { for j in 0..<9 { n += j }; if n == i { break }; for j in 0..<8 { n += j } }
+skip +1 last  for i in 0..<a { for j in 0..<9 { if n == j { break } } }
+skip +9 +8 last  for i in 0..<a { for j in 0..<9 { for k in 0..<8 { n += k }; if n == j { break } }; for j in 0..<8 { n += j } }
+skip end last  for i in 0..<a { for j in 0..<(i & 3) { n += j } }
+skip skip end last  for i in 0..<9 { for j in 0..<9 { for k in 0..<a { n += k } } }
+skip  for i in 0..<9 { for j in 0..<9 { if j == i { break } } }
+skip +1 last last  for i in 0..<a { for j in 0..<9 { if n == j { return i } } }
+skip end last  for i in 1..a { for j in 0..(i & 3) { n += j } }
++3000 leave leave end last  for i in 0..<1000 { n += i }; for i in 0..<1000 { n += i }; for i in 0..<1000 { n += i }; for i in 0..<a { n += i }";
 
-/// What `masked_end` in `cases.mos` needs on a card of NVIDIA. If it isn't known when translating how often a loop runs, a round of the loops
-/// around it can skip everything. All others stay as they are, so that compilers can unroll them.
+fn how_it_counts(text: &str) -> String {
+    let mut found = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.starts_with("if (!mo_round(") {
+            let is_end = line.ends_with("{ break; }");
+            found.push(if is_end { "end" } else { "skip" }.to_owned());
+        } else if let Some(rounds) = line.strip_prefix("run.rounds = run.rounds + ") {
+            found.push(format!("+{}", rounds.trim_end_matches("u;")));
+        } else if line.starts_with("if (mo_too_long(") {
+            found.push("leave".into());
+        } else if line.starts_with("mo_too_long(") {
+            found.push("last".into());
+        }
+    }
+    found.join(" ")
+}
+
+/// What always takes place is added at once, and nothing is counted if there can't be too many rounds. A round whose loops can end anywhere can
+/// skip everything, which `masked_end` in `cases.mos` needs on a card of NVIDIA.
 #[test]
-fn rounds_around_open_loops_can_be_skipped() {
-    for line in LOOPS.lines() {
-        let (expected, loops) = line.split_at(4);
+fn loops_count_their_rounds() {
+    for line in LOOPS.lines().skip(1) {
+        let (expected, loops) = line.split_once("  ").expect("two parts");
         let program = compile(&format!(
-            "func open(a: int) -> int {{ var n = 0; for i in 0..<a {{ n += i }}; return n }}
-export func it(a: int) -> int {{ var n = 0; {loops}; return n }}"
+            "export func it(a: int) -> int {{ var n = a; {loops}; return n }}"
         ));
         for language in Language::ALL {
             let module = translate(&program, &[find(&program, "it")], language).expect(loops);
-            let count = |end: &str| {
-                let checks = module.text.lines().filter(|l| l.contains("!mo_round("));
-                checks.filter(|l| l.contains(end)).count()
-            };
-            let found = format!("{} {} ", count(" continue; }"), count("{ break; }"));
-            assert_eq!(found, expected, "{loops}\n{}", module.text);
+            let (_, own) = module.text.split_once("f0_it(").expect("the function");
+            assert_eq!(how_it_counts(own), expected, "{loops}\n{}", module.text);
         }
     }
 }

@@ -22,9 +22,18 @@ such as `a + b` that notices an overflow, and only those that it uses become par
 faster there, or give the same bits as the processor. Compile what is made for CUDA with `CUDA_OPTIONS`. The text of `translate_pixel` has none of them:
 `mosaic_c` makes C of it, for processors.
 
-A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
-they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so
-for all loops in them, so compilers can unroll them.
+A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count.
+
+Loops count their rounds together in `run.rounds`, so that none hangs the screen, and end when there are too many or something has stopped. That costs time, so
+it is done as seldom as possible (`repeat` in `lower/stmt.rs`):
+
+- If all loops of a function that is called from outside can't take too many rounds, as far as that is known when translating, nothing is counted.
+- Otherwise a loop with at most 1,024 rounds, together with those of the loops in it, only adds them. If they certainly take place, that is one addition for all
+  of them, at the start of the function or of the round of a loop around. If a `break` can leave it, each round adds itself. So compilers can still unroll it.
+- Every other loop looks in each round whether to go on. So does a function between two short loops if it hasn't looked for more than 1,024 rounds, and at its end if
+  nobody comes after it.
+
+A run stops exactly if its rounds are more than the limit, but it can take about 2,000 more until it notices.
 
 ## Mistakes of compilers that it works around
 
@@ -37,6 +46,8 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | NVIDIA for Vulkan, driver 580.159.04, also behind WebGPU | Turns `1.0 - f32(a < b)` into `f32(a >= b)` | 0 and not 1 if one of them is NaN | The same |
 | Mesa 26.2 for OpenGL | Turns `!(a < b)` into `a >= b`, however the negation is written, and `if (a < b) { r = 0; } else { r = 1; }` too | The wrong branch or number if one of them is NaN | The same |
 | Mesa 23.2 for OpenGL | Makes the machine's minimum of `if (b < a) { r = b; } else { r = a; }` | `b` and not NaN if `a` is NaN | The same |
+| Mesa 23.1.0 to 26.1.4 for OpenGL | After `b = a` with lists, reads `a` in place of `b`, also when `a` has changed since | `for x in xs { xs[1] += x }` sees changed items | Each copy gets something else in an item that nobody reads: see `aparts` in `shape.rs`. Only native programs get this, because a page can't know the version |
+| NVIDIA for OpenGL, driver 580.159.04 | Forgets the last change in `xs[p] = 1; t = xs; xs[q] = 2; y = t[r]` if it knows how large `q` and `r` can be | A number that was there before | `mo_index` is a branch, and the change stays |
 | `naga` and `tint` for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
 | The same, also behind WebGPU | Mixes up old and new values in short branches where one comes from another that changes too: `if (d) { s = s + z; y = s + 5; }` | `y` is `s + z + z + 5` for one such function in 50, without a message | `mo_keep()` in WGSL, a store that never happens, so that the branch stays one: `branches.rs` |

@@ -10,6 +10,7 @@ pub mod entries;
 pub mod kernels;
 pub mod pictures;
 pub mod random;
+pub mod rounds;
 
 use std::rc::Rc;
 
@@ -20,7 +21,9 @@ use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Optimize, Program, Verify};
-use mosaic_shader::{Language, Module, Stop, Type, is_exact_with_cuda, translate};
+use mosaic_shader::{
+    Language, MOST_ROUNDS, Module, Stop, Stopped, Type, is_exact_with_cuda, translate,
+};
 
 /// xorshift64*
 pub struct Rng {
@@ -112,6 +115,32 @@ pub struct Case {
     /// Words of each set of arguments.
     pub inputs: Vec<Vec<u32>>,
     pub expected: Vec<End>,
+    /// After how many rounds of its loops it stops in a shader.
+    pub most: u32,
+}
+
+/// The same text with another limit for the rounds of loops, so that short runs get there too.
+pub fn limited(text: &str, most: u32) -> String {
+    const LIMIT: &str = "run.rounds >";
+    let mut parts = text.split(LIMIT);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let is_digit = |c: char| c.is_ascii_digit();
+        let (before, after) = part.split_at(part.find(is_digit).expect("a number"));
+        out += &format!(
+            "{LIMIT}{before}{most}{}",
+            after.trim_start_matches(is_digit)
+        );
+    }
+    out
+}
+
+/// Some functions in a language. All have the same limit.
+pub fn translated(program: &Program, cases: &[Case], language: Language) -> Module {
+    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
+    let mut module = translate(program, &funcs, language).expect("every one could be");
+    module.text = limited(&module.text, cases[0].most);
+    module
 }
 
 /// How many words the arguments take.
@@ -411,7 +440,7 @@ fn source() -> (Program, Vec<String>) {
 pub fn cases() -> (Program, Vec<Case>) {
     let (program, names) = source();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(program, &names)
+    with_arguments(program, &names, MOST_ROUNDS)
 }
 
 /// What the optimizer leaves of a program with these functions, which is what release builds make shaders of. What they give stays the same.
@@ -431,11 +460,11 @@ pub fn optimized(program: Program, cases: &mut [Case]) -> Program {
 /// Chooses arguments, as words and as values, for parameters of these types. It is told whether numbers have to be small.
 type Choose<'a> = &'a mut dyn FnMut(&[Type], bool) -> Vec<(Vec<u32>, Vec<Value>)>;
 
-/// Functions with random arguments.
-pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) {
+/// Functions with random arguments. In a shader, those that have more than `most` rounds have to stop.
+pub fn with_arguments(program: Program, names: &[&str], most: u32) -> (Program, Vec<Case>) {
     let count = setting("MOSAIC_CASES", 400);
     let mut rng = Rng::new(setting("MOSAIC_SEED", 1) as u64);
-    run_with(program, names, &mut |params, small| {
+    run_with(program, names, most, &mut |params, small| {
         let one = |_| {
             let mut input = Vec::new();
             let types = params.iter();
@@ -453,7 +482,7 @@ pub fn cases_at_the_edges() -> (Program, Vec<Case>) {
     let (program, names) = source();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     let mut rng = Rng::new(setting("MOSAIC_SEED", 1) as u64);
-    run_with(program, &names, &mut |params, small| {
+    run_with(program, &names, MOST_ROUNDS, &mut |params, small| {
         let all: Vec<_> = params
             .iter()
             .flat_map(kinds)
@@ -478,7 +507,9 @@ pub fn cases_at_the_edges() -> (Program, Vec<Case>) {
     })
 }
 
-fn run_with(program: Program, names: &[&str], choose: Choose) -> (Program, Vec<Case>) {
+/// Runs functions in the interpreter. It has no limit for loops, so functions with `rounds` in their name count for themselves: the first word
+/// that they give says how many rounds there were.
+fn run_with(program: Program, names: &[&str], most: u32, choose: Choose) -> (Program, Vec<Case>) {
     let only = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     let program = Rc::new(program);
     let mut runtime = interpreter(&program);
@@ -504,9 +535,14 @@ fn run_with(program: Program, names: &[&str], choose: Choose) -> (Program, Vec<C
             kinds: function.params.iter().flat_map(kinds).collect(),
             inputs: Vec::new(),
             expected: Vec::new(),
+            most,
         };
         for (input, mut args) in choose(&function.params, small) {
-            case.expected.push(run(&mut runtime, func, &mut args));
+            let mut end = run(&mut runtime, func, &mut args);
+            if matches!(&end, End::Words(words) if name.contains("rounds") && words[0] > most) {
+                end = End::Stop(Stop::TooLong.name(), Span::default());
+            }
+            case.expected.push(end);
             case.inputs.push(input);
         }
         all.push(case);
@@ -636,13 +672,11 @@ impl Judge {
             self.runs += 1;
             let parts = size_of_parts(case, input);
             let right = match (expected, module.stop(words[0])) {
-                (_, Some(stopped)) if stopped.reason == Stop::TooLong => {
-                    // The interpreter has no such limit.
-                    case.name.starts_with("too_many")
-                }
                 (End::Stop(code, span), stopped) => {
                     self.stops += 1;
-                    stopped.is_some_and(|s| s.reason.name() == *code && s.span == *span)
+                    // Which loop had the last round isn't noted.
+                    let is_there = |s: &Stopped| s.reason == Stop::TooLong || s.span == *span;
+                    stopped.is_some_and(|s| s.reason.name() == *code && is_there(&s))
                 }
                 (End::Words(_), Some(_)) => false,
                 (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {

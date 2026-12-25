@@ -267,6 +267,8 @@ impl<'a> Body<'a, '_> {
         let name = self.temp();
         let ty = self.cx.shapes.name(made.ret).to_owned();
         self.top += &format!("{ty} {name} = {}();\n", made.name);
+        self.loops.most = self.loops.most.saturating_add(made.loops.most);
+        self.for_constants = self.for_constants.saturating_add(made.loops.always);
         self.constants.push((made.name.clone(), name.clone()));
         Val::new(name, made.ret)
     }
@@ -325,7 +327,7 @@ impl<'a> Body<'a, '_> {
             }
             _ => self.cx.shapes.tuple(shapes.collect()),
         };
-        let texts: Vec<_> = values.iter().map(|v| v.text.as_str()).collect();
+        let texts: Vec<_> = values.iter().map(|v| self.given(v)).collect();
         let text = format!("make_{}({})", self.cx.shapes.name(shape), texts.join(", "));
         Val {
             is_data: values.iter().all(|v| v.is_data),
@@ -359,12 +361,13 @@ impl<'a> Body<'a, '_> {
         let ty = self.cx.shapes.name(shape).to_owned();
         if values.is_empty() {
             let zero = self.cx.shapes.zero(shape);
-            self.declare(&name, shape, &zero);
+            self.declare(&name, &Val::new(zero, shape));
         } else {
             self.emit(&format!("{ty} {name};"));
         }
         for (i, value) in values.iter().enumerate() {
-            self.emit(&format!("{name}.at[{i}] = {};", value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{name}.at[{i}] = {text};"));
         }
         Val::new(name, shape)
     }
@@ -614,7 +617,8 @@ impl<'a> Body<'a, '_> {
         if let Some(result) = result
             && !ends
         {
-            self.emit(&format!("{} = {};", result.text, value.text));
+            let text = self.copied(value, value.varies);
+            self.emit(&format!("{} = {text};", result.text));
         }
     }
 
@@ -635,8 +639,13 @@ impl<'a> Body<'a, '_> {
 
     /// Writes a call of a translated function.
     pub fn call_made(&mut self, made: &super::Instance, args: Vec<Val>) -> Val {
-        self.loops.rounds += made.loops.rounds;
         self.loops.vary |= made.loops.vary;
+        if made.loops.most > 0 {
+            self.last_loop = Some(self.span);
+            self.loops.most = self.loops.most.saturating_add(made.loops.most);
+            self.go_on(made.loops.unseen);
+            self.count(made.loops.always);
+        }
         let run = made.uses_run.then_some("RUN");
         let texts: Vec<_> = run
             .into_iter()

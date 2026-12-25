@@ -34,9 +34,11 @@
 //! - With CUDA, though, `float32.sin`, `exp` and `pow` give the same bits as on the processor. They take two to seven times as long as the
 //!   card's, and up to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
 //!   a `float32`. So a function whose floating-point numbers are all `float32` gives the same with CUDA, and [`is_exact_with_cuda`] finds these.
-//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
+//! - A run stops with [`Stop::TooLong`] if its loops take more than [`MOST_ROUNDS`] rounds together, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
-//!   until [`MOST_KERNEL_ROUNDS`].
+//!   until [`MOST_KERNEL_ROUNDS`]. Every round counts that has begun, also in loops in loops, in functions that are called, and in what makes a
+//!   constant list. It may be noticed up to about 2,000 rounds late. If something else stops in between, or in the same function or round,
+//!   either of the two can be what is told.
 #![forbid(unsafe_code)]
 
 mod branches;
@@ -56,8 +58,7 @@ pub use exact::is_exact_with_cuda;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
-/// How many rounds the loops of one run can take together. Loops aren't counted if their number of rounds, and that of all loops in them, is
-/// known when translating and small.
+/// How many rounds the loops of one run can take together.
 pub const MOST_ROUNDS: u32 = 65_536;
 
 /// The same for an item of a [`Kernel`], which may go through a long list.
@@ -314,12 +315,21 @@ fn translate_for(
     sight: Option<lower::Sight>,
     has_buffers: bool,
 ) -> Result<Module, Vec<Diagnostic>> {
-    let mut lower = lower::Lower::new(program, sight.is_some());
-    lower.has_buffers = has_buffers;
-    // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
-    lower.has_own = language == Language::Cuda && sight.is_none();
-    lower.hides_factors = language.can_mix_up();
-    let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+    let translated = |counts| {
+        let mut lower = lower::Lower::new(program, sight.is_some());
+        lower.has_buffers = has_buffers;
+        // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
+        lower.has_own = language == Language::Cuda && sight.is_none();
+        lower.hides_factors = language.can_mix_up();
+        lower.counts = counts;
+        let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+        (lower, functions)
+    };
+    let (mut lower, mut functions) = translated(false);
+    // Most shaders have few loops, and those need no count. Only now is that known.
+    if lower.most > rounds {
+        (lower, functions) = translated(true);
+    }
     if !lower.problems.is_empty() {
         return Err(lower.problems);
     }

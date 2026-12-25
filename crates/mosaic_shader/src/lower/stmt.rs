@@ -3,13 +3,13 @@
 use mosaic_base::Span;
 use mosaic_ir::{Expr, IntTy, Iter, LocalId, Pattern, Stmt, StmtKind};
 
-use super::body::{Body, Known, Val};
+use super::body::{Body, Known, Val, added};
 use super::expr::int;
 use super::ops::not;
 use crate::shape::Shape;
 
-/// Loops that take together at most this many rounds, as far as that is known when translating, don't count them while they run. So the
-/// compiler can still unroll them.
+/// A loop that takes at most this many rounds, with those of all loops in it, only adds them to the count. So compilers can still unroll it.
+/// After about as many, something compares the count with the limit.
 const FEW_ROUNDS: u32 = 1024;
 
 impl<'a> Body<'a, '_> {
@@ -39,10 +39,12 @@ impl<'a> Body<'a, '_> {
             StmtKind::Break => {
                 self.emit("break;");
                 self.loops.left = true;
+                self.loops.doubts += 1;
                 self.dead = true;
             }
             StmtKind::Continue => {
                 self.emit("continue;");
+                self.loops.doubts += 1;
                 self.dead = true;
             }
             StmtKind::While(cond, body) => {
@@ -81,7 +83,7 @@ impl<'a> Body<'a, '_> {
         self.data[local] = value.is_data;
         if value.is_there() && value.shape != Shape::Void {
             let name = self.name(local);
-            self.declare(&name, value.shape, &value.text);
+            self.declare(&name, value);
         }
     }
 
@@ -108,6 +110,34 @@ impl<'a> Body<'a, '_> {
         self.bind(pattern, &value);
     }
 
+    /// Counts rounds that take place now: at the start of what is around them if they always do, and here otherwise.
+    pub fn count(&mut self, rounds: u32) {
+        if self.loops.doubts == 0 && !self.dead {
+            self.loops.always = self.loops.always.saturating_add(rounds);
+        } else if rounds > 0 {
+            self.emit(added(rounds).trim_end());
+        }
+    }
+
+    /// Whether the run has stopped, also because its loops have taken too many rounds by now.
+    pub fn look(&mut self) -> String {
+        let site = self.site(None);
+        format!("mo_too_long(RUN, {site})")
+    }
+
+    /// Up to so many rounds come next that are only counted. The function ends before them if there were too many already, but it doesn't look
+    /// at that more often than it has to.
+    pub fn go_on(&mut self, rounds: u32) {
+        let mut unseen = self.loops.unseen.saturating_add(rounds);
+        if self.cx.counts && self.loops.unseen > 0 && unseen > FEW_ROUNDS {
+            let look = self.look();
+            let (leave, ..) = self.apart(Self::leave_stopped);
+            self.emit(&format!("if ({look}) {{\n{leave}}}"));
+            unseen = rounds;
+        }
+        self.loops.unseen = unseen;
+    }
+
     /// Writes a loop. `count` is its number of rounds, if known, `header` what is in the parentheses after `for`, and `last` gives the variables
     /// in it the values of the last round.
     fn repeat(
@@ -117,34 +147,58 @@ impl<'a> Body<'a, '_> {
         last: &str,
         body: impl FnOnce(&mut Self),
     ) {
-        let before = std::mem::take(&mut self.loops);
-        let (steps, ..) = self.apart(body);
-        let inside = std::mem::replace(&mut self.loops, before);
-        let all = count.and_then(|count| count.checked_mul(inside.rounds.saturating_add(1)));
-        self.loops.vary |= inside.vary || inside.left || count.is_none();
-        self.emit(&format!("for ({header}) {{"));
-        match all {
-            Some(all) if all <= FEW_ROUNDS && !inside.vary => {
-                self.loops.rounds = self.loops.rounds.saturating_add(all);
-            }
-            _ => {
-                self.loops.rounds = self.loops.rounds.saturating_add(inside.rounds);
-                let site = self.site(None);
-                // The compiler for Vulkan in NVIDIA's driver 580.159.04 ends its process with SIGILL if a loop can end at the last 2 to 4 bits
-                // of something that the loop around it counts, as in `for j in 0..<(i & 3)`. So that loop has a way through a round that goes to
-                // the last number and skips the rest: then nothing in it grows by the same number in every round.
-                let end = if inside.vary {
-                    format!("{last} continue;")
-                } else {
-                    "break;".into()
-                };
-                self.emit(&format!("if (!mo_round(RUN, {site})) {{ {end} }}"));
+        self.last_loop = Some(self.span);
+        let (steps, _, inside) = self.apart(|s| {
+            let around = std::mem::take(&mut s.loops);
+            body(s);
+            std::mem::replace(&mut s.loops, around)
+        });
+        let all = |inside: u32| {
+            count.map_or(u32::MAX, |count| {
+                count.saturating_mul(inside.saturating_add(1))
+            })
+        };
+        self.loops.most = self.loops.most.saturating_add(all(inside.most));
+        let unseen = all(inside.unseen);
+        // What every round adds.
+        let mut each = if self.cx.counts {
+            inside.always.saturating_add(1)
+        } else {
+            0
+        };
+        let mut look = String::new();
+        if inside.vary || (self.cx.counts && unseen > FEW_ROUNDS) {
+            let site = self.site(None);
+            // The compiler for Vulkan in NVIDIA's driver 580.159.04 ends its process with SIGILL if a loop can end at the last 2 to 4 bits
+            // of something that the loop around it counts, as in `for j in 0..<(i & 3)`. So that loop has a way through a round that goes to
+            // the last number and skips the rest: then nothing in it grows by the same number in every round.
+            let end = if inside.vary {
+                format!("{last} continue;")
+            } else {
+                "break;".into()
+            };
+            look = format!("if (!mo_round(RUN, {site})) {{ {end} }}\n");
+            each = each.saturating_sub(1);
+            self.loops.unseen = self.loops.unseen.max(inside.unseen);
+        } else if self.cx.counts {
+            self.go_on(unseen);
+            if !inside.left {
+                self.count(all(inside.always));
+                each = 0;
             }
         }
+        self.emit(&format!("for ({header}) {{"));
         if !self.dead {
+            self.out += &look;
+            if each > 0 {
+                self.out += &added(each);
+            }
             self.out += &steps;
         }
         self.emit("}");
+        self.loops.vary |= inside.vary || inside.left || count.is_none();
+        // It may also have ended the function.
+        self.loops.doubts += u32::from(inside.vary || inside.left);
     }
 
     fn for_each(&mut self, pattern: &'a Pattern, list: &'a Expr, body: &'a Expr) {
@@ -241,11 +295,8 @@ impl<'a> Body<'a, '_> {
         // After the greatest `int` comes nothing, so the last round has to be known before the next number.
         let start = self.pin(start);
         let more = self.temp();
-        self.declare(
-            &more,
-            Shape::Bool,
-            &format!("({} <= {})", start.text, end.text),
-        );
+        let first = format!("({} <= {})", start.text, end.text);
+        self.declare(&more, &Val::new(first, Shape::Bool));
         let one = int(1, IntTy::U32).text;
         let header = format!(
             "{kind} {k} = {}; {more}; {k} = {kind}(uint({k}) + {one})",
