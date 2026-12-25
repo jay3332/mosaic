@@ -394,7 +394,7 @@ In a program in which a view can have a `direction`, these say again on which si
 [dir=rtl] { text-align: var(--ar, right); text-align-last: var(--lr, auto) }
 ```
 
-`--al` and `--ar` are what the nearest `text_align` is in both directions, and `--ll` and `--lr` the same for the last line. Without a `text_align` anywhere they are left out, and `--ll` and `--lr` without `.justify`. A token for `text_align` that is `.start` or `.end` in one theme and something else in another one keeps the side that it has around the part, because a custom property is worked out where the theme begins.
+`--al` and `--ar` are what the nearest `text_align` is in both directions, and `--ll` and `--lr` the same for the last line. Without a `text_align` anywhere they are left out, and `--ll` and `--lr` without `.justify`. A token for `text_align` that is `.start` or `.end` in one theme and something else in another one keeps the side that it has around the part, because a custom property is worked out where the theme begins. So does one for `transform_origin`.
 
 What isn't used is left out. A program that is never shown from right to left has none of it: `left` and `right`, and `padding-left` in place of `padding-inline-start`. It can be if it has a language that is written that way, or if a test or a view sets `direction`. In every other program `direction` is a constant, so what a component does only from right to left isn't there either.
 

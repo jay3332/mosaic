@@ -205,8 +205,8 @@ component Main {
   state bold = false
   state rows = 1
   Column(gap: 4px, width: 300px) {
-    Sign(id: "usual", icon: .x, thickness: if bold { 5.0 } else { none })
-    Sign(id: "own", icon: own, thickness: if bold { 5.0 } else { none })
+    Icon(.x, id: "usual", size: 24px, when bold { set stroke_width = 5.0 })
+    Icon(own, id: "own", size: 24px, when bold { set stroke_width = 5.0 })
     Grid(
       id: "tiles",
       columns: .fit(min: 80px),
@@ -219,11 +219,6 @@ component Main {
     Button(on click => bold = !bold) { "Bold" }
     Button(on click => rows = 1 - rows) { "Rows" }
   }
-}
-component Sign {
-  property icon: IconData
-  property thickness: float? = none
-  Icon(icon, size: 24px, stroke_width: thickness)
 }
 "##;
 
