@@ -42,6 +42,8 @@ impl Compiler {
         let done = Command::new(&self.name)
             // Numbers with a point follow their standard. Vulkan 1.1 can't be asked for that without an extension, which this compiler forgets.
             .args(["-spirv", "-fspv-target-env=vulkan1.2", "-Gis"])
+            // It warns where a type isn't clear, and then often takes another one than C does.
+            .arg("-WX")
             .args(["-T", "cs_6_0", "-E", "mo_main", "-Fo"])
             .args([&to, &from])
             .output()

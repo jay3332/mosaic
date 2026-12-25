@@ -1,13 +1,13 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 11:18 UTC
+Updated: 2026-12-25 11:38 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
 - **One design out of two** is [chapter 5 of `gpu.md`](../../design/gpu.md#5-vulkan): the decisions, why, what was rejected, and five steps.
 - **Kernels run with Vulkan** (step 1), on the card and on lavapipe, compared with the interpreter: all 152 functions of `cases.mos`, lists, whole lists, stops, losses. `Compute::new()` finds the card without a window if the crate has the feature `vulkan`. `mosaic_vulkan` has the loader, cards, a device, memory, submissions and errors, and `mosaic_spirv` makes the modules.
 - **What the first runs found**: a tangent ends the compiler of the driver like a division when rounding to even is asked for; `naga` 27 asks for atomic operations in a way that isn't allowed; a large buffer that went away took the piece of memory with it that should stay; loaders of 2022 refuse the newer way to ask the validation layer about synchronization. All of this is corrected.
-- **Mesa's software before version 25 ends loops too early**: after 65,535 rounds of eight items together (`LP_MAX_TGSI_LOOP_ITERATIONS`), and says nothing. `too_many_rounds` gives something else there, with Vulkan and with OpenGL. The test leaves it out for these versions.
+- **Mesa's software before version 25 ends loops too early**: after 65,535 rounds of eight items together (`LP_MAX_TGSI_LOOP_ITERATIONS`), and says nothing. `too_many_rounds` and `too_many_masked` give something else there, with Vulkan and with OpenGL. That it is this and nothing of ours is computed: for 24 seeds with eight items each, a simulation that ends all loops after 65,535 rounds gives the same first wrong item and the same wrong number as lavapipe, and nothing wrong for the same three seeds. The tests leave out functions called `too_many…` for these versions.
 - **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes 145 ms in a quiet moment and 252 in a busy one. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
 - **Rounding to even can't be asked for everywhere**, as was planned: `RoundingModeRTE` and a division in one kernel end the compiler of the driver 580.159.04 with SIGILL.
 - **All kernels of a program share what is open of a card, and so will everything that it paints.** `speed` showed why: it has two `Compute`, and each time the card went from one `VkDevice` to the other, it needed 85 µs, so that sending a list seemed to take three times as long as with OpenGL. `Device::open` finds what is open for the same work, and opens it again if it was lost. Painting and kernels stay apart, as the design says, and now there are numbers for it, see `both.c` below.
@@ -15,7 +15,7 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **Lists get to the card without a copy** where the processor reaches all of its memory, as here. 40 MB need 2.3 ms instead of 3.5, and memory for them is there after 1 ms instead of 14 to 25. The card computes as fast with it.
 - **Results are copied once instead of twice** on their way from the card to the program, with every place for kernels: `Answer` has them as programs get them.
 - **A stopped program doesn't lose its card.** Only the time in which somebody waits counts for the ten seconds, and at most a second between two questions. On lavapipe, the random functions of seed 3 failed once with `the graphics card doesn't answer any more`. The ten seeds had been paused for 20 s in that run, which is probably why, but nobody saw when. The same seed passed three times afterwards.
-- **HLSL can be tried on a card now.** `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. By hand, `dxc` 1.10.0.5607 read all 158 functions of `processor.rs` without an error. The test itself hasn't run yet.
+- **HLSL has run on a card for the first time**, and it had a mistake. `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. A number has no type of its own in HLSL and takes that of the other operand. So `(-3) >> n` shifted zeros in from the left, because `n` is unsigned, and `a < (7 >> n)` compared without the sign. As C++ the same text was right, so `processor.rs` couldn't see it. `mosaic_shader` now writes `int(-3) >> n`. The test fails if `dxc` warns about anything.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
@@ -51,7 +51,7 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
-**Not compiled yet**, as of 11:12 UTC: the last commits, from "Share what is open of a card" on. They are the devices that are shared, lists that get to the card without a copy, results that are copied once, how a silent card is counted, and the tests for HLSL and for the choice of memory. The build waits in a queue. Everything below was run with what was there before.
+**Not compiled yet**, as of 11:38 UTC: the correction for HLSL in `mosaic_shader` with its case `shifts_of_constants`, a corrected line in `modules.rs`, and the rule that leaves out `too_many…` in one place.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 
@@ -62,12 +62,14 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 
 | What | What came out |
 | --- | --- |
-| `mosaic_vulkan`: all tests with every card, 10:49 UTC | Pass on the card and on lavapipe (Mesa 23.2.1) |
+| `mosaic_vulkan`: all 9 tests with every card, 11:22 UTC | Pass on the card and on lavapipe (Mesa 23.2.1) |
 | `mosaic_spirv`, `modules`, with `spirv-val` and `MOSAIC_SEEDS=10` | 304 kernels, the random ones of ten seeds, and 10 shaders for pictures are right. 4 of 5 tests pass. `what_modules_ask_for` expected that a kernel with a remainder isn't exact, but `mosaic_shader` computes remainders with integers. The expectation is corrected, and the test hasn't run since |
-| `mosaic_compute`: unit tests, `whole`, `painting`, `context`, 10:49 UTC | 21, 2, 1 and 3 pass, on the card and on lavapipe with Vulkan, and on the card with OpenGL |
-| `lists` | 9 of 10 pass. `where_kernels_run` fails now and then with OpenGL while the processor is busy with other things: see *For others* |
-| `functions`, all 152 functions | 50,463 runs on the card and 50,063 on lavapipe, 279 of them stop, 1,330 with arguments for which nothing is promised, all others as in the interpreter. The furthest off, in units in the last place: tangent 3,668, sine 926, cosine 725 (near their zeros), power 43, contrast 4.8, exponential 3.2 |
-| `functions`, random ones, seeds 1 to 10, 11:02 UTC | Pass on the card, each in a process of its own, also 6, 8 and 10, which ended the compiler of the driver with SIGILL before `mosaic_shader` wrote loops around loops in another way. On lavapipe nine pass, and seed 3 failed once and then passed three times, see above |
+| `mosaic_compute`: unit tests, `lists`, `whole`, `painting`, `context`, 11:22 UTC | 21, 10, 2, 1 and 3 pass, on the card and on lavapipe with Vulkan, and on the card with OpenGL |
+| `lists`, `where_kernels_run` | Failed in 2 of 4 runs around 10:50 UTC with OpenGL, while the processor was busy with other things: see *For others*. Passes since |
+| `functions`, all functions, 11:22 UTC | 52,710 runs on the card and 51,918 on lavapipe, 284 of them stop, 1,332 with arguments for which nothing is promised, all others as in the interpreter, but for `too_many_masked` on lavapipe, see above. The furthest off, in units in the last place: tangent 3,668, sine 926, cosine 725 (near their zeros), power 43, contrast 4.8, exponential 3.2 |
+| `functions`, random ones, seeds 1 to 10, 11:30 UTC | Pass on the card and on lavapipe, each in a process of its own, with 111,644 runs on each. 6, 8 and 10 ended the compiler of the driver with SIGILL before `mosaic_shader` wrote loops around loops in another way |
+| `hlsl`, all functions, 11:22 UTC | 63,200 runs on the card, all as in the interpreter. 62,800 on lavapipe, where only `too_many_masked` is wrong |
+| `hlsl`, random ones, before the correction | Seed 1 passes on both. With seed 2, `small_random13` is wrong for 19 of 400 arguments, on both |
 | `cargo check -p mosaic_vulkan -p mosaic_compute --features mosaic_compute/vulkan --target x86_64-pc-windows-gnu`, and `mosaic_compute` for `wasm32-unknown-unknown` | No error and no warning |
 
 ## How to go on
@@ -98,6 +100,7 @@ None.
 - `crates/mosaic_compute/src/job.rs` and `costs.rs`: **a kernel that was slow in one place once never goes there again.** With OpenGL, the time of a piece is that of the clock, with the compiler of the driver and every interruption of the thread in it. While the processor had other things to do, `where_kernels_run` failed 2 of 4 times for that: in one of them the card seemed to cost 23.9 µs for each item, 20 times what one thread needs, in the other 1.8 µs instead of about 0.0001. From then on 400,000 items took 0.4 to 1.5 s instead of 1 to 11 ms. It also happens to the processor: `speed` once gave `blur` to the card for 100 items, which took 69 times as long, because the first glance at one thread had been interrupted. Perhaps the least of the first two pieces should count, and a place that loses by much should get another try now and then.
 - [`architecture.md`](../../design/architecture.md), table of crates: `mosaic_vulkan`, "Vulkan: the loader, cards, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", nothing but `naga`. The first one belongs to the runtime crates below the table. `mosaic_compute` isn't in it yet either.
 - `.github/workflows/ci.yml`: `PARTS` doesn't have the two new crates. With the packages `mesa-vulkan-drivers`, `vulkan-validationlayers` and `spirv-tools` of Ubuntu, kernels would run there on lavapipe, with the layer.
+- `crates/mosaic_shader/src/lower/expr.rs`: the correction for HLSL above, one line in `shift`, which writes `int(…)` around numbers in all languages. The new case `shifts_of_constants` is in `cases.mos`.
 - `crates/mosaic_shader/tests/common/mod.rs`: `Judge` has a second switch, `near`. With Vulkan, sums and products are those of the processor, but sines and quotients are only as near as WGSL promises. `local/cuda` changes the same struct.
 - `mosaic_shader`: quotients could be exact on every card if the remainder were computed in integers and the last digit corrected. Then kernels that divide wouldn't be `nearly`. Not tried.
 - `local/cuda` changes `System` and `Shader` in `mosaic_compute/src/lib.rs`, and so does this branch: each adds a case and a field.
