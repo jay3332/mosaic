@@ -230,7 +230,6 @@ component Lists {
       label: "People",
       rows: people,
       key: p => p.name,
-      selectable: true,
       columns: [
         TableColumn(title: "Name", text: p => p.name, order: (a, b) => a.name.compare(b.name)),
         TableColumn(title: "City", text: p => p.city),
@@ -357,7 +356,6 @@ component Rows {
       items: people,
       key: p => p.name,
       name: p => p.name,
-      selectable: true,
       chosen: bind picked,
       row: p => ListRow(title: p.name, text: p.city),
     )
@@ -374,7 +372,6 @@ component Rows {
       key: n => n,
       name: n => n,
       tile: n => Card { Text(n) },
-      selectable: true,
       on select(n) => photo = n,
     )
     Text("Opened: $photo")

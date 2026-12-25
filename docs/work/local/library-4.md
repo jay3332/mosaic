@@ -27,6 +27,8 @@ The five large parts are joined too. What each one decides, and why, is in [the 
 - **Narrow windows**: `fits.patch`, brought into the components as they are now. The prover refuted 26 components of `std/ui` before, and none now. Long names end with `…`, and a word breaks only when it is longer than the place can give, between 90 and 240px. Rows of small parts go on in the next line: `Segments`, `Pagination`, `Steps`. A `Popover` scrolls, charts keep their labels inside, and there are at most four toasts. A second look painted everything old against new and found nine kinds of places that were worse than before, all corrected: the stars of a `Rating` that wrapped beside a long text, the action of a message and the label of a `MenuButton` that were cut, and labels in Chinese or with hyphens that stuck out.
 - **`font.body.longest_word(name)`** is the width at which no word of a text is broken, for a `min_width`. Four files of the library needed it, and can only share what is exported; so does everybody who builds a narrow layout.
 
+- **Whoever listens makes a list pressable.** `RowList`, `TileList` and `Table` ask `select != none`, and `selectable` is gone. `Steps` had the same property with the same trap, so it does the same. `mosaic fix` takes `selectable: true` out of old programs, wherever a component has an optional event `select`. Where the value isn't `true`, there is only a note: then `on select` has to go where nothing can be pressed. In a component with an event of its own, `on select(e) => open(e.id)` passes that on by itself, which made `EventTable` of the port of Uptime Kuma simpler.
+
 `MOS_INTERFACE` is 18 on this branch, as the board says. The shared branch has 17.
 
 ## To go on

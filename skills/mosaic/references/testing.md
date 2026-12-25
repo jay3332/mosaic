@@ -33,7 +33,7 @@ test "searches once after typing stops" {
 - `view.restart()` closes the program and opens it again. What it keeps in `storage` is still there, every `state` is new, and what you have found before is gone.
 - `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.
 - Motion is at its end at once. To look at a moment: `with { clock, motion: true }`, then `clock.advance(80ms)` and `found.shown.box`, `.opacity`, `.scale`, `.rotate`. `view.settle()` goes on until nothing moves. `drag(by: p, over: 80ms)` has a speed when it lets go.
-- The role is what a screen reader says. Not evident: a row of a `RowList(selectable: true)` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
+- The role is what a screen reader says. Not evident: a row of a `RowList` with `on select` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
 - A failing `expect` prints the whole tree with roles, names and places. So `expect false` shows what there is.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:

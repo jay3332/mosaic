@@ -68,7 +68,7 @@ export component Details {
           MenuItem(text: texts.heartbeats, icon: .heart_off, danger: true, on click => asking = .clear_beats)
         }
       }
-      EventTable(record.events.map(b => Event(monitor.id, name: monitor.name, beat: b)), shows_names: false)
+      EventTable(record.events.map(b => Event(monitor.id, name: monitor.name, beat: b)))
     }
     match asking {
       case pause => Confirm(

@@ -32,7 +32,7 @@
 | Loading after a press | `Button(busy: saving)` | |
 | Nothing there yet | `EmptyState` with the action that changes it | An empty area |
 | It failed | `ErrorNote(message: …, busy: loading, on retry => …)` | "Something went wrong" |
-| Things with a title and a line of text | `RowList` with `ListRow`, and `selectable` if one can be chosen | A `Table` |
+| Things with a title and a line of text | `RowList` with `ListRow`, and `on select` if one can be chosen | A `Table` |
 | Settings, facts about one thing (day, reference, total), or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
 | Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
 | What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
@@ -46,7 +46,7 @@
 | State of a thing | `Badge("Paid", tone: .success)`, `Dot` | Color alone |
 | A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
-| Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `selectable: true` to go back | "Step 2 of 4" alone |
+| Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `on select(i)` to go back | "Step 2 of 4" alone |
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
@@ -97,7 +97,7 @@ func tags(block: Block, usual: View) -> View = match block {
 
 **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
 
-**Lists.** A `RowList` shows many of the same, and with `selectable: true` one of them is chosen. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…)  Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
+**Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…)  Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
 
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 
@@ -127,11 +127,10 @@ component Inbox {
       name: l => l.subject,
       row: l => ListRow(title: l.from, text: l.subject),
       chosen: bind picked,
-      selectable: true,
       on select(l) => open(l),
     )
   }
 }
 ```
 
-With `selectable`, a press on a row opens it and the box chooses it. Without it, both choose. A tile has its box over its upper corner, so it begins with a picture or an icon and not with words. `examples/mail` has the whole of it, with "Undo".
+With `on select`, a press on a row opens it and the box chooses it. Without it, both choose. A tile has its box over its upper corner, so it begins with a picture or an icon and not with words. `examples/mail` has the whole of it, with "Undo".

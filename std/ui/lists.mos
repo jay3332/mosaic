@@ -204,30 +204,30 @@ export component RowList<T> {
   /// What tells an item from the others, such as its `id`. Its row keeps its state when the order changes.
   property key: (T) -> string
   /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
-  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`. Rows that lead to a page are `ListRow`s with an `href`, without `selectable`.
+  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`. Rows that lead to a page are `ListRow`s with an `href`, without `on select`.
   property row: (T) -> View
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
-  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
-  property selectable: bool = false
   /// The key of the chosen row, which stands out.
   property selected: string = ""
   /// Lets people choose several rows, with a box at the start of each. It holds their keys: `state picked: Set<string> = []`, and
-  /// `chosen: bind picked`. A press on a row still sends `select` if the list is `selectable`, and otherwise chooses it, too.
+  /// `chosen: bind picked`. A press on a row still sends `select` if the list has a handler for it, and otherwise chooses it, too.
   ///
   /// Shift and a press on a box choose all rows since the last one. The keyboard has Space, Shift with Up and Down, Control+A or Command+A for
   /// all, and Escape for none. What can be done with the chosen ones stands in a `SelectionBar`.
   ///
   /// Keys of items that are gone stay in the set. So act on the items: `items.filter(i => picked.contains(i.id))`.
   property chosen: Set<string>? = none
-  /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `selectable` and `chosen` needs it. Without it,
+  /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `chosen` and `on select` needs it. Without it,
   /// the rows are numbered.
   property name: ((T) -> Words)? = none
-  /// A row was pressed. Rows can only be pressed with `selectable: true`.
+  /// A row was pressed. Rows can only be pressed if this is handled. A button in a row still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
   consume focus
   state choosing = Choosing()
+  computed opens = select != none
+  computed pressable = opens || chosen != none
 
   /// Whether some of the items are chosen. Keys of others don't count.
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
@@ -249,9 +249,9 @@ export component RowList<T> {
       name: if let words = name { words(item) } else { "row ${i + 1}" },
       chosen: chosen.contains(key(item)),
       checked: chosen.contains(key(item)),
-      is_open: selectable && key(item) == selected,
-      selected: selectable && key(item) == selected,
-      opens: selectable,
+      is_open: opens && key(item) == selected,
+      selected: opens && key(item) == selected,
+      opens: opens,
       some: some,
       on open => select(item),
       on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: chosen, keys: keys())),
@@ -261,15 +261,15 @@ export component RowList<T> {
     ) { row(item) }
 
   ListSurface(
-    role: if selectable || chosen != none { .list_box } else { .list },
-    focus_group: if selectable || chosen != none { .vertical } else { none },
+    role: if pressable { .list_box } else { .list },
+    focus_group: if pressable { .vertical } else { none },
   ) {
     Column {
       if items.is_empty { Nothing(shown: empty) }
       for (i, item) in items.enumerated() key key(item) {
         // The same motion for both, so that the list keeps its height when some rows take the place of others.
         Column(
-          role: if selectable || chosen != none { .generic } else { .list_item },
+          role: if pressable { .generic } else { .list_item },
           enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
           exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
           animate: motion.settle,
@@ -278,7 +278,7 @@ export component RowList<T> {
           provide in_row_group = false {
             if let before = chosen {
               choice(i, item, before)
-            } else if selectable {
+            } else if opens {
               Box(
                 use RowLook(
                   pressable: true,
@@ -309,7 +309,6 @@ export component RowList<T> {
 ///   name: p => p.title,
 ///   tile: p => Image(p.source, aspect: 1.0, fit: .cover),
 ///   chosen: bind picked,
-///   selectable: true,
 ///   on select(p) => open(p),
 /// )
 /// ```
@@ -324,13 +323,12 @@ export component TileList<T> {
   property gap: px = space.md
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
-  /// Makes tiles pressable, and sends `select`. A button in a tile still does only what it does.
-  property selectable: bool = false
   /// Lets people choose several tiles, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. The box of a tile
   /// is in its upper corner. It shows itself under the pointer, on a touch screen, and as long as something is chosen.
   property chosen: Set<string>? = none
   /// What a tile is called, for assistive technology: "The lake at noon". A tile without a name in it needs that.
   property name: ((T) -> Words)? = none
+  /// A tile was pressed. Tiles can only be pressed if this is handled. A button in a tile still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
   consume focus, system
@@ -340,7 +338,8 @@ export component TileList<T> {
   /// The tile that Shift and an arrow key have just left, until something else happens.
   state left: int? = none
   state by_one = false
-  computed pressable = selectable || chosen != none
+  computed opens = select != none
+  computed pressable = opens || chosen != none
   computed narrowest = max(least, if chosen == none { 1px } else { 44px })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
@@ -394,7 +393,7 @@ export component TileList<T> {
             label: if let words = name { words(item) } else { "" },
             name: if let words = name { words(item) } else { "tile ${i + 1}" },
             chosen: if let keys_of = chosen { keys_of.contains(key(item)) } else { none },
-            opens: selectable,
+            opens: opens,
             shown: shown,
             some: some,
             on open => select(item),
@@ -725,7 +724,7 @@ component Nothing {
 
 /// One thing in a list: a picture or icon, a title, more about it, and something at the end.
 ///
-/// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
+/// Rows that can be pressed have an `href`, or stand in a `RowList` with `on select`. Then they answer to the pointer, too. A row
 /// brings its own padding.
 export component ListRow {
   /// What it is.
@@ -1072,8 +1071,6 @@ export component Table<T> {
   property row: ((T) -> View)? = none
   /// Shown when there are no rows, usually an `EmptyState`.
   property empty: View? = none
-  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
-  property selectable: bool = false
   /// The key of the chosen row, which stands out.
   property selected: string = ""
   /// Lets people choose several rows, as in a `RowList`: `chosen: bind picked`, with the keys of those that are chosen. Above the boxes is one
@@ -1083,7 +1080,7 @@ export component Table<T> {
   property sorted_by: string = ""
   /// Whether `sorted_by` begins with the greatest.
   property descending: bool = false
-  /// A row was pressed. Rows can only be pressed with `selectable: true`.
+  /// A row was pressed. Rows can only be pressed if this is handled. A button in a row still does only what it does.
   event select?(row: T)
   /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
   /// server. `order` is what `sorted_with` takes, and goes in the right direction.
@@ -1093,6 +1090,7 @@ export component Table<T> {
   /// The last one counts most. Those before it decide where that one makes no difference.
   state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
   state choosing = Choosing()
+  computed opens = select != none
 
   watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
@@ -1166,7 +1164,6 @@ export component Table<T> {
           key: key,
           row: row,
           empty: empty,
-          selectable: selectable,
           selected: selected,
           chosen: chosen,
           name: item => name(item),
@@ -1225,9 +1222,9 @@ export component Table<T> {
                 label: words(item),
                 name: name(item),
                 chosen: before.contains(key(item)),
-                is_open: selectable && key(item) == selected,
-                selected: selectable && key(item) == selected,
-                opens: selectable,
+                is_open: opens && key(item) == selected,
+                selected: opens && key(item) == selected,
+                opens: opens,
                 some: choice != .off,
                 in_table: true,
                 border_top: line_above(i),
@@ -1237,7 +1234,7 @@ export component Table<T> {
                 on all => chosen_change(with_all(keys(), before)),
                 on clear => chosen_change([]),
               ) { TableCells(item: item, columns: columns) }
-            } else if selectable {
+            } else if opens {
               TableCells(
                 item: item,
                 columns: columns,
@@ -1762,9 +1759,8 @@ test "a table that is a list can still be sorted" {
 struct Bill { id: string, client: string }
 
 component Bills {
-  property opens: bool = true
   property narrow: bool = false
-  event open(id: string)
+  event open?(id: string)
   state picked: Set<string> = []
   computed bills = [Bill("a", "Ana"), Bill("b", "Ben"), Bill("c", "Cleo"), Bill("d", "Dario")]
   Column {
@@ -1777,7 +1773,6 @@ component Bills {
         row: b => ListRow(title: b.client) {
           Button(on click => open("edit ${b.id}")) { "Edit ${b.client}" }
         },
-        selectable: opens,
         chosen: bind picked,
         on select(b) => open(b.id),
       )
@@ -1787,7 +1782,6 @@ component Bills {
         rows: bills,
         key: b => b.id,
         columns: [TableColumn("Client", text: b => b.client, order: (a, b) => a.client.compare(b.client))],
-        selectable: opens,
         chosen: bind picked,
         on select(b) => open(b.id),
       )
@@ -1796,7 +1790,7 @@ component Bills {
 }
 
 test "a box chooses a row, and a press beside it opens the row" {
-  let view = render Bills(narrow: true) at (400px, 600px)
+  let view = render Bills(narrow: true, on open(_) {}) at (400px, 600px)
   view.find(.checkbox, "Choose Ben").click()
   expect view.text.contains("chosen: Ben")
   expect view.events.is_empty
@@ -1806,7 +1800,7 @@ test "a box chooses a row, and a press beside it opens the row" {
 }
 
 test "where nothing opens, a press on a row chooses it" {
-  let view = render Bills(narrow: true, opens: false) at (400px, 600px)
+  let view = render Bills(narrow: true) at (400px, 600px)
   view.find(.option, "Cleo Edit Cleo").click()
   view.find(.option, "Ana Edit Ana").click()
   expect view.text.contains("chosen: Ana Cleo")
@@ -1815,7 +1809,7 @@ test "where nothing opens, a press on a row chooses it" {
 }
 
 test "the keys of a list in which several can be chosen" {
-  let view = render Bills(narrow: true) at (400px, 600px)
+  let view = render Bills(narrow: true, on open(_) {}) at (400px, 600px)
   view.find(.option, "Ana Edit Ana").focus()
   view.press(.space)
   view.press(.down, Modifiers(shift: true))
@@ -1834,7 +1828,7 @@ test "the keys of a list in which several can be chosen" {
 }
 
 test "a button in a row keeps its keys" {
-  let view = render Bills(narrow: true) at (400px, 600px)
+  let view = render Bills(narrow: true, on open(_) {}) at (400px, 600px)
   view.find(.button, "Edit Ben").focus()
   view.press(.space)
   expect view.events == [.open("edit b")]
@@ -1842,7 +1836,7 @@ test "a button in a row keeps its keys" {
 }
 
 test "the box above a table chooses all rows or none" {
-  let view = render Bills() at (400px, 600px)
+  let view = render Bills(on open(_) {}) at (400px, 600px)
   view.find(.checkbox, "Choose Ben").click()
   view.find(.checkbox, "Choose all").click()
   expect view.text.contains("chosen: Ana Ben Cleo Dario")
@@ -1926,8 +1920,7 @@ test "Escape in a bar lets go of what is chosen" {
 }
 
 component Album {
-  property opens: bool = true
-  event open(name: string)
+  event open?(name: string)
   state picked: Set<string> = []
   computed names = ["a", "b", "c", "d", "e", "f", "g", "h"]
   Column {
@@ -1939,7 +1932,6 @@ component Album {
       least: 100px,
       gap: space.sm,
       tile: n => Box(height: 100px, align: .center) { n },
-      selectable: opens,
       chosen: bind picked,
       on select(n) => open(n),
     )
@@ -1947,7 +1939,7 @@ component Album {
 }
 
 test "a press opens a tile, and one on its box chooses it" {
-  let view = render Album() at (340px, 600px)
+  let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.option, "b").click()
   expect view.events == [.open("b")]
   view.find(.checkbox, "Choose c").click()
@@ -1958,7 +1950,7 @@ test "a press opens a tile, and one on its box chooses it" {
 }
 
 test "where nothing opens, a press on a tile chooses it" {
-  let view = render Album(opens: false) at (340px, 600px)
+  let view = render Album() at (340px, 600px)
   view.find(.option, "b").click()
   view.find(.option, "d").click()
   expect view.text.contains("chosen: b d")
@@ -1966,7 +1958,7 @@ test "where nothing opens, a press on a tile chooses it" {
 
 test "the arrow keys go to the tile that is there on the screen" {
   // Three in a row: a b c, d e f, g h.
-  let view = render Album() at (340px, 600px)
+  let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.option, "b").focus()
   view.press(.down)
   expect view.find(.option, "e").focused
@@ -1986,7 +1978,7 @@ test "the arrow keys go to the tile that is there on the screen" {
 }
 
 test "Shift and the arrow keys choose tiles" {
-  let view = render Album() at (340px, 600px)
+  let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.option, "b").focus()
   view.press(.space)
   view.press(.down, Modifiers(shift: true))
@@ -2010,7 +2002,7 @@ test "Shift and the arrow keys choose tiles" {
 }
 
 test "Shift and Home at the first tile don't count for what comes next" {
-  let view = render Album() at (340px, 600px)
+  let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.option, "a").focus()
   view.press(.home, Modifiers(shift: true))
   view.press(.right)
@@ -2024,7 +2016,7 @@ test "Shift and Home at the first tile don't count for what comes next" {
 }
 
 test "the arrow keys lead from a box that was pressed back to the tiles" {
-  let view = render Album() at (340px, 600px)
+  let view = render Album(on open(_) {}) at (340px, 600px)
   view.find(.checkbox, "Choose b").click()
   view.press(.right, Modifiers(shift: true))
   expect view.find(.option, "b").focused
