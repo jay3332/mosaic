@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 11:54 UTC
+Updated: 2026-12-25 12:01 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -62,14 +62,15 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 
 | What | What came out |
 | --- | --- |
-| `mosaic_vulkan`: all 9 tests with every card, 11:22 UTC | Pass on the card and on lavapipe (Mesa 23.2.1) |
-| `mosaic_spirv`, `modules`, with `spirv-val` and `MOSAIC_SEEDS=10` | 304 kernels, the random ones of ten seeds, and 10 shaders for pictures are right. 4 of 5 tests pass. `what_modules_ask_for` expected that a kernel with a remainder isn't exact, but `mosaic_shader` computes remainders with integers. The expectation is corrected, and the test hasn't run since |
-| `mosaic_compute`: unit tests, `lists`, `whole`, `painting`, `context`, 11:22 UTC | 21, 10, 2, 1 and 3 pass, on the card and on lavapipe with Vulkan, and on the card with OpenGL |
+| `mosaic_vulkan`: all 9 tests with every card, 11:48 UTC | Pass on the card and on lavapipe (Mesa 23.2.1) |
+| `mosaic_spirv`, `modules`, with `spirv-val` and `MOSAIC_SEEDS=10`, 11:48 UTC | All 5 tests pass: the kernels of `cases.mos`, the random ones of ten seeds, and 10 shaders for pictures are right |
+| `mosaic_compute`: unit tests, `lists`, `whole`, `painting`, `context`, 11:48 UTC | 21, 10, 2, 1 and 3 pass, on the card and on lavapipe with Vulkan, and on the card with OpenGL |
 | `lists`, `where_kernels_run` | Failed in 2 of 4 runs around 10:50 UTC with OpenGL, while the processor was busy with other things: see *For others*. Passes since |
-| `functions`, all functions, 11:22 UTC | 52,710 runs on the card and 51,918 on lavapipe, 284 of them stop, 1,332 with arguments for which nothing is promised, all others as in the interpreter, but for `too_many_masked` on lavapipe, see above. The furthest off, in units in the last place: tangent 3,668, sine 926, cosine 725 (near their zeros), power 43, contrast 4.8, exponential 3.2 |
-| `functions`, random ones, seeds 1 to 10, 11:30 UTC | Pass on the card and on lavapipe, each in a process of its own, with 111,644 runs on each. 6, 8 and 10 ended the compiler of the driver with SIGILL before `mosaic_shader` wrote loops around loops in another way |
-| `hlsl`, all functions, 11:22 UTC | 63,200 runs on the card, all as in the interpreter. 62,800 on lavapipe, where only `too_many_masked` is wrong |
-| `hlsl`, random ones, before the correction | Seed 1 passes on both. With seed 2, `small_random13` is wrong for 19 of 400 arguments, on both |
+| `functions`, all functions, 11:50 UTC | 53,077 runs on the card and 52,277 on lavapipe, 282 of them stop, 1,352 with arguments for which nothing is promised, all others as in the interpreter. On lavapipe without `too_many…`, see above. The furthest off on the card, in units in the last place: tangent 4,275, sine 952, cosine 581 (near their zeros), power 114, exponential 18, contrast 4.8 |
+| `functions`, random ones, seeds 1 to 10, 11:57 UTC | Pass on the card and on lavapipe, each in a process of its own, with 111,644 runs on each. 6, 8 and 10 ended the compiler of the driver with SIGILL before `mosaic_shader` wrote loops around loops in another way |
+| `hlsl`, all functions, 11:50 UTC | 63,600 runs on the card and 62,800 on lavapipe, 10,523 of them stop, all as in the interpreter |
+| `hlsl`, random ones, seeds 1 to 10, 11:57 UTC | Pass on the card and on lavapipe, 240,000 runs on each. Before the correction, 7 functions of the seeds 2, 5, 7, 9 and 10 were wrong, and `dxc` had warned about the type in each of them |
+| `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute --features mosaic_compute/vulkan --target x86_64-pc-windows-gnu`, and `mosaic_compute` for `wasm32-unknown-unknown` | No error and no warning |
 
 ## How to go on
@@ -101,7 +102,7 @@ None.
 - [`architecture.md`](../../design/architecture.md), table of crates: `mosaic_vulkan`, "Vulkan: the loader, cards, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", nothing but `naga`. The first one belongs to the runtime crates below the table. `mosaic_compute` isn't in it yet either.
 - `.github/workflows/ci.yml`: `PARTS` doesn't have the two new crates. With the packages `mesa-vulkan-drivers`, `vulkan-validationlayers` and `spirv-tools` of Ubuntu, kernels would run there on lavapipe, with the layer.
 - `crates/mosaic_shader/src/lower/expr.rs`: the correction for HLSL above, one line in `shift`, which writes `int(…)` around numbers in all languages. The new case `shifts_of_constants` is in `cases.mos`.
-- `crates/mosaic_shader/tests/cases.mos`: `small_near_vectors` and `small_near_mixed` add squares now. The test was wrong for them: it allows 6 units in the last place, but `a + b * t` can be close to 0 while its parts aren't. With every step rounded as well as 32 bits can, it is up to 248 units off, more than 6 for 1 of 1,732 values and more than 16 for 1 of 5,063 (400,000 random arguments). A test compares 800 such values, so every third seed failed. One random sequence runs through all functions, so any new case can bring it up.
+- `crates/mosaic_shader/tests/cases.mos`: `small_near_vectors` and `small_near_mixed` add squares now. The test was wrong for them: it allows 6 units in the last place, but `a + b * t` can be close to 0 while its parts aren't. With every step rounded as well as 32 bits can, it is up to 248 units off, more than 6 for 1 of 1,732 values and more than 16 for 1 of 5,063 (400,000 random arguments). With the old text, `processor` failed with 8 of 30 seeds for `small_near_vectors`, and with none for the new one. One random sequence runs through all functions, so any new case can bring it up.
 - `crates/mosaic_shader/tests/common/mod.rs`: `Judge` has a second switch, `near`. With Vulkan, sums and products are those of the processor, but sines and quotients are only as near as WGSL promises. `local/cuda` changes the same struct.
 - `mosaic_shader`: quotients could be exact on every card if the remainder were computed in integers and the last digit corrected. Then kernels that divide wouldn't be `nearly`. Not tried.
 - `local/cuda` changes `System` and `Shader` in `mosaic_compute/src/lib.rs`, and so does this branch: each adds a case and a field.
