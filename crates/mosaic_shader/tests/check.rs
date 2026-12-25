@@ -3,6 +3,8 @@
 mod common;
 
 use common::{compile, find};
+use mosaic_ir::Optimize;
+use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_shader::{Language, OnStop, Pixel, Stop, check, is_exact_with_cuda, translate};
 
 #[test]
@@ -340,10 +342,29 @@ func half(a: float32) -> float32 = a * 0.5
             false,
             "it(a: float32) -> float32 = twice(float(a)).to_float32()",
         ),
+        // The first is the same number with 32 bits, and the others aren't.
         (
-            false,
+            true,
             "it(a: float32) -> float32 {\n  let b = float(a)\n  return b.to_float32()\n}",
         ),
+        (
+            false,
+            "it(a: float32) -> float32 {\n  let b = float(a) * 3.0\n  return b.to_float32()\n}",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 {\n  var b = float(a)\n  b *= 3.0\n  return b.to_float32()\n}",
+        ),
+        // Rounding once more changes nothing, but only after one step.
+        (
+            true,
+            "it(a: float32) -> float32 = (float(a) * 3.0).to_float32()",
+        ),
+        (
+            false,
+            "it(a: float32) -> float32 = (float(a) * 3.0 + 1.0).to_float32()",
+        ),
+        (false, "it(a: float32) -> int = (float(a) * 3.0).round()"),
         (false, "it(a: float) -> int = 1"),
         (false, "it(a: Place) -> float32 = a.light.red"),
         (
@@ -357,6 +378,23 @@ func half(a: float32) -> float32 = a * 0.5
         let it = find(&program, "it");
         assert_eq!(is_exact_with_cuda(&program, it), is_exact, "{func}");
     }
+}
+
+/// Release builds make shaders of what the optimizer leaves, and it puts small functions in the place of their calls.
+#[test]
+fn what_is_exact_with_cuda_stays_so_when_optimized() {
+    let source =
+        "export func it(a: float32, b: float32) -> (float32, float32, float32, bool, bool) =
+  (a.sqrt(), a.floored(), a.abs(), a.is_nan(), a.compare(b) == .less)";
+    let options = OptOptions {
+        keep_unused: true,
+        ..OptOptions::release(Optimize::Speed)
+    };
+    let program = opt(compile(source), &options);
+    let it = find(&program, "it");
+    let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
+    assert!(!module.text.contains("_sqrt("), "{}", module.text);
+    assert!(is_exact_with_cuda(&program, it), "{}", module.text);
 }
 
 /// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.
