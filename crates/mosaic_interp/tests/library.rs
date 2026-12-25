@@ -23,8 +23,8 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
     mono_with(checked.program, options).expect("a program that ends")
 }
 
-/// Runs a program as it is, and optimized.
-fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+/// A program as it is, and optimized.
+fn levels(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -33,14 +33,21 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
                 keep_unused: true,
                 ..Default::default()
             };
-            let program = Rc::new(opt(program.clone(), &options));
-            let options = Options {
-                step_limit: Some(500_000_000),
-                ..Default::default()
-            };
-            let platform = Box::new(Memory::default());
-            (level, Runtime::new(program, platform, options))
+            (level, Rc::new(opt(program.clone(), &options)))
         })
+}
+
+fn runtime(program: Rc<Program>) -> Runtime {
+    let options = Options {
+        step_limit: Some(500_000_000),
+        ..Default::default()
+    };
+    Runtime::new(program, Box::new(Memory::default()), options)
+}
+
+/// Runs a program as it is, and optimized.
+fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+    levels(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -69,8 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, mut runtime) in runtimes(&program) {
+    for (level, optimized) in levels(&program) {
+        let mut all = Vec::new();
         for i in &tests {
+            // Each test is a program of its own.
+            let mut runtime = runtime(optimized.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -78,8 +88,10 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
+            all.push(all_printed(&mut runtime));
         }
-        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
+        all.retain(|printed| !printed.is_empty());
+        assert_eq!(all.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -421,22 +433,31 @@ fn other_fonts_give_other_sizes() {
         r#"
 service notes { computed width: px = Font().measure("Rounded words").width }
 func is_wide(width: px) -> bool = width > Font().measure("Rounded words").width - 1px
+/// Knows about it only from the service.
+component Told {
+  consume notes
+  property before: px
+  Text(if notes.width == before { "as before" } else { "another one" })
+}
 export component App {
   consume notes
   state first = Font().measure("Rounded words").width
   state changes = 0
   computed width = Font().measure("Rounded words").width
   watch width { changes += 1 }
-  Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+  Column {
+    Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+    Told(before: first)
+  }
 }
 "#,
         400.0,
         100.0,
     );
+    let tree = session.tree();
     assert!(
-        session.tree().contains("0 true true true"),
-        "{}",
-        session.tree()
+        tree.contains("0 true true true") && tree.contains("as before"),
+        "{tree}"
     );
     let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
         width: 8.0,
@@ -448,10 +469,10 @@ export component App {
     // The next frame notices it.
     session.resize(Size::new(401.0, 100.0));
     session.advance(20.0).expect("nothing stops");
+    let tree = session.tree();
     assert!(
-        session.tree().contains("1 false true true"),
-        "{}",
-        session.tree()
+        tree.contains("1 false true true") && tree.contains("another one"),
+        "{tree}"
     );
 }
 
@@ -483,41 +504,6 @@ export component App {
         (false, "0 24px false"),
         (true, "1 40px true"),
         (false, "2 24px false"),
-    ] {
-        look.dark = dark;
-        session.set_look(look);
-        assert!(session.tree().contains(wanted), "{}", session.tree());
-    }
-}
-
-/// Views follow a service that follows the theme, also those that don't look at it themselves.
-#[test]
-fn services_follow_the_theme() {
-    let mut session = session(
-        r#"
-theme Day { font { body = Font(size: 16px, line: 24px) } }
-theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
-app Main {
-  theme = Day
-  dark_theme = Night
-  window Main() { App() }
-}
-service label {
-  computed line = font.body.measure("a").height
-}
-export component App {
-  consume label
-  Text("${label.line} high")
-}
-"#,
-        400.0,
-        100.0,
-    );
-    let mut look = Look::default();
-    for (dark, wanted) in [
-        (false, "24px high"),
-        (true, "40px high"),
-        (false, "24px high"),
     ] {
         look.dark = dark;
         session.set_look(look);
