@@ -1,12 +1,12 @@
 //! Programs that are running: which ones there are, and which one somebody means.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_live::{Apps, Connection, Hello, Lost, Places, apps};
+use mosaic_package::canonical;
 
 use crate::answer::{Answer, Failure};
 use crate::files::shown;
@@ -72,7 +72,7 @@ fn find(what: Option<&str>) -> Result<Connection, Failure> {
     let places = Places::usual().ok_or_else(off)?;
     let apps = apps(&places);
     let what = what.unwrap_or(".");
-    let place = fs::canonicalize(what).ok();
+    let place = canonical(Path::new(what)).ok();
     let named = match what {
         "." => "from here".to_owned(),
         what => format!("`{what}`"),
@@ -325,6 +325,8 @@ fn age(age: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn app(number: u32, name: &str, folder: &str, what: &str, seconds: u64) -> App {

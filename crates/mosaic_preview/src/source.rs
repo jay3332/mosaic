@@ -13,6 +13,7 @@ use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_interp::{Code, Trap};
 use mosaic_ir::Program;
 use mosaic_live::Hello;
+use mosaic_package::canonical;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
 use mosaic_tools::run::system::folder_for;
@@ -365,10 +366,10 @@ pub fn is_about(message: &str, service: &str) -> bool {
 /// Who the program is, for tools that look for it.
 pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
     let folder = workspace.package().folder.as_path();
-    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    let folder = canonical(folder).unwrap_or_else(|_| folder.to_owned());
     // Messages write files as they are seen from where somebody is.
     let inside = |file: FileId| {
-        let place = workspace.place(file)?.canonicalize().ok()?;
+        let place = canonical(workspace.place(file)?).ok()?;
         let inside = place.strip_prefix(&folder).ok()?;
         Some(inside.to_string_lossy().replace('\\', "/"))
     };
