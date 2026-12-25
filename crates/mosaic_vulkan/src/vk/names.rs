@@ -13,6 +13,7 @@ pub const ERROR_DEVICE_LOST: i32 = -4;
 pub const ERROR_TOO_MANY_OBJECTS: i32 = -10;
 pub const WHOLE_SIZE: u64 = 0xffffffffffffffff;
 pub const PHYSICAL_DEVICE_TYPE_CPU: i32 = 4;
+pub const DRIVER_ID_NVIDIA_PROPRIETARY: i32 = 4;
 pub const QUEUE_GRAPHICS_BIT: u32 = 1;
 pub const QUEUE_COMPUTE_BIT: u32 = 2;
 pub const MEMORY_PROPERTY_DEVICE_LOCAL_BIT: u32 = 1;

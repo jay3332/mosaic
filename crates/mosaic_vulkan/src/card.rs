@@ -1,5 +1,6 @@
 //! Vulkan itself, and the graphics cards that it knows.
 
+use std::borrow::Cow;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null;
 use std::sync::OnceLock;
@@ -132,6 +133,8 @@ pub struct Card {
     pub name: String,
     /// Whether the processor does its work.
     pub is_software: bool,
+    /// The number of its driver, for example [`vk::DRIVER_ID_NVIDIA_PROPRIETARY`]. Zero if it doesn't say.
+    pub driver: i32,
     /// The newest version of Vulkan that can be used with it, for example `(1, 3)`.
     pub version: (u32, u32),
     /// How much of everything it has.
@@ -144,6 +147,22 @@ pub struct Card {
     pub queues: Vec<vk::QueueFamilyProperties>,
     pub(crate) memory: vk::PhysicalDeviceMemoryProperties,
     pub(crate) extensions: Vec<String>,
+}
+
+/// The same module without barriers for memory.
+fn without_barriers(spirv: &[u32]) -> Vec<u32> {
+    const BARRIER: u32 = 3 << 16 | 225;
+    let mut out = Vec::with_capacity(spirv.len());
+    // First there are five words about the module. The upper half of the first word of an instruction is its length.
+    let (mut length, mut rest) = (5, spirv);
+    while let Some((instruction, more)) = rest.split_at_checked(length) {
+        if instruction[0] != BARRIER {
+            out.extend(instruction);
+        }
+        let Some(next) = more.first() else { break };
+        (length, rest) = ((next >> 16).max(1) as usize, more);
+    }
+    out
 }
 
 /// How to ask for what a card promises about numbers, before Vulkan 1.2.
@@ -210,14 +229,15 @@ impl Card {
             floats = Default::default();
         }
         floats.p_next = std::ptr::null_mut();
-        let driver = match (text(&driver.driver_name), text(&driver.driver_info)) {
+        let version = match (text(&driver.driver_name), text(&driver.driver_info)) {
             (name, _) if name.is_empty() => format!("driver {:#x}", about.driver_version),
             (name, version) => format!("{name} {version}"),
         };
         Ok(Self {
             handle,
-            name: format!("{}, {driver}", text(&about.device_name)),
+            name: format!("{}, {version}", text(&about.device_name)),
             is_software: about.device_type == vk::PHYSICAL_DEVICE_TYPE_CPU,
+            driver: driver.driver_id,
             version: (newest >> 22, newest >> 12 & 0x3ff),
             limits: about.limits,
             most_memory: sizes.max_memory_allocation_size,
@@ -238,10 +258,45 @@ impl Card {
         only.or_else(|| flags().position(able)).map(|i| i as u32)
     }
 
+    /// A module of `mosaic_spirv` as this card should get it.
+    ///
+    /// Those have barriers in their branches, because the compiler of NVIDIA computes wrong numbers without them. Others would only be slower.
+    pub fn module<'a>(&self, spirv: &'a [u32]) -> Cow<'a, [u32]> {
+        match self.driver {
+            // This one, and drivers that don't say what they are.
+            vk::DRIVER_ID_NVIDIA_PROPRIETARY | 0 => spirv.into(),
+            _ => without_barriers(spirv).into(),
+        }
+    }
+
     /// Whether it has an extension.
     pub fn has(&self, extension: &CStr) -> bool {
         self.extensions
             .iter()
             .any(|name| name.as_bytes() == extension.to_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modules_without_barriers() {
+        const HEAD: [u32; 5] = [0x0723_0203, 0x0001_0300, 0, 9, 0];
+        const BARRIER: [u32; 3] = [3 << 16 | 225, 7, 8];
+        // The number of a barrier can also stand inside of another instruction.
+        const OTHERS: [&[u32]; 3] = [
+            &[2 << 16 | 248, 5],
+            &[1 << 16 | 253],
+            &[3 << 16 | 62, 1, BARRIER[0]],
+        ];
+        let [first, second, third] = OTHERS;
+        let without = [&HEAD, first, second, third].concat();
+        let with = [&HEAD, &BARRIER, first, &BARRIER, second, third, &BARRIER].concat();
+        assert_eq!(without_barriers(&with), without);
+        assert_eq!(without_barriers(&without), without);
+        assert_eq!(without_barriers(&HEAD), HEAD);
+        assert_eq!(without_barriers(&[]), [0; 0]);
     }
 }

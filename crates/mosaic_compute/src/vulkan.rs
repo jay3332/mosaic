@@ -374,9 +374,10 @@ impl Vulkan {
         kernel: &mut Kernel,
     ) -> Result<(), Error> {
         let (vk, device) = (&self.device.vk, self.device.handle);
+        let spirv = self.device.card.module(&shader.spirv);
         let code = vk::ShaderModuleCreateInfo {
-            code_size: size_of_val(&*shader.spirv),
-            p_code: shader.spirv.as_ptr(),
+            code_size: size_of_val(&*spirv),
+            p_code: spirv.as_ptr(),
             ..Default::default()
         };
         // The numbers, the item that stopped, the results, and the lists.
