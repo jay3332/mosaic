@@ -15,7 +15,7 @@ use mosaic_ir::{
 };
 
 use super::element::{self, Element};
-use crate::css::{self, Css, Meaning, ViewCss, ViewId};
+use crate::css::{self, Css, Meaning, Times, ViewCss, ViewId};
 use crate::{Entry, Options};
 
 define_index! {
@@ -68,8 +68,8 @@ pub(in crate::code) enum What {
 #[derive(Clone, Copy, Debug)]
 struct Item {
     what: What,
-    /// It is there whenever what is around it is.
-    always: bool,
+    /// How often it is in what is around it.
+    times: Times,
 }
 
 /// Everything about the views of a program.
@@ -290,13 +290,13 @@ impl<'p> Plan<'p> {
         self.loose = self.find_loose();
         for comp in self.comps.clone() {
             if let Some(block) = self.program.comps[comp].blocks.raw.first() {
-                let items = self.items(comp, &block.views, true);
+                let items = self.items(comp, &block.views, Times::Once);
                 self.roots.insert(comp, items);
             }
         }
         for id in self.nodes.indices() {
             let (comp, node) = (self.nodes[id].comp, self.nodes[id].node);
-            self.nodes[id].children = self.items(comp, &node.children, true);
+            self.nodes[id].children = self.items(comp, &node.children, Times::Once);
         }
         for (id, usage) in self.uses.iter_enumerated() {
             if usage.outer.is_none() {
@@ -357,7 +357,7 @@ impl<'p> Plan<'p> {
                 (_, ViewSource::Use(id)) => out.push(What::Use(id)),
                 (Some(comp), ViewSource::Block(id)) => {
                     let views = &self.program.comps[comp].blocks[id].views;
-                    out.extend(self.items(comp, views, false).iter().map(|item| item.what));
+                    out.extend(self.items(comp, views, Times::Any).iter().map(|item| item.what));
                 }
                 (None, ViewSource::Block(_)) => {}
             }
@@ -370,9 +370,9 @@ impl<'p> Plan<'p> {
     }
 
     /// What can be where these views are written.
-    fn items(&self, comp: CompId, views: &'p [View], always: bool) -> Vec<Item> {
+    fn items(&self, comp: CompId, views: &'p [View], times: Times) -> Vec<Item> {
         let mut out = Vec::new();
-        self.add_items(comp, views, always, &mut HashSet::new(), &mut out);
+        self.add_items(comp, views, times, &mut HashSet::new(), &mut out);
         out
     }
 
@@ -380,7 +380,7 @@ impl<'p> Plan<'p> {
         &self,
         comp: CompId,
         views: &'p [View],
-        always: bool,
+        times: Times,
         seen: &mut HashSet<(CompId, CellId)>,
         out: &mut Vec<Item>,
     ) {
@@ -389,25 +389,25 @@ impl<'p> Plan<'p> {
             match view {
                 View::Node(node) => out.push(Item {
                     what: What::Node(self.node_at(node)),
-                    always,
+                    times,
                 }),
                 View::Comp(usage) => out.push(Item {
                     what: What::Use(self.use_at(usage)),
-                    always,
+                    times,
                 }),
                 View::If { then, or_else, .. } => {
                     for id in [Some(*then), *or_else].into_iter().flatten() {
-                        self.add_items(comp, block(id), false, seen, out);
+                        self.add_items(comp, block(id), times.or_not(), seen, out);
                     }
                 }
                 View::Match { arms, .. } => {
                     for arm in arms {
-                        self.add_items(comp, block(arm.body), false, seen, out);
+                        self.add_items(comp, block(arm.body), times.or_not(), seen, out);
                     }
                 }
-                View::For { body, .. } => self.add_items(comp, block(*body), false, seen, out),
+                View::For { body, .. } => self.add_items(comp, block(*body), Times::Any, seen, out),
                 View::ProvideContext { body, .. } | View::ProvideService { body, .. } => {
-                    self.add_items(comp, block(*body), always, seen, out);
+                    self.add_items(comp, block(*body), times, seen, out);
                 }
                 View::Slot { value, .. } => self.add_values(comp, &value.expr, seen, out),
             }
@@ -424,12 +424,12 @@ impl<'p> Plan<'p> {
     ) {
         let one = |what| Item {
             what,
-            always: false,
+            times: Times::Any,
         };
         match &value.kind {
             ExprKind::ViewBlock(id) => {
                 let views = &self.program.comps[comp].blocks[*id].views;
-                self.add_items(comp, views, false, seen, out);
+                self.add_items(comp, views, Times::Any, seen, out);
             }
             ExprKind::MakeView(usage) => {
                 if let Some(id) = self.uses_at.get(&address(&**usage)) {
@@ -488,7 +488,7 @@ impl<'p> Plan<'p> {
         let Some(block) = self.program.comps[comp].blocks.raw.first() else {
             return Vec::new();
         };
-        self.items(comp, &block.views, false)
+        self.items(comp, &block.views, Times::Any)
     }
 
     /// `router.view`
@@ -676,8 +676,14 @@ impl<'p> Plan<'p> {
         for id in self.nodes.indices() {
             let parent = self.nodes[id].view;
             for item in &self.nodes[id].children {
-                for view in self.views_of(item.what) {
-                    sheet.put(parent, view, item.always);
+                let views = self.views_of(item.what);
+                // The root of a component can be one of several.
+                let times = match views.len() {
+                    1 => item.times,
+                    _ => item.times.or_not(),
+                };
+                for view in views {
+                    sheet.put(parent, view, times);
                 }
             }
         }
@@ -814,7 +820,7 @@ impl<'p> Plan<'p> {
         let mut comp = comp;
         for _ in 0..self.comps.len() + 1 {
             match self.roots.get(&comp).map(Vec::as_slice) {
-                Some([Item { what, always: true }]) => match what {
+                Some([Item { what, times: Times::Once }]) => match what {
                     What::Node(_) => return true,
                     What::Use(id) => comp = self.uses[*id].usage.comp,
                     What::Text => return false,

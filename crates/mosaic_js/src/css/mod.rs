@@ -75,6 +75,7 @@ pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;
 pub use view::{Meaning, ViewId};
+pub use web::Times;
 pub use when::What;
 
 pub(crate) use motion::motion_script;
@@ -188,15 +189,14 @@ impl<'p> Css<'p> {
         })
     }
 
-    /// Says that `child` can be directly in `parent`, and `always` that it is there exactly once whenever the other one is. The children of a root are those of
-    /// all that calls make of it.
-    pub fn put(&mut self, parent: ViewId, child: ViewId, always: bool) {
+    /// Says that `child` can be directly in `parent`, and how often. The children of a root are those of all that calls make of it.
+    pub fn put(&mut self, parent: ViewId, child: ViewId, times: Times) {
         let children = self.children.entry(self.views[parent].node).or_default();
         match children.iter_mut().find(|c| c.view == child) {
-            Some(old) => old.always = false,
+            Some(old) => old.times = Times::Any,
             None => children.push(Child {
                 view: child,
-                always,
+                times,
             }),
         }
     }

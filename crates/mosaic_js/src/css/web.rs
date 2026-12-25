@@ -21,8 +21,28 @@ use super::when::{When, together};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
-    /// It is there exactly once whenever the other one is.
-    pub always: bool,
+    pub times: Times,
+}
+
+/// How often a view is directly in another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Times {
+    /// Exactly once whenever the other one is there.
+    Once,
+    /// Once, or not at all.
+    AtMostOnce,
+    /// As often as it likes.
+    Any,
+}
+
+impl Times {
+    /// The same for something that may be left out.
+    pub const fn or_not(self) -> Self {
+        match self {
+            Self::Once | Self::AtMostOnce => Self::AtMostOnce,
+            Self::Any => Self::Any,
+        }
+    }
 }
 
 /// A fact about children: how it is read and set, and what a block with it says.
@@ -361,7 +381,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     let has_theme = self.has_theme(self.node(child.view));
                     for (when, all) in does.0.iter().zip(&mut content.0) {
                         let Some(seen) =
-                            when.seen_around(marker, child.always, has_theme, &asks_itself)
+                            when.seen_around(marker, child.times, has_theme, &asks_itself)
                         else {
                             let comp = when.facts().find_map(|fact| match fact {
                                 super::when::Fact::Container(comp, _) => Some(CompId(*comp)),
@@ -642,7 +662,7 @@ impl<'a, 'p> Web<'a, 'p> {
                 children.len() > 1
                     || children
                         .iter()
-                        .any(|child| !child.always || self.can(child.view, &props, &is_placed))
+                        .any(|child| child.times != Times::Once || self.can(child.view, &props, &is_placed))
                     || by_height()
                     || by_width()
             }
@@ -677,7 +697,7 @@ impl<'a, 'p> Web<'a, 'p> {
             |state: &State<'_, 'p>| pads.iter().any(|pad| !state.length(*pad).is_zero());
         let is_around = axis == Axis::Vertical
             && !self.group_can(node, &pads, &is_padded)
-            && matches!(children, [child] if child.always && self.can_be_content(child.view));
+            && matches!(children, [child] if child.times == Times::Once && self.can_be_content(child.view));
         match (is_short, is_around) {
             (true, true) => Form::Around2,
             (true, false) => Form::Scroll2,
@@ -768,7 +788,7 @@ impl<'a, 'p> Web<'a, 'p> {
             if !self.can(child.view, SIZE, &fills) {
                 continue;
             }
-            count += if child.always { 1 } else { 2 };
+            count += if child.times == Times::Once { 1 } else { 2 };
             let takes_less = |state: &State<'_, 'p>| {
                 let weight = match state.size(PropId::Height) {
                     _ if state.is_positive(PropId::Fill) => state.number(PropId::Fill),

@@ -6,6 +6,7 @@ use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
 
 use super::slot::Test;
+use super::web::Times;
 
 /// A view by number, with what calls add to it: a call of a component is a view of its own.
 pub(crate) type Marker = u32;
@@ -34,7 +35,7 @@ pub(crate) enum Fact {
     /// A class that the program switches on in the view, because this is true for one of its values.
     Switch(Switch),
     /// This view is directly in it, and all of this is true for that one.
-    Content(Marker, All),
+    Content(Marker, Times, All),
     /// It is directly in this view, for which all of this is true.
     Parent(Marker, All),
 }
@@ -188,12 +189,12 @@ impl When {
         out
     }
 
-    /// The same as the view around sees it. `is_there` says that this view always is. `None` if the one around would have to ask for its own width,
+    /// The same as the view around sees it. `times` says how often this view is in it. `None` if the one around would have to ask for its own width,
     /// which `asks_itself` tells. `has_theme` says that this view can have another theme than the one around.
     pub fn seen_around(
         &self,
         this: Marker,
-        is_there: bool,
+        times: Times,
         has_theme: bool,
         asks_itself: &dyn Fn(Marker) -> bool,
     ) -> Option<Self> {
@@ -209,9 +210,9 @@ impl When {
             if depth(&inside) > DEEPEST {
                 continue;
             }
-            if !is_there || !inside.is_empty() {
+            if times != Times::Once || !inside.is_empty() {
                 around.push(Term {
-                    fact: Fact::Content(this, inside),
+                    fact: Fact::Content(this, times, inside),
                     holds: true,
                 });
             }
@@ -244,7 +245,7 @@ const DEEPEST: usize = 6;
 
 fn depth(all: &All) -> usize {
     let deeper = |term: &Term| match &term.fact {
-        Fact::Content(_, all) => 1 + depth(all),
+        Fact::Content(_, _, all) => 1 + depth(all),
         _ => 0,
     };
     all.iter().map(deeper).max().unwrap_or(0)
@@ -394,6 +395,22 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
             return;
         }
     }
+    if let Fact::Content(view, times, inside) = &term.fact
+        && *times != Times::Any
+    {
+        // A view that is there once at most isn't there in one way and in another.
+        let is_other = |t: &Term| match &t.fact {
+            Fact::Content(other, _, there) => other == view && contradict(there, inside),
+            _ => false,
+        };
+        let is_there = |t: &Term| t.holds && is_other(t);
+        match (all.iter().any(is_there), term.holds) {
+            (true, true) => return,
+            (true, false) => return out.add(all),
+            (false, true) => all.retain(|t| !is_other(t)),
+            (false, false) => {}
+        }
+    }
     match all.iter().find(|t| t.fact == term.fact) {
         Some(t) if t.holds != term.holds => {}
         Some(_) => out.add(all),
@@ -403,6 +420,12 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
             out.add(all);
         }
     }
+}
+
+/// Whether two lists can't hold for the same view, because one says the opposite of something in the other.
+fn contradict(a: &All, b: &All) -> bool {
+    let is_opposite = |x: &Term, y: &Term| x.holds != y.holds && x.fact == y.fact;
+    a.iter().any(|x| b.iter().any(|y| is_opposite(x, y)))
 }
 
 /// Whether a class can't be on because another one for the same value is.
@@ -524,24 +547,24 @@ mod tests {
         let inner = vec![of(Fact::State(Interaction::Hovered))];
         // What is true everywhere stays outside.
         let nothing = |_| false;
-        let seen = hovered.and(&small).seen_around(7, true, false, &nothing);
+        let seen = hovered.and(&small).seen_around(7, Times::Once, false, &nothing);
         let expected = [
             Fact::CanHover,
             Fact::Window(Widths {
                 from: 0.0,
                 below: 600.0,
             }),
-            Fact::Content(7, inner),
+            Fact::Content(7, Times::Once, inner),
         ];
         assert_eq!(seen, Some(When(vec![expected.map(of).into()])));
         // Something that isn't always there is a condition by itself.
         assert_eq!(
-            When::always().seen_around(7, true, false, &nothing),
+            When::always().seen_around(7, Times::Once, false, &nothing),
             Some(When::always())
         );
-        let there = When::fact(Fact::Content(7, vec![]));
+        let there = When::fact(Fact::Content(7, Times::Any, vec![]));
         assert_eq!(
-            When::always().seen_around(7, false, false, &nothing),
+            When::always().seen_around(7, Times::Any, false, &nothing),
             Some(there)
         );
         // An element can't ask for its own width.
@@ -552,8 +575,23 @@ mod tests {
                 below: 600.0,
             },
         ));
-        assert_eq!(narrow.seen_around(7, true, false, &|c| c == 1), None);
-        assert!(narrow.seen_around(7, true, false, &|c| c == 2).is_some());
+        assert_eq!(narrow.seen_around(7, Times::Once, false, &|c| c == 1), None);
+        assert!(narrow.seen_around(7, Times::Once, false, &|c| c == 2).is_some());
+    }
+
+    #[test]
+    fn a_view_is_there_in_one_way() {
+        let of = |holds, times| {
+            let fact = Fact::State(Interaction::Pressed);
+            When::fact(Fact::Content(7, times, vec![Term { fact, holds }]))
+        };
+        let (pressed, not_pressed) = (of(true, Times::AtMostOnce), of(false, Times::AtMostOnce));
+        assert!(pressed.clone().and(&not_pressed).is_never());
+        assert_eq!(pressed.clone().and(&not_pressed.not()), pressed);
+        assert_eq!(not_pressed.not().and(&pressed), pressed);
+        // One can be pressed and another one not.
+        let (pressed, not_pressed) = (of(true, Times::Any), of(false, Times::Any));
+        assert_eq!(pressed.and(&not_pressed).0[0].len(), 2);
     }
 
     #[test]
