@@ -31,18 +31,21 @@ fn pass(time: f64) {
     }
 }
 
-/// Lets the time pass that the processor takes for some items.
-pub(crate) fn work(items: usize, threads: usize) {
+/// Lets the time pass that the processor takes for some items, and gives how many threads really compute them: one if the time is made up, because
+/// starting others takes longer than these few items.
+pub(crate) fn work(items: usize, threads: usize) -> usize {
     let (each, times) = SPEED.get();
     let time = items as f64 * each;
-    if time > 0.0 {
-        // Threads need a moment to start.
-        pass(if threads > 1 {
-            60_000.0 + time / times
-        } else {
-            time
-        });
+    if time == 0.0 {
+        return threads;
     }
+    // Threads need a moment to start.
+    pass(if threads > 1 {
+        60_000.0 + time / times
+    } else {
+        time
+    });
+    1
 }
 
 /// What happens to the card, from outside.
@@ -906,8 +909,8 @@ fn long_list_with(
     (fate.longest(), all / 1e6)
 }
 
-/// How often programs ask, in nanoseconds: they wait, do nothing else, paint 144, 60 or 30 pictures in a second, or are slow.
-const RESTS: [f64; 7] = [0.0, 2e4, 1e6, 7e6, 16.7e6, 33.3e6, 100e6];
+/// How often programs ask, in nanoseconds: they wait, do nothing else, paint 240, 144, 60 or 30 pictures in a second, or are slow.
+const RESTS: [f64; 8] = [0.0, 2e4, 1e6, 4e6, 7e6, 16.7e6, 33.3e6, 100e6];
 
 /// A card that says how long it works gets pieces of 6 ms, however often it is asked.
 #[test]

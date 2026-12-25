@@ -77,14 +77,14 @@ impl Flight {
             return;
         }
         // What each item costs beyond the smallest piece. If that is hardly anything, it is only clear that it isn't more.
-        let start = self.pace.start.known;
+        let [start, limit] = [self.pace.start, self.pace.limit].map(|time| time.guess());
         let beyond = (items - step) as f64;
-        let least = if least < 1.25 * start {
+        let least = if least < 1.25 * limit {
             0.0
         } else {
-            least - start
+            least - limit
         };
-        let most = (most - start).max(start / 4.0);
+        let most = (most - start).max(limit / 4.0);
         cost.there(least / beyond, most / beyond);
     }
 }
@@ -397,15 +397,28 @@ impl Job {
         let key = kernel.key;
         let mut cost = all.costs.get(key);
         let step = all.card()?.step();
-        // What is done: how many items the last piece had, and how many were done since the last look without a word about their time.
-        let (look, on_its_way) = (clock(), flight.pieces.len());
+        // What is done: how many items the last piece had, and how many pieces and items there were without a word about their time.
+        let on_its_way = flight.pieces.len();
         let mut is_full = false;
-        let (mut last, mut silent) = (0, 0);
+        let (mut last, mut silent) = (0, (0, 0));
+        // When the last of them was seen to be done, and when the next one wasn't.
+        let (mut done, mut not_done) = (0.0, None);
         while let Some((ticket, count, _)) = flight.pieces.front().copied() {
             is_full = flight.pieces.len() == AT_ONCE || flight.next == self.items;
-            let Some(answer) = all.card()?.answer(ticket, wait && is_full)? else {
+            let mut look = clock();
+            let mut answer = all.card()?.answer(ticket, false)?;
+            if answer.is_none() && wait && is_full {
+                answer = all.card()?.answer(ticket, true)?;
+                look = clock();
+                if answer.is_some() {
+                    flight.looks.not_done(look);
+                }
+            }
+            let Some(answer) = answer else {
+                not_done = Some(look);
                 break;
             };
+            done = clock();
             flight.pieces.pop_front();
             is_full = false;
             last = count;
@@ -423,21 +436,26 @@ impl Job {
             }
             match answer.time {
                 Some(time) => flight.learn(&mut cost, count, step, time, time),
-                None => silent += count,
+                None => silent = (silent.0 + 1, silent.1 + count),
             }
         }
-        if flight.pieces.len() < on_its_way {
+        let pieces = on_its_way - flight.pieces.len();
+        if pieces > 0 {
             let next = flight.pieces.front().map_or(0.0, |(.., start)| *start);
-            let (least, most) = flight.looks.done(clock(), next);
-            if silent > 0 {
-                flight.learn(&mut cost, silent, step, least, most);
+            let (least, most) = flight.looks.done(done, next);
+            if silent.0 == pieces {
+                // Nobody knows more than how long they took on average.
+                let [least, most] = [least, most].map(|time| time / pieces as f64);
+                flight.learn(&mut cost, silent.1 / pieces, step, least, most);
             }
             all.costs.set(key, cost);
             if let Some(known) = all.pace(key) {
                 *known = flight.pace.clone();
             }
         }
-        flight.looks.not_done(look);
+        if let Some(look) = not_done {
+            flight.looks.not_done(look);
+        }
         if is_full {
             return Ok(false);
         }
@@ -474,7 +492,8 @@ impl Job {
             let rest = flight.pace.start.guess() + left as f64 * cost.card.guess();
             let is_slow = last > step && rest > flight.here;
             // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
-            let is_stuck = silent > 0 && most <= last && cost.processor(most, all.threads) < PIECE;
+            let is_stuck =
+                silent.0 > 0 && most <= last && cost.processor(most, all.threads) < PIECE;
             if is_slow || is_stuck {
                 // Nothing is wrong with the card, so nobody has to be told.
                 self.fall_back();

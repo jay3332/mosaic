@@ -3,6 +3,7 @@
 //! A piece can't be interrupted, so its size has to be right before it starts. It follows from how long the pieces before took. Most cards say that
 //! themselves. With the others there are only the moments at which somebody looked: work that is done now ended at some time since the last look, and
 //! the next one began then. That gives two times, and the right one is between them. Taking a time that is too short would make the next piece too long.
+//! If a program waits, both are the same, because it goes on as soon as the work is done.
 //!
 //! A card does many items at the same time, so some of them take as long as one. A larger piece never takes longer for each item than a smaller one did,
 //! if the items are alike, but it may take a thousand times less.
@@ -26,8 +27,9 @@ pub(crate) struct Pace {
     most: f64,
     /// How long the smallest piece took that there can be. A piece takes as long as its longest item, so others don't take much less.
     floor: f64,
-    /// The same for deciding where a list goes, where a busy moment of the card must change little.
+    /// The same for deciding where a list goes, where a busy moment of the card must change little. It is between these two.
     pub start: Time,
+    pub limit: Time,
     /// The numbers that all items of the last list got.
     same: Vec<u32>,
 }
@@ -40,6 +42,7 @@ impl Default for Pace {
             most: f64::INFINITY,
             floor: 0.0,
             start: Time::default(),
+            limit: Time::default(),
             same: Vec::new(),
         }
     }
@@ -66,7 +69,9 @@ impl Pace {
         let floor = if is_smallest { least } else { 0.0 };
         self.floor = self.floor.min(most).max(floor);
         self.start.learn(floor);
+        self.limit.learn(if is_smallest { most } else { 0.0 });
         self.start.at_most(most);
+        self.limit.at_most(most);
         let [first, last] = [least, most].map(|time| time / items as f64);
         // What was known before still holds if it fits. But a larger piece may have taken less for each item, and something else may have kept the card
         // busy, so the least time has to be seen again and again.
@@ -117,7 +122,7 @@ impl Looks {
         times
     }
 
-    /// The first piece wasn't done at `now`.
+    /// The first piece wasn't done at `now`, or only just then.
     pub fn not_done(&mut self, now: f64) {
         self.last = now;
     }
@@ -193,7 +198,24 @@ mod tests {
         // Nobody knows more than that it was no longer.
         pace = Pace::default();
         pace.learn(64, true, 0.0, 16e6);
-        assert_eq!(pace.start, Time::default());
+        assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 16e6));
+        pace.learn(1000, false, 0.0, 9e6);
+        assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 9e6));
+    }
+
+    /// Whoever waits knows when each piece was done, and so how long it took.
+    #[test]
+    fn waiting_gives_one_time() {
+        let mut looks = Looks::default();
+        looks.start(100.0);
+        looks.not_done(150.0);
+        looks.not_done(1100.0);
+        assert_eq!(looks.done(1100.0, 120.0), (1000.0, 1000.0));
+        looks.not_done(1200.0);
+        looks.not_done(1500.0);
+        assert_eq!(looks.done(1500.0, 1210.0), (400.0, 400.0));
+        // This one was done before somebody asked.
+        assert_eq!(looks.done(1800.0, 0.0), (0.0, 300.0));
     }
 
     /// Two pieces that are done at the same look: neither took nearly no time.
