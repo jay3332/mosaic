@@ -13,17 +13,18 @@ export class Signature {
   #card;
   #heard;
   #turn = 0;
-  /** What is shown, so that nothing is said twice. */ #shown = '';
+  /** What is shown, and where the caret was. @type {{ name: string, label: string, parameters: any[], now: any, first?: HTMLElement, at: number } | undefined} */ #shown;
   /** Where the card is: it stays there while the caret is in the same line. */ #line = -1;
   #left = 0;
   #isAsking = false;
+  /** Where the caret was in the last question. */ #caret = -1;
 
   /**
    * @param {Editor} editor
    * @param {HTMLElement} card
    * @param {object} heard
    * @param {(method: string, params: object) => Promise<any>} heard.ask
-   * @param {() => boolean} heard.isBelow Whether what is above the line is taken.
+   * @param {() => 'above' | 'below' | undefined} heard.taken On which side of the line there is a list.
    */
   constructor(editor, card, heard) {
     this.#editor = editor;
@@ -45,18 +46,18 @@ export class Signature {
   }
   /** The caret is somewhere else. */
   follow() {
-    if (this.isShown) this.open();
+    if (this.isShown && this.#editor.selection.start !== this.#caret) this.open();
   }
 
   /** Shows it if there is one. @param {boolean} [isWanted] Somebody has asked for it. */
   open(isWanted) {
-    if (isWanted) this.#shown = '';
+    if (isWanted) this.#shown = undefined;
     // A letter and the caret behind it are one question.
     if (this.#isAsking) return;
     this.#isAsking = true;
     queueMicrotask(async () => {
       this.#isAsking = false;
-      const editor = this.#editor, turn = ++this.#turn, { start } = editor.selection, answer = await this.#heard.ask('textDocument/signatureHelp', { position: editor.positionOf(start) });
+      const editor = this.#editor, turn = ++this.#turn, start = this.#caret = editor.selection.start, answer = await this.#heard.ask('textDocument/signatureHelp', { position: editor.positionOf(start) });
       if (turn !== this.#turn) return;
       const signature = answer?.signatures?.[answer.activeSignature ?? 0];
       if (signature && editor.isFocused) this.#show(signature, signature.activeParameter ?? answer.activeParameter ?? -1, start);
@@ -69,27 +70,25 @@ export class Signature {
 
   /** @param {any} signature @param {number} active @param {number} at */
   #show({ label, parameters = [], documentation }, active, at) {
-    const card = this.#card, editor = this.#editor, line = editor.lineAt(at), now = parameters[active], name = `${label} ${active}`;
-    if (name !== this.#shown) {
-      const isLong = label.length > SHORT, nodes = /** @type {(string | Node)[]} */ ([]);
-      let from = 0;
-      for (const { label: place } of parameters) {
-        const [start, end] = typeof place === 'string' ? [label.indexOf(place, from), label.indexOf(place, from) + place.length] : place, text = label.slice(start, end);
-        nodes.push(label.slice(from, start), place === now?.label ? make('strong', {}, text) : make('span', {}, isLong ? text.split(':', 1)[0] : text));
-        from = end;
-      }
-      nodes.push(label.slice(from));
-      const [first] = written(textIn(now ? now.documentation : documentation));
-      card.replaceChildren(make('p.call', {}, nodes), first ?? '');
-      card.hidden = false;
-      // Everybody else has read the function's name in the text.
-      say(`${now ? label.slice(...now.label) : label}. ${first?.textContent ?? ''}`);
-      this.#shown = name;
-    }
-    card.hidden = false;
-    const { left, top, bottom } = editor.rectOf(at);
+    const now = parameters[active], name = `${label} ${active}`, [first] = written(textIn(now ? now.documentation : documentation)), isNew = name !== this.#shown?.name;
+    this.#shown = { name, label, parameters, now, first, at };
+    // Everybody else has read the function's name in the text.
+    if (isNew) say(`${now ? label.slice(...now.label) : label}. ${first?.textContent ?? ''}`);
+    this.place();
+  }
+
+  /** Shows what there is room for, on the side of the line where no list is. */
+  place() {
+    if (!this.#shown) return;
+    const card = this.#card, editor = this.#editor, { label, parameters, now, first, at } = this.#shown, line = editor.lineAt(at), { left, top, bottom } = editor.rectOf(at), taken = this.#heard.taken();
     if (line !== this.#line) this.#line = line, this.#left = left;
-    putNear(card, { left: this.#left - 12, top, bottom }, !this.#heard.isBelow());
+    const where = { left: this.#left - 12, top, bottom }, options = { side: /** @type {const} */ (taken === 'above' ? 'below' : 'above'), isOnlyThere: !!taken, top: 4 };
+    card.hidden = false;
+    card.replaceChildren(make('p.call', {}, callOf(label, parameters, now)), first ?? '');
+    if (!putNear(card, where, options).isWhole) {
+      card.replaceChildren(make('p.call', {}, now ? [label.slice(0, parameters[0].label[0]), now === parameters[0] ? '' : '… ', make('strong', {}, label.slice(...now.label)), now === parameters.at(-1) ? '' : ' …', ')'] : label));
+      putNear(card, where, options);
+    }
   }
 
   /** @param {KeyboardEvent} event */
@@ -103,7 +102,19 @@ export class Signature {
   close() {
     this.#turn++;
     this.#card.hidden = true;
-    this.#shown = '';
+    this.#shown = undefined;
     this.#line = -1;
   }
 }
+
+/** The call with the argument that is being written. Only that one has its type if the others would make it long. @param {string} label @param {any[]} parameters @param {any} now */
+const callOf = (label, parameters, now) => {
+  const nodes = /** @type {(string | Node)[]} */ ([]);
+  let at = 0;
+  for (const parameter of parameters) {
+    const [from, to] = parameter.label, text = label.slice(from, to);
+    nodes.push(label.slice(at, from), parameter === now ? make('strong', {}, text) : label.length > SHORT ? text.split(':', 1)[0] : text);
+    at = to;
+  }
+  return [...nodes, label.slice(at)];
+};
