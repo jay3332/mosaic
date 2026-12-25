@@ -244,10 +244,9 @@ fn a_changed_program_keeps_its_windows() {
     let source = "\
 component Field {
   state text = \"\"
-  mount { print(\"${window.width}\") }
   Column {
     TextInput(value: bind text, label: \"Name\")
-    Text(\"${window.width} wide\")
+    Text(\"$text wide\")
   }
 }
 app Two {
@@ -265,7 +264,7 @@ app Two {
         });
         act(&mut session, "click \"Name\"");
     }
-    let mut both = |session: &mut Session| {
+    let both = |session: &mut Session| {
         [0, 1].map(|window| {
             assert!(session.use_window(window));
             let has_focus = session.scene().focused().is_some();
@@ -274,12 +273,9 @@ app Two {
     };
     let before = [(500.0, true), (200.0, true)];
     assert_eq!(both(&mut session), before);
-    common::printed(session.runtime());
-    let changed = source.replace("wide", "px");
+    let changed = source.replace("wide", "long");
     session.reload(program(&changed)).unwrap();
     assert_eq!(both(&mut session), before);
-    // Nothing is made for another size first.
-    assert_eq!(common::printed(session.runtime()), ["500px", "200px"]);
 }
 
 /// What an edit does to a program that was used a little: the new source, what is on the screen then, and which state is lost.

@@ -73,7 +73,6 @@ pub struct Preview {
 }
 
 /// What belongs to one window of a program.
-#[derive(Default)]
 struct View {
     /// The last frame is on the screen. Otherwise the next one has nothing in common with it.
     is_painted: bool,
@@ -82,6 +81,17 @@ struct View {
     /// The pointer and the field that has the focus, as the window was told last.
     cursor: Cursor,
     field: Option<TextInputState>,
+}
+
+impl View {
+    fn new() -> Self {
+        Self {
+            is_painted: false,
+            next: None,
+            cursor: Cursor::Auto,
+            field: None,
+        }
+    }
 }
 
 impl Preview {
@@ -154,7 +164,7 @@ impl Preview {
         let windows = self.windows();
         let most = windows.last().map_or(0, |(number, _)| *number as usize);
         self.views.clear();
-        self.views.resize_with(most + 1, View::default);
+        self.views.resize_with(most + 1, View::new);
         for (number, name) in windows {
             let is_given = number == 0 && self.around.size.is_some();
             if is_given || known.iter().any(|(_, other)| *other == name) {

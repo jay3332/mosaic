@@ -203,7 +203,7 @@ impl Screen {
     }
 
     fn is_covered(&self) -> bool {
-        self.shown.over.is_some()
+        self.shown.pane().over.is_some()
     }
 }
 
@@ -452,3 +452,5 @@ fn a_picture_that_was_missing_corrects_the_program() {
     screen.read();
     assert!(screen.has("There is a mistake"));
 }
+
+mod windows;
