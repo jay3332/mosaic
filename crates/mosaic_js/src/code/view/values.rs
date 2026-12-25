@@ -719,7 +719,8 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",
-        "canvas.clip" => "clipTo",
+        "canvas.clip_rect" => "clipTo",
+        "canvas.clip_path" => "clipPath",
         _ => return None,
     })
 }
