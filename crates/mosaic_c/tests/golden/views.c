@@ -469,6 +469,7 @@ typedef struct Font {
   double tracking;
   bool italic;
   bool tabular;
+  bool ligatures;
 } Font;
 MOS_INLINE void Font_keep(const Font *x) { mos_keep(x->family); }
 MOS_INLINE void Font_drop(Font *x) { mos_str_drop(x->family); }
@@ -494,7 +495,9 @@ typedef struct Motion {
 } Motion;
 enum { MOTION_INSTANT, MOTION_CURVE, MOTION_SPRING };
 static const Font c_0 = {…};
+MOS_SAME_LAYOUT(Font, mos_font);
 static const Motion c_1 = {…};
+MOS_SAME_LAYOUT(Motion, mos_motion);
 static const Motion c_2 = {…};
 static const Motion c_3 = {…};
 static const void *const constants[] = {&c_0, &c_1, &c_2, &c_3};

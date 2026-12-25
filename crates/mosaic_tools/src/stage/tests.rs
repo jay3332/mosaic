@@ -84,7 +84,10 @@ fn what_is_shown() {
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
-    assert!(text.contains("Box1"), "{text}");
+    assert!(
+        text.contains("Box1") && text.contains("There are `"),
+        "{text}"
+    );
     let text = refused(&small, "other.mos", &[]);
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
@@ -304,6 +307,52 @@ fn nothing_gets_out() {
         text.contains("no service `htp`") && text.contains("`http`"),
         "{text}"
     );
+    // A program gives such a value in a test, where it writes the service itself. Here nothing does.
+    let given = LETTERS.replace("for http {\n", "for http {\n  property status: int\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let text = refused(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        text.contains("gives it a value for `status`, a `int`"),
+        "{text}"
+    );
+    let given = given.replace("status: int\n", "status: int = 200\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+}
+
+/// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
+#[test]
+fn problems_are_told_where_they_are_written() {
+    let source = "\
+app Small {
+  window Main { Shown() }
+}
+component Shown {
+  Column(width: .fill, height: .fill) {
+    Around()
+    Button(on click => {}, height: 8px, min_height: 8px, padding: 0px) { \"Go\" }
+  }
+}
+component Around {
+  Box(
+    width: 9px,
+    height: 9px,
+    label: \"Mark\",
+    role: .button,
+    on click => {},
+  )
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    for what in ["main.mos", "Shown"] {
+        let mut stage = open_one(&small, what, &[]);
+        let said = stage.notes().problems_text(Style::default());
+        let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
+        assert_eq!(small.len(), 2, "{said}");
+        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+    }
 }
 
 #[test]
@@ -346,8 +395,11 @@ export component A {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
+    let mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mirrored) > 300.0 && left(&usual) < 100.0);
+    // It has no Arabic, so it is in English for everybody.
     let arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert!(left(&arabic) > 300.0 && left(&usual) < 100.0);
+    assert_eq!(left(&arabic), left(&usual));
     let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
     assert_ne!(words(&later), words(&usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);

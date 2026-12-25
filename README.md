@@ -48,7 +48,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | | |
 | --- | --- |
 | Checking and formatting | **Works.** `mosaic check` finds mistakes, `mosaic fix` corrects what is certain, `mosaic fmt` formats. The whole library and all examples pass |
-| Running | **Works.** `mosaic run` shows a program in a window or, with `--target terminal`, in the terminal, and every change of the files at once. Windows were tried on Linux only |
+| Running | **Works.** `mosaic run` shows a program in a window, with `--target web` in a browser, or with `--target terminal` in the terminal, and every change of the files at once. Windows were tried on Linux only |
 | Seeing without a window | **Works.** `mosaic render` makes a picture, `mosaic tree` writes what is on the screen as text, and `mosaic try` uses the program and says what changed |
 | Tests | **Works.** `mosaic test` runs the tests of a program, on a screen that nobody sees and with a clock that waits for nothing |
 | Looking things up | **Works.** `mosaic docs`, `outline`, `icons` and `explain` |
@@ -59,10 +59,10 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Layout, text, painting | **Done.** Layout gives the same results as Chromium for 60,000 random trees. Painting is done on the processor and with Metal; other graphics cards are being tested |
 | Windows | **Being tested**, on Linux, macOS and Windows |
 | Web | **Being tested.** `mosaic build --target web` makes HTML, CSS and JavaScript from most examples, also with packages from npm |
-| Native programs | **Being tested.** `mosaic build` makes an app for the system that you are on, or a program for terminals, from most examples |
+| Native programs | **Being tested.** `mosaic build` makes an app for the system that you are on, or a program for terminals, from most examples, and `--lib` a library for C and others |
 | Other languages | **Being tested.** `mosaic bind` writes the declarations for a library in C or a package from npm |
-| Proofs | **Being tested.** `mosaic prove` isn't there yet |
-| iPhone, Android | **Being written** |
+| Proofs | **Being tested.** `mosaic prove` tries what a `spec` promises in all sizes, texts and themes, and shows an example where it doesn't hold |
+| iPhone, Android | **Being tested.** `mosaic build --target ios` makes a project for Xcode, and `--target android` an `.apk` and an `.aab` |
 
 ## Finding your way
 

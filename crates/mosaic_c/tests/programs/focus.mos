@@ -4,7 +4,7 @@ component Cell {
   property name: string
   property typing: bool
   event finish()
-  Box(id: name, focusable: true, label: name, height: 20px, width: 50px) {
+  Box(focusable: true, label: name, height: 24px, width: 50px) {
     if typing {
       TextInput(label: "edit $name", value: "x", autofocus: true, on change(v) { }, on submit => finish())
     } else {
@@ -28,12 +28,12 @@ component Grid {
     return true
   }) {
     for i in 0..<4 key i {
-      Cell(name: "c$i", typing: typing && at == i, on finish => finish())
+      Cell(id: "c$i", name: "c$i", typing: typing && at == i, on finish => finish())
     }
   }
 }
 
-test "the root views of components, by the id that they give themselves" {
+test "the root views of components, by the id that they are given" {
   let view = render Grid()
   view.by_id("c0").focus()
   view.press(.enter)
@@ -109,4 +109,20 @@ test "its own root view, by the id that somebody else gives" {
   let view = render Calls()
   view.find(.button, "me").click()
   expect view.text.contains("here")
+}
+
+component Mine { Box(id: "mine", focusable: true, label: "mine", width: 10px, height: 10px) }
+
+component Looks {
+  consume focus
+  Column {
+    Mine()
+    Button(on click => focus.to("mine")) { "go" }
+  }
+}
+
+test "an `id` belongs to the component that writes it" {
+  let view = render Looks()
+  view.find(.button, "go").click()
+  expect view.find(.button, "go").focused
 }

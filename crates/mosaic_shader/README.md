@@ -29,7 +29,7 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 
 | Compiler | What it does | What one sees | What is written here |
 | --- | --- | --- | --- |
-| NVIDIA for OpenGL, driver 580.159.04 | Turns `!(a < b)` into `a >= b` | The wrong branch if one of them is NaN | `mo_less(a, b)`: see `mo_compared` in `library.txt` |
+| NVIDIA for OpenGL, driver 580.159.04 | Turns `!(a < b)` into `a >= b`, and `if (a < b) { } else { r = 1; }` into `if (a >= b) { r = 1; }` | The wrong branch if one of them is NaN | `mo_less(a, b)`: see `mo_compared` in `library.txt` |
 | The same | Computes `!(a != b)` with 16 bits | 1000.1 is equal to 1000.2 | The same |
 | NVIDIA for Vulkan, driver 580.159.04, also behind WebGPU | Turns `1.0 - f32(a < b)` into `f32(a >= b)` | 0 and not 1 if one of them is NaN | The same |
 | Mesa 26.2 for OpenGL | Turns `!(a < b)` into `a >= b`, however the negation is written, and `if (a < b) { r = 0; } else { r = 1; }` too | The wrong branch or number if one of them is NaN | The same |

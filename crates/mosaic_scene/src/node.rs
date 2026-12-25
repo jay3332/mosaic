@@ -457,6 +457,11 @@ impl Node {
         self.own.as_ref().map_or(Point::default(), |own| own.stuck)
     }
 
+    /// Whether it is an icon that is painted the other way round.
+    pub fn is_mirrored(&self) -> bool {
+        matches!(&self.content, Content::Icon(icon) if icon.mirrored)
+    }
+
     /// Whether `inert` is set on the node itself.
     pub fn is_inert(&self) -> bool {
         self.own.as_ref().is_some_and(|own| own.inert)

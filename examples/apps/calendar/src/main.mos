@@ -97,12 +97,12 @@ export component Main {
         Button(on click => day = agenda.today) { "Today" }
         Row {
           IconButton(
-            icon: .chevron_left,
+            icon: .chevron_back,
             label: if range == .week { "Week before" } else { "Month before" },
             on click => go(-1),
           )
           IconButton(
-            icon: .chevron_right,
+            icon: .chevron_forward,
             label: if range == .week { "Next week" } else { "Next month" },
             on click => go(1),
           )
@@ -117,7 +117,7 @@ export component Main {
         Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
         Button(use Primary, icon: .plus, on click => add()) {
           "New event"
-          Tooltip("Add an event", keys: "N")
+          Tooltip("Add an event", keys: Shortcut.types("n"))
         }
       }
       match range {

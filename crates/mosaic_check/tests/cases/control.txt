@@ -427,8 +427,6 @@ func d(s: Shape) -> int = match s {
 >>   fix (certain): use `_` where a value isn't needed: 7:15 `n` -> `_`
 >> match.alternatives 7:27 `m`: only this alternative binds `m`
 >>   note: all alternatives bind the same names, so that the code can use them
->> warning name.unused 11:15 `n`: nothing uses the name `n`
->>   fix (certain): use `_` where a value isn't needed: 11:15 `n` -> `_`, 11:25 `n` -> `_`
 >> match.alternatives 11:25 `n`: `n` is a `string` here, and an `int` in the first alternative
 >>   11:15 `n`: an `int`
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
@@ -856,3 +854,29 @@ func first(items: List<int>) -> int {
 >>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out
 >> match.pattern_type 7:7 `.some(x)`: `some` is a case of an enum, and the value is an `int`
 >>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out
+
+## `&&` and `||` between values
+func name(first: string, last: string) -> string = first || last
+func size(a: int, b: int) -> int = a && b
+func both(a: int, b: int) -> bool = a && b
+func sum(a: bool, b: int) -> bool = a || b
+>> type.mismatch 1:52 `first || last`: `||` joins two conditions and gives a `bool`, and a `string` is expected
+>>   note: `a ?? b` gives `b` where `a` is `none`, and `if a { b } else { c }` chooses between two values
+>> type.mismatch 2:36 `a && b`: `&&` joins two conditions and gives a `bool`, and an `int` is expected
+>>   note: `if a { b } else { c }` chooses between two values
+>> type.mismatch 3:37 `a`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 3:38 `` -> ` != 0`
+>> type.mismatch 3:42 `b`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 3:43 `` -> ` != 0`
+>> type.mismatch 4:42 `b`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 4:43 `` -> ` != 0`
+
+## a range of texts
+func main() {
+  for i in "a"..<3 { print("$i") }
+  for i in "a".."c" { print("$i") }
+}
+>> type.range 2:12 `"a"..<3`: a range of `string` has no list of values, only one of integers has
+>>   note: `x in a..b` tests whether a value is between two others
+>> type.range 3:12 `"a".."c"`: a range of `string` has no list of values, only one of integers has
+>>   note: `x in a..b` tests whether a value is between two others

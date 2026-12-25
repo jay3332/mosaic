@@ -1,6 +1,6 @@
 //! Implementations of services: which members each of them has, and whether they fit the service.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -37,7 +37,7 @@ impl<'a> Checker<'a> {
             let (comp, declared) = made;
             self.program.services[id].default = Some(comp);
             let sig = service_sig(name, comp, declared, place.def);
-            self.services[id].made = Some(Rc::new(sig));
+            self.services[id].made = Some(Arc::new(sig));
             self.services[id].is_checked = true;
         }
         for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
@@ -209,7 +209,7 @@ impl<'a> Checker<'a> {
             }
         }
         let sig = service_sig(ast.name, comp, declared, def);
-        self.views.insert(other, Rc::new(sig));
+        self.views.insert(other, Arc::new(sig));
     }
 
     /// Makes something with instances that implements a service.
@@ -527,7 +527,7 @@ fn has_code(member: &ast::Member) -> bool {
 
 /// How an implementation is made: `StripePayments(key: "…")`.
 fn service_sig(name: Ident, comp: CompId, declared: Declared, def: DefinitionId) -> ViewSig {
-    let sig = Rc::new(Sig {
+    let sig = Arc::new(Sig {
         name: name.name,
         generics: Vec::new(),
         params: declared.params,

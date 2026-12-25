@@ -89,18 +89,19 @@ fn read_size(json: &Json) -> Option<Size> {
 }
 
 fn look(look: Look) -> Json {
-    list([look.dark, look.reduced_motion, look.rtl].map(Json::from))
+    let rtl = look.rtl.map_or(Json::Null, Json::from);
+    list([look.dark.into(), look.reduced_motion.into(), rtl])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    match all(json, Json::as_bool)?[..] {
-        [dark, reduced_motion, rtl] => Some(Look {
-            dark,
-            reduced_motion,
-            rtl,
-        }),
-        _ => None,
-    }
+    let [dark, reduced_motion, rtl] = json.as_arr()? else {
+        return None;
+    };
+    Some(Look {
+        dark: dark.as_bool()?,
+        reduced_motion: reduced_motion.as_bool()?,
+        rtl: rtl.as_bool(),
+    })
 }
 
 fn given(given: &Given) -> Json {

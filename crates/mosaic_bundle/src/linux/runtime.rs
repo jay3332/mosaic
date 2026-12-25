@@ -34,8 +34,8 @@ const KNOWN: [(&str, &str); 4] = [
 /// The licenses of what is in it, and where its source is.
 pub(super) const NOTICES: &str = include_str!("runtime-notices.txt");
 
-/// Reads it from this folder, where it is put first when it is missing.
-pub(super) fn read(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
+/// Reads it from this folder, where it is put first when it is missing, unless nothing may be downloaded.
+pub(super) fn read(folder: &Path, arch: &str, offline: bool) -> Result<Vec<u8>, Error> {
     if folder.as_os_str().is_empty() {
         return Err(crate::no_folder("the start of an AppImage"));
     }
@@ -48,6 +48,10 @@ pub(super) fn read(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
             let why = "isn't the start of an AppImage that Mosaic knows. Without that file, Mosaic gets the right one";
             Err(Error::program(&path, why))
         }
+        Err(e) if e.kind() == ErrorKind::NotFound && offline => Err(Error::Missing {
+            tool: "the start of an AppImage".to_owned(),
+            install: format!("Get {FROM}/{name} as {}", path.display()),
+        }),
         Err(e) if e.kind() == ErrorKind::NotFound => get(folder, &name, arch),
         Err(e) => Err(Error::file(&path, e)),
     }
