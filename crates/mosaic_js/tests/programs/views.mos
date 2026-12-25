@@ -136,3 +136,28 @@ test "a view that is a value has its properties from the start" {
   view.find(.button, "More").click()
   expect view.text.contains("card 3")
 }
+
+theme Day: Base { color { text = #101010 } }
+theme Night: Base { color { text = #202020 } }
+
+component Ink {
+  property given: Color
+  computed own = color.text
+  let both = (given, own)
+  Text("${given.red} ${own.red} ${both.0.red + both.1.red}")
+}
+
+component Page {
+  state night = false
+  Column {
+    Column(theme: if night { Night } else { Day }) { Ink(given: color.text) }
+    Button("Night", on click => night = !night)
+  }
+}
+
+test "what is made of a token is another one in another theme" {
+  let view = render Page()
+  expect view.text.contains("16 16 32")
+  view.find(.button, "Night").click()
+  expect view.text.contains("32 32 64")
+}

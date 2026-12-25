@@ -25,7 +25,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Span};
-use mosaic_ir::{BlockId, CellId, Code, CompId, TokenId};
+use mosaic_ir::{BlockId, CellId, Code, CompId, Expr, TokenId};
 
 use super::{Gen, Order};
 use crate::js::tree::{Binary, StmtKind as Js};
@@ -34,6 +34,8 @@ use crate::js::{self, Item, Name, Stmt, Var};
 use crate::runtime::Part;
 use html::Hole;
 use plan::Plan;
+#[cfg(test)]
+pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
 
 /// What the generator knows about views while it works.
@@ -357,6 +359,11 @@ impl<'p> Gen<'p> {
 
     /// The bits of the cells that the value of a code depends on.
     fn bits_of(&self, code: &Code) -> u32 {
+        self.bits_besides(code, &|_| false)
+    }
+
+    /// The same without the theme if only parts of it ask for that which `skips` finds.
+    fn bits_besides(&self, code: &Code, skips: &dyn Fn(&Expr) -> bool) -> u32 {
         let Some(comp) = self.body.cells.comp() else {
             return 0;
         };
@@ -367,7 +374,7 @@ impl<'p> Gen<'p> {
         for id in cells {
             bits |= self.sources(comp, id, &mut BitSet::new());
         }
-        bits | self.bits_of_tokens(code)
+        bits | self.bits_of_tokens(code, skips)
     }
 
     /// A template, which equal ones share.

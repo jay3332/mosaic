@@ -4,8 +4,9 @@
 //! answer has anything from a file outside of the folder, whichever way leads there: a path, a link, or a `mosaic.toml` that
 //! names a folder somewhere else. The exceptions are what isn't on this computer first: packages from repositories.
 
-use std::fs;
+use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+use std::{env, fs};
 
 use mosaic_base::FileId;
 use mosaic_package::canonical;
@@ -20,6 +21,13 @@ const FOLDERS: usize = 2000;
 /// How many packages a message names.
 const NAMES: usize = 10;
 
+/// What some programs for agents call the project. They start the servers of plugins elsewhere.
+const NAMED: [&str; 2] = ["CLAUDE_PROJECT_DIR", "COPILOT_SESSION_CWD"];
+/// What they call the folder of the plugin.
+const PLUGINS: [&str; 3] = ["PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT", "COPILOT_PLUGIN_ROOT"];
+/// Files that only the folder of a plugin has.
+const PLUGIN_FILES: [&str; 2] = [".claude-plugin/plugin.json", ".codex-plugin/plugin.json"];
+
 const MANIFEST: &str = "mosaic.toml";
 const LOCK: &str = "mosaic.lock";
 
@@ -30,6 +38,8 @@ pub struct Project {
     root: PathBuf,
     /// The one that was used last is the last.
     open: Vec<Workspace>,
+    /// Nobody has said yet which project it is. The first whole path of an agent does, and then it stays the same.
+    is_unknown: bool,
 }
 
 /// A package that somebody has asked for, as it is on the disk now.
@@ -51,7 +61,38 @@ impl Project {
         Ok(Self {
             root,
             open: Vec::new(),
+            is_unknown: false,
         })
+    }
+
+    /// The project of an agent that has started this program in `folder` without naming one. `variable` gives what the system has under
+    /// a name.
+    pub fn found(
+        folder: &Path,
+        variable: &dyn Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, Failure> {
+        let places = |names: &[&str]| -> Vec<PathBuf> {
+            let values = names.iter().filter_map(|name| variable(name));
+            values.map(PathBuf::from).collect()
+        };
+        for named in places(&NAMED) {
+            if named.is_absolute()
+                && let Ok(project) = Self::new(&named)
+            {
+                return Ok(project);
+            }
+        }
+        let mut project = Self::new(folder)?;
+        let mut plugins = places(&PLUGINS)
+            .into_iter()
+            .filter_map(|it| canonical(&it).ok());
+        let is_plugin = plugins.any(|plugin| project.root.starts_with(plugin))
+            || PLUGIN_FILES
+                .iter()
+                .any(|file| project.root.join(file).is_file());
+        project.is_unknown =
+            !is_package(&project.root) && (is_plugin || !is_project(&project.root));
+        Ok(project)
     }
 
     /// The folder, without links. A program that serves it has to work there, because paths in answers are relative to where it works.
@@ -61,6 +102,9 @@ impl Project {
 
     /// The package that a path belongs to, or the only one that there is.
     pub fn ask(&mut self, path: Option<&str>) -> Result<Asked<'_>, Failure> {
+        if self.is_unknown {
+            self.choose(path)?;
+        }
         self.check_root()?;
         let place = match path {
             Some(path) => self.place(path)?,
@@ -100,6 +144,35 @@ impl Project {
         Ok(Asked { workspace, file })
     }
 
+    /// Takes the repository around a path for the project, or else the package or the folder.
+    fn choose(&mut self, path: Option<&str>) -> Result<(), Failure> {
+        let place = path.map(Path::new).filter(|path| path.is_absolute());
+        let Some(place) = place.and_then(|path| canonical(path).ok()) else {
+            let failure = Failure::usage("this server doesn't know yet which project you work on");
+            return Err(failure.hint(
+                "Give a whole path as `path` once, such as `/…/src/main.mos`. After that, paths begin in its repository.",
+            ));
+        };
+        let folder = if place.is_dir() {
+            Some(&*place)
+        } else {
+            place.parent()
+        };
+        let folder = folder.unwrap_or(&place);
+        let around = |file: &str| {
+            let mut folders = folder.ancestors();
+            folders.find(|folder| folder.join(file).exists() && is_project(folder))
+        };
+        let root = around(".git").or_else(|| around(MANIFEST));
+        self.root = root.unwrap_or(folder).to_owned();
+        self.is_unknown = false;
+        // Paths in answers begin where the program works.
+        env::set_current_dir(&self.root).map_err(|error| {
+            let reason = mosaic_tools::files::describe(&error);
+            Failure::tool(format!("`{}` can't be used: {reason}", self.root.display()))
+        })
+    }
+
     /// Which of the open packages a place belongs to.
     fn known(&self, place: &Path) -> Option<usize> {
         let around = place.ancestors().find(|folder| is_package(folder));
@@ -126,8 +199,7 @@ impl Project {
 
     /// Refuses to look for a project in everything that somebody has. Some agents start their servers there.
     fn check_root(&self) -> Result<(), Failure> {
-        let home = std::env::home_dir().and_then(|home| canonical(&home).ok());
-        if self.root.parent().is_some() && home.as_ref() != Some(&self.root) {
+        if is_project(&self.root) {
             return Ok(());
         }
         let message = format!(
@@ -205,6 +277,12 @@ impl Project {
             }
         }
     }
+}
+
+/// Whether a folder is less than everything that somebody has.
+fn is_project(folder: &Path) -> bool {
+    let home = env::home_dir().and_then(|home| canonical(&home).ok());
+    folder.parent().is_some() && home.as_deref() != Some(folder)
 }
 
 fn is_package(folder: &Path) -> bool {

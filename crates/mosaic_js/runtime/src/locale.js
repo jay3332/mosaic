@@ -95,15 +95,28 @@ export const localeOf = (s, tag) => {
   }
   return l;
 };
-/** Who looks at the page, as a context that follows the browser. `make` gives what the program has for a tag. */
+/** Who looks at the page, as a context that follows the browser. `make` gives what the program has for a tag. The page is in the same language. */
 export const localeHere = (s, make) => {
   const ask = () => nearLanguage(s, navigator.languages)[0];
   if (!s._here) {
     let tag = ask();
     s._here = { _v: make(tag), _subs: undefined };
-    addEventListener('languagechange', () => tag !== (tag = ask()) && turn(() => setContext(s._here, make(tag))));
+    startPage(s, tag);   //?DIRECTION
+    addEventListener('languagechange', () => {
+      if (tag === (tag = ask())) return;
+      startPage(s, tag);   //?DIRECTION
+      turn(() => setContext(s._here, make(tag)));
+    });
   }
   return s._here;
+};
+/** Lets the page run in the direction of a language. `surroundings` watches `dir`. */
+export const startPage = (s, tag) => {
+  const root = document.documentElement;
+  root.lang = tag;
+  root.dir = isRightToLeft(localeOf(s, tag)) ? 'rtl' : 'ltr';
+  // The sides of drawn texts.
+  document.querySelectorAll('canvas').forEach(el => el._again?.());
 };
 /** What a language is called by those who speak it: `Deutsch`, `Français (Belgique)`. */
 export const localeName = (tag, s) => {

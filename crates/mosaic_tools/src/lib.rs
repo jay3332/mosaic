@@ -27,7 +27,10 @@ pub mod languages;
 pub mod new;
 pub mod outline;
 pub mod position;
+pub mod prove;
 pub mod report;
+// It writes into a terminal, starts programs and waits for files, and a browser has none of them.
+#[cfg(not(target_family = "wasm"))]
 pub mod run;
 mod search;
 pub mod stage;

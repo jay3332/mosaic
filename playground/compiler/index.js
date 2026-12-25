@@ -93,7 +93,7 @@ const INTERFACE = 1;
  * What a browser gets.
  * @typedef {object} Page
  * @property {true} ok
- * @property {string} html What is in the body before the script runs.
+ * @property {string} html The file `index.html`, which asks for `app.css` and `app.js`. Empty if a function runs.
  * @property {string} css
  * @property {string} js An ES module.
  * @property {string} page All three as one document that needs nothing else, for `srcdoc`.
@@ -183,9 +183,11 @@ export class Compiler {
    * @param {(bytes: number) => void} [options.progress] Hears again and again how much of the module is there, counted without compression.
    * @param {number} [options.longest] Milliseconds that a question may take. After that the thread is stopped, and another one started.
    * @param {() => Worker} [options.worker] Makes the thread, for tests.
+   * @param {WebAssembly.Module} [options.module] The module of another `Compiler`, so that it isn't loaded twice.
    */
-  constructor({ address = new URL('../mosaic.wasm', import.meta.url), progress, longest = 10_000, worker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'mosaic' }) } = {}) {
+  constructor({ address = new URL('../mosaic.wasm', import.meta.url), module, progress, longest = 10_000, worker = () => new Worker(new URL('worker.js', import.meta.url), { type: 'module', name: 'mosaic' }) } = {}) {
     this.#options = { address: String(address), progress, longest, worker };
+    this.#module = module;
     this.#open();
     this.ready = this.#ask({ do: 'version' });
     this.ready.then(({ interface: number }) => {
@@ -216,12 +218,13 @@ export class Compiler {
   /**
    * The page that a program becomes, what is wrong with it, or why it can't be made yet. `undefined` if there is a newer question, as with `check`.
    * @param {Files} files
-   * @param {{ dev?: boolean, run?: string }} [options] `dev`: code for people to read. `run`: a function without parameters that the page
-   *   calls. For a program without an `app` it is `main`, if nothing is said.
+   * @param {{ dev?: boolean, run?: string, component?: string }} [options] `dev`: code for people to read. `run`: a function without parameters
+   *   that the page calls. `component`: one of them in place of the `app`. If nothing is said and there is no `app`, it is the function `main`, or
+   *   the component that `show` takes.
    * @returns {Promise<Page | Problems | NotYet | undefined>}
    */
-  compile(files, { dev, run } = {}) {
-    return this.#ask({ do: 'compile', files: list(files), dev, run }, 'compile');
+  compile(files, { dev, run, component } = {}) {
+    return this.#ask({ do: 'compile', files: list(files), dev, run, component }, 'compile');
   }
 
   /**
@@ -273,9 +276,20 @@ export class Compiler {
     return this.#ask({ do: 'explain', code });
   }
 
+  /** What is loaded, for another `Compiler`. There once `ready` is. */
+  get module() {
+    return this.#module;
+  }
+
   /** Stops the compiler as a mistake in it would, to try what the page does then. It rejects with `stopped`, and everything goes on. */
   stop() {
     return this.#ask({ do: 'stop' });
+  }
+
+  /** Answers the questions of a kind that nobody has begun with `undefined`, as a newer one would. @param {string} kind */
+  forget(kind) {
+    for (const old of this.#waiting) if (old.kind === kind) old.done();
+    this.#waiting = this.#waiting.filter(old => old.kind !== kind);
   }
 
   /** Ends whatever the thread does, and starts another one. Whoever waits for an answer gets an error. */
@@ -300,8 +314,7 @@ export class Compiler {
     return new Promise((done, failed) => {
       if (kind) {
         // Nobody needs the answers to older questions any more.
-        for (const old of this.#waiting) if (old.kind === kind) old.done();
-        this.#waiting = this.#waiting.filter(old => old.kind !== kind);
+        this.forget(kind);
         if (this.#asked?.kind === kind) this.#asked.done();
       }
       this.#waiting.push({ question, kind, done, failed });

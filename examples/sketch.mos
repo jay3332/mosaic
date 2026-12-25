@@ -71,31 +71,24 @@ component Pen {
 }
 
 export component App {
-  state lines: List<Line> = []
-  state undone: List<Line> = []
+  state drawing: History<List<Line>> = History([])
   state ink = 0
   state pen: px = 4px
+  computed lines = drawing.value
   computed inks = [color.text, color.accent, color.danger, color.success, color.warning]
   /// Room for everything in one bar. On a phone, the pen has its own at the bottom, close to the thumb.
   computed is_wide = self.width >= 560px
-
-  func undo() {
-    if let line = lines.pop() { undone.push(line) }
-  }
-  func redo() {
-    if let line = undone.pop() { lines.push(line) }
-  }
 
   Column(
     width: .fill,
     height: .fill,
     on key(k) {
       if k.shortcut("z") {
-        undo()
+        drawing.undo()
         return true
       }
       if k.shortcut("y") {
-        redo()
+        drawing.redo()
         return true
       }
     },
@@ -132,8 +125,8 @@ export component App {
       }
       Spacer()
       Row(gap: space.xs) {
-        IconButton(icon: .undo_2, label: "Undo", disabled: lines.is_empty, on click => undo())
-        IconButton(icon: .redo_2, label: "Redo", disabled: undone.is_empty, on click => redo())
+        IconButton(icon: .undo_2, label: "Undo", disabled: !drawing.can_undo, on click => drawing.undo())
+        IconButton(icon: .redo_2, label: "Redo", disabled: !drawing.can_redo, on click => drawing.redo())
       }
     }
     Box(
@@ -145,10 +138,10 @@ export component App {
       label: "Drawing with ${lines.count} lines",
       use Trace(
         on start(at, pressure) {
-          undone = []
-          lines.push(Line([at], color: inks[ink], width: pen * (0.5 + pressure / 2.0)))
+          drawing.step()
+          drawing.value.push(Line([at], color: inks[ink], width: pen * (0.5 + pressure / 2.0)))
         },
-        on add(at) => lines[lines.count - 1].points.push(at),
+        on add(at) => drawing.value[lines.count - 1].points.push(at),
       ),
     ) {
       Sketch(lines: lines)
@@ -171,4 +164,6 @@ test "a line is drawn and taken back" {
   expect view.has(.image, "Drawing with 2 lines")
   view.find(.button, "Undo").click()
   expect view.has(.image, "Drawing with 1 lines")
+  view.find(.button, "Redo").click()
+  expect view.has(.image, "Drawing with 2 lines") && view.find(.button, "Redo").disabled
 }
