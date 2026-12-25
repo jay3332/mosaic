@@ -242,6 +242,9 @@ fn plain(text: &str) -> Option<Manifest> {
         return None;
     }
     manifest.source_span = nowhere();
+    if let Some((_, span)) = &mut manifest.language {
+        *span = nowhere();
+    }
     for dependency in &mut manifest.dependencies {
         dependency.span = nowhere();
         dependency.source = without_spans(dependency.source.clone());
