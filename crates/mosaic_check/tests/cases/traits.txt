@@ -272,11 +272,11 @@ func late(a: Instant, b: Instant) -> bool = a >= b
 func soon(a: Shot, b: Shot?) -> bool = a.at + 3s < (b?.at ?? a.at)
 func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at > one)
 >> type.not_comparable 2:45 `a >= b`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (certain): write `a.since(b) >= 0s`: 2:45 `a >= b` -> `a.since(b) >= 0s`
+>>   fix (likely): write `a.since(b) >= 0s`: 2:45 `a >= b` -> `a.since(b) >= 0s`
 >> type.not_comparable 3:40 `a.at + 3s < (b?.at ?? a.at)`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (certain): write `(a.at + 3s).since(b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `(a.at + 3s).since(b?.at ?? a.at) < 0s`
+>>   fix (likely): write `(a.at + 3s).since(b?.at ?? a.at) < 0s`: 3:40 `a.at + 3s < (b?.at ?? a.at)` -> `(a.at + 3s).since(b?.at ?? a.at) < 0s`
 >> type.not_comparable 4:75 `x.at > one`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (certain): write `x.at.since(one) > 0s`: 4:75 `x.at > one` -> `x.at.since(one) > 0s`
+>>   fix (likely): write `x.at.since(one) > 0s`: 4:75 `x.at > one` -> `x.at.since(one) > 0s`
 
 ## types of the library and traits of the library
 func newest(all: List<Instant>) -> Instant? = all.max()

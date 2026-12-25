@@ -345,16 +345,13 @@ impl<'a> Body<'_, 'a> {
             _ => b.span,
         };
         let between = format!("{}.{name}({})", self.object_of(a), self.c.text(earlier));
-        let status = match self.c.project.is_std(self.c.program.funcs[func].span.file) {
-            true => FixStatus::Certain,
-            false => FixStatus::Likely,
-        };
         let instead = format!("{between} {} {zero}", op.text());
         let title = match instead.len() {
             ..=40 => format!("write `{instead}`"),
             _ => format!("compare what is between them with `{zero}`"),
         };
-        Some(self.no_order(ty, span).fix(status, title, span, instead))
+        let diagnostic = self.no_order(ty, span);
+        Some(diagnostic.fix(FixStatus::Likely, title, span, instead))
     }
 
     /// `<` and the others, for two values of the same type that has an order.
