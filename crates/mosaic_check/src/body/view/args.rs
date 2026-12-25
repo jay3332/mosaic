@@ -129,10 +129,22 @@ impl<'a> Body<'_, 'a> {
             match &arg.kind {
                 ArgKind::Value { name, mode, value } => {
                     self.raw_in_branches(value);
+                    let marks = self.c.diagnostics.len();
                     let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
                     else {
                         call.is_wrong = true;
+                        let end = self.c.diagnostics.len();
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        // `align .center` without the `:` isn't in a wrong place.
+                        let is_unknown = |d: &Diagnostic| {
+                            d.code == "name.unknown" && d.span.start == value.span.start
+                        };
+                        if self.c.diagnostics[end..].iter().any(is_unknown)
+                            && end > marks
+                            && self.c.diagnostics[end - 1].code == "call.order"
+                        {
+                            self.c.diagnostics.remove(end - 1);
+                        }
                         continue;
                     };
                     let own = call.sig.prop(name.name);

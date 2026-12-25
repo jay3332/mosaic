@@ -1,6 +1,6 @@
 //! What a package offers to programs in other languages.
 
-use mosaic_ir::{CompId, CompKind, FuncId};
+use mosaic_ir::{CompId, CompKind, FuncId, ViewKind};
 use mosaic_syntax::ast::ItemKind;
 
 use crate::checker::Checked;
@@ -9,7 +9,7 @@ use crate::project::{FileIx, Project};
 /// The exported components and functions of a package that `mosaic build --lib` can make something of, in the order of the files.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Exports {
-    /// Components without type parameters.
+    /// Components without type parameters. Things in space aren't among them, because they stand only in a scene.
     pub components: Vec<CompId>,
     /// Functions outside of types, without type parameters and services, that don't wait.
     pub functions: Vec<FuncId>,
@@ -40,7 +40,9 @@ pub fn exports(project: &Project, checked: &Checked) -> Exports {
                 ItemKind::Component(ast) if ast.generics.is_empty() => {
                     let mut comps = program.comps.iter_enumerated();
                     let comp = comps.find(|(_, comp)| {
-                        comp.span == ast.name.span && matches!(comp.kind, CompKind::View)
+                        comp.span == ast.name.span
+                            && matches!(comp.kind, CompKind::View)
+                            && comp.shows == ViewKind::Flat
                     });
                     found.components.extend(comp.map(|(id, _)| id));
                 }

@@ -11,11 +11,19 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Content, Options, Said, level, parts};
+use super::{Content, Options, Said, level, no_scene, parts};
 use crate::answer::Failure;
 use crate::bind::failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
+
+/// A page with everything that belongs to it.
+pub struct Page {
+    /// Paths with `/`, and what is in the files.
+    pub files: Vec<(String, Vec<u8>)>,
+    notes: Vec<String>,
+    parts: Vec<parts::Part>,
+}
 
 /// Builds a program that was checked and has an `app`.
 pub fn build(
@@ -26,6 +34,27 @@ pub fn build(
 ) -> Result<Said, Failure> {
     // Before the work, so that nobody waits for a folder that can't be written.
     let mut folder = Folder::new(place)?;
+    let page = match page(workspace, checked, options)? {
+        Ok(page) => page,
+        Err(found) => return Ok(Err(found)),
+    };
+    for (path, bytes) in &page.files {
+        folder.write(path, bytes)?;
+    }
+    let files = folder.finish()?;
+    Ok(Ok(Content {
+        files,
+        notes: page.notes,
+        parts: page.parts,
+    }))
+}
+
+/// Makes the files of a page, and writes none.
+pub fn page(
+    workspace: &Workspace,
+    checked: &Checked,
+    options: &Options,
+) -> Result<Result<Page, Vec<Diagnostic>>, Failure> {
     let app = checked.program.app.as_ref();
     let optimize = match &options.optimize {
         Some(name) => level(name),
@@ -41,6 +70,9 @@ pub fn build(
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found])),
     };
+    if let Some(found) = no_scene(&program, "programs for the web") {
+        return Ok(Err(vec![found]));
+    }
     let how = if options.develop {
         OptOptions::default()
     } else {
@@ -80,32 +112,29 @@ pub fn build(
     let names = output.packages.iter().map(|name| name.as_str());
     let names: Vec<&str> = names.filter(|name| !is_address(name)).collect();
     let shipped = mosaic_bind::ship_js(&names, &workspace.package().folder).map_err(failure)?;
+    let mut files = Vec::new();
     for file in &output.files {
         if file.path.ends_with(".map") {
-            folder.write(
-                &file.path,
-                without_folders(&file.text, workspace).as_bytes(),
-            )?;
+            let map = without_folders(&file.text, workspace);
+            files.push((file.path.clone(), map.into_bytes()));
             continue;
         }
         if names.is_empty() || !file.path.ends_with(".js") {
-            folder.write(&file.path, file.text.as_bytes())?;
+            files.push((file.path.clone(), file.text.clone().into_bytes()));
             continue;
         }
         let text = mosaic_bind::with_addresses(&file.text, |name| {
             let to = shipped.entries.get(name)?;
             Some(mosaic_bind::address(&file.path, to))
         });
-        folder.write(&file.path, text.as_bytes())?;
+        files.push((file.path.clone(), text.into_bytes()));
     }
-    for (path, bytes) in &shipped.files {
-        folder.write(path, bytes)?;
-    }
+    files.extend(shipped.files.iter().cloned());
     for asset in &checked.assets {
         let Some(from) = workspace.project().place_of_asset(asset) else {
             continue;
         };
-        folder.write(&format!("assets/{}", asset.name), &read(&from)?)?;
+        files.push((format!("assets/{}", asset.name), read(&from)?));
     }
     let notes = output.empty.iter().map(|(place, why)| {
         format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
@@ -123,13 +152,11 @@ pub fn build(
         }
         parts = parts::with_scripts(parts, &shipped.files);
     }
-    folder.finish().map(|files| {
-        Ok(Content {
-            files,
-            notes,
-            parts,
-        })
-    })
+    Ok(Ok(Page {
+        files,
+        notes,
+        parts,
+    }))
 }
 
 /// A map with the paths of files as they are in the package. Where that is on somebody's computer is nobody's business.
