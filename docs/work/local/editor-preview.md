@@ -1,6 +1,6 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 12:26 UTC
+Updated: 2026-12-25 14:08 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
@@ -87,6 +87,42 @@ Three parts, and what they say to each other:
    `at` with `x` and `y` gives `{ ok, file, line, column, from, to, area }` of the view that is there. `file` is a path as in `files`, `from` and `to` are UTF-16 units in its text, and `area` is `[x, y, width, height]` in px, to show what would be clicked. Without a view there, it is only `{ ok: true }`. Without `x` and `y` it is the view that has the focus, for people who use the keyboard. `version` lists `at` among its `requests` as soon as all of this is there, so that a page also works with an older module.
 3. **The panel** is a page with a `Stage` out of `playground/compiler/`, in a webview, with `show.wasm` from the folder of the extension. Messages between the extension and the page: `files` (the answer of 1), `goto` (the answer of `at`), `choose` (what is chosen, which the extension keeps for the next time).
 
+## How the module and the server were tested
+On the same machine, with a load of 15 to 35.
+
+| Command | What came out |
+|---|---|
+| `cargo test -p mosaic_play --features show,web` | 36 of 36, also `requests`, which the playground asks |
+| `cargo test -p mosaic_lsp` | 114 of 114, 7 of them new |
+| `cargo test -p mosaic_check --test shown --test library`: in all packages of `examples/apps` and `examples/ports`, each component is the same program whether everything is checked or only its file | 7 of 7. The order of services and of what code reads can differ |
+| `cargo test -p mosaic_check --test golden`, with `CASES=components,effects,generics,habits,kernels,library,specs` | **Four cases fail**, none of them about this work: `a function with a type that does not exist` and `the result of a function for a trait` have no stored text yet, and `a shader and vectors` and `tokens with other names` are older than the checker. GitHub says the same four about the commit of the shared branch that is merged here, `de9f80a08`, without this work |
+| `cargo test -p mosaic_check`, the rest | `lib` and `certain`: 88 of 88, before the last two merges. `index`, `index_components`, `index_look`, `look`, `lowered`, `precedence`, `spec`, `targets`, `themes`, `words`: 40 passed, 1 is left out. `large`, `random` and `random_packages` were **not run** |
+| `cargo test -p mosaic_tools --lib` | 198 passed and **two failed**: `docs::tests::an_example_is_of_the_thing_itself` and `prove::tests::what_is_offered_is_proved`. GitHub says the same two about `de9f80a08` |
+| `cargo test -p mosaic_interp`, before the last two merges | All passed |
+| `cargo clippy --all-targets --no-deps -- -D warnings` and `cargo fmt --check` for the five crates, and `mosaic_play` with `show,web`, too | Clean |
+| `node --test playground/test/*.test.mjs` | 117 passed, 1 was skipped, with the newest `--fast` module. It has 17,335 kB, and 4,317 kB with brotli |
+| `test/server.test.mjs` of the extension with a real `mosaic lsp` of this branch | 5 of 5 |
+| The other tests of the extension after the merge with the shared branch | `feed`, `panels`, `sources`: 14 of 14. `panel` in Chromium: 15 of 15 with the newest module. `manifest` without the grammar: 11 of 12, and the one for snippets needs it |
+
+**From a letter to the picture**, `MOSAIC_PROGRAM=<mosaic> node playground/preview-speed.mjs 30`: 46 files out of the examples, about 7,600 lines, the `--fast` module, 4 processors with a load of 16 (13:27). In ms, the best and the median of 30 changes:
+
+| Shown | `show` | `frame` | The processor, for both |
+|---|---|---|---|
+| The app of `player` | 110, 159 | 2.7, 6.9 | 81, 108 |
+| `board.columns.Columns` | 60, 94 | 1.6, 3.3 | 52, 60 |
+| `notes.main.Main` | 54, 76 | 1.4, 1.7 | 45, 50 |
+| `single.counter.Counter` | 31, 35 | 0.5, 0.6 | 26, 28 |
+| `sheet.main.Main` | 83, 92 | 2.0, 2.8 | 66, 71 |
+| `Columns` through the language server: 1.3, 1.8 for its answer, **163, 181 in all** | 157, 172 | 1.8, 6.0 | 64, 82, measured by itself |
+| `Columns` in a page of Chromium, until its picture is there | **100, 132 in all** | | |
+
+With a load of 23, after the last merge, the same command said 209 and 273 for the app, 110 and 156 for `Columns`, 246 and 270 through the server, and 84 and 229 in Chromium. The processor needed about as much as before.
+
+- The language server says what is new in 1 to 2 ms, and up to 5 while the machine is busy.
+- **The goal of 100 ms is reached for a component in the processor's time, but on this machine, which others use too, not always on the clock.** The app needs around 100 ms of the processor by itself, of which about a third is one constant of the player that is evaluated anew after each letter.
+- Before only the shown file and what it needs were checked, `show` took 260 to 360 ms of the processor.
+- **The size for the web**: 34 kB more with brotli, 3,407 kB instead of 3,373. One was built from the commit before this work, and the other with it, which has a few corrections of others in it, too.
+
 ## How the panel was tested
 Linux, 25 December. The machine did other work all the time, with a load of 20 to 45, so times are too long and spread widely.
 
@@ -116,12 +152,18 @@ An earlier measurement said up to 436 ms for the app. It waited in a loop that t
 **The goal of 100 ms isn't reached on this machine**, except for small components at best. The processor alone needs 99, 56 and 20 ms at best for the same three, with the frame, so without other work a single component may reach it, and the whole app hardly. That wasn't measured. The server and the editor come on top: with the stand-in for the server, `show` was asked 130 to 260 ms after the key, with a load of 40.
 
 ## To go on
-- The panel with the real `mosaic lsp`: `MOSAIC_PROGRAM=<mosaic> node --test test/server.test.mjs`, then a package such as `examples/mail` in a real editor.
-- The time from a change to its picture, on a machine without other work.
-- Pictures and fonts from files of the package aren't shown in the panel yet, and a panel behind another tab goes on running its program.
+- The panel with the real `mosaic lsp` in a real editor, with a package such as `examples/mail`. Each half fits the server by itself: `test/server.test.mjs` and `playground/preview-speed.mjs` ask the real one.
+- The time from a letter to its picture, on a machine without other work.
+- Pictures and fonts from files of the package aren't shown in the panel yet: `unanswered` names them. The server would have to send where they are, and `show` to take their bytes. A panel behind another tab goes on running its program.
+- **What costs most after a letter**, in `show`: checking (40 to 55 %), of which the code of the library and of other files that the component uses is the largest part, then evaluating constants. Both do again what they did before the letter. Whoever wants more has to keep checked functions of files that didn't change, in `mosaic_check`, and values of constants, in `mosaic_ir::opt`.
+- `preview` items aren't in the language yet. When they are, `what_to_show` in `crates/mosaic_lsp/src/preview.rs` is the place for them.
 
 The second half of the task, a window that follows the cursor for all other editors, waits for the door of `local/live`.
 
 ## For others
 - `docs/guide/01-first-program.md` and the root `README.md` have a sentence each about the preview.
 - `editors/vscode` packs `playground/show.wasm`. Whoever makes the package runs `node playground/build.mjs --show --fast` first, otherwise `npm run package` stops and says so.
+- **`mosaic_check`** has `check_shown`, and `Project` tells its packages, their dependencies and languages. One mistake is corrected that was there before: a service that plays one of the library, such as `router`, was told that it may have no effects if nobody in the program called the functions of that service.
+- **`mosaic_tools`**: a `Workspace` in memory can have packages (`in_memory_with`) and change some of its files (`change_modules`), and `stage::Play::quickly` looks only at the shown file. **`mosaic_interp`**: `Session::reload_with` takes new properties.
+- **`mosaic_play`**: the generator now writes a short style sheet into the page of a release, and the playground's tab for CSS would have been empty. `compile` takes it out again.
+- `playground/build.mjs --fast`, `playground/many.mjs` and `playground/preview-speed.mjs` are new.
