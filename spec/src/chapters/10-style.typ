@@ -219,7 +219,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
   table.header[Name][Stronger ones],
   [`size`], [`width`, `height`],
   [`pad`], [`pad_x` and `pad_y`, and before those `pad_start`, `pad_end`, `pad_top`, `pad_bottom`],
-  [`border`], [`border_top`, `border_end`, `border_bottom`, `border_start`],
+  [`border`], [`border_x` and `border_y`, and before those `border_start`, `border_end`, `border_top`, `border_bottom`],
 )
 
 Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.
@@ -259,5 +259,6 @@ The rule is about arguments and `set`s for `background`, `color`, `border` and i
 - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
 - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
+- In an `if`, `match` or block that is the whole argument or value of a `set`, `raw` can also stand in front of the value of a branch, and of a branch in that one. Only that value is then left alone, so in `pad: if wide { raw 7px } else { 3px }` the `3px` is pointed out.
 
 `.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.

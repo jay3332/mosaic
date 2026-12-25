@@ -1,10 +1,10 @@
 # The site on a phone
 
 Status: ready
-Updated: 2026-12-25 09:20 UTC
+Updated: 2026-12-25 09:55 UTC
 Paths: `site/` without `site/previews` and `site/shots`; the table "Where things stand" in `README.md`; the box "What exists today" in `docs/guide/README.md`
 
-The HTML and CSS are ready, for the first page and all others: **they can go to `main`**. The version in Mosaic (`site/src`) still shows the old pages and comes next.
+The HTML and CSS are ready, for the first page and all others: **they can go to `main`**. Since the first part was joined (`300cefb4`), the points from the board are done, and programs fit on a phone (see [Second part](#second-part)). The version in Mosaic (`site/src`) still shows the old pages and comes next.
 
 ## Done
 
@@ -32,11 +32,17 @@ Height in pixels, at a width of 390:
 
 At 1,280 px the first page went from 6,114 to 3,506.
 
+## Second part
+
+- Options such as `--strict` stay together at the end of a line.
+- The arrows beside the names of examples are gone.
+- "The guide" has one box about what works, not two.
+- **Programs in the guide, the tutorials and the reference fit on a phone.** 25 of the 30 programs in chapters 1 to 6 were wider than 390 px. `mosaic fmt` joins lines that were broken by hand, so shorter ones aren't possible without saying less. Instead, a line that is too long goes on below its own beginning, as on the first page. Only what a terminal shows can still be moved sideways, because its columns mean something, and the listings of whole examples.
+
 ## How it was tested
 
 - `node site/check.mjs`: 1,222 pages, 292,000 links, no problems. The first page is 13.7 kB, the style 6.0 kB.
-- `npm test` in `site`: 84 of 84 with Chromium: widths from 320 to 1,920 px, light and dark, axe, search, theme, Lighthouse (97 to 100 for speed, 100 for the rest). Four tests are new: the height of the heading and of what can be pressed, the menu without a script, a group that opens, and that a heading begins a part. One test of `parts.test.mjs` expects the new frame around a topic.
-- **After that run** I took in the shared branch and changed words in the README, the guide and the page about the command. `check.mjs` ran again, the browser tests didn't.
+- `npm test` in `site`: 86 of 86 with Chromium: widths from 320 to 1,920 px, light and dark, axe, search, theme, Lighthouse (97 to 100 for speed, 100 for the rest). Six tests are new: the height of the heading and of what can be pressed, the menu without a script, a group that opens, programs that fit, how lines are cut, and that a heading begins a part. One test of `parts.test.mjs` expects the new frame around a topic.
 - **WebKit and Firefox** haven't seen it yet: GitHub runs them with `local/join`.
 - Two readers who only had the pictures at 390 px, light. Both are agents and not people. They told the topics of the first page apart by their color, and found: code in full width that looked like a part of its own, code in the color of links, states that all looked the same, headings below large code, and two "broken" pictures. All five are corrected, **but nobody has read the pictures again after that**.
 - I looked at 360 and 768 px in the dark and at 390 and 1,280 px in the light, not at every kind of page in every width.
@@ -44,8 +50,7 @@ At 1,280 px the first page went from 6,114 to 3,506.
 
 ## Questions
 
-1. `site/pages/agents.md` belongs to `plugin`. It still says that `mosaic tree` "is designed but not written yet". I leave it to them.
-2. Programs are wider than a phone in most chapters, and one has to move them sideways. Shorter programs would be better than any sign at the edge. That is work on the texts of the guide; should I do it?
+None. Both are answered on the board.
 
 ## For others
 
