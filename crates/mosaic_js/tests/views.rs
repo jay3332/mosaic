@@ -20,21 +20,24 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
+/// Its rules ask for the width of a container, and in Node no such query is ever true.
+const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
+
 /// The programs that check the model of the specification print what the model says, in both kinds of builds.
 #[test]
 fn scenarios() {
     if common::has_browser() {
-        check_scenarios(run_tests);
+        check_scenarios(run_tests, &[]);
     }
 }
 
 /// The same without a browser.
 #[test]
 fn scenarios_in_node() {
-    check_scenarios(run_tests_in_node);
+    check_scenarios(run_tests_in_node, &[ASKS_CONTAINER]);
 }
 
-fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
+fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
     let folder = "spec/model/scenarios";
     let mut names: Vec<String> = std::fs::read_dir(repository().join(folder))
         .expect("the scenarios")
@@ -44,7 +47,7 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>) {
                 .into_string()
                 .expect("a name")
         })
-        .filter(|name| name.ends_with(".mos"))
+        .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
     names.sort();
     assert!(!names.is_empty());
@@ -95,6 +98,8 @@ const TESTED: &[&str] = &[
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
 ];
+/// These ask where something is, which needs a browser.
+const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
@@ -133,7 +138,21 @@ fn test_blocks() {
     }
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
-    for path in TESTED.iter().chain(more) {
+    for path in TESTED.iter().chain(PLACED).chain(more) {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Any other programs, to look into something: `FILE=…,…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE has the paths of programs");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests));
         }
@@ -182,8 +201,10 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
         if found.code() != wanted && !is_rounded(&end) || found.printed != memory.printed.join("\n")
         {
             let error = found.error.as_deref().unwrap_or("it is right");
+            let printed = found.printed.lines().chain(std::iter::repeat("nothing"));
+            let other = (printed.zip(&memory.printed)).find(|(found, wanted)| found != wanted);
             wrong.push(format!(
-                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\n",
+                "{path}, dev: {is_dev}, {:?}: {error}\nwanted: {end:?}\nprinted and wanted: {other:?}\n",
                 found.name
             ));
         }

@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
 fn state(what: Interaction) -> When {
@@ -102,6 +104,26 @@ fn sets_are_found_in_two_ways() {
             let found: Vec<(Vec<usize>, When)> = found.collect();
             assert_eq!(found, together(&whens, is_next), "{whens:#?}");
         }
+        // Each changes some of three things, and later ones win.
+        let changes = |i: usize| [0b001_u32, 0b110, 0b010, 0b011, 0b100][i % 5];
+        let is_hidden = |on: &[usize], i: usize| {
+            let later = on.iter().filter(|j| **j > i);
+            changes(i) & !later.fold(0, |all, j| all | changes(*j)) == 0
+        };
+        let seen = sets(&whens, &|_, _| true).into_iter().map(|set| {
+            let on = set.on.iter().copied();
+            on.filter(|i| !is_hidden(&set.on, *i)).collect()
+        });
+        let seen: BTreeSet<Vec<usize>> = seen.collect();
+        let found = sets_to_see(&whens, &|_, _| true, &is_hidden);
+        assert!(
+            found
+                .iter()
+                .all(|set| set.from.iter().all(|i| set.on.contains(i)))
+        );
+        let found: Vec<Vec<usize>> = found.into_iter().map(|set| set.on).collect();
+        assert_eq!(found.len(), seen.len(), "{whens:#?}");
+        assert_eq!(BTreeSet::from_iter(found), seen, "{whens:#?}");
         for set in 0..1_usize << whens.len() {
             let on = || (0..whens.len()).filter(|i| set >> i & 1 == 1);
             let both = on().fold(When::always(), |both, i| both.and(&whens[i]));

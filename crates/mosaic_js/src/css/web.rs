@@ -1,11 +1,13 @@
 //! How views depend on each other: what the content of each does, and which elements it needs for that.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::CompId;
 
+use super::cases::{Case, Conditions, Says};
 use super::form::{
     Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
     has_width_limits, is_plain_column,
@@ -13,9 +15,10 @@ use super::form::{
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
 use super::shortest::shortest;
-use super::state::{Columns, Inside, Reader, Size, State};
+use super::slot::Test;
+use super::state::{Columns, Inside, Reader, Size, State, Val};
 use super::view::{Block, Change, View, ViewId};
-use super::when::{Beside, Marker, Set, When, choices, sets};
+use super::when::{Beside, Marker, Set, When, can_meet, choices, is_cut, sets, take_lost};
 
 /// A view in another one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -104,7 +107,7 @@ impl Content {
     }
 }
 
-/// More conditions of one view than this aren't combined.
+/// Of up to so many conditions of one view, every choice is written down. For more there are [`super::cases`].
 const MOST: usize = 12;
 
 const SIZE: &[PropId] = &[
@@ -117,6 +120,59 @@ const SIZE: &[PropId] = &[
     PropId::Clip,
     PropId::Multiline,
 ];
+
+/// The conditions of blocks that matter for these properties.
+fn whens_of(blocks: &[Block], props: &[PropId]) -> Vec<When> {
+    let matters = |block: &&Block| {
+        block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
+    };
+    let mut whens: Vec<When> = Vec::new();
+    for when in blocks
+        .iter()
+        .filter(matters)
+        .filter_map(|block| block.when.as_ref())
+    {
+        if !whens.contains(when) {
+            whens.push(when.clone());
+        }
+    }
+    whens
+}
+
+/// What conditions say about each of these properties, and about what children do. Values that are the `same` count as one.
+fn says<T: PartialEq>(
+    blocks: &[Block],
+    whens: &[When],
+    props: &[PropId],
+    same: &dyn Fn(PropId, Option<&Val>) -> T,
+) -> Vec<Says> {
+    let number = |block: &Block| {
+        let when = block.when.as_ref()?;
+        whens.iter().position(|w| w == when)
+    };
+    let of_props = props.iter().map(|prop| {
+        let mut known = vec![same(*prop, None)];
+        let mut says: Says = vec![(None, 0)];
+        for block in blocks {
+            for (_, val) in block.values.iter().filter(|(p, _)| p == prop) {
+                let what = same(*prop, val.as_ref());
+                let at = known.iter().position(|other| *other == what);
+                if at.is_none() {
+                    known.push(what);
+                }
+                says.push((number(block), at.unwrap_or(known.len() - 1)));
+            }
+        }
+        says
+    });
+    let of_children = FACTS.iter().map(|(_, change)| {
+        let some = blocks.iter().filter(|b| b.change == Some(*change));
+        let some = some.map(|block| (number(block), 1));
+        [(None, 0)].into_iter().chain(some).collect::<Says>()
+    });
+    let changes = |says: &Says| says.iter().any(|(condition, _)| condition.is_some());
+    of_props.chain(of_children).filter(changes).collect()
+}
 
 /// What the size of a picture in a cell depends on.
 const CELL: &[PropId] = &[
@@ -152,6 +208,10 @@ pub(crate) struct Web<'a, 'p> {
     pub parents: HashMap<ViewId, Vec<ViewId>>,
     /// By node: it, and what calls make of it.
     pub group: HashMap<ViewId, Vec<ViewId>>,
+    /// Views with more conditions than anybody can write rules for. What is said about them isn't right.
+    pub too_much: RefCell<BTreeSet<ViewId>>,
+    /// Views for which some rules are missing, because there are so many ways in which something in them can be there.
+    pub lost: RefCell<BTreeSet<ViewId>>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -193,6 +253,20 @@ impl<'a, 'p> Web<'a, 'p> {
             merged: HashMap::new(),
             parents,
             group,
+            too_much: RefCell::default(),
+            lost: RefCell::default(),
+        }
+    }
+
+    /// Says that no right rules can be written for a view.
+    pub fn give_up(&self, view: ViewId) {
+        self.too_much.borrow_mut().insert(view);
+    }
+
+    /// Says that a view may have fewer rules than it needs, if a condition had too many ways to hold since this was asked last.
+    pub fn give_up_if_lost(&self, view: ViewId) {
+        if take_lost() {
+            self.lost.borrow_mut().insert(view);
         }
     }
 
@@ -297,45 +371,40 @@ impl<'a, 'p> Web<'a, 'p> {
     /// The blocks of a view, and the conditions that matter for these properties.
     fn conditions(&self, view: ViewId, props: &[PropId]) -> (Vec<Block>, Vec<When>) {
         let blocks = self.blocks_of(view);
-        let matters = |block: &&Block| {
-            block.change.is_some() || block.values.iter().any(|(prop, _)| props.contains(prop))
-        };
-        let mut whens: Vec<When> = Vec::new();
-        for when in blocks
-            .iter()
-            .filter(matters)
-            .filter_map(|block| block.when.as_ref())
-        {
-            if !whens.contains(when) {
-                whens.push(when.clone());
-            }
-        }
+        let whens = whens_of(&blocks, props);
         (blocks, whens)
     }
 
-    /// Every combination of conditions that matter for these properties, and what is true with it. `None` for one that can't be.
+    /// Every combination of conditions, and what is true with it. `None` for one that can't be.
     fn table<T>(
         &self,
         view: ViewId,
-        props: &[PropId],
+        (blocks, whens): (&[Block], &[When]),
         what: &dyn Fn(&State<'_, 'p>) -> T,
-    ) -> (Vec<When>, Vec<Option<T>>) {
-        let (blocks, mut whens) = self.conditions(view, props);
-        whens.truncate(MOST);
-        let rows = choices(&whens);
+    ) -> Vec<Option<T>> {
+        let rows = choices(whens);
         let rows = rows.into_iter().enumerate().map(|(row, can_be)| {
-            let on = |i: usize| row >> i & 1 == 1;
-            if !can_be {
-                return None;
-            }
-            let applies = |block: &&Block| match &block.when {
-                None => true,
-                Some(when) => whens.iter().position(|w| w == when).is_some_and(on),
-            };
-            Some(what(&self.state(view, blocks.iter().filter(applies))))
+            can_be.then(|| what(&self.state_if(view, blocks, whens, &|i| row >> i & 1 == 1)))
         });
-        let rows = rows.collect();
-        (whens, rows)
+        rows.collect()
+    }
+
+    /// The state in which some of these conditions hold.
+    fn state_if<'s>(
+        &self,
+        view: ViewId,
+        blocks: &'s [Block],
+        whens: &[When],
+        on: &dyn Fn(usize) -> bool,
+    ) -> State<'s, 'p>
+    where
+        'a: 's,
+    {
+        let applies = |block: &&Block| match &block.when {
+            None => true,
+            Some(when) => whens.iter().position(|w| w == when).is_some_and(on),
+        };
+        self.state(view, blocks.iter().filter(applies))
     }
 
     /// Whether something can be true of a view.
@@ -346,17 +415,25 @@ impl<'a, 'p> Web<'a, 'p> {
         is_true: &dyn Fn(&State<'_, 'p>) -> bool,
     ) -> bool {
         let (blocks, whens) = self.conditions(view, props);
+        let is_true =
+            |on: &dyn Fn(usize) -> bool| is_true(&self.state_if(view, &blocks, &whens, on));
         // Most views are always the same.
-        sets(&whens, &|_, _| true).iter().any(|Set { on, .. }| {
-            let applies = |block: &&Block| match &block.when {
-                None => true,
-                Some(when) => whens
-                    .iter()
-                    .position(|w| w == when)
-                    .is_some_and(|i| on.contains(&i)),
-            };
-            is_true(&self.state(view, blocks.iter().filter(applies)))
-        })
+        let sets = sets(&whens, &|_, _| true);
+        let mut each = sets.iter();
+        if each.any(|Set { on, .. }| is_true(&|i| on.contains(&i))) {
+            return true;
+        }
+        if !is_cut(&sets) {
+            return false;
+        }
+        let same = |_: PropId, val: Option<&Val>| val.cloned();
+        let says = says(&blocks, &whens, props, &same);
+        let cases = Conditions::new(&whens).and_then(|all| all.cases(&says));
+        if let Some(cases) = cases {
+            return cases.iter().any(|case| is_true(&|i| case.is_on(i)));
+        }
+        self.give_up(view);
+        false
     }
 
     /// The same for a view and all that calls make of it.
@@ -428,6 +505,7 @@ impl<'a, 'p> Web<'a, 'p> {
                 for when in &mut content.0 {
                     *when = self.possible(node, when);
                 }
+                self.give_up_if_lost(node);
                 if self.content.get(&node) != Some(&content) {
                     self.content.insert(node, content);
                     for view in &self.group[&node] {
@@ -460,20 +538,91 @@ impl<'a, 'p> Web<'a, 'p> {
         } else {
             SIZE
         };
-        let (whens, rows) = self.table(view, props, &|state| as_child(kind, state, main));
-        Content(FACTS.map(|(get, says)| {
-            // Whoever asks whether something is cut when it is stretched also asks whether it is cut in any case. To leave it open there makes
-            // the condition much shorter: without that, it says of everything inside that it doesn't fill the height.
-            let is_open = |does: &Inside| says == Change::CutStretched && does.cut_short;
-            let rows: Vec<Option<bool>> = rows
-                .iter()
-                .map(|row| {
-                    row.filter(|does| !is_open(does))
+        let does = |state: &State<'_, 'p>| as_child(kind, state, main);
+        // Whoever asks whether something is cut when it is stretched also asks whether it is cut in any case. To leave it open there makes
+        // the condition much shorter: without that, it says of everything inside that it doesn't fill the height.
+        let is_open = |does: &Inside, says| says == Change::CutStretched && does.cut_short;
+        let (mut blocks, mut whens) = self.conditions(view, props);
+        if whens.len() > MOST {
+            blocks = self.joined(blocks, props);
+            whens = whens_of(&blocks, props);
+        }
+        let content = if whens.len() <= MOST {
+            let rows = self.table(view, (&blocks, &whens), &does);
+            Content(FACTS.map(|(get, says)| {
+                let rows = rows.iter().map(|row| {
+                    row.filter(|does| !is_open(does, says))
                         .map(|mut does| *get(&mut does))
-                })
+                });
+                shortest(&whens, &rows.collect::<Vec<_>>())
+            }))
+        } else {
+            let same = |prop: PropId, val: Option<&Val>| self.kind_of(prop, val);
+            let says = says(&blocks, &whens, props, &same);
+            let all = Conditions::new(&whens);
+            let cases = all.as_ref().and_then(|all| all.cases(&says));
+            let (Some(all), Some(cases)) = (all, cases) else {
+                self.give_up(view);
+                return Content::default();
+            };
+            let state = |case: Case| self.state_if(view, &blocks, &whens, &|i| case.is_on(i));
+            let rows: Vec<(Case, Inside)> = cases
+                .into_iter()
+                .map(|case| (case, does(&state(case))))
                 .collect();
-            shortest(&whens, &rows)
-        }))
+            Content(FACTS.map(|(get, says)| {
+                let rows = rows.iter().map(|(case, does)| {
+                    let mut does = *does;
+                    (*case, (!is_open(&does, says)).then(|| *get(&mut does)))
+                });
+                all.short(&rows.collect::<Vec<_>>())
+            }))
+        };
+        self.give_up_if_lost(view);
+        content
+    }
+
+    /// What a value of one of the properties in [`SIZE`] says to [`as_child`]. How long a length is makes no difference there.
+    fn kind_of(&self, prop: PropId, val: Option<&Val>) -> (Option<Test>, bool) {
+        let mut state = State::new(self.read);
+        state.set(prop, val);
+        (state.test(prop), state.columns_fill())
+    }
+
+    /// The same blocks with fewer conditions, for somebody who asks [`as_child`]: those that say the same there become one.
+    fn joined(&self, blocks: Vec<Block>, props: &[PropId]) -> Vec<Block> {
+        let says = |block: &Block| {
+            let mut says: Vec<(PropId, (Option<Test>, bool))> = Vec::new();
+            for (prop, val) in block.values.iter().filter(|(prop, _)| props.contains(prop)) {
+                says.retain(|(other, _)| other != prop);
+                says.push((*prop, self.kind_of(*prop, val.as_ref())));
+            }
+            says.sort_unstable_by_key(|(prop, _)| *prop as usize);
+            says
+        };
+        let mut out: Vec<(Block, Vec<_>)> = Vec::new();
+        for block in blocks {
+            let own = says(&block);
+            let is_same = |(other, says): &(Block, Vec<_>)| {
+                !other.is_always() && (other.change, says) == (block.change, &own)
+            };
+            // It can go to an earlier one if nothing between them says something else at the same time.
+            let is_against = |(other, says): &(Block, Vec<(PropId, _)>)| {
+                let about = |(prop, what)| own.iter().any(|(p, own)| p == prop && own != what);
+                says.iter().map(|(prop, what)| (prop, what)).any(about)
+                    && can_meet([&other.when(), &block.when()])
+            };
+            let earlier = out
+                .iter()
+                .rposition(|other| is_same(other) || is_against(other));
+            match (earlier.map(|at| &mut out[at]), &block.when) {
+                (Some(other), Some(when)) if is_same(other) && other.0.when().can_take(when) => {
+                    other.0.when = Some(other.0.when().or(when.clone()));
+                }
+                _ => out.push((block, own)),
+            }
+        }
+        out.into_iter().map(|(block, _)| block).collect()
     }
 
     /// Finds out which elements every view needs. That never changes while the program runs.

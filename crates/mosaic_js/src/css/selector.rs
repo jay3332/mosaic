@@ -10,15 +10,15 @@ use super::symbol::{Owner, Symbol, Symbols};
 use super::text::number;
 use super::view::{Meaning, ViewId};
 use super::web::Web;
-use super::when::{All, Fact, Switch, Term, When, unfolded};
+use super::when::{All, Fact, Marker, Switch, Term, When, unfolded};
 
 /// A selector for one element of a view, with the queries around it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Selector {
     /// `@media`, without the word. Empty for none.
     pub media: String,
-    /// `@container`
-    pub container: String,
+    /// `@container`, one for each component whose width is asked for. All of them have to hold.
+    pub containers: Vec<String>,
     /// What is in front of the outermost element, with `>` or a space at the end.
     pub before: String,
     /// The class of the outermost element.
@@ -283,7 +283,7 @@ impl Selectors<'_, '_, '_> {
                 };
                 let mut selector = Selector {
                     media: media(all),
-                    container: self.container(all),
+                    containers: self.containers(all),
                     before,
                     class: format!(".{}", self.symbols.mark(Symbol::Class)),
                     after: compound.after.clone(),
@@ -580,23 +580,25 @@ impl Selectors<'_, '_, '_> {
         }
     }
 
-    fn container(&self, all: &All) -> String {
-        let query = |term: &Term| match &term.fact {
-            Fact::Container(comp, widths) => Some((*comp, *widths)),
-            _ => None,
+    /// One query for each component: a query looks at a single element, so two of them can't be joined with `and`.
+    fn containers(&self, all: &All) -> Vec<String> {
+        let mut asked: Vec<(Marker, Widths)> = all
+            .iter()
+            .filter_map(|term| match &term.fact {
+                Fact::Container(comp, widths) => Some((*comp, *widths)),
+                _ => None,
+            })
+            .collect();
+        // The same ones in another order are the same query.
+        asked.sort_by_key(|(comp, _)| *comp);
+        let mut settings = self.cascade.settings.values();
+        let has_names =
+            settings.any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
+        let query = |(comp, widths): (Marker, Widths)| {
+            let name = has_names.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
+            name.unwrap_or_default() + &range(widths)
         };
-        match all.iter().find_map(query) {
-            None => String::new(),
-            Some((comp, widths)) => {
-                let name = self
-                    .cascade
-                    .settings
-                    .values()
-                    .any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
-                let name = name.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
-                name.unwrap_or_default() + &range(widths)
-            }
-        }
+        asked.into_iter().map(query).collect()
     }
 
     /// Selectors for what is around a view, for some of the contexts that it can be in.
