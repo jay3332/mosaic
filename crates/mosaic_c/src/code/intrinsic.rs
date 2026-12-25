@@ -140,6 +140,11 @@ impl<'p> Fun<'_, 'p> {
                 let function = format!("mos_{name}_{}", int_suffix(ty));
                 self.call_of(&function, &vals, "", e.ty, Fx::NONE)
             }
+            "image.values" => {
+                let mut vals = self.looked(args);
+                vals[0].text = format!("(const mos_list *){}", vals[0].at(prec::UNARY));
+                self.call_of("mos_image_values", &vals, "", e.ty, Fx::NONE)
+            }
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),

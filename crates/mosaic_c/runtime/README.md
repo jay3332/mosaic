@@ -338,6 +338,8 @@ Themes are lists of token values. A theme that is computed is computed by the co
 
 `draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. It finds only views that belong to this instance, so in a program with it, `mos_node_named(node, self)` follows after making a node that may have an `id`, and after the use of a component whose root view may have one. Both do nothing after removing.
 
+`pixel` of a `draw` becomes a constant `mos_shader`: the texts for graphics cards, and the same function in C, whose text comes from `mosaic_shader` too. The `paint` of such a drawing gathers what the function reads as `float`s, whole numbers and colors as two halves, and calls `mos_canvas_pixels`. The function only gets these numbers and a `mos_sight`, never the instance, because the library calls it after `paint` and on several threads. It doesn't call `mos_stop_…` but says where it stopped.
+
 Code that reads a token, not a style, depends on the theme: it needs the cell `MOS_AROUND_THEME` of `mos_around_of`.
 
 ## 12. The program
