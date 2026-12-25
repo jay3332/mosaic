@@ -2219,3 +2219,252 @@ const d = [(a): b => c]
     fix (Likely): remove it
 3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
     fix (Likely): write `in_`
+
+=== parts of a value from Kotlin, C++ and JavaScript
+func f(p: Point) -> int {
+  val (a, b) = pair()
+  auto (c, d) = pair()
+  let { y, x } = p
+  var { y: top } = p.corner
+  let { size = 1, ...rest } = p
+  let { z } = make()
+  xs.each(q => { let { x, y } = q; print("$x") })
+  return val(a, b) + c + d
+}
+---
+?
+
+=== result types without an arrow, from Go
+func double(n: int) int { return n * 2 }
+func both(n: int) (int, string) { return (n, "") }
+func items() List<int>? = none
+func load(n: int) int needs { clock } { return n }
+extend List<T> {
+  func half() List<T> { return [] }
+}
+---
+?
+
+=== what type parameters have to do, from Java and TypeScript
+func f<T extends Show, U implements Order & Show, V>(a: T, b: U) -> string = "$a"
+struct Box<T extends Show> { value: T }
+---
+?
+
+=== numbers from other languages
+const a = 0XFF
+const b = 0B101 + 0XaB
+const c = 0o17 + 0O7
+const d = 0o19
+const e = 1,000,000
+const g = [1,000, 2,500]
+const h = 1,00
+struct A { size: int = 10,000 }
+component B {
+  state n = 1,500
+  Text("${n}")
+}
+func f(p: px) -> px {
+  let a = 2,000
+  g(1,000)
+  return -10 px + p
+}
+---
+?
+
+=== `_` beside the letter of an exponent
+const a = 1_e3
+const b = 1.5_E-3 + 1_0e1
+const c = 0xa_e + 0x_ff
+---
+?
+
+=== signs from Kotlin, SQL and C
+func a(n: int, xs: List<int>) -> bool = n !in xs && n + 1 !in xs
+func b(s: Load) -> bool = s !is .failed || !(s !is .done(_))
+func c(n: int) -> bool = n <> 6 && n<>7
+func d(n: uint8) -> uint8 = ~n
+func e(n: uint8) -> uint8 = ~(n + 1) + n ~ 1
+const f = List<>()
+---
+?
+
+=== bodies without braces, from C
+func f(n: int, xs: List<int>) -> int {
+  if (n < 2) return n;
+  if (n < 3)
+    return n;
+  if (n < 4) { return 1 } else return 2;
+  if (n < 5) print("a"); else print("b");
+  for (const x of xs) print("$x")
+  while (n > 0)
+    g(n)
+    h(n)
+  if n < 6 return 6
+  for x in xs { if (x > 1) break }
+  return 0
+}
+---
+?
+
+=== bodies after `then` and `do`
+func f(p: bool) -> int = if p then 1 else 2
+func g(p: bool) -> int {
+  if p then return 1
+  if p then { return 2 }
+  while p do step()
+  if p then
+    step()
+  else
+    step()
+  return 3
+}
+---
+?
+
+=== unless, from Ruby
+func f(a: bool, b: bool, n: int) {
+  unless a { g() }
+  unless a && b { g() } else { h() }
+  unless (n == 1) { g() }
+}
+func g(unless: bool) { if unless { h() } }
+---
+?
+
+=== ranges with words, from Kotlin
+func f(n: int, xs: List<int>) {
+  for i in 0 until n { g(i) }
+  for (i in 0 until xs.count - 1) { g(i) }
+  for i in n downTo 1 { g(i) }
+  for i in 0..10 step 2 { g(i) }
+  for (i in n + 1 downTo 0 step 3) { g(i) }
+}
+---
+?
+
+=== `when` with arrows, from Kotlin
+func f(n: int, s: Load) -> int {
+  when n { 1 -> return 2  else -> return 3 }
+  when (s) {
+    .idle -> g()
+    else -> h()
+  }
+  when n > 1 { return 4 }
+  return 5
+}
+---
+?
+
+=== closures as values, from Swift and Kotlin
+func f(xs: List<int>) -> List<int> {
+  let twice = { x in x * 2 }
+  let sum = { a, b -> a + b }
+  let has = { x in xs }
+  let long = { x in
+    print("$x")
+    return x
+  }
+  let nothing = { x in }
+  return xs.map({ x in x + 1 })
+}
+---
+?
+
+=== patterns that compare
+func f(n: int, limit: int) -> int = match n {
+  case > 5 => 1
+  case <= limit + 1 => 2
+  case == 7 => 3
+  case 0..limit => 4
+  case 1..<limit - 1 if n > 2 => 5
+  case _ => 6
+}
+---
+?
+
+=== formats of values in strings
+func f(price: float, n: int) -> string {
+  let a = "${price:.2f} and ${price + 1:.1}"
+  let b = "${n:04d}"
+  let c = "${n:}"
+  return "${f(price: 1.5, n: 2)}"
+}
+---
+?
+
+=== any number of values
+func sum(numbers: int...) -> int = numbers.sum()
+func all(numbers ...int) -> int = 1
+func each(...numbers: List<int>, last: int) -> int = 1
+func with(first: int, rest: string...) { }
+---
+?
+
+=== labels of loops
+func f(xs: List<int>) -> int {
+  'rows: for x in xs {
+    for y in xs {
+      if x == y { break 'rows }
+      if x > y { continue 'rows; }
+    }
+  }
+  return 1
+}
+---
+?
+
+=== labels of loops, from Java
+func f(xs: List<int>) -> int {
+  rows: for x in xs {
+    while x > 1 {
+      if x == 2 { continue rows; }
+      break rows
+    }
+  }
+  return 1
+}
+---
+?
+
+=== constructors
+struct Track {
+  title: string
+  length: int = 0
+  init(title: string) {
+    self.title = title
+  }
+  func shown() -> string = title
+}
+class Point {
+  x: int
+  Point(x: int) { this.x = x }
+  constructor(x: int, y: int) { this.x = x }
+  init: int
+}
+---
+?
+
+=== lists and sets in braces
+const a: Set<int> = {1, 2}
+const b = {f(1, 2), "x${1}"}
+const c = {
+  "a",
+  "b",
+}
+const d = { a, b }
+const e = {1: "a", 2: "b"}
+const f = {'a': 1}
+func g() -> List<int> { return {n + 1, 2} }
+func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
+---
+?
+
+=== types that a trait describes, from Rust and Swift
+func f(a: impl A) -> int = a.one()
+func g<T>(a: T, b: some Show, c: any Order & Show) { }
+func h(a: dyn A?) -> some A = a
+func i(a: List<impl A>, b: (impl B) -> int) { }
+struct S { a: any A }
+---
+?
