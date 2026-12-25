@@ -49,8 +49,12 @@ struct Screen {
 
 impl Screen {
     fn new(path: &Path, data: Option<PathBuf>) -> Self {
+        Self::with(loaded(path), Look::default(), data)
+    }
+
+    fn with(loaded: Loaded, look: Look, data: Option<PathBuf>) -> Self {
         let around = Around {
-            look: Look::default(),
+            look,
             language: "en-US".to_owned(),
             size: None,
             still: false,
@@ -58,7 +62,7 @@ impl Screen {
         let world = move || World::new("en-US".to_owned(), data.clone(), Bell::default());
         // The clocks of systems don't start at 0.
         let now = 5_000_000.0;
-        let preview = Preview::start(loaded(path), around, Rc::new(world), now).unwrap();
+        let preview = Preview::start(loaded, around, Rc::new(world), now).unwrap();
         let mut screen = Self {
             preview,
             pixels: Pixmap::new(1200, 800),
@@ -261,4 +265,23 @@ fn a_saved_file_is_loaded_again() {
     folder.write(&LIST.replace("Add", "More"));
     let second = programs.recv().unwrap();
     assert_eq!(first.component, second.component);
+}
+
+#[test]
+fn a_component_gets_themes_and_values() {
+    let folder = Folder::new("values");
+    let file =
+        folder.write("export component Row {\n  property name: string\n  \"Hello, $name\"\n}\n");
+    let mut corners = Vec::new();
+    for dark in [false, true] {
+        let look = Look {
+            dark,
+            ..Look::default()
+        };
+        let program = load(file.clone(), Some("Row".to_owned()), false).0;
+        let mut screen = Screen::with(program.recv().unwrap(), look, None);
+        assert!(screen.has("Hello, Ana"));
+        corners.push(screen.pixels.get(1199, 799));
+    }
+    assert_ne!(corners[0], corners[1]);
 }
