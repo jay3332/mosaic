@@ -32,12 +32,18 @@ pub enum Library<'a> {
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "abi", "base", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell", "text",
-    "tui",
+    "abi", "base", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell",
+    "text", "tui",
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
-fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> String {
+fn features(
+    system: System,
+    fronts: &[Front],
+    has_card: bool,
+    tests: bool,
+    is_library: bool,
+) -> String {
     if tests {
         return "test,shaping,images".to_owned();
     }
@@ -71,11 +77,20 @@ fn features(system: System, fronts: &[Front], tests: bool, is_library: bool) -> 
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
         }
     }
+    if has_card {
+        all.push("gpu");
+    }
     all.join(",")
 }
 
 /// What the linker needs besides the library.
-pub(super) fn needs(system: System) -> &'static [&'static str] {
+pub(super) fn needs(system: System, has_card: bool) -> impl Iterator<Item = &'static str> {
+    let is_apple = matches!(system, System::MacOs | System::Ios { .. });
+    let metal = (has_card && is_apple).then_some("-Wl,-framework,Metal");
+    of_all(system).iter().copied().chain(metal)
+}
+
+fn of_all(system: System) -> &'static [&'static str] {
     match system {
         System::Linux { .. } => &["-lm", "-lpthread", "-ldl"],
         System::Android => &["-shared", "-landroid", "-llog", "-ldl", "-lm"],
@@ -126,6 +141,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
+        has_card: bool,
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
@@ -140,7 +156,8 @@ impl Library<'_> {
             Optimize::Memory => "memory",
         };
         let tests = options.tests;
-        let features = features(target.system, fronts, tests, options.library.is_some());
+        let is_library = options.library.is_some();
+        let features = features(target.system, fronts, has_card, tests, is_library);
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),

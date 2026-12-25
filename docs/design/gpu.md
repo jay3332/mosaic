@@ -19,7 +19,7 @@ Not a goal: replacing CUDA, PyTorch or a game engine. Those are reached with `ex
 
 `mosaic_gpu` implements the `Painter` trait: rounded rectangles, shadows, gradients and glyphs as instanced quads evaluated by distance functions, paths by coverage masks,
 layers and blur as passes. One set of shaders is written in Mosaic's shader form and translated to WGSL, GLSL ES 3, SPIR-V, MSL and HLSL. The renderer is chosen at startup: GPU when it is
-present and not a software emulation, otherwise the CPU renderer. `renderer = .cpu` or `.gpu` in `app` forces it; size-focused builds can leave the GPU renderer out.
+present and not a software emulation, otherwise the CPU renderer. [`mosaic build`](native.md) only puts it into programs that gain from it, and `renderer` in `mosaic.toml` decides otherwise.
 
 ## 2 Shaders
 
