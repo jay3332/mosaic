@@ -2,13 +2,23 @@
 
 export service Server for http {
   async func send(request: Request) -> Result<Response, HttpError> = if request.url.ends_with("/1/tracks") {
-    .ok(Response(status: 200, headers: [:], body: "[${songs.enumerated().map(s => song(s.0 + 1, s.1)).join(", ")}]"))
+    .ok(Response(
+      status: 200,
+      headers: [:],
+      body: "[${songs.enumerated().map(s => song(s.0 + 1, s.1)).join(", ")}]",
+    ))
   } else {
     .error(.offline)
   }
 }
 
-const songs: List<(string, int)> = [("Intro", 95), ("Harbor", 214), ("Salt on the Window", 248), ("The Ferry Doesn't Wait", 177), ("Low Tide", 381)]
+const songs: List<(string, int)> = [
+  ("Intro", 95),
+  ("Harbor", 214),
+  ("Salt on the Window", 248),
+  ("The Ferry Doesn't Wait", 177),
+  ("Low Tide", 381),
+]
 
 func song(id: int, song: (string, int)) -> string =
   "{\"id\": $id, \"title\": \"${song.0}\", \"seconds\": ${song.1}}"

@@ -1,6 +1,7 @@
-struct Town { id: int  name: string  latitude: float  longitude: float  country: string  admin1: string }
+struct Town { id: int, name: string, latitude: float, longitude: float, country: string, admin1: string }
 
-const lisbon = Town(id: 2267057, name: "Lisbon", latitude: 38.72, longitude: -9.14, country: "Portugal", admin1: "Lisbon")
+const lisbon =
+  Town(id: 2267057, name: "Lisbon", latitude: 38.72, longitude: -9.14, country: "Portugal", admin1: "Lisbon")
 
 const forecast = """
   {"daily": {"time": ["2026-06-01", "2026-06-02", "2026-06-03", "2026-06-04", "2026-06-05", "2026-06-06", "2026-06-07"],
