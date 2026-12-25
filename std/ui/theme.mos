@@ -99,6 +99,8 @@ export theme Base {
 
     /// The ring around what has the keyboard focus.
     focus: Color = if look.dark { tone(0.72, 0.15) } else { tone(0.58, 0.19) }
+    /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
+    focus_edge: Color = .clear
     /// Behind selected text.
     selection: Color = color.accent.faded(if look.dark { 45% } else { 25% })
     /// Laid over anything under the pointer.
@@ -193,6 +195,8 @@ export theme Base {
     /// Menus and dialogs.
     lg: Shadow =
       Shadow([shade(2px, 4px, 0px, 5%), shade(8px, 20px, -4px, 10%), shade(24px, 56px, -12px, 18%)])
+    /// The keyboard focus, drawn inside of a row, a tab or an entry that touches the edge of what holds it.
+    focus: Shadow = Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: color.focus, inset: true)])
   }
 
   motion {
@@ -265,6 +269,8 @@ export theme TerminalTheme: Base {
     // Without shadows and the edge of the well, `surface_raised` is lost on a card.
     chosen = color.accent_soft
     on_chosen = color.on_accent_soft
+    // A terminal draws no shadows, so the ring stays a ring.
+    focus_edge = color.focus
   }
   // A cell is 8px wide and 16px high: from 4px it is a cell across, and from 8px an empty line.
   space {
