@@ -903,6 +903,14 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Whether `()` is enough to call a component.
+    pub(super) fn needs_no_arguments(&mut self, view: OtherId) -> bool {
+        let sig = self.c.view_sig(view);
+        sig.is_some_and(|sig| {
+            sig.sig.params.iter().all(|p| p.has_default) && sig.events.iter().all(|e| e.optional)
+        })
+    }
+
     /// Something with a name that isn't a value.
     pub(super) fn not_a_value(&mut self, def: Def, span: Span) {
         let what = self.c.what(def);
@@ -927,12 +935,7 @@ impl<'a> Body<'_, 'a> {
                 if (self.c.others[id].is_view() || self.c.others[id].is_service())
                     && !self.is_constant =>
             {
-                let sig = self.c.view_sig(id);
-                let is_enough = sig.is_some_and(|sig| {
-                    sig.sig.params.iter().all(|p| p.has_default)
-                        && sig.events.iter().all(|e| e.optional)
-                });
-                diagnostic = match is_enough {
+                diagnostic = match self.needs_no_arguments(id) {
                     true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
                     false => diagnostic.note(format!("`{text}(…)` makes one")),
                 };

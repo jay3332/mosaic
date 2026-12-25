@@ -212,7 +212,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         }
         look::add(&mut looks[0], kind, &state, setting, self.enter);
         if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
-            look::add_to_image(image, &state);
+            look::add_to_image(image, &state, setting);
         }
         looks
     }
@@ -825,7 +825,7 @@ fn initial(name: &str) -> &'static str {
         | "white-space" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content"
         | "justify-content" | "word-break" => "normal",
-        "transform-origin" => "50%",
+        "transform-origin" | "object-position" => "50%",
         "object-fit" => "cover",
         "container-type" => "normal",
         "box-sizing" => "content-box",

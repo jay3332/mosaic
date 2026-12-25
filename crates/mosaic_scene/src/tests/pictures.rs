@@ -461,7 +461,9 @@ fn effects() {
             width,
             color: ACCENT,
             cap: crate::Cap::Round,
+            join: crate::Join::Miter,
             dash,
+            dash_offset: 0.0,
         };
         let middle = Point::new(size.width / 2.0, size.height / 2.0);
         canvas.fill_circle(middle, 14.0, &Paint::Solid(0xffcc_00ff));

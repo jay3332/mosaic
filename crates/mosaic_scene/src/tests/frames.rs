@@ -365,6 +365,45 @@ fn fitting_pictures() {
 }
 
 #[test]
+fn pictures_at_an_edge() {
+    let mut world = World::new(200.0, 100.0);
+    world.host.images.insert(1, picture(10, 10));
+    let red = u32::from_ne_bytes([0, 0, 255, 255]);
+    let node = world.add(
+        view(NodeKind::Image)
+            .size(40.0, 40.0)
+            .p(PropId::Fit, Value::Enum(Fit::None as u8))
+            .slot(PropId::Align, 0)
+            .p(PropId::Source, Value::Image(ImageRef(1))),
+    );
+    // Left, middle and right, in each of three lines.
+    let mut painted = |align: Align, rtl: bool| {
+        world.scene.set_rtl(rtl);
+        world.set(node, 0, Value::Enum(align as u8));
+        world.check();
+        let [x, y] = [0, 1].map(|side| world.at(node)[side] as i32);
+        [2, 20, 37].map(|dy| [2, 20, 37].map(|dx| world.pixels.get(x + dx, y + dy) == red))
+    };
+    let nothing = [false; 3];
+    assert_eq!(
+        painted(Align::Center, false),
+        [nothing, [false, true, false], nothing]
+    );
+    assert_eq!(
+        painted(Align::Top, false),
+        [[false, true, false], nothing, nothing]
+    );
+    assert_eq!(
+        painted(Align::BottomEnd, false),
+        [nothing, nothing, [false, false, true]]
+    );
+    assert_eq!(
+        painted(Align::BottomEnd, true),
+        [nothing, nothing, [true, false, false]]
+    );
+}
+
+#[test]
 fn canvases_draw_when_they_have_to() {
     let mut world = World::new(200.0, 100.0);
     world.host.draw = Some(Box::new(|_, canvas, size| {

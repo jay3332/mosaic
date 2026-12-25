@@ -10,8 +10,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const ROLES = {
   textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress', combobox: 'combo_box', listbox: 'list_box',
   listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list', tabpanel: 'tab_panel', menubar: 'menu_bar',
-  menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside', gridcell: 'cell', splitter: 'separator', StaticText: 'text',
-  img: 'image', SvgRoot: 'image', Canvas: 'image', ComboBoxGrouping: 'combo_box', paragraph: null, ListMarker: null, LineBreak: null, LabelText: null, RootWebArea: null,
+  menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside', gridcell: 'cell', splitter: 'separator',
+  StaticText: 'text', img: 'image', SvgRoot: 'image', Canvas: 'image', ComboBoxGrouping: 'combo_box', paragraph: null, ListMarker: null, LineBreak: null, LabelText: null, RootWebArea: null,
   InlineTextBox: null, generic: null, none: null, Section: null, Iframe: null,
 };
 const KEYS = {
