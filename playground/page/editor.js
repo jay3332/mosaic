@@ -288,7 +288,7 @@ export class Editor {
   #sync(how) {
     const old = this.#text, text = this.area.value;
     if (text === old) return;
-    const { from, to, text: put } = edits.difference(old, text), first = this.lineAt(from), last = this.lineAt(to), gone = last + 1 - first;
+    const { from, to, text: put } = edits.difference(old, text, this.area.selectionEnd), first = this.lineAt(from), last = this.lineAt(to), gone = last + 1 - first;
     if (how !== 'undo') this.#history.add({ from, old: old.slice(from, to), text: put, before: this.#before, after: this.selection }, how === 'keys' ? 'change' : how);
 
     const start = this.#starts[first], end = last + 1 < this.#starts.length ? this.#starts[last + 1] - 1 : old.length, by = text.length - old.length;
