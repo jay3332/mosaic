@@ -204,9 +204,14 @@ impl Shapes {
         }
     }
 
-    /// Declarations of all structures, in the dialect.
-    pub fn types(&self) -> String {
-        let mut out = String::new();
+    /// Declarations of all structures, in the dialect. With `apart`, they are only for GLSL: see [`Self::aparts`].
+    pub fn types(&self, apart: bool) -> String {
+        let (mut out, more, aparts) = if apart {
+            let head = "#ifndef mo_more\n#define mo_more 0\n#define mo_apart(x) x\n#endif\n";
+            (head.to_owned(), " + mo_more", self.aparts())
+        } else {
+            Default::default()
+        };
         for made in &self.made {
             out += &format!("struct {} {{\n", made.name);
             match &made.kind {
@@ -221,12 +226,49 @@ impl Shapes {
                 }
                 // The same goes for arrays.
                 Kind::List(item, count) => {
-                    out += &format!("{} at[{}];\n", self.name(*item), (*count).max(1));
+                    let count = (*count).max(1);
+                    out += &format!("{} at[{count}{more}];\n", self.name(*item));
                 }
             }
             out += "};\n";
         }
-        out
+        out + &aparts
+    }
+
+    /// Functions `mo_apart` that give a copy of a list which can't be taken for the list.
+    ///
+    /// After `b = a`, the compiler of Mesa 23.1.0 to 26.1.4 reads `a` in place of `b`, also when `a` has changed since
+    /// (`nir_opt_copy_prop_vars`, repaired in 26.1.5 and 26.2.0). It also finds out that `b` is a copy of `a` if that was done item by item. So
+    /// whoever compiles GLSL with one of these versions defines `mo_more` as 1 before it. Each list has one more item then, with something else in
+    /// each copy, and no loop that copies items reaches it. For everybody else, `mo_apart(a)` is `a`.
+    fn aparts(&self) -> String {
+        let mut out = String::from("#if mo_more == 1\n");
+        for (number, made) in self.made.iter().enumerate() {
+            if !self.has_list(Shape::Made(number as u32)) {
+                continue;
+            }
+            let name = &made.name;
+            out += &format!("{name} mo_apart({name} x) {{\n");
+            match &made.kind {
+                Kind::Struct(_, shapes) => {
+                    let fields = made.fields.iter().zip(shapes);
+                    for (field, _) in fields.filter(|(_, shape)| self.has_list(**shape)) {
+                        out += &format!("x.{field} = mo_apart(x.{field});\n");
+                    }
+                }
+                Kind::List(item, count) => {
+                    let count = (*count).max(1);
+                    if self.has_list(*item) {
+                        out += &format!(
+                            "for (int i = 0; i < {count}; i++) {{ x.at[i] = mo_apart(x.at[i]); }}\n"
+                        );
+                    }
+                    out += &format!("x.at[{count}] = x.at[0];\n");
+                }
+            }
+            out += "return x;\n}\n";
+        }
+        out + "#endif\n"
     }
 
     /// Functions that make structures, in the dialect.

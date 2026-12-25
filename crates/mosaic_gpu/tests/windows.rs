@@ -4,6 +4,8 @@
 #[allow(dead_code)]
 #[path = "common/checked.rs"]
 mod checked;
+#[allow(dead_code)]
+mod common;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;

@@ -15,6 +15,7 @@ permissions:
   contents: read
 
 env:
+  VULKAN_SDK_VERSION: 1.4.370.0
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   RUST_MIN_STACK: 16777216
@@ -29,7 +30,7 @@ jobs:
           - { name: Checker, packages: python3-z3, crates: -p mosaic_check, texts: -p mosaic_check --test golden --test lowered --test certain }
           - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check --features mosaic_scene/accesskit }
           - { name: Web, crates: -p mosaic_js, texts: -p mosaic_js --test golden }
-          - { name: Native, packages: gcc-mingw-w64-x86-64, crates: -p mosaic_c }
+          - { name: Native, packages: gcc-mingw-w64-x86-64 mingw-w64-x86-64-dev libegl1 libgl1-mesa-dri, crates: -p mosaic_c }
           - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
           # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
           - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
@@ -38,8 +39,10 @@ jobs:
           - { name: Command, packages: zsh fish, crates: -p mosaic_cli }
           - { name: Random programs, crates: -p mosaic_fuzz }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
-          # The packages are the libraries whose headers `mosaic bind` reads, and the compilers of other systems.
-          - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross gcc-mingw-w64-x86-64, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
+          # Mesa emulates a card. `Test on ubuntu-latest` in CI has the same with OpenGL.
+          - { name: Vulkan, packages: mesa-vulkan-drivers libvulkan1 libegl1 libgl1-mesa-dri, crates: -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute -p mosaic_gpu -p mosaic_3d }
+          # The packages are the libraries whose headers `mosaic bind` reads, and the compilers that judge what it has read.
+          - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev gcc-mingw-w64-x86-64 mingw-w64-x86-64-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-arm-linux-gnueabihf libc6-dev-armhf-cross, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -61,12 +64,37 @@ jobs:
           npm install --prefix "$HOME/browser" playwright
           npx --prefix "$HOME/browser" playwright install --with-deps chromium
           echo "NODE_PATH=$HOME/browser/node_modules" >> "$GITHUB_ENV"
-      # Real packages, whose declarations `mosaic bind` writes and compares with what they do.
       - if: matrix.name == 'Previews'
-        run: |
-          npm install --no-audit --no-fund
-          echo "MOSAIC_BIND_PROJECT=$PWD" >> "$GITHUB_ENV"
+        run: npm ci
         working-directory: crates/mosaic_bind/tests/packages
+      # The layer that looks whether everything is allowed, `spirv-val`, `dxc`, and what the fixed shaders are made with. The archive has 414 MB,
+      # and what is taken out of it is kept.
+      - if: matrix.name == 'Vulkan'
+        id: sdk
+        uses: actions/cache@v4
+        with:
+          path: ~/vulkan
+          key: vulkan-sdk-${{ env.VULKAN_SDK_VERSION }}
+      - if: matrix.name == 'Vulkan' && steps.sdk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/vulkan
+          curl -fsSL --retry 3 "https://sdk.lunarg.com/sdk/download/$VULKAN_SDK_VERSION/linux/vulkansdk-linux-x86_64-$VULKAN_SDK_VERSION.tar.xz" |
+            tar -xJ -C ~/vulkan --strip-components=2 --wildcards '*/x86_64/bin/dxc*' '*/x86_64/bin/glslang*' '*/x86_64/bin/spirv-*' \
+              '*/x86_64/lib/libdx*' '*/x86_64/lib/libVkLayer_khronos_validation*' '*/explicit_layer.d/VkLayer_khronos_validation.json'
+      - if: matrix.name == 'Vulkan'
+        run: |
+          {
+            echo "VK_LAYER_PATH=$HOME/vulkan/share/vulkan/explicit_layer.d"
+            echo "LD_LIBRARY_PATH=$HOME/vulkan/lib"
+            echo "SPIRV_VAL=$HOME/vulkan/bin/spirv-val"
+            echo "DXC=$HOME/vulkan/bin/dxc"
+          } >> "$GITHUB_ENV"
+          python3 ci/spirv.py --check ~/vulkan/bin
+      # Effects with a graphics processor, which Mesa emulates here.
+      - if: matrix.name == 'Native'
+        run: |
+          cargo build -p mosaic_rt --no-default-features --features headless,bundled-fonts,shaping,images,gpu --target-dir target/with-gpu
+          echo "MOSAIC_GPU_LIBRARY=$PWD/target/with-gpu/debug/libmosaic_rt.a" >> "$GITHUB_ENV"
       - shell: bash
         run: |
           cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt

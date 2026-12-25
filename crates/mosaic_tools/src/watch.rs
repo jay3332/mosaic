@@ -85,13 +85,13 @@ impl Watcher {
         );
     }
 
-    /// For the sources of a program: files with code or translations, `mosaic.toml`, and whatever is named itself.
+    /// For the sources of a program: files with code, translations or fonts, `mosaic.toml`, and whatever is named itself.
     pub fn for_sources(places: Vec<PathBuf>) -> Self {
         Self::new(places, |place| {
             let folder = place.parent().and_then(Path::file_name);
             let is_translation = folder.is_some_and(|name| name == LANGUAGES);
             // Those that are there are watched as every file of a program is, and this is for new ones.
-            let is_font = folder.is_some_and(|name| name == "fonts");
+            let is_font = folder.is_some_and(|name| name == "fonts") || mosaic_font::is_font(place);
             is_code_at(place)
                 || is_font
                 || is_translation && place.extension().is_some_and(|e| e == "toml")
@@ -306,6 +306,19 @@ mod tests {
         // Hidden folders don't count.
         folder.write("src/.git/x.mos", "");
         assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn a_new_font_is_seen_in_any_folder() {
+        let folder = TestFolder::new(&[("fonts/OFL.txt", "SIL")]);
+        let mut watcher = Watcher::for_sources(vec![folder.join("fonts")]);
+        folder.write("fonts/inter/static/Inter.ttf", "x");
+        folder.write("fonts/inter/readme.html", "x");
+        folder.write("fonts/mono.woff2", "x");
+        assert_eq!(
+            names(&folder, &watcher.changes()),
+            ["fonts/inter/static/Inter.ttf", "fonts/mono.woff2"]
+        );
     }
 
     #[test]
