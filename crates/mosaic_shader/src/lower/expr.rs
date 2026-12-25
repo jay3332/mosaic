@@ -2,8 +2,8 @@
 
 use mosaic_base::Span;
 use mosaic_ir::{
-    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, IntTy, Program, Ty, TyId, TypeTable,
-    UnaryOp, intrinsics,
+    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, IntTy, Program, Ty, TyId, UnaryOp,
+    intrinsics,
 };
 
 use super::What;
@@ -68,15 +68,15 @@ pub(crate) fn known_float(program: &Program, e: &Expr) -> Option<f64> {
         },
         _ => return None,
     };
-    Some(rounded_to(e.ty, value))
+    Some(rounded_to(program, e.ty, value))
 }
 
 /// What a value of this type keeps of a number. For `float32`, rounding after each step with 64 bits gives what steps with 32 bits give.
-fn rounded_to(ty: TyId, value: f64) -> f64 {
-    if ty == TypeTable::FLOAT32 {
-        f64::from(value as f32)
-    } else {
-        value
+fn rounded_to(program: &Program, ty: TyId, value: f64) -> f64 {
+    match program.types.get(ty) {
+        Ty::Float32 => f64::from(value as f32),
+        Ty::Refined(id) => rounded_to(program, program.refined[*id].base, value),
+        _ => value,
     }
 }
 
@@ -118,7 +118,7 @@ impl<'a> Body<'a, '_> {
         }
         let mut value = self.kind(e);
         if let Some(Known::Float(known)) = &mut value.known {
-            *known = rounded_to(e.ty, *known);
+            *known = rounded_to(self.cx.program, e.ty, *known);
         }
         if self.dead {
             // Nothing after this happens, whatever it is.

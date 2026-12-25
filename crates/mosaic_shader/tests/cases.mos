@@ -500,10 +500,13 @@ export func constant_range(a: int) -> (int, bool, bool) = (-2147483648 ^ a, a ==
 
 const large: float = 16777217.0
 const third: float = 1.0 / 3.0
+type Part = float32 where self >= 0.0 && self <= 1.0
+const part: Part = 0.1
 
 export func constant_numbers(a: int) -> (float, float, float32, float32, float32) = if a < 0 {
   (large - 16777216.0, third - 0.1, (1.1 - 0.7).to_float32(), (0.3 - 0.1).to_float32(), (large % 5.0).to_float32())
 } else {
   (0.0, 0.0, 0.0, 0.0, 0.0)
 }
+export func constant_part(a: float32) -> (float32, float) = (a + part * 3.0, float(part) - 0.1)
 export func constant_comparisons(a: int) -> (bool, bool, bool) = (large > 16777216.0 && a > 0, 0.1 + 0.2 == 0.3 || a > 0, large != 16777216.0 && a > 1)
