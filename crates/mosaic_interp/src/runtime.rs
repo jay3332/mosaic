@@ -62,6 +62,7 @@ pub use self::windows::{Look, WindowInfo};
 
 use self::cells::Global;
 use self::theme::InForce;
+pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
 
 /// A running program: its instances, tasks and windows.
@@ -107,6 +108,8 @@ pub struct Runtime {
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
     services: Vec<Rc<Scope>>,
     windows: Vec<Window>,
+    /// What the windows of the app were before the program was changed.
+    seats: Vec<Seat>,
     /// What the app or a test provides.
     root: Rc<Level>,
     /// Facts for services without any window.
@@ -310,6 +313,7 @@ impl Runtime {
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
+            seats: Vec::new(),
             root: Level::outermost(None, Vec::new()),
             nowhere: Around {
                 width: 0.0,
@@ -442,6 +446,7 @@ impl Runtime {
     pub fn set_picture(&mut self, image: ImageRef, picture: Option<Picture>) {
         for window in &mut self.windows {
             window.scene.set_image(image, picture.clone());
+            window.is_stale = true;
         }
     }
 

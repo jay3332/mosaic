@@ -16,7 +16,7 @@ use super::sample::sample;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::platform::Platform;
-use crate::runtime::{Restored, Snapshot, Turn, Usual};
+use crate::runtime::{Restored, Seat, Snapshot, Turn, Usual};
 use crate::testing::{self, Act, Item};
 use crate::value::Theme;
 use crate::{Code, Cx, Look, Options, Runtime, Trap, Value};
@@ -105,6 +105,7 @@ struct From<'a> {
     with_loads: bool,
     now: f64,
     numbers: u64,
+    seats: Vec<Seat>,
 }
 
 impl Session {
@@ -187,6 +188,7 @@ impl Session {
         if let Some(from) = from {
             runtime.keep(from.snapshot, from.with_loads);
             runtime.count_from(from.numbers);
+            runtime.take_seats(from.seats.clone());
         }
         match comp {
             Some(comp) => {
@@ -203,24 +205,20 @@ impl Session {
             window: 0,
             steps: None,
         };
-        session.fit();
+        session.fit(None);
         let _ = session.runtime.settle_now();
         Ok(session)
     }
 
-    /// Tells every window how large it is.
-    fn fit(&mut self) {
-        let input = self.sized();
+    /// Tells every window how large it is: as it was, or all of them like this.
+    fn fit(&mut self, size: Option<Size>) {
         for window in self.runtime.windows().collect::<Vec<_>>() {
-            self.runtime.input(window, input.clone());
-        }
-    }
-
-    fn sized(&self) -> Input {
-        Input::Resize {
-            size: self.setup.size,
-            scale: self.setup.scale,
-            insets: [0.0; 4],
+            let input = Input::Resize {
+                size: size.unwrap_or(self.runtime.window_size(window)),
+                scale: self.setup.scale,
+                insets: [0.0; 4],
+            };
+            self.runtime.input(window, input);
         }
     }
 
@@ -361,14 +359,14 @@ impl Session {
     pub fn rescale(&mut self, scale: f32) {
         if self.setup.scale != scale {
             self.setup.scale = scale;
-            self.fit();
+            self.fit(None);
             let _ = self.runtime.settle_now();
         }
     }
 
     pub(super) fn resize_now(&mut self, size: Size) {
         self.setup.size = size;
-        self.fit();
+        self.fit(Some(size));
         let _ = self.runtime.settle_now();
     }
 
@@ -422,11 +420,17 @@ impl Session {
         let (window, now) = (self.window, self.runtime.time_now());
         let is_traced = self.runtime.is_recorded();
         let turns = self.runtime.take_turns();
+        // A snapshot says nothing about windows. Going back to one opens all of them, as at the start.
+        let seats = match with_loads {
+            true => Vec::new(),
+            false => self.runtime.seats(),
+        };
         let from = From {
             snapshot,
             with_loads,
             now,
             numbers: self.runtime.numbers(),
+            seats,
         };
         let mut next = Self::begin(
             program,

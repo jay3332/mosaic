@@ -85,7 +85,9 @@ impl Runtime {
             }
         }
         self.fire_timers(None);
-        self.make_frame(window, self.time)
+        let frame = self.make_frame(window, self.time);
+        self.windows[window as usize].is_stale = false;
+        frame
     }
 
     /// The time of the platform's clock has come this far. It never goes back.

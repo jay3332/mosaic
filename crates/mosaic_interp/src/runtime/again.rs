@@ -37,6 +37,7 @@ impl Runtime {
         let mut next = Self::new(program, self.take_platform(), options);
         next.usual = std::mem::take(&mut self.usual);
         next.keep(&snapshot, false);
+        next.take_seats(self.seats());
         next.count_from(numbers);
         next.start(None, now);
         // Lists make their rows when they know how much room there is.

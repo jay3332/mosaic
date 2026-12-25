@@ -81,8 +81,7 @@ impl Runtime {
 
     fn picture_of(&mut self, window: u32) {
         let next = self.frame(window, self.time).next;
-        let window = &mut self.windows[window as usize];
-        (window.next, window.is_stale) = (next, false);
+        self.windows[window as usize].next = next;
     }
 
     /// When something happens without a cause from outside. Nothing if the program waits for one.

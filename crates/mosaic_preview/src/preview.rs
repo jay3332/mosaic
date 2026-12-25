@@ -31,7 +31,7 @@ pub struct Around {
     pub fonts: Rc<dyn Fn() -> FontDb>,
     /// Values for properties of the component. The others get samples.
     pub props: Vec<(String, Json)>,
-    /// Of the window, instead of what the program says.
+    /// Of the first window, instead of what the program says.
     pub size: Option<Size>,
     pub place: Place,
     /// Stops a program that is busy for too long. What this command itself lays over a program has none, and prints for [`Preview::heard`].
@@ -43,7 +43,10 @@ pub struct Around {
 /// How long a program may be busy with one thing. Nothing else could stop it, and nobody could close its window.
 pub const PATIENCE: Duration = Duration::from_secs(10);
 
-/// A program with its window's content. All times are those of the caller's clock, in ms.
+/// A program with what is in its windows. All times are those of the caller's clock, in ms.
+///
+/// A program can have several windows. What a person does, what is painted and what a scene wants is then about the one that
+/// [`use_window`](Self::use_window) says.
 pub struct Preview {
     pub session: Session,
     /// What the program wants from here, and what it gets.
@@ -54,23 +57,28 @@ pub struct Preview {
     around: Around,
     /// When the program started.
     start: f64,
-    /// How large the window is, once somebody has said it.
-    resize: Option<Input>,
-    /// The next frame has nothing in common with the last one.
-    is_new: bool,
+    /// What there is for each window, by its number.
+    views: Vec<View>,
     /// Why the program has stopped, until somebody has asked, and whether it was told.
     stop: Option<Trouble>,
     is_told: bool,
     /// How many warnings were told.
     warned: usize,
-    /// It was told that only the first window is shown.
+    /// It was told that a terminal has only the first window.
     has_more: bool,
     /// What is behind shows through: this lies over another one.
     is_clear: bool,
-    /// When the scene wants its next frame.
-    next: Option<f64>,
     /// How the clocks here differ from UTC, now and in half a year, and when to look again.
     offsets: Option<([f64; 2], f64)>,
+}
+
+/// What belongs to one window of a program.
+#[derive(Default)]
+struct View {
+    /// The last frame is on the screen. Otherwise the next one has nothing in common with it.
+    is_painted: bool,
+    /// When the scene wants its next frame.
+    next: Option<f64>,
     /// The pointer and the field that has the focus, as the window was told last.
     cursor: Cursor,
     field: Option<TextInputState>,
@@ -116,22 +124,15 @@ impl Preview {
             missing: loaded.missing,
             around,
             start: now,
-            resize: None,
-            is_new: true,
+            views: Vec::new(),
             stop: None,
             is_told: false,
             warned: 0,
             has_more: false,
             is_clear: false,
-            next: None,
             offsets: None,
-            cursor: Cursor::Auto,
-            field: None,
         };
-        if preview.around.size.is_none() {
-            let size = preview.window().size;
-            preview.run(|session| session.resize(Size::new(size.width, size.height)));
-        }
+        preview.begin_anew(&[]);
         if let Some(address) = &loaded.address {
             preview.run(|session| session.open_place(address));
         }
@@ -141,15 +142,36 @@ impl Preview {
 
     fn start_anew(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
         self.end();
-        let resize = self.resize.take();
         *self = Self::start(loaded, self.around.clone(), now)?;
         tell::event("loaded", obj! { "again" => true }, |style| {
             format!("{}\n", style.dim("Started anew."))
         });
-        if let Some(resize) = resize {
-            self.input(resize);
-        }
         Ok(())
+    }
+
+    /// All windows are new ones that nobody has painted. Those with other names than these get the size that the program says.
+    fn begin_anew(&mut self, known: &[(u32, String)]) {
+        let windows = self.windows();
+        let most = windows.last().map_or(0, |(number, _)| *number as usize);
+        self.views.clear();
+        self.views.resize_with(most + 1, View::default);
+        for (number, name) in windows {
+            let is_given = number == 0 && self.around.size.is_some();
+            if is_given || known.iter().any(|(_, other)| *other == name) {
+                continue;
+            }
+            self.use_window(number);
+            let size = self.window().size;
+            let scale = self.session.setup().scale;
+            self.run(|session| {
+                session.input(Input::Resize {
+                    size: Size::new(size.width, size.height),
+                    scale,
+                    insets: [0.0; 4],
+                })
+            });
+        }
+        self.use_window(0);
     }
 
     /// Goes on with a changed program, with the state that still has a place. If that state is what stops the program again, it starts anew.
@@ -166,10 +188,7 @@ impl Preview {
             }
             (self.stop, self.is_told) = (None, false);
         }
-        if let Some(Input::Resize { size, .. }) = &self.resize {
-            // The changed program is laid out for this size from the start.
-            self.session.resize(*size);
-        }
+        let known = self.windows();
         self.desk.go_on(loaded.assets);
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
@@ -179,11 +198,8 @@ impl Preview {
         self.sources = loaded.sources;
         self.missing = loaded.missing;
         self.warned = 0;
-        self.is_new = true;
-        match self.resize.clone() {
-            Some(resize) => drop(self.input(resize)),
-            None => self.settle(),
-        }
+        self.begin_anew(&known);
+        self.settle();
         Ok(())
     }
 
@@ -198,15 +214,50 @@ impl Preview {
         during(self.around.dog.as_deref(), || work(&mut self.session))
     }
 
+    /// The open windows by their numbers, each with its name in the program. The first has none, because it stays the first one, whatever it is
+    /// called.
+    pub fn windows(&self) -> Vec<(u32, String)> {
+        let app = self.session.program().app.as_ref();
+        let name = |number: u32| {
+            let declared = app.and_then(|app| app.windows.get(number as usize));
+            let declared = declared.filter(|_| number > 0);
+            declared.map_or(String::new(), |window| window.name.to_string())
+        };
+        let open = self.session.windows().into_iter();
+        open.map(|number| (number, name(number))).collect()
+    }
+
+    /// The window that everything is about from now on, if there is one with this number.
+    pub fn use_window(&mut self, number: u32) {
+        self.session.use_window(number);
+    }
+
+    /// Whether the program has something in this window. If it has stopped at its start, it may not have come that far.
+    pub fn has_content(&self) -> bool {
+        self.session.component().is_some()
+    }
+
+    /// Closes the window. If it is the first one, the program ends.
+    pub fn close(&mut self) {
+        let number = self.session.window();
+        self.run(|session| session.runtime().close(number));
+        self.settle();
+    }
+
+    fn view(&mut self) -> &mut View {
+        &mut self.views[self.session.window() as usize]
+    }
+
     /// The window that the program wants.
     pub fn window(&mut self) -> WindowOptions {
+        let number = self.session.window();
         let app = self.session.program().app.as_ref();
         let title = app.map(|app| app.title.clone());
         let mut options = WindowOptions {
             title: title.unwrap_or_default(),
             ..WindowOptions::default()
         };
-        let Ok(info) = self.session.runtime().window_info(0) else {
+        let Ok(info) = self.session.runtime().window_info(number) else {
             return options;
         };
         let mut least = mosaic_shell::Size::new(1.0, 1.0);
@@ -221,7 +272,7 @@ impl Preview {
             }
         }
         options.min_size = Some(least);
-        if let Some(size) = self.around.size {
+        if let Some(size) = self.around.size.filter(|_| number == 0) {
             options.size = mosaic_shell::Size::new(size.width, size.height);
         }
         options
@@ -246,8 +297,8 @@ impl Preview {
                 typed.into_iter().collect()
             }
             Event::Ime(event) => {
-                let text = self.field.as_ref().map_or("", |field| &*field.text);
-                vec![keys::ime(&event, text)]
+                let field = self.view().field.as_ref();
+                vec![keys::ime(&event, field.map_or("", |field| &*field.text))]
             }
             Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
             Event::Drop(Drop::Left) => vec![Input::DragOver(None)],
@@ -278,14 +329,13 @@ impl Preview {
 
     /// The same in the words of the scene. Gives whether something had a use for it.
     pub fn input(&mut self, mut input: Input) -> bool {
-        match &mut input {
-            Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } => {
-                *time -= self.start;
-            }
-            Input::Resize { .. } => self.resize = Some(input.clone()),
-            _ => {}
+        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
+            &mut input
+        {
+            *time -= self.start;
         }
-        let is_used = self.run(|session| session.runtime().input(0, input));
+        let number = self.session.window();
+        let is_used = self.run(|session| session.runtime().input(number, input));
         self.settle();
         is_used
     }
@@ -294,9 +344,14 @@ impl Preview {
     pub fn set_look(&mut self, look: Look) {
         self.around.look = look;
         self.run(|session| session.set_look(look));
-        // The session has made a frame that nobody has painted.
-        self.is_new = true;
+        self.paint_all();
         self.settle();
+    }
+
+    /// The session has made frames that nobody has painted.
+    fn paint_all(&mut self) {
+        let views = self.views.iter_mut();
+        views.for_each(|view| view.is_painted = false);
     }
 
     /// What the program has asked for is there.
@@ -327,6 +382,7 @@ impl Preview {
         let before = self.offsets.replace((offsets, now + 1000.0));
         if before.is_some_and(|(before, _)| before != offsets) {
             self.run(Session::travelled);
+            self.paint_all();
         }
     }
 
@@ -354,10 +410,13 @@ impl Preview {
             tell::note(&format!("{at}: {}", warning.message));
         }
         self.warned = warnings.len();
-        if !self.has_more && self.session.windows().len() > 1 {
+        let app = self.session.program().app.as_ref();
+        let has_more =
+            self.around.place.name == "terminal" && app.is_some_and(|app| app.windows.len() > 1);
+        if has_more && !self.has_more {
             self.has_more = true;
             tell::note(
-                "This program has more than one window. `mosaic run` shows only the first yet.",
+                "In a terminal, an app has only its first window. What is in another one shows with `mosaic run <file>:<Component>`.",
             );
         }
         if let Some(trap) = self.session.stopped()
@@ -393,10 +452,11 @@ impl Preview {
     /// What its scene wants from the window since the last call.
     pub fn asks(&mut self) -> Vec<Ask> {
         let asks = self.session.scene().take_asks();
+        let view = self.view();
         for ask in &asks {
             match ask {
-                Ask::TextInput(field) => self.field.clone_from(field),
-                Ask::Cursor(cursor) => self.cursor = *cursor,
+                Ask::TextInput(field) => view.field.clone_from(field),
+                Ask::Cursor(cursor) => view.cursor = *cursor,
                 _ => {}
             }
         }
@@ -404,15 +464,23 @@ impl Preview {
     }
 
     /// The pointer that it wants, and where text goes.
-    pub fn pointed(&self) -> (Cursor, Option<TextInputState>) {
-        (self.cursor, self.field.clone())
+    pub fn pointed(&mut self) -> (Cursor, Option<TextInputState>) {
+        let view = self.view();
+        (view.cursor, view.field.clone())
     }
 
-    /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
+    /// When a frame is due without anything happening in this window. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
+        let number = self.session.window();
+        if !self.view().is_painted || self.session.runtime().is_stale(number) {
+            return Some(f64::MIN);
+        }
         let code = self.session.runtime().wake_at();
         let code = code.filter(|_| self.session.stopped().is_none());
-        let next = [self.next, code].into_iter().flatten().reduce(f64::min);
+        let next = [self.view().next, code]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min);
         // The time of the last frame is when it is seen, which may be later than now.
         let last = self.session.now();
         next.map(|next| match next <= last {
@@ -429,10 +497,12 @@ impl Preview {
             self.session.scene().remove_backdrop();
         }
         let time = time - self.start;
-        let mut frame = self.run(|session| session.runtime().frame(0, time));
+        let number = self.session.window();
+        let mut frame = self.run(|session| session.runtime().frame(number, time));
         self.settle();
-        self.next = frame.next;
-        if std::mem::take(&mut self.is_new) {
+        let view = self.view();
+        view.next = frame.next;
+        if !std::mem::replace(&mut view.is_painted, true) {
             frame.moves.clear();
             frame.damage = vec![self.bounds()];
         }
@@ -472,11 +542,9 @@ impl Preview {
 
     /// The size of the picture in device pixels.
     fn pixels(&mut self) -> (u32, u32) {
-        let scale = match self.resize {
-            Some(Input::Resize { scale, .. }) => scale,
-            _ => self.session.setup().scale,
-        };
-        let Size { width, height } = self.session.scene().window_size();
+        let scene = self.session.scene();
+        let scale = scene.scale();
+        let Size { width, height } = scene.window_size();
         let side = |side: f32| (side * scale).round().max(0.0) as u32;
         (side(width), side(height))
     }

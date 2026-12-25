@@ -199,6 +199,89 @@ component Part {
     assert_eq!(shown.printed(), "first ends; the service ends");
 }
 
+/// Three windows that say when their content comes and goes.
+const THREE: &str = r#"
+service shared {
+  state count: int = 0
+  func add() { count += 1 }
+}
+app Three {
+  window First() { Part(name: "first") }
+  window Second(width: 300px) { Part(name: "second") }
+  window Third() { Part(name: "third") }
+}
+component Part {
+  property name: string
+  consume shared
+  state clicks = 0
+  mount { defer print("$name ends"); print("$name begins") }
+  Box(width: 100px, height: 100px, on click => { clicks += 1; if name == "third" { shared.add() } }) {
+    Text("$name $clicks ${shared.count}")
+  }
+}
+"#;
+
+#[test]
+fn windows_need_a_frame_when_something_has_happened() {
+    let mut shown = Shown::new(THREE);
+    let stale = |shown: &Shown| [0, 1, 2].map(|window| shown.rt.is_stale(window));
+    assert_eq!(stale(&shown), [false; 3]);
+    // The pointer is only in one of them.
+    shown.pointer(1, PointerAction::Move, 0, 50.0, 50.0);
+    assert_eq!(stale(&shown), [false, true, false]);
+    shown.frame(16.0);
+    assert_eq!(stale(&shown), [false; 3]);
+    shown.pointer(2, PointerAction::Down, 0, 50.0, 50.0);
+    shown.pointer(2, PointerAction::Up, 0, 50.0, 50.0);
+    assert_eq!(stale(&shown), [true; 3], "all of them show the service");
+}
+
+#[test]
+fn closed_windows_stay_closed_in_a_changed_program() {
+    let mut shown = Shown::changing(THREE);
+    shown.click(1, 50.0, 50.0);
+    shown.click(2, 50.0, 50.0);
+    shown.rt.close(2);
+    shown.printed();
+    // Another window comes between them, and the first has another name.
+    let changed = THREE
+        .replace(
+            "window Second",
+            "window New() { Part(name: \"new\") }\n  window Second",
+        )
+        .replace("window First", "window Main");
+    let open = |shown: &Shown| shown.rt.windows().collect::<Vec<_>>();
+    shown.change(&changed);
+    assert_eq!(open(&shown), [0, 1, 2]);
+    assert_eq!(shown.printed(), "first begins; new begins; second begins");
+    assert_eq!(shown.labels(2), "second 1 1");
+    // It is known also after it was closed for two versions.
+    shown.change(THREE);
+    assert_eq!(open(&shown), [0, 1]);
+    // A stop in the first one doesn't close the others.
+    let wrong = THREE.replace("state clicks = 0", "state clicks = 1 / shared.count.min(0)");
+    shown.change(&wrong);
+    assert_eq!(shown.stopped(), Some(Code::IntDivideByZero));
+    assert_eq!(open(&shown), [0, 1]);
+    shown.rt.close(1);
+    assert_eq!(
+        open(&shown),
+        [0],
+        "nothing runs any more, and it closes all the same"
+    );
+    shown.printed();
+    shown.change(THREE);
+    assert_eq!(open(&shown), [0]);
+    assert_eq!(shown.printed(), "first begins");
+}
+
+#[test]
+fn a_terminal_has_only_the_first_window() {
+    let mut shown = Shown::on("terminal", THREE, common::options());
+    assert_eq!(shown.rt.windows().collect::<Vec<_>>(), [0]);
+    assert_eq!(shown.printed(), "first begins");
+}
+
 #[test]
 fn the_look_can_change() {
     let source = r#"
