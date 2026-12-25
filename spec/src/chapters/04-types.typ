@@ -489,6 +489,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 
 - `.payment("4242")` and `.done` are enough where the enum is expected (#sec("expressions-implied")).
 - Parts of a payload may have names. They are the names of the parameters. Parts without a name are given by position.
+- A part can have a default, as in `case heading(words: string, number: string = "")`. It is used where a value is made without this part, and may use what the default of a field may. A pattern in parentheses still has all parts.
 - A case isn't a function value: `steps.map(Step.payment)` is an error, and #box[`steps.map(s => .payment(s))`] is right.
 - Two cases can't have the same name. An enum without cases is allowed, and has no values.
 
@@ -680,7 +681,7 @@ An `Instant` is written in UTC with three decimals. Parts of a millisecond are l
 
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
 - An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
-- A missing entry gives the default of the field, or `none` for an optional without one. Otherwise it is an error.
+- A missing entry gives the default of the field or of the part of a case, or `none` for an optional without one. Otherwise it is an error.
 - `null` for a `Json?` is `.null`, and only a missing entry is `none`. For every other optional both are `none`.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.

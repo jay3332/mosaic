@@ -219,7 +219,7 @@ impl<'a> Body<'_, 'a> {
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
             K::None => self.none(span, want),
             K::Str(parts) => self.string(parts, span),
-            K::Raw(text) => {
+            K::Raw(text) if matches!(text.kind, K::Str(_)) => {
                 self.c.notes.raw(text);
                 self.expr(text, want)
             }
@@ -275,6 +275,11 @@ impl<'a> Body<'_, 'a> {
             }
             K::Quantifier(q) => self.quantifier(q, span),
             K::Render(render) => self.render(render, span),
+            K::Raw(inner) => {
+                self.c.notes.raw(inner);
+                self.raw_belongs(e, inner);
+                self.expr(inner, want)
+            }
         }
     }
 

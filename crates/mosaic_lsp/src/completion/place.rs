@@ -329,8 +329,14 @@ impl Probe {
                         }
                     }
                 }
-                // `struct A { count }`: a field without its type can be anything.
-                ItemKind::Struct(it) if it.name.span != ident.span => Place::Member(Inside::Struct),
+                // `struct A { count }`: a field without its type can be anything. Behind another one it needs a line of its own, or a comma.
+                ItemKind::Struct(it)
+                    if it.name.span != ident.span
+                        && (self.starts_statement()
+                            || self.around.before.map(|t| t.kind) == Some(TokenKind::Comma)) =>
+                {
+                    Place::Member(Inside::Struct)
+                }
                 // Without `case` before it, this is going to be that word.
                 ItemKind::Enum(it)
                     if it.name.span != ident.span
