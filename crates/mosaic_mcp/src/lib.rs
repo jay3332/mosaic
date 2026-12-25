@@ -21,7 +21,7 @@ use std::io::{self, Write};
 use std::panic;
 use std::sync::Mutex;
 
-pub use http::{PATH, serve as serve_http};
+pub use http::{Key, serve as serve_http};
 pub use project::Project;
 pub use skills::{File, SKILLS, Skill};
 pub use stdio::serve;

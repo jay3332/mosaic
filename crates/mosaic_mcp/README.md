@@ -9,8 +9,8 @@ let project = mosaic_mcp::Project::new(".".as_ref())?;
 mosaic_mcp::run(project)?;
 ```
 
-`serve(input, output, project)` does the same with any other pair of streams, which is what the tests use, and `serve_http(&listener, project)`
-over HTTP.
+`serve(input, output, project)` does the same with any other pair of streams, which is what the tests use, and
+`serve_http(&listener, &key, project)` over HTTP.
 
 ## Setting it up
 
@@ -21,7 +21,8 @@ Most agents take these lines, each in a file of its own, such as `.mcp.json` in 
 ```
 
 Agents that don't start their servers in the project need its folder after `mcp`. `mosaic mcp --http 8000` is for those that can only
-connect to an address, and prints it.
+connect to an address, and prints it: `http://127.0.0.1:8000/` with a random word behind it, which is another one each time.
+`--key <word>` chooses the word, for an address that stays the same in the settings of an agent.
 
 ## Parts
 
@@ -51,12 +52,14 @@ open. Before each call it is looked which files have changed.
 30 percent less. No answer has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
 
 **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP
-everybody on the computer can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
+everybody who has the address can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
 otherwise the call fails and says that a person can choose a wider one. The exception are packages from repositories, which are copies.
 Like `mosaic check`, a call can fetch those, and write `mosaic.lock`.
 
-**HTTP** is only for programs on the same computer: the server listens at 127.0.0.1, wants its own name in `Host`, and refuses requests from
-pages in a browser (`Origin`). It doesn't ask who somebody is, so everybody who has an account on the computer can use it while it runs.
+**HTTP** is only for programs on the same computer that know the address. The server listens at 127.0.0.1, and its address ends with a key:
+128 random bits from the system, or the word that somebody has chosen. Without it, every request gets the same 404, and how long that takes
+doesn't tell how much of the key was right. With it, the server also wants its own name in `Host`, and refuses requests from pages in a
+browser (`Origin`). Other people on the computer can often see the command lines of all programs, and so a key that comes with `--key`.
 
 **Mistakes in calls** are answers and not errors of the protocol, because only answers reach the model, which can then correct them.
 Parameters that don't exist are such a mistake, too: who writes `limits` believes that it does something.
