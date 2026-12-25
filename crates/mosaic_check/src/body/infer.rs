@@ -186,7 +186,7 @@ impl<'a> Body<'_, 'a> {
                 *slot = Some(want);
             }
         }
-        self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
 
         for arg in &args {
@@ -504,6 +504,7 @@ impl<'a> Body<'_, 'a> {
 
     fn flexible_arguments(
         &mut self,
+        sig: &Sig,
         args: &mut [Arg<'a>],
         types: &[TyId],
         known: &mut [Option<TyId>],
@@ -533,6 +534,7 @@ impl<'a> Body<'_, 'a> {
             let found = self.value(value, None);
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
+                self.wrong_argument(sig, param, types[param], known, &found, value);
             }
             arg.found = Some(found);
         }
