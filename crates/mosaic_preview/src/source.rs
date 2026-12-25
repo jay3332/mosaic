@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::Duration;
 
 use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, SourceMap, Span};
@@ -25,9 +24,6 @@ use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
-
-/// How long an empty file may wait for its content.
-const BETWEEN: Duration = Duration::from_millis(250);
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
@@ -204,15 +200,10 @@ fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
 fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiver<Order>) -> bool {
     let order = Cell::new(None);
-    let mut changed = watcher.wait(None, &|| {
+    let changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());
         order.get().is_none()
     });
-    let is_empty = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|file| file.len() == 0);
-    if changed.iter().any(is_empty) {
-        // Some programs empty a file before they write it, which can take longer than the watcher waits.
-        changed.extend(watcher.wait(Some(BETWEEN), &|| true));
-    }
     if let Some(Order::Fix) = order.get() {
         match fix(workspace, false) {
             Ok(fixes) => {
