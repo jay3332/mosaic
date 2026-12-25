@@ -1,9 +1,11 @@
 # A program beside its source
-Status: working
-Updated: 2026-12-25 18:40 UTC
+Status: ready
+Updated: 2026-12-25 18:51 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, `playground/compiler`
 
 The first half, Visual Studio Code, works, but often takes more than 100 ms from a key to its picture. The second, a window for all other editors, is only [proposed](#to-go-on). The shared branch is in it up to `073eb0eec`.
+
+**The next merge collides** in `crates/mosaic_play/src/show.rs`, seen with `0b6718bac`. This branch is right in both places: the program and its setup come from `mosaic_tools::stage` now, so `runnable` and `Setup { … }` of the other side go. Its `spirv: None` belongs into our `options()`. Its `defaults: true` comes with `stage/script.rs` by itself.
 
 ## Done
 - **The panel** ([README](../../../editors/vscode/README.md)) shows the component at the cursor, or stays with one. State stays after a change. With errors the last picture stays, and a line says so. Size, dark, theme, language, properties and who plays a service can be chosen. Alt+click leads to the line. Stand-ins and questions that nobody answers are named.
@@ -26,9 +28,14 @@ Linux, 4 cores that others used too, 25 December. **At `e2a5c426d`, before the l
 | With `MOSAIC_PROGRAM=<mosaic>` too: `node --test test/{desk,server}.test.mjs`, the real server with the page in Chromium | 7 of 7 |
 | `node --test playground/test/*.test.mjs` | 118 passed, 1 skipped, which needs Prism |
 
-**After the last merge:** `cargo check -p mosaic_play --features show,web --tests -p mosaic_tools -p mosaic_lsp` is clean. The tests weren't run again yet.
+**At the last state**, `c882fb67e`:
 
-**Not run:** `test/manifest.test.mjs` as it is, which needs the program `tree-sitter` (without the grammar it passes); the other tests of `mosaic_check`; anything in Visual Studio Code itself, on Windows or macOS, or with a screen reader.
+- `cargo check` with the tests of `mosaic_play` (`show,web`), `mosaic_tools` and `mosaic_lsp`: no errors, no warnings.
+- `show.wasm --fast` is built from it: 18,203 kB, with brotli 4,516.
+- With this module, all tests of `editors/vscode` in the table: 40 of 40. The `mosaic` for them was still that of `e2a5c426d`. `stage` and `compiler` of `playground/test`: 25 of 25.
+- **`cargo test` of `mosaic_play`, `mosaic_lsp` and `mosaic_tools`, clippy and `golden` were not run again.** Do that first, after the next merge.
+
+**Not run at all:** `test/manifest.test.mjs` as it is, which needs the program `tree-sitter` (without the grammar it passes); the other tests of `mosaic_check`; anything in Visual Studio Code itself, on Windows or macOS, or with a screen reader.
 
 **In a real editor**, OpenVSCode Server 1.109.5, with the packaged extension and the real server: following, F2, changes outside, folders, Alt+click, two panels, loading again. The scripts are in [`editor-preview/`](editor-preview/editor.mjs), whose first lines say how. `code-server` and `@vscode/test-web` weren't tried.
 
