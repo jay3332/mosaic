@@ -15,7 +15,6 @@ mod async_;
 mod attempt;
 mod bare_tokens;
 mod behind;
-mod better;
 mod call;
 mod called_on;
 mod collections;
