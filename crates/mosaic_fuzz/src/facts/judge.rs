@@ -1,6 +1,7 @@
 //! Checking programs with facts, and running them with a look at everything that the checker has proved.
 
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -266,14 +267,99 @@ pub fn shrunk(program: &str) -> Option<String> {
             .map(|j| j.findings.iter().any(is_wrong))
             .collect::<Vec<bool>>()
     };
-    are_wrong(&[program.to_string()])[0]
-        .then(|| text::shrink(program, Limits::default(), &mut are_wrong))
+    if !are_wrong(&[program.to_string()])[0] {
+        return None;
+    }
+    let mut small = by_lines(program, &mut are_wrong);
+    loop {
+        let smaller = text::shrink(&small, Limits::default(), &mut are_wrong);
+        if smaller == small {
+            return Some(small);
+        }
+        small = smaller;
+    }
+}
+
+/// Leaves out whole lines and blocks as long as something is still wrong. A program has few of them, so this is quick, and little is left for
+/// those who go over each token.
+fn by_lines(program: &str, are_wrong: &mut dyn FnMut(&[String]) -> Vec<bool>) -> String {
+    let mut lines: Vec<&str> = program.lines().collect();
+    loop {
+        let without = |cut: &BTreeSet<usize>| -> String {
+            let left = lines.iter().enumerate().filter(|(at, _)| !cut.contains(at));
+            left.map(|(_, line)| format!("{line}\n")).collect()
+        };
+        let mut good = |cuts: Vec<BTreeSet<usize>>| -> Vec<BTreeSet<usize>> {
+            let texts: Vec<String> = cuts.iter().map(without).collect();
+            let wrong = texts.chunks(TOGETHER).flat_map(&mut *are_wrong);
+            let judged = cuts.into_iter().zip(wrong);
+            judged
+                .filter_map(|(cut, is_wrong)| is_wrong.then_some(cut))
+                .collect()
+        };
+        let mut all = BTreeSet::new();
+        let mut together = Vec::new();
+        for cut in good(cuts(&lines)) {
+            all.extend(cut);
+            together.push(all.clone());
+        }
+        // As many of them as can go at once.
+        let Some(cut) = good(together).pop() else {
+            return without(&BTreeSet::new());
+        };
+        let left = lines.iter().enumerate().filter(|(at, _)| !cut.contains(at));
+        lines = left.map(|(_, line)| *line).collect();
+    }
+}
+
+/// The lines that may be left out together: each one, each block, and what is around a part of a block. The largest come first.
+fn cuts(lines: &[&str]) -> Vec<BTreeSet<usize>> {
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let mut cuts: Vec<BTreeSet<usize>> = Vec::new();
+    for (start, first) in lines.iter().enumerate() {
+        // Those of a block that aren't in it, such as `if a {`, `} else {` and `}`.
+        let mut marks = vec![start];
+        if first.ends_with('{') {
+            let after = lines.iter().enumerate().skip(start + 1);
+            for (at, line) in after.filter(|(_, line)| indent(line) == indent(first)) {
+                marks.push(at);
+                if !line.ends_with('{') {
+                    break;
+                }
+            }
+        }
+        let whole = start..=marks[marks.len() - 1];
+        cuts.push(whole.clone().collect());
+        for (part, mark) in marks.windows(2).enumerate() {
+            let is_around = |at: &usize| !(mark[0] + 1..mark[1]).contains(at);
+            cuts.push(whole.clone().filter(is_around).collect());
+            if part > 0 {
+                cuts.push((mark[0]..mark[1]).collect());
+            }
+        }
+    }
+    cuts.sort_by_key(|cut| Reverse(cut.len()));
+    cuts
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::Ways;
     use super::*;
+
+    #[test]
+    fn whole_blocks_are_left_out() {
+        let program =
+            "func f() {\n  if a {\n    one()\n  } else {\n    bad()\n  }\n}\nfunc g() {\n}\n";
+        let mut are_wrong = |texts: &[String]| -> Vec<bool> {
+            let is_right = |text: &String| text.matches('{').count() == text.matches('}').count();
+            let is_wrong = |text: &String| text.contains("func f") && text.contains("bad");
+            let texts = texts.iter();
+            texts.map(|text| is_right(text) && is_wrong(text)).collect()
+        };
+        let small = by_lines(program, &mut are_wrong);
+        assert_eq!(small, "func f() {\n    bad()\n}\n");
+    }
 
     #[test]
     fn a_value_is_found_by_its_place() {
