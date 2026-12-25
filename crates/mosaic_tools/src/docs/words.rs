@@ -15,6 +15,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Box",
         "div zstack stack overlay container rectangle square position absolute",
     ),
+    ("Box.align", "alignment center"),
     ("Breadcrumbs", "path trail"),
     (
         "Button",
@@ -31,6 +32,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "Column",
         "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
+    ),
+    ("Column.align", "alignitems crossaxisalignment alignment"),
+    ("Column.gap", "margin sizedbox space spacing"),
+    (
+        "Column.justify",
+        "arrangement justifycontent mainaxisalignment",
     ),
     (
         "Combobox",
@@ -57,6 +64,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Equatable", "compare equal equality"),
     ("ErrorNote", "alert error message failure errorboundary"),
     ("Flow", "wrap flex chips tags flexwrap flowrow"),
+    ("Flow.justify", "justifycontent"),
     ("Font", "typography textstyle fontfamily fontweight"),
     (
         "Grid",
@@ -78,7 +86,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Load", "loading pending async state failed"),
     ("Map", "dictionary hash object table"),
     ("Menu", "dropdown context right click actions"),
-    ("MenuButton", "dropdown kebab overflow more"),
+    ("MenuButton", "dropdown kebab more"),
     ("Motion", "animation easing curve"),
     ("NavItem", "sidebar menu link navigation"),
     ("NumberField", "stepper input integer quantity spinner"),
@@ -97,6 +105,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "Row",
         "horizontal hstack flex inline beside display flexbox",
+    ),
+    ("Row.align", "alignitems crossaxisalignment alignment"),
+    ("Row.gap", "margin sizedbox space spacing"),
+    (
+        "Row.justify",
+        "arrangement justifycontent mainaxisalignment",
     ),
     ("RowList", "listbox items listview selectable"),
     ("Scroll", "scrollable scrollview overflow"),
@@ -142,6 +156,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("View.aspect", "ratio"),
     ("View.background", "backgroundcolor"),
+    ("View.clip", "overflow"),
     (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
@@ -156,6 +171,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("View.focus_ring", "outline"),
     ("View.offset_x", "position translate"),
+    ("View.pad", "edgeinsets modifierpadding padding margin"),
     (
         "View.radius",
         "borderradius rounded roundedcornershape cliprrect",
@@ -170,7 +186,6 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.width", "frame sizedbox"),
     ("View.z", "zindex"),
     ("ago", "relative time date"),
-    ("align", "alignment alignitems center crossaxisalignment"),
     (
         "app",
         "materialapp navhost navigationstack routerview gorouter",
@@ -216,7 +231,6 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("for", "loop repeat iterate each foreach vfor valuekey"),
     ("func", "function method fn define usecallback"),
-    ("gap", "margin sizedbox space spacing"),
     (
         "gesture",
         "recognizer swipe touch gesturedetector pointerinput",
@@ -230,7 +244,6 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("import", "module include require"),
     ("json.decode", "parse deserialize read"),
     ("json.encode", "stringify serialize write"),
-    ("justify", "arrangement justifycontent mainaxisalignment"),
     ("lambda", "closure arrow anonymous function"),
     ("layout", "custom arrange measure custommultichildlayout"),
     ("let", "variable val assign"),
@@ -247,7 +260,6 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "click handler onchange onclick onpressed ontap ontapgesture von",
     ),
     ("optional", "nullable maybe null"),
-    ("pad", "edgeinsets modifierpadding padding"),
     ("platform", "androidview platformview uiviewrepresentable"),
     ("property", "prop props parameter argument defineprops"),
     ("px", "dp em pixel rem"),

@@ -287,8 +287,9 @@ template Small for Button { set size = 1px }
 func a() -> int = Small
 func b() { var _ = Small() }
 >> name.not_a_value 2:19 `Small`: `Small` is a template, not a value
->>   note: `use Small` among the arguments of a view gives it this look
->> call.not_callable 3:20 `Small`: `Small` is a template, so it can't be called
+>>   note: `use Small(…)` in the arguments of a view gives it this look
+>> name.not_a_value 3:20 `Small`: `Small` is a template, not a value
+>>   note: `use Small(…)` in the arguments of a view gives it this look
 
 ## an app used as a value
 component Main { Text("a") }
@@ -296,14 +297,16 @@ app Notes { window Main { Main() } }
 func a() -> int = Notes
 func b() { var _ = Notes() }
 >> name.not_a_value 3:19 `Notes`: `Notes` is an app, not a value
->> call.not_callable 4:20 `Notes`: `Notes` is an app, so it can't be called
+>> name.not_a_value 4:20 `Notes`: `Notes` is an app, not a value
 
 ## a gesture used as a value
 gesture Tap { when idle { } }
 func a() -> int = Tap
 func b() { var _ = Tap() }
 >> name.not_a_value 2:19 `Tap`: `Tap` is a gesture, not a value
+>>   note: `use Tap` among the arguments of a view attaches it
 >> call.not_callable 3:20 `Tap`: `Tap` is a gesture, so it can't be called
+>>   note: `use Tap` among the arguments of a view attaches it
 
 ## a layout and a drawing used as values
 layout Rows() { func arrange(children: Children, limits: Limits) -> Size { return Size(width: 0px, height: 0px) } }

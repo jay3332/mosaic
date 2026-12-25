@@ -277,6 +277,13 @@ fn one_file_is_like_all_files() {
         .collect();
     let project = package(&texts);
     let whole = check(&project);
+    // The tests of other packages are only checked for somebody who reads them.
+    let files: Vec<_> = project.files().collect();
+    let read = Look {
+        files: Some(&files),
+        ..Look::default()
+    };
+    let read = look(&project, &read).expect("nobody stops it").checked;
     let mut count = 0;
     for file in project.files() {
         let one = look(
@@ -288,7 +295,11 @@ fn one_file_is_like_all_files() {
             },
         );
         let one = known(&project, &one.expect("nobody stops it").checked, file);
-        let expected = known(&project, &whole, file);
+        let whole = match project.is_std(file) {
+            true => &read,
+            false => &whole,
+        };
+        let expected = known(&project, whole, file);
         let path = &project.sources().file(file).path;
         for (one, expected) in one.iter().zip(&expected) {
             assert_eq!(one, expected, "{path}");
@@ -333,4 +344,54 @@ fn how_files_are_imported() {
     let mut files = project.files();
     let library = files.find(|file| project.is_std(*file)).expect("a library");
     assert_eq!(path(library, own), None);
+}
+
+#[test]
+fn what_a_test_can_give() {
+    let text = "service Pump { func start() }\ncontext Depth = 1\ncomponent A { }\n\
+                test \"a\" { let view = render A() with { «x» } }";
+    let found = own(&at(text));
+    assert!(
+        found.iter().any(|one| one.starts_with("Pump service")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|one| one.starts_with("Depth context")),
+        "{found:?}"
+    );
+    assert!(!found.iter().any(|one| one.starts_with("A ")), "{found:?}");
+}
+
+#[test]
+fn a_service_that_a_test_makes() {
+    let text = "test \"a\" { let clock = TestClock()\n clock.«x» }";
+    let found = own(&at(text));
+    assert!(
+        found.iter().any(|one| one.starts_with("advance func")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|one| one == "now func Instant"),
+        "{found:?}"
+    );
+}
+
+/// The first app is the first one, also for somebody who only looks at the file of the second.
+#[test]
+fn two_apps() {
+    let app = |name: &str| format!("app {name} {{\n  window Main {{ \"Hello\" }}\n}}\n");
+    let project = package(&[("a.mos", &app("One")), ("b.mos", &app("Two"))]);
+    for (path, wrong) in [("a.mos", &[] as &[&str]), ("b.mos", &["app.duplicate"])] {
+        let file = project.find(path).expect("it was added");
+        let looked = look(
+            &project,
+            &Look {
+                files: Some(&[file]),
+                ..Look::default()
+            },
+        );
+        let found = looked.expect("nobody stops it").checked.diagnostics;
+        let codes: Vec<&str> = found.iter().map(|d| d.code).collect();
+        assert_eq!(codes, wrong, "{path}");
+    }
 }

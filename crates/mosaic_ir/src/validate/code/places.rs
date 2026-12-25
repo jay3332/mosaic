@@ -123,14 +123,15 @@ impl<'v, 'a> Body<'v, 'a> {
 
     /// The type that `pattern` is with these type arguments, if it exists in the program.
     pub(super) fn instance_of(&self, pattern: TyId, args: &[TyId]) -> Option<TyId> {
-        let types = &self.v.program.types;
+        let program = self.v.program;
         if args.is_empty() {
             return Some(pattern);
         }
-        types
+        program
+            .types
             .iter()
             .map(|(id, _)| id)
-            .find(|id| matches(types, pattern, Env::of(args), *id))
+            .find(|id| matches(program, pattern, Env::of(args), *id))
     }
 
     // Patterns

@@ -3,10 +3,12 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use mosaic_abi::NodeKind;
 use mosaic_ir::{Code, CompId, Ty};
 use mosaic_solver::{Model, Rational, Term};
 
 use super::samples::{UsedFont, strings_for, widths_of};
+use super::search::USUAL_HEIGHT;
 use super::{Case, Prover, slack_to_refute};
 use crate::answer::{Fact, Input, Part, Refutation, Shown};
 use crate::boxes::{Metric, NodeId};
@@ -190,6 +192,9 @@ impl<'p> Prover<'p> {
         kept: Option<&Leaves>,
     ) -> Refutation {
         let mut replay = first;
+        if kept.is_none() {
+            replay = self.in_usual_window(comp, givens, statement, replay);
+        }
         // What isn't needed goes back to what it is without an example.
         let mut paths: Vec<String> = replay.example.leaves.keys().cloned().collect();
         paths.retain(|path| kept.is_none_or(|kept| !kept.contains_key(path)));
@@ -210,18 +215,21 @@ impl<'p> Prover<'p> {
             replay = better;
             decisive = self.decisive(comp, givens, statement, &replay);
         }
-        let mut inputs = vec![Input {
-            path: "self.width".into(),
-            value: Shown::px(&replay.example.given[0]),
-        }];
-        for (name, window, given) in [("window.width", 0, 0), ("window.height", 1, 1)] {
-            if replay.example.window[window] != replay.example.given[given] {
-                inputs.push(Input {
-                    path: name.into(),
-                    value: Shown::px(&replay.example.window[window]),
-                });
-            }
-        }
+        let [width, height] = &replay.example.window;
+        let given = &replay.example.given[0];
+        let in_window = replay.is_layer();
+        let sizes = [
+            ("self.width", given, !in_window),
+            ("window.width", width, in_window || width != given),
+            ("window.height", height, *height != USUAL_HEIGHT.into()),
+        ];
+        let sizes = sizes.into_iter().filter(|(.., matters)| *matters);
+        let mut inputs: Vec<Input> = sizes
+            .map(|(path, size, _)| Input {
+                path: path.into(),
+                value: Shown::px(size),
+            })
+            .collect();
         let plain = self.decisive_plain(comp, givens, statement, &mut replay);
         inputs.extend(replay.inputs(&plain));
         for (text, font, visible) in decisive {
@@ -240,6 +248,44 @@ impl<'p> Prover<'p> {
             boxes: replay.boxes,
             parts,
         }
+    }
+}
+
+impl<'p> Prover<'p> {
+    /// The same example in a window that is as wide as the component and has a usual height, as far as it stays one.
+    fn in_usual_window(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        mut replay: Replay<'p>,
+    ) -> Replay<'p> {
+        let attempt = |replay: &mut Replay<'p>, change: &dyn Fn(&mut Example)| {
+            let mut other = replay.example.clone();
+            change(&mut other);
+            let sizes = |example: &Example| (example.window.clone(), example.given.clone());
+            if sizes(&other) == sizes(&replay.example) {
+                return true;
+            }
+            let found = self.fails(comp, givens, statement, other).ok();
+            let is_found = found.is_some();
+            if let Some(found) = found {
+                *replay = found;
+            }
+            is_found
+        };
+        let usual = Rational::from(USUAL_HEIGHT);
+        let is_usual = attempt(&mut replay, &|e| {
+            (e.window[1], e.given[1]) = (usual.clone(), usual.clone());
+        });
+        if !is_usual && !attempt(&mut replay, &|e| e.window[1] = e.given[1].clone()) {
+            attempt(&mut replay, &|e| e.given[1] = e.window[1].clone());
+        }
+        let is_as_wide = attempt(&mut replay, &|e| e.window[0] = e.given[0].clone());
+        if !is_as_wide && replay.is_layer() {
+            attempt(&mut replay, &|e| e.given[0] = e.window[0].clone());
+        }
+        replay
     }
 }
 
@@ -406,6 +452,13 @@ fn is_special(leaf: &Leaf) -> bool {
 }
 
 impl Replay<'_> {
+    /// The component is in front of the window, so that no other size matters.
+    fn is_layer(&self) -> bool {
+        self.boxes
+            .first()
+            .is_some_and(|first| first.kind == NodeKind::Layer)
+    }
+
     /// The name that the leaf of an input has.
     fn leaf_name(&self, later: &Later) -> String {
         if matches!(self.machine.base(later.ty), Ty::Optional(_)) {
@@ -466,7 +519,24 @@ impl Replay<'_> {
                 }
                 _ => later.path.to_string(),
             };
-            inputs.push(Input { path, value });
+            // A slot has no value of its own, but views with sizes.
+            if value != Shown::Nothing {
+                inputs.push(Input { path, value });
+            }
+        }
+        for seen in &self.machine.scene.nodes {
+            if seen.foreign != Foreign::Passed {
+                continue;
+            }
+            for name in ["width", "height"] {
+                let path = format!("{}.{name}", seen.path);
+                if let Some(Leaf::Number(size)) = self.example.leaves.get(&path)
+                    && !size.is_zero()
+                {
+                    let value = Shown::px(size);
+                    inputs.push(Input { path, value });
+                }
+            }
         }
         inputs
     }

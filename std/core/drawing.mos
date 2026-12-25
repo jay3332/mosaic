@@ -56,27 +56,37 @@ export extend Canvas {
   intrinsic func rotate(by: deg)
   intrinsic func scale(by: float)
   intrinsic func clip(rect: Rect, radius: px = 0px)
+}
 
-  /// Asks for the color of every point by itself. A `draw` with `func pixel(at: Point, size: Size) -> Color` is painted by this.
-  func shade(size: Size, pixel: (Point, Size) -> Color) {
-    let columns = (size.width / 1px).ceil()
-    if columns < 1 { return }
-    for row in 0..<(size.height / 1px).ceil() {
-      let top = 1px * row
-      // Neighbors of the same color are one rectangle.
-      var start = 0
-      var color = pixel(Point(0.5px, top + 0.5px), size)
-      for column in 1..<columns {
-        let next = pixel(Point(1px * column + 0.5px, top + 0.5px), size)
-        if next != color {
-          self.fill_rect(Rect(1px * start, top, 1px * (column - start), 1px), color)
-          start = column
-          color = next
-        }
+/// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.
+func paint_pixels(canvas: Canvas, size: Size, pixel: (Point, Size) -> Color) {
+  let columns = (size.width / 1px).ceil()
+  if columns < 1 { return }
+  for row in 0..<(size.height / 1px).ceil() {
+    let top = 1px * row
+    let bottom = min(top + 1px, size.height)
+    let y = (top + bottom) / 2
+    // Neighbors of the same color are one rectangle.
+    var start = 0px
+    var color = pixel(Point(min(1px, size.width) / 2, y), size)
+    for column in 1..<columns {
+      let left = 1px * column
+      let next = pixel(Point((left + min(left + 1px, size.width)) / 2, y), size)
+      if next != color {
+        canvas.fill_rect(Rect(start, top, left - start, bottom - top), color)
+        start = left
+        color = next
       }
-      self.fill_rect(Rect(1px * start, top, 1px * (columns - start), 1px), color)
     }
+    canvas.fill_rect(Rect(start, top, size.width - start, bottom - top), color)
   }
+}
+
+/// What is behind an effect, as its `pixel` gets it. Nothing else has this type, which isn't the view [Layer].
+intrinsic type Layer
+export extend Layer {
+  /// The color at a position of the drawing. Outside of it, the color at the nearest edge.
+  intrinsic func at(p: Point) -> Color
 }
 
 /// The size a `layout` may use. A side without a limit is `px.unlimited`.

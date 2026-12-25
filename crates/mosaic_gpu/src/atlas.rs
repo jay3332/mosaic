@@ -19,6 +19,8 @@ const LARGEST: u32 = 4096;
 const SPARE: usize = 64 << 20;
 /// After so many frames without being used, things make room before the page grows.
 const OLD: u64 = 120;
+/// How often to look for pages that are much too large for what is used, in frames.
+const LOOK: u64 = 1000;
 
 /// Spreads keys, which are unique but may be consecutive.
 #[derive(Default)]
@@ -399,7 +401,7 @@ impl Atlas {
         self.free_pages(device);
         for page in &mut self.pages {
             let size = (page.width, page.height);
-            if page.made == size {
+            if page.made == size || page.shelves.is_empty() {
                 continue;
             }
             let texture = device.texture(&TextureInfo::new(size.0, size.1, self.format));
@@ -461,6 +463,28 @@ impl Atlas {
         self.gathered.shrink_to(1 << 20);
         self.now += 1;
         sent
+    }
+
+    /// Ends a frame. Now and then, pages of which only a small part is still used start anew: what is needed is made
+    /// again, and they are only as large as that then.
+    pub fn next(&mut self, device: &mut dyn Device) {
+        if !self.now.is_multiple_of(LOOK) {
+            return;
+        }
+        let since = self.now - LOOK;
+        for i in 0..self.pages.len() {
+            let page = &self.pages[i];
+            let used = page.shelves.iter().filter(|s| s.used >= since);
+            let high: u32 = used.map(|s| s.height).sum();
+            if page.own || page.width <= 2 * FIRST || high > page.height / 8 {
+                continue;
+            }
+            self.empty_page(i);
+            let page = std::mem::replace(&mut self.pages[i], Page::new(FIRST, FIRST, false));
+            if let Some(texture) = page.texture {
+                device.free_texture(texture);
+            }
+        }
     }
 
     /// Frees everything.

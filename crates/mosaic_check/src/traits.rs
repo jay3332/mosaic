@@ -111,6 +111,8 @@ impl Checker<'_> {
             | Ty::Char
             | Ty::Str
             | Ty::Color => true,
+            // Specs tell them apart by which one they are.
+            Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_) => what == Structural::Equatable,
             Ty::Param(i, _) => env.generics.get(i as usize).is_some_and(|g| {
                 has_bound(g, what.id(), &[])
                     || what == Structural::Equatable && has_bound(g, Structural::Hashable.id(), &[])

@@ -227,12 +227,6 @@ impl<'a> Body<'_, 'a> {
         self.expr(inner, want)
     }
 
-    /// Something right that isn't checked yet. Whatever is wrong needs a message.
-    pub(super) fn later(&mut self, span: Span) -> Expr {
-        self.c.partial.insert(self.env.module);
-        self.error(span)
-    }
-
     fn self_value(&mut self, span: Span) -> Expr {
         if self.whole_kernel(span) {
             return self.error(span);
@@ -246,6 +240,9 @@ impl<'a> Body<'_, 'a> {
                 return self.error(span);
             }
             return self.read(var, span);
+        }
+        if let Some(whole) = self.whole_component(span) {
+            return whole;
         }
         if let Some(comp) = self.comp() {
             let name = self.c.comps[comp].name;
@@ -675,6 +672,22 @@ fn unit_of(unit: Unit) -> (TyId, f64) {
         Unit::Times => (TypeTable::RATIO, 1.0),
         Unit::Kb => (TypeTable::BYTES, 1000.0),
         Unit::Mb => (TypeTable::BYTES, 1_000_000.0),
+    }
+}
+
+/// The dimension that the unit of a written number has.
+pub(super) fn unit_in(e: &ast::Expr) -> Option<Dim> {
+    match &e.kind {
+        ast::ExprKind::Number(n) => match unit_of(n.unit?).0 {
+            TypeTable::PX => Some(Dim::Px),
+            TypeTable::FR => Some(Dim::Fr),
+            TypeTable::DEG => Some(Dim::Deg),
+            TypeTable::DURATION => Some(Dim::Duration),
+            TypeTable::BYTES => Some(Dim::Bytes),
+            _ => Some(Dim::Ratio),
+        },
+        ast::ExprKind::Unary(_, e) | ast::ExprKind::Paren(e) => unit_in(e),
+        _ => None,
     }
 }
 

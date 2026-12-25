@@ -244,7 +244,7 @@ test "writes and saves" {
   let clock = TestClock()
   let files = FakeFiles()
   let start = Buffer.from("int x;\n", none)
-  let view = render EditorView(file: "a.c", start: start) at (640px, 384px) with { clock, files }
+  let view = render EditorView(file: "a.c", start: start) with { clock, files } at (640px, 384px)
   expect view.text.contains("a.c - 1 lines")
   view.press(.end)
   view.press(.enter)
@@ -328,7 +328,7 @@ test "searches while one types" {
 
 test "shows as many rows as the window has room for" {
   let start = Buffer.from("row\n".repeated(100), none)
-  let view = render EditorView(file: "a", start: start) at (640px, 160px) with { clock: TestClock() }
+  let view = render EditorView(file: "a", start: start) with { clock: TestClock() } at (640px, 160px)
   expect view.text.lines().filter(l => l.contains("row")).count == 8
   view.resize(640px, 320px)
   expect view.text.lines().filter(l => l.contains("row")).count == 18

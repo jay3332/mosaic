@@ -1,0 +1,15 @@
+//! Ready-made statements for `spec`: `assert fits(self)`.
+
+/// Nothing sticks out of its container, and no text is cut without a sign.
+export func fits(c: Component) -> bool =
+  (forall v in c.descendants { v.inside(v.parent) })
+  && (forall t in c.texts { t.width >= t.natural_width || t.overflow != .clip })
+
+/// Everyone can perceive and use everything.
+export func accessible(c: Component) -> bool =
+  (forall x in c.controls { x.label != "" && x.reachable_by_keyboard })
+  && (forall x in c.texts { x.contrast >= 4.5 })
+
+/// From every state something leads on.
+export func no_dead_ends(c: Component) -> bool =
+  forall s in c.states { exists t in c.transitions { t.from == s && t.to != s } }

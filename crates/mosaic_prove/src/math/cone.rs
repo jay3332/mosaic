@@ -17,6 +17,14 @@ impl Cx {
         ids.dedup();
         ids
     }
+
+    /// Whether these are made of something that the model is loose about.
+    pub fn is_loose(&self, formulas: &[Formula], terms: &[Term]) -> bool {
+        let mut found = Cone::new(self);
+        formulas.iter().for_each(|formula| found.formula(formula));
+        terms.iter().for_each(|term| found.term(term));
+        !found.loose.is_empty()
+    }
 }
 
 /// The variables that formulas depend on, through definitions and facts.

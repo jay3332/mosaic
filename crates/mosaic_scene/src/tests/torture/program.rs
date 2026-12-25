@@ -8,6 +8,7 @@ use mosaic_text::{FontDb, TextStyle};
 
 use super::made::{self, Made, kind, picture, slot_of, takes, tokens};
 use super::values::{self, COLORS, FIRST, one_in, pick};
+use crate::node::Flags;
 use crate::test_util::Random;
 use crate::{
     ArrangeCx, Canvas, DragPhase, EventData, Host, ImageRef, NodeId, Picture, Point, PointerKind,
@@ -443,7 +444,12 @@ impl Program {
             }
             111 => {
                 note!(self, "fonts");
-                if scene.fonts().as_cells().is_none() {
+                // A canvas on its way out keeps its drawing, with the numbers that its letters had.
+                let keeps = scene.nodes.alive().any(|ix| {
+                    let node = &scene.nodes[ix];
+                    node.kind == NodeKind::Canvas && node.has(Flags::LEAVING)
+                });
+                if !keeps && scene.fonts().as_cells().is_none() {
                     *scene.fonts() = other_fonts(&mut self.random);
                 }
                 scene.fonts_changed();

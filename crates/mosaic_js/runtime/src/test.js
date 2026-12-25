@@ -6,11 +6,14 @@ import { resume } from './task.js';
 import { child, kill, top, turn } from './tree.js';
 
 /**
- * Runs a test from the list `tests`, outside of all turns, until its end. What it started is gone then. A program that has stopped can't run another one, and
- * an error in the result of a foreign function has to be caught where the test runs.
+ * Runs a test from the list `tests`, outside of all turns, until its end. `given` puts what the test has after `with` into the scope of the owner that it
+ * gets, for this test alone. What it started is gone then. A program that has stopped can't run another one, and an error in the result of a foreign
+ * function has to be caught where the test runs.
  */
-export const runTest = async test => {
+export const runTest = async (test, given) => {
   emptyInside();
+  const scope = top._scope;                                                  //?SCOPE
+  given?.(top);                                                              //?SCOPE
   const o = child(top), steps = test(o);
   for (let r = steps?.next ? steps.next() : { done: true }, got; !r.done; r = steps.next(got[0])) {
     got = undefined;
@@ -26,7 +29,7 @@ export const runTest = async test => {
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in turns of their own, the last first. The next test makes new ones.
   while (top._services) turn(kill, top._in.splice(--top._services, 1)[0]);   //?SCOPE
-  top._made = {};                                                            //?SCOPE
+  top._made = {}, top._scope = scope;                                        //?SCOPE
 };
 /** `expect` isn't true. Of a comparison, both sides are shown. */
 export const fails = (...sides) => stop('test.expect', "this isn't true" + (sides.length ? `: the left side is ${sides[0]}, the right side is ${sides[1]}` : ''));

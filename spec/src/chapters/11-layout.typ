@@ -495,7 +495,7 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 #choice[An implementation may run `arrange` more often, or leave out a run whose result it knows.]
 
 *`draw`.* A call of a `draw` is a view without children. Its content is 0 by 0, so its size comes from its extents, limits and parent.
-`paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas. What it paints isn't cut at the box, unless `clip` says so.
+`paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas (#sec("statements-purity")). What it paints isn't cut at the box, unless `clip` says so.
 
 #error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
 Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").

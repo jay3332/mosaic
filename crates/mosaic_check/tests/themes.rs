@@ -1,0 +1,102 @@
+//! The look of the library: whatever hue an app chooses, everybody can read it. And the list of all tokens for tools.
+
+mod common;
+
+use common::{check_all, project};
+use mosaic_check::token_values;
+use mosaic_ir::print;
+
+/// A program that uses a theme for each combination, light and dark.
+fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f64]) -> String {
+    let mut source = String::new();
+    let mut names = Vec::new();
+    for hue in hues {
+        for (i, vivid) in vividness.iter().enumerate() {
+            for (j, tint) in tints.iter().enumerate() {
+                for dark in [false, true] {
+                    let name = format!("Look{hue}x{i}x{j}{}", if dark { "Dark" } else { "" });
+                    source.push_str(&format!(
+                        "theme {name} {{ look {{ hue = {hue}.0  vividness = {vivid:?}  tint = {tint:?}  dark = {dark} }} }}\n"
+                    ));
+                    names.push(name);
+                }
+            }
+        }
+    }
+    source.push_str("component Page {\n  property index: int = 0\n");
+    source.push_str("  computed all: List<Theme> = [");
+    source.push_str(&names.join(", "));
+    source.push_str("]\n  Column(theme: all[index]) { Text(\"a\") }\n}\n");
+    source
+}
+
+fn assert_readable(source: &str) {
+    let project = project(source);
+    let checked = check_all(&project);
+    let shown = checked.diagnostics.iter().take(5);
+    let shown: Vec<String> = shown
+        .map(|d| mosaic_base::render::text(project.sources(), d, false))
+        .collect();
+    let count = checked.diagnostics.len();
+    assert!(count == 0, "{count} diagnostics\n{}", shown.concat());
+}
+
+#[test]
+fn every_hue_can_be_read() {
+    assert_readable(&sample((0..360).step_by(15), &[0.0, 0.5, 1.0, 1.5], &[1.0]));
+}
+
+#[test]
+fn every_tint_can_be_read() {
+    assert_readable(&sample((0..360).step_by(45), &[1.0], &[0.0, 0.5, 2.0, 3.0]));
+}
+
+#[test]
+fn a_list_of_all_tokens() {
+    let project = project(
+        "theme Sea {\n  \
+           look { hue = 220.0 }\n  \
+           color { accent = #0a5f7a }\n  \
+           wave { height: px = crest(4px)  deep: Color = color.accent  far: Color = if look.dark { #ffffff } else { #000000 } }\n  \
+           func crest(size: px) -> px = size * look.density\n\
+         }\n\
+         theme Storm: Sea { wave { height = 12px }  look { density = 0.5 } }\n\
+         template Calm(much: Ratio) for Panel { set opacity = much }\n\
+         component Page { Column(theme: Storm) { Panel(width: wave.height) } }\n\
+         theme Used { use Calm(50%) for Panel }\n\
+         component Panel { Box() }\n\
+         app Main {\n  theme = Sea\n  window Main { Page() }\n}\n",
+    );
+    let checked = check_all(&project);
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+    let program = &checked.program;
+    let theme = |name: &str| {
+        let mut all = program.themes.iter_enumerated();
+        all.find(|(_, t)| t.name == name).expect("the theme").0
+    };
+    let tokens = token_values(program, &[theme("Sea"), theme("SeaDark"), theme("Storm")]);
+    let shown = |name: &str| {
+        let token = tokens.iter().find(|t| t.name == name).expect("the token");
+        let values = token.values.iter().map(|value| {
+            let value = value.value.as_ref().expect("a value");
+            print::expr(program, None, &Default::default(), value)
+        });
+        values.collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(shown("wave.height"), "4.0px 4.0px 12.0px");
+    assert_eq!(shown("wave.deep"), "#0a5f7aff #0a5f7aff #0a5f7aff");
+    assert_eq!(shown("wave.far"), "#000000ff #ffffffff #000000ff");
+    assert_eq!(shown("space.lg"), "16.0px 16.0px 8.0px");
+    // Only what is written in a theme.
+    let written = |name: &str| name.split('.').count() == 2 && !name.starts_with("use.");
+    assert!(tokens.iter().all(|t| written(t.name.as_str())));
+    let height = tokens.iter().find(|t| t.name == "wave.height");
+    let places = height.expect("the token").values.iter();
+    let places: Vec<&str> = places
+        .map(|value| {
+            let text = &project.sources().file(value.span.file).text;
+            &text[value.span.start as usize..value.span.end as usize]
+        })
+        .collect();
+    assert_eq!(places, ["crest(4px)", "crest(4px)", "12px"]);
+}

@@ -232,7 +232,7 @@ impl<'v, 'a> Body<'v, 'a> {
                 let case = self.v.program.enums[*id].cases.get(case as usize);
                 case.is_some_and(|c| {
                     matches!(c.payload[..], [(_, ty)]
-                        if matches(&self.v.program.types, ty, Env::of(args), error))
+                        if matches(self.v.program, ty, Env::of(args), error))
                 })
             }
             _ => false,

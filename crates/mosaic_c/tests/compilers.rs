@@ -115,7 +115,7 @@ fn no_compiler_warns() {
             } else {
                 Options::release(target, Optimize::Speed)
             };
-            let in_components = in_components(&program);
+            let in_components = in_components(&program, &[]);
             // All of the library is compiled once, with the functions that use it.
             let is_wanted = |id: FuncId| name == "std" || program.funcs[id].span.file == file;
             let has_c = |id: FuncId| {

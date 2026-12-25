@@ -43,6 +43,9 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
+                if self.is_out_of_place(func, span) {
+                    return self.error(span);
+                }
                 self.func_value(
                     super::func_value::Named::Func(func),
                     known,
@@ -106,6 +109,7 @@ impl<'a> Body<'_, 'a> {
             Target::Event(number, sig) => self.event_value(number, &sig, span),
             Target::Reload(cell) => self.reload_value(cell, span),
             Target::Over(kernel, _) => self.over_as_value(kernel, span),
+            Target::Relation(value, name) => self.relation_alone(&value, name),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);
@@ -141,9 +145,6 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             Target::Other(id) => {
-                if self.c.others[id].is_extern() {
-                    return self.later(span);
-                }
                 self.not_a_value(Def::Other(id), span);
                 self.error(span)
             }
@@ -158,8 +159,7 @@ impl<'a> Body<'_, 'a> {
     fn pass_value(&mut self, value: Expr, passing: Option<Passing>, span: Span) -> Expr {
         if let Some(passing) = passing
             && passing.must_be_pure
-            && let Ty::Func { is_async, ret, .. } = *self.c.kind(value.ty)
-            && (is_async || ret == TypeTable::VOID)
+            && self.c.is_action(value.ty)
         {
             let shown = self.show(value.ty);
             self.report(

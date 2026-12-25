@@ -56,6 +56,12 @@ component Part {
 
 #[test]
 fn components_a_few_hundred_levels_deep() {
+    // Without optimizing, a level takes more of the stack on Windows than a test has for it.
+    let roomy = std::thread::Builder::new().stack_size(16 << 20);
+    roomy.spawn(levels).unwrap().join().unwrap();
+}
+
+fn levels() {
     let mut shown = app(r#"
 component Part {
   property n: int

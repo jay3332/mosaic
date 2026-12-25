@@ -71,6 +71,8 @@ pub(super) enum Act {
 pub(super) struct Call {
     /// The function of the interface.
     pub method: FuncId,
+    /// What it is called with, to compare it with calls in a run.
+    #[cfg(test)]
     pub args: Vec<Value>,
     /// What it gives, if that is there at once.
     pub answer: Given,
@@ -476,6 +478,7 @@ impl Effects for Follow {
             m,
             Act::Call(Call {
                 method: id,
+                #[cfg(test)]
                 args: args.to_vec(),
                 answer: Given {
                     path: path.clone(),

@@ -1003,3 +1003,29 @@ fn a_part_of_the_room() {
     let boxes = cell.run();
     assert_eq!((boxes[1][2], boxes[1][3], boxes[0][3]), (40.0, 20.0, 20.0));
 }
+
+#[test]
+fn a_column_without_weight_still_gives_way() {
+    let width = |columns: &[Extent], column_span| {
+        let mut arena = Arena::default();
+        let row = arena.add(None, Row, plain());
+        let grid = LayoutStyle {
+            width: HUG,
+            columns: Tracks::List(columns.into()),
+            ..plain()
+        };
+        let grid = arena.add(Some(row), Grid, grid);
+        let wide = LayoutStyle {
+            column_span,
+            ..sized(px(100.0), px(10.0))
+        };
+        arena.add(Some(grid), Canvas, wide);
+        arena.add(Some(grid), Canvas, sized(px(10.0), px(10.0)));
+        arena.layout(row, Size::new(500.0, 500.0), false);
+        arena.rect(grid).width
+    };
+    // u is 100 for the first view, and W is 1.
+    assert_eq!(width(&[Extent::Fill(0.0), FILL], 1), 100.0);
+    // What covers the second column doesn't widen the first.
+    assert_eq!(width(&[HUG, Extent::Fill(0.0)], 2), 10.0);
+}

@@ -36,16 +36,36 @@ pub fn tan(x: f64) -> f64 {
     let (quadrant, a, b) = quarter_turns(x);
     sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
 }
-/// The angle between -π/2 and π/2 whose sine this is.
+/// The angle in degrees between -90 and 90 whose sine this is.
 pub fn asin(x: f64) -> f64 {
-    atan2(x, ((1.0 - x) * (1.0 + x)).sqrt())
+    if abs(x) == 0.5 {
+        60_f64 * x
+    } else {
+        degrees(direction(x, ((1.0 - x) * (1.0 + x)).sqrt()))
+    }
 }
-/// The angle between 0 and π whose cosine this is.
+/// The angle in degrees between 0 and 180 whose cosine this is.
 pub fn acos(x: f64) -> f64 {
-    atan2(((1.0 - x) * (1.0 + x)).sqrt(), x)
+    if abs(x) == 0.5 {
+        90_f64 - 60_f64 * x
+    } else {
+        degrees(direction(((1.0 - x) * (1.0 + x)).sqrt(), x))
+    }
 }
-/// The angle between -π/2 and π/2 whose tangent this is.
-pub fn atan(v: f64) -> f64 {
+/// The angle in degrees between -90 and 90 whose tangent this is.
+pub fn atan(x: f64) -> f64 {
+    degrees(arc(x))
+}
+/// The direction from the origin to the point (`x`, `y`) in degrees, between -180 and 180.
+pub fn atan2(y: f64, x: f64) -> f64 {
+    degrees(direction(y, x))
+}
+/// `deg.radians`, as a number of degrees.
+fn degrees(radians: f64) -> f64 {
+    radians * 57.29577951308232
+}
+/// The angle between -π/2 and π/2 whose tangent this is, in radians.
+pub fn arc(v: f64) -> f64 {
     if v.is_nan() {
         return v;
     }
@@ -76,7 +96,7 @@ pub fn atan(v: f64) -> f64 {
     if is_negative(v) { -result } else { result }
 }
 /// The direction from the origin to the point (`x`, `y`), between -π and π.
-pub fn atan2(y: f64, x: f64) -> f64 {
+pub fn direction(y: f64, x: f64) -> f64 {
     if x.is_nan() || y.is_nan() {
         return x + y;
     }
@@ -95,7 +115,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     } else if abs(y) == INFINITY {
         1.5707963267948966
     } else {
-        atan(abs(y / x))
+        arc(abs(y / x))
     };
     let result = if ahead || angle == 1.5707963267948966 {
         angle
