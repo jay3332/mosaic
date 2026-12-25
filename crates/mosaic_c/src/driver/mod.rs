@@ -44,10 +44,12 @@ pub struct Build<'a> {
     pub program: &'a Path,
 }
 
-/// A file in the cache with a name that all these texts are a part of.
+/// A file in the cache with a name that all these texts are a part of. If it is there, it stays for some more time.
 pub(crate) fn kept(cache: &Path, parts: &[String], suffix: &str) -> Result<PathBuf, Error> {
     let key = Hash::new().all(parts.iter().map(String::as_bytes));
-    Ok(Cache::open(cache)?.path(key, suffix))
+    let file = Cache::open(cache)?.path(key, suffix);
+    cache::touch(&file);
+    Ok(file)
 }
 
 /// Changes when a file does.

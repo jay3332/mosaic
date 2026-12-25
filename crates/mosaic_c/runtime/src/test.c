@@ -78,7 +78,8 @@ void mos_test_made(mos_test_service *service, mos_inst *made) {
 }
 
 mos_inst *mos_test_own(mos_inst *service) {
-  // Its place is after those that it uses.
+  // Its place is after those that it uses, before every window. What it calls still finds the services around it.
+  if (service->frame.pos < MOS_TEST_ITSELF) service->frame.pos = UINT16_MAX;
   mos_global_add(service, NULL);
   return service;
 }
@@ -176,8 +177,8 @@ void mos_test_wrong(mos_at at) { mos_stop_text("test.expect", "this isn't true",
 
 void mos_test_differs(mos_str left, mos_str right, mos_at at) {
   mos_str text = MOS_EMPTY;
-  mos_tell(&text, "this isn't true: the left side is "), mos_tell(&text, left->text);
-  mos_tell(&text, ", the right side is "), mos_tell(&text, right->text);
+  mos_tell(&text, "this isn't true: the left side is "), mos_tell_text(&text, left);
+  mos_tell(&text, ", the right side is "), mos_tell_text(&text, right);
   mos_stop("test.expect", text->text, text->bytes, at);
 }
 #else

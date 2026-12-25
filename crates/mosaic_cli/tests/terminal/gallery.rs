@@ -93,6 +93,7 @@ fn pages() {
     ];
     let show = |kind: Kind| {
         let mut play = Play::new(&gallery(), kind, SIZE);
+        play.wait_for("Layers");
         for (key, name, words) in pages {
             play.press(&format!("Ctrl+{key}"));
             play.wait_for(words);
@@ -147,7 +148,7 @@ fn text_fields() {
     play.wait_for("Zoë");
     assert!(play.screen().find("Your name").is_none());
     // Several lines become one here, and stay lines in a note.
-    play.paste(" van\nDijk");
+    play.paste(" van \nDijk");
     play.wait_for("Zoë van Dijk");
     play.press("Home Delete \"C\" End Backspace");
     play.wait_for("Coë van Dij,");
@@ -250,7 +251,7 @@ fn lists_and_panes() {
     play.click_at((age, y));
     play.rest(300);
     assert_eq!(order(&play)[..4], ["Dmitri", "Chiyo", "Ana", "Ben"]);
-    play.click("Riga  ", 1);
+    play.click("58  ", 1);
     play.wait_for("Chosen: Dmitri Volkov");
 
     play.press("Ctrl+P");
@@ -319,7 +320,7 @@ fn layers() {
     play.sees("Said: by name");
     play.press("Enter");
     play.wait_for("Delete this trip?");
-    play.click("Delete  ", 0);
+    play.click("Delete this trip?", 0);
     play.rest(200);
     play.sees("Delete this trip?");
     let (x, y) = at(play.screen(), "Cancel");
@@ -371,7 +372,7 @@ fn sizes() {
     play.sees("The largest heading");
     play.wheel((20, 6), 40);
     play.rest(300);
-    play.sees("Upload");
+    play.sees("It is one");
     play.press("Ctrl+F");
     play.wait_for("Name");
     // What gets the focus comes into sight.

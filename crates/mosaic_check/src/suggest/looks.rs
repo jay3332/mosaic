@@ -186,6 +186,21 @@ pub fn look_group(name: &str, known: impl Fn(&str) -> bool) -> Option<&'static s
     find(GROUPS, name, known)
 }
 
+/// The number for `.bold` and the other names of weights.
+pub fn font_weight(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "thin" => "100",
+        "light" => "300",
+        "regular" | "normal" => "400",
+        "medium" => "500",
+        "semibold" | "semiBold" | "semi_bold" => "600",
+        "bold" => "700",
+        "heavy" | "extrabold" | "extraBold" => "800",
+        "black" => "900",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,7 +1,7 @@
 //! Values for the look of a view that are written as in CSS, such as `border: 1px`.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Dim, Ty, TyId};
+use mosaic_ir::{Dim, Ty, TyId, TypeTable};
 
 use super::Body;
 use crate::members::{TypeOrName, Written};
@@ -53,6 +53,10 @@ impl Body<'_, '_> {
             "Insets" => self.edges(from, "Insets", span),
             "Font" => self.font(from, span),
             "Motion" => Some(self.motion(from, span)),
+            "Stop" if from == TypeTable::COLOR => Some(Instead {
+                note: "`gradient([…], angle: 90deg)` spreads colors evenly, and a `Stop` says where one of them is".into(),
+                fix: None,
+            }),
             "Role" => self.role(from, target, span),
             "IconData" => self.icon(from, target, span),
             "image" => self.picture(from, span),
@@ -66,13 +70,6 @@ impl Body<'_, '_> {
         tokens
             .contains_key(&Symbol::new(name))
             .then(|| format!("{group}.{name}"))
-    }
-
-    /// The token in `"md"`.
-    fn quoted(&self, group: &str, span: Span) -> Option<(String, String)> {
-        let name = self.c.text(span).trim_matches('"');
-        let new = self.token_text(group, name)?;
-        Some((format!("write `{new}`"), new))
     }
 
     /// For `true`, `false` and other conditions.
@@ -119,9 +116,7 @@ impl Body<'_, '_> {
         let on = self.token_text("shadow", "md");
         Instead {
             note: self.tokens_of("shadow", "a shadow comes from the theme"),
-            fix: self
-                .switched(from, span, on)
-                .or_else(|| self.quoted("shadow", span)),
+            fix: self.switched(from, span, on),
         }
     }
 
@@ -239,7 +234,7 @@ impl Body<'_, '_> {
             Ty::Bool if text == "true" => self.token_text("radius", "md").map(write),
             Ty::Bool => None,
             // `"8px"` only has to lose its quotes.
-            Ty::Str if !text.contains(|c: char| c.is_ascii_digit()) => self.quoted("radius", span),
+            Ty::Str if !text.contains(|c: char| c.is_ascii_digit()) => None,
             _ => return None,
         };
         Some(Instead {

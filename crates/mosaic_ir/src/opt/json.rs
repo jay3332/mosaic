@@ -1,12 +1,15 @@
-//! `json.encode` on known values, as chapter 4 of the specification describes it.
+//! `json.encode` and `json.decode` on known values, as chapter 4 of the specification describes them.
 //!
 //! The interpreter does the same with its own values.
+
+mod read;
 
 use std::fmt::Write;
 
 use super::value::Value;
 use crate::const_intrinsics::{color_hex, float_to_string, float32_to_string};
 use crate::{Program, Ty, TyId};
+pub(super) use read::decode;
 
 /// How deep lists and objects can be nested.
 pub(super) const DEEPEST: usize = 1000;

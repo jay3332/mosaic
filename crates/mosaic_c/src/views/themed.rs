@@ -1,4 +1,5 @@
-//! Functions outside of components that look at the theme. They get what is around the code that calls them.
+//! Functions outside of components that look at the theme, and get what is around the code that calls them, and those that need the instance that
+//! calls them.
 
 use mosaic_ir::{Expr, ExprKind, FuncId, ServiceId, TokenId};
 
@@ -43,7 +44,7 @@ impl Host for Themed<'_, '_, '_> {
     }
 
     fn instance(&self, _: &mut Fun<'_, '_>, func: FuncId) -> Option<String> {
-        (self.0.cx.services.is_themed(func)).then(|| "around".into())
+        self.0.cx.services.is_themed(func).then(|| "around".into())
     }
 
     fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
@@ -67,6 +68,96 @@ impl Host for Themed<'_, '_, '_> {
         out: Option<&str>,
     ) -> Option<(String, Fx)> {
         self.0.start_service(fun, service, method, args, out)
+    }
+
+    fn intrinsic<'q>(
+        &self,
+        fun: &mut Fun<'_, 'q>,
+        name: &str,
+        args: &'q [Expr],
+        e: &'q Expr,
+    ) -> Option<Val> {
+        self.0.intrinsic(None, fun, name, args, e)
+    }
+}
+
+/// The body of a function that gets the instance that calls it, as `user`.
+pub(super) struct Placed<'v, 'c, 'p>(pub &'v Views<'c, 'p>);
+
+/// What is around such an instance.
+const AROUND: &str = "mos_around_at(&user->frame)";
+
+impl Placed<'_, '_, '_> {
+    fn service(&self, needs: &mut Needs, service: ServiceId) -> Option<String> {
+        self.0
+            .found(needs, service, "user->frame.up, user->frame.pos")
+    }
+}
+
+impl Host for Placed<'_, '_, '_> {
+    fn expr<'q>(&self, fun: &mut Fun<'_, 'q>, e: &'q Expr) -> Option<Val> {
+        match &e.kind {
+            ExprKind::Token(token) => Some(self.0.token(fun, *token, AROUND)),
+            ExprKind::ServiceCell(service, n) => {
+                let pointer = self.service(&mut fun.needs, *service)?;
+                Some((self.0).service_cell(&mut fun.needs, *service, *n, e.ty, &pointer))
+            }
+            ExprKind::CallService(service, method, args) => {
+                let pointer = self.service(&mut fun.needs, *service)?;
+                let (text, fx) =
+                    (self.0).service_call(fun, *service, *method, args, None, &pointer)?;
+                Some(fun.called(text, e.ty, fx))
+            }
+            _ => self.0.expr(fun, e),
+        }
+    }
+
+    fn instance(&self, _: &mut Fun<'_, '_>, func: FuncId) -> Option<String> {
+        let services = &self.0.cx.services;
+        let around = || services.is_themed(func).then(|| AROUND.into());
+        (services.is_placed(func))
+            .then(|| "user".into())
+            .or_else(around)
+    }
+
+    fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
+        self.0.for_function(func)
+    }
+
+    fn instance_of(&self, needs: &mut Needs, func: FuncId) -> Option<Instance> {
+        self.0.instance_of(needs, func)
+    }
+
+    fn task_owner(&self, fun: &mut Fun<'_, '_>, call: &Expr) -> Option<String> {
+        // The task of a function of a service belongs to that service.
+        if let ExprKind::CallService(service, method, _) = &call.kind
+            && (self.0.cx.services)
+                .function(self.0.cx.program, *service, *method)
+                .is_none()
+        {
+            let pointer = self.service(&mut fun.needs, *service)?;
+            return Some(format!("&{pointer}->inst"));
+        }
+        Some("user".into())
+    }
+
+    fn start_service<'q>(
+        &self,
+        fun: &mut Fun<'_, 'q>,
+        service: ServiceId,
+        method: u32,
+        args: &'q [Expr],
+        out: Option<&str>,
+    ) -> Option<(String, Fx)> {
+        let pointer = self.service(&mut fun.needs, service)?;
+        (self.0).service_call(
+            fun,
+            service,
+            method,
+            args,
+            Some(out.unwrap_or("")),
+            &pointer,
+        )
     }
 
     fn intrinsic<'q>(

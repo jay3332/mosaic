@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, Render, ServiceId, Ty};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, Render, ServiceId, Ty};
 
 use super::plan::{How, Plan};
 use super::site::Site;
@@ -106,7 +106,9 @@ impl<'p> Views<'_, 'p> {
         for (service, func) in &level.gives {
             needs.add(Item::Func(*func));
             let own = format!("{name}_makes_{}", service.0);
-            let (arg, unused) = if cx.has_instance(*func) {
+            let (arg, unused) = if cx.services.is_placed(*func) {
+                ("in".into(), "")
+            } else if cx.has_instance(*func) {
                 (format!("({name} *)(void *)in"), "")
             } else {
                 (String::new(), "MOS_UNUSED(in); ")
@@ -265,6 +267,19 @@ impl<'p> Views<'_, 'p> {
         })
     }
 
+    /// Calls a function of a test. The tasks that it starts belong to the test.
+    fn of_test(&self, func: FuncId) -> String {
+        let cx = self.cx;
+        let user = if cx.services.is_placed(func) {
+            "mos_test_tasks()"
+        } else if cx.services.is_themed(func) {
+            "mos_around_at(NULL)"
+        } else {
+            ""
+        };
+        format!("{}({user})", cx.funcs[func])
+    }
+
     /// The tests, and what the library needs to know of the clock and the random numbers that they have.
     pub(super) fn define_tests(&self, out: &mut Pieces) -> Option<()> {
         let tests = self.roots.tests.as_ref()?;
@@ -276,9 +291,9 @@ impl<'p> Views<'_, 'p> {
             let mut lines = String::new();
             if let Some(around) = test.around {
                 needs.add(Item::Func(around));
-                _ = writeln!(lines, "  {}();", cx.funcs[around]);
+                _ = writeln!(lines, "  {};", self.of_test(around));
             }
-            let call = format!("{}()", cx.funcs[test.func]);
+            let call = self.of_test(test.func);
             _ = if cx.program.funcs[test.func].is_async {
                 writeln!(lines, "  return {call};")
             } else {

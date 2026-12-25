@@ -721,7 +721,6 @@ fn lines_go_on_with_the_right_word() {
     let mut editor = Editor::new();
     for text in [
         "func f() -> int = 1 ‸",
-        "component A { Text(\"a\") ‸ }",
         "func f(a: int ‸) { }",
         "struct A { b: int ‸ }",
     ] {

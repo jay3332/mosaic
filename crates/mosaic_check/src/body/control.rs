@@ -506,8 +506,14 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn if_value(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
         let Some(or_else) = &i.or_else else {
             return match want {
-                Some(want) if want != TypeTable::VOID => self.without_else(i, span, want),
-                _ => self.if_statement(i, span),
+                Some(TypeTable::VOID) => self.if_statement(i, span),
+                Some(_) => self.without_else(i, span, want),
+                None => self.first_right(
+                    span,
+                    &[&|b| b.if_statement(i, span), &|b| {
+                        b.without_else(i, span, None)
+                    }],
+                ),
             };
         };
         let reported = self.c.diagnostics.len();
@@ -530,10 +536,10 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// An `if` whose value is needed, although it has none if its condition is false.
-    fn without_else(&mut self, i: &'a ast::If, span: Span, want: TyId) -> Expr {
+    fn without_else(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
         let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
-        let (then, end) = self.branch(&then, |b, block| b.block_value(block, Some(want)));
+        let (then, end) = self.branch(&then, |b, block| b.block_value(block, want));
         self.after_test(i, reported);
         self.meet(before, vec![end, Some(otherwise)]);
         let then = Box::new(self.discarded(then));

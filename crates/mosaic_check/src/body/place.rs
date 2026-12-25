@@ -768,12 +768,35 @@ impl<'a> Body<'_, 'a> {
                     );
                 }
             }
+            _ if self.hides_state(name) && self.c.text(span).starts_with(name.as_str()) => {
+                diagnostic = diagnostic
+                    .note(format!(
+                        "the component has a state with this name, which is `self.{name}` where something else has it"
+                    ))
+                    .fix(
+                        FixStatus::Likely,
+                        format!("change the state `{name}`"),
+                        span.at_start(),
+                        "self.",
+                    );
+            }
             _ => {
                 diagnostic = diagnostic.note(copy_in_var(name));
             }
         }
         self.report(diagnostic);
         false
+    }
+
+    /// Whether the component around has a state with the name of a variable.
+    fn hides_state(&self, name: Symbol) -> bool {
+        let member = self
+            .comp()
+            .and_then(|comp| self.c.comps[comp].members.get(&name));
+        matches!(
+            member.map(|m| &m.kind),
+            Some(InstanceKind::Cell(_, Change::Assigned))
+        )
     }
 
     /// Notes what the names of a loop are copies of.

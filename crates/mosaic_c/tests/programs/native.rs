@@ -18,6 +18,7 @@ pub struct Native {
     root: PathBuf,
     folder: PathBuf,
     library: Option<PathBuf>,
+    test_library: Option<PathBuf>,
 }
 
 /// A program that was built.
@@ -31,14 +32,25 @@ impl Native {
             root: root.to_owned(),
             folder: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("programs"),
             library: std::env::var_os("MOSAIC_LIBRARY").map(PathBuf::from),
+            test_library: std::env::var_os("MOSAIC_TEST_LIBRARY").map(PathBuf::from),
         }
     }
 
     /// Builds a program that looks after its memory.
     pub fn build(&self, source: &Source) -> Result<Made, String> {
+        self.build_with(source, true, false)
+    }
+
+    /// Builds the `test` blocks of a program.
+    pub fn build_tests(&self, source: &Source, sanitize: bool) -> Result<Made, String> {
+        self.build_with(source, sanitize, true)
+    }
+
+    fn build_with(&self, source: &Source, sanitize: bool, tests: bool) -> Result<Made, String> {
         let options = Options {
-            sanitize: true,
-            check_core: true,
+            sanitize,
+            check_core: sanitize,
+            tests,
             ..Options::release(Target::host(), mosaic_ir::Optimize::Balanced)
         };
         let folder = self.folder.join(&source.name);
@@ -53,7 +65,11 @@ impl Native {
             options: &options,
             component: None,
             fronts: &[Front::Hidden],
-            library: match &self.library {
+            library: match if tests {
+                &self.test_library
+            } else {
+                &self.library
+            } {
                 Some(file) => Library::File(file),
                 None => Library::Source(&self.root),
             },
@@ -68,6 +84,22 @@ impl Native {
     }
 }
 
+/// How a `test` block ended.
+#[derive(PartialEq, Debug, Default)]
+pub struct Ended {
+    pub printed: String,
+    /// Code and message, if it failed.
+    pub stop: Option<String>,
+    /// What somebody who watches programs says about it, or how it broke.
+    pub wrong: String,
+}
+
+/// The code and the message of what a program says when it stops.
+fn without_place(stop: &str) -> &str {
+    let end = stop.rfind(", at ").or_else(|| stop.rfind(" in turn "));
+    &stop[..end.unwrap_or(stop.len())]
+}
+
 impl Made {
     /// Nobody has to look at it, because everything was right.
     pub fn remove(self) {
@@ -77,6 +109,49 @@ impl Made {
     /// Where everything about the program is.
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Starts the program where nobody can be reached.
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.folder.join("app"));
+        command
+            .env("UBSAN_OPTIONS", "print_stacktrace=1")
+            .envs(
+                ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]
+                    .map(|name| (name, NOWHERE)),
+            )
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+        command
+    }
+
+    /// The names of its `test` blocks.
+    pub fn tests(&self) -> Result<Vec<String>, String> {
+        let done = self
+            .command()
+            .arg("--list")
+            .output()
+            .map_err(|e| e.to_string())?;
+        let names = String::from_utf8_lossy(&done.stdout);
+        Ok(names.lines().map(str::to_owned).collect())
+    }
+
+    /// Runs one of them.
+    pub fn run_test(&self, test: usize) -> Result<Ended, String> {
+        let done = self.command().args(["--run", &test.to_string()]).output();
+        let done = done.map_err(|e| e.to_string())?;
+        let errors = String::from_utf8_lossy(&done.stderr).into_owned();
+        let stop = errors.strip_prefix("stopped: ");
+        let is_only_stop =
+            stop.is_some_and(|stop| stop.trim_end().ends_with(|c: char| c.is_ascii_digit()));
+        Ok(Ended {
+            printed: String::from_utf8_lossy(&done.stdout).into_owned(),
+            stop: stop.map(|stop| without_place(stop.trim_end()).to_owned()),
+            wrong: match (done.status.success() && errors.is_empty()) || is_only_stop {
+                true => String::new(),
+                false => format!("{}\n{errors}", done.status),
+            },
+        })
     }
 
     fn picture(&self, step: usize) -> PathBuf {
@@ -99,17 +174,9 @@ impl Made {
         }
         let path = self.folder.join("script.txt");
         std::fs::write(&path, script).map_err(|e| e.to_string())?;
-        let done = Command::new(self.folder.join("app"))
+        let done = (self.command())
             .env("MOSAIC_SCRIPT", &path)
             .env("MOSAIC_SIZE", "800x600@1")
-            .env("UBSAN_OPTIONS", "print_stacktrace=1")
-            // There is no network for tests.
-            .envs(
-                ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"]
-                    .map(|name| (name, NOWHERE)),
-            )
-            .env_remove("NO_PROXY")
-            .env_remove("no_proxy")
             .output()
             .map_err(|e| e.to_string())?;
         let text = String::from_utf8_lossy(&done.stdout);
@@ -158,8 +225,7 @@ impl Made {
             .lines()
             .find_map(|line| line.strip_prefix("stopped: "));
         if let (Some(stop), Some(last)) = (stop, found.last_mut()) {
-            let end = stop.rfind(", at ").or_else(|| stop.rfind(" in turn "));
-            last.stopped = Some(stop[..end.unwrap_or(stop.len())].to_owned());
+            last.stopped = Some(without_place(stop).to_owned());
             last.tree.clear();
             return Ok((found, String::new()));
         }

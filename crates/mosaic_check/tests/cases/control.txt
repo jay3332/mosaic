@@ -764,3 +764,9 @@ func main() {
 >> warning statement.lost_change 6:5 `a += 1`: nothing reads `a` after this, so the change is lost
 >> warning statement.lost_change 10:7 `b += 1`: nothing reads `b` after this, so the change is lost
 >> warning statement.lost_change 15:7 `last = i`: nothing reads `last` after this, so the change is lost
+
+## an `if` without `else` in a chain
+func main() {
+  let parts = (if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } }).slice(1)
+  print("${parts.count}")
+}

@@ -11,12 +11,14 @@ mod element;
 mod events;
 mod facts;
 mod html;
+mod meaning;
 mod parts;
 mod place;
 pub(super) mod plan;
 mod special;
 mod start;
 mod surroundings;
+mod uses;
 mod values;
 
 use std::collections::{BTreeSet, HashMap, HashSet};

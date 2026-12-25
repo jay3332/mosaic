@@ -261,9 +261,13 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let library = whole
-        .library
-        .get(target, level, whole.fronts, whole.cache)?;
+    let library = (whole.library).get(
+        target,
+        level,
+        whole.fronts,
+        whole.options.tests,
+        whole.cache,
+    )?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
     link.extend(

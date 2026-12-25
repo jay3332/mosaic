@@ -18,7 +18,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{Use, foreign, look_value};
+use crate::suggest::{Use, font_weight, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -904,6 +904,24 @@ impl<'a> Body<'_, 'a> {
             names.retain(|name| *name != "cases");
         }
         let text = name.name.as_str();
+        if let Some((token, status)) = self.token_for(ty, text) {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            self.report(diagnostic.fix(status, format!("use `{token}`"), whole, token));
+            return;
+        }
+        if matches!(self.c.kind(ty), Ty::Int(_))
+            && let Some(weight) = font_weight(text)
+        {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            let title = format!("write `{weight}`");
+            let note = "how strong letters are is a number from 100 to 900";
+            self.report(
+                diagnostic
+                    .note(note)
+                    .fix(FixStatus::Likely, title, whole, weight),
+            );
+            return;
+        }
         let gone = match shown.as_str() {
             "Anchor" => foreign(text, Use::Member)
                 .filter(|f| f.write.is_empty())

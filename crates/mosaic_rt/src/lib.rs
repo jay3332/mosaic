@@ -55,5 +55,8 @@ mod styles;
 mod test_host;
 #[cfg(feature = "test")]
 mod testing;
+/// Files of the interpreter that `testing` has too look for them here.
+#[cfg(feature = "test")]
+use testing::{Code, Trap, intrinsics};
 #[cfg(feature = "runtime")]
 mod turns;

@@ -511,10 +511,8 @@ app Y { id = com.example.notes; window Main { "a" } }
 extern js "date-fns" version "3" { func format(date: string, pattern: string) -> string; func log(a: string); async func get(a: string) -> string }
 component Page { Text(format("a", "b")) }
 >> effect.not_pure 2:23 `format`: `format` has effects, so it can't be called in pure code
->>   1:36 `func`: declared here
 >>   note: if all that `format` does is to compute its result, it is a `pure func`
 >>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
->>   fix (likely): say that it is pure: 1:36 `` -> `pure `
 
 ## themes that are compared
 component Other { state t = Base.light; Column(theme: t) { Button("a", on click => t = if t == Base.light { Base.dark } else { Base.light }) } }
@@ -569,3 +567,48 @@ component Page { Column { Link("a", url: "/x"); Link("a", destination: "/x"); Bo
 >> type.operator 1:138 `color.accent / 50%`: `/` doesn't work between a `Color` and a `Ratio`
 >>   note: `.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one
 >> type.operator 1:175 `color.accent * 0.5`: `*` doesn't work between a `Color` and a number
+
+## templates as arguments
+template Loud for Box { set pad = space.lg }
+template Calm(gap: px = space.sm) for Box { set pad = gap }
+component Page { Box(use: Loud, template: Calm(gap: space.md)) { "a" } }
+component Other { Box(style: Loud, class_name: Calm) { "a" } }
+>> component.unknown_argument 3:22 `use`: `Box` has no property `use`
+>>   fix (certain): write `use Loud`: 3:22 `use: Loud` -> `use Loud`
+>> component.unknown_argument 3:33 `template`: `Box` has no property `template`
+>>   fix (certain): write `use Calm(gap: space.md)`: 3:33 `template: Calm(gap: space.md)` -> `use Calm(gap: space.md)`
+>> component.unknown_argument 4:23 `style`: `Box` has no property `style`
+>>   fix (certain): write `use Loud`: 4:23 `style: Loud` -> `use Loud`
+>> component.unknown_argument 4:36 `class_name`: `Box` has no property `class_name`
+>>   fix (certain): write `use Calm`: 4:36 `class_name: Calm` -> `use Calm`
+
+## distances and corners in a list
+component Page { Box(pad: (8px, 16px), radius: [8px, 8px, 0px, 0px], border: (1px, color.line)) { "a" } }
+component Other { Box(pad: Insets(8px, 16px), radius: Corners(8px)) { "a" } }
+>> type.mismatch 1:27 `(8px, 16px)`: this is a `(px, px)`, and an `Insets` is expected
+>>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 1:27 `(8px, 16px)` -> `Insets.xy(x: 16px, y: 8px)`
+>> type.mismatch 1:48 `[8px, 8px, 0px, 0px]`: this is a `List<px>`, and a `Corners` is expected
+>>   note: `Corners` has a radius for each corner, from `top_start` to `top_end`, `bottom_end` and `bottom_start`
+>>   fix (likely): write `Corners(8px, 8px, 0px, 0px)`: 1:48 `[8px, 8px, 0px, 0px]` -> `Corners(8px, 8px, 0px, 0px)`
+>> type.mismatch 1:78 `(1px, color.line)`: this is a `(px, Color)`, and a `Border` is expected
+>>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>> warning style.literal 2:28 `Insets(8px, 16px)`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 2:28 `` -> `raw `
+>> warning style.literal 2:55 `Corners(8px)`: this radius is written out, so no theme can change it
+>>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 2:55 `` -> `raw `
+
+## the pointer comes and leaves
+component Page { state is_on = false; Box(on hover(h) => is_on = h) { Text("a", color: if is_on { color.accent } else { color.text }) } }
+component Other { Box(on enter => print("a"), on leave => print("b")) { "a" } }
+component More { state name = ""; TextField(value: bind name, label: "Name", on enter => print("a")) }
+>> event.unknown 2:26 `enter`: neither `Box` nor views in general have an event `enter`
+>>   note: here it is written as `hover(inside)`
+>>   note: `on hover(inside) => …` runs when the pointer comes, with `true`, and when it leaves, with `false`.
+>> event.unknown 2:50 `leave`: neither `Box` nor views in general have an event `leave`
+>>   note: here it is written as `hover(inside)`
+>>   note: `on hover(inside) => …` runs when the pointer comes, with `true`, and when it leaves, with `false`.
+>> event.unknown 3:81 `enter`: neither `TextField` nor views in general have an event `enter`
+>>   fix (certain): use `submit`: 3:81 `enter` -> `submit`

@@ -63,6 +63,11 @@ impl<'a> Body<'_, 'a> {
         {
             better
         } else if let Some(ty) = self.implied
+            && let Some((token, status)) = self.token_for(ty, word)
+        {
+            self.report(error().fix(status, format!("use `{token}`"), name.span, token));
+            return true;
+        } else if let Some(ty) = self.implied
             && self.is_color(ty)
             && is_color_name(word)
         {
@@ -381,7 +386,7 @@ fn interaction_like(word: &str) -> Option<&'static str> {
 
 /// The names of colors that people know from CSS and from other libraries.
 pub(crate) fn is_color_name(word: &str) -> bool {
-    const NAMES: [&str; 26] = [
+    const NAMES: [&str; 25] = [
         "red",
         "green",
         "blue",
@@ -407,7 +412,6 @@ pub(crate) fn is_color_name(word: &str) -> bool {
         "olive",
         "beige",
         "transparent",
-        "primary",
     ];
     NAMES.contains(&word.to_ascii_lowercase().as_str())
 }

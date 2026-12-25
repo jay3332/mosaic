@@ -8,7 +8,7 @@ use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
 use crate::decl::Sig;
-use crate::text::{char_as_text, has_word, in_text};
+use crate::text::{char_as_text, has_word, in_text, is_inside};
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
@@ -100,9 +100,20 @@ impl<'a> Body<'_, 'a> {
     ) {
         let new = &self.c.diagnostics[reported..];
         let is_wrong = |arg: &Arg<'a>| {
-            let mut new = new.iter();
-            new.any(|d| d.code == "type.mismatch" && d.span == arg.value.span)
+            let at = arg.value.span;
+            new.iter().any(|d| match d.code {
+                "type.mismatch" => d.span == at,
+                "type.unknown_implied" => is_inside(d.span, at),
+                _ => false,
+            })
         };
+        // That there are too many was already said, with what it takes.
+        let mut meant = args.iter().filter(|arg| arg.param.is_some()).peekable();
+        let is_too_long = args.iter().any(|arg| arg.param.is_none()) && meant.peek().is_some();
+        if is_too_long && meant.all(is_wrong) && new.iter().all(|d| d.fixes.is_empty()) {
+            self.c.diagnostics.truncate(reported);
+            return;
+        }
         if args.len() < 3
             || new.len() != args.len()
             || !args.iter().all(is_wrong)
@@ -324,6 +335,13 @@ impl<'a> Body<'_, 'a> {
         let digits = text.trim_start_matches('-').replace('_', "");
         let is_literal =
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
+        if *self.c.kind(base) == Ty::Str
+            && let Some(word) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'))
+            && self.constant_in_quotes(target, &text).is_none()
+            && let Some((token, status)) = self.token_for(target, word)
+        {
+            return replace(diagnostic, status, format!("use `{token}`"), token);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }

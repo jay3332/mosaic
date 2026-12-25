@@ -140,8 +140,9 @@ pub fn generate(
         }
     }
     g.finish();
-    // Tests show views too.
-    let page = (options.entry == Entry::App || g.has_views()).then(|| g.page());
+    // Tests show views too, and all of them can run in a browser.
+    let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
+    let page = is_page.then(|| g.page());
     let mut output = files(&g.script()?, sources, options);
     if let Some(page) = page {
         for (path, text) in [("app.css", page.css), ("index.html", page.html)] {

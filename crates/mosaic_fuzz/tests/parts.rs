@@ -18,7 +18,7 @@ use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["nested_none", "none_entries"] {
+    for name in ["nested_none", "none_entries", "refined_blocks"] {
         assert!(set.allowed.set(name, false));
     }
     set

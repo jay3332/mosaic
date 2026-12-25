@@ -40,6 +40,9 @@ tell! {
     /// A text of the program itself.
     // SAFETY: the caller promises a C string.
     mos_tell(value: *const c_char) = unsafe { c_text(value) };
+    /// A string as it is.
+    // SAFETY: the caller promises a string.
+    mos_tell_text(value: TextRef) = unsafe { borrow(value) };
     /// An integer.
     mos_tell_int(value: i64) = value.to_string();
     /// An unsigned integer.

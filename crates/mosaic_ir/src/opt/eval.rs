@@ -259,6 +259,7 @@ impl<'a> Eval<'a> {
                     ("json.encode", [value, Value::Bool(pretty)]) => {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
+                    ("json.decode", [Value::Str(text)]) => self.from_json(func.ret, text),
                     (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)
@@ -300,19 +301,45 @@ impl<'a> Eval<'a> {
         Ok(false)
     }
 
+    /// How deep lists and objects in JSON may be nested here, and whether that is as deep as in a running program: what reads and
+    /// writes them calls itself, so the larger stack is needed for that.
+    fn depth_of_json(&self) -> (usize, bool) {
+        if self.most_calls == MOST_CALLS {
+            (json::DEEPEST, true)
+        } else {
+            (FEW_CALLS as usize, false)
+        }
+    }
+
+    /// The `Result<T, JsonError>` of reading a text, which has the type `result`.
+    fn from_json(&mut self, result: TyId, text: &str) -> Result {
+        let Ty::Enum(id, args) = self.program.types.get(result) else {
+            return Err(Stop::Unknown);
+        };
+        // `mono` has put the type arguments into the cases.
+        let ok = || self.program.enums[*id].cases.first()?.payload.first();
+        let ty = args.first().or_else(|| ok().map(|(_, ty)| ty));
+        let Some(ty) = ty.and_then(|ty| self.known(*ty)) else {
+            self.generic = true;
+            return Err(Stop::Unknown);
+        };
+        let (deepest, has_room) = self.depth_of_json();
+        match json::decode(self, ty, text, deepest)? {
+            Some(value) => Ok(Value::Variant(0, vec![value].into())),
+            None => {
+                self.is_too_deep |= !has_room;
+                Err(Stop::Unknown)
+            }
+        }
+    }
+
     /// A value of the type `ty` as JSON.
     fn json(&mut self, ty: TyId, value: &Value, pretty: bool) -> Result {
         let Some(ty) = self.known(ty) else {
             self.generic = true;
             return Err(Stop::Unknown);
         };
-        // The writer calls itself, so what is deep needs the larger stack.
-        let has_room = self.most_calls == MOST_CALLS;
-        let deepest = if has_room {
-            json::DEEPEST
-        } else {
-            FEW_CALLS as usize
-        };
+        let (deepest, has_room) = self.depth_of_json();
         let longest = intrinsic::LONGEST;
         match json::encode(self.program, ty, value, pretty, deepest, longest) {
             Ok(text) => {
@@ -582,6 +609,10 @@ impl<'a> Eval<'a> {
                 let value = self.expr(a, locals)?;
                 self.json(a.ty, &value, false)?
             }
+            ExprKind::Json(JsonOp::Decode, a) => match self.expr(a, locals)? {
+                Value::Str(text) => self.from_json(e.ty, &text)?,
+                _ => return Err(Stop::Unknown),
+            },
             _ => return Err(Stop::Unknown),
         })
     }

@@ -133,11 +133,21 @@ MOS_LOCAL void {name}_leave({name} *c) {{
 
     /// The instance of a service that the whole program uses, for code that is in no component.
     pub(super) fn whole(&self, needs: &mut Needs, service: ServiceId) -> Option<String> {
+        self.found(needs, service, "NULL, 0")
+    }
+
+    /// The instance of a service that something at a place of the tree sees.
+    pub(super) fn found(
+        &self,
+        needs: &mut Needs,
+        service: ServiceId,
+        place: &str,
+    ) -> Option<String> {
         if self.implementations[service].is_empty() {
             return None;
         }
         needs.add(Item::Service(service));
-        Some(format!("{}(NULL, 0)", self.use_name(service)))
+        Some(format!("{}({place})", self.use_name(service)))
     }
 
     /// Calls a function of such an instance for the library, with what it lends.

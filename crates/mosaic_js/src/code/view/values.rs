@@ -216,6 +216,9 @@ impl<'p> Gen<'p> {
         let css = plan.text.map(|view| &plan.views[view]);
         let mut element = Element::new("p");
         element.set("class", css.map_or("", |css| css.classes[0].as_str()));
+        if self.options.entry == crate::Entry::Tests {
+            element.set("data-text", "");
+        }
         let [b, v, new] = ["b", "v", "v"].map(|name| self.var(name));
         let node = NodeRef::default();
         let t = node.var(&mut self.script.vars);

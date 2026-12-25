@@ -122,6 +122,7 @@ double mos_test_random(const mos_inst *random);
 
 // Values for people, as they would be written in a program. Each adds to the string at `to`.
 void mos_tell(mos_str *to, const char *text);
+void mos_tell_text(mos_str *to, mos_str text); // as it is, without quotes
 void mos_tell_int(mos_str *to, int64_t value);
 void mos_tell_uint(mos_str *to, uint64_t value);
 void mos_tell_float(mos_str *to, double value);
