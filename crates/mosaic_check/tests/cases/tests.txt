@@ -273,6 +273,30 @@ func shifted(x: int) -> float = float(3 << x)
 func part(x: int) -> float = float(1 << x >> 2) * 0.5
 func large(x: int) -> int64 = 1 << x
 
+## a moment of a motion needs a clock
+component Hello { "hello" }
+test "alpha" {
+  let clock = TestClock()
+  let a = render Hello() with { clock, motion: true }
+  let b = render Hello() with { motion: false }
+  let c = render Hello() with { motion: true }
+}
+test "bravo" with { clock: TestClock() } {
+  let a = render Hello() with { motion: true }
+  a.settle()
+}
+test "charlie" with { motion: true } { expect true }
+>> warning name.unused 4:7 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 4:7 `a` -> `_`
+>> warning name.unused 5:7 `b`: nothing uses the name `b`
+>>   fix (likely): use `_` where a value isn't needed: 5:7 `b` -> `_`
+>> warning name.unused 6:7 `c`: nothing uses the name `c`
+>>   fix (likely): use `_` where a value isn't needed: 6:7 `c` -> `_`
+>> test.motion 6:33 `motion`: to look at a moment, the test has to move the time, and there is no `TestClock` here
+>>   fix (likely): give it a clock that the test can move: 6:33 `` -> `clock: TestClock(), `
+>> test.motion 12:23 `motion`: to look at a moment, the test has to move the time, and there is no `TestClock` here
+>>   fix (likely): give it a clock that the test can move: 12:23 `` -> `clock: TestClock(), `
+
 ## what is read from a rendered component, without parentheses
 component Counter { state n = 1; Button("$n", on click => n += 1) }
 struct Pages { func first() -> View = Counter() }
