@@ -42,6 +42,7 @@ syntax.operator: write `…`
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
 syntax.unexpected: write `…`
+template.property: use `…`
 try.type: remove the `…`
 try.type: use `…`
 type.mismatch: add one item with `…`
@@ -57,6 +58,7 @@ type.operator: start with `…`, which makes it a `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
 type.unknown_member: use `…`
+view.type: call it
 view.type: put it into a text
 view.type: show it if it is there
 view.type: show it only sometimes with `…`

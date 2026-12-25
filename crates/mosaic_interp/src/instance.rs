@@ -35,6 +35,8 @@ pub struct Scope {
     pub(crate) ran: Box<[Ran]>,
     pub(crate) flags: Cell<Flags>,
     pub(crate) gone: Cell<bool>,
+    /// In which pass over the views it was made.
+    pub(crate) made: Cell<u32>,
     /// What only a whole instance has.
     pub(crate) inst: Option<Box<Inst>>,
     /// What library functions keep.
@@ -103,7 +105,7 @@ pub(crate) struct Inst {
     /// Blocks with the flag [`Flags::VIEWS`].
     pub dirty: RefCell<Vec<Rc<Scope>>>,
     /// Instances that use this service.
-    pub users: RefCell<Vec<Weak<Scope>>>,
+    pub users: Users,
     /// Events that a test sees.
     pub heard: Option<RefCell<Vec<Value>>>,
     /// Its `mount`s didn't run yet.
@@ -128,30 +130,60 @@ impl Inst {
             size_changed: Cell::default(),
             looked: Cell::default(),
             dirty: RefCell::default(),
-            users: RefCell::default(),
+            users: Users::default(),
             heard: None,
             is_fresh: Cell::default(),
         }
     }
+}
 
-    /// Instances that use this service and are still there.
-    pub(crate) fn living_users(&self) -> Vec<Rc<Scope>> {
-        living(&self.users)
+/// Instances that read something, which has to tell them when it changes.
+#[derive(Default)]
+pub(crate) struct Users(RefCell<UserList>);
+
+#[derive(Default)]
+struct UserList {
+    all: Vec<Weak<Scope>>,
+    /// How many were left when those that are gone were forgotten last.
+    living: usize,
+}
+
+impl UserList {
+    fn forget_gone(&mut self) {
+        self.all
+            .retain(|user| user.upgrade().is_some_and(|user| !user.gone.get()));
+        self.living = self.all.len();
     }
 }
 
-/// Those of a list that are still there. Forgets the others.
-pub(crate) fn living(list: &RefCell<Vec<Weak<Scope>>>) -> Vec<Rc<Scope>> {
-    let mut list = list.borrow_mut();
-    let found: Vec<Rc<Scope>> = list
-        .iter()
-        .filter_map(Weak::upgrade)
-        .filter(|scope| !scope.gone.get())
-        .collect();
-    if found.len() < list.len() {
-        *list = found.iter().map(Rc::downgrade).collect();
+impl Users {
+    pub(crate) fn add(&self, user: &Rc<Scope>) {
+        let mut list = self.0.borrow_mut();
+        // Something that never changes can still have users that come and go.
+        if list.all.len() > 2 * list.living.max(16) {
+            list.forget_gone();
+        }
+        list.all.push(Rc::downgrade(user));
     }
-    found
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.borrow().all.is_empty()
+    }
+
+    /// Those that are still there.
+    pub(crate) fn living(&self) -> Vec<Rc<Scope>> {
+        let mut list = self.0.borrow_mut();
+        let found: Vec<Rc<Scope>> = list
+            .all
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|scope| !scope.gone.get())
+            .collect();
+        if found.len() < list.all.len() {
+            list.forget_gone();
+        }
+        found
+    }
 }
 
 /// A `watch`.
@@ -260,6 +292,7 @@ impl Scope {
             contents: RefCell::default(),
             flags: Cell::default(),
             gone: Cell::new(false),
+            made: Cell::new(0),
             inst,
             native: RefCell::default(),
         })
@@ -473,7 +506,7 @@ pub(crate) struct ContextCell {
     pub value: RefCell<Value>,
     pub changed: Cell<u64>,
     /// Instances that read it.
-    pub users: RefCell<Vec<Weak<Scope>>>,
+    pub users: Users,
 }
 
 pub(crate) fn service_in(entries: &[Entry], wanted: ServiceId) -> Option<Rc<Provided>> {

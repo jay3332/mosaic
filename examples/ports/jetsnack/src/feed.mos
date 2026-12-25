@@ -1,0 +1,64 @@
+// Translated from Jetsnack, `ui/home/{Feed,DestinationBar,Profile}.kt`, and changed.
+// Copyright 2020-2024 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The start page, and two small things of the other pages.
+
+import controls.{Round}
+import filter_bar.{FilterBar}
+import filter_screen.{FilterScreen}
+import pictures.{SnackPicture}
+import snack_collection.{SnackCollectionRow}
+import snacks.{collections}
+
+export component Feed {
+  /// The page of a snack is in front.
+  property covered: bool = false
+  state filtering = false
+
+  Box(size: .fill, background: color.surface) {
+    Scroll(height: .fill, pad_top: destination_height) {
+      FilterBar(open: filtering, on show => filtering = true)
+      for (i, collection) in collections.enumerated() key collection.id {
+        if i > 0 { Divider(height: 2px) }
+        SnackCollectionRow(collection: collection, index: i)
+      }
+    }
+    if !covered { DestinationBar() }
+    if filtering { FilterScreen(on close => filtering = false) }
+  }
+}
+
+/// With the line below it.
+export const destination_height = 56px
+
+/// Where the snacks are brought to. What scrolls below it shines through a little.
+export component DestinationBar {
+  Column(
+    align_self: .top,
+    width: .fill,
+    background: color.surface.faded(95%),
+    enter: Transition(offset_y: -2 * destination_height, motion: motion.settle),
+    exit: Transition(offset_y: -2 * destination_height, motion: motion.settle),
+  ) {
+    Row(height: destination_height - 1px, pad_start: space.lg, pad_end: space.xs) {
+      Text(
+        "Delivery to 12 Hazelnut Street",
+        font: font.name,
+        text_align: .center,
+        fill: true,
+        overflow: .ellipsis,
+      )
+      // It opens nothing yet, as in the original
+      IconButton(use Round, icon: .chevron_down, label: "Select delivery address", on click {})
+    }
+    Divider()
+  }
+}
+
+export component Profile {
+  Column(size: .fill, background: color.surface, pad: space.xl, align: .center, justify: .center) {
+    SnackPicture("Smoothies", size: 200px)
+    Text("This is currently work in progress", font: font.name, text_align: .center, pad_top: space.xl)
+    Text("Grab a beverage and check back later!", font: font.small, text_align: .center, pad_top: space.lg)
+  }
+}

@@ -1,0 +1,172 @@
+// Written for this translation of Jetsnack, instead of the photographs in `model/Snack.kt`.
+// Jetsnack: Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What isn't a cake, a sweet or a fruit.
+
+import shapes.{at, blob, block, curve, go, oval, polygon}
+import sweet_pictures.{dim, ground, thick, white}
+
+export func chips(canvas: Canvas) {
+  for (x, y, turn) in [
+    (66, 78, -34deg),
+    (134, 74, 28deg),
+    (62, 132, 24deg),
+    (140, 130, -22deg),
+    (100, 104, 6deg),
+  ] {
+    go(canvas, x, y, turn)
+    canvas.fill_path(blob([(-46, 6), (-30, -22), (8, -24), (44, -12), (48, 16), (20, 36), (-26, 34)]), dim)
+    canvas.fill_path(
+      blob([(-48, 2), (-32, -28), (6, -30), (42, -18), (46, 12), (18, 32), (-28, 30)]),
+      #e59a1e,
+    )
+    canvas.fill_path(blob([(-45, 0), (-30, -26), (6, -27), (39, -16), (42, 8), (16, 26), (-27, 25)]), #ffcd4a)
+    for i in 0..<4 {
+      canvas.stroke_path(
+        curve([(-26 + i * 15, -16), (-20 + i * 15, 0), (-26 + i * 15, 15)]),
+        Stroke(4px, #f3ae2c, cap: .round),
+      )
+    }
+    canvas.stroke_path(curve([(-30, -12), (-22, -19), (-4, -21)]), Stroke(4px, #ffe693, cap: .round))
+    canvas.restore()
+  }
+}
+
+export func pretzels(canvas: Canvas) {
+  let dough = [(100, 146), (32, 142), (24, 70), (70, 42), (112, 76), (146, 148)]
+  let mirrored = dough.map(p => (200 - p.0, p.1))
+  for (down, width, tint) in [(7, 25px, dim), (2, 25px, #7d3f16), (0, 21px, #b86a2b)] {
+    for side in [dough, mirrored] {
+      thick(canvas, side.map(p => (p.0, p.1 + down)), width, tint)
+    }
+  }
+  for side in [dough, mirrored] {
+    thick(
+      canvas,
+      [side[0], side[1], side[2], (if side[2].0 < 100 { 47 } else { 153 }, 56)].map(p => (p.0 - 2, p.1 - 5)),
+      4px,
+      #e09a57,
+    )
+  }
+  for (x, y) in [
+    (75, 143),
+    (48, 134),
+    (28, 106),
+    (31, 77),
+    (70, 50),
+    (91, 59),
+    (115, 90),
+    (85, 90),
+    (130, 50),
+    (153, 56),
+    (172, 106),
+    (152, 134),
+    (125, 143),
+    (133, 121),
+    (67, 121),
+  ] {
+    canvas.fill_rect(block(x - 3, y - 3, 6, 6), #fffaf0, radius: 2px)
+  }
+}
+
+export func smoothie(canvas: Canvas) {
+  ground(canvas, 100, 176, 36)
+  canvas.line(at(112, 90), at(138, 26), Stroke(9px, #ee5f8e, cap: .round))
+  for i in 0..<3 {
+    canvas.line(at(119 + i * 6, 72 - i * 15), at(122 + i * 6, 65 - i * 15), Stroke(9px, white))
+  }
+  canvas.fill_path(polygon([(60, 58), (140, 58), (126, 176), (74, 176)]), #ffffff99)
+  canvas.fill_path(
+    polygon([(63, 76), (137, 76), (125, 172), (75, 172)]),
+    gradient([#ffb03f, #f4568b, #a93fd0]),
+  )
+  canvas.fill_path(oval(100, 76, 37, 9), #ffc566)
+  canvas.fill_path(polygon([(68, 84), (78, 84), (86, 166), (80, 166)]), #ffffff55)
+  canvas.stroke_path(oval(100, 58, 40, 9), Stroke(3px, #ffffffd0))
+  // A slice of orange on the rim
+  canvas.fill_circle(at(62, 58), 23px, #ff8f1f)
+  canvas.fill_circle(at(62, 58), 19px, #fff0cf)
+  for i in 0..<6 {
+    go(canvas, 62, 58, 60deg * i)
+    canvas.fill_path(polygon([(3, 0), (15, -7), (15, 7)]), #ffa53a)
+    canvas.restore()
+  }
+}
+
+export func popcorn(canvas: Canvas) {
+  ground(canvas, 100, 176, 40)
+  for (x, y) in [(66, 84), (88, 76), (112, 77), (134, 85), (76, 62), (100, 54), (124, 62), (100, 88)] {
+    for (dx, dy, wide) in [(-9, 2, 11), (8, 3, 11), (0, -7, 11)] {
+      canvas.fill_circle(at(x + dx, y + dy + 3), 1px * wide, #e8b850)
+    }
+    for (dx, dy, wide) in [(-9, 2, 11), (8, 3, 11), (0, -7, 11)] {
+      canvas.fill_circle(at(x + dx, y + dy), 1px * wide, #fff3c9)
+    }
+    canvas.fill_circle(at(x, y), 5px, #f6cf6d)
+  }
+  canvas.fill_path(polygon([(50, 92), (150, 92), (138, 178), (62, 178)]), white)
+  for i in 0..<4 {
+    let (top, foot) = (50 + i * 29, 62 + i * 22)
+    canvas.fill_path(polygon([(top, 92), (top + 14, 92), (foot + 11, 178), (foot, 178)]), #e5304f)
+  }
+  canvas.fill_rect(block(47, 88, 106, 10), #ffe3e8, radius: 5px)
+}
+
+export func almonds(canvas: Canvas) {
+  for (x, y, turn) in [
+    (72, 72, -28deg),
+    (128, 66, 24deg),
+    (100, 114, 4deg),
+    (54, 128, 38deg),
+    (148, 126, -34deg),
+  ] {
+    go(canvas, x, y, turn)
+    canvas.fill_path(blob([(3, -44), (24, -10), (22, 30), (3, 38), (-20, 30), (-20, -10)]), dim)
+    canvas.fill_path(blob([(0, -50), (22, -14), (20, 26), (0, 34), (-20, 26), (-22, -14)]), #8f4f22)
+    canvas.fill_path(blob([(-1, -48), (18, -14), (16, 22), (-2, 30), (-20, 22), (-20, -14)]), #c1793a)
+    for (from, to) in [(-9, -12), (0, 0), (8, 11)] {
+      canvas.stroke_path(
+        curve([(from / 3, -26), (from, -4), (to / 2, 20)]),
+        Stroke(2px, #9a5a2a, cap: .round),
+      )
+    }
+    canvas.stroke_path(curve([(-11, -14), (-14, 0), (-11, 14)]), Stroke(4px, #e2a566, cap: .round))
+    canvas.restore()
+  }
+}
+
+export func cheese(canvas: Canvas) {
+  canvas.fill_path(polygon([(36, 122), (160, 84), (176, 100), (174, 156), (44, 168)]), dim)
+  canvas.fill_path(polygon([(34, 108), (166, 92), (166, 146), (34, 158)]), #ffc22e)
+  canvas.fill_path(polygon([(34, 108), (118, 52), (166, 92)]), #ffe08a)
+  canvas.fill_path(polygon([(34, 108), (166, 92), (166, 97), (34, 113)]), #ffd35c)
+  for (x, y, wide) in [(64, 132, 11), (104, 122, 8), (138, 126, 12), (92, 146, 6), (152, 104, 5)] {
+    canvas.fill_circle(at(x, y), 1px * wide, #d98f0c)
+    canvas.fill_circle(at(x + 2, y + 2), 1px * (wide - 2), #eda81c)
+  }
+  canvas.fill_path(oval(112, 80, 12, 6), #f2bd46)
+  canvas.fill_path(oval(82, 94, 7, 4), #f2bd46)
+}
+
+/// For what the shop doesn't have.
+export func empty_plate(canvas: Canvas) {
+  canvas.fill_circle(at(104, 107), 58px, dim)
+  canvas.fill_circle(at(100, 100), 58px, white)
+  canvas.fill_circle(at(100, 100), 42px, #dfe6f8)
+  canvas.fill_circle(at(101, 102), 40px, #f3f6fd)
+  for (x, y, wide) in [(84, 112, 3), (92, 119, 2), (114, 92, 2), (108, 116, 3), (98, 106, 2), (120, 108, 2)] {
+    canvas.fill_circle(at(x, y), 1px * wide, #c98443)
+  }
+  let steel = Stroke(5px, #8a93b8, cap: .round)
+  // A fork on the left and a knife on the right
+  canvas.line(at(25, 92), at(25, 146), steel)
+  for x in [17, 25, 33] {
+    canvas.line(at(x, 62), at(x, 82), Stroke(4px, #8a93b8, cap: .round))
+  }
+  canvas.stroke_path(
+    curve([(17, 80), (18, 93), (25, 93), (32, 93), (33, 80)]),
+    Stroke(4px, #8a93b8, cap: .round),
+  )
+  canvas.line(at(173, 110), at(173, 146), steel)
+  canvas.fill_path(blob([(170, 58), (184, 72), (184, 112), (170, 112)]), #aab2d2)
+}

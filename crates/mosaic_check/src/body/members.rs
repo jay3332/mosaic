@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Pattern, RefinedId, ServiceId,
-    StructId, TraitId, Ty, TyId, TypeTable,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId,
+    ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -36,6 +36,9 @@ pub(super) enum Target<'a> {
     Several {
         funcs: Vec<(FuncId, Vec<Option<TyId>>)>,
         this: Option<Box<Expr>>,
+        /// What it is called on, and which of the functions change that.
+        object: Option<Object<'a>>,
+        mutating: Vec<FuncId>,
     },
     Mutating {
         func: FuncId,
@@ -67,6 +70,8 @@ pub(super) enum Target<'a> {
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
     Reload(CellId),
+    /// `f.over` of a kernel, with `f` as a value.
+    Over(KernelId, Box<Expr>),
     /// Something of components, views or tests.
     Other(OtherId),
     NotAValue(Def),
@@ -105,6 +110,12 @@ impl<'a> Body<'_, 'a> {
             }
             self.fact_elsewhere(whole);
             return Target::Error;
+        }
+        if let Some(target) = self.route_value(object, name) {
+            return target;
+        }
+        if let Some(target) = self.speedup(object, name) {
+            return target;
         }
         match self.prefix(object) {
             Some(Prefix::Module(module)) => {
@@ -157,6 +168,10 @@ impl<'a> Body<'_, 'a> {
             None => {}
         }
         let value = self.object(object);
+        let is_mode = matches!(name.name.as_str(), "dark" | "light");
+        if is_mode && let Some(form) = self.c.theme_turned(&value, name.name == "dark", name.span) {
+            return Target::Value(form);
+        }
         self.value_member(value, object, name)
     }
 
@@ -167,10 +182,6 @@ impl<'a> Body<'_, 'a> {
         {
             let ty = TypeOrName::Name(crate::decl::TypeDef::Enum(events));
             return Target::Type(ty);
-        }
-        if matches!(self.c.others[id].item.kind, ast::ItemKind::Kernel(_)) {
-            self.later(name.span);
-            return Target::Error;
         }
         if name.name != Symbol::EMPTY {
             let what = self.c.what(Def::Other(id));
@@ -303,6 +314,9 @@ impl<'a> Body<'_, 'a> {
         {
             return target;
         }
+        if let Some(target) = self.over_of(&value, name) {
+            return target;
+        }
         if value.ty == TypeTable::ERROR || name.name == Symbol::EMPTY {
             return Target::Error;
         }
@@ -311,6 +325,9 @@ impl<'a> Body<'_, 'a> {
         }
         if name.name.as_str().starts_with(|c: char| c.is_ascii_digit()) {
             return self.tuple_part(value, name);
+        }
+        if let Ty::Service(_, comp) = *self.c.kind(value.ty) {
+            return self.member_of_service(value, comp, name);
         }
         let found = self.c.value_members(value.ty, name.name, &self.env);
         if found.is_empty() {
@@ -426,7 +443,7 @@ impl<'a> Body<'_, 'a> {
         name: Ident,
     ) -> Target<'a> {
         if found.len() > 1 {
-            return self.several(Some(value), &found, name);
+            return self.several(Some((value, object)), &found, name);
         }
         let Some(one) = found.into_iter().next() else {
             return Target::Error;
@@ -513,7 +530,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Several functions with the same name.
-    fn several(&mut self, value: Option<Expr>, found: &[Candidate], name: Ident) -> Target<'a> {
+    fn several(
+        &mut self,
+        value: Option<(Expr, Object<'a>)>,
+        found: &[Candidate],
+        name: Ident,
+    ) -> Target<'a> {
         let is_function = |candidate: &Candidate| match candidate {
             Candidate::Member { id, .. } => matches!(
                 self.c.members[*id].kind,
@@ -526,12 +548,17 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         let mut funcs = Vec::new();
+        let mut mutating = Vec::new();
         let mut on = None;
         let mut traits = Vec::new();
         for candidate in found {
             match candidate {
                 Candidate::Member { id, args, on: ty } => {
-                    if let Some(func) = self.c.members[*id].kind.func() {
+                    let kind = self.c.members[*id].kind;
+                    if let MemberKind::Mutating(func) = kind {
+                        mutating.push(func);
+                    }
+                    if let Some(func) = kind.func() {
                         funcs.push((func, args.clone()));
                         on = Some(*ty);
                     }
@@ -557,11 +584,17 @@ impl<'a> Body<'_, 'a> {
             );
             return Target::Error;
         }
+        let (value, object) = value.unzip();
         let this = match (value, on) {
             (Some(value), Some(on)) => Some(Box::new(self.up_to(value, on))),
             (value, _) => value.map(Box::new),
         };
-        Target::Several { funcs, this }
+        Target::Several {
+            funcs,
+            this,
+            object,
+            mutating,
+        }
     }
 
     /// `Type.name`

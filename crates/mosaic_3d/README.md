@@ -42,14 +42,14 @@ product has the color that its designer gave it.
 ## glTF
 
 `.gltf` and `.glb`, with PNG and JPEG, and WebP with the feature `webp`. Extensions: instances, lights, varnish, stronger light, index of refraction,
-specular (as a number), transmission, plain materials, small numbers, visibility, moved textures. Of 64 models of Khronos's `glTF-Sample-Assets`, all are
-painted but one, which needs meshopt.
+specular (as a number), transmission, plain materials, small numbers, visibility, moved textures, and numbers packed with meshopt (`EXT_` and `KHR_`), as
+`gltfpack -cc` and most tools for models on the web write them. All 64 models of Khronos's `glTF-Sample-Assets` that were tried are painted.
 
 What isn't there, and what happens instead:
 
 | Missing | Then |
 | --- | --- |
-| Draco, meshopt, KTX2 | An error that names the extension, if the file can't do without it |
+| Draco, KTX2 | An error that names the extension, if the file can't do without it |
 | Bending of light, thickness and color of volumes, cloth, shimmer, anisotropy | Left out: glass is as thin as paper |
 | Rough glass | It is as clear as smooth glass, only its reflections are rough |
 | Glass with holes from `MASK` | Its holes are clear, but still have a faint reflection |
@@ -86,7 +86,7 @@ What it adds to a program for Linux with x86-64, in kB, with fat LTO, one codege
 | `Painter`, on top of that | 257 | 189 |
 | `GpuPainter` instead of `Painter` | 218 | 170 |
 | `GpuPainter`, if `Painter` is there too | 67 | 61 |
-| glTF, with PNG and JPEG, on top of `Painter` or `GpuPainter` | 278 | 207 |
+| glTF, with PNG and JPEG, on top of `Painter` or `GpuPainter` | 296 | 218 |
 | WebP in it | 82 | 50 |
 
 The lines for `GpuPainter` don't count `mosaic_gpu`, which most programs with a window have anyway. Without the features `gpu` and `gltf` nothing of them
@@ -118,6 +118,9 @@ for what is around.
 | Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
 | Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
 
+Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread, the same machine). A million vertices of 24 bytes take
+about 40 ms.
+
 What an environment looks like for rough surfaces is computed when it is seen first. That takes 40 to 55 ms on one core, and 15 to 25 ms on four.
 
 ## Tests
@@ -128,10 +131,13 @@ What an environment looks like for rough surfaces is computed when it is seen fi
 | --- | --- |
 | Next to the code | Compares formulas with integrals computed by brute force, shadows with rays, hits with every triangle |
 | `same` | Paints scenes with both painters and compares them |
-| `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage |
+| `gltf` | Files made in the test: a complete one, every way to be wrong, and thousands with random damage. The complete one is there packed by `gltfpack`, too |
+| `packed` | Lists that meshoptimizer itself has packed and unpacked: all filters, both versions, and each of them cut off and damaged |
 
 - `PICTURES=<folder>` saves what `same` paints.
 - `MODELS=<folder>` lets it compare every model in a folder, such as Khronos's `glTF-Sample-Assets`.
 - `FILES=<count>` damages more files.
+- `PACKED=<file>` compares more lists, which `tools/packed.mjs` makes, and says how fast that is.
+- `PACKED_MODELS=<folder>` paints packed models next to what meshoptimizer unpacks from them, which `tools/unpacked.mjs` writes. They have to look the same.
 - `cargo run --release -p mosaic_3d --example model file.glb out.png [clip] [seconds] [degrees]` paints a model, and `--example pictures <folder>` the
   scenes of the tests.

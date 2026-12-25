@@ -195,6 +195,11 @@ impl Geometry {
         self.has_picture_ratio(id) | self.cx.lt(&Term::zero(), &self.node(id).style.aspect)
     }
 
+    /// The children of this node are beside each other, so that `fill` is about their width.
+    pub(crate) fn is_beside_others(&self, parent: NodeId) -> bool {
+        self.model(parent).main() == Main::Horizontal
+    }
+
     /// The main axis of the parent.
     pub(crate) fn main_around(&self, id: NodeId) -> Main {
         let node = self.node(id);

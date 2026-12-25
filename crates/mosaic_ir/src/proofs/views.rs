@@ -1,13 +1,81 @@
 //! The codes of components, with what each one gives its value to.
 
+use super::eval::Walker;
+use super::facts::INF;
+use super::value::Val;
 use super::whole::Slot;
 use crate::{
-    Attr, Cell, CellId, CellKind, Code, CompId, CompUse, Component, Node, Program, Provided, Rule,
-    StyleCond, View,
+    Attr, Cell, CellId, CellKind, Code, CompId, CompUse, Component, Node, Pattern, Program,
+    Provided, Rule, StyleCond, Ty, TyId, View, ViewArm, types_util::underlying,
 };
 
-/// Is called with the instance that a code runs in, the code, and where its value is stored.
-type Found<'a, 'p> = &'a mut dyn FnMut(Option<CompId>, &'p Code, Option<Slot>);
+/// What gets the value of a code.
+#[derive(Clone, Copy)]
+pub(super) enum Goes<'p> {
+    /// Nothing that is followed.
+    Nowhere,
+    /// A place that holds it.
+    To(Slot),
+    /// The names of a `for`, which are cells, get each of its items. With a `bool` it is the ends of a range, and says whether
+    /// the last one is left out.
+    Each(&'p Pattern, Option<bool>),
+    /// The names in the patterns of a `match`.
+    Arms(&'p [ViewArm]),
+}
+
+impl From<Slot> for Goes<'_> {
+    fn from(slot: Slot) -> Self {
+        Self::To(slot)
+    }
+}
+
+/// Is called with the instance that a code runs in, the code, and what its value is for.
+type Found<'a, 'p> = &'a mut dyn FnMut(Option<CompId>, &'p Code, Goes<'p>);
+
+impl<'p> Walker<'p> {
+    /// Hands on the value of a code, which has just been looked at.
+    pub fn hand_on(&mut self, goes: Goes<'p>, value: &Val, ty: TyId) {
+        if !self.state.is_reached {
+            return;
+        }
+        match goes {
+            Goes::Nowhere => {}
+            Goes::To(slot) => self.write_slot(slot, value),
+            Goes::Each(pattern, Some(is_exclusive)) => {
+                let Some(ty) = self.types.part_type(ty, 0) else {
+                    return self.bind_any(pattern);
+                };
+                let [start, end] = [0, 1].map(|i| match value {
+                    Val::Parts(parts) => parts[i].clone(),
+                    _ => Val::Any,
+                });
+                let (start, end) = (self.number(&start, ty), self.number(&end, ty));
+                let item = self.state.fresh(self.state.lo(start), INF);
+                self.state.assume_le(start, item, 0);
+                self.state.assume_le(item, end, -i128::from(is_exclusive));
+                if self.state.is_reached {
+                    self.bind_all(pattern, &Val::Num(item), ty);
+                }
+            }
+            Goes::Each(pattern, None) => {
+                let (_, item) = self.count_of(value);
+                match self.program().types.get(underlying(self.program(), ty)) {
+                    Ty::List(ty) | Ty::Set(ty) => {
+                        let item = self.firm(&item, *ty);
+                        self.bind_all(pattern, &item, *ty);
+                    }
+                    _ => self.bind_any(pattern),
+                }
+            }
+            // Each as if no other came before it, which can only be more than there is.
+            Goes::Arms(arms) => {
+                for arm in arms {
+                    self.test(value, ty, &arm.pattern);
+                }
+            }
+        }
+    }
+}
 
 /// Every code of a program that isn't a function and that backends run.
 pub(super) fn each_code<'p>(program: &'p Program, f: Found<'_, 'p>) {
@@ -15,19 +83,23 @@ pub(super) fn each_code<'p>(program: &'p Program, f: Found<'_, 'p>) {
         for (i, default) in func.defaults.iter().enumerate() {
             if let Some(code) = default {
                 let owner = func.owner.map(|(comp, _)| comp);
-                f(owner, code, Some(Slot::Local(id, func.captures + i as u32)));
+                f(
+                    owner,
+                    code,
+                    Slot::Local(id, func.captures + i as u32).into(),
+                );
             }
         }
     }
     for (id, s) in program.structs.iter_enumerated() {
         for (i, field) in s.fields.iter().enumerate() {
             if let Some(code) = &field.default {
-                f(None, code, Some(Slot::Field(id, i as u32)));
+                f(None, code, Slot::Field(id, i as u32).into());
             }
         }
     }
     for context in &program.contexts {
-        f(None, &context.default, None);
+        f(None, &context.default, Goes::Nowhere);
     }
     for (id, comp) in program.comps.iter_enumerated() {
         component(id, comp, f);
@@ -43,11 +115,11 @@ fn component<'p>(id: CompId, comp: &'p Component, f: Found<'_, 'p>) {
     }
     for prop in &comp.props {
         if let Some(code) = &prop.default {
-            f(Some(id), code, Some(Slot::Cell(id, prop.cell)));
+            f(Some(id), code, Slot::Cell(id, prop.cell).into());
         }
     }
     for watch in &comp.watches {
-        f(Some(id), &watch.value, None);
+        f(Some(id), &watch.value, Goes::Nowhere);
     }
     for block in &comp.blocks {
         block.views.iter().for_each(|v| view(id, v, f));
@@ -57,9 +129,9 @@ fn component<'p>(id: CompId, comp: &'p Component, f: Found<'_, 'p>) {
 fn cell<'p>(comp: CompId, id: CellId, cell: &'p Cell, f: Found<'_, 'p>) {
     match &cell.kind {
         CellKind::State(code) | CellKind::Computed(code) | CellKind::Let(code) => {
-            f(Some(comp), code, Some(Slot::Cell(comp, id)));
+            f(Some(comp), code, Slot::Cell(comp, id).into());
         }
-        CellKind::Async { call, .. } => f(Some(comp), call, None),
+        CellKind::Async { call, .. } => f(Some(comp), call, Goes::Nowhere),
         _ => {}
     }
 }
@@ -69,19 +141,27 @@ fn view<'p>(comp: CompId, v: &'p View, f: Found<'_, 'p>) {
     match v {
         View::Node(n) => node(comp, n, f),
         View::Comp(usage) => comp_use(here, usage, f),
-        View::If { cond, .. } => f(here, cond, None),
+        View::If { cond, .. } => f(here, cond, Goes::Nowhere),
         View::Match { value, arms, .. } => {
-            f(here, value, None);
+            f(here, value, Goes::Arms(arms));
             let guards = arms.iter().filter_map(|arm| arm.guard.as_ref());
-            guards.for_each(|guard| f(here, guard, None));
+            guards.for_each(|guard| f(here, guard, Goes::Nowhere));
         }
-        View::For { iter, key, .. } => {
-            f(here, iter, None);
+        View::For {
+            iter,
+            range,
+            pattern,
+            key,
+            ..
+        } => {
+            f(here, iter, Goes::Each(pattern, *range));
             if let Some(key) = key {
-                f(here, key, None);
+                f(here, key, Goes::Nowhere);
             }
         }
-        View::Slot { value, .. } | View::ProvideContext { value, .. } => f(here, value, None),
+        View::Slot { value, .. } | View::ProvideContext { value, .. } => {
+            f(here, value, Goes::Nowhere)
+        }
         View::ProvideService { value, .. } => service(here, value, f),
     }
 }
@@ -102,17 +182,19 @@ fn look<'p>(
     gestures: &'p [CompUse],
     f: Found<'_, 'p>,
 ) {
-    attrs.iter().for_each(|a| f(here, &a.value, None));
+    attrs.iter().for_each(|a| f(here, &a.value, Goes::Nowhere));
     for rule in rules {
         condition(here, &rule.cond, f);
-        rule.attrs.iter().for_each(|a| f(here, &a.value, None));
+        rule.attrs
+            .iter()
+            .for_each(|a| f(here, &a.value, Goes::Nowhere));
     }
     gestures.iter().for_each(|usage| comp_use(here, usage, f));
 }
 
 fn condition<'p>(here: Option<CompId>, cond: &'p StyleCond, f: Found<'_, 'p>) {
     match cond {
-        StyleCond::Code(code) => f(here, code, None),
+        StyleCond::Code(code) => f(here, code, Goes::Nowhere),
         StyleCond::Not(c) => condition(here, c, f),
         StyleCond::All(cs) | StyleCond::Any(cs) => {
             cs.iter().for_each(|c| condition(here, c, f));
@@ -123,14 +205,14 @@ fn condition<'p>(here: Option<CompId>, cond: &'p StyleCond, f: Found<'_, 'p>) {
 
 fn service<'p>(here: Option<CompId>, provided: &'p Provided, f: Found<'_, 'p>) {
     for (cell, code) in &provided.props {
-        f(here, code, Some(Slot::Cell(provided.comp, *cell)));
+        f(here, code, Slot::Cell(provided.comp, *cell).into());
     }
 }
 
 /// The codes of an instance.
 pub(super) fn comp_use<'p>(here: Option<CompId>, usage: &'p CompUse, f: Found<'_, 'p>) {
     for (cell, code) in &usage.props {
-        f(here, code, Some(Slot::Cell(usage.comp, *cell)));
+        f(here, code, Slot::Cell(usage.comp, *cell).into());
     }
     look(
         here,

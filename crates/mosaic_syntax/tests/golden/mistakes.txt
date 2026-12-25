@@ -1967,6 +1967,46 @@ func f() { match x { case .circle(let r) => g(r) } }
 ---
 func f() { match x { case .circle(r) => g(r) } }
 
+=== var in a condition
+func f() { if var .ok(r) = answer { g(r) } }
+---
+1:15 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { if let .ok(r) = answer { g(r) } }
+
+=== var in the condition of a loop
+func f() { while a, var next = queue.pop() { g(next) } }
+---
+1:21 error syntax.keyword at `var`: a condition gives names with `let`
+    note: To change the value, put it into a `var` in the body.
+    fix (Likely): write `let`
+---
+func f() { while a, let next = queue.pop() { g(next) } }
+
+=== at before with
+test "a" {
+  let v = render App() at (390px, 844px) with { clock, http: Fake() }
+}
+---
+2:42 error syntax.expected at `with { clock, http: Fake() }`: in a `render`, `with` comes before `at`
+    fix (Certain): change the order
+---
+test "a" {
+  let v = render App() with { clock, http: Fake() } at (390px, 844px)
+}
+
+=== two lists and two sizes
+test "a" {
+  let v = render App() with { clock } with { http } at (1px, 2px) at (3px, 4px)
+}
+---
+2:39 error syntax.expected at `with { http }`: a `render` has one list after `with`
+    2:24 it is here, and takes the others, too
+2:67 error syntax.expected at `at (3px, 4px)`: a `render` has one size
+    2:53 it is here
+
 === unit type
 func f() -> () {}
 ---

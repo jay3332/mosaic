@@ -1,5 +1,7 @@
 //! Compression to zlib data (RFC 1950 and 1951): hash chains with lazy matching, and codes made for each block.
 
+use crate::Error;
+
 const WINDOW: usize = 32 * 1024;
 const MIN_MATCH: usize = 4;
 const MAX_MATCH: usize = 258;
@@ -10,7 +12,7 @@ const GOOD_ENOUGH: usize = 130;
 const BLOCK: usize = 24 * 1024;
 
 /// Compresses `data`.
-pub(super) fn compress(data: &[u8]) -> Vec<u8> {
+pub(super) fn compress(data: &[u8]) -> Result<Vec<u8>, Error> {
     let mut out = Writer {
         out: vec![0x78, 0x9c],
         buffer: 0,
@@ -46,6 +48,9 @@ pub(super) fn compress(data: &[u8]) -> Vec<u8> {
             found = next;
         }
         if block.symbols.len() >= BLOCK || at >= data.len() {
+            // It is never larger than without compression, apart from headers.
+            let room = out.out.try_reserve(at - start + 1024);
+            room.map_err(|_| Error::OutOfMemory)?;
             block.write(&mut out, &data[start..at], at >= data.len());
             start = at;
         }
@@ -55,7 +60,7 @@ pub(super) fn compress(data: &[u8]) -> Vec<u8> {
     }
     out.align();
     out.out.extend(adler32(data).to_be_bytes());
-    out.out
+    Ok(out.out)
 }
 
 const HASH_BITS: u32 = 15;

@@ -18,6 +18,7 @@ mosaic_check = { workspace = true, optional = true }
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
 mosaic_layout.workspace = true
+mosaic_locale = { workspace = true, features = ["data"] }
 mosaic_scene.workspace = true
 mosaic_solver.workspace = true
 mosaic_syntax.workspace = true
@@ -39,6 +40,10 @@ required-features = ["check"]
 
 [[test]]
 name = "library"
+required-features = ["check"]
+
+[[test]]
+name = "locale"
 required-features = ["check"]
 
 [lints]

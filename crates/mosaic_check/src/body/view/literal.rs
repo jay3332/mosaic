@@ -137,17 +137,18 @@ impl<'a> Body<'_, 'a> {
         let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
         let mut tokens: Vec<_> = tokens.iter().collect();
         tokens.sort_by_key(|(_, id)| **id);
-        let value_of = |id: TokenId| &self.c.tokens.infos[id].ast.value;
+        let value_of = |id: TokenId| self.c.tokens.infos[id].ast.map(|ast| &ast.value);
         if let ExprKind::Color(color) = value.kind {
             let mut same = tokens.iter();
-            let same = same
-                .find(|(_, id)| matches!(value_of(**id).kind, ExprKind::Color(c) if c == color));
+            let same = same.find(|(_, id)| {
+                value_of(**id).is_some_and(|v| matches!(v.kind, ExprKind::Color(c) if c == color))
+            });
             return same.map(|(name, _)| (**name, String::new()));
         }
         let size = size_of(value)?;
         let sizes = tokens
             .iter()
-            .filter_map(|(name, id)| Some((**name, size_of(value_of(**id))?)));
+            .filter_map(|(name, id)| Some((**name, size_of(value_of(**id)?)?)));
         let far = |other: f64| (other - size).abs();
         let (name, nearest) = sizes.min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
         if nearest == size {

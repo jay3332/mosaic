@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize
 use std::sync::{Arc, Once};
 
 use super::{Size, Woken};
+use crate::app::now;
 
 /// Signals that arrived, one bit each: see [`NOTED`].
 static ARRIVED: AtomicU32 = AtomicU32::new(0);
@@ -14,6 +15,8 @@ static ARRIVED: AtomicU32 = AtomicU32::new(0);
 static PIPE: AtomicI32 = AtomicI32::new(-1);
 /// The terminal is not as the program found it.
 static CHANGED: AtomicBool = AtomicBool::new(false);
+/// Input that nobody has read is dropped then: moves of the mouse would be typed into the shell.
+static DROPS: AtomicBool = AtomicBool::new(false);
 /// Where to write, and what, so that it is again.
 static OUTPUT: AtomicI32 = AtomicI32::new(-1);
 static CLEANUP: AtomicPtr<u8> = AtomicPtr::new(std::ptr::null_mut());
@@ -31,6 +34,8 @@ const NOTED: [i32; 8] = [
     libc::SIGTERM,
     libc::SIGUSR1,
 ];
+const STOPS: usize = 1;
+const CONTINUED: usize = 2;
 const ENDS: usize = 3;
 
 /// Signals after which nothing goes on.
@@ -53,32 +58,62 @@ fn check(result: i32) -> io::Result<i32> {
     }
 }
 
-/// Writes everything, also if a signal comes in between. Can be called from a signal handler.
-fn write_all(fd: RawFd, mut bytes: &[u8]) -> io::Result<()> {
-    while !bytes.is_empty() {
+/// How long the terminal can take nothing at all before it is given up, in steps of [`STEP`].
+const STEPS: u32 = 100;
+/// Milliseconds.
+const STEP: u32 = 10;
+
+/// Writes what the file takes without waiting, and returns how much that is. Can be called from a signal handler.
+fn write_some(fd: RawFd, bytes: &[u8]) -> io::Result<usize> {
+    let mut done = 0;
+    while done < bytes.len() {
+        let rest = &bytes[done..];
         // SAFETY: the pointer and the length are those of a slice.
-        let written = unsafe { libc::write(fd, bytes.as_ptr().cast(), bytes.len()) };
+        let written = unsafe { libc::write(fd, rest.as_ptr().cast(), rest.len()) };
         if written >= 0 {
-            bytes = &bytes[written as usize..];
+            done += written as usize;
             continue;
         }
         let error = io::Error::last_os_error();
         match error.kind() {
             io::ErrorKind::Interrupted => {}
-            io::ErrorKind::WouldBlock => {
-                // Someone else made it non-blocking.
-                let mut poll = libc::pollfd {
-                    fd,
-                    events: libc::POLLOUT,
-                    revents: 0,
-                };
-                // SAFETY: the pointer is to one of them, as the length says.
-                unsafe { libc::poll(&mut poll, 1, 1000) };
-            }
+            io::ErrorKind::WouldBlock => break,
             _ => return Err(error),
         }
     }
-    Ok(())
+    Ok(done)
+}
+
+/// Writes everything, unless the terminal takes nothing for a second. Returns whether it did. Can be called from a signal
+/// handler.
+fn write_in_time(fd: RawFd, mut bytes: &[u8]) -> io::Result<bool> {
+    let mut left = STEPS;
+    loop {
+        let written = write_some(fd, bytes)?;
+        bytes = &bytes[written..];
+        if bytes.is_empty() {
+            return Ok(true);
+        }
+        left = if written > 0 { STEPS } else { left - 1 };
+        if left == 0 {
+            return Ok(false);
+        }
+        let time = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: libc::c_long::from(STEP as i32) * 1_000_000,
+        };
+        // SAFETY: the pointer is to a time; what is left of it doesn't matter.
+        unsafe { libc::nanosleep(&time, std::ptr::null_mut()) };
+    }
+}
+
+/// Whether another program has the terminal: the shell does while this one is stopped, or goes on in the background.
+fn is_in_background(fd: RawFd) -> bool {
+    // SAFETY: both only return numbers.
+    unsafe {
+        let owner = libc::tcgetpgrp(fd);
+        owner > 0 && owner != libc::getpgrp()
+    }
 }
 
 /// Brings the terminal back to what it was. Can be called at any time, from any thread, and from signal handlers. Does
@@ -88,6 +123,10 @@ pub(crate) fn restore() {
         return;
     }
     let fd = OUTPUT.load(Ordering::Acquire);
+    if is_in_background(fd) {
+        // It is as the other one wants it.
+        return;
+    }
     let (bytes, len) = (
         CLEANUP.load(Ordering::Acquire),
         CLEANUP_LEN.load(Ordering::Acquire),
@@ -95,12 +134,26 @@ pub(crate) fn restore() {
     if !bytes.is_null() {
         // SAFETY: `set_cleanup` stored the pointer and length of a leaked slice, longer ones after the pointer to them.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-        let _ = write_all(fd, bytes);
+        let _ = write_in_time(fd, bytes);
     }
     let modes = MODES.load(Ordering::Acquire);
     if !modes.is_null() {
-        // SAFETY: `open` stored a leaked box, and nothing changes what is in it.
-        unsafe { libc::tcsetattr(fd, libc::TCSADRAIN, modes) };
+        // SAFETY: `open` stored a leaked box, and nothing changes what is in it. Neither waits for a terminal that takes
+        // nothing.
+        unsafe {
+            if DROPS.load(Ordering::Acquire) {
+                libc::tcflush(fd, libc::TCIFLUSH);
+            }
+            libc::tcsetattr(fd, libc::TCSANOW, modes);
+        }
+    }
+}
+
+/// Lets the program look at what happened, such as [`restore`] in another thread.
+pub(crate) fn nudge() {
+    let fd = PIPE.load(Ordering::Acquire);
+    if fd >= 0 {
+        wake(fd);
     }
 }
 
@@ -195,27 +248,26 @@ fn install() {
     });
 }
 
-/// Handles signals that the program waits for, or no longer.
-fn handle_signals(on: bool) {
+/// Handles signals that the program waits for. Returns what was done with them before.
+fn note_signals() -> [libc::sigaction; NOTED.len()] {
     let noted = action(note as *const (), libc::SA_RESTART);
-    for signal in NOTED {
-        // SAFETY: the action is valid, and its handler only calls functions that are allowed there.
+    NOTED.map(|signal| {
+        // SAFETY: all zeros are a valid value of this plain structure, and the pointers are valid. The handler only calls
+        // functions that are allowed there.
         unsafe {
-            if on {
-                let mut before: libc::sigaction = std::mem::zeroed();
-                libc::sigaction(signal, std::ptr::null(), &mut before);
-                // `nohup` and the like have a reason.
-                let is_end = matches!(signal, libc::SIGHUP | libc::SIGINT | libc::SIGQUIT);
-                if is_end && before.sa_sigaction == libc::SIG_IGN {
-                    continue;
-                }
+            let mut before: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(signal, std::ptr::null(), &mut before);
+            // `nohup` and the like have a reason.
+            if before.sa_sigaction != libc::SIG_IGN || UNNOTICED.contains(&signal) {
                 libc::sigaction(signal, &noted, std::ptr::null_mut());
-            } else {
-                libc::signal(signal, libc::SIG_DFL);
             }
+            before
         }
-    }
+    })
 }
+
+/// Signals that do nothing by themselves, so nothing is lost if they were ignored.
+const UNNOTICED: [i32; 2] = [libc::SIGWINCH, libc::SIGCONT];
 
 /// Wakes a waiting [`Terminal`] from any thread.
 pub(crate) struct Wake {
@@ -235,13 +287,39 @@ impl Wake {
 pub(crate) struct Terminal {
     input: RawFd,
     output: RawFd,
-    /// Opened if the standard input or output is something else.
-    _own: Option<File>,
+    /// Opened if the standard input is something else.
+    _input: Option<File>,
+    /// The same terminal as the standard output, see [`open_again`].
+    _output: Option<File>,
+    /// What it hasn't taken yet.
+    left: Vec<u8>,
+    /// Nothing can be written to it anymore.
+    is_gone: bool,
     pipe: OwnedFd,
     wake: Arc<Wake>,
+    /// What was done with signals before.
+    signals: [libc::sigaction; NOTED.len()],
     /// The modes that it had, and those for the program.
     before: &'static libc::termios,
     raw: libc::termios,
+}
+
+/// Opens the terminal of the standard output once more, so that nothing ever waits for it. The standard output itself
+/// can't be changed that way, as the shell has the same one. None if that isn't allowed, as after `su`; the program waits
+/// for a slow terminal then.
+fn open_again(output: RawFd, how: libc::c_int) -> Option<File> {
+    let mut name = [0 as libc::c_char; 128];
+    // SAFETY: the pointers and the length are those of the array, which ends with a zero then.
+    let own = unsafe {
+        if libc::ttyname_r(output, name.as_mut_ptr(), name.len()) != 0 {
+            return None;
+        }
+        let how = how | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
+        check(libc::open(name.as_ptr(), how)).ok()?
+    };
+    // SAFETY: it is new, and nobody else has it.
+    let own = unsafe { File::from_raw_fd(own) };
+    own.is_terminal().then_some(own)
 }
 
 impl Terminal {
@@ -250,14 +328,20 @@ impl Terminal {
         io::stdout().is_terminal()
     }
 
-    /// Takes over the terminal. Nothing is sent to it yet.
-    pub fn open() -> io::Result<Self> {
-        let output = libc::STDOUT_FILENO;
-        let (input, own) = if io::stdin().is_terminal() {
+    /// Takes over the terminal. Nothing is sent to it yet. With `drops`, input that nobody reads is dropped in the end.
+    pub fn open(drops: bool) -> io::Result<Self> {
+        let own_output = open_again(libc::STDOUT_FILENO, libc::O_WRONLY);
+        let output = own_output
+            .as_ref()
+            .map_or(libc::STDOUT_FILENO, AsRawFd::as_raw_fd);
+        let (input, own_input) = if io::stdin().is_terminal() {
             (libc::STDIN_FILENO, None)
         } else {
             // What the program is given through a pipe is its own business.
-            let tty = File::open("/dev/tty")?;
+            let tty = File::open("/dev/tty").or_else(|e| {
+                // Nothing says that this is its terminal, but it is shown there.
+                open_again(libc::STDOUT_FILENO, libc::O_RDONLY).ok_or(e)
+            })?;
             (tty.as_raw_fd(), Some(tty))
         };
         // SAFETY: all zeros are a valid value of this plain structure.
@@ -286,15 +370,19 @@ impl Terminal {
         PIPE.store(writer.as_raw_fd(), Ordering::Release);
         ARRIVED.store(0, Ordering::Release);
         OUTPUT.store(output, Ordering::Release);
+        DROPS.store(drops, Ordering::Release);
         // They are needed until the very end, whatever that is.
         let before: &'static libc::termios = Box::leak(Box::new(before));
         MODES.store(std::ptr::from_ref(before).cast_mut(), Ordering::Release);
         install();
-        handle_signals(true);
         Ok(Self {
             input,
             output,
-            _own: own,
+            _input: own_input,
+            _output: own_output,
+            left: Vec::new(),
+            is_gone: false,
+            signals: note_signals(),
             pipe,
             wake: Arc::new(Wake {
                 fd: writer,
@@ -325,7 +413,7 @@ impl Terminal {
         self.set_cleanup(cleanup);
         CHANGED.store(true, Ordering::Release);
         // SAFETY: the pointer is to a complete structure.
-        check(unsafe { libc::tcsetattr(self.output, libc::TCSADRAIN, &self.raw) })?;
+        check(unsafe { libc::tcsetattr(self.output, libc::TCSANOW, &self.raw) })?;
         self.write(bytes)
     }
 
@@ -358,8 +446,48 @@ impl Terminal {
         }
     }
 
+    /// Sends something. What the terminal doesn't take at once is sent by [`wait`](Self::wait).
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        write_all(self.output, bytes)
+        if !self.left.is_empty() {
+            self.left.extend_from_slice(bytes);
+            return Ok(());
+        }
+        let sent = self.send(bytes)?;
+        self.left.extend_from_slice(&bytes[sent..]);
+        Ok(())
+    }
+
+    /// Sends as much as the terminal takes.
+    fn send(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.is_gone || self.is_restored() {
+            // Nobody sees it, or it isn't the program's anymore, and everything is painted again when it is.
+            return Ok(bytes.len());
+        }
+        match write_some(self.output, bytes) {
+            Err(e) if matches!(e.raw_os_error(), Some(libc::EIO | libc::ENXIO)) => {
+                self.is_gone = true;
+                Ok(bytes.len())
+            }
+            other => other,
+        }
+    }
+
+    /// Whether it hasn't taken everything yet, so that more would only be seen late.
+    pub fn is_behind(&self) -> bool {
+        !self.left.is_empty()
+    }
+
+    /// Lets the terminal take the rest. False if it takes nothing for too long, or if something else has it; a part may be
+    /// missing then.
+    pub fn finish(&mut self) -> bool {
+        let left = std::mem::take(&mut self.left);
+        let is_there = !self.is_gone && !self.is_restored();
+        left.is_empty() || is_there && write_in_time(self.output, &left).unwrap_or(false)
+    }
+
+    /// Drops what it hasn't taken yet.
+    pub fn drop_rest(&mut self) {
+        self.left.clear();
     }
 
     /// Appends what can be read now. False if there will never be anything again.
@@ -384,51 +512,95 @@ impl Terminal {
         }
     }
 
-    /// Waits until something happens, or some milliseconds have passed.
+    /// Waits until something happens, or some milliseconds have passed. Meanwhile it sends what is left.
     pub fn wait(&mut self, ms: Option<f64>) -> io::Result<Woken> {
-        let (input, pipe) = (self.input, self.pipe.as_raw_fd());
-        let (has_input, has_signal) = match wait_for([input, pipe], ms) {
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => (false, true),
-            other => {
-                let [input, pipe] = other?;
-                (input, pipe)
+        let end = ms.map(|ms| now() + ms);
+        while !self.is_gone {
+            let ms = end.map(|end| (end - now()).max(0.0));
+            let was_behind = self.is_behind();
+            let files = Files {
+                input: self.input,
+                pipe: self.pipe.as_raw_fd(),
+                output: was_behind.then_some(self.output),
+            };
+            let ready = match files.wait(ms) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => Ready {
+                    pipe: true,
+                    ..Ready::default()
+                },
+                other => other?,
+            };
+            if ready.output {
+                let left = std::mem::take(&mut self.left);
+                let sent = self.send(&left)?;
+                self.left = left;
+                self.left.drain(..sent);
             }
-        };
+            if ready.input || ready.pipe || !ready.output || !self.is_behind() {
+                return Ok(self.woken(ready));
+            }
+        }
+        Ok(Woken {
+            ended: Some(libc::SIGHUP),
+            ..Woken::default()
+        })
+    }
+
+    fn woken(&self, ready: Ready) -> Woken {
         let mut out = Woken {
-            input: has_input,
+            input: ready.input,
             ..Woken::default()
         };
-        if !has_signal {
-            return Ok(out);
+        if !ready.pipe {
+            return out;
         }
         let mut buffer = [0_u8; 64];
+        let pipe = self.pipe.as_raw_fd();
         // SAFETY: the pointer and the length are those of the buffer. It doesn't block.
         while unsafe { libc::read(pipe, buffer.as_mut_ptr().cast(), buffer.len()) } > 0 {}
         out.woken = self.wake.is_set.swap(false, Ordering::AcqRel);
         let arrived = ARRIVED.swap(0, Ordering::AcqRel);
         let has = |n: usize| arrived >> n & 1 != 0;
-        (out.resized, out.suspend, out.resumed) = (has(0), has(1), has(2));
+        (out.resized, out.suspend, out.resumed) = (has(0), has(STOPS), has(CONTINUED));
         out.ended = (ENDS..NOTED.len()).find(|n| has(*n)).map(|n| NOTED[n]);
-        Ok(out)
+        out
     }
 
-    /// Stops the program until someone continues it. The terminal has to be clean.
-    pub fn stop(&mut self) {
-        // All of the job, as the terminal itself would do it: also a pipe that it is in.
-        // SAFETY: neither has conditions. The first lets the signal stop the program as if it knew nothing of it.
-        unsafe {
-            libc::signal(libc::SIGTSTP, libc::SIG_DFL);
-            libc::kill(0, libc::SIGTSTP);
+    /// Stops the program until someone continues it. The terminal has to be clean. Returns the signal if it is the end
+    /// instead: a shell continues a stopped program in the background to end it.
+    pub fn stop(&mut self) -> Option<i32> {
+        // It was started without a shell that could continue it.
+        let can_stop = self.signals[STOPS].sa_sigaction != libc::SIG_IGN;
+        if can_stop {
+            ARRIVED.fetch_and(!(1 << CONTINUED), Ordering::AcqRel);
+            // All of the job, as the terminal itself would do it: also a pipe that it is in.
+            // SAFETY: neither has conditions. The first lets the signal stop the program as if it knew nothing of it.
+            unsafe {
+                libc::signal(libc::SIGTSTP, libc::SIG_DFL);
+                libc::kill(0, libc::SIGTSTP);
+            }
+            // If this isn't the first thread, another one stops the program, maybe a little later. And if nobody could
+            // continue it, the system doesn't let it stop.
+            for _ in 0..STEPS / 4 {
+                if ARRIVED.load(Ordering::Acquire) >> CONTINUED & 1 != 0 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(STEP.into()));
+            }
+            // Here it goes on.
+            let noted = action(note as *const (), libc::SA_RESTART);
+            // SAFETY: as in `note_signals`.
+            unsafe { libc::sigaction(libc::SIGTSTP, &noted, std::ptr::null_mut()) };
         }
-        // Here it goes on.
-        handle_signals(true);
-        ARRIVED.fetch_and(!0b111, Ordering::AcqRel);
+        let arrived = ARRIVED.fetch_and(!0b111, Ordering::AcqRel);
         let mut now = *self.before;
         // SAFETY: the pointer is to a complete structure.
         if unsafe { libc::tcgetattr(self.output, &mut now) } == 0 {
             // The shell may have changed it.
             self.raw.c_cflag = now.c_cflag;
         }
+        let ended = (ENDS..NOTED.len()).find(|n| arrived >> n & 1 != 0);
+        ended.map(|n| NOTED[n])
     }
 
     /// Ends the program the way in which the signal would have. Only returns for a signal that ends nothing.
@@ -445,57 +617,94 @@ impl Terminal {
 impl Drop for Terminal {
     fn drop(&mut self) {
         restore();
-        handle_signals(false);
+        for (signal, before) in NOTED.iter().zip(&self.signals) {
+            // SAFETY: that is what the system said was there.
+            unsafe { libc::sigaction(*signal, before, std::ptr::null_mut()) };
+        }
         PIPE.store(-1, Ordering::Release);
+        OUTPUT.store(-1, Ordering::Release);
     }
 }
 
-/// Which of the files have something to read.
-#[cfg(not(target_vendor = "apple"))]
-fn wait_for(files: [RawFd; 2], ms: Option<f64>) -> io::Result<[bool; 2]> {
-    let mut polls = files.map(|fd| libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    });
-    let ms = ms.map_or(-1, |ms| ms.ceil().clamp(0.0, 1e9) as i32);
-    // SAFETY: the pointer is to two of them, as the length says.
-    check(unsafe { libc::poll(polls.as_mut_ptr(), 2, ms) })?;
-    Ok(polls.map(|poll| poll.revents != 0))
+/// What to wait for.
+struct Files {
+    input: RawFd,
+    pipe: RawFd,
+    /// Only if there is something to write.
+    output: Option<RawFd>,
 }
 
-/// The same. `poll` doesn't work for terminals there.
-#[cfg(target_vendor = "apple")]
-fn wait_for(files: [RawFd; 2], ms: Option<f64>) -> io::Result<[bool; 2]> {
-    if files.iter().any(|fd| *fd >= libc::FD_SETSIZE as RawFd) {
-        return Err(io::ErrorKind::Unsupported.into());
-    }
-    // SAFETY: a set of files is a plain structure for which all zeros are valid, and all files fit, as was checked. The
-    // pointers are to what is on the stack here, or null.
-    unsafe {
-        let mut set: libc::fd_set = std::mem::zeroed();
-        files.iter().for_each(|fd| libc::FD_SET(*fd, &mut set));
-        let mut time = libc::timeval {
-            tv_sec: 0,
-            tv_usec: 0,
+/// Which of the [`Files`] have something to read, or take something.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ready {
+    input: bool,
+    pipe: bool,
+    output: bool,
+}
+
+impl Files {
+    #[cfg(not(target_vendor = "apple"))]
+    fn wait(&self, ms: Option<f64>) -> io::Result<Ready> {
+        let poll = |fd: RawFd, events| libc::pollfd {
+            fd,
+            events,
+            revents: 0,
         };
-        let time = match ms {
-            Some(ms) => {
-                let us = (ms.clamp(0.0, 1e9) * 1000.0).ceil() as i64;
-                time.tv_sec = (us / 1_000_000) as _;
-                time.tv_usec = (us % 1_000_000) as _;
-                &mut time as *mut _
+        let mut polls = [
+            poll(self.input, libc::POLLIN),
+            poll(self.pipe, libc::POLLIN),
+            // One below 0 is left out.
+            poll(self.output.unwrap_or(-1), libc::POLLOUT),
+        ];
+        let ms = ms.map_or(-1, |ms| ms.ceil().clamp(0.0, 1e9) as i32);
+        // SAFETY: the pointer is to as many of them as the length says.
+        check(unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as _, ms) })?;
+        let [input, pipe, output] = polls.map(|poll| poll.revents != 0);
+        Ok(Ready {
+            input,
+            pipe,
+            output,
+        })
+    }
+
+    /// The same. `poll` doesn't work for terminals there.
+    #[cfg(target_vendor = "apple")]
+    fn wait(&self, ms: Option<f64>) -> io::Result<Ready> {
+        let output = self.output.unwrap_or(-1);
+        let last = self.input.max(self.pipe).max(output);
+        if last >= libc::FD_SETSIZE as RawFd {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        // SAFETY: a set of files is a plain structure for which all zeros are valid, and all files fit, as was checked.
+        // The pointers are to what is on the stack here, or null.
+        unsafe {
+            let mut reads: libc::fd_set = std::mem::zeroed();
+            let mut writes: libc::fd_set = std::mem::zeroed();
+            libc::FD_SET(self.input, &mut reads);
+            libc::FD_SET(self.pipe, &mut reads);
+            if output >= 0 {
+                libc::FD_SET(output, &mut writes);
             }
-            None => std::ptr::null_mut(),
-        };
-        let none = std::ptr::null_mut();
-        check(libc::select(
-            files[0].max(files[1]) + 1,
-            &mut set,
-            none,
-            none,
-            time,
-        ))?;
-        Ok(files.map(|fd| libc::FD_ISSET(fd, &set)))
+            let mut time = libc::timeval {
+                tv_sec: 0,
+                tv_usec: 0,
+            };
+            let time = match ms {
+                Some(ms) => {
+                    let us = (ms.clamp(0.0, 1e9) * 1000.0).ceil() as i64;
+                    time.tv_sec = (us / 1_000_000) as _;
+                    time.tv_usec = (us % 1_000_000) as _;
+                    &mut time as *mut _
+                }
+                None => std::ptr::null_mut(),
+            };
+            let none = std::ptr::null_mut();
+            check(libc::select(last + 1, &mut reads, &mut writes, none, time))?;
+            Ok(Ready {
+                input: libc::FD_ISSET(self.input, &reads),
+                pipe: libc::FD_ISSET(self.pipe, &reads),
+                output: output >= 0 && libc::FD_ISSET(output, &writes),
+            })
+        }
     }
 }

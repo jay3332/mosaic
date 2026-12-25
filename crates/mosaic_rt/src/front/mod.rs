@@ -10,7 +10,7 @@ mod keys;
 mod png;
 #[cfg(feature = "headless")]
 mod script;
-#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+#[cfg(any(feature = "headless", target_family = "wasm"))]
 mod surface;
 #[cfg(feature = "terminal")]
 mod terminal;

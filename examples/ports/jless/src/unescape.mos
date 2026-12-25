@@ -1,0 +1,95 @@
+//! What a string of JSON means: `\n` becomes a line break, and `\uD83E\uDD80` a crab.
+
+import pattern.{hexadecimal}
+
+/// The text without its escapes, or what is wrong with it. JSON allows halves of characters that mean nothing alone.
+///
+/// Control characters stay escaped or become so, because a terminal could do anything with them. Tabs and line breaks don't.
+export func unescaped(text: string) -> Result<string, string> {
+  let chars = text.chars()
+  var out: List<string> = []
+  var at = 0
+  while at < chars.count {
+    let c = chars[at]
+    if c != '\\' {
+      out.push(if is_control(c) { "\\u00${hex(c.code / 16)}${hex(c.code % 16)}" } else { "$c" })
+      at += 1
+      continue
+    }
+    if chars[at + 1] != 'u' {
+      out.push(simple(chars[at + 1]))
+      at += 2
+      continue
+    }
+    let code = code_at(chars, at) ?? 0
+    let digits = text.slice(at + 2, at + 6)
+    if is_low(code) {
+      return .error("unescaping error at char ${at + 1}: unexpected low surrogate \"\\u$digits\"")
+    }
+    if is_high(code) {
+      let low = code_at(chars, at + 6)
+      if low == none || !is_low(low ?? 0) {
+        // Counted from the end of what was read.
+        let end = at + (if low == none { 7 } else { 13 })
+        return .error("unescaping error at char $end: high surrogate \"\\u$digits\" not followed by low surrogate")
+      }
+      let whole = (code - 0xd800) * 0x400 + ((low ?? 0) - 0xdc00) + 0x10000
+      out.push("${char.from_code(whole) ?? '�'}")
+      at += 12
+      continue
+    }
+    let one = char.from_code(code) ?? '�'
+    out.push(if is_control(one) { "\\u$digits" } else { "$one" })
+    at += 6
+  }
+  return .ok(out.join())
+}
+
+/// What the character behind a `\` stands for.
+func simple(c: char) -> string = match c {
+  case 'b' => "\\b"
+  case 'f' => "\u{C}"
+  case 'n' => "\n"
+  case 'r' => "\r"
+  case 't' => "\t"
+  case _ => "$c"
+}
+
+/// The number of `\u20AC`, if there is one.
+func code_at(chars: List<char>, at: int) -> int? = if chars.get(at) == '\\' && chars.get(at + 1) == 'u' {
+  hexadecimal(chars.slice(at + 2, at + 6))
+} else {
+  none
+}
+
+func is_high(code: int) -> bool = code >= 0xd800 && code < 0xdc00
+func is_low(code: int) -> bool = code >= 0xdc00 && code < 0xe000
+
+func is_control(c: char) -> bool = c < ' ' || c >= '\u{7F}' && c <= '\u{9F}'
+
+func hex(digit: int) -> string = "0123456789ABCDEF".slice(digit, digit + 1)
+
+test "unescape json string" {
+  let cases = [
+    ("abc", "abc"),
+    ("abc \\\\ \\\"", "abc \\ \""),
+    ("abc \\n \\t \\r", "abc \n \t \r"),
+    ("€ \\u20AC", "€ \u{20AC}"),
+    ("𐐷 \\uD801\\uDC37", "𐐷 \u{10437}"),
+    ("12x\\b34", "12x\\b34"),
+    (
+      "\\u0000 | \\u001f | \\u0020 | \\u007e | \\u007f | \\u0080 | \\u009F | \\u00a0",
+      "\\u0000 | \\u001f |   | ~ | \\u007f | \\u0080 | \\u009F | \u{A0}",
+    ),
+    ("12 \u{80} 34", "12 \\u0080 34"),
+  ]
+  for (escaped, meant) in cases { expect unescaped(escaped) == .ok(meant) }
+  let wrong = [
+    (
+      "abc 𐐷 \\uD801\\uDC37 \\uD801",
+      "unescaping error at char 26: high surrogate \"\\uD801\" not followed by low surrogate",
+    ),
+    ("abc 𐐷 \\uD801\\uDC37 \\uDC37", "unescaping error at char 20: unexpected low surrogate \"\\uDC37\""),
+  ]
+  for (escaped, message) in wrong { expect unescaped(escaped) == .error(message) }
+}

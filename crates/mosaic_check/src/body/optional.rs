@@ -12,6 +12,29 @@ use super::{Body, Ret, Want};
 const VALUE_OF: &str = "use the value, which is `none` after an error";
 
 impl<'a> Body<'_, 'a> {
+    /// Takes refinements away below `?`, for a value that meets others of the type `joined`: `Short.from(s) == "abc"`. An
+    /// implicit conversion leaves what is inside of a value as it is.
+    pub(super) fn below_optional(&mut self, value: Expr, joined: TyId) -> Expr {
+        let (Ty::Optional(from), Ty::Optional(to)) = (self.c.kind(value.ty), self.c.kind(joined))
+        else {
+            return value;
+        };
+        let (from, to) = (*from, *to);
+        if from == to || self.c.has_error(from) || self.c.has_error(to) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(from, span);
+        let inner = Expr::new(ExprKind::Local(local), from, span);
+        let inner = self.below_optional(inner, to);
+        let Ok(inner) = self.try_convert(inner, to) else {
+            return value;
+        };
+        let some = Expr::new(ExprKind::Some(Box::new(inner)), joined, span);
+        let none = Expr::new(ExprKind::None, joined, span);
+        choose(value, local, some, none, joined, span)
+    }
+
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
     pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
         let Some((part, object, name)) = self.first_optional(e) else {

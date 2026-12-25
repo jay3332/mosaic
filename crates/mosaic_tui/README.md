@@ -110,8 +110,9 @@ When something scrolls, its area is compared with the screen twice, as it is and
 From the start of `tasks` to its first screen it takes 11 ms (best 3) in a terminal that answers questions, and 165 ms in one that never does, since that
 is how long the program waits for it. A program where nothing moves isn't woken and sends nothing.
 
-`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed: the scene with its
-layout, input and editing is about 300 kB, this crate 120 kB, and the part of `std` that prints where a panic happened about 180 kB.
+`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed.
+Of the 1,065 kB of code in the smaller one, the scene is 303 kB, this crate 117 kB, painting 95 kB, text 59 kB, layout 46 kB, and at least 154 kB is the part of
+`std` that prints where a panic happened, which only a `std` built for it would be without.
 
 ## What was tried
 

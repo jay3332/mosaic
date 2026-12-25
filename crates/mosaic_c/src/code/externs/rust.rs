@@ -73,11 +73,58 @@ impl Cx<'_> {
                 format!("crate::border::Handle<{}>", self.rust_handle(*of))
             }
             Repr::Foreign(of) => format!("{life}{}", self.rust_handle(*of)),
+            Repr::Fn { params, ret, .. } => {
+                let params: Vec<String> = params.iter().map(|ty| self.rust_given(*ty)).collect();
+                format!(
+                    "Box<dyn Fn({}) -> {} + Send + Sync>",
+                    params.join(", "),
+                    self.rust_result(*ret)
+                )
+            }
             _ => match self.program.types.get(base) {
                 Ty::Optional(of) => format!("Option<{}>", self.rust_ty(*of, form)),
                 _ => "()".into(),
             },
         }
+    }
+
+    /// What a library gives to a function value.
+    fn rust_given(&self, ty: TyId) -> String {
+        if let Repr::Foreign(of) = self.layouts.get(self.layouts.base(ty)).repr {
+            return self.rust_handle(of).to_owned();
+        }
+        match self.slice_of(ty) {
+            Some((of, false)) => format!("&[{}]", self.rust_ty(of, Form::Taken)),
+            Some((of, true)) => format!("Option<&[{}]>", self.rust_ty(of, Form::Taken)),
+            None => self.rust_ty(ty, Form::Taken),
+        }
+    }
+
+    /// What a function gives, without lifetimes.
+    fn rust_result(&self, ty: TyId) -> String {
+        if self.result_name(ty).is_none() {
+            "()".to_owned()
+        } else {
+            self.rust_ty(ty, Form::Owned)
+        }
+    }
+
+    /// The function that calls a function value of the program, which is parameter `p`.
+    fn rust_callback(&self, params: &[TyId], ty: &str, p: u32, is_async: bool) -> String {
+        let (mut heads, mut puts) = (Vec::new(), String::new());
+        for (i, param) in params.iter().enumerate() {
+            heads.push(format!("mos_a{i}: {}", self.rust_given(*param)));
+            _ = writeln!(
+                puts,
+                "        crate::border::put::<{}, _>(mos_a{i}, &mut mos_to);",
+                self.rust_ty(*param, Form::Owned)
+            );
+        }
+        let take = if is_async { "take_far" } else { "take_here" };
+        format!(
+            "    let mos_{p} = crate::border::Function::{take}(&mut mos_from);\n    let mos_{p}: {ty} = Box::new(move |{}| {{\n        let mut mos_to = Vec::new();\n{puts}        mos_{p}.call(&mos_to)\n    }});\n",
+            heads.join(", ")
+        )
     }
 
     fn rust_handle(&self, of: OpaqueId) -> &str {
@@ -110,6 +157,10 @@ impl Cx<'_> {
             }
             Repr::Tuple(parts) => parts
                 .iter()
+                .for_each(|part| self.rust_structs(*part, found)),
+            Repr::Fn { params, ret, .. } => params
+                .iter()
+                .chain([ret])
                 .for_each(|part| self.rust_structs(*part, found)),
             Repr::Struct(id) if !found.contains(id) => {
                 found.push(*id);
@@ -229,6 +280,13 @@ impl Cx<'_> {
         for p in 0..f.params {
             let ty = f.locals[LocalId(f.captures + p)].ty;
             let name = format!("mos_{p}");
+            if let Some((params, _)) = self.function_parts(ty) {
+                let ty = self.rust_ty(ty, Form::Lent);
+                takes += &self.rust_callback(params, &ty, p, f.is_async);
+                types.push(ty);
+                args.push(name);
+                continue;
+            }
             match self.layouts.get(self.layouts.base(ty)).repr {
                 Repr::Foreign(of) if self.program.opaques[of].close == Some(entry.func) => {
                     let ty = self.rust_handle(of);
@@ -266,12 +324,7 @@ impl Cx<'_> {
             }
         }
         let of_result = self.of_result(f.ret);
-        let ret = of_result.unwrap_or(f.ret);
-        let ret = if self.is_unit(ret) || self.is_never(ret) {
-            "()".to_owned()
-        } else {
-            self.rust_ty(ret, Form::Owned)
-        };
+        let ret = self.rust_result(of_result.unwrap_or(f.ret));
         let answer = if of_result.is_some() {
             format!("answer_result::<{ret}, _, _>")
         } else {
@@ -283,6 +336,18 @@ impl Cx<'_> {
             .map_or(String::new(), |((_, line), path)| {
                 format!("// {path}:{line}\n")
             });
+        if f.is_async {
+            let types = (0..f.params)
+                .map(|p| f.locals[LocalId(f.captures + p)].ty)
+                .chain([f.ret]);
+            let mut handles: Vec<_> = types.flat_map(|ty| self.handles(ty)).collect();
+            handles.sort_unstable();
+            handles.dedup();
+            for of in handles {
+                let ty = self.rust_handle(of);
+                _ = writeln!(takes, "    crate::border::on_other_threads::<{ty}>();");
+            }
+        }
         _ = write!(
             out,
             "\n{from}#[unsafe(no_mangle)]\nextern \"C\" fn {}(mos_at: *const u8, mos_count: usize, mos_answer: &mut crate::border::Answer) {{\n    \

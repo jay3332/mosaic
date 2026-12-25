@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{TyId, TypeTable};
+use mosaic_ir::{Code, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
@@ -12,13 +12,15 @@ use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
-use crate::decl::ParamSig;
+use crate::decl::{OtherId, ParamSig};
 use crate::hash::Map;
 use crate::suggest::{SHOWN, Use as Place, foreign};
 use crate::text::similar;
 
 /// A call of a component.
 pub(super) struct Use<'a> {
+    /// What is called. `None` after a mistake in the head of a template.
+    pub on: Option<OtherId>,
     pub sig: Rc<ViewSig>,
     /// What every view takes.
     pub every: Rc<ViewSig>,
@@ -26,6 +28,8 @@ pub(super) struct Use<'a> {
     /// The types of its properties, with its type arguments in them.
     pub types: Vec<TyId>,
     pub type_args: Vec<TyId>,
+    /// The values of its properties, as far as they are given and templates can ask for them.
+    pub values: Vec<Option<Code>>,
     /// Arguments for its own properties.
     pub own: Vec<Value<'a>>,
     /// Arguments that every view takes.
@@ -101,9 +105,11 @@ impl Use<'_> {
 
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
-    pub(super) fn sorted(&mut self, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
+    pub(super) fn sorted(&mut self, on: OtherId, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
         let every = self.c.every_view();
         let mut call = Use {
+            on: Some(on),
+            values: vec![None; sig.sig.params.len()],
             types: sig.sig.params.iter().map(|p| p.ty).collect(),
             type_args: Vec::new(),
             sig,
@@ -307,7 +313,10 @@ impl<'a> Body<'_, 'a> {
         let text = name.name.as_str();
         let every = self.c.every_view();
         let mut diagnostic = Diagnostic::error(
-            "component.unknown_argument",
+            match self.is_template() {
+                true => "template.property",
+                false => "component.unknown_argument",
+            },
             name.span,
             format!("`{of}` has no property `{text}`"),
         );

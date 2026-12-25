@@ -26,14 +26,19 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **Dialogs and sheets**: one `state question: Question? = none` with `match`, not a `bool` for each.
 - **Everything from outside** (time, chance, files, the network, sound, sensors) is a `service`. Where Mosaic has none, write one whose default does something harmless, and say so in the README.
 - **What outlives a screen** begins in a function of a service that isn't `async`. A task ends with whoever called it.
-- **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time.
+- **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)` and `await clock.until(next)` don't.
+- **Work that takes seconds** stops the window. Put it into a struct that can stop after each step, `mutating func go_on(steps: int)`, and call that in a loop with `let _ = await clock.frame()`, inside of `watch is_working { while is_working { … } }`.
 - **`await` on a line of its own**: `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
 - **Sizes and counts that get smaller**: look for each place that keeps a position in them, such as a cursor. Reading outside of a list stops the program.
 - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
 - **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`. Too large an `int` stops the program, so clamp what comes from people and files before you calculate with it.
+- **Angles**: `atan2`, `asin`, `acos` and `atan` give radians as a `float`. Write `y.atan2(x) * (180.0 / float.pi) * 1deg`. Don't take the advice `deg(…)`, and don't run `mosaic fix` before: it makes 1.57deg out of a right angle.
 - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
+- **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
+- **What comes from people**: escape a name before it goes into an address or a path. A link follows only places in the program and addresses with `https:`, `http:`, `mailto:`, `tel:` or `sms:`, so an address from a stranger does no harm. Try a name of 80 letters in each title, row and button.
 - **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
+- **Compare with something that you didn't write**: the examples of a specification, files of expected output, or the original itself with random input. Your own tests only ask what you have thought of.
 
 Go through the original once more at the end, file by file: each behavior is in the port, or in the README's list of what is different, with the reason.
 
@@ -67,6 +72,7 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `padding: 16px 24px` | `px-6 py-4` | `pad_x: space.xl, pad_y: space.lg` |
 | `margin-top` between children | `space-y-4`, `mt-4` | `gap` of the container; an extra container where one gap differs |
 | `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
+| `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: .fill`. With `100%`, a page gets as high as its content and never scrolls |
 | `position: absolute; top; right` | `absolute top-2 right-2` | child of a `Box` with `align_self: .top_end`, `offset_x: -8px, offset_y: 8px` |
 | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |
 | `position: fixed` | `fixed` | outside the `Scroll`, or a `Layer` |
@@ -79,8 +85,8 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `@media (prefers-color-scheme: dark)` | `dark:` | the dark theme; `when dark` only for exceptions |
 | `transition` | `transition` | `animate: motion.quick` |
 | `transition: transform 400ms, opacity 200ms` | | two views, one in the other, each with its `animate` |
-| `transition-timing-function: ease` | `ease` | `raw .curve(400ms, 0.25, 0.1, 0.25, 1.0, 0ms)` |
-| `fill-rule: evenodd` in an icon | | turn the inner path round, or the icon loses its holes |
+| `transition-timing-function: ease` | `ease` | `raw ease(400ms)`; for `cubic-bezier(…)`, `raw curve(400ms, 0.2, 0.0, 0.0, 1.0)` |
+| `fill-rule: evenodd` in an icon | | `IconData("name", path: "…", stroke: 0.0, fill_rule: .evenodd)`, or the icon loses its holes |
 | `rounded-lg shadow-md border` | | `radius: radius.lg, shadow: shadow.md, border: color.line` |
 | `text-gray-500` | | `color: color.text_muted` |
 | `inline-block` width by content | `w-fit` | `width: .hug` |

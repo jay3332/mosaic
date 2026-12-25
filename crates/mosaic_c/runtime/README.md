@@ -298,6 +298,7 @@ static mos_task *load(mos_str url, mos_str *out) {
 - The struct moves from the stack to memory at the first real wait. Nothing may point into it, except through `task` in `run`.
 - Each block has a function for its end, which runs its `defer`s, last first, with the drops of what was made between them, and goes on with the block around it. `break`, `continue`, `return`, `?` and `cancel` call the one of the innermost block they are in; `tests/flow.c` shows all of them. The value of a `return` is computed before.
 - `out` of a call inside `await` is a place in the caller's struct: pass the same place to `mos_wait_for`.
+- Arguments can wait too. In `await (a(), b(await c()))`, `a` runs already while `c` is waited for: `mos_wait_inside` puts it aside, and `mos_wait_rest` waits for what is left of the outer `await`. `mosaic/task.h` shows the code. All calls of one `await`, with those in their arguments, have their own bit in `got`.
 - Arguments must be kept, because the caller only lends them until the call returns; with a last use they are given.
 - An operation never finishes inside the call that started it: `mos_finished` comes later, also when the result is known at once.
 - An async function in a component stores `self` without keeping it: its tasks end with the instance. When it is started from an item or a block, or from a function value, it keeps those frames.
@@ -330,7 +331,7 @@ A `mos_style` is static data: properties in order of their number, then rules wi
 
 Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row_12_click}};` and `mos_node_on(node, Row_12_on, 1, cx)`, where `cx` is the innermost frame whose variables they read. `block.self` of an item is the frame around it. They give true, except key handlers, whose result says whether the key was used.
 
-Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`.
+Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. All four are the number of the token plus 1, so that 0 is none.
 
 `draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
 
@@ -377,7 +378,7 @@ MOS_LANES mos_lanes16_u8 f_add_light_simd(mos_lanes16_u8 a, mos_lanes16_u8 b) { 
 
 **C.** A library gets a C file of its own, which includes its header, so that its names can't clash with those of the program. That file has a small function for each foreign one with types that need no header, and the program declares these. Before the call `mos_foreign_text` checks for zeros in texts, and after it `mos_foreign_string` copies and checks what came back. `mos_stop_result` says what is wrong.
 
-**Handles** are `mos_foreign`: a counted block with the pointer. It is closed when the last owner is gone, when the program closes it itself (`mos_foreign_take`), or in `mos_foreign_end` at the end of the program, the newest first.
+**Handles** are `mos_foreign`: a counted block with the pointer. It is closed when the last owner is gone, when the program closes it itself (`mos_foreign_take`), or at the end of the program, the newest first: `mos_end` calls `mos_foreign_end`.
 
 **Rust and JavaScript** get their arguments packed, one after the other in a block of bytes, and give a `mos_answer` with the packed result or a message:
 
@@ -393,7 +394,34 @@ if (!Bitmap_unpack(u, &result)) mos_stop_result("decode", "a value", "Bitmap", a
 mos_answer_end(&answer);
 ```
 
-`rust/border.rs` is the other side for Rust. For JavaScript, whoever brings an engine provides `mos_js_call` and `mos_js_release`; the signature in `mos_js_function` says which types the bytes are.
+`rust/border.rs` is the other side for Rust. For JavaScript, whoever brings an engine provides `mos_js_call`, `mos_js_start` and `mos_js_release`; the signature in `mos_js_function` says which types the bytes are.
+
+**Async functions.** Functions in C and Rust are ordinary ones that run on another thread. Everything that such a call needs is in a block of its own, which starts with a `mos_foreign_call`, and so with a `mos_work` of `mosaic.h`:
+
+```c
+static void take_run(mos_work *work) {   // on another thread: it touches only the block, and counts no owners
+  take_call *c = (take_call *)work;
+  c->given = take(c->s_c);
+}
+static void take_done(mos_work *work, mos_op *op) {   // on the thread of the program, later. `op` is null when nobody waits any more
+  take_call *c = (take_call *)work;
+  int32_t given = c->given;
+  mos_foreign_drop(c->s);
+  mos_foreign_call_free(&c->call);
+  if (op) mos_finished(op, &given);
+}
+static mos_task *store_take(mos_foreign s, mos_at at) {
+  take_call *c = (take_call *)mos_foreign_call_new(sizeof *c, take_run, take_done, at);
+  c->s = s;
+  mos_foreign_keep(c->s);
+  c->s_c = (Store *)mos_foreign_lend(c->s, &c->call, at);   // the call gets the number of the handle
+  return mos_foreign_call_start(&c->call, &int_op_kind);
+}
+```
+
+Calls with the same handle run one after the other. A function that isn't async, and the end of a handle, wait for them in `mos_foreign_get`. A text that a library gives is copied on its thread, because the library may change it as soon as something else runs. When nobody waits any more, `done` closes the handles that came and checks nothing. In JavaScript the function starts at once in `mos_js_start`, and the engine calls `done` when the promise has a value.
+
+**Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
 
 ## 16. Not here
 

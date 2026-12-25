@@ -330,7 +330,10 @@ impl<'a> Body<'_, 'a> {
         for ((i, branch), found) in branches.iter().enumerate().zip(found) {
             let value = match found {
                 Some(value) if ty == TypeTable::ERROR => value,
-                Some(value) => self.settle(value, ty, branch.block),
+                Some(value) => {
+                    let value = self.below_optional(value, ty);
+                    self.settle(value, ty, branch.block)
+                }
                 None => {
                     let (value, end) = self.branch(branch, |b, block| {
                         let value = b.block_value(block, Some(ty));

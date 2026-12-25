@@ -88,29 +88,27 @@ impl<'a> Header<'a> {
         if !depths.contains(&header.depth) || ihdr[10] != 0 || ihdr[11] != 0 || ihdr[12] > 1 {
             return Err(Error::Corrupt("the header has an unknown kind of pixels"));
         }
-        let mut exif = None;
+        let mut body = None;
         loop {
-            header.body = chunks.clone();
+            let here = chunks.clone();
             let (name, data) = chunks.next().ok_or(Error::Truncated)?;
+            if matches!(name, b"IDAT" | b"fcTL") {
+                body.get_or_insert(here);
+            }
             match name {
                 b"PLTE" => header.palette = data,
                 b"tRNS" => header.transparency = Some(data),
                 b"iCCP" => header.profile = Some(data),
                 b"cICP" => header.code_points = Some(data),
-                b"eXIf" => exif = Some(data),
+                // Behind the pixels it doesn't count, as in browsers, which show them while they arrive.
+                b"eXIf" => header.orientation = orientation(data),
                 b"acTL" => header.animated = true,
-                b"IDAT" | b"fcTL" => break,
+                b"IDAT" => break,
                 b"IEND" => return Err(Error::Corrupt("there are no pixels")),
                 _ => {}
             }
         }
-        // The orientation may also come after the pixels.
-        exif = exif.or_else(|| {
-            chunks
-                .find(|(name, _)| *name == b"eXIf")
-                .map(|(_, data)| data)
-        });
-        header.orientation = exif.map(orientation).unwrap_or_default();
+        header.body = body.unwrap_or(chunks);
         Ok(header)
     }
 
@@ -121,7 +119,7 @@ impl<'a> Header<'a> {
     fn meta(&self, orientation: Orientation) -> Meta {
         let convert = match self.code_points {
             // Primaries of Display P3, the curve of sRGB, no matrix, full range.
-            Some([12, 13, 0, 1]) => Some(Arc::new(Convert::display_p3())),
+            Some([12, 13, 0, 1]) if self.color & 2 != 0 => Some(Arc::new(Convert::display_p3())),
             Some(_) => None,
             None => self.profile.and_then(|data| {
                 // A name, a zero byte, the compression method.
@@ -130,11 +128,14 @@ impl<'a> Header<'a> {
                     .ok()?
                     .read_all(1 << 20)
                     .ok()?;
-                Convert::from_profile(&profile).map(Arc::new)
+                // Gray pixels with a profile for red, green and blue are not something the format allows.
+                let is_gray = self.color & 2 == 0;
+                if is_gray && profile.get(16..20) == Some(b"RGB ") {
+                    return None;
+                }
+                Convert::from_profile(&profile, is_gray).map(Arc::new)
             }),
         };
-        // Gray pixels with a profile for red, green and blue are not something the format allows.
-        let convert = convert.filter(|_| self.color & 2 != 0);
         Meta {
             orientation,
             convert,
@@ -167,7 +168,8 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
         format: Format::Png,
         width,
         height,
-        has_alpha: header.has_alpha() || frames > 1,
+        // Frames may leave parts of the canvas empty.
+        has_alpha: header.has_alpha() || header.animated && count_frames(&header) > 0,
         frames,
         orientation: header.orientation,
     })

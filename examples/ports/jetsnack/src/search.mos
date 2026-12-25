@@ -1,0 +1,99 @@
+// Translated from Jetsnack, `ui/home/search/{Search,Suggestions}.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Looking for snacks.
+
+import controls.{Above}
+import search_pages.{NoResults, SearchCategories, SearchResults}
+import search_repo.{display_of, search, search_suggestions}
+
+export component Search {
+  consume focus, clock
+  state query = ""
+  /// The keyboard is in the search field or in the suggestions below it.
+  state searching_here = false
+  // The answer to an older question never arrives, and the last answer stays until the next one is there
+  async computed results = search(query)
+  computed found = results.value ?? []
+  computed display = display_of(query, searching_here, found)
+
+  func take(words: string) {
+    query = words
+    focus.to("query")
+  }
+
+  Column(size: .fill, background: color.surface) {
+    // Without the suggestions in here, the press on one of them would take the keyboard away, and with it the suggestion
+    Column(fill: display is .suggestions, on blur => searching_here = false) {
+      Box(height: 56px, pad_x: space.xl, pad_y: space.sm) {
+        Box(size: .fill, radius: radius.full, background: color.surface_raised) {
+          if query == "" { SearchHint() }
+          Row(height: .fill) {
+            if searching_here {
+              IconButton(
+                icon: .arrow_left,
+                label: "Clear",
+                color: color.brand,
+                size: 40px,
+                radius: radius.full,
+                on click => take(""),
+              )
+            } else {
+              Box(width: 40px)
+            }
+            TextInput(
+              id: "query",
+              label: "Search Nibble",
+              value: bind query,
+              input: .search,
+              fill: true,
+              pad_y: raw 6px,
+              focus_ring: .clear,
+              on focus => searching_here = true,
+            )
+            Box(width: 40px, align: .center, color: color.brand) {
+              if results is .loading { Spinner(label: "Searching") }
+            }
+          }
+        }
+      }
+      Divider()
+      if display is .suggestions { SearchSuggestions(on pick(words) => take(words)) }
+    }
+    match display {
+      case categories => SearchCategories()
+      case suggestions {}
+      case results => SearchResults(snacks: found)
+      case no_results => NoResults(query: query)
+    }
+  }
+}
+
+component SearchHint {
+  Row(size: .fill, gap: space.sm, justify: .center, color: color.text_muted, hidden: true) {
+    Icon(.search, size: 24px)
+    Text("Search Nibble")
+  }
+}
+
+component SearchSuggestions {
+  event pick(words: string)
+
+  Scroll(fill: true) {
+    for group in search_suggestions key group.name {
+      Column(pad_bottom: space.xs) {
+        Heading(use Above, text: group.name)
+        for words in group.suggestions key words {
+          Row(
+            role: .button,
+            min_height: 48px,
+            pad_x: space.xl,
+            cursor: .pointer,
+            when hovered { set background = color.hover },
+            on click => pick(words),
+          ) { Text(words, font: font.name) }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,114 @@
+//! What can be chosen for a picture. In the original these are numbers in `main.cc`.
+
+import camera.{Camera}
+import moving.{reach, sharpness}
+import scenes.{Scene}
+
+/// Widths to choose from. The original makes the picture 1200 pixels wide.
+const widths: List<int> = [160, 320, 640, 1200]
+
+export component Settings {
+  property scene: Scene
+  property camera: Camera
+  property goal: int
+  event choose(scene: Scene)
+  event aim(camera: Camera)
+  event set_goal(samples: int)
+  /// Where the camera stands at first in this scene.
+  computed first: Camera = camera.back_to(scene.camera())
+
+  Column(gap: space.xl) {
+    Section(title: "Picture") {
+      Select(
+        label: "Scene",
+        options: Scene.cases,
+        name: s => s.title,
+        value: scene,
+        on change(s) => choose(s),
+      )
+      Select(
+        label: "Size",
+        options: widths,
+        name: width => "$width × ${camera.with(image_width: width).image_height}",
+        value: camera.image_width,
+        on change(width) => aim(camera.with(image_width: width)),
+      )
+      Slider(
+        label: "Samples per pixel",
+        value: float(goal),
+        low: 10.0,
+        high: 500.0,
+        step: 10.0,
+        on change(v) => set_goal(v.round()),
+      )
+      Slider(
+        label: "Bounces of a ray",
+        value: float(camera.max_depth),
+        low: 1.0,
+        high: 50.0,
+        on change(v) => aim(camera.with(max_depth: v.round())),
+      )
+    }
+    Section(title: "Camera") {
+      Slider(
+        label: "Distance",
+        value: camera.distance,
+        low: reach.min,
+        high: reach.max,
+        step: 0.1,
+        name: v => v.fixed(1),
+        on change(v) => aim(camera.nearer(v / camera.distance)),
+      )
+      Slider(
+        label: "Field of view",
+        value: camera.vfov / 1deg,
+        low: 5.0,
+        high: 120.0,
+        name: v => "${v.round()}°",
+        on change(v) => aim(camera.with(vfov: v * 1deg)),
+      )
+      Slider(
+        label: "Width of the lens",
+        value: camera.defocus_angle / 1deg,
+        high: 10.0,
+        step: 0.1,
+        name: v => if v == 0.0 { "All is sharp" } else { "${v.fixed(1)}°" },
+        on change(v) => aim(camera.with(defocus_angle: v * 1deg)),
+      )
+      Slider(
+        label: "Sharp at a distance of",
+        value: camera.focus_dist,
+        low: sharpness.min,
+        high: sharpness.max,
+        step: 0.1,
+        name: v => v.fixed(1),
+        on change(v) => aim(camera.with(focus_dist: v)),
+      )
+      Row {
+        Button(use Small, icon: .rotate_ccw, disabled: camera == first, on click => aim(first)) {
+          "Back to the start"
+        }
+      }
+    }
+    Disclosure(title: "Keys") {
+      Column(gap: space.sm, pad_y: space.sm) {
+        Shortcut("Turn", keys: ["←", "→", "↑", "↓"])
+        Shortcut("Move", keys: ["Shift", "←", "→", "↑", "↓"])
+        Shortcut("Nearer, further away", keys: ["+", "−"])
+        Shortcut("Make the middle sharp", keys: ["F"])
+        Shortcut("Back to the start", keys: ["0"])
+        Shortcut("Stop, go on", keys: ["Space"])
+        Shortcut("Save picture", keys: ["Ctrl or ⌘", "S"])
+      }
+    }
+  }
+}
+
+component Shortcut {
+  property text: string
+  property keys: List<string>
+  Row(gap: space.xs) {
+    Text(text, font: font.small, fill: true)
+    for key in keys { Keys(key) }
+  }
+}

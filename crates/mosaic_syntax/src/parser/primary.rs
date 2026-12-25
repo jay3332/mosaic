@@ -1,6 +1,6 @@
 //! Operands: literals, names, collections, parentheses, `match` and `render`.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::Parser;
 use super::recover::is_closer;
@@ -781,12 +781,47 @@ impl Parser<'_> {
             .unwrap_or_else(|| self.missing_expr());
         let mut with = Vec::new();
         let mut at = None;
+        // Where each part is, for one that stands twice or in the wrong order.
+        let mut first: [Option<Span>; 2] = [None, None];
         loop {
+            let part = self.tok.span.start;
             if self.at(T::With) && self.same_line() && self.nth(1) == T::LBrace {
                 with.extend(self.with_list());
+                let span = self.span_from(part);
+                if let Some(first) = first[0] {
+                    let error = Diagnostic::error(
+                        "syntax.expected",
+                        span,
+                        "a `render` has one list after `with`",
+                    )
+                    .label(first, "it is here, and takes the others, too");
+                    self.report(error);
+                } else if let Some(at) = first[1] {
+                    let text = &self.text[at.start as usize..at.end as usize];
+                    let edits = vec![
+                        self.edit(at.start, part, ""),
+                        self.edit(span.end, span.end, format!(" {text}")),
+                    ];
+                    let error = Diagnostic::error(
+                        "syntax.expected",
+                        span,
+                        "in a `render`, `with` comes before `at`",
+                    )
+                    .fix_edits(FixStatus::Certain, "change the order", edits);
+                    self.report(error);
+                }
+                first[0] = first[0].or(Some(span));
             } else if self.at(T::At) && self.same_line() && self.nth(1) == T::LParen {
                 self.bump();
                 at = Some(self.beside(Self::paren));
+                let span = self.span_from(part);
+                if let Some(first) = first[1] {
+                    let error =
+                        Diagnostic::error("syntax.expected", span, "a `render` has one size")
+                            .label(first, "it is here");
+                    self.report(error);
+                }
+                first[1] = first[1].or(Some(span));
             } else {
                 break;
             }

@@ -32,6 +32,11 @@ impl Published {
             return Vec::new();
         };
         let mut found: BTreeMap<String, Vec<Json>> = BTreeMap::new();
+        let mut places = Places {
+            packages,
+            package,
+            known: HashMap::new(),
+        };
         for diagnostic in package.problems().iter().chain(
             package
                 .last_full()
@@ -42,8 +47,8 @@ impl Published {
             if !package.can_edit(file) {
                 continue;
             }
-            if let Some(uri) = packages.uri(package, file) {
-                let shown = json(packages, package, diagnostic, client);
+            if let Some(uri) = places.uri(file) {
+                let shown = json(&mut places, diagnostic, client);
                 found.entry(uri).or_default().push(shown);
             }
         }
@@ -144,7 +149,22 @@ fn moved(old: &str, new: &str, span: Span) -> Span {
     Span::new(span.file, at(span.start) as u32, at(span.end) as u32)
 }
 
-fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client: &Client) -> Json {
+/// The addresses of the files of a package.
+struct Places<'a> {
+    packages: &'a Packages,
+    package: &'a Package,
+    known: HashMap<FileId, Option<String>>,
+}
+
+impl Places<'_> {
+    fn uri(&mut self, file: FileId) -> Option<String> {
+        let find = || self.packages.uri(self.package, file);
+        self.known.entry(file).or_insert_with(find).clone()
+    }
+}
+
+fn json(places: &mut Places, diagnostic: &Diagnostic, client: &Client) -> Json {
+    let package = places.package;
     let file = |id: FileId| -> &SourceFile { package.project().sources().file(id) };
     let place = |span: Span| range(file(span.file), now(package, span));
     let mut message = diagnostic.message.clone();
@@ -159,7 +179,7 @@ fn json(packages: &Packages, package: &Package, diagnostic: &Diagnostic, client:
     };
     let mut related = Vec::new();
     for label in &diagnostic.labels {
-        match packages.uri(package, label.span.file) {
+        match places.uri(label.span.file) {
             Some(uri) if client.related_information => related.push(obj! {
                 "location" => obj! { "uri" => uri, "range" => place(label.span) },
                 "message" => label.message.as_str(),

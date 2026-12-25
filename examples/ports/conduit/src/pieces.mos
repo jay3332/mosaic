@@ -1,0 +1,67 @@
+//! What Markdown becomes: data that says what is a heading, a list or a link. No part of it can do anything by itself.
+
+/// How letters look. Styles can lie inside of each other.
+export struct Style {
+  strong: bool = false
+  emphasis: bool = false
+  struck: bool = false
+  code: bool = false
+  /// Where a press leads, or empty.
+  link: string = ""
+}
+
+export enum Piece {
+  case words(string, style: Style)
+  case line_break
+  case picture(address: string, label: string)
+}
+
+export enum Block {
+  case heading(level: int, pieces: List<Piece>)
+  case paragraph(List<Piece>)
+  case quote(List<Block>)
+  /// The number of the first item, or `none` for dots.
+  case items(List<List<Block>>, start: int?)
+  case code(string)
+  case rule
+}
+
+/// Where a link of a stranger may lead: to the web, to a mail program, or to a place in this app.
+/// Everything else gives `none`, `javascript:` above all. So this is a list of what is good, not of what is bad.
+export func safe_link(address: string) -> string? {
+  let lower = address.lower()
+  let outside = ["http://", "https://", "mailto:"].any(p => lower.starts_with(p))
+  // `//host` and `/\host` lead to another site.
+  let inside = address.starts_with("/") && !address.starts_with("//") && !address.starts_with("/\\")
+  let clean = address.chars().all(c => !c.is_space() && c.code >= 32)
+  return if clean && (outside || inside) { address } else { none }
+}
+
+test "links lead to the web, to mail, or into the app" {
+  for good in [
+    "https://example.com/a?b=c#d",
+    "HTTP://EXAMPLE.COM",
+    "mailto:a@example.com",
+    "/article/tides",
+  ] {
+    expect safe_link(good) == good
+  }
+  for bad in [
+    "",
+    "javascript:alert(1)",
+    "JavaScript:alert(1)",
+    " javascript:alert(1)",
+    "java\nscript:alert(1)",
+    "data:text/html,x",
+    "file:///etc/passwd",
+    "vbscript:x",
+    "//example.com",
+    "/\\example.com",
+    "tides",
+    "https://a b",
+    "https",
+    "\u{1}https://a",
+  ] {
+    expect safe_link(bad) == none
+  }
+}

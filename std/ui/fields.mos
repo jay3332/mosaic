@@ -514,7 +514,7 @@ export component NumberField {
       value_now: float(value),
       value_min: float(low),
       value_max: float(high),
-      value_text: "$value",
+      value_text: value.text(),
       height: control.height,
       border: color.line_strong,
       radius: radius.md,
@@ -524,7 +524,7 @@ export component NumberField {
       on decrement => change(max(value - 1, low)),
     ) {
       StepButton(icon: .minus, label: "Less", disabled: value <= low, on click => change(max(value - 1, low)))
-      Text("$value", font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
+      Text(value.text(), font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
       StepButton(
         icon: .plus,
         label: "More",

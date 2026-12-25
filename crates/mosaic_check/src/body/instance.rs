@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
             _ => CodeRole::Computed,
         };
         let want = typed.then_some(decl.ty);
-        let reported = self.diagnostics.len();
+        let before = self.before();
         self.comps[comp].open.push((cell, asked));
 
         let mut body = self.comp_body(comp, module);
@@ -84,7 +84,7 @@ impl<'a> Checker<'a> {
 
         self.comps[comp].open.pop();
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, value.span);
         }
         let decl = &mut self.program.comps[comp].cells[cell];
         if !typed && decl.ty == TypeTable::ERROR {
@@ -121,10 +121,10 @@ impl<'a> Checker<'a> {
         what: &str,
         quiet: bool,
     ) -> FuncId {
-        let reported = self.diagnostics.len();
+        let before = self.before();
         // The names were reported when the component was declared.
         let needs: Vec<Need> = self.needs(needs, module);
-        self.diagnostics.truncate(reported);
+        self.diagnostics.truncate(before.diagnostics);
         let name = Symbol::new(&format!("{}.{what}", self.comps[comp].name));
         let names = self.comps[comp].names.clone();
         let mut info = FuncInfo::made(module, Owner::Component(comp), names);
@@ -149,7 +149,7 @@ impl<'a> Checker<'a> {
         let expr = body.steps(block);
         body.finish(id, expr);
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, block.span);
         }
         id
     }
@@ -162,7 +162,7 @@ impl<'a> Checker<'a> {
         value: &'a ast::Expr,
         quiet: bool,
     ) -> Code {
-        let reported = self.diagnostics.len();
+        let before = self.before();
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::Watch);
         body.quiet = quiet;
@@ -186,7 +186,7 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
         }
         if quiet {
-            self.diagnostics.truncate(reported);
+            self.take_back(before, value.span);
         }
         code
     }
@@ -529,7 +529,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether a token has a value where this code runs, reported if it hasn't.
     pub(super) fn has_theme(&mut self, span: Span) -> bool {
-        let what = if self.is_constant {
+        let what = if self.theme.is_some() {
+            return true;
+        } else if self.is_constant {
             "a constant has its value before there is a theme"
         } else if self.is_service() {
             "a service belongs to no place on the screen, so it has no theme"

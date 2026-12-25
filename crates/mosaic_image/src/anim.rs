@@ -1,6 +1,7 @@
 //! Putting the frames of an animation on top of each other.
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use crate::color::{is_opaque, mul255};
 use crate::exif::{Orientation, orient};
@@ -11,7 +12,8 @@ use crate::{Error, Format, Options, Pixels, check_size};
 pub struct Frame {
     /// The whole picture, not only what changed.
     pub pixels: Pixels,
-    /// How long it is shown, in milliseconds. As in browsers, 100 when the file says 10 or less. 0 for a still picture.
+    /// How long it is shown, in milliseconds. As in browsers, 100 when the file says 10 or less. 0 for a file that isn't
+    /// made of frames, which a GIF always is.
     pub duration_ms: u32,
 }
 
@@ -32,6 +34,9 @@ pub struct Animation<'a> {
     last: Area,
     /// What was there before it, if that comes back.
     saved: Vec<u8>,
+    /// The canvas at the wanted size, if that is another, and the rows of the canvas that have changed since.
+    small: Pixels,
+    changed: Range<usize>,
     failed: bool,
 }
 
@@ -164,6 +169,8 @@ impl<'a> Animation<'a> {
             disposal: Dispose::Keep,
             last: Area::default(),
             saved: Vec::new(),
+            small: Pixels::default(),
+            changed: 0..0,
             failed: false,
         })
     }
@@ -190,6 +197,7 @@ impl<'a> Animation<'a> {
             Source::WebP(frames) => frames.rewind(),
         }
         self.canvas.data.fill(0);
+        self.changed = 0..self.canvas.height as usize;
         self.disposal = Dispose::Keep;
         self.failed = false;
     }
@@ -199,7 +207,7 @@ impl<'a> Animation<'a> {
         for _ in 0..=frame {
             self.advance()?.ok_or(Error::NoSuchFrame)?;
         }
-        self.shown()
+        self.shown(true)
     }
 
     /// Draws the next frame on the canvas and returns how long it is shown.
@@ -231,6 +239,9 @@ impl<'a> Animation<'a> {
 
     /// Removes the last frame as it asked for.
     fn dispose(&mut self) {
+        if self.disposal != Dispose::Keep {
+            self.touch(self.last);
+        }
         let Area { width, .. } = self.last;
         let rows = canvas_rows(&mut self.canvas, self.last);
         match self.disposal {
@@ -242,6 +253,18 @@ impl<'a> Animation<'a> {
                 }
             }
         }
+    }
+
+    fn touch(&mut self, area: Area) {
+        let rows = area.y..area.y + area.height;
+        if rows.is_empty() || area.width == 0 {
+            return;
+        }
+        self.changed = if self.changed.is_empty() {
+            rows
+        } else {
+            self.changed.start.min(rows.start)..self.changed.end.max(rows.end)
+        };
     }
 
     fn draw(&mut self, patch: &Patch) -> Result<(), Error> {
@@ -290,13 +313,14 @@ impl<'a> Animation<'a> {
                 }
             }
         }
+        self.touch(area);
         self.last = area;
         self.disposal = patch.dispose;
         Ok(())
     }
 
-    /// The canvas at the wanted size.
-    fn shown(&mut self) -> Result<Pixels, Error> {
+    /// The canvas at the wanted size. After the last call, there is no canvas.
+    fn shown(&mut self, is_last: bool) -> Result<Pixels, Error> {
         if let Source::Still(_) = self.source {
             // Showing it again decodes it again.
             return Ok(std::mem::take(&mut self.canvas));
@@ -304,7 +328,24 @@ impl<'a> Animation<'a> {
         let Pixels { width, height, .. } = self.canvas;
         let orientation = self.playback.orientation;
         let (w, h) = crate::sink::stored_target(width, height, &self.options, orientation);
-        orient(crate::resample(&self.canvas, w, h)?, orientation)
+        let changed = std::mem::take(&mut self.changed);
+        let picture = if (w, h) == (width, height) {
+            &mut self.canvas
+        } else {
+            if self.small.data.is_empty() {
+                self.small = crate::resample(&self.canvas, w, h)?;
+            } else {
+                // Most frames of a recording change little.
+                crate::scale::update(&mut self.small, &self.canvas, changed)?;
+            }
+            &mut self.small
+        };
+        let picture = if is_last {
+            std::mem::take(picture)
+        } else {
+            picture.try_clone()?
+        };
+        orient(picture, orientation)
     }
 }
 
@@ -320,7 +361,7 @@ impl Iterator for Animation<'_> {
                 return Ok(None);
             };
             Ok(Some(Frame {
-                pixels: self.shown()?,
+                pixels: self.shown(false)?,
                 duration_ms,
             }))
         });

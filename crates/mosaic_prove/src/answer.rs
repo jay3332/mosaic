@@ -376,7 +376,11 @@ impl Shown {
 
 fn cells_json(cells: &[Input]) -> Json {
     let cells = cells.iter();
-    Json::Obj(cells.map(|cell| (cell.path.clone(), cell.value.to_json())).collect())
+    Json::Obj(
+        cells
+            .map(|cell| (cell.path.clone(), cell.value.to_json()))
+            .collect(),
+    )
 }
 
 impl fmt::Display for Shown {

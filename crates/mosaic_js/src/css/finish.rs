@@ -28,8 +28,7 @@ use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
 const RESET: &str = include_str!("../../runtime/reset.css");
 
 /// Rules that belong to the elements but not to the browser's own look.
-const SVG: &str =
-    "svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
+const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
@@ -463,7 +462,7 @@ impl Page<'_, '_, '_> {
                 out.extend(rules::parse(css));
             }
         };
-        more(SVG, has_kind(NodeKind::Icon));
+        more(ICON, has_kind(NodeKind::Icon));
         more(EMPTY, has("e"));
         more(
             GRADIENT,

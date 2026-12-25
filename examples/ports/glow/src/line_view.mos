@@ -1,0 +1,100 @@
+//! One line of a document, drawn in cells.
+
+import addresses.{has_scheme}
+import cells.{cells}
+import look.{Palette, cell_height, cell_width, font_of}
+import pager.{number_width}
+import pieces.{Line, Piece, without_start}
+
+/// Spaces at the end of a `Text` have no width. No-break spaces have one, and nothing goes to a next line at them.
+export func kept(text: string) -> string = text.replace(" ", with: "\u{A0}")
+
+/// Looked at again only when something in it changes.
+export component LineView {
+  property line: Line
+  property palette: Palette
+  /// Cells that are scrolled out at the left side.
+  property left: int = 0
+  /// Its number at the side, or nothing.
+  property number: int? = none
+  /// A link to another file, which is opened here.
+  event follow(path: string)
+
+  /// A space keeps text that has moved to the left away from the number.
+  computed start = if number != none && left > 0 {
+    [Piece(" ")].concat(without_start(line.pieces, left + 1))
+  } else {
+    without_start(line.pieces, left)
+  }
+
+  /// Without the signs in front of it.
+  computed title = line.text.trim().trim_prefix("#".repeated(line.level)).trim()
+
+  Row(
+    height: cell_height,
+    width: .fill,
+    role: if line.level > 0 { .heading } else { .generic },
+    level: line.level,
+    label: if line.level > 1 { title } else if line.level == 1 { line.text.trim() } else { "" },
+  ) {
+    if let number = number {
+      Text(kept("$number".pad_start(number_width)), color: palette.bar_text, hidden: true)
+    }
+    Row(fill: true, clip: true) {
+      for piece in start {
+        PieceView(
+          piece: piece,
+          palette: palette,
+          hidden: line.level > 0 && piece.style.link == "",
+          on follow(path) => follow(path),
+        )
+      }
+    }
+  }
+}
+
+component PieceView {
+  property piece: Piece
+  property palette: Palette
+  event follow(path: string)
+
+  computed style = piece.style
+  computed is_file = style.link != "" && !has_scheme(style.link)
+
+  if piece.text == "✓" {
+    // In a window this comes from another font, and is a bit wider than a cell.
+    Row(width: cell_width) {
+      Text(piece.text, width: cell_width * 2, color: palette.ink(style.ink))
+    }
+  } else if is_file {
+    Text(
+      kept(piece.text),
+      width: cell_width * cells(piece.text),
+      color: palette.ink(style.ink),
+      font: font_of(style),
+      underline: style.is_underlined,
+      overflow: .clip,
+      role: .link,
+      label: piece.text,
+      cursor: .pointer,
+      focus_ring: .clear,
+      on click => follow(style.link),
+      when focus_visible { set color = palette.logo  set background = palette.logo_background },
+    )
+  } else {
+    Text(
+      kept(piece.text),
+      width: cell_width * cells(piece.text),
+      color: palette.ink(style.ink),
+      background: palette.background(style.ink),
+      font: font_of(style),
+      underline: style.is_underlined,
+      strikethrough: style.is_struck,
+      overflow: .clip,
+      href: style.link,
+      label: if style.link == "" { "" } else { piece.text },
+      focus_ring: .clear,
+      when focus_visible { set color = palette.logo  set background = palette.logo_background },
+    )
+  }
+}

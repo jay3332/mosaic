@@ -153,7 +153,7 @@ A name that doesn't stand after a `.` is looked up in these places, in this orde
 
 + *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
 + *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
-+ *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")).
++ *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")). A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
 + *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, as for `self.name`, except in `static` functions and constants.
 + *Names of the module*: its items and what it imports, with equal rank.
 + *The prelude.*

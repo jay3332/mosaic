@@ -87,9 +87,14 @@ fn modifiers(number: u32) -> Modifiers {
         shift: bits & 1 != 0,
         alt: bits & 2 != 0,
         control: bits & 4 != 0,
-        // What is called Super there, and Meta, which hardly exists.
-        meta: bits & (8 | 32) != 0,
+        // What is called Super there, and two more that hardly any keyboard has.
+        meta: bits & (8 | 16 | 32) != 0,
     }
+}
+
+/// Whether Caps Lock is on.
+fn has_caps_lock(number: u32) -> bool {
+    number.saturating_sub(1) & 64 != 0
 }
 
 const FUNCTIONS: [NamedKey; 12] = [
@@ -207,11 +212,23 @@ fn coded(code: u32, base: u32, held: Modifiers, types: &str) -> Option<Key> {
     let mut key = with(c, held);
     if !types.is_empty() {
         key.text = types.into();
-    } else if held.shift {
-        let large: String = c.to_uppercase().collect();
-        key.text = large.as_str().into();
     }
     Some(key)
+}
+
+/// What a key types if the terminal doesn't say it. `large` is what it types with Shift, if known.
+fn types(code: u32, large: Option<char>, shift: bool, caps_lock: bool) -> String {
+    let Some(c) = char::from_u32(code).filter(|c| !c.is_control()) else {
+        return String::new();
+    };
+    let upper = c.to_uppercase();
+    // Caps Lock only counts for letters, and Shift undoes it.
+    let has_case = !upper.clone().eq([c]);
+    match (shift != (caps_lock && has_case), large) {
+        (true, Some(large)) => large.into(),
+        (true, None) => upper.collect(),
+        (false, _) => c.into(),
+    }
 }
 
 /// The key of a control sequence, and whether it went up.
@@ -222,13 +239,9 @@ pub(super) fn sequence(found: &Sequence<'_>) -> Option<(Key, bool)> {
         b'u' => {
             // The character with Shift, and the one at the same place on a US keyboard.
             let (large, base) = (found.part(0, 1), found.part(0, 2));
-            let mut types = String::new();
-            for n in 0..8 {
-                types.extend(char::from_u32(found.part(2, n)).filter(|c| !c.is_control()));
-            }
-            if types.is_empty() && held.shift && !held.alt {
-                types.extend(char::from_u32(large).filter(|c| !c.is_control()));
-            }
+            let is_text = |c: &char| !c.is_control();
+            let text = found.parts(2).filter_map(char::from_u32);
+            let mut types: String = text.filter(is_text).collect();
             let code = found.number(0);
             if code == 0 {
                 // Only text, from an input method.
@@ -240,10 +253,18 @@ pub(super) fn sequence(found: &Sequence<'_>) -> Option<(Key, bool)> {
                     (key, false)
                 });
             }
+            if types.is_empty() {
+                let large = char::from_u32(large).filter(|c| is_text(c) && !held.alt);
+                let caps_lock = has_caps_lock(found.number(1));
+                types = self::types(code, large, held.shift, caps_lock);
+            }
             coded(code, base, held, &types)?
         }
         // As xterm sends what it calls other keys.
-        b'~' if found.number(0) == 27 && found.count() >= 3 => coded(found.number(2), 0, held, "")?,
+        b'~' if found.number(0) == 27 && found.count() >= 3 => {
+            let code = found.number(2);
+            coded(code, 0, held, &types(code, None, held.shift, false))?
+        }
         b'~' | b'^' | b'$' | b'@' => {
             let name = by_number(found.number(0))?;
             let mut held = held;
@@ -294,6 +315,8 @@ pub(super) fn application(rest: &[u8]) -> Option<(Option<Key>, usize)> {
     let key = match last {
         b'A'..=b'H' | b'P'..=b'S' | b'Z' => by_letter(last).map(named),
         b'M' => Some(named(NamedKey::Enter)),
+        b'I' => Some(named(NamedKey::Tab)),
+        b' ' => Some(typed(' ')),
         b'X' => Some(typed('=')),
         b'j'..=b'y' => Some(typed(char::from(last - b'j' + b'*'))),
         // As rxvt sends arrows with Ctrl.

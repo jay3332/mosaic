@@ -5,7 +5,6 @@ use mosaic_ir::{Const, Conversion, Dim, Expr, ExprKind, IntTy, Ty, TyId};
 use super::Fun;
 use super::args::Want;
 use super::value::{Fx, Own, Val, in_macro};
-use crate::items::Item;
 use crate::types::layout::Repr;
 
 impl<'p> Fun<'_, 'p> {
@@ -15,7 +14,8 @@ impl<'p> Fun<'_, 'p> {
             Ty::Str => "MOS_S",
             Ty::Int(IntTy::U64) => "MOS_U",
             Ty::Int(_) => "MOS_I",
-            Ty::Float | Ty::Float32 => "MOS_F",
+            Ty::Float => "MOS_F",
+            Ty::Float32 => "MOS_F32",
             Ty::Bool => "MOS_B",
             Ty::Char => "MOS_C",
             Ty::Dim(dim) => match dim {
@@ -69,39 +69,26 @@ impl<'p> Fun<'_, 'p> {
 
     /// `MOS_S(name), MOS_C('\n')`
     fn part_list(&mut self, parts: &[&'p Expr]) -> (String, Fx) {
-        let wants: Vec<_> = parts.iter().map(|p| (*p, Want::Lent)).collect();
-        let single = parts.iter().filter(|p| is_char(p)).filter_map(|p| {
-            if let ExprKind::Const(Const::Str(s)) = &p.kind {
-                Some(Item::Text(*s))
-            } else {
-                None
-            }
-        });
-        let unneeded: Vec<Item> = single.filter(|item| !self.needs.has(*item)).collect();
-        let vals = self.operands(&wants);
-        // These are written as characters, not as strings.
-        unneeded
-            .into_iter()
-            .for_each(|item| self.needs.remove(item));
-        let mut text = String::new();
+        // Single characters are written as such, and need no strings.
+        let wants: Vec<_> = (parts.iter())
+            .filter(|p| single(p).is_none())
+            .map(|p| (*p, Want::Lent))
+            .collect();
+        let mut vals = self.operands(&wants).into_iter();
+        let mut texts = Vec::new();
         let mut fx = Fx::NONE;
-        for (part, val) in parts.iter().zip(&vals) {
-            if !text.is_empty() {
-                text.push_str(", ");
+        for part in parts {
+            if let Some(c) = single(part) {
+                texts.push(format!("MOS_C({})", super::constant::char(c)));
+                continue;
             }
-            text.push_str(&match (&part.kind, self.part_of(part.ty)) {
-                (ExprKind::Const(Const::Str(s)), _) if s.as_str().chars().count() == 1 => {
-                    format!(
-                        "MOS_C({})",
-                        super::constant::char(s.as_str().chars().next().unwrap_or_default())
-                    )
-                }
-                (_, Some(of)) => format!("{of}({})", in_macro(&val.text)),
-                _ => format!("MOS_S({})", in_macro(&val.text)),
-            });
+            // There are fewer when one of them never gives a value.
+            let Some(val) = vals.next() else { break };
+            let of = self.part_of(part.ty).unwrap_or("MOS_S");
+            texts.push(format!("{of}({})", in_macro(&val.text)));
             fx = fx.and(val.fx);
         }
-        (text, fx)
+        (texts.join(", "), fx)
     }
 
     /// A string built from parts.
@@ -138,7 +125,10 @@ impl<'p> Fun<'_, 'p> {
         }
         match rest {
             [] => Some((String::new(), Fx::NONE)),
-            [one] if matches!(self.cx.layouts.get(one.ty).repr, Repr::Str) && !is_char(one) => {
+            [one]
+                if matches!(self.cx.layouts.get(one.ty).repr, Repr::Str)
+                    && single(one).is_none() =>
+            {
                 let val = self.wanted(one, Want::Lent);
                 Some((format!("mos_str_append({slot}, {})", val.text), val.fx))
             }
@@ -150,6 +140,11 @@ impl<'p> Fun<'_, 'p> {
     }
 }
 
-fn is_char(e: &Expr) -> bool {
-    matches!(&e.kind, ExprKind::Const(Const::Str(s)) if s.as_str().chars().count() == 1)
+/// The character that a constant text has, if it is exactly one.
+fn single(e: &Expr) -> Option<char> {
+    let ExprKind::Const(Const::Str(text)) = &e.kind else {
+        return None;
+    };
+    let mut chars = text.as_str().chars();
+    chars.next().filter(|_| chars.next().is_none())
 }

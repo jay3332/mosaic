@@ -39,10 +39,9 @@ impl Runtime {
     /// Runs the last frame until it returns, or waits if it belongs to a task. On a stop, all calls since then are gone.
     pub(crate) fn run(&mut self, outside: &mut Outside<'_>) -> Result<(), Trap> {
         let depth = self.stack.frames.len() - 1;
-        let here = 0u8;
-        if self.is_stack_full(&here) {
+        if let Err(trap) = self.go_deeper() {
             self.stack.unwind(depth);
-            return Err(too_deep());
+            return Err(trap);
         }
         let result = self.run_frames(outside);
         if result.is_err() {
@@ -685,11 +684,16 @@ impl Runtime {
         Ok(())
     }
 
-    /// Whether calls outside of the interpreter's own stack have used up what they may, since the runtime was entered.
-    pub(crate) fn is_stack_full(&mut self, here: &u8) -> bool {
-        let at = std::ptr::from_ref(here).addr();
+    /// Stops the program when calls outside of the interpreter's own stack have used up what they may, since the runtime was entered.
+    /// Everything asks for this that goes as deep as the program likes.
+    pub(crate) fn go_deeper(&mut self) -> Result<(), Trap> {
+        let here = 0u8;
+        let at = std::ptr::from_ref(&here).addr();
         let first = *self.stack_start.get_or_insert(at);
-        first.abs_diff(at) > self.stack_limit
+        if first.abs_diff(at) > self.stack_limit {
+            return Err(too_deep());
+        }
+        Ok(())
     }
 
     /// Calls code and gives its result as a value. The arguments are taken out of `args`.

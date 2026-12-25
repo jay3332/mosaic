@@ -127,6 +127,26 @@ pub(crate) fn ansi(color: u32) -> u8 {
     if light { hue + 8 } else { hue }
 }
 
+/// One of the 16 for letters in front of another, instead of one that can't be read there in many terminals: the other form
+/// of the same color if that helps, or else black or white.
+pub(crate) fn readable(letters: u8, behind: u8) -> u8 {
+    match (behind, letters) {
+        // Dark red, blue and magenta are too dark on black. Dark gray is what is meant to be quiet.
+        (0, 0) => 8,
+        (0, 1 | 4 | 5) => letters + 8,
+        (0, _) => letters,
+        // On white, all light ones are too light, and yellow always is. On light gray, only the darkest are good.
+        (15, 9 | 10 | 12..=14) => letters - 8,
+        (7, 9 | 12 | 13) => letters - 8,
+        (15, 2 | 6) | (7 | 15, 0 | 1 | 4 | 5 | 8) => letters,
+        (7 | 15, 7 | 15) => 8,
+        (1 | 4 | 5 | 8, 7 | 10 | 11 | 14 | 15) => letters,
+        (8, 8) => 7,
+        (1 | 4 | 5 | 8 | 9 | 12 | 13, _) => 15,
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,0 +1,78 @@
+//! The page of a game as a player uses it. These tests need something that shows views, so they
+//! haven't run yet.
+
+import icons.{net_icon}
+import net.net.{Net, NetHand}
+import net.params.{NetParams}
+import table.{GameTable, game_key}
+import tents.params.{TentsParams}
+import tents.tents.{Tents, TentsHand}
+import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+
+/// Keeps texts as long as the test runs.
+service Memory for storage {
+  property start: Map<string, string> = [:]
+  state texts: Map<string, string> = start
+  func get(key: string) -> string? = texts[key]
+  func set(key: string, value: string) { texts[key] = value }
+  func remove(key: string) { let _ = texts.remove(key) }
+}
+
+/// A round of Net that was left.
+const left: Map<string, string> = [game_key("net"): net_icon]
+
+test "a game that was left goes on" {
+  let view = render GameTable<NetParams, Net, NetHand>() with { storage: Memory(start: left) }
+  expect view.has(.image, "Net, 5x5, Active: 14/25")
+  expect !view.find(.button, "Undo").disabled
+}
+
+test "keys turn a tile, and undo turns it back" {
+  let clock = TestClock()
+  let view = render GameTable<NetParams, Net, NetHand>() with { clock, storage: Memory(start: left) }
+  let before = view.find_all(.image)[0].label
+  view.press(.down)
+  view.type("a")
+  clock.advance(1s)
+  expect view.has(.image, "Net, 5x5, Active: 15/25")
+  view.type("u")
+  clock.advance(1s)
+  expect view.find_all(.image)[0].label == before
+}
+
+test "every move is kept" {
+  let clock = TestClock()
+  let storage = Memory(start: left)
+  let view = render GameTable<NetParams, Net, NetHand>() with { clock, storage }
+  view.press(.down)
+  view.type("a")
+  clock.advance(1s)
+  let again = render GameTable<NetParams, Net, NetHand>() with { clock, storage }
+  expect again.find_all(.image)[0].label == view.find_all(.image)[0].label
+  expect !again.has(.image, "Net, 5x5, Active: 14/25")
+}
+
+test "solving says that the machine did it" {
+  let clock = TestClock()
+  let view = render GameTable<TentsParams, Tents, TentsHand>() with { clock, storage: Memory() }
+  view.find(.button, "Solve").click()
+  expect view.text.contains("Auto-solved")
+  expect view.text.contains("Tents: 12/12")
+}
+
+test "an ID with a fault says why, and the dialog stays" {
+  let view = render GameTable<UntangleParams, Untangle, UntangleHand>() with { storage: Memory() }
+  view.find(.button, "More").click()
+  view.find(.menu_item, "Game ID and seed…").click()
+  view.find(.text_field, "Game ID").type("3:")
+  view.find(.button, "Open").click()
+  expect view.text.contains("Number of points must be at least four")
+}
+
+test "a small window has the rules behind the menu" {
+  let view = render GameTable<NetParams, Net, NetHand>() with { storage: Memory(start: left) } at (390, 800)
+  expect !view.text.contains("mix the tiles that aren't locked")
+  view.find(.button, "More").click()
+  view.find(.menu_item, "How to play").click()
+  expect view.text.contains("mix the tiles that aren't locked")
+}

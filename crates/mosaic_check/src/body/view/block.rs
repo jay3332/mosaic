@@ -776,7 +776,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The implementation that a `provide` gives to the views inside.
-    fn provided(
+    pub(super) fn provided(
         &mut self,
         service: mosaic_ir::ServiceId,
         value: &'a ast::Expr,

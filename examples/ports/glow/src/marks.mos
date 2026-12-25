@@ -1,0 +1,128 @@
+//! What stands in a paragraph, and which `*` belongs to which.
+
+import blocks.{Target}
+
+export enum Inline {
+  case text(string)
+  case code(string)
+  case emphasis(List<Inline>)
+  case strong(List<Inline>)
+  case struck(List<Inline>)
+  case link(parts: List<Inline>, target: Target)
+  /// An address that stands in the text as it is.
+  case address(string)
+  case image(text: string, target: Target)
+  case html(string)
+  /// The end of a line that is meant. Others are `"\n"` in a text.
+  case line_break
+}
+
+/// The text without any look.
+export func plain_text(parts: List<Inline>) -> string = parts
+  .map(part => match part {
+    case text(text) | code(text) | address(text) => text
+    case emphasis(inner) | strong(inner) | struck(inner) => plain_text(inner)
+    case link(inner, _) => plain_text(inner)
+    case image(text, _) => text
+    case html => ""
+    case line_break => "\n"
+  })
+  .join("")
+
+/// What has been read so far. Whether a `*` or a `[` means something is only known later.
+export enum Node {
+  case done(Inline)
+  case mark(Mark)
+  case bracket(Bracket)
+}
+
+/// A run of `*`, `_` or `~`.
+export struct Mark {
+  sign: string
+  /// How many are left, and how many there were.
+  count: int
+  total: int
+  opens: bool
+  closes: bool
+}
+
+export struct Bracket {
+  is_image: bool
+  /// Where the text in it begins.
+  start: int
+  /// False when there is a link in it. A link can't be in a link.
+  can_be_link: bool = true
+}
+
+/// Finds pairs of marks. What has no partner is text.
+export func resolved(nodes: List<Node>) -> List<Inline> {
+  var nodes = nodes
+  var i = 0
+  while i < nodes.count {
+    if let .mark(closer) = nodes[i] {
+      if let (j, opener) = opener_for(closer, nodes.slice(0, i)) {
+        let count = if closer.sign == "~" { closer.count } else { min(min(closer.count, opener.count), 2) }
+        let inner = texts(nodes.slice(j + 1, i))
+        let made: Inline = if closer.sign == "~" {
+          .struck(inner)
+        } else if count == 2 {
+          .strong(inner)
+        } else {
+          .emphasis(inner)
+        }
+        var next = nodes.slice(0, j)
+        if opener.count > count { next.push(.mark(opener.with(count: opener.count - count))) }
+        next.push(.done(made))
+        let after = next.count
+        if closer.count > count { next.push(.mark(closer.with(count: closer.count - count))) }
+        nodes = next.concat(nodes.slice(i + 1))
+        i = after
+        continue
+      }
+    }
+    i += 1
+  }
+  return texts(nodes)
+}
+
+/// The last mark before that can be the partner, with its place.
+func opener_for(closer: Mark, before: List<Node>) -> (int, Mark)? {
+  if !closer.closes { return none }
+  var i = before.count - 1
+  while i >= 0 {
+    if let .mark(opener) = before[i] {
+      if opener.sign == closer.sign && opener.opens && fit(opener, closer) { return (i, opener) }
+    }
+    i -= 1
+  }
+  return none
+}
+
+func fit(opener: Mark, closer: Mark) -> bool {
+  if closer.sign == "~" { return opener.count == closer.count && closer.count <= 2 }
+  // `*a**b*` is one pair around `a**b`.
+  let is_unclear = opener.closes || closer.opens
+  return !is_unclear
+    || (opener.total + closer.total) % 3 != 0
+    || opener.total % 3 == 0 && closer.total % 3 == 0
+}
+
+/// What is left as text, with texts next to each other as one.
+func texts(nodes: List<Node>) -> List<Inline> {
+  var parts: List<Inline> = []
+  for node in nodes {
+    let part: Inline = match node {
+      case done(part) => part
+      case mark(mark) => .text(mark.sign.repeated(mark.count))
+      case bracket(open) => .text(if open.is_image { "![" } else { "[" })
+    }
+    if let .text(more) = part {
+      if let .text(last) = parts.last {
+        parts[parts.count - 1] = .text(last + more)
+        continue
+      }
+    }
+    parts.push(part)
+  }
+  return parts
+}

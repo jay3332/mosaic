@@ -28,7 +28,7 @@ struct Key {
     extra: u32,
     /// Number of the font, or [`ICON`].
     font: u16,
-    /// Quarters of a pixel to the right, or [`SHAPE`].
+    /// Quarters of a pixel to the right, or [`SHAPE`]. Of an icon, 1 if it is filled by the rule `EvenOdd`.
     shift: u8,
 }
 
@@ -203,19 +203,27 @@ impl Glyphs {
     }
 
     /// The number of the picture of an icon with sides of `side` device pixels. `icon` tells icons apart, `lines` is
-    /// the thickness of its lines in device pixels, or 0 to fill it.
-    pub fn icon(&mut self, icon: u32, path: &Path, scale: f32, side: u32, lines: f32) -> u32 {
+    /// the thickness of its lines in device pixels, or 0 to fill it by `rule`.
+    pub fn icon(
+        &mut self,
+        icon: u32,
+        path: &Path,
+        scale: f32,
+        side: u32,
+        lines: f32,
+        rule: FillRule,
+    ) -> u32 {
         let key = Key {
             glyph: icon,
             size: side,
             extra: lines.to_bits(),
             font: ICON,
-            shift: 0,
+            shift: u8::from(rule == FillRule::EvenOdd),
         };
         if let Some(n) = self.known(&key) {
             return n;
         }
-        let mask = self.tools.icon(path, scale, side, lines);
+        let mask = self.tools.icon(path, scale, side, lines, rule);
         self.add(key, Drawn::Mask(mask))
     }
 
@@ -258,10 +266,17 @@ impl Tools {
         Drawn::Mask(self.raster.mask(&self.path, &shift, FillRule::NonZero))
     }
 
-    fn icon(&mut self, path: &Path, scale: f32, side: u32, lines: f32) -> GlyphMask {
+    fn icon(
+        &mut self,
+        path: &Path,
+        scale: f32,
+        side: u32,
+        lines: f32,
+        rule: FillRule,
+    ) -> GlyphMask {
         let m = Affine::scale(scale, scale);
         if lines <= 0.0 {
-            return self.raster.mask(path, &m, FillRule::NonZero);
+            return self.raster.mask(path, &m, rule);
         }
         // Lines may reach a little beyond the canvas of the icon.
         let edge = 2;
@@ -271,20 +286,21 @@ impl Tools {
         let bounds = pixmap.bounds();
         let mut canvas = renderer.paint(&mut pixmap, bounds);
         canvas.transform(&Affine::translate(edge as f32, edge as f32));
-        paint_icon(&mut canvas, path, scale, lines, Color::WHITE);
+        paint_icon(&mut canvas, path, scale, lines, rule, Color::WHITE);
         drop(canvas);
         let alpha: Vec<u8> = pixmap.pixels().iter().map(|p| (p >> 24) as u8).collect();
         GlyphMask::new(-(edge as i32), -(edge as i32), all, all, &alpha).unwrap_or_default()
     }
 }
 
-/// Draws the lines of an icon, or fills it, `scale` times as large as its canvas. `lines` is how thick they are after
+/// Draws the lines of an icon, or fills it by `rule`, `scale` times as large as its canvas. `lines` is how thick they are after
 /// that.
 pub(crate) fn paint_icon(
     painter: &mut dyn Painter,
     path: &Path,
     scale: f32,
     lines: f32,
+    rule: FillRule,
     color: Color,
 ) {
     painter.save();
@@ -297,7 +313,7 @@ pub(crate) fn paint_icon(
         };
         painter.stroke_path(path, &stroke, &color.into());
     } else {
-        painter.fill_path(path, FillRule::NonZero, &color.into());
+        painter.fill_path(path, rule, &color.into());
     }
     painter.restore();
 }

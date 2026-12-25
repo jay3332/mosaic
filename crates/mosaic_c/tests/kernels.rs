@@ -9,7 +9,7 @@ use std::rc::Rc;
 use common::interp::expected;
 use common::show::show;
 use common::{End, Ran, difference, keep_source, run, setting, ways};
-use mosaic_base::{IndexVec, SourceMap, Span};
+use mosaic_base::{SourceMap, Span};
 use mosaic_check::Project;
 use mosaic_fuzz::rng::Rng;
 use mosaic_interp::platform::Memory;
@@ -17,8 +17,7 @@ use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{
-    Const, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Local, LocalId, Optimize, Program, Ty,
-    TyId, Verify,
+    Const, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Optimize, Program, Ty, TyId,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -253,16 +252,16 @@ struct Kernel {
     are_lists: Vec<bool>,
 }
 
-fn listed(params: &[T], ty: impl Fn(T) -> String) -> String {
+fn listed(params: &[T], name: impl Fn(usize, &'static str) -> String) -> String {
     params
         .iter()
         .enumerate()
-        .map(|(p, of)| format!("a{p}: {}", ty(*of)))
+        .map(|(p, of)| name(p, of.name()))
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// Functions on lanes, and for each one for single values, which the kernel is defined by here: only the lanes are looked at.
+/// Kernels, for each one the function with its version on lanes, and a call on lists. The definitions are wrong: only the lanes are looked at.
 fn source(make: &mut Make, count: usize) -> (String, Vec<Kernel>) {
     let mut out = String::from(
         "func mix(a: Lanes<int>, b: Lanes<int>) -> Lanes<int> {\nlet sum = a.wrapping_add(b)\nreturn sum.bit_xor(a.min(b))\n}\n",
@@ -276,20 +275,20 @@ fn source(make: &mut Make, count: usize) -> (String, Vec<Kernel>) {
         let body = make.lanes(ret, 3);
         let mut are_lists: Vec<bool> = make.params.iter().map(|_| make.rng.chance(75)).collect();
         are_lists[0] = true;
-        let zero = if ret == T::F32 { "0.0" } else { "0" };
-        _ = writeln!(
-            out,
-            "func simd{i}({}) -> Lanes<{}> = {body}",
-            listed(&make.params, |ty| format!("Lanes<{}>", ty.name())),
-            ret.name()
+        let params = &make.params;
+        let (lanes, heads, args) = (
+            listed(params, |p, ty| format!("a{p}: Lanes<{ty}>")),
+            listed(params, |p, ty| format!("a{p}: {ty}")),
+            listed(params, |p, _| format!("a{p}")),
         );
-        _ = writeln!(
+        let given = listed(params, |p, _| if are_lists[p] { "[]" } else { "0" }.into());
+        let name = ret.name();
+        _ = write!(
             out,
-            "func one{i}({}) -> {} = {zero}",
-            listed(&make.params, |ty| ty.name().into()),
-            ret.name()
+            "func simd{i}({lanes}) -> Lanes<{name}> = {body}\n\
+             kernel k{i}({heads}) -> {name} {{\n  reference = 0\n  impl simd = simd{i}({args})\n  verify sampled(1)\n}}\n\
+             func over{i}() -> List<{name}> = k{i}.over({given})\n"
         );
-        _ = writeln!(out, "func list{i}() -> List<{}> = []", ret.name());
         kernels.push(Kernel {
             params: make.params.clone(),
             are_lists,
@@ -298,66 +297,95 @@ fn source(make: &mut Make, count: usize) -> (String, Vec<Kernel>) {
     (out, kernels)
 }
 
-/// Makes a kernel of functions, and gives the function `over` for some lists. The checker doesn't know the item `kernel` yet.
-fn kernel(
-    program: &mut Program,
-    one: FuncId,
-    versions: &[(&str, FuncId)],
-    are_lists: &[bool],
-) -> (FuncId, FuncId) {
-    let func = program.funcs[one].clone();
-    let id = program.kernels.next_id();
-    let named = |name: &str| format!("{name}_{}", func.name).as_str().into();
-    let of = program.funcs.push(Func {
-        body: FuncBody::Kernel(id),
-        name: named("kernel"),
-        ..func.clone()
-    });
-    let impls = versions
-        .iter()
-        .map(|(name, f)| ((*name).into(), *f))
-        .collect();
-    program.kernels.push(mosaic_ir::Kernel {
-        func: of,
-        reference: one,
-        impls,
-        verify: Verify::Sampled(1),
-        keep: None,
-    });
-    let params: Vec<TyId> = (0..func.params)
-        .map(|p| func.locals[LocalId(p)].ty)
-        .collect();
-    let local = |ty| Local {
-        name: "x".into(),
-        ty,
-        mutable: false,
-        span: Span::default(),
-    };
-    let mut locals = IndexVec::new();
-    let kind = program.types.intern(Ty::Func {
-        is_async: false,
-        params: params.clone(),
-        ret: func.ret,
-    });
-    locals.push(local(kind));
-    for (ty, is_list) in params.iter().zip(are_lists) {
-        locals.push(local(if *is_list {
-            list_type(program, *ty)
-        } else {
-            *ty
-        }));
+fn find(program: &Program, name: &str) -> FuncId {
+    let mut all = program.funcs.iter_enumerated();
+    all.find(|(_, f)| f.name.as_str() == name)
+        .unwrap_or_else(|| panic!("no {name}"))
+        .0
+}
+
+/// A function that calls `over` of a kernel.
+struct Over {
+    /// The function.
+    like: FuncId,
+    /// The one that it calls.
+    func: FuncId,
+    args: Vec<Expr>,
+}
+
+impl Over {
+    fn of(program: &Program, name: &str) -> Self {
+        let like = find(program, name);
+        let FuncBody::Expr(body) = &program.funcs[like].body else {
+            panic!("{name} has no code");
+        };
+        let ExprKind::Call(func, _, args) = &body.kind else {
+            panic!("{name} calls nothing");
+        };
+        let of = &program.funcs[*func].body;
+        assert!(matches!(of, FuncBody::Intrinsic(name) if *name == "kernel.over"));
+        Self {
+            like,
+            func: *func,
+            args: args.clone(),
+        }
     }
-    let ret = list_type(program, func.ret);
-    let over = program.funcs.push(Func {
-        params: 1 + func.params,
-        locals,
-        ret,
-        defaults: Vec::new(),
-        name: named("over"),
-        body: FuncBody::Intrinsic("kernel.over".into()),
-        ..func
-    });
-    (of, over)
+
+    /// The function that defines the kernel.
+    fn reference(&self, program: &Program) -> FuncId {
+        let ExprKind::Closure(kernel, _) = self.args[0].kind else {
+            panic!("no kernel is given");
+        };
+        let FuncBody::Kernel(id) = program.funcs[kernel].body else {
+            panic!("this isn't a kernel");
+        };
+        program.kernels[id].reference
+    }
+
+    /// The type of the values that a parameter gets one after the other, and whether it gets a list.
+    fn item(&self, program: &Program, param: usize) -> (TyId, bool) {
+        let ty = self.args[1 + param].ty;
+        match program.types.get(ty) {
+            Ty::List(item) => (*item, true),
+            _ => (ty, false),
+        }
+    }
+
+    /// Adds a function with the same call for other values: a list of them for each parameter, which has one where all share it.
+    fn case(&self, program: &mut Program, numbers: &[Vec<Const>]) -> FuncId {
+        let mut args = vec![self.args[0].clone()];
+        for (p, numbers) in numbers.iter().enumerate() {
+            let (item, is_list) = self.item(program, p);
+            let mut items = numbers.iter().map(|n| constant(n, item));
+            args.push(match is_list {
+                true => new(ExprKind::List(items.collect()), self.args[1 + p].ty),
+                false => items.next().expect("one value"),
+            });
+        }
+        let ret = program.funcs[self.like].ret;
+        self.like_this(
+            program,
+            new(ExprKind::Call(self.func, Vec::new(), args), ret),
+        )
+    }
+
+    /// Adds a function without parameters that gives a list of such results.
+    fn like_this(&self, program: &mut Program, body: Expr) -> FuncId {
+        let like = program.funcs[self.like].clone();
+        program.funcs.push(Func {
+            name: format!("case{}", program.funcs.len()).as_str().into(),
+            body: FuncBody::Expr(body),
+            ..like
+        })
+    }
+}
+
+fn constant(number: &Const, ty: TyId) -> Expr {
+    new(ExprKind::Const(number.clone()), ty)
+}
+
+fn new(kind: ExprKind, ty: TyId) -> Expr {
+    Expr::new(kind, ty, Span::default())
 }
 
 fn checked(source: &str) -> Program {
@@ -382,29 +410,10 @@ fn checked(source: &str) -> Program {
     .expect("no endless types")
 }
 
-fn list_type(program: &mut Program, item: TyId) -> TyId {
-    program.types.intern(Ty::List(item))
-}
-
-/// Adds a function without parameters that calls another one.
-fn case(program: &mut Program, like: FuncId, func: FuncId, args: Vec<Expr>) -> FuncId {
-    let like = program.funcs[like].clone();
-    let call = Expr::new(
-        ExprKind::Call(func, Vec::new(), args),
-        like.ret,
-        Span::default(),
-    );
-    program.funcs.push(Func {
-        name: format!("case{}", program.funcs.len()).as_str().into(),
-        body: FuncBody::Expr(call),
-        ..like
-    })
-}
-
 /// Compares C with what is right in every way of building.
 fn compare(program: Program, source: &str, cases: &[FuncId], right: &[Option<Ran>]) -> usize {
     let mut count = 0;
-    for way in ways(8) {
+    for way in ways(9) {
         if way.name == "gcc checked" {
             continue; // the same loops as with -O2, which take long to compile
         }
@@ -444,14 +453,6 @@ fn random_kernels() {
                 ..OptOptions::release(Optimize::Speed)
             },
         );
-        let find = |program: &Program, name: String| {
-            program
-                .funcs
-                .iter_enumerated()
-                .find(|(_, f)| f.name.as_str() == name)
-                .expect("a function")
-                .0
-        };
         // The interpreter runs the version on lanes for as many of them as there are values.
         let mut lanes = Runtime::new(
             Rc::new(program.clone()),
@@ -460,32 +461,19 @@ fn random_kernels() {
         );
         let (mut cases, mut right) = (Vec::new(), Vec::new());
         for (i, Kernel { params, are_lists }) in kernels.iter().enumerate() {
-            let [simd, one, like] =
-                ["simd", "one", "list"].map(|name| find(&program, format!("{name}{i}")));
-            let (of, over) = kernel(&mut program, one, &[("simd", simd)], are_lists);
-            let new = |kind, ty| Expr::new(kind, ty, Span::default());
+            let simd = find(&program, &format!("simd{i}"));
+            let over = Over::of(&program, &format!("over{i}"));
             for count in [0, 1, 15, 16, 33, 32 + make.rng.below(70)] {
-                let kind = program.funcs[over].locals[LocalId(0)].ty;
-                let (mut args, mut values) = (
-                    vec![new(ExprKind::Closure(of, Vec::new()), kind)],
-                    Vec::new(),
-                );
-                for (p, ty) in params.iter().enumerate() {
-                    let item = program.funcs[one].locals[LocalId(p as u32)].ty;
-                    let numbers: Vec<Const> = (0..if are_lists[p] { count } else { 1 })
-                        .map(|_| make.number(*ty))
-                        .collect();
-                    values.push(Value::list(numbers.iter().map(value).collect()));
-                    let items: Vec<Expr> = numbers
-                        .into_iter()
-                        .map(|n| new(ExprKind::Const(n), item))
-                        .collect();
-                    args.push(match are_lists[p] {
-                        true => new(ExprKind::List(items), list_type(&mut program, item)),
-                        false => items[0].clone(),
-                    });
-                }
-                cases.push(case(&mut program, like, over, args));
+                let numbers: Vec<Vec<Const>> = (params.iter().zip(are_lists))
+                    .map(|(ty, is_list)| {
+                        let count = if *is_list { count } else { 1 };
+                        (0..count).map(|_| make.number(*ty)).collect()
+                    })
+                    .collect();
+                let mut values: Vec<Value> = (numbers.iter())
+                    .map(|numbers| Value::list(numbers.iter().map(value).collect()))
+                    .collect();
+                cases.push(over.case(&mut program, &numbers));
                 let mut result = Value::list(Vec::new());
                 if count > 0 {
                     result = lanes.call(simd, &mut values).expect("nothing stops it");
@@ -497,7 +485,7 @@ fn random_kernels() {
                 right.push(Some(
                     Ran {
                         printed: Vec::new(),
-                        end: End::Value(show(&program, program.funcs[like].ret, &result)),
+                        end: End::Value(show(&program, program.funcs[over.like].ret, &result)),
                     }
                     .comparable(),
                 ));
@@ -508,126 +496,63 @@ fn random_kernels() {
     println!("{done} calls");
 }
 
-/// The kernels of `examples/kernels.mos`, as functions.
-const EXAMPLES: &str = "
-func add_light(a: uint8, b: uint8) -> uint8 = uint8.clamped(int(a) + int(b))
-func add_light_simd(a: Lanes<uint8>, b: Lanes<uint8>) -> Lanes<uint8> = a.saturating_add(b)
-type Weight = int where self >= 0 && self <= 256
-func fade(a: uint8, b: uint8, t: Weight) -> uint8 {
-  let sum = int(a) * (256 - t) + int(b) * t
-  return uint8.clamped((sum + 128) >> 8)
+/// Calls of the kernels of `examples/kernels.mos` with lists in different places, and one of a kernel without a version on lanes.
+const CALLS: &str = "
+kernel plain(a: uint8, b: uint8, t: Weight) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl portable = uint8.clamped((int(a) * 256 + (int(b) - int(a)) * t + 128) >> 8)
+  verify sampled(1000)
 }
-func fade_portable(a: uint8, b: uint8, t: Weight) -> uint8 = uint8.clamped((int(a) * 256 + (int(b) - int(a)) * t + 128) >> 8)
-func fade_simd(a: Lanes<uint8>, b: Lanes<uint8>, t: Lanes<int>) -> Lanes<uint8> {
-  let from = a.to_int()
-  let change = b.to_int().wrapping_sub(from).wrapping_mul(t)
-  return from.shift_left(8).wrapping_add(change).wrapping_add(.all(128)).shift_right(8).to_uint8_clamped()
-}
-func some() -> List<uint8> = []
+func over0() -> List<uint8> = add_light.over([], [])
+func over1() -> List<uint8> = fade.over([], [], 128)
+func over2() -> List<uint8> = fade.over(0, [], [])
+func over3() -> List<uint8> = plain.over([], 0, [])
 ";
 
 /// Whatever version runs, with lists in every place and of every length: the result is that of the definition. Other counts stop the program.
 #[test]
 fn kernels_of_the_examples() {
+    let text = include_str!("../../../examples/kernels.mos").to_owned() + CALLS;
     let mut rng = Rng::new(7);
-    let mut program = opt(
-        checked(EXAMPLES),
-        &OptOptions {
-            keep_unused: true,
-            ..OptOptions::release(Optimize::Speed)
-        },
-    );
-    let find = |name: &str| {
-        program
-            .funcs
-            .iter_enumerated()
-            .find(|(_, f)| f.name.as_str() == name)
-            .expect("a function")
-            .0
+    let options = OptOptions {
+        keep_unused: true,
+        ..OptOptions::release(Optimize::Speed)
     };
-    let [light, light_simd, fade, fade_portable, fade_simd, like] = [
-        "add_light",
-        "add_light_simd",
-        "fade",
-        "fade_portable",
-        "fade_simd",
-        "some",
-    ]
-    .map(find);
-    let versions = [("portable", fade_portable), ("simd", fade_simd)];
-    let made = [
-        (
-            light,
-            kernel(&mut program, light, &[("simd", light_simd)], &[true, true]),
-            vec![true, true],
-        ),
-        (
-            fade,
-            kernel(&mut program, fade, &versions, &[true, true, false]),
-            vec![true, true, false],
-        ),
-        // The same kernel for other lists, and without a version on lanes.
-        (
-            fade,
-            kernel(&mut program, fade, &versions, &[false, true, true]),
-            vec![false, true, true],
-        ),
-        (
-            fade,
-            kernel(&mut program, fade, &versions[..1], &[true, false, true]),
-            vec![true, false, true],
-        ),
-    ];
-    let new = |kind, ty| Expr::new(kind, ty, Span::default());
+    let mut program = opt(checked(&text), &options);
     let (mut cases, mut right) = (Vec::new(), Vec::new());
-    for (one, (of, over), are_lists) in made {
+    for i in 0..4 {
+        let over = Over::of(&program, &format!("over{i}"));
+        let one = over.reference(&program);
+        // The last time, the lists have different lengths.
         for count in [0, 1, 15, 16, 17, 31, 47, 100, 200, usize::MAX] {
-            let kind = program.funcs[over].locals[LocalId(0)].ty;
-            let mut args = vec![new(ExprKind::Closure(of, Vec::new()), kind)];
-            let mut each = vec![Vec::new(); if count == usize::MAX { 0 } else { count }];
-            for (p, is_list) in are_lists.iter().enumerate() {
-                let item = program.funcs[one].locals[LocalId(p as u32)].ty;
-                let greatest = if p == 2 { 257 } else { 256 };
-                let count = match (count, *is_list) {
-                    (_, false) => 1,
-                    (usize::MAX, true) => 20 + p,
-                    (count, true) => count,
-                };
-                let items: Vec<Expr> = (0..count)
-                    .map(|_| {
-                        new(
-                            ExprKind::Const(Const::Int(rng.below(greatest) as i128)),
-                            item,
-                        )
-                    })
-                    .collect();
-                for (i, each) in each.iter_mut().enumerate() {
-                    each.push(items[if *is_list { i } else { 0 }].clone());
-                }
-                args.push(match is_list {
-                    true => new(ExprKind::List(items), list_type(&mut program, item)),
-                    false => items[0].clone(),
-                });
-            }
-            cases.push(case(&mut program, like, over, args));
-            let ret = program.funcs[like].ret;
-            let func = Func {
-                name: "right".into(),
-                ..program.funcs[like].clone()
-            };
-            let results = each
-                .into_iter()
-                .map(|args| {
-                    new(
-                        ExprKind::Call(one, Vec::new(), args),
-                        program.funcs[one].ret,
-                    )
+            let numbers: Vec<Vec<Const>> = (0..over.args.len() - 1)
+                .map(|p| {
+                    let count = match (count, over.item(&program, p).1) {
+                        (_, false) => 1,
+                        (usize::MAX, true) => 20 + p,
+                        (count, true) => count,
+                    };
+                    let greatest = if p == 2 { 257 } else { 256 };
+                    (0..count)
+                        .map(|_| Const::Int(rng.below(greatest) as i128))
+                        .collect()
                 })
                 .collect();
-            right.push(program.funcs.push(Func {
-                body: FuncBody::Expr(new(ExprKind::List(results), ret)),
-                ..func
-            }));
+            let call = |i: usize| {
+                let args = numbers.iter().enumerate().map(|(p, numbers)| {
+                    let (item, is_list) = over.item(&program, p);
+                    constant(&numbers[if is_list { i } else { 0 }], item)
+                });
+                let ret = program.funcs[one].ret;
+                new(ExprKind::Call(one, Vec::new(), args.collect()), ret)
+            };
+            let count = if count == usize::MAX { 0 } else { count };
+            let results = new(
+                ExprKind::List((0..count).map(call).collect()),
+                program.funcs[over.like].ret,
+            );
+            right.push(over.like_this(&mut program, results));
+            cases.push(over.case(&mut program, &numbers));
         }
     }
     let mut right = expected(&Rc::new(program.clone()), &right);
@@ -637,5 +562,5 @@ fn kernels_of_the_examples() {
         assert!(stops.is_some());
         right[at] = stops;
     }
-    compare(program, EXAMPLES, &cases, &right);
+    compare(program, &text, &cases, &right);
 }

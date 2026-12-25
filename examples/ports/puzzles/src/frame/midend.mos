@@ -1,0 +1,392 @@
+//! The frame that every game shares: the list of positions with undo and redo, game IDs, new
+//! games, solving, and the movement on the screen.
+
+import frame.puzzle.{Input, Params, Puzzle, Scene}
+import frame.random.{Random}
+import frame.settings.{Setting, read, written}
+
+export enum MoveKind {
+  case new_game
+  case move
+  case solve
+  case restart
+
+  /// Solving and restarting are not what the player did, so they don't move or flash.
+  computed is_special: bool = self != .move
+}
+
+/// A position with the move that led to it.
+export struct Turn<S> { position: S, kind: MoveKind = .new_game, move: string = "" }
+
+/// What the frame did with an input.
+export enum Effect {
+  case unused
+  case nothing
+  case changed
+}
+
+/// What a text without `:` and `#` stands for.
+export enum Meaning {
+  case params
+  case seed
+  case desc
+}
+
+export struct Midend<P: Params, S: Puzzle<P, U>, U> {
+  /// For the next game. `current` belongs to this one and can say more, such as how hard it was to
+  /// be made.
+  params: P
+  current: P
+  desc: string
+  /// What the puzzle was made from, if it was made here.
+  seed: string? = none
+  solution: string? = none
+
+  /// Every position since the start. The ones after `at` were undone.
+  turns: List<Turn<S>>
+  at: int = 0
+  hand: U
+  /// Letters without Control as shortcuts, such as `u` for undo.
+  one_key: bool = true
+
+  /// The position before, while the way to the next one is shown.
+  before: S? = none
+  forward: bool = true
+  motion: Duration = 0s
+  moved: Duration = 0s
+  flash: Duration = 0s
+  flashed: Duration = 0s
+
+  held: PointerButton? = none
+  /// The games before and after this one, each at most one, for undo over "new game". They are lists
+  /// because a struct can't hold itself.
+  earlier: List<Midend<P, S, U>> = []
+  later: List<Midend<P, S, U>> = []
+
+  computed position: S = turns[at].position
+  computed is_moving: bool = motion > 0s || flash > 0s
+  computed can_undo: bool = at > 0 || earlier.any(g => g.is_like(self))
+  computed can_redo: bool = at < turns.count - 1 || later.any(g => g.is_like(self))
+  computed can_restart: bool = at > 0
+  computed scene: Scene<S, U> =
+    Scene(hand: hand, before: before, forward: forward, moved: moved, flashed: flashed)
+
+  /// The ID that says what the first position is.
+  computed id: string = "${current.encoded(false)}:$desc"
+  /// The ID that says how the puzzle was made.
+  computed seed_id: string? = if let text = seed { "${current.encoded(true)}#$text" } else { none }
+
+  /// Undo over "new game" is only for a wrong key, so it doesn't change the parameters.
+  func is_like(other: Midend<P, S, U>) -> bool =
+    params.encoded(true) == other.params.encoded(true) && current.encoded(true) == other.current.encoded(true)
+
+  // ---- games
+
+  /// Leaves this game for a new one with `params`, or says why there can't be one: a description may
+  /// have brought parameters for which no puzzle can be made. Undo can bring this game back.
+  mutating func new_game(seed: string) -> string? {
+    if let fault = params.fault(true) { return fault }
+    stop_motion()
+    forget_undone()
+    let left = put_away()
+    self = made<P, S, U>(params, params, seed).with_choices_of(self)
+    earlier = [left]
+    return none
+  }
+
+  /// Opens a game by an ID: `8x8:…` with a description, `8x8de#…` with a seed, or parameters only,
+  /// for which `fresh` is the seed. Gives what is wrong with the ID, and changes nothing then.
+  mutating func open(id: string, fresh: string, alone: Meaning = .params) -> string? {
+    let colon = id.index_of(":") ?? id.count
+    let hash = id.index_of("#") ?? id.count
+    var head: string? = none
+    var desc_part: string? = none
+    var seed_part: string? = none
+    if colon < hash {
+      head = id.slice(0, colon)
+      desc_part = id.slice(colon + 1)
+    } else if hash < colon {
+      head = id.slice(0, hash)
+      seed_part = id.slice(hash + 1)
+    } else {
+      match alone {
+        case params => head = id
+        case seed => seed_part = id
+        case desc => desc_part = id
+      }
+    }
+
+    var next_params = params
+    var next_current = current
+    if let text = head {
+      // A description says little about how a puzzle is made, so the rest is what the player had. A
+      // seed has to mean the same for everybody.
+      next_current = (if desc_part != none { params } else { P.standard() }).decoded(text)
+      next_params = if desc_part == none && seed_part == none {
+        next_current
+      } else {
+        params.decoded(next_current.encoded(false))
+      }
+    }
+    if let fault = next_current.fault(desc_part == none) { return fault }
+    if let text = desc_part {
+      if let fault = S.desc_fault(next_current, text) { return fault }
+      self = opened<P, S, U>(next_params, next_current, text).with_choices_of(self)
+    } else {
+      self = made<P, S, U>(next_params, next_current, seed_part ?? fresh).with_choices_of(self)
+    }
+    return none
+  }
+
+  /// This game with the preferences of another one.
+  func with_choices_of(other: Midend<P, S, U>) -> Midend<P, S, U> = self.with(
+    hand: position.with_preferences(hand, other.position.preferences(other.hand)),
+    one_key: other.one_key,
+  )
+
+  /// A new hand for this game, with what a file or a game that was left has kept of the old one.
+  func new_hand(kept: string?) -> U {
+    let empty = turns[0].position.hand(seed ?? desc)
+    return if let text = kept { position.with_hand_text(empty, text) } else { empty }
+  }
+
+  /// This game as undo and redo bring it back later: a drag or a flash doesn't go on then.
+  func put_away() -> Midend<P, S, U> = self.with(
+    hand: new_hand(position.hand_text(hand)),
+    held: none,
+    flash: 0s,
+    flashed: 0s,
+    earlier: [],
+    later: [],
+  )
+
+  /// Goes back to the first position. That is a move, too, and undo takes it back.
+  mutating func restart() {
+    if at == 0 { return }
+    stop_motion()
+    push(Turn(position: turns[0].position, kind: .restart, move: desc))
+    flash = 0s
+    finish_move()
+  }
+
+  /// Solves the puzzle, or says why not.
+  mutating func solve() -> string? {
+    match turns[0].position.solve(position, solution) {
+      case error(why) => return why
+      case ok(move) {
+        let next = position.after(move) else { return "Solve operation failed" }
+        // A solution that is known may come from a file, and be wrong.
+        if solution != none && !next.is_solved() { return "Solve operation failed" }
+        stop_motion()
+        let from = position
+        push(Turn(position: next, kind: .solve, move: move))
+        show_way(from, .solve)
+        return none
+      }
+    }
+  }
+
+  // ---- undo and redo
+
+  mutating func undo() -> bool {
+    stop_motion()
+    if at > 0 {
+      let from = position
+      let kind = turns[at].kind
+      hand = from.let_go(hand, to: turns[at - 1].position)
+      at -= 1
+      forward = false
+      show_way(from, kind)
+      return true
+    }
+    let game = earlier.first else { return false }
+    if !game.is_like(self) { return false }
+    let left = put_away()
+    self = game.with_choices_of(self)
+    earlier = []
+    later = [left]
+    return true
+  }
+
+  mutating func redo() -> bool {
+    stop_motion()
+    if at < turns.count - 1 {
+      let from = position
+      hand = from.let_go(hand, to: turns[at + 1].position)
+      at += 1
+      forward = true
+      show_way(from, turns[at].kind)
+      return true
+    }
+    let game = later.first else { return false }
+    if !game.is_like(self) { return false }
+    let left = put_away()
+    self = game.with_choices_of(self)
+    later = []
+    earlier = [left]
+    return true
+  }
+
+  mutating func forget_undone() {
+    turns = turns.take(at + 1)
+    later = []
+  }
+
+  mutating func push(turn: Turn<S>) {
+    forget_undone()
+    hand = position.let_go(hand, to: turn.position)
+    turns.push(turn)
+    at += 1
+    forward = true
+  }
+
+  // ---- input
+
+  /// Hands an input to the game. A game relies on a press, then drags and then a release of the same
+  /// button, whatever the fingers really did.
+  mutating func press(input: Input) -> Effect {
+    match input {
+      case press(button, spot) {
+        if let other = held { play(.release(other, spot)) }
+        let effect = play(.press(button, spot))
+        held = button
+        return effect
+      }
+      case drag(_, spot) {
+        let button = held else { return .unused }
+        return play(.drag(button, spot))
+      }
+      case release(_, spot) {
+        let button = held else { return .unused }
+        let effect = play(.release(button, spot))
+        held = none
+        return effect
+      }
+      case _ => return play(input)
+    }
+  }
+
+  mutating func play(input: Input) -> Effect {
+    let (changed, reply) = position.press(hand, input)
+    hand = changed
+    match reply {
+      case unused => return .unused
+      case nothing => return .nothing
+      case hand => return .changed
+      case move(text) {
+        let next = position.after(text) else { panic("a game doesn't know its own move: $text") }
+        stop_motion()
+        let from = position
+        push(Turn(position: next, kind: .move, move: text))
+        show_way(from, .move)
+        return .changed
+      }
+    }
+  }
+
+  // ---- movement
+
+  /// Shows the way from a position to the one that is reached now, if the game wants it.
+  mutating func show_way(from: S, kind: MoveKind) {
+    let slow = !kind.is_special || (kind == .solve && S.about().solves_slowly)
+    before = from
+    moved = 0s
+    motion = if slow { from.motion(hand, to: position, forward: forward) } else { 0s }
+    if motion <= 0s { finish_move() }
+  }
+
+  /// The position is reached. A puzzle that is solved now flashes, except when it was solved by the
+  /// machine, or by undoing a restart.
+  mutating func finish_move() {
+    let later_kind = if forward { turns[at].kind } else { turns.get(at + 1)?.kind ?? .new_game }
+    if let from = before, !later_kind.is_special {
+      let length = from.flash(to: position)
+      if length > 0s {
+        flash = length
+        flashed = 0s
+      }
+    }
+    before = none
+    motion = 0s
+    moved = 0s
+  }
+
+  mutating func stop_motion() {
+    if before != none { finish_move() }
+  }
+
+  /// Time goes on for the movement and the flash.
+  mutating func tick(passed: Duration) {
+    if before != none {
+      moved += passed
+      if moved >= motion { finish_move() }
+    }
+    if flash > 0s {
+      flashed += passed
+      if flashed >= flash {
+        flash = 0s
+        flashed = 0s
+      }
+    }
+  }
+
+  // ---- preferences
+
+  computed preferences: List<Setting> =
+    [
+      Setting(name: "Keyboard shortcuts without Ctrl", value: .flag(one_key), word: "one-key-shortcuts"),
+    ].concat(position.preferences(hand))
+
+  mutating func prefer(settings: List<Setting>) {
+    one_key = settings[0].is_on
+    hand = position.with_preferences(hand, settings.drop(1))
+  }
+
+  func preferences_text() -> string = written(preferences)
+
+  /// Takes the preferences from their file, or says what is wrong with it.
+  mutating func read_preferences(text: string) -> string? {
+    match read(text, preferences) {
+      case ok(settings) => prefer(settings)
+      case error(e) => return e.message
+    }
+    return none
+  }
+}
+
+/// A new game from a seed.
+export func made<P: Params, S: Puzzle<P, U>, U>(params: P, current: P, seed: string) -> Midend<P, S, U> {
+  let puzzle = S.invent(current, Random.from(seed))
+  let first = S.start(current, puzzle.desc)
+  return Midend(
+    params: params,
+    current: current,
+    desc: puzzle.desc,
+    seed: seed,
+    solution: puzzle.solution,
+    turns: [Turn(position: first)],
+    hand: first.hand(seed),
+  )
+}
+
+/// A game from a description without fault.
+export func opened<P: Params, S: Puzzle<P, U>, U>(params: P, current: P, desc: string) -> Midend<P, S, U> {
+  let first = S.start(current, desc)
+  return Midend(
+    params: params,
+    current: current,
+    desc: desc,
+    turns: [Turn(position: first)],
+    hand: first.hand(desc),
+  )
+}
+
+/// A seed as the original makes it: fifteen digits, the first of them not 0. Each of `digits` is
+/// from 0 to 9, and the first below 9.
+export func seed_of(digits: List<int>) -> string = digits
+  .enumerated()
+  .map(d => {
+    let (i, digit) = d
+    return if i == 0 { "${digit + 1}" } else { "$digit" }
+  })
+  .join("")

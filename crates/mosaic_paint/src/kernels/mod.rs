@@ -4,6 +4,7 @@
 //! one of these tables, so a whole picture can be painted with each of them and compared.
 //!
 //! Pixels are premultiplied `0xAABBGGRR`: the bytes in memory are R, G, B, A on the little-endian processors Mosaic runs on.
+//! Red and blue are treated alike everywhere, so pixels may as well be `0xAARRGGBB` if all of those in a call are.
 
 mod scalar;
 #[cfg(any(
@@ -67,6 +68,16 @@ impl Blend {
 pub struct Ramp {
     /// Never empty when used. The first one also covers everything before it, and the last one everything after it.
     pub segments: Vec<Segment>,
+}
+
+impl Ramp {
+    /// Exchanges red and blue.
+    pub(crate) fn swap_rb(&mut self) {
+        for segment in &mut self.segments {
+            segment.base.swap(0, 2);
+            segment.slope.swap(0, 2);
+        }
+    }
 }
 
 /// Part of a [`Ramp`] on which the color changes at a constant rate.
@@ -169,7 +180,7 @@ pub struct Kernels {
     blend: unsafe fn(Blend, &mut [u32], &[u32]),
     mask_mul: unsafe fn(&mut [u8], &[u8]),
     mask_scale: unsafe fn(&mut [u8], u8),
-    swap_rb: unsafe fn(&mut [u32], &[u32]),
+    swap_rb: unsafe fn(&mut [u32]),
     halve: unsafe fn(&mut [u32], &[u32], &[u32]),
     linear: unsafe fn(&mut [f32], i32, f32, f32),
     radial: unsafe fn(&mut [f32], i32, &[f32; 4]),
@@ -340,9 +351,9 @@ impl Kernels {
         call!(self.mask_scale(dst, a));
     }
 
-    /// Copies a row, exchanging red and blue. Windows usually want B, G, R, A.
-    pub fn swap_rb(&self, dst: &mut [u32], src: &[u32]) {
-        call!(self.swap_rb(dst, src));
+    /// Exchanges red and blue. Windows usually want B, G, R, A.
+    pub fn swap_rb(&self, dst: &mut [u32]) {
+        call!(self.swap_rb(dst));
     }
 
     /// Averages squares of four pixels from two rows of twice the length.

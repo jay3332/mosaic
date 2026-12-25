@@ -328,11 +328,8 @@ impl<'p> Tracer<'p> {
         let mut all = Vec::with_capacity(yes.len());
         for (yes, no) in yes.into_iter().zip(no) {
             all.push(match (yes, no) {
-                (Some(yes), Some(no)) => match Value::select(&mut self.g, when, &yes, &no) {
-                    Ok(value) => Some(value),
-                    // Often nobody needs it any more. Whoever does finds nothing here.
-                    Err(_) => None,
-                },
+                // If that fails, nobody may need it any more. Whoever does finds nothing here.
+                (Some(yes), Some(no)) => Value::select(&mut self.g, when, &yes, &no).ok(),
                 (one, other) => one.or(other),
             });
         }

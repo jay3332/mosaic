@@ -3,6 +3,7 @@
 //! What is allowed here is what README.md promises. `MOSAIC_RANDOM=10000` takes that many of everything, and
 //! `--nocapture` shows how far they are off.
 
+mod orders;
 mod reference;
 
 use mosaic_paint::{
@@ -204,10 +205,10 @@ impl Drop for Differences {
 }
 
 /// The coverage of something, in levels of 255.
-fn alpha(renderer: &mut Renderer, draw: impl FnOnce(&mut dyn Painter)) -> Vec<f64> {
+fn alpha(renderer: &mut Renderer, draw: impl Fn(&mut dyn Painter)) -> Vec<f64> {
     let mut pixmap = Pixmap::new(WIDTH, HEIGHT);
     let all = pixmap.bounds();
-    draw(&mut renderer.paint(&mut pixmap, all));
+    orders::paint(renderer, &mut pixmap, all, draw);
     pixmap.pixels().iter().map(|p| f64::from(p >> 24)).collect()
 }
 
@@ -721,11 +722,10 @@ fn gradients() {
         let gradient = Gradient { shape, stops };
         let mut pixmap = Pixmap::new(WIDTH, HEIGHT);
         let area = pixmap.bounds();
-        {
-            let mut p = r.paint(&mut pixmap, area);
+        orders::paint(&mut r, &mut pixmap, area, |p| {
             p.transform(&m);
             p.fill_rrect(&everything(&m).into(), &(&gradient).into());
-        }
+        });
         let mut is = channels(&pixmap);
         for (i, is) in is.iter_mut().enumerate() {
             if near_jump[i % (W * H)] {
@@ -767,11 +767,10 @@ fn images() {
         let positions = centers(&m);
         let mut pixmap = Pixmap::new(WIDTH, HEIGHT);
         let area = pixmap.bounds();
-        {
-            let mut p = r.paint(&mut pixmap, area);
+        orders::paint(&mut r, &mut pixmap, area, |p| {
             p.transform(&m);
             p.image(&image, rect, 1.0);
-        }
+        });
         let is = channels(&pixmap);
         let right: Vec<f64> = (0..4 * W * H)
             .map(|i| {
@@ -811,16 +810,14 @@ fn blurred_backdrops() {
         let boxes: Vec<(Rect, Color)> = (0..6).map(|_| (random.rect(), random.color())).collect();
         let mut pixmap = Pixmap::new(WIDTH, HEIGHT);
         let area = pixmap.bounds();
-        {
-            let mut p = r.paint(&mut pixmap, area);
+        orders::paint(&mut r, &mut pixmap, area, |p| {
             boxes.iter().for_each(|(r, color)| p.fill_rect(*r, *color));
-        }
+        });
         let before = channels(&pixmap);
-        {
-            let mut p = r.paint(&mut pixmap, area);
+        orders::paint(&mut r, &mut pixmap, area, |p| {
             p.transform(&m);
             p.backdrop_blur(&shape, sigma);
-        }
+        });
         let is = channels(&pixmap);
         // The pixels of the shape's bounds are blurred, mirrored at their edges.
         let bounds = m.pixels(&shape.rect).intersect(&area);

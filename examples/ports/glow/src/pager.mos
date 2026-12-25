@@ -1,0 +1,140 @@
+//! A document on the screen: which lines of it can be seen, and what the keys do with it.
+
+import actions.{Action}
+import addresses.{folder_of, is_web}
+import blocks.{parse}
+import documents.{Document, without_front_matter}
+import layout.{Paper, laid_out, laid_out_code}
+import options.{Options}
+import pieces.{Line}
+import source.{base_of}
+
+/// Cells for the number of a line.
+export const number_width = 4
+/// How far `→` goes at once.
+const side_step = 6
+/// Room between the two columns of the help, and the least width for both.
+const least_width_for_columns = 61
+
+export struct Pager {
+  document: Document
+  /// The text as it was read.
+  body: string
+  options: Options
+  width: int = 80
+  height: int = 24
+  lines: List<Line> = []
+  /// The first line and the first cell on the screen.
+  top: int = 0
+  left: int = 0
+  shows_help: bool = false
+  /// Stands in the status line for a moment.
+  message: string? = none
+
+  computed shows_numbers: bool = document.is_code || options.shows_line_numbers
+
+  /// Rows for text: all but the status line and the help.
+  computed rows: int = max(height - 1 - help_height, 0)
+  computed help_height: int = if shows_help { help_lines().count + 2 } else { 0 }
+
+  computed last_top: int = max(lines.count - rows, 0)
+  /// Cells for text.
+  computed columns: int = max(width - (if shows_numbers { number_width } else { 0 }), 0)
+  computed last_left: int = max(lines.map(line => line.width).max() - columns, 0)
+
+  /// The lines on the screen, with their numbers from 1.
+  computed shown: List<(int, Line)> =
+    lines.slice(top, top + rows).enumerated().map(entry => (top + entry.0 + 1, entry.1))
+
+  /// How far down the end of the screen is, from 0 to 100.
+  computed percent: int = if last_top == 0 { 100 } else { rounded(100 * top, last_top) }
+
+  /// Lays the document out again, after something has changed.
+  mutating func lay_out() {
+    if document.is_code {
+      lines = laid_out_code(body, document.ending)
+    } else {
+      let widest = if options.width == 0 { 0 } else { max(min(options.width, columns), 1) }
+      let is_page = is_web(document.path)
+      let paper = Paper(
+        width: widest,
+        keeps_line_breaks: options.keeps_line_breaks,
+        base: if is_page { base_of(document.path) } else { folder_of(document.path) },
+      )
+      lines = laid_out(parse(without_front_matter(body)), paper)
+    }
+    scroll_to(top)
+    left = min(left, last_left)
+  }
+
+  mutating func resize(width: int, height: int) {
+    let has_new_width = width != self.width || lines.is_empty
+    self.width = width
+    self.height = height
+    if has_new_width { lay_out() } else { scroll_to(top) }
+  }
+
+  mutating func scroll_to(line: int) { top = clamp(line, 0, last_top) }
+
+  /// What a key does. Nothing for those that are for the whole program.
+  mutating func press(key: string) -> Action? {
+    match key {
+      case "k" | "up" => scroll_to(top - 1)
+      case "j" | "down" => scroll_to(top + 1)
+      case "b" | "pgup" => scroll_to(top - rows)
+      case "f" | "pgdown" | "space" => scroll_to(top + rows)
+      case "u" | "ctrl+u" => scroll_to(top - rows / 2)
+      case "d" | "ctrl+d" => scroll_to(top + rows / 2)
+      case "g" | "home" => scroll_to(0)
+      case "G" | "end" => scroll_to(last_top)
+      case "l" | "right" => left = min(left + side_step, last_left)
+      case "h" | "left" {
+        if left == 0 { return .close }
+        left = max(left - side_step, 0)
+      }
+      case "esc" | "delete" => return .close
+      case "c" => return .copy(body)
+      case "e" => return .edit(document)
+      case "r" => return .reload
+      case "?" {
+        shows_help = !shows_help
+        scroll_to(top)
+      }
+      case _ {}
+    }
+    return none
+  }
+
+  /// The lines of the help. In a narrow window its columns are below each other.
+  func help_lines() -> List<string> {
+    if width < least_width_for_columns {
+      // Their texts begin one cell further right in the first column.
+      return moving.concat(doing.map(line => "${line.slice(0, 8)} ${line.slice(8)}"))
+    }
+    return (0..<moving.count).map(i => moving[i].pad_end(29) + doing[i])
+  }
+}
+
+const moving = [
+  "k/↑      up",
+  "j/↓      down",
+  "b/pgup   page up",
+  "f/pgdn   page down",
+  "u        ½ page up",
+  "d        ½ page down",
+]
+const doing = [
+  "g/home  go to top",
+  "G/end   go to bottom",
+  "c       copy contents",
+  "e       edit this document",
+  "r       reload this document",
+  "esc     back to files",
+]
+
+/// A fraction as a whole number, and the even one when two are as near, as Go prints them.
+func rounded(part: int, whole: int) -> int {
+  let down = part / whole
+  let rest = 2 * (part % whole)
+  return if rest > whole || rest == whole && down % 2 == 1 { down + 1 } else { down }
+}

@@ -13,6 +13,7 @@ mod callable;
 mod cells;
 mod expr;
 mod intrinsics;
+mod locale;
 mod loops;
 mod ops;
 mod pattern;
@@ -21,13 +22,13 @@ mod services;
 mod tasks;
 mod unknown;
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
-    ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -266,6 +267,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// The languages of the program, once a function needs them.
+    languages: OnceCell<Rc<mosaic_locale::Languages>>,
 }
 
 impl<'p> Machine<'p> {
@@ -307,6 +310,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            languages: OnceCell::new(),
         }
     }
 

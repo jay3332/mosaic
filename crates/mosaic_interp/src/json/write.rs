@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::const_intrinsics::{color_hex, float_to_string};
+use mosaic_ir::const_intrinsics::{color_hex, float_to_string, float32_to_string};
 use mosaic_ir::{Program, Ty, TyId};
 
 use super::DEEPEST;
@@ -53,10 +53,10 @@ impl Writer<'_> {
             (Ty::Int(_) | Ty::Dim(_), Value::Int(value)) => self.display(value),
             (Ty::Int(_), Value::UInt64(value)) => self.display(value),
             (Ty::Float | Ty::Float32 | Ty::Dim(_), Value::Float(value)) => {
-                let text = if value.is_finite() {
-                    &float_to_string(*value)
-                } else {
-                    "null"
+                let text = match self.program.types.get(ty) {
+                    _ if !value.is_finite() => "null",
+                    Ty::Float32 => &float32_to_string(*value as f32),
+                    _ => &float_to_string(*value),
                 };
                 self.out.push_str(text);
             }

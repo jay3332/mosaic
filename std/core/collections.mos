@@ -199,6 +199,18 @@ export extend<T> List<T> {
   }
 }
 
+export extend<T> List<T> {
+  /// Puts several items at the position `at`, moving the ones from there on. Stops when `at` is outside `0..count`.
+  mutating func insert_all(items: List<T>, at: int) {
+    if at < 0 || at > count { panic("insert_all(at: $at) in a list of $count") }
+    self = if at == count { concat(items) } else { slice(0, at).concat(items).concat(slice(at)) }
+  }
+  /// Takes out the items from `from` up to but not including `to`. Positions outside the list are moved to its ends.
+  mutating func remove(from: int, to: int) {
+    if from < to { self = slice(0, from).concat(slice(to)) }
+  }
+}
+
 export extend<T: Equatable> List<T> {
   /// True when an item equals `item`.
   func contains(item: T) -> bool = any(x => x == item)

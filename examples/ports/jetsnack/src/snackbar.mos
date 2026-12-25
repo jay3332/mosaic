@@ -1,0 +1,58 @@
+// Translated from Jetsnack, `model/SnackbarManager.kt` and `ui/components/{Scaffold,Snackbar}.kt`, and changed.
+// Copyright 2020-2021 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Short messages at the bottom of a page, one after the other.
+
+export struct Message {
+  /// The same text can come twice, and is then shown twice.
+  id: int
+  text: string
+}
+
+/// Everybody can say something here.
+export service snackbar {
+  state messages: List<Message> = []
+  state last_id = 0
+
+  func show(text: string) {
+    last_id += 1
+    messages.push(Message(last_id, text))
+  }
+  /// The first message was there long enough.
+  func shown() { messages = messages.drop(1) }
+}
+
+export component Snackbar {
+  consume snackbar, clock
+
+  // Not wider than the message, because what is under a view can't be pressed
+  Box(align_self: .bottom, live: .polite) {
+    for message in snackbar.messages.take(1) key message.id {
+      Box(
+        pad: space.md,
+        enter: Transition(opacity: 0%, scale: 0.8, motion: ease_out(150ms)),
+        exit: Transition(opacity: 0%, motion: ease_out(75ms)),
+      ) {
+        // The library's toasts have one line, and these messages are longer
+        Text(
+          message.text,
+          max_width: 600px,
+          pad_x: space.xl,
+          pad_y: space.md,
+          radius: raw 24px,
+          background: if look.dark { color.surface_raised } else { color.surface },
+          border: color.line,
+          shadow: shadow.lg,
+          font: font.small,
+        )
+      }
+    }
+  }
+
+  watch snackbar.messages.first?.id {
+    if !snackbar.messages.is_empty {
+      await clock.sleep(4s)
+      snackbar.shown()
+    }
+  }
+}

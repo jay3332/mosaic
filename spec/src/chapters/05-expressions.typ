@@ -595,7 +595,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   table.header[Type][Text],
   [integers], [the digits, with `-` in front of negative ones],
   [`float`], [as below],
-  [`float32`], [that of the `float` with the same value: `0.1` becomes `0.10000000149011612`],
+  [`float32`], [as below, but with the digits for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float32`: `0.1`],
   [`px` `fr` `deg`], [the number as for `float`, then the unit: `16px`],
   [`Duration`], [the number of milliseconds as for `float`, then `ms`: `1500ms`],
   [`Ratio`], [as below, then `%`],
