@@ -9,7 +9,7 @@ mod attrs;
 mod component;
 mod element;
 mod events;
-mod facts;
+pub(super) mod facts;
 pub(crate) mod html;
 mod meaning;
 mod parts;

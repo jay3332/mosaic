@@ -176,6 +176,24 @@ impl Facts {
             asks_focus: AsksFocus::of(program),
         }
     }
+
+    /// Whether a code of a component can give another value later.
+    pub fn can_change(
+        &self,
+        program: &Program,
+        services: &Calls,
+        comp: CompId,
+        code: &Code,
+    ) -> bool {
+        let about = About {
+            program,
+            services,
+            varying: &self.varying,
+        };
+        let read = cells_of(program, code);
+        let changes = |id| about.changes(&self.moving, comp, id, &mut BitSet::new());
+        about.asks(code) || read.iter().map(CellId::new).any(changes)
+    }
 }
 
 /// The themes of the page, for light and dark.

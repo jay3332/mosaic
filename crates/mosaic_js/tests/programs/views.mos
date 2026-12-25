@@ -161,3 +161,46 @@ test "what is made of a token is another one in another theme" {
   view.find(.button, "Night").click()
   expect view.text.contains("32 32 64")
 }
+
+struct Lines { text: int = 1 }
+context lines: Lines = Lines(7)
+
+component Doubled {
+  property from: int
+  property twice: int = from * 2
+  Text("twice $twice")
+}
+component Set {
+  property size: int = lines.text
+  property next: int = size + 1
+  consume lines
+  Text("size $size next $next")
+}
+/// A default acts like a computed value as long as nobody gives another one: it follows the property or the context that it uses.
+component Followed {
+  state n = 1
+  Column {
+    Button("more", on click => n += 1)
+    Doubled(from: n)
+    Doubled(from: 3, twice: n)
+    Set()
+    provide lines = Lines(n * 10) {
+      Column {
+        Set()
+        Set(size: 3)
+        Set(next: n)
+      }
+    }
+  }
+}
+
+test "defaults follow what they use" {
+  let view = render Followed()
+  for line in ["twice 2", "twice 1", "size 7 next 8", "size 10 next 11", "size 3 next 4", "size 10 next 1"] {
+    expect view.text.contains(line)
+  }
+  view.find(.button, "more").click()
+  for line in ["twice 4", "twice 2", "size 7 next 8", "size 20 next 21", "size 3 next 4", "size 20 next 2"] {
+    expect view.text.contains(line)
+  }
+}
