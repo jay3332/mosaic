@@ -639,6 +639,18 @@ def site():
     return {**cases, **read_tap(*run(test, ROOT / "site", {"BROWSERS": "chromium"}))}
 
 
+def playground():
+    """Builds both modules of the playground, and tests them and its page in a browser."""
+    if wrong := packages_of_node(ROOT / "site"):
+        return {"(all)": f"left out: {wrong}"}
+    for more in ["--show"], []:
+        code, text = run(["node", "playground/build.mjs", *more])
+        if code != 0:
+            return {" ".join(["build", *more]): f"ended with {code}:\n{end_of(text)}"}
+    test = ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", *sorted(ROOT.glob("playground/test/*.test.mjs"))]
+    return {"build": "ok", **read_tap(*run(test, more={"NODE_PATH": str(ROOT / "site/node_modules")}))}
+
+
 def others(files):
     python = sys.executable
     yield format_of_rust(files)
@@ -688,6 +700,7 @@ def others(files):
     yield script("css", files, ["node", "tests/css/compare.js"])
     yield script("css of other views", files, ["node", "tests/css/other-views.js"])
     yield Part("site", files.key(), site)
+    yield Part("playground", files.key(), playground)
 
 
 # What comes out
