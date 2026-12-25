@@ -1,5 +1,6 @@
 //! What the code of a package exports, as far as that can be read there. Declarations can say more than there is.
 
+use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -15,6 +16,10 @@ pub(super) struct Code {
     text: String,
     /// What it exports, if it is a module and nothing comes from other packages.
     names: Option<HashSet<String>>,
+    /// Where `exports` stands in it, if it is no module.
+    exports: Vec<usize>,
+    /// The names in `, name =`, once somebody asks.
+    listed: OnceCell<HashSet<String>>,
 }
 
 /// Where something is that the declarations export.
@@ -47,10 +52,16 @@ impl Code {
         };
         let is_module = place.is_module() || has_export();
         let names = is_module.then(|| all_names(place, &text)).flatten();
+        let exports = match is_module {
+            true => Vec::new(),
+            false => places(&text),
+        };
         Some(Code {
             is_module,
             text,
             names,
+            exports,
+            listed: OnceCell::new(),
         })
     }
 
@@ -66,9 +77,9 @@ impl Code {
         if !self.is_module {
             // Whoever loads a file with `module.exports` only sees the names that can be read there without running it.
             // All of them are in the default export.
-            return if says_export(&self.text, name) {
+            return if says_export(&self.text, &self.exports, name) {
                 Found::Itself
-            } else if says_all(&self.text) {
+            } else if says_all(&self.text, &self.exports) {
                 Found::Nowhere
             } else if self.text.contains("__esModule") {
                 Found::Itself
@@ -78,7 +89,16 @@ impl Code {
         }
         match &self.names {
             None => Found::Itself,
-            Some(names) if names.contains(name) || is_in_list(&self.text, name) => Found::Itself,
+            Some(names) if names.contains(name) => Found::Itself,
+            // In case that `declared` has lost its way.
+            Some(_)
+                if self
+                    .listed
+                    .get_or_init(|| listed(&self.text))
+                    .contains(name) =>
+            {
+                Found::Itself
+            }
             Some(names) if !has_default && names.contains("default") => Found::InDefault,
             Some(_) => Found::Nowhere,
         }
@@ -273,29 +293,34 @@ fn declared(text: &str, names: &mut HashSet<String>) {
     }
 }
 
-/// `, name =`, in case that `declared` has lost its way.
-fn is_in_list(text: &str, name: &str) -> bool {
-    text.match_indices(name).any(|(at, _)| {
-        text[..at].trim_end().ends_with(',')
-            && text[at + name.len()..]
-                .trim_start()
-                .strip_prefix('=')
-                .is_some_and(|rest| !rest.starts_with(['=', '>']))
-    })
+/// All names in `, name =`.
+fn listed(text: &str) -> HashSet<String> {
+    let names = text.match_indices(',').filter_map(|(at, _)| {
+        let mut rest = text[at + 1..].trim_start();
+        let name = word(&mut rest);
+        let is_set = rest
+            .trim_start()
+            .strip_prefix('=')
+            .is_some_and(|rest| !rest.starts_with(['=', '>']));
+        (is_set && !name.is_empty()).then(|| name.to_owned())
+    });
+    names.collect()
+}
+
+/// Where the word `exports` stands.
+fn places(text: &str) -> Vec<usize> {
+    let all = text.match_indices("exports").map(|(at, _)| at);
+    all.filter(|at| !text[..*at].ends_with(is_part)).collect()
 }
 
 /// Whether code without `export` says that it exports a name, in one of the ways that Node and other tools look for:
 /// `exports.name =`, `exports["name"] =`, `defineProperty(exports, "name"`, and `module.exports = { name, other: value }`.
-fn says_export(text: &str, name: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+fn says_export(text: &str, exports: &[usize], name: &str) -> bool {
     let is_set = |rest: &str| {
         let rest = rest.trim_start();
         rest.starts_with('=') && !rest.starts_with("==")
     };
-    for (at, _) in text.match_indices("exports") {
-        if text[..at].ends_with(is_part) {
-            continue;
-        }
+    for &at in exports {
         let rest = &text[at + "exports".len()..];
         let is_there = if let Some(rest) = rest.strip_prefix('.') {
             rest.strip_prefix(name).is_some_and(is_set)
@@ -325,13 +350,10 @@ fn says_export(text: &str, name: &str) -> bool {
 }
 
 /// Whether code without `export` only has things like `exports.name = …`, so that there is nothing else.
-fn says_all(text: &str) -> bool {
+fn says_all(text: &str, exports: &[usize]) -> bool {
     let mut has_any = false;
-    for (at, word) in text.match_indices("exports") {
-        if text[..at].ends_with(is_part) {
-            continue;
-        }
-        let rest = &text[at + word.len()..];
+    for &at in exports {
+        let rest = &text[at + "exports".len()..];
         let is_name = |text: &str| text.starts_with(is_part);
         let is_field = rest.strip_prefix('.').is_some_and(is_name);
         let is_defined = rest.strip_prefix(',').is_some_and(|rest| {
@@ -429,6 +451,7 @@ mod tests {
 
     #[test]
     fn code_that_says_all() {
+        let says_all = |text: &str| super::says_all(text, &places(text));
         assert!(says_all("exports.a = exports.b = void 0; exports.a = 1"));
         assert!(says_all(
             "Object.defineProperty(exports, '__esModule', {}); exports.a = 1"
@@ -446,7 +469,7 @@ mod tests {
     /// What `Object.keys(await import(…))` says in Node.
     #[test]
     fn exports_without_export() {
-        let has = |text: &str, name: &str| says_export(text, name);
+        let has = |text: &str, name: &str| says_export(text, &places(text), name);
         assert!(has("exports.add = add;", "add"));
         assert!(has("module.exports.add=add", "add"));
         assert!(has("exports['add'] = 1", "add"));
