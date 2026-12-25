@@ -120,7 +120,7 @@ Each line has everything of the lines before it, except where it says *instead*.
 
 By crate, in kB with brotli, each by itself: `mosaic_check` 483, the library of Rust 329, `mosaic_syntax` 161, `mosaic_ir` 77, `mosaic_solver` 33, `mosaic_shader` 26, `mosaic_locale` 21, the others 36, and 236 of data, most of which is the text of the library. `node playground/build.mjs --parts` says it.
 
-**What would help next**, in this order: `opt-level` z for `mosaic_check` too, about 60 kB in the night, with checks that take a third longer. Or a smaller text of the library, which is most of the data: parts that few programs use, such as charts, could come when a program names them.
+**What would help next**, in this order: `opt-level` z for `mosaic_check` too, 70 kB in the table above, with checks that take a third longer. Or a smaller text of the library, which is most of the data: parts that few programs use, such as charts, could come when a program names them.
 
 **The board has decided for `opt-level = "s"`.** What is used is smaller and nearly as fast: s only for what runs with every key, and z for the rest.
 
