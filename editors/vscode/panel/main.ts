@@ -120,10 +120,13 @@ async function update(): Promise<void> {
 }
 
 async function show(stage: Stage, { files, packages }: Program, wanted: ReturnType<typeof options>): Promise<Awaited<ReturnType<Stage['show']>>> {
-  const answer = await stage.show(files, { ...wanted, packages });
-  if (!answer || !('reason' in answer) || !(wanted.theme || wanted.locale || wanted.with)) return answer;
-  // Something was chosen for another package, and this one doesn't have it.
-  return stage.show(files, { ...wanted, packages, theme: undefined, locale: undefined, with: undefined });
+  try {
+    return await stage.show(files, { ...wanted, packages });
+  } catch (error) {
+    // Something was chosen for another package, and this one doesn't have it.
+    if (kindOf(error) !== 'question' || !(wanted.theme || wanted.with)) throw error;
+    return stage.show(files, { ...wanted, packages, theme: undefined, with: undefined });
+  }
 }
 
 const kindOf = (error: unknown): string | undefined => (error as { kind?: string } | undefined)?.kind;
@@ -444,6 +447,8 @@ document.addEventListener('keyup', event => {
   void markAt(undefined);
 });
 window.addEventListener('blur', () => void markAt(undefined));
+document.addEventListener('keydown', ({ key }) => key === 'Tab' && view.classList.add('with-keys'), { capture: true });
+document.addEventListener('pointerdown', () => view.classList.remove('with-keys'), { capture: true });
 // What the program has used is no shortcut of the editor.
 frame.addEventListener('keydown', event => event.defaultPrevented && event.stopPropagation());
 

@@ -275,13 +275,13 @@ test('everything can be done with the keyboard, in 300 px', options, async () =>
   assert.notEqual(await page.evaluate(() => document.activeElement.localName), 'textarea');
 });
 
-const CARD = `import std.ui
-
-theme Wood {
-  color.accent = #0a5f7a
+const CARD = `/// How it feels.
+export enum Size {
+  case small
+  case large
 }
 
-enum Size { small, large }
+theme Wood { color { accent = #0a5f7a } }
 
 component Row {
   property name: string
@@ -291,14 +291,14 @@ component Row {
 export component Card {
   property title: string
   property count: int = 1
-  property loud = false
+  property loud: bool = false
   property size: Size = .small
-  property on_done: (() -> void)? = null
+  property done: (string) -> void = name => print(name)
   state pressed = 0
   Column {
     Box(width: 200px, height: 50px, background: raw #ff0000)
     Row(name: title)
-    Button(on click { pressed += 1; print("$title $count $loud $size, pressed $pressed") }, width: 200px, height: 50px) { "Press" }
+    Button(on click { pressed += 1; print("$title $count $loud \${size == .large}, pressed $pressed") }, width: 200px, height: 50px) { "Press" }
   }
 }
 `;
@@ -314,14 +314,14 @@ test('properties and theme can be chosen, and the program goes on', options, asy
   const box = await page.locator('#window').boundingBox();
   const press = () => page.mouse.click(box.x + 20, box.y + 90);
   await press();
-  await printed('1 false small, pressed 1');
-  await form.getByLabel('title').fill('Tea');
-  await form.getByLabel('count').fill('7');
-  await form.getByLabel('loud').check();
-  await form.getByLabel('size').selectOption('large');
+  await printed('1 false false, pressed 1');
+  await form.getByLabel('title', { exact: true }).fill('Tea');
+  await form.getByLabel('count', { exact: true }).fill('7');
+  await form.getByLabel('loud', { exact: true }).check();
+  await form.getByLabel('size', { exact: true }).selectOption('large');
   await page.waitForTimeout(500);
   await press();
-  await printed('Tea 7 true large, pressed 2');
+  await printed('Tea 7 true true, pressed 2');
   const { chosen } = (await heard('choose')).at(-1);
   assert.deepEqual(chosen, { isOpen: true, props: { 'main.Card': { title: 'Tea', count: 7, loud: true, size: 'large' } } });
   // Back to what the component says.
@@ -329,7 +329,7 @@ test('properties and theme can be chosen, and the program goes on', options, asy
   await page.waitForTimeout(500);
   assert.equal(await form.getByLabel('count', { exact: true }).inputValue(), '1');
   assert.equal(await page.evaluate(() => document.activeElement.type), 'number');
-  await form.getByLabel('Theme').selectOption('Wood');
+  await form.getByLabel('Theme', { exact: true }).selectOption('Wood');
   await until(() => heard.findLast(({ type }) => type === 'choose').chosen.theme === 'Wood');
   // Another package has no such theme, and is shown with its own.
   await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
@@ -349,10 +349,10 @@ test('a view leads to its line with Alt, and is marked before', options, async (
   assert.deepEqual(await mark.boundingBox(), { x: box.x, y: box.y, width: 200, height: 50 });
   await page.mouse.click(box.x + 20, box.y + 20);
   const { place } = await next('goto');
-  assert.deepEqual([place.file, place.line, CARD.slice(place.from, place.from + 4)], ['main.mos', 22, 'Box(']);
+  assert.deepEqual([place.file, place.line, CARD.slice(place.from, place.from + 4)], ['main.mos', CARD.split('\n').findIndex(line => line.includes('Box(')) + 1, 'Box(']);
   // The program doesn't hear of it.
   await page.mouse.click(box.x + 20, box.y + 90);
-  assert.equal((await next('goto')).place.line, 24);
+  assert.match(CARD.split('\n')[(await next('goto')).place.line - 1], /Button/);
   await page.keyboard.up('Alt');
   await mark.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#printed').isVisible(), false);
@@ -360,7 +360,7 @@ test('a view leads to its line with Alt, and is marked before', options, async (
   await printed('pressed 1');
   // The same with the keyboard, for the view that has the focus.
   await page.keyboard.press('Alt+Enter');
-  assert.equal((await next('goto')).place.line, 24);
+  assert.match(CARD.split('\n')[(await next('goto')).place.line - 1], /Button/);
 });
 
 test('the panel says who plays services', options, async () => {
@@ -371,9 +371,13 @@ service Rainy for weather { func now() -> string = "rainy" }
 export component Sky {
   consume weather
   consume http
-  async computed page = await http.get("https://example.com/sky")
+  async computed page = http.get("https://example.com/sky")
   mount { print(weather.now()) }
-  match page { .ok => "There", .error => "Failed", .loading => "Loading" }
+  match page {
+    case .loading => "Loading"
+    case .ready => "There"
+    case .failed => "Failed"
+  }
 }
 ` });
   await printed('sunny');

@@ -2,6 +2,9 @@ import type { Choices, Prop } from '../../../playground/compiler/index.js';
 import type { Chosen } from '../src/messages';
 import { fill, make } from './dom';
 
+/** Themes of the library. A program that has none of its own has nothing to choose. */
+const PLAIN = ['BaseDark', 'TerminalTheme', 'TerminalThemeDark'];
+
 interface Row {
   readonly control: HTMLInputElement | HTMLSelectElement;
   readonly reset?: HTMLButtonElement;
@@ -29,7 +32,8 @@ export class ChoicesForm {
     this.#component = component ?? '';
     // Nobody can write a function.
     const props = choices.props.filter(prop => prop.value !== undefined);
-    const { themes, languages, services } = choices;
+    const { languages, services } = choices;
+    const themes = choices.themes.filter(theme => !PLAIN.includes(theme));
     const made = JSON.stringify([component, themes, languages, services, props.map(({ name, type, kind, options }) => [name, type, kind, options])]);
     if (made !== this.#made) {
       this.#made = made;
@@ -39,7 +43,7 @@ export class ChoicesForm {
       if (themes.length > 1) this.#addList('theme', 'Theme', 'As the app says', themes, theme => ({ theme }));
       if (languages.length > 1) this.#addList('locale', 'Language', 'As the editor', languages, locale => ({ locale }));
       for (const { name, by } of services) {
-        this.#addList(`with ${name}`, name, 'Nobody answers', by, player => ({ with: changed(this.#chosen.with, name, player) }));
+        this.#addList(`with ${name}`, name, 'Not chosen', by, player => ({ with: changed(this.#chosen.with, name, player) }));
       }
     }
     for (const prop of props) this.#setProp(prop, wrong.find(({ name }) => name === prop.name)?.why);
@@ -52,6 +56,7 @@ export class ChoicesForm {
   #add(key: string, name: string, about: string, row: Row): void {
     this.#rows.set(key, row);
     row.control.title = about;
+    row.control.ariaLabel = name;
     this.#form.append(make('label', {}, make('span', { title: about }, name), row.control), row.reset ?? make('span'));
   }
 
@@ -97,11 +102,13 @@ export class ChoicesForm {
     this.#add(`prop ${name}`, name, `${name}: ${type}`, { control, reset });
   }
 
-  #setProp({ name, kind, value, is_given, is_made_up }: Prop, why: string | undefined): void {
+  /** @param why Why it couldn't have the value that was chosen. */
+  #setProp({ name, kind, type, value, is_given, is_made_up }: Prop, why: string | undefined): void {
     const { control, reset } = this.#rows.get(`prop ${name}`) ?? {};
     if (!control || !reset) return;
-    reset.classList.toggle('unused', !is_given);
-    reset.disabled = !is_given;
+    const isChosen = !!is_given || why !== undefined;
+    reset.classList.toggle('unused', !isChosen);
+    reset.disabled = !isChosen;
     control.classList.toggle('made-up', !!is_made_up);
     // Somebody is writing there, and `1.` is no worse than `1`.
     if (control !== document.activeElement || kind === 'case' || kind === 'bool' || !is_given) {
@@ -109,9 +116,8 @@ export class ChoicesForm {
       else control.value = kind === 'json' ? JSON.stringify(value) : String(value ?? '');
       control.ariaInvalid = 'false';
     }
-    if (why === undefined) return;
-    control.ariaInvalid = 'true';
-    control.title = why;
+    control.title = why ?? `${name}: ${type}`;
+    if (why !== undefined) control.ariaInvalid = 'true';
   }
 }
 
