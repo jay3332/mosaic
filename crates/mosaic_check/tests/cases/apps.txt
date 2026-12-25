@@ -97,7 +97,7 @@ app Small {
 >>   fix (likely): use `com.exa-mple`: 4:8 `"com.exa mple"` -> `"com.exa-mple"`
 >> app.setting 5:11 `random_title`: `random_title` prints, so a setting can't use it
 >>   note: constants are evaluated while compiling
->> app.setting 6:13 `3`: this is an `int`, and a `string` is expected
+>> type.mismatch 6:13 `3`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:13 `3` -> `"3"`
 >> type.unknown_implied 7:15 `perfect`: `Fidelity` has nothing named `.perfect`
 >>   note: it has `.balanced`, `.exact` and `.native`
