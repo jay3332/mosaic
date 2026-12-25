@@ -214,7 +214,7 @@
     [`Sticky`], [enum], [`off`, `top`, `bottom`, `start`, `end`],
     [`Stop`], [struct], [`color: Color`, `at: Ratio`],
     [`TextAlign`], [enum], [`start`, `center`, `end`, `justify`],
-    [`Tracks`], [enum], [`count(int)`, `fitting(min: px, most: int)`, `list(List<Extent>)`, `filling(min: px, most: int)`],
+    [`Tracks`], [enum], [`count(int)`, `fit(min: px, most: int = 0)`, `list(List<Extent>)`, `fill(min: px, most: int = 0)`],
     [`Transition`], [struct], [`opacity: Ratio = 100%`, `offset_x: px = 0px`, `offset_y: px = 0px`, `scale: float = 1.0`, `rotate: deg = 0deg`, `collapse: bool = false`, `motion: Motion? = none`, `delay: Duration = 0ms`, `repeats: Repeat = .once`, `with_parent: bool = false`],
     [`Tristate`], [enum], [`unset`, `off`, `on`, `mixed`],
     [`Wheel`], [struct], [`delta: Point`, `modifiers: Modifiers = Modifiers()`],

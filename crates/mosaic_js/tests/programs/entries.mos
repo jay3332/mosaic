@@ -39,6 +39,7 @@ component App {
       label: "Folders",
       items: [TreeItem(id: "x", title: "Letters"), TreeItem(id: "y", title: "Pictures")],
       chosen: bind some,
+      on select(_) {},
     )
     Column(role: .menu, label: "Look", focus_group: .vertical) {
       Row(role: .menu_item, label: "Rename", focusable: true, on click {}) { Text("Rename") }

@@ -71,9 +71,9 @@ type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
-const HELPERS: [&str; 17] = [
+const HELPERS: [&str; 16] = [
     "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
-    "--in", "--line", "--nx", "--xx", "--ny", "--xy", "--cg",
+    "--in", "--line", "--nx", "--xx", "--ny", "--xy",
 ];
 
 pub(crate) struct Cascade<'w, 'a, 'p> {
@@ -241,14 +241,19 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             outer: C::NONE,
         };
         let mut contexts: Vec<Context> = Vec::new();
+        // Calls of a component can be in the same view. Twice the same conditions would be for two contexts, and no rule is.
         let mut add = |new: Context| {
             let same = |old: &&mut Context| {
-                (old.place, old.classes) == (new.place, new.classes)
-                    && old.changes.is_empty()
-                    && new.changes.is_empty()
+                (old.place, old.classes, &old.changes) == (new.place, new.classes, &new.changes)
             };
             match contexts.iter_mut().find(same) {
-                Some(old) => old.parents.extend(new.parents),
+                Some(old) => {
+                    for parent in new.parents {
+                        if !old.parents.contains(&parent) {
+                            old.parents.push(parent);
+                        }
+                    }
+                }
                 None => contexts.push(new),
             }
         };
