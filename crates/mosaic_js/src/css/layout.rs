@@ -653,8 +653,14 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
             }
         }
         look.add(C::AM.when(matches!(align, Align::Start | Align::End)));
-        look.set("--ax", x);
-        look.set("--ay", y);
+        // Nobody can scroll to what is before the start of the content.
+        let within = |word| match word {
+            "center" if state.in_scroll => "safe center",
+            "end" if state.in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
     if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {

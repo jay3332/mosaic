@@ -12,10 +12,13 @@ use super::form::{
 };
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
+use super::rules::{Classes, Place};
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{Beside, Marker, Set, When, choices, sets};
+
+type C = Classes;
 
 /// A view in another one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -587,6 +590,13 @@ impl<'a, 'p> Web<'a, 'p> {
             }
         }
         kinds
+    }
+
+    /// Whether a view with this place is directly in a `Scroll`, and not in a column that stands for what holds the children of one.
+    pub fn is_in_scroll(&self, view: ViewId, place: Place) -> bool {
+        let is_scroll = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Scroll);
+        let is_content = place.parent.has(C::X) || place.parent.has(C::Y);
+        is_content && self.around(self.node(view)).iter().any(is_scroll)
     }
 
     /// Whether a view can have `clip`.

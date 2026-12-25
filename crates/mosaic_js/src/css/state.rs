@@ -182,6 +182,8 @@ pub(crate) struct State<'a, 'p> {
     /// Whether a child can be cut short if this view stretches it.
     pub children_cut_stretched: bool,
     pub place: Place,
+    /// Whether the view is directly in a `Scroll`.
+    pub in_scroll: bool,
 }
 
 impl<'a, 'p> State<'a, 'p> {
@@ -193,6 +195,7 @@ impl<'a, 'p> State<'a, 'p> {
             children_fill_y: false,
             children_cut_stretched: false,
             place: Place::default(),
+            in_scroll: false,
         }
     }
 

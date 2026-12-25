@@ -201,6 +201,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 state.place = places[place];
             }
         }
+        state.in_scroll = self.web.is_in_scroll(view, state.place);
         let setting = &self.settings[&self.web.node(view)];
         let mut looks = if kind == NodeKind::Span {
             vec![Look::default()]

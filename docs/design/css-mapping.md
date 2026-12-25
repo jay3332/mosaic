@@ -649,4 +649,4 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
   - Where the content of a `Scroll` scrolls itself and has padding: a width of `100%` with `aspect` is that without the padding.
 
 **Older versions.** The browsers of the last two years (since Chrome 131, Firefox 133, Safari 18.2) have everything that the style sheet uses except `field-sizing`, which came with Firefox 152 and Safari 26.2. Before, a script has to set the height of a `<textarea>` to that of its text: `scrollHeight` minus the padding, after setting it to `auto`.
-In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify` do nothing.
+In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify`, and of `align_self` in a `Scroll`, do nothing.
