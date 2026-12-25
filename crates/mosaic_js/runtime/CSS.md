@@ -225,6 +225,7 @@ Safari on phones uses `:active` only on pages that listen to `touchstart`, so a 
 | `enter` with `with_parent`, or one that repeats | `animation: a .12s cubic-bezier(…) [delay] backwards` with `@keyframes a{0%{opacity:0;transform:…}}`; repeating `a 1s linear infinite`, with `alternate` for `.back_and_forth`. In `@media(prefers-reduced-motion:no-preference)`; under `reduce` one that has only the opacity, if it changes and doesn't repeat |
 | `enter` with `with_parent` and `collapse` | the same with `height: 0` (or `width`, in a `Row`), `padding`, `border-width` and `overflow: clip` in the keyframes, in `@supports(interpolate-size:allow-keywords)` |
 | `exit` with `with_parent` | `el._exit`, and the attribute `data-leave` |
+| `exit` that depends on something | `el._goes = () => { el._exit = … }`. The generated code calls it at the start and when something in it has changed, and the runtime once more when the view leaves. Properties of the component that the view is in are still those of its last update then, which isn't right yet: the call around it isn't looked at again |
 | `shared` | `gone(b, shareView(el, name, motion))` |
 
 `@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}` belongs into the sheet of every program with `animate`. The runtime looks at it for everything that it plays.

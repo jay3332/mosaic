@@ -51,12 +51,20 @@ impl Drawer<'_> {
             return;
         }
         let (first, last) = (e.left, e.right - 1);
-        let near = self.is_free(first, e.top, e.bottom) && !self.is_other(first, first - 1, &e);
+        // Half of a small box, such as that of a `Checkbox`, whose other half a mark would take away.
+        let is_half = |x: i32, letter: char| {
+            let cell = self.grid.get(x, e.top);
+            height == 1 && cell.is_some_and(|cell| cell.text == letter as u32)
+        };
+        let near = self.is_free(first, e.top, e.bottom)
+            && !is_half(first, '▐')
+            && !self.is_other(first, first - 1, &e);
         if !near {
             return self.tint_box(area, color);
         }
         let far = width <= NARROW
             && self.is_free(last, e.top, e.bottom)
+            && !is_half(last, '▌')
             && !self.is_other(last, last + 1, &e);
         for (on, x, letter) in [(near, first, '▌'), (far, last, '▐')] {
             for y in e.top..e.bottom {
