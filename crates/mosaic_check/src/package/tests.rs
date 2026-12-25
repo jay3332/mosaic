@@ -391,6 +391,37 @@ fn files_that_are_not_text() {
     assert_eq!(modules(&loaded.project), ["app.mos"]);
 }
 
+/// What imports from such a file says nothing about it: the file has its own error.
+#[test]
+fn imports_from_files_that_are_not_text() {
+    let folder = Folder::new("bytes-imported");
+    folder.package("cards", "1.0.0", "");
+    folder.package(
+        "app",
+        "1.0.0",
+        "dependencies.cards = { path = \"../cards\" }",
+    );
+    let bad = b"export const a: int = 1 // \xff\n";
+    fs::write(folder.at("app/src/bad.mos"), bad).unwrap();
+    fs::write(folder.at("cards/src/row.mos"), bad).unwrap();
+    let write = |text: &str| fs::write(folder.at("app/src/app.mos"), text).unwrap();
+    write(
+        "import bad\nimport bad.{a}\nimport cards.row.{a as b}\n\nfunc main() { print(\"${a + b + bad.a}\") }\n",
+    );
+    let loaded = folder.load("app");
+    let found = codes(&loaded);
+    assert!(
+        found.iter().all(|(code, _)| *code == "syntax.encoding"),
+        "{found:?}"
+    );
+    assert_eq!(found.len(), 2);
+    assert_eq!(crate::check(&loaded.project).diagnostics, []);
+
+    write("import worse.{a}\n\nfunc main() { print(\"${a}\") }\n");
+    let checked = crate::check(&folder.load("app").project);
+    assert_eq!(checked.diagnostics[0].code, "import.unknown_module");
+}
+
 #[test]
 fn languages_are_those_of_the_files() {
     let folder = Folder::new("languages");

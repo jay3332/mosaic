@@ -373,6 +373,15 @@ impl<'a> Body<'_, 'a> {
                 Unit::Percent => as_float / 100.0,
                 _ => as_float * one,
             };
+            if value.is_infinite() {
+                let message = format!(
+                    "`{}` is too large for a `{}`",
+                    self.c.text(span),
+                    self.show(ty)
+                );
+                self.report(Diagnostic::error("number.range", span, message));
+                return Expr::new(ExprKind::Error, ty, span);
+            }
             return make(Const::Float(value * sign), ty);
         }
         let want = want.map(|w| {

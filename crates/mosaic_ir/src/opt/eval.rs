@@ -541,7 +541,11 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Unary(op, a) => {
                 let a = self.expr(a, locals)?;
-                self.or_skipped(unary(program, *op, e.ty, &a))?
+                let result = unary(program, *op, e.ty, &a);
+                if let Err(Stop::Trap) = result {
+                    self.why = Some(Why::Overflow);
+                }
+                self.or_skipped(result)?
             }
             ExprKind::Binary(op, a, b) => {
                 let left = self.expr(a, locals)?;

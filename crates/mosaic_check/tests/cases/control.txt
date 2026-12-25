@@ -475,6 +475,16 @@ func d(s: Shape) -> int = match s {
 >> match.duplicate_name 15:15 `a`: this pattern binds `a` twice
 >>   15:12 `a`: the first time here
 
+## `True`, `False` and `None` in a pattern
+enum Answer { case True  case False }
+func a(x: bool) -> int = match x { case True => 1  case False => 0 }
+func b(x: bool?) -> int = match x { case True => 1  case False => 0  case None => 2 }
+func c(x: bool) -> bool = x is True
+func d(x: (bool, int)) -> int = match x { case (True, n) => n  case (False, _) => 0 }
+func e(x: Answer) -> int = match x { case True => 1  case False => 0 }
+func f(x: bool) -> int = match x { case True | False => 1 }
+func g(x: int) -> int = match x { case True => 1  case _ => 0 }
+
 ## is
 enum Shape { case circle(int)  case dot }
 func a(s: Shape) -> bool = s is circle

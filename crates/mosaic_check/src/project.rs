@@ -53,6 +53,8 @@ pub(crate) struct File {
     parsed: Arc<OnceLock<Arc<Parsed>>>,
     /// Taken out again. Ids stay as they are.
     removed: bool,
+    /// Taken out because it isn't text. Imports from it aren't mistakes.
+    unreadable: bool,
 }
 
 /// Packages with their files, and the standard library.
@@ -201,6 +203,7 @@ impl Project {
             path: path.into(),
             parsed: Arc::default(),
             removed: false,
+            unreadable: false,
         };
         let ix = self.files.push(file);
         debug_assert_eq!(ix.0, id.0);
@@ -260,6 +263,7 @@ impl Project {
         let is_module = !self.translations().any(|other| other == file);
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
+        entry.unreadable &= !is_module;
         if *self.sources.file(file).text != *text {
             entry.parsed = Arc::default();
             self.sources.update(file, text);
@@ -287,6 +291,21 @@ impl Project {
     /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.
     pub fn remove_file(&mut self, file: FileId) {
         self.files[FileIx(file.0)].removed = true;
+    }
+
+    /// Takes out a module that isn't text, which has been reported.
+    pub(crate) fn remove_unreadable(&mut self, file: FileId) {
+        self.remove_file(file);
+        self.files[FileIx(file.0)].unreadable = true;
+    }
+
+    /// The packages and paths of the modules that aren't text, such as `cards.track`.
+    pub(crate) fn unreadable(&self) -> impl Iterator<Item = (PackageId, String)> + '_ {
+        let files = self.files.iter().filter(|file| file.unreadable);
+        files.map(|file| {
+            let path = without_ending(&file.path).unwrap_or(&file.path);
+            (file.package, path.replace('/', "."))
+        })
     }
 
     /// The texts of all files.

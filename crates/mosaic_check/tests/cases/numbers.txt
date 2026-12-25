@@ -396,6 +396,12 @@ const q = 4000000000
 >> number.range 4:11 `4000000000`: `4000000000` doesn't fit in `int`, which goes from -2147483648 to 2147483647
 >>   note: `int64` holds larger numbers: `let n: int64 = …`
 
+## a value with its unit that isn't finite
+const a = 1e308min
+const b: Duration = -1e308min
+const c = 1e308ms
+func d() -> string = "${2e305min}"
+
 ## sizes that are too large
 const a: ByteSize = 9223372036854775807b
 const b: ByteSize = -9223372036854775808b

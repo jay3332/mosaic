@@ -286,6 +286,9 @@ impl<'a> Body<'_, 'a> {
                 _ => (Pattern::Any, PatKind::Any),
             };
         }
+        if let Some(found) = self.foreign_bool(name, ty, names) {
+            return found;
+        }
         let is_case_place = names.is_case_place(top);
         // Elsewhere a case has its dot.
         if is_case_place {
@@ -350,6 +353,29 @@ impl<'a> Body<'_, 'a> {
         };
         self.report(diagnostic);
         true
+    }
+
+    /// What `True` or `False` means, unless a case is called like this. That is reported.
+    fn foreign_bool(&mut self, name: Ident, ty: TyId, names: &Names) -> Option<(Pattern, PatKind)> {
+        let value = match name.name.as_str() {
+            "True" => true,
+            "False" => false,
+            _ => return None,
+        };
+        if matches!(names.role, Role::Bind(_)) || self.enum_case(ty, name.name).is_some() {
+            return None;
+        }
+        let message = format!("`{}` is written `{value}`", name.name);
+        self.report(Diagnostic::error("syntax.keyword", name.span, message).fix(
+            FixStatus::Certain,
+            format!("write `{value}`"),
+            name.span,
+            value.to_string(),
+        ));
+        Some(match self.c.kind(self.c.underlying(ty)) {
+            Ty::Bool => (Pattern::Const(Const::Bool(value)), PatKind::Bool(value)),
+            _ => (Pattern::Any, PatKind::Any),
+        })
     }
 
     /// A case that is written as a single word.

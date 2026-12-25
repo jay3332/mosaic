@@ -142,3 +142,8 @@ service painter { computed tint = Look().tint  func paint() -> Color = shade(Loo
 func badge(text: string, tint: Color = accent) -> View = Box(background: tint) { text }
 >> name.unknown 1:40 `accent`: there is no name `accent` here
 >>   fix (certain): use `color.accent`: 1:40 `accent` -> `color.accent`
+
+## a sign that gives too large a number
+const a = -(-2147483647 - 1)
+const b = (-2147483648).abs()
+const c: int8 = -(-127 - 1)

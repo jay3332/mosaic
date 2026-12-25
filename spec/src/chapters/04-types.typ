@@ -115,7 +115,7 @@ A `-` directly before the literal belongs to $n$ here, so `-2147483648` is an `i
 
 A literal with a fraction or an exponent is a `float`, or a `float32` where one is expected: the value from #sec("lexical-numbers"), rounded once more.
 
-#error-rule("number.range")[An integer literal isn't in the range of its type.]
+#error-rule("number.range")[An integer literal isn't in the range of its type, or the value of a number with a unit is too large.]
 
 #example[
 ```mosaic

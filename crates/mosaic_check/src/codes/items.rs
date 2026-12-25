@@ -265,7 +265,7 @@ func area(width: int, height: int) -> int {
     error(
         "naming.case",
         "The name is written in another way",
-        "Types, components, traits, themes and templates are written like `TrackRow`, and everything else like `track_row`. So a name shows what it stands for, and all code looks alike.",
+        "Types, traits, components, themes, templates, layouts, drawings, gestures, platform views, apps and windows are written like `TrackRow`, and so is a service that is made with a call. Everything else is written like `track_row`. So a name shows what it stands for, and all code looks alike.",
         r#"
 struct track_info { title: string }
 "#,

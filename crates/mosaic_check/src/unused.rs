@@ -54,7 +54,9 @@ impl Checker<'_> {
                 .iter()
                 .any(Diagnostic::is_error)
         };
-        if self.diagnostics.iter().any(Diagnostic::is_error) || self.project.files().any(is_broken)
+        if self.diagnostics.iter().any(Diagnostic::is_error)
+            || self.project.files().any(is_broken)
+            || self.project.unreadable().next().is_some()
         {
             return;
         }

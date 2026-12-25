@@ -443,7 +443,7 @@ impl Loading {
         };
         problem.span.file = file;
         self.out.diagnostics.push(problem);
-        self.out.project.remove_file(file);
+        self.out.project.remove_unreadable(file);
         None
     }
 
