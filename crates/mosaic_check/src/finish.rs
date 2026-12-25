@@ -3,6 +3,7 @@
 use mosaic_base::diagnostic::{Edit, Fix, Label};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_syntax::ast;
+use mosaic_syntax::token::TokenKind;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
