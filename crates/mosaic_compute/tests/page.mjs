@@ -164,3 +164,31 @@ for (const says of ['at once', 'later']) {
     }
   });
 }
+
+await test('no memory for the numbers that come', async () => {
+  const gl = webgl();
+  const page = open({ gl });
+  await page.find();
+  const ticket = page.mc_read(page.list(11, 22, 33));
+  gl.getBufferSubData = () => {
+    throw new RangeError('Array buffer allocation failed');
+  };
+  assert.equal(await page.answer(ticket), REFUSED);
+  assert.equal(page.why(), 'Array buffer allocation failed');
+});
+
+await test('work that was refused, and is forgotten after other work began', async () => {
+  const gpu = webgpu();
+  const page = open({ gpu });
+  assert.equal(await page.find(), WEBGPU);
+  const list = page.list(11, 22, 33);
+  gpu.problems.push(new GPUError('no more memory'));
+  const refused = page.mc_read(list);
+  assert.equal(await page.answer(refused), REFUSED);
+  assert.equal(page.why(), 'no more memory');
+  const other = page.mc_read(list);
+  page.mc_forget(refused);
+  assert.equal(gpu.destroyed, 1);
+  assert.equal(await page.answer(other), DONE);
+  assert.deepEqual(page.take(), [11, 22, 33]);
+});

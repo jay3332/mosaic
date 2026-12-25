@@ -191,10 +191,10 @@ class WebGpu {
   read(buffer) {
     const { device } = this;
     const { size } = buffer;
-    const work = { state: WAITING };
     device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
     const here = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const work = { state: WAITING, end: () => here.destroy() };
     this.bring(device.createCommandEncoder(), buffer.all, 0, size, here);
     const problems = Promise.all([device.popErrorScope(), device.popErrorScope()]);
     this.finish(work, async () => {
@@ -203,7 +203,6 @@ class WebGpu {
       if (problem) throw problem;
       // It stays mapped until the program has taken it.
       work.words = new Uint32Array(here.getMappedRange());
-      work.end = () => here.destroy();
     });
     return work;
   }
@@ -525,8 +524,8 @@ void main() {
     return this.isLost ? LOST : DONE;
   }
 
+  // What is gone already may be named again.
   forget(work) {
-    if (!work.sync) return;
     this.gl.deleteSync(work.sync);
     work.pixels.forEach((pixels) => this.gl.deleteBuffer(pixels));
     if (work.query) this.gl.deleteQuery(work.query);
@@ -633,13 +632,19 @@ export function connect(only) {
         return slots.work.add(work);
       }),
     mc_read: (buffer) => attempt(() => slots.work.add(compute.card.read(slots.buffers.get(buffer)))),
-    // Whether work is done. Afterwards the other functions say what became of it.
+    // Whether work is done. Afterwards the other functions say what became of it. What failed keeps its number until it is forgotten.
     mc_answer(ticket) {
       const work = slots.work.get(ticket);
-      const state = compute.card.isLost ? LOST : compute.card.look(work);
-      if (state === WAITING) return state;
-      why = work.why ?? '';
-      last = slots.work.take(ticket);
+      let state = LOST;
+      try {
+        if (!compute.card.isLost) state = compute.card.look(work);
+      } catch (error) {
+        // Such as no memory for the numbers here.
+        state = REFUSED;
+        work.why = String(error.message || error);
+      }
+      if (state === DONE) last = slots.work.take(ticket);
+      else if (state !== WAITING) why = work.why ?? '';
       return state;
     },
     mc_stopped: () => last.stopped ?? -1,
