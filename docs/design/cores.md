@@ -343,7 +343,7 @@ It is in the prelude, like `print`. `work` is a lambda that is written there, or
 ### The rules
 
 1. **What it gives.** The value that `work()` has *at the moment of the call*. It arrives in a later turn, also if it was ready at once.
-   Everything that the work reads is what it was at the call: variables, states, computed values, properties, contexts, tokens, sizes, the language and the time zone, also if a function reads them that the lambda calls. What changes later isn't seen. So there is nothing that two cores could change at the same time, and no word for guarding it.
+   Everything that the work reads is what it was at the call: variables, states, computed values, properties, contexts, tokens, sizes and the language, also if a function reads them that the lambda calls. What changes later isn't seen. So there is nothing that two cores could change at the same time, and no word for guarding it.
 
    ```mosaic
    async func count() {
@@ -353,6 +353,14 @@ It is in the prelude, like `print`. `work` is a lambda that is written there, or
    }
    ```
 2. **What may be in it.** Pure code, also the functions and computed values of the component around it, and calls of foreign functions in `c`, `rust` and `wasm`, also those with effects ([13](#13-c-second-round)). Nothing else: no service functions, no writing of states, no events, no `await`. A state or computed value of a service may be read (`cart.items`).
+   So `clock.utc_offset(at)` is refused, too (`background.effect`). It gives another answer for each moment, so nobody can read it before for a table with ten thousand dates. The right way is a value, *which isn't built yet*: `clock.time_zone()` gives a `TimeZone`, and its function `offset(at: Instant) -> Duration` is pure. The zone is taken along like any other value, and rule 1 holds by itself:
+
+   ```mosaic
+   let zone = clock.time_zone()
+   rows = await in_background(() => entries.map(e => Date.at(e.at, offset: zone.offset(e.at)).text()))
+   ```
+
+   It is built when a program asks for it.
 3. **What goes in and comes out.** Every value, except functions, `View`, tasks, `Canvas`, and handles of JavaScript, Swift and Kotlin. This also holds for parts of a value. Handles of C, Rust and `wasm` may go, and so may an `image`. A function that the work makes for itself is fine.
 4. **What it costs the window.** Natively, nothing for the way in. For the way back, nothing for numbers, and a little for each text that was there before ([4](#4-native-programs)). On the web, values are copied, which is cheap for lists of numbers and dear for lists of structs ([5](#5-the-web)). A program can't see the difference.
 5. **Several.** They run side by side, and begin in the order of their calls as cores become free. They may arrive in any order, each in a turn of its own. Who needs an order waits: `let (a, b) = await (in_background(() => f()), in_background(() => g()))`.
@@ -360,9 +368,10 @@ It is in the prelude, like `print`. `work` is a lambda that is written there, or
 7. **Stops.** If the work stops (`panic`, a wrong index, an overflow), the program stops in the turn in which the value would have arrived, with the same code, message and place as anywhere. If the work was cancelled before, nothing happens. A stop can't be caught here either.
 8. **`print`** in a work: the lines appear when the value arrives, in their order. Those of a cancelled work don't.
 9. **An `async computed` that only computes** treats a change of its inputs in another way. That is one whose call uses no service and writes no state, so it is a work, or a function of one's own around works. The run that is on its way may go on for up to 250 ms. If it arrives by then, it sets `x.value`, and `x` stays `loading`. Then, or when the time is over, the run with the newest inputs begins. There is never more than one.
+   The 250 ms count from the change since which *this run* has been out of date without a break; if the inputs become again what they were, it isn't out of date any more. Counted from the last change, a slider that doesn't rest would never see the time end. Counted from the first change since the last value that arrived, one run that takes too long would leave no time for those after it. `x.reload()` cancels the run at once: who asks for it doesn't want the old one.
    Without this rule, a slider that doesn't rest would cancel each preview before it is ready, and the photo would stand still. For all others nothing changes: an answer from a server for an old question is of no use.
 10. **Limits.** As many run at once as there are cores without one, but at least 2 and at most 64 (on the web 8). All others wait, without a limit for their number. A work has the same limits for calls inside each other, items and memory as a turn. There is no limit for its time.
-11. **Nothing comes back**: `T` may be `void` if the work calls foreign functions: `await in_background(() => save_all(db, rows))`.
+11. **Nothing comes back**: `T` may be `void` if the work calls foreign functions: `await in_background(() => save_all(db, rows))`. Without them, such a work does nothing, and neither does one whose value nobody uses: a warning, `statement.unused`.
 12. **When the program ends**, works that run are cancelled. The program waits for them for at most 1 s and then closes the handles that are open. If a call of C still runs after that second, the program ends without closing its handle.
 
 **The one mistake that is left.** While a program waits, somebody else can write the state that it began with:
@@ -390,9 +399,16 @@ The second is also the fast one for lists: only the new rows travel.
 async func thumbnail(photo: Photo) -> Photo needs { } = await in_background(() => photo.smaller(to: 200))
 ```
 
-**For the checker**, `in_background` is a special form and no ordinary function: its parameter takes a lambda or a name, never a value of a function type (`background.lambda`). Chapter 6 has two rules for where a function with effects may stand, and this parameter is a third one, only for effects of foreign functions. `lambda.stale` isn't given in it: the lambda is used once, at the call, so `now = await in_background(() => now.further(…))` in a loop is right.
+**For the checker**, `in_background` is a special form and no ordinary function: its parameter takes a lambda or a name, never a value of a function type (`background.lambda`). Where an `int?` or a type with a condition is expected, the lambda gives just that, while other functions with a type parameter take the type below: `let first: int? = await in_background(() => points.find(p => p.x > 9))`. Which types a type parameter brings into a work is followed from each call of the generic function to the lambda, because generic functions are checked once. Chapter 6 has two rules for where a function with effects may stand, and this parameter is a third one, only for effects of foreign functions. `lambda.stale` isn't given in it: the lambda is used once, at the call, so `now = await in_background(() => now.further(…))` in a loop is right.
 
 **Why this way.** *Dart*'s `Isolate.run(() => …)` reads as well, but copies everything on the way in, takes a whole object along if the lambda names one of its fields, and fails while the program runs if something in it can't go. Here a lambda takes what it reads, and what can't go is an error in the editor. In *Swift*, functions have marks (`@concurrent`), and who wants to know where code runs has to know the marks of everything around it. *Kotlin* and *Java* share memory and leave the rest to people. *JavaScript* has workers with messages and files of their own. Purity was in Mosaic already, so all that was missing is one function.
+
+**Between the checker and the targets** it is `ExprKind::Background(func, captures)`, of the type `Task(T)`: a function and what it captures, evaluated at the call, like `Closure`. At the end of `mono`, after the text of the inputs is written down, a pass (`mosaic_ir/src/background.rs`) makes a second version of each function that a work reaches and that reads something of a component, a service or the theme. That becomes a capture. After it, a work reads no cell, no service and no token, and `validate` checks that. So a target only calls a function with values, in no instance.
+
+A computed value needs two more things, because it "is taken along if it is up to date, and otherwise worked out once":
+
+- `ExprKind::Known(cell)`, of the type `T?`: the value of the cell if it is up to date. `none` is always right, and only slower.
+- `func.once(work: () -> T) -> () -> T`: a function that works out its value at the first call. Giving back `work` is always right, and only slower.
 
 ## 3 Many at once
 
@@ -506,9 +522,9 @@ Then `mosaic run` sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Ori
 
 ## 6 The interpreter and tests
 
-**The interpreter runs works on its own core.** Its values can't go to another thread. It can stop between two instructions, and it does so: the work has registers of its own, and gets 4 ms of each picture. So a window under `mosaic run` keeps moving, though the work takes longer. Since values don't change, it computes the same whether it is cut or not. What `mosaic build` makes shows the real speed.
+**The interpreter runs works on its own core**, one after the other, in the order of their calls. Its values can't go to another thread. It can stop where code jumps back or calls a function by its name, and it does so: the work has a stack of its own, and gets 4 ms of each picture. So a window under `mosaic run` keeps moving, though the work takes longer. `map`, `filter` and `sorted` are written in Mosaic, so they are cut, too; a kernel with `over` stays in one piece. In the playground, which has no clock for this, a slice is a number of steps. Since values don't change, a work computes the same whether it is cut or not. What `mosaic build` makes shows the real speed.
 
-**In tests** a work is done when the action returns that has started it, as with everything else:
+**In tests** a work is done when the action returns that has started it, as with everything else. What else is known at once comes first, then the works, in the order of their calls, each in a turn of its own:
 
 ```mosaic
 test "the search finds a line" {
@@ -546,7 +562,7 @@ With it, works arrive in the order of their calls, each `work` later than it beg
 - The value is `work()` with the states of the call. It isn't unknown, like that of a service: the prover follows it as if it stood in the turn. So it can prove that a picture has as many points as the photo, and that each `Hit` has a line that exists.
 - It arrives in one later turn, or is cancelled. Between the call and the arrival, everything can happen that can happen while a program waits.
 - That it arrives at all is only assumed for a work whose loops surely end: `for`, functions like `map`, and a `while` for which the prover finds a number that falls in each round. For any other, "`s.reaches(p)`" through this work is *unknown*, and says which loop it is.
-- A stop in a work is a stop of the program. What must hold in it (an index in range) must be shown as elsewhere, and the states that count are those of the call.
+- A stop in a work is a stop of the program, in the turn in which the value would have arrived. What must hold in it (an index in range) must be shown as elsewhere, and the states that count are those of the call.
 - With rule 9, `x.value` is the result for some inputs that were there in the last runs, not always for the newest. This is what `loading` says today.
 - Results of foreign functions are any value of their type, as before.
 - `map` is `map`. That it is cut can't be seen, so the prover doesn't know it.
@@ -914,6 +930,7 @@ With `sources` in `mosaic.toml`, C is compiled for the web as well, to one WebAs
 | `background.effect` | At the call in the lambda. "`files.read` can't run in the background: only pure code and functions of C, Rust and wasm can". Help: "wait for it before, and use its value in the lambda". For a state: "a state can't be written in the background", help: "let the lambda give the new value: `light = await in_background(() => …)`". For `await`: "nothing can be waited for in the background" |
 | `background.effect`, for a nested call | "This already runs in the background". Certain fix: `in_background(() => f(x))` becomes `f(x)` |
 | `background.type` | At the name that the lambda reads, or at the call if it is the result. "`order` can't go to the background: it is a function, and a function may read what changes". "…: a `View` is made in a turn". "…: `Chart` is a value of JavaScript, which lives with the window". For a part: "`columns` can't go to the background: `TableColumn.text` in it is a function". Help: "take what the work needs out of it first". For a type parameter, the message is at the use that puts such a type in, with a second place at the lambda |
+| `statement.unused` | Exists. Now also for a work without foreign functions that gives nothing, or whose value nobody uses: "nothing uses what this gives, and running it in the background does nothing else" |
 | `background.lambda` | At the argument. "`in_background` needs a lambda that is written here, or the name of a function: of `work`, nobody knows what it reads". Help: "write `in_background(() => …)` where the values are" |
 | `async.operand`, `load.call` | Both exist. If the call is pure, they get a second help, not a certain fix: "to run it beside the window: `await in_background(() => Bvh.of(world))`" |
 | `async.old_value` | Exists. Now also for a state that is read in the lambda whose result it gets. "`light` may have changed while this ran, and that is lost". Help: "keep it in a `var`, and give the state its value from there". For a list: "let the work give only what is new, and add it here: `rows.append(more)`" |
@@ -1016,7 +1033,7 @@ Those that would find real mistakes, not those that show that it works.
 
 **Web.** A change right after the call, for each kind of collection (`_own` in the copy). `NaN`, `-0`, the largest `int64`, half of a surrogate pair. A cancel in the middle, then the same work again, in Chromium, Firefox and Safari: the worker still has `world`. The same with `terminate`: the new worker must get the values that the old one had. A page without `Worker`, one whose `connect-src` forbids `blob:`, and one with `isolated`.
 
-**`async computed`.** An input that changes every 8 ms for 2 s, with works of 40 ms: the value changes about 25 times, and ends with the result for the last input. The same through a function of one's own (`thumbnail`). With works of 400 ms: only the last one. `reload()` in the middle, removal in the middle, and an input that changes in the turn in which the value arrives. The ray tracer: the picture changes while the slider moves, and has 256 passes 256 works after it has stopped.
+**`async computed`.** An input that changes every 8 ms for 2 s, with works of 40 ms: the next run begins when the one before arrives, so the value changes about 50 times, and ends with the result for the last input. The same through a function of one's own (`thumbnail`). With works of 400 ms: only the last one. `reload()` in the middle, removal in the middle, and an input that changes in the turn in which the value arrives. The ray tracer: the picture changes while the slider moves, and has 256 passes 256 works after it has stopped.
 
 **Files.** The log viewer with 250 lines: line 60 is right, also as the first line of what `page` was asked for. A search that is typed before the file is read finds the last line. The file grows between `entry` and `changed`. It becomes shorter. `whole_lines` with a line of 9 MB, with "\r\n", with a character of four bytes across the end of the part, and without a line break at the end.
 
@@ -1074,7 +1091,7 @@ The five programs of section 1 become `examples/`, with their tests, as soon as 
 Each is decided as written above.
 
 1. **`map` uses all cores in a work, without a word for it** ([3](#3-many-at-once)). *Recommended*: purity makes it safe, and a second word would be asked for by everybody and understood by few. The price: the text doesn't show how many cores a line uses.
-2. **An outdated run of an `async computed` that only computes may still arrive, for 250 ms** ([rule 9](#the-rules)). *Recommended*: without it, the photo editor shows nothing while a slider moves. It is one rule more in chapter 15, and `x.value` can be older than one thinks.
+2. **An outdated run of an `async computed` that only computes may still arrive, for 250 ms** after it has become out of date ([rule 9](#the-rules)). *Recommended*: without it, the photo editor shows nothing while a slider moves. It is one rule more in chapter 15, and `x.value` can be older than one thinks.
 3. **What is `lazy` scrolls by itself** ([12](#12-millions-of-rows)). *Recommended*: a `Scroll` that is forgotten makes ten million rows. The price: `RowList(lazy: true)` takes `position` and has a height of its own, and `Column(lazy: true)` still needs its `Scroll`.
 4. **`await kernel.over(…)` isn't added; `in_background` does it** ([3](#3-many-at-once)). *Recommended*, before gpu.md is built.
 5. **`choose` and `drop` give files without their data** ([9](#9-files)). *Recommended* now: some examples get a line more. Later it would break programs.
