@@ -1,11 +1,11 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 08:55 UTC
+Updated: 2026-12-25 09:05 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
 - **One design out of two** is [chapter 5 of `gpu.md`](../../design/gpu.md#5-vulkan): the decisions, why, what was rejected, and five steps.
-- **Step 1 is written, but hasn't run yet**: `mosaic_vulkan` compiles, and its 55 structures have the sizes and places of the C headers. `mosaic_spirv`, `mosaic_compute/src/vulkan.rs` and the tests of all three were never compiled.
+- **Step 1 is written, but hasn't run yet**: `mosaic_vulkan` compiles, and its 55 structures have the sizes and places of the C headers. So do `mosaic_spirv` and `mosaic_compute` with `src/vulkan.rs`. Their tests were never compiled.
 - **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes 145 ms in a quiet moment and 252 in a busy one. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
 - **Rounding to even can't be asked for everywhere**, as was planned: `RoundingModeRTE` and a division in one kernel end the compiler of the driver 580.159.04 with SIGILL.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.

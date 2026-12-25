@@ -30,7 +30,8 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 | System | With | Where |
 | --- | --- | --- |
 | macOS, iOS | Metal | `metal.rs` |
-| Linux, Windows, Android | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
+| Linux, Windows, Android | Vulkan from 1.1 on, with the Cargo feature `vulkan`, without a window or a context. A thread opens the card when kernels have run for as long as that takes (0.17 s), and until it is ready they run on the processor. `with_vulkan` chooses among several cards | `vulkan.rs` |
+| The same | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
 | Browsers | WebGPU, or else WebGL 2 by painting into textures, with `web/compute.js` in the page | `web.rs` |
 
 Without any of these everything runs on the processor, with all threads. In browsers `wait` and `read` don't exist, because a card only goes on after the
@@ -52,6 +53,8 @@ Pages also need `web/compute.js`: 22,308 bytes, compressed 7,128. A program that
 
 `cargo test -p mosaic_compute` runs every function of `mosaic_shader`'s tests and random ones on the card, and compares with the interpreter. It also goes
 through long lists, chains of kernels and lost cards. All work is short, because the card draws the screen too. Tests print which cards they found, and compare nothing where there is none.
+They try every way that the system has: Metal, or Vulkan on a card, Vulkan on the processor (Mesa's lavapipe) and OpenGL. The validation layer of Vulkan
+looks at everything if it is installed: see [`mosaic_vulkan`](../mosaic_vulkan/README.md#tests).
 
 - `MOSAIC_SEED` and `MOSAIC_SEEDS` choose other random functions.
 - `MOSAIC_ANGLE` is a folder with ANGLE's `libEGL` and `libGLESv2`, for testing OpenGL ES where the system has none. With SwiftShader next to them, no

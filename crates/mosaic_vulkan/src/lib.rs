@@ -27,8 +27,6 @@ pub mod check;
 mod device;
 mod library;
 mod memory;
-#[cfg(test)]
-mod tests;
 pub mod vk;
 
 use std::fmt;

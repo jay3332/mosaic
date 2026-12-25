@@ -87,6 +87,7 @@ mod page {
             the_first_item_that_stops
             structures_go_there_and_back
             a_real_card_is_lost
+            several_at_the_same_time
             loops_may_be_long
             where_kernels_run
         }

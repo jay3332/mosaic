@@ -86,11 +86,9 @@ fn exactly(words: &[u32]) -> Vec<u32> {
     for (op, instruction) in instructions(words) {
         if op != CAPABILITY && needs_extension {
             // A text ends with a zero byte, and fills whole words.
-            let name = b"SPV_KHR_float_controls\0\0";
-            let name = name
-                .chunks_exact(4)
-                .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
-            push(&mut out, EXTENSION, &name.collect::<Vec<u32>>());
+            let (name, _) = b"SPV_KHR_float_controls\0\0".as_chunks();
+            let name: Vec<u32> = name.iter().map(|word| u32::from_le_bytes(*word)).collect();
+            push(&mut out, EXTENSION, &name);
             needs_extension = false;
         }
         if matches!(op, DECORATE | MEMBER_DECORATE) && needs_marks {

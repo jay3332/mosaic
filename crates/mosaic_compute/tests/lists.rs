@@ -23,6 +23,7 @@ tests! {
     loops_may_be_long
     structures_go_there_and_back
     a_real_card_is_lost
+    several_at_the_same_time
     where_kernels_run
 }
 

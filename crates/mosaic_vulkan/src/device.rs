@@ -9,6 +9,9 @@ use crate::card::{FLOAT_CONTROLS, Instance};
 use crate::memory::Memory;
 use crate::{Buffer, Card, Error, Place, vk};
 
+#[cfg(test)]
+mod tests;
+
 /// How long the oldest of all submissions may take. After that the card counts as lost, because some drivers never say so.
 const PATIENCE: Duration = Duration::from_secs(10);
 

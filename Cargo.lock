@@ -734,6 +734,11 @@ version = "0.1.0"
 name = "mosaic_spirv"
 version = "0.1.0"
 dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
+ "mosaic_shader",
  "naga",
 ]
 

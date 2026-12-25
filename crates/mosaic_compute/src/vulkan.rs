@@ -242,8 +242,9 @@ impl Vulkan {
     fn promises(&self, spirv: &[u32]) -> bool {
         let floats = &self.device.card.floats;
         // Behind five words about the module, these are the first instructions.
-        let first = spirv.get(5..).unwrap_or_default().chunks_exact(2);
-        let mut abilities = first.take_while(|i| i[0] == CAPABILITY).map(|i| i[1]);
+        let (first, _) = spirv.get(5..).unwrap_or_default().as_chunks();
+        let first = first.iter().take_while(|[start, _]| *start == CAPABILITY);
+        let mut abilities = first.map(|[_, ability]| *ability);
         abilities.all(|ability| match ability {
             4466 => floats.shader_signed_zero_inf_nan_preserve_float32 != 0,
             4467 => floats.shader_rounding_mode_rte_float32 != 0,
@@ -410,8 +411,8 @@ impl Vulkan {
             return Err(Trouble::Refused("a kernel has too many numbers".into()));
         }
         // SAFETY: nothing uses the slot.
-        unsafe { slot.shared.bytes_mut() }
-        [..numbers.len()].copy_from_slice(numbers);
+        let shared = unsafe { slot.shared.bytes_mut() };
+        shared[..numbers.len()].copy_from_slice(numbers);
         let part = |memory: &Memory, range| vk::DescriptorBufferInfo {
             buffer: memory.handle,
             offset: 0,
@@ -556,8 +557,8 @@ impl Card for Vulkan {
         let bytes = &bytes[..bytes.len().min(list.memory.size)];
         if list.memory.is_mapped() {
             // SAFETY: a buffer is only filled before anything uses it.
-            unsafe { list.memory.bytes_mut() }
-            [..bytes.len()].copy_from_slice(bytes);
+            let memory = unsafe { list.memory.bytes_mut() };
+            memory[..bytes.len()].copy_from_slice(bytes);
             return;
         }
         let sent = self.device.buffer(bytes.len(), Place::ToCard);
@@ -760,5 +761,215 @@ pub(crate) fn connect(may_use: Choice) -> impl FnMut() -> Result<Option<Vulkan>,
         };
         opening = None;
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Doubles every number, and stops at the one that it is told.
+    const DOUBLE: &str = "
+@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, 2>;
+@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;
+@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;
+@group(0) @binding(3) var<storage, read> mo_l0: array<u32>;
+@compute @workgroup_size(64) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {
+  if mo_g.x >= mo_c[0].y { return; }
+  let at = mo_c[0].x + mo_g.x;
+  if mo_l0[at] == mo_c[1].x {
+    mo_o[at] = 77u;
+    atomicMin(&mo_least, at);
+  } else {
+    mo_o[at] = mo_l0[at] * 2u;
+  }
+}";
+
+    fn double() -> Shader {
+        Shader {
+            spirv: mosaic_spirv::kernel(DOUBLE).unwrap().into(),
+            lists: vec![1].into(),
+            ..Shader::none(1)
+        }
+    }
+
+    /// Every card that there is, also those that the processor imitates.
+    fn cards() -> Vec<Vulkan> {
+        let cards = Found::all().unwrap_or_else(|why| {
+            eprintln!("not tested, because of this: {why}");
+            Vec::new()
+        });
+        let open = |card: &Found| {
+            let queue = card.queue(vk::QUEUE_COMPUTE_BIT).unwrap();
+            let card = Vulkan::open(card, queue).unwrap();
+            eprintln!("{}: {:.1} µs there and back", card.name, card.latency / 1e3);
+            card
+        };
+        cards.iter().map(open).collect()
+    }
+
+    /// A list with these numbers, and one for the results.
+    fn lists(card: &mut Vulkan, numbers: &[u32]) -> (Buffer, Buffer) {
+        let list = card.buffer(1, numbers.len()).unwrap();
+        card.write(list, numbers);
+        (list, card.buffer(1, numbers.len()).unwrap())
+    }
+
+    fn start(
+        card: &mut Vulkan,
+        shader: &Shader,
+        program: Program,
+        (list, out): (Buffer, Buffer),
+        numbers: [u32; 3],
+    ) -> Result<Ticket, Trouble> {
+        let [first, count, stop] = numbers;
+        card.run(&Run {
+            program,
+            shader,
+            numbers: &[first, count, 0, 0, stop, 0, 0, 0],
+            lists: &[list],
+            out,
+        })
+    }
+
+    fn wait(card: &mut Vulkan, ticket: Ticket) -> Answer {
+        loop {
+            if let Some(answer) = card.answer(ticket, true).unwrap() {
+                return answer;
+            }
+        }
+    }
+
+    #[test]
+    fn pieces_stops_and_times() {
+        let shader = double();
+        for mut card in cards() {
+            let program = card.program(&shader).unwrap();
+            let numbers: Vec<u32> = (0..100_000).collect();
+            let both = lists(&mut card, &numbers);
+            let pieces = [[0, 64_000, 1 << 31], [64_000, 36_000, 1 << 31]];
+            let pieces = pieces.map(|piece| start(&mut card, &shader, program, both, piece));
+            let all = card.read(both.1).unwrap();
+            for piece in pieces {
+                let answer = wait(&mut card, piece.unwrap());
+                assert_eq!((answer.stopped, &answer.words[..]), (None, &[][..]));
+                let time = answer.time.expect("both have a clock");
+                assert!((100.0..1e8).contains(&time), "{time}");
+            }
+            let doubled = wait(&mut card, all).words;
+            assert!(
+                doubled
+                    .iter()
+                    .eq(&numbers.iter().map(|x| x * 2).collect::<Vec<_>>())
+            );
+            // Asked for without waiting, and with the reason.
+            let ticket = start(&mut card, &shader, program, both, [0, 64_000, 777]).unwrap();
+            let answer = loop {
+                if let Some(answer) = card.answer(ticket, false).unwrap() {
+                    break answer;
+                }
+            };
+            assert_eq!((answer.stopped, &answer.words[..]), (Some(777), &[77][..]));
+            assert!(card.answer(ticket, true).is_err(), "it was answered");
+        }
+    }
+
+    /// Nobody waits for some work, and lists go away while they are used.
+    #[test]
+    fn what_nobody_needs_any_more() {
+        let shader = double();
+        for mut card in cards() {
+            let program = card.program(&shader).unwrap();
+            for round in 0..200u32 {
+                let numbers: Vec<u32> = (0..5000).map(|i| i + round).collect();
+                let both = lists(&mut card, &numbers);
+                let ticket = start(&mut card, &shader, program, both, [0, 5000, 0]).unwrap();
+                let read = card.read(both.1).unwrap();
+                card.free(both.0);
+                card.free(both.1);
+                match round % 4 {
+                    0 => card.forget(ticket),
+                    1 => assert_eq!(wait(&mut card, ticket).stopped, None),
+                    // Until the card goes away.
+                    2 => {}
+                    _ => {
+                        card.forget(ticket);
+                        assert_eq!(wait(&mut card, read).words[7], (7 + round) * 2);
+                        continue;
+                    }
+                }
+                if round % 8 < 4 {
+                    card.forget(read);
+                }
+            }
+            // The first ones are used again.
+            assert!(card.spare.len() + card.forgotten.len() < 150);
+        }
+    }
+
+    /// Cards that can do less than those here.
+    #[test]
+    fn what_a_card_cannot_do_is_refused() {
+        let shader = double();
+        let floats = Shader {
+            spirv: mosaic_spirv::kernel(&DOUBLE.replace(
+                "mo_l0[at] * 2u",
+                "bitcast<u32>(bitcast<f32>(mo_l0[at]) * 2f)",
+            ))
+            .unwrap()
+            .into(),
+            ..shader.clone()
+        };
+        for mut card in cards() {
+            let refused = |made: Result<Program, Trouble>, why: &str| {
+                let Err(Trouble::Refused(text)) = made else {
+                    panic!("{made:?}");
+                };
+                assert!(text.contains(why), "{text}");
+            };
+            card.device.card.limits.max_descriptor_set_storage_buffers = 2;
+            refused(card.program(&shader), "too many lists");
+            card.device.card.limits.max_descriptor_set_storage_buffers = 3;
+            card.device.card.floats.shader_rounding_mode_rte_float32 = 0;
+            refused(card.program(&floats), "round");
+            card.device.card.floats.shader_rounding_mode_rte_float32 = 1;
+            card.device
+                .card
+                .floats
+                .shader_signed_zero_inf_nan_preserve_float32 = 0;
+            refused(card.program(&floats), "round");
+            card.device.card.limits.max_storage_buffer_range = 4000;
+            assert!(matches!(card.buffer(1, 1001), Err(Trouble::Refused(_))));
+            // Without a clock, and everything else goes on.
+            card.clock = 0;
+            let program = card.program(&shader).unwrap();
+            let both = lists(&mut card, &[3; 1000]);
+            let ticket = start(&mut card, &shader, program, both, [0, 1000, 0]).unwrap();
+            assert_eq!(wait(&mut card, ticket).time, None);
+            let read = card.read(both.1).unwrap();
+            assert_eq!(wait(&mut card, read).words, [6; 1000]);
+            // What couldn't be sent must not be used, so everything is made again.
+            card.lists.get(both.0.0).unwrap().is_missing = true;
+            let started = start(&mut card, &shader, program, both, [0, 1000, 0]);
+            assert!(matches!(started, Err(Trouble::Lost(_))));
+        }
+    }
+
+    #[test]
+    fn a_card_is_opened_by_another_thread() {
+        let mut nothing = connect(Arc::new(|_| false));
+        assert!(matches!(nothing(), Ok(None)));
+        let why = loop {
+            match nothing() {
+                Ok(None) => std::thread::yield_now(),
+                Ok(Some(card)) => panic!("{}", card.name),
+                Err(why) => break why,
+            }
+        };
+        eprintln!("{why}");
+        // Nobody waits for this one.
+        let mut first = connect(Arc::new(|_| true));
+        assert!(matches!(first(), Ok(None)));
+        drop(first);
     }
 }
