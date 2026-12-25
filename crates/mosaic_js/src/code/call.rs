@@ -97,6 +97,15 @@ impl<'p> Gen<'p> {
 
     /// A function value.
     pub(super) fn closure(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        let made = self.function_value(e, id, captures);
+        if self.tasks.is_owned(&self.program.funcs[id]) {
+            let owner = self.owner();
+            return self.call("owned", vec![owner, made], self.at);
+        }
+        made
+    }
+
+    fn function_value(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
         let func = &self.program.funcs[id];
         let needs_owner = self.tasks.needs_owner(id);
         if self.reads_block(id) {

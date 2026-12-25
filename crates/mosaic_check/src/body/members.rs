@@ -410,7 +410,7 @@ impl<'a> Body<'_, 'a> {
                 self.member_of_loaded(loaded, value.ty, object.span, name);
                 return Target::Error;
             }
-            if self.is_line_of_its_own(name) {
+            if self.is_line_of_its_own(name) || self.report_box(object, value.ty, name) {
                 return Target::Error;
             }
             let needs_value =

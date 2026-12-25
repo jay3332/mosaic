@@ -258,6 +258,7 @@ component Bar {
 >> type.mismatch 23:51 `helper`: `calls` asks about a function of a service
 >>   note: such as `t.calls(payments.charge)`, without parentheses after it
 >> type.unknown_member 24:57 `load`: the service `store` has no member `load`
+>>   note: it has `save`
 >> type.mismatch 25:67 `open`: `reaches` asks for a case of a state, such as `.paid`
 
 ## which state is meant

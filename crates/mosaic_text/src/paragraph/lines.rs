@@ -3,7 +3,7 @@
 use super::{
     Paragraph, TOLERANCE,
     block::{Char, Clusters, Kind, Run, Segment, Shaped, glyphs_of},
-    max_lines, signs, wraps,
+    signs, wraps,
 };
 use crate::{
     bidi,
@@ -347,7 +347,7 @@ impl Paragraph {
             // Selected line breaks are shown with it.
             self.need_tab(db);
         }
-        let limit = match max_lines(&self.style) {
+        let limit = match self.style.max_lines {
             0 => usize::MAX,
             n => n as usize,
         };

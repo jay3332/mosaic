@@ -207,7 +207,7 @@ fn one_component_with_values() {
         ],
         KINDS[1],
         (60, 10),
-        &[],
+        Folder::new(&[]),
     );
     play.wait_for("Hello Ada");
     play.quit();

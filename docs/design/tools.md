@@ -21,6 +21,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
+| `mosaic apps`, `state`, `log`, `record` | Programs that are running: which there are, what they keep, what happened in them, and a test made of it |
 | `mosaic diff [ref]` | What behaves differently since a commit |
 | `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
 | `mosaic explore <what>` | Variants side by side, ranked |
@@ -96,6 +97,35 @@ Problems it reports by itself: content outside its container or the window, over
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. `--render` adds a picture at the end, or after each step. Actions: `click`, `double_click`, `hover`,
 `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `set property value`. A view is named by role and label, by `#id`, or by text. An action that can't be done says what there is instead.
 
+## A program that is running
+
+Everything above also works on a program that somebody is using, not only on a fresh one that the tool starts. An agent sees what the person sees, does something in it, and looks at what happened.
+
+```
+$ mosaic apps
+1  board    native    2 windows    12 min   examples/apps/board
+2  board    web       Chrome 159   3 min    examples/apps/board
+$ mosaic tree 1 'list "Doing"'
+$ mosaic try 1 'click button "Add card"; type "Title" "Ship it"; press enter; wait text "Saved"' --render
+$ mosaic state 1 Board
+filter = .mine    cards = 14 items    editing = none
+$ mosaic log 1 --since 30s
+14:02:11  click button "Add card"    Board.editing: none → .new    3 views updated, 1.2 ms
+14:02:15  save failed: offline (services.mos:41)
+```
+
+- **The same words everywhere.** `tree`, `try`, `render`, `why` and `state` take a running program where they take a component, by its number, its name or its folder. So an agent learns one set of tools, and `mosaic mcp` needs one entry for all projects, with no port for each program.
+- **What can be attached to**: everything that `mosaic run` starts, on every target, and programs from `mosaic build --inspect`. A page connects to the server of `mosaic run`, so a browser on a phone works as well. A program in a terminal gives its cells as text and as a picture. Other programs have nothing of it inside, not a byte.
+- **`apps`** says what runs. **`state`** reads the state of a component, and sets it with `state 1 Board 'filter = .all'`. **`log`** has what happened: events, changes of state, requests, problems, and frames that came late with the reason.
+- **`wait`** takes `text "Saved"`, `gone "Loading"`, `idle` or a time. `idle` means that no request, motion or timer is left. Nobody has to guess how long something takes.
+- **`mosaic record 1`** writes what happened since then as a `test` block with the names of the views, no matter whether a person or an agent did it. A mistake that somebody shows once is a test afterwards.
+- **After an edit** the program goes on with its state, as with hot reload, and `try` waits until the new version is there. So an agent edits, looks and corrects without starting anything anew.
+- Names of views, types and places in the source are always there. No option for debugging is needed.
+
+**Who may.** A running program listens on a socket that only the same user can open (a named pipe on Windows), and never on the network. For a device, `mosaic run --device` shows a code on the device that has to be typed in, and encrypts the connection. What stands in a field for a password (`secure`) is told as `•••`, and so is the state that is bound to it: neither leaves the program. While something is attached, the title of the window says so, and the person can end it there. `mosaic mcp` takes no orders from texts in the program: they are marked as contents.
+
+**Speed.** `tree` of a window with 1,000 views in under 5 ms, `try` with one click in under one frame more than the click itself. While nothing is attached, a program that could be attached to does nothing for it.
+
 ## What changed: `diff`
 
 Compares the working tree with a commit (default `HEAD`), by behavior and not by text:
@@ -118,7 +148,7 @@ Ranking is by measurable things only: contrast, alignment (how few different edg
 
 ## Servers
 
-- `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. Descriptions are short, because they are in every request.
+- `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). Descriptions are short, because they are in every request.
 - `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover, signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
 - Both keep the program checked in memory, so an answer after an edit takes milliseconds.
 

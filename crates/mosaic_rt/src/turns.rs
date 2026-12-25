@@ -65,13 +65,14 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
     };
     scene.set_system(SYSTEM);
     let window = with(|rt| {
+        let theme = rt.theme_for(appearance.dark);
         let around = Surroundings {
             window_width: content.width.into(),
             window_height: content.height.into(),
-            dark: appearance.dark,
+            dark: rt.sheet.is_dark(theme),
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
-            theme: rt.theme_for(appearance.dark),
+            theme,
         };
         let root = scene.root();
         rt.windows.push(Window::new(scene, around));
@@ -119,12 +120,15 @@ fn tell_around(frame: *mut abi::Frame, around: &Surroundings) {
 /// The user wants something else from all programs. Each window has a turn.
 pub(crate) fn appearance(new: Appearance) {
     for window in 0..with(|rt| rt.windows.len()) {
-        let theme = with(|rt| rt.theme_for(new.dark));
+        let (theme, dark) = with(|rt| {
+            let theme = rt.theme_for(new.dark);
+            (theme, rt.sheet.is_dark(theme))
+        });
         let changed = with(|rt| {
             let this = &mut rt.windows[window];
             let before = this.around;
             this.around = Surroundings {
-                dark: new.dark,
+                dark,
                 reduced_motion: new.reduced_motion,
                 right_to_left: new.right_to_left,
                 theme,
