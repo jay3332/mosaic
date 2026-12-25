@@ -239,9 +239,11 @@ bool mo_compared(bool x, float a, float b) {
   return (!mo_is_nan(a) && !mo_is_nan(b)) && x;
 }
 
-// `isnan` takes less time than the bits: with a constant on one side, none at all on cards of AMD. NVIDIA's compiler, the only one that knows the
-// name below, doesn't join it with the comparison. But it leaves a comparison as it is that was a number in between, which takes no time.
-// Without that, it also computes `!(a != b)` with 16 bits, where 1000.1 is equal to 1000.2.
+// `isnan` takes less time than the bits: with a constant on one side, none at all on cards of AMD. Browsers also need to see it: where ANGLE turns
+// WebGL into HLSL or Metal, it asks for the rules of NaN only if a shader has `isnan` in it.
+//
+// NVIDIA's compiler, the only one that knows the name below, doesn't join it with the comparison. But it leaves a comparison as it is that was a
+// number in between, which takes no time. Without that, it also computes `!(a != b)` with 16 bits, where 1000.1 is equal to 1000.2.
 bool mo_compared_glsl(bool x, float a, float b) {
   #ifdef GL_NV_gpu_shader5
   return uint(x) != 0u;
