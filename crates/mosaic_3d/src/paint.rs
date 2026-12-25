@@ -10,7 +10,7 @@ use mosaic_paint::Pixmap;
 use crate::frame::{Draw, Frame};
 use crate::material::Cover;
 use crate::math::{Projection, Vec3, vec3};
-use crate::mesh::Vertex;
+use crate::mesh::{Mesh, Vertex};
 use crate::raster::{Area, MIDDLE, SAMPLES, Screen, Shares, TILE, Triangle, corners};
 use crate::scene::Scene;
 use crate::shadow::Shadows;
@@ -86,11 +86,14 @@ impl Bins {
     }
 }
 
-/// Something that casts a shadow, and on which part of the texture.
+/// Something that casts a shadow. There can be a million of these.
+#[derive(Clone, Copy)]
 struct Caster<'a> {
-    draw: Draw<'a>,
-    screen: Screen,
-    to_tile: Projection,
+    draw: &'a Draw<'a>,
+    /// The one with as many corners as it needs there.
+    mesh: &'a Mesh,
+    /// On which shadow.
+    shadow: u32,
 }
 
 impl Draw<'_> {
@@ -164,10 +167,7 @@ impl Painter {
         self.depths.resize(size * size, 1.0);
         let mut bins = Bins::new(size, size, (size, TILE));
         let mut draws: Vec<Caster> = Vec::new();
-        for (shadow, casters) in frame.shadows.iter().zip(&frame.casters) {
-            if casters.is_empty() {
-                continue;
-            }
+        let tiles = frame.shadows.iter().map(|shadow| {
             let [x, y, own, _] = shadow.tile.map(|v| v as i32);
             let area = Area {
                 x0: x,
@@ -175,36 +175,44 @@ impl Painter {
                 x1: x + own,
                 y1: y + own,
             };
-            let screen = Screen::new(area);
-            let to_tile = shadow.projection();
+            (Screen::new(area), shadow.projection())
+        });
+        let tiles: Vec<(Screen, Projection)> = tiles.collect();
+        for (k, casters) in frame.casters.iter().enumerate() {
+            let (screen, to_tile) = &tiles[k];
             let mut steps = work.steps();
             for &i in casters {
                 if bins.triangles.len() + draws.len() > MANY {
-                    self.cast(&bins, &draws, size, work);
+                    self.cast(&bins, &draws, &tiles, size, work);
                     bins.clear();
                     draws.clear();
                 }
-                let draw = frame.caster(shadow, i);
+                let draw = frame.caster(&frame.shadows[k], i);
                 let (from, side) = (bins.triangles.len(), draw.casting());
                 let number = draws.len() as u32;
-                if !add(
-                    &mut bins, &draw, number, &screen, &to_tile, side, &mut steps,
-                ) {
+                if !add(&mut bins, &draw, number, screen, to_tile, side, &mut steps) {
                     return;
                 }
-                bins.sort(from, area);
+                bins.sort(from, screen.area);
                 draws.push(Caster {
-                    draw,
-                    screen,
-                    to_tile,
+                    draw: &frame.all[i as usize],
+                    mesh: draw.mesh,
+                    shadow: k as u32,
                 });
             }
         }
-        self.cast(&bins, &draws, size, work);
+        self.cast(&bins, &draws, &tiles, size, work);
     }
 
     /// Paints some of what lights see over what is there already.
-    fn cast(&mut self, bins: &Bins, draws: &[Caster], size: usize, work: &Work) {
+    fn cast(
+        &mut self,
+        bins: &Bins,
+        draws: &[Caster],
+        tiles: &[(Screen, Projection)],
+        size: usize,
+        work: &Work,
+    ) {
         let bands: Vec<Mutex<&mut [f32]>> = self
             .depths
             .chunks_mut(size * TILE)
@@ -216,11 +224,8 @@ impl Painter {
             let mut steps = work.steps();
             for &t in &bins.parts[i] {
                 let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
-                let Caster {
-                    draw,
-                    screen,
-                    to_tile,
-                } = &draws[origin.draw as usize];
+                let Caster { draw, mesh, shadow } = draws[origin.draw as usize];
+                let (screen, to_tile) = &tiles[shadow as usize];
                 let area = screen.area.and(Area {
                     x0: 0,
                     y0,
@@ -232,12 +237,13 @@ impl Painter {
                     return;
                 }
                 let holes = draw.casts_holes().then(|| {
+                    let draw = Draw { mesh, ..*draw };
                     let at = draw.corners(origin.index).map(|v| draw.world.point(v.at));
-                    Shares::new(screen, corners(to_tile, at))
+                    (draw, Shares::new(screen, corners(to_tile, at)))
                 });
                 triangle.rows(&MIDDLE, area, |_, y, from, to| {
                     let is_there = |x: i32| {
-                        holes.is_none_or(|shares| {
+                        holes.as_ref().is_none_or(|(draw, shares)| {
                             let shares = shares.at(f64::from(x) + 0.5, f64::from(y) + 0.5);
                             casts(draw, origin.index, shares, x, y)
                         })

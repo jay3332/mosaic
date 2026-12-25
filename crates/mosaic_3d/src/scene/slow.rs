@@ -699,7 +699,7 @@ fn what_faces_the_viewer() {
     for lens in [Lens::Angle(80.0), Lens::Parallel(6.0)] {
         let camera = Camera::looking(vec3(1.0, 2.0, 5.0), Vec3::ZERO);
         let place = camera.place.turned(camera.place.turn * Turn::z(25.0));
-        let mut view = View::new(240, 160, Camera { place, lens });
+        let mut view = View::new(600, 400, Camera { place, lens });
         view.background = Background::Clear;
         view.quality.samples = 1;
         let (painted, wrong) = check_pixels(&mut scene, &view, &mut painter);

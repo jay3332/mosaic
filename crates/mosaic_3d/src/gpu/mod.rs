@@ -27,8 +27,11 @@ const KEPT: u64 = 120;
 /// Rows of the sheet with the numbers of lights and shadows.
 const NUMBER_ROWS: usize = 8;
 /// How much nearer the surfaces of something that isn't there completely are painted the second time, so that exactly those
-/// are before their own distances: some steps of 24 bits, because the numbers in between are rounded.
-const NEARER: f32 = 1.0 / (1 << 21) as f32;
+/// are before their own distances: this part of the smallest distance in the picture, or of all of them if rays are parallel.
+/// Numbers in between are rounded, which matters most for triangles that are nearly seen from the side.
+const NEARER: f32 = 1.0 / (1 << 17) as f32;
+/// The same as a part of all depths, if that is more: some steps of 24 bits, for what is very far away.
+const STEPS: f32 = 1.0 / (1 << 21) as f32;
 
 /// A shader in the language of this system's device. The others are left out. The second one leaves out holes.
 macro_rules! shader {
@@ -204,6 +207,19 @@ pub struct GpuPainter {
     shadows: Option<(Texture, u32)>,
     shadows_id: Option<u64>,
     stats: Stats,
+}
+
+impl Frame<'_> {
+    /// The row of the projection that gives depths, also for things that are a bit nearer.
+    fn depths(&self, is_nearer: bool) -> [f32; 4] {
+        let [_, _, mut row, w] = self.to_screen.0;
+        if is_nearer {
+            // If far things look smaller, moving all of them by a part of the smallest distance changes only this number.
+            row[3] -= NEARER * if self.ahead[3] != 0.0 { -row[3] } else { 1.0 };
+            row = std::array::from_fn(|i| row[i] - STEPS * w[i]);
+        }
+        row
+    }
 }
 
 /// Meshes in many places that are painted at once.
@@ -524,15 +540,15 @@ impl GpuPainter {
         let samples = frame.view.quality.samples;
         let looks = frame.view.quality.shadow_samples as f32;
         let mut groups: Vec<Group> = Vec::new();
-        // What to paint after each other: the group, how, and the numbers for scene.frag and scene.vert.
-        let mut calls: Vec<(usize, How, [f32; 2])> = Vec::new();
+        // What to paint after each other: the group, how, how often it looks at shadows, and whether it is a bit nearer.
+        let mut calls: Vec<(usize, How, (f32, bool))> = Vec::new();
         let clear = frame.clear.chunk_by(|a, b| a.layer == b.layer);
         for (i, list) in std::iter::once(&frame.solid[..]).chain(clear).enumerate() {
             let is_fading = list.first().is_some_and(|d| d.layer != 0);
             let rounds: &[_] = if is_fading {
-                &[[-1.0, 0.0], [looks, NEARER]]
+                &[(-1.0, false), (looks, true)]
             } else {
-                &[[looks, 0.0]]
+                &[(looks, false)]
             };
             // Where only the nearest surface can be seen, it doesn't matter what comes first.
             let ordered = i > 0 && !is_fading;
@@ -596,7 +612,7 @@ impl GpuPainter {
         uniforms[4] = frame.ahead;
         uniforms[5] = around_numbers(&frame);
         let has_around = f32::from(frame.around.is_some());
-        for (i, how, [looks, nearer]) in calls {
+        for (i, how, (looks, is_nearer)) in calls {
             let g = &groups[i];
             let mut own = [None, None, None, Some(sheet), shadows];
             for (i, laid) in textures(g.first.material).into_iter().enumerate() {
@@ -605,7 +621,8 @@ impl GpuPainter {
                     lay(&mut uniforms[7 + 2 * i..], laid);
                 }
             }
-            uniforms[6] = [looks, frame.lamps.len() as f32, has_around, nearer];
+            uniforms[2] = frame.depths(is_nearer);
+            uniforms[6] = [looks, frame.lamps.len() as f32, has_around, 0.0];
             let copies = (copies.0, copies.1[i]);
             self.call(device, g, how, &uniforms, &own, copies, area);
             self.stats.calls += 1;

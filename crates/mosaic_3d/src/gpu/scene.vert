@@ -1,5 +1,5 @@
 // Vertices of meshes, each of which may be there many times.
-// u[0] to u[3] are the rows of the projection. u[6].w is how much nearer than they are things seem, as a part of all depths.
+// u[0] to u[3] are the rows of the projection.
 layout(location = 0) in vec3 at;
 layout(location = 1) in vec4 normal;
 layout(location = 2) in vec4 tangent;
@@ -56,7 +56,6 @@ void main() {
     v_bits = bits;
     p = vec4(v_at, 1.0);
     gl_Position = vec4(dot(u[0], p), dot(u[1], p), dot(u[2], p), dot(u[3], p));
-    gl_Position.z -= u[6].w * gl_Position.w;
 #ifdef GL
     gl_Position.y *= -target.z;
     gl_Position.z = gl_Position.z * 2.0 - gl_Position.w;
