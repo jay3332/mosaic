@@ -51,6 +51,7 @@ bool branch(bool x) { if (x) { return false; } else { return true; } }
 bool negated(bool x) { return !x; }
 bool same(bool x) { return x; }
 """
+WORK = "uint m = floatBitsToUint(c) | 1u; uint k = (m & 12u) + 2u; "
 # X is the comparison, and Y another one of the same kind, `b < c`.
 USES = {
     "X": ("r = X ? 1u : 0u;", lambda x, y: x),
@@ -85,7 +86,17 @@ USES = {
     "!early": ("r = !early(X) ? 1u : 0u;", lambda x, y: x),
     "!(!X&&!Y)": ("r = !(!X && !Y) ? 1u : 0u;", lambda x, y: x or y),
     "!(!X||!Y)": ("r = !(!X || !Y) ? 1u : 0u;", lambda x, y: x and y),
+    # Bodies that no compiler makes a choice of, so it has to jump, and turns the condition around for that.
+    "jump": (WORK + "if (X) { r = 1u; FIRST } else { r = 2u; SECOND } END", lambda x, y: 1 if x else 2),
+    "jump if": (WORK + "r = 2u; if (X) { r = 1u; FIRST } END", lambda x, y: 1 if x else 2),
+    "jump else if": (WORK + "if (X) { r = 1u; FIRST } else if (Y) { r = 2u; SECOND } else { r = 3u; } END", lambda x, y: 1 if x else 2 if y else 3),
+    "jump &&": (WORK + "if (X && Y) { r = 1u; FIRST } else { r = 2u; SECOND } END", lambda x, y: 1 if x and y else 2),
+    "jump ||": (WORK + "if (X || Y) { r = 1u; FIRST } else { r = 2u; SECOND } END", lambda x, y: 1 if x or y else 2),
+    "jump !": (WORK + "if (!X) { r = 1u; FIRST } else { r = 2u; SECOND } END", lambda x, y: 2 if x else 1),
+    "jump away": (WORK + "for (uint i = 0u; i < k; i++) { if (X) { r = 1u; break; } r = 2u; m = (m * 5u) ^ i; } END", lambda x, y: 1 if x else 2),
 }
+LOOPS = {"FIRST": "for (uint i = 0u; i < k; i++) { m = (m * 5u) ^ i; }", "SECOND": "for (uint i = 0u; i < k; i++) { m = (m * 3u) + (m >> 7u); }",
+         "END": "if (m == 123456789u) { r = 99u; }"}
 
 
 def run(head, stage, cures, uses):
@@ -99,7 +110,10 @@ def run(head, stage, cures, uses):
 
                 # `Y` compares b with c in the same way.
                 y = "cmp(b, c)" if call.startswith("cmp") else "(b %s c)" % op
-                body = USES[use][0].replace("X", "\1").replace("Y", y).replace("\1", call)
+                body = USES[use][0]
+                for mark, loop in LOOPS.items():
+                    body = body.replace(mark, loop)
+                body = body.replace("X", "\1").replace("Y", y).replace("\1", call)
                 if stage == "compute":
                     text = (head + "precision highp float; precision highp int;\nlayout(local_size_x=1) in;\nlayout(std430,binding=0) readonly buffer A { uint v[]; };\n"
                             "layout(std430,binding=1) writeonly buffer B { uint o[]; };\n" + HELP + prelude +
