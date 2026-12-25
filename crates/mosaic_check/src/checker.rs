@@ -328,6 +328,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.type_circles();
             self.component_rules();
             self.primitive_rules();
             self.languages();

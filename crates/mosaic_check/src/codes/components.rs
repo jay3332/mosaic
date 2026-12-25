@@ -293,7 +293,7 @@ component Title {
     error(
         "computed.cycle",
         "The value needs itself",
-        "A computed value can't depend on itself, directly or through others. The message shows the way around.",
+        "A computed value can't depend on itself, directly or through others, in a component or in a type. A type may ask another value of the same type: `next.depth` in `depth` is fine. The message shows the way around.",
         r#"
 component Rectangle {
   computed width_now = height_now * 2
