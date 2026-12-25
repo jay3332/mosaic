@@ -88,6 +88,7 @@ test "adds an item" {
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
 | `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
+- A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
 - A block needs `return` to give a value, `= expression` doesn't.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 

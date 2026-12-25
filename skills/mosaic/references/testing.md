@@ -30,7 +30,7 @@ test "searches once after typing stops" {
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
 - `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.shortcut("s")`, `view.type("p")`, `view.events`. On a found view: `click() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds`. `mosaic docs Role` lists the roles.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second.
-- `find(role, name)` fails when no view matches, or two.
+- `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 
