@@ -51,8 +51,9 @@ export func draft(lines: List<string>, starts: List<int> = []) -> Draft {
   return Draft(reader.opened[0].blocks, reader.references, reader.sources, reader.addresses)
 }
 
-/// Quotes, lists, their items and tags in each other. What goes deeper is plain text: nobody writes that, and each level takes room on the stack.
-const most_levels = 64
+/// Quotes, lists, their items and tags in each other. What goes deeper is plain text: nobody writes that, and each level takes room on the stack, most of all
+/// when it is shown. A list is two of them.
+const most_levels = 32
 
 /// Cells that are missing in the rows of a table and get added. A row with one cell in a table with many columns is short to write and long to show.
 const most_missing = 50000

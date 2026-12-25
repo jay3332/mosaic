@@ -529,3 +529,10 @@ test "a text that is still being written can be shown" {
     expect view.text != ""
   }
 }
+
+test "a text with far too many levels can be shown" {
+  let notes = (1..80).map(i => "> ".repeated(i) + "[!TIP]\n" + ">".repeated(i)).join("\n") + "\nb"
+  for text in [notes, "- ".repeated(80) + "b", "> - ".repeated(80) + "b"] {
+    expect (render Markdown(text) at (300px, 600px)).text.contains("b")
+  }
+}
