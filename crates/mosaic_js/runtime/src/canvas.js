@@ -185,11 +185,11 @@ export const strokeArc = (c, at, radius, start, sweep, stroke) => {
   c.stroke();
 };
 /** The std's `FillRule`. */
-const rules = ['nonzero', 'evenodd'];
-export const fillPath = (c, path, paint, rule = 0) => fillWith(c, paint, tracePath(c, path), rules[rule]);
+export const fillRules = ['nonzero', 'evenodd'];
+export const fillPath = (c, path, paint, rule = 0) => fillWith(c, paint, tracePath(c, path), fillRules[rule]);
 export const clipPath = (c, path, rule) => {
   tracePath(c, path);
-  c.clip(rules[rule]);
+  c.clip(fillRules[rule]);
 };
 export const strokePath = (c, path, stroke) => {
   pen(c, stroke);
