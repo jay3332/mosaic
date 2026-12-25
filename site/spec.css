@@ -3,15 +3,15 @@
 math{font-family:Formulas,"STIX Two Math","Cambria Math",math;font-size:1.06em}math code{font-size:.8em}
 .whole{white-space:nowrap}.text a:has(>code){white-space:nowrap}
 dfn{font-style:normal;font-weight:600;color:var(--ink)}.text a.term{color:inherit;text-decoration-style:dotted}
-.scroll{overflow-x:auto}.text>.scroll:has(>math){padding:20px var(--pad)}.note.c,.text>:is(.example,.choice,.open,.algorithm){padding:22px var(--pad) 26px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.scroll{overflow-x:auto}.topic>.scroll:has(>math){padding:20px var(--pad)}.note.c,.topic>:is(.example,.choice,.open,.algorithm){padding:22px var(--pad) 26px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .example{box-shadow:inset 6px 0 var(--indigo)}.choice{box-shadow:inset 6px 0 var(--green)}.open{box-shadow:inset 6px 0 var(--orchid)}.algorithm{box-shadow:inset 6px 0 var(--violet)}
 .label{color:var(--mute)}.text strong.label{color:var(--ink)}
-.text>:is(.example,.note,.choice) .code{border-block:var(--g) solid var(--j);margin-inline:calc(var(--pad)*-1);clip-path:inset(0 0 0 6px)}.text>:is(.example,.note,.choice) .code:last-child{border-bottom:0;margin-bottom:-26px}
+.topic>:is(.example,.note,.choice) .code{border-block:var(--g) solid var(--j);margin-inline:calc(var(--pad)*-1);clip-path:inset(0 0 0 6px)}.topic>:is(.example,.note,.choice) .code:last-child{border-bottom:0;margin-bottom:-26px}
 .text figcaption:not(.code>*){padding:0;border:0}.algorithm figcaption{font-size:inherit}.algorithm figcaption strong{color:var(--ink)}.algorithm dt{font-weight:400}
 .algorithm ol ol{list-style-type:lower-alpha}.algorithm dl>div{display:flex;gap:.6em}.algorithm dt{color:var(--mute)}
 .rules{display:grid;gap:var(--g);background:var(--j)}.rules>div{background:var(--t);padding:12px var(--pad)}
 .rules .error,.warning.error{box-shadow:inset 6px 0 var(--ce)}.rules .warning{box-shadow:inset 6px 0 var(--orchid)}.rules .stop{box-shadow:inset 6px 0 var(--violet)}.rules .limit{box-shadow:inset 6px 0 var(--green)}
-.grammar{background:var(--code)}.grammar dfn{color:var(--ct)}.terminal{color:var(--cs)}.mark{color:var(--cn)}.words{color:var(--mute)}
+.grammar dfn{color:var(--ct)}.terminal{color:var(--cs)}.mark{color:var(--cn)}.words{color:var(--mute)}
 .inference{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.inference figcaption{font-size:15px}
 .inferences{display:flex;flex-wrap:wrap;gap:20px 40px}
 .premises{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;column-gap:2em;row-gap:.3em}.premises>mspace{display:none}
@@ -21,7 +21,7 @@ mfrac>:first-child{padding-bottom:.25em}mfrac>:last-child{padding-top:.15em}
 .index{columns:3 200px;display:block!important;list-style:none!important;padding:0!important;font-size:.88em}.index li{break-inside:avoid;padding:3px 0!important}
 mtable.cases mtd,mtable.aligned mtd:nth-child(even){text-align:start}mtable.aligned mtd:nth-child(odd){text-align:end}
 mtable.cases mtd:first-child,mtable.aligned mtd{padding-inline:0}mtable.multiline-equation{math-style:inherit}mtable.multiline-equation mtr:not(:last-child) mtd{padding-bottom:.5em}
-@media(max-width:600px){.scroll:not(.long) td:nth-child(n+3){min-width:11em}.transition .when{display:block}.judgment,.transition{flex-direction:column;align-items:start;gap:6px}.premises{flex-direction:column;align-items:center}}
-.text>:is(.example,.note,.choice) .code+.code{margin-top:calc(-12px - var(--g))}
+@media(max-width:600px){.scroll:not(.long) td:nth-child(n+2){min-width:9em}.transition .when{display:block}.judgment,.transition{flex-direction:column;align-items:start;gap:6px}.premises{flex-direction:column;align-items:center}}
+.topic>:is(.example,.note,.choice) .code+.code{margin-top:calc(-12px - var(--g))}
 /* Formulas that a small phone has no room for scroll with their tile. */
-@media(max-width:380px){.text>:is(.c,.algorithm,.note,.choice,.example){overflow:auto hidden}}
+@media(max-width:380px){.topic>:is(.c,.algorithm,.note,.choice,.example){overflow:auto hidden}}
