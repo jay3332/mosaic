@@ -398,6 +398,7 @@ impl Blocks<'_, '_> {
             Cond::Interaction(what) => When::fact(Fact::State(*what)),
             Cond::Dark => self.read.themes.dark(),
             Cond::ReducedMotion => When::fact(Fact::ReducedMotion),
+            Cond::CanHover => When::fact(Fact::CanHover),
             Cond::WindowWidth(range) => When::fact(Fact::Window(*range)),
             Cond::SelfWidth(range) => {
                 let query = own.comp.and_then(|comp| Some((comp, (self.query)(comp)?)));

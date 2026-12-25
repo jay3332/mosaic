@@ -333,7 +333,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether the code is that of a template.
-    pub(super) fn is_template(&self) -> bool {
+    pub(in crate::body) fn is_template(&self) -> bool {
         let sort = self.comp().map(|comp| self.c.comps[comp].sort);
         matches!(sort, Some(Sort::Template(_)))
     }

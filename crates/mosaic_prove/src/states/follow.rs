@@ -426,6 +426,7 @@ pub(super) fn is_outside(kind: &CellKind) -> bool {
             | CellKind::Environment(_)
             | CellKind::SelfWidth
             | CellKind::SelfHeight
+            | CellKind::SelfIs(_)
     )
 }
 

@@ -80,7 +80,7 @@ impl Shadows<'_> {
         if shadow.is_empty() {
             return 1.0;
         }
-        let [k, a, b, wide] = shadow.scale;
+        let [k, a, b, off] = shadow.scale;
         let half = shadow.tile[2] * 0.5;
         let (x, y, far) = (
             dot4(shadow.right, at),
@@ -94,7 +94,7 @@ impl Shadows<'_> {
             along(shadow.ahead, flat),
         ];
         // `m` is what the depth depends on, and it changes evenly across the tile.
-        let (sx, sy, m, mx, my) = if wide != 0.0 {
+        let (sx, sy, m, mx, my, off) = if off < 0.0 {
             if far <= 0.0 {
                 return 1.0;
             }
@@ -106,14 +106,14 @@ impl Shadows<'_> {
             } else {
                 c.max(far * 0.01)
             };
-            (x * m, y * m, m, n[0] / c, n[1] / c)
+            (x * m, y * m, m, n[0] / c, n[1] / c, -off * m * m)
         } else {
             let c = if n[2] < 0.0 {
                 n[2].min(-0.01)
             } else {
                 n[2].max(0.01)
             };
-            (x, y, far, -n[0] / c, -n[1] / c)
+            (x, y, far, -n[0] / c, -n[1] / c, off)
         };
         // From units to texels, whose rows go down.
         let texel = 1.0 / (k * half);
@@ -123,7 +123,7 @@ impl Shadows<'_> {
             at: [(sx * k + 1.0) * half, (1.0 - sy * k) * half],
             depth: a + b * m,
             slope: [b * mx * texel, -b * my * texel],
-            slack: 1.5e-5 + (mx.abs() + my.abs()) * (b.abs() * texel * 0.02),
+            slack: 1.5e-5 + ((mx.abs() + my.abs()) * (texel * 0.02) + off) * b.abs(),
         };
         // How wide half of the blurred edge is, in texels, for a difference in depth of 1.
         let wide = k * softness / b.abs() * half;
