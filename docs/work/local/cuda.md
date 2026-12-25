@@ -26,3 +26,39 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
   kernel of 16 rounds with `* + % / -` takes three quarters of the time, a loop that only adds 0.7.
 - **Without a card**, `tests/processor.rs` compiles the same functions and kernels as C++ and runs them on the processor, also with the edges, and
   `tests/check.rs` looks at the text.
+
+## What a compiler has to be told
+| Option | Without it | What it costs |
+| --- | --- | --- |
+| `-fmad=false`, clang: `-ffp-contract=off` | `a * b + c` is rounded once: 274 of 4,096 results are wrong | A polynomial takes 1.6 times as long. `sin`, `exp` and `pow` lose nothing |
+| `-ftz=false` | Numbers below 1.2e-38 become 0: 196 of 12,996 sums | Nothing |
+| `-prec-div=true` | Quotients are off by one unit: 608 of 12,996 | A quotient takes 1.3 times as long |
+
+- With `-use_fast_math`, six more functions are wrong.
+- Optimization changes nothing: levels 0 to 3 of the driver, `-G`, and PTX for `compute_52` or `compute_120` give the same words for 60 random functions.
+- NVRTC refuses an option that is given twice.
+- **Warnings:** 177 (`declared but never referenced`), 550 (`set but never used`) and 186 (`pointless comparison of unsigned integer with zero`), because
+  a program may have such things. Clang says the same with other words. The test turns these off and fails for any other.
+- **Which cards and drivers:** NVRTC and `nvcc` 12.8 write PTX 8.7, which only a driver for CUDA 12.8 takes. What they write for `compute_52` also loads
+  with any other version from 4.1 on in its first line (`.version`), and with 120 only 8.7 does. An older driver wasn't there to try.
+- **Time:** all 158 functions of `cases.mos` take 1.3 s with NVRTC, as long with clang and three times as long with `nvcc`, and the driver 1.2 s to load them. One small kernel
+  takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
+
+## How far the card's own functions are off
+`float` takes them, and `float32` except for `sin`, `exp` and `pow`. For all 2³² arguments, or 2²⁸ random pairs, in units in the last place of the exact result:
+
+TABLE_FAR
+
+## What exact functions take
+TABLE_LONG
+
+- Three of four are computed twice as fast as the kernel gets its lists, so in a kernel an exact function takes TODO
+
+## How it was tested
+TODO
+
+## Questions
+None. What I would like somebody to decide is under *For others*.
+
+## For others
+TODO

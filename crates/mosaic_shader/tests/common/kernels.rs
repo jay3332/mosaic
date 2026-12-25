@@ -275,7 +275,10 @@ pub fn lists() -> Kernels {
     let mut kernels = made(LISTS, tests);
     // The interpreter goes on. A card stops at the loop.
     let last = kernels.jobs.last_mut().expect("the one that is too long");
-    let is_loop = |place: &Span| LISTS[place.start as usize..].starts_with("for i in 0..<count");
+    let is_loop = |place: &Span| {
+        let from = LISTS.get(place.start as usize..);
+        from.is_some_and(|text| text.starts_with("for i in 0..<count"))
+    };
     let mut places = kernels.kernels[last.kernel].sites().map(|(place, _)| place);
     let place = places.find(is_loop).expect("a loop can be too long");
     last.case.expected[1] = End::Stop(Stop::TooLong.name(), place);

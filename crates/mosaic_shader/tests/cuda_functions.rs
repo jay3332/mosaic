@@ -25,7 +25,7 @@ const ONE: &[(&str, &str, &str, &str)] = &[
     ("float", "a.asin().radians()", "asin(a)", "fabs(a) >= 0.01"),
     ("float", "a.acos().radians()", "acos(a)", "a <= 0.99"),
     ("float", "a.atan().radians()", "atan(a)", "fabs(a) >= 0.01"),
-    ("float32", "a.sin()", "sin(a)", "fabs(a) <= 100"),
+    ("float32", "a.sin()", "sin(a)", "fabs(a) <= 1e21"),
     ("float32", "a.exp()", "exp(a)", "a >= -87"),
 ];
 

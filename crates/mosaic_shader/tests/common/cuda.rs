@@ -383,12 +383,10 @@ impl Card {
         let name = |option: &str| option.split('=').next().map(String::from);
         let from_outside = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
         let own = format!("-arch={}", self.architecture);
+        let own = compiler.is_program().then_some(own.as_str());
         let mut options = more.to_vec();
         options.extend(from_outside.split_whitespace());
-        if compiler.is_program() {
-            options.push(&own);
-        }
-        for usual in CUDA_OPTIONS.iter().chain(QUIET) {
+        for usual in own.iter().chain(CUDA_OPTIONS).chain(QUIET) {
             if options.iter().all(|option| name(option) != name(usual)) {
                 options.push(usual);
             }

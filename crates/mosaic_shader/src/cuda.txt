@@ -6,7 +6,8 @@ __device__ static inline void mo_stop(mo_Run& run, uint code) {
   if (run.stop == 0u) { run.stop = code; }
 }
 
-// Whether a sum fits is one comparison if the sign of `b` is known, as in `x + 1`. A long loop takes half the time of the way with bits.
+// Whether a sum fits is one comparison if the sign of `b` is known, as in `x + 1`. A long loop with it takes 0.4 to 0.8 of the time that the way
+// with bits takes.
 __device__ static inline int mo_add_int(mo_Run& run, int a, int b, uint site) {
   int r = (int)((uint)a + (uint)b);
   if ((r < a) != (b < 0)) { mo_stop(run, site + 1u); }
@@ -98,8 +99,8 @@ __device__ static inline float mo_atan2(float v, float x) {
 // From here on, `float32.sin`, `exp` and `pow`, which give the same bits as `std/core/math.mos`.
 //
 // Most cards compute with 64 bits at 1/64 of their speed. So each function first computes with pairs of numbers with 32 bits, and knows how
-// far they can be off. Where that could change the last digit of the result, which it does for about one argument in a thousand, the
-// function of `math.mos` computes it again with 64 bits.
+// far they can be off. Where that could change the last digit of the result, the function of `math.mos` computes it again with 64 bits. That
+// is about one argument in a thousand, and one in a hundred if `pow` has a large exponent.
 //
 // `fmaf` and `fma` round once. All else is rounded after each step, which takes `-fmad=false`.
 
