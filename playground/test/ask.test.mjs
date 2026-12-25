@@ -124,7 +124,6 @@ test('a word gets a list, and only what was chosen is inserted', real, async () 
   await gone(page, '#suggestions');
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Backspace');
-  await page.keyboard.type('o');
   await page.keyboard.press('Control+Space');
   await listed(page, 'Column');
   // Whoever asks for the list has chosen its first entry.
@@ -188,8 +187,9 @@ test('after a point there are members, with colors, and going on in the middle o
 test('what is somewhere else is imported, and one undo takes back both', real, async () => {
   const page = await visit(), begin = `${'// A line.\n'.repeat(60)}export component App {\n  |\n}\n`;
   await put(page, begin);
-  const top = async () => (await spot(page, 'export')).top - await page.evaluate(() => 0), before = await top();
+  const top = async () => (await spot(page, 'export')).top;
   await page.keyboard.type('LineCh', { delay: 20 });
+  const before = await top();
   await page.waitForSelector('#suggestions .entry');
   const [first] = await page.$$eval('#suggestions .entry', all => all.map(entry => entry.textContent));
   assert.match(first, /import from/);
