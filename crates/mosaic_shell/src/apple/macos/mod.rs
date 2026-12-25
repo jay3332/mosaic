@@ -249,6 +249,7 @@ fn read_appearance(mtm: MainThreadMarker) -> Appearance {
             accent: accent(&look),
             // The system has no such setting for all programs.
             text_scale: 1.0,
+            can_hover: true,
         }
     }
 }

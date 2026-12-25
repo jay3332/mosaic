@@ -387,6 +387,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     });
     program.app = Some(App {

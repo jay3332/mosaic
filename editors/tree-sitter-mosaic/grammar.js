@@ -91,6 +91,8 @@ export default grammar({
   conflicts: $ => [
     // `(a, b)` is a tuple, or the parameters of a lambda when `=>` follows.
     [$._plain_expression, $.lambda_parameter],
+    // `(int, string)` is a tuple, or what a function takes when `->` follows.
+    [$.tuple_type, $._function_type_parameters],
   ],
 
   rules: {

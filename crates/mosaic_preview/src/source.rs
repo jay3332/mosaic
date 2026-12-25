@@ -224,6 +224,7 @@ fn show(program: &mut Program, comp: CompId) {
         optimize: Optimize::default(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         provides: Vec::new(),
         span: shown.span,
     });

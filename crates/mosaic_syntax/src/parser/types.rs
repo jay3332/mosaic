@@ -1,11 +1,11 @@
 //! Types, type parameters and type arguments.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::Parser;
 use super::naming::Case;
 use super::recover::is_closer;
-use crate::ast::{Generic, Path, Type, TypeKind};
+use crate::ast::{Generic, Ident, Path, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {

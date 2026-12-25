@@ -1,6 +1,6 @@
 //! Code of components that isn't a function must be pure, and may only call functions whose `needs` the component has.
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{CompId, FuncId};
 
 use crate::checker::Checker;

@@ -218,6 +218,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
+            places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
             cancel: Arc::default(),
