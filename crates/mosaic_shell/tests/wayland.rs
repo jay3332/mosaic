@@ -629,10 +629,14 @@ fn devices_and_displays_come_and_go() {
     probe.forget();
     user.button(0x110, true);
     probe.wait_for(&["phase: Down"]);
-    // Everything is unplugged at once, with a button held down.
+    // Everything is unplugged at once, with a button held down. Since wlroots 0.18 the server lets go of the button first, and
+    // before it leaves that to us.
+    let held = probe.lines().len();
     drop(user);
-    probe.wait_for(&["kind: Mouse", "phase: Cancel"]);
     probe.wait_for(&["kind: Mouse", "phase: Leave"]);
+    let lines = probe.lines();
+    let ended = |line: &String| line.contains("phase: Cancel") || line.contains("phase: Up");
+    assert!(lines[held..].iter().any(ended), "the press goes on");
     probe.forget();
     sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
     probe.wait_for(&["Resized", "scale: 2.0"]);
