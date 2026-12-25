@@ -68,7 +68,7 @@ pub(super) fn event_name(event: EventId) -> String {
 }
 
 /// The setter for a kind of value that is given by a pointer, and its type.
-fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
+pub(super) fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
     Some(match kind {
         ValueKind::Font => ("font", "mos_font"),
         ValueKind::Paint => ("paint", "mos_paint"),
@@ -592,12 +592,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Whether the size of the outermost node has to be watched, and which one that is.
+    /// Watches the size of the outermost node, when that is one which the component makes itself. The root of another component is there later.
     pub(super) fn watch_size(&self, t: &mut Text<'v, 'c, 'p>) {
         if self.is_instance()
             && self.plan.uses_size
             && matches!(self.plan.comp.kind, CompKind::View)
             && self.frame().yields == Yield::One
+            && matches!(
+                super::choice::root_piece(&self.frame().views),
+                Some(Piece::Node(_))
+            )
         {
             let (width, height) = self.plan.sides;
             t.line(&format!(

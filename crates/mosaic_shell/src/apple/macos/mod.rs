@@ -245,6 +245,8 @@ fn read_appearance(mtm: MainThreadMarker) -> Appearance {
             reduced_motion: msg_send![&workspace, accessibilityDisplayShouldReduceMotion],
             high_contrast: msg_send![&workspace, accessibilityDisplayShouldIncreaseContrast],
             language: language(),
+            // TODO: `accent`, from `NSColor.controlAccentColor`.
+            ..Appearance::default()
         }
     }
 }

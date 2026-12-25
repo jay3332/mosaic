@@ -370,6 +370,7 @@ component App {
       Text("mine ${(space.md / 1px).round()}")
     }
     Label(name: "call", theme: Night)
+    Label(name: "changes", theme: if night { Night } else { Light })
     Button(on click => night = !night) { "switch" }
   }
 }
@@ -385,11 +386,14 @@ test "parts" {
 out 16 false
 in 16 false mine 16
 call 20 true
+changes 16 false
 switch
 in: other space
+changes: other space
 out 16 false
 in 20 true mine 20
 call 20 true
+changes 20 true
 switch
 */
 "#,
@@ -823,8 +827,9 @@ mounted at 10
     );
 }
 
+/// So the watch of the store doesn't hear any more what the session changes there last.
 #[test]
-fn each_service_ends_in_a_turn_of_its_own() {
+fn all_services_end_in_one_turn() {
     check(
         "the end",
         r#"
@@ -861,7 +866,6 @@ test "end" {
 /* log
 0 0
 the view ends
-left: 1
 the store ends
 */
 "#,

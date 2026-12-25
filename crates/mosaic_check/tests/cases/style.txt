@@ -36,7 +36,7 @@ component A {
 >> type.mismatch 13:15 `"10px"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 13:15 `"10px"` -> `10px`
 >> syntax.unit 14:18 `vw`: `vw` is not a unit
->>   note: Units are `px fr deg ms s min h % x kb mb`.
+>>   note: Units are `px fr deg ms s min h % x b kb mb gb`.
 >>   fix (likely): write `30%`: 14:18 `vw` -> `%`
 
 ## compound arguments
@@ -132,8 +132,8 @@ component A {
 >>   fix (likely): use `space.md`: 3:25 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:25 `` -> `raw `
 >> warning style.literal 3:38 `#7A2048FF`: this color is written out, so no theme can change it
->>   note: the nearest token is `color.on_danger_soft`, which is `#7c2621`
->>   fix (likely): use `color.on_danger_soft`: 3:38 `#7A2048FF` -> `color.on_danger_soft`
+>>   note: the nearest token is `color.brand`, which is `#7a2048`
+>>   fix (likely): use `color.brand`: 3:38 `#7A2048FF` -> `color.brand`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:38 `` -> `raw `
 >> warning style.literal 4:14 `10px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.sm`, which is `8px`
@@ -155,7 +155,7 @@ component A {
 >>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.accent`, `color.accent_strong` and others
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.fill`, `color.track` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
 >> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
@@ -198,8 +198,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {
@@ -244,6 +245,11 @@ component A {
 }
 >> name.unknown 6:10 `hover`: there is no name `hover` here
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
+>> style.condition 7:10 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 7:10 `hovered == true` -> `hovered`
+>> warning style.overridden 7:32 `opacity`: this never has an effect: `opacity` is always set again
+>>   11:24 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
 >> style.condition 8:13 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 >> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
@@ -522,13 +528,11 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
->>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
->>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
->>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
 
@@ -577,11 +581,9 @@ component A {
   }
 }
 >> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.trash`: 4:10 `"trash"` -> `.trash`
+>>   fix (certain): use `.trash`: 4:10 `"trash"` -> `.trash`
 >> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
+>>   fix (certain): use `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
 >> type.mismatch 6:10 `"trahs"`: this is a `string`, and an `IconData` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.trash`: 6:10 `"trahs"` -> `.trash`
@@ -597,8 +599,23 @@ component A {
 >> type.mismatch 11:11 `name`: this is a `string`, and an `image` is expected
 >>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
 >> type.mismatch 12:22 `"x"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 12:22 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 12:22 `"x"` -> `.x`
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
+
+## comparisons with a condition of the view
+component A {
+  state open = false
+  Column {
+    Box(when hovered == true { set opacity = 50% })
+    Box(when false == pressed { set opacity = 50% })
+    Box(when hovered != open && open { set opacity = 50% })
+    Box(when open == true { set opacity = 50% })
+    Button(on click => open = !open) { "x" }
+  }
+}
+>> style.condition 4:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 4:14 `hovered == true` -> `hovered`
+>> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
+>> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`

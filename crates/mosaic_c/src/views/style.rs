@@ -189,10 +189,10 @@ impl Sheet {
         }
     }
 
-    /// The tables of a style.
-    pub fn define_style(&self, name: &str, style: &Style) -> String {
+    /// The tables of a style. `giver` is the number of the component that its ids belong to, or 0.
+    pub fn define_style(&self, name: &str, style: &Style, giver: u32) -> String {
         let mut text = String::new();
-        let props = self.props(&mut text, &format!("{name}_props"), &style.base);
+        let props = self.props(&mut text, &format!("{name}_props"), &style.base, giver);
         let mut rules = Vec::new();
         for (i, rule) in style.rules.iter().enumerate() {
             let mut parts = Vec::new();
@@ -202,7 +202,7 @@ impl Sheet {
                 "static const mos_cond {name}_when_{i}[] = {{{}}};",
                 parts.join(", ")
             );
-            let values = self.props(&mut text, &format!("{name}_if_{i}"), &rule.values);
+            let values = self.props(&mut text, &format!("{name}_if_{i}"), &rule.values, giver);
             rules.push(format!(
                 "{{{name}_when_{i}, {values}, {}}}",
                 rule.values.len()
@@ -228,13 +228,27 @@ impl Sheet {
         text
     }
 
-    fn props(&self, text: &mut String, name: &str, values: &[(PropId, StyleValue)]) -> String {
+    fn props(
+        &self,
+        text: &mut String,
+        name: &str,
+        values: &[(PropId, StyleValue)],
+        giver: u32,
+    ) -> String {
         if values.is_empty() {
             return "NULL".into();
         }
         let all: Vec<String> = values
             .iter()
-            .map(|(prop, value)| self.prop(&prop_name(*prop), prop.kind(), value))
+            .map(|(prop, value)| match value {
+                StyleValue::Slot(slot) if *prop == PropId::Id && giver != 0 => {
+                    format!("MOS_PROP_ID_SLOT({slot}, {giver})")
+                }
+                StyleValue::Const(id) if *prop == PropId::Id && giver != 0 => {
+                    format!("MOS_PROP_ID({}, {giver})", self.constant(id.expr()))
+                }
+                _ => self.prop(&prop_name(*prop), prop.kind(), value),
+            })
             .collect();
         _ = writeln!(
             text,
@@ -280,6 +294,8 @@ impl Sheet {
         }
         let mut text = String::new();
         let mut all = Vec::new();
+        // Kinds whose type was compared with that of the library.
+        let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
             let mut before = Vec::new();
@@ -290,11 +306,15 @@ impl Sheet {
                 all.push(initial);
                 continue;
             }
-            _ = writeln!(
-                text,
-                "static const {} {name} = {initial};",
-                cx.ty(needs, e.ty)
-            );
+            let c_type = cx.ty(needs, e.ty);
+            _ = writeln!(text, "static const {c_type} {name} = {initial};");
+            if let Some((_, library)) = super::nodes::by_pointer(*kind)
+                && is_aggregate(cx.program, e.ty)
+                && !compared.contains(kind)
+            {
+                compared.push(*kind);
+                _ = writeln!(text, "MOS_SAME_LAYOUT({}, {library});", c_type.trim_end());
+            }
             all.push(format!("&{name}"));
         }
         _ = writeln!(
@@ -338,6 +358,11 @@ pub(crate) fn kind_of(program: &Program, ty: mosaic_ir::TyId) -> ValueKind {
         Ty::Refined(id) => kind_of(program, program.refined[*id].base),
         _ => ValueKind::F32,
     }
+}
+
+/// Whether the library looks into values of a type.
+fn is_aggregate(program: &Program, ty: mosaic_ir::TyId) -> bool {
+    matches!(program.types.get(ty), Ty::Struct(..) | Ty::Enum(..))
 }
 
 fn slot_count(style: &Style) -> usize {

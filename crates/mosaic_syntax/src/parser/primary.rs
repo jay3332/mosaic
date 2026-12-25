@@ -1,6 +1,6 @@
 //! Operands: literals, names, collections, parentheses, `match` and `render`.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 use super::Parser;
 use super::recover::is_closer;
@@ -46,6 +46,7 @@ impl Parser<'_> {
             T::LBrace if !self.ctx.head => return self.block_value(),
             T::Func if self.nth(1) == T::LParen => return self.function_literal(),
             T::Lt if self.at_jsx() => return self.jsx(),
+            T::Underscore if self.is_in_reached_pattern() => ExprKind::Name(Symbol::new("_")),
             T::Underscore => {
                 self.report(Diagnostic::error(
                     "syntax.expected",
@@ -59,6 +60,14 @@ impl Parser<'_> {
                 return self.prefix_junk();
             }
             T::Dollar | T::AtSign => return self.sigil(),
+            T::Raw if self.at_raw_text() => {
+                self.bump();
+                let text = self.string();
+                return Expr {
+                    span: self.span_from(span.start),
+                    kind: ExprKind::Raw(Box::new(text)),
+                };
+            }
             // `x + raw (1)` calls something called `raw`, and `in raw key x.id` reads it.
             T::Raw | T::Bind
                 if self.at_prefix()
@@ -81,6 +90,30 @@ impl Parser<'_> {
         };
         self.bump();
         Expr { span, kind }
+    }
+
+    /// Whether this is a part of the pattern in `s.reaches(.failed(_))`, which is read like the argument of any other call.
+    #[cold]
+    fn is_in_reached_pattern(&self) -> bool {
+        let mut inside = 0;
+        for at in (2..self.pos).rev() {
+            match self.tokens[at].kind {
+                T::RParen => inside += 1,
+                T::LParen if inside > 0 => inside -= 1,
+                T::LParen => {
+                    let name = self.tokens[at - 1].span;
+                    if self.tokens[at - 2].kind != T::Dot {
+                        return false;
+                    }
+                    if self.slice(name) == "reaches" {
+                        return true;
+                    }
+                }
+                T::LBrace | T::RBrace => return false,
+                _ => {}
+            }
+        }
+        false
     }
 
     /// `.name`

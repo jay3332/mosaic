@@ -326,3 +326,29 @@ type Odd = int where number % 2 == 1
 >>   fix (certain): use `self`: 3:26 `it` -> `self`
 >> name.unknown 4:22 `number`: there is no name `number` here
 >>   fix (certain): use `self`: 4:22 `number` -> `self`
+
+## the value of a branch with several lines
+type Small = int where self >= 1 && self <= 20
+
+func f(a: int) -> Small = if a >= 1 && a <= 20 {
+  print("x")
+  a
+} else {
+  let b = 2
+  b
+}
+
+func g(a: int) -> Small = match a {
+  case 1..20 => {
+    let b = a
+    b
+  }
+  case _ => {
+    let c = a + 1
+    c
+  }
+}
+>> refine.unproved 18:5 `c`: nothing here shows that this is a `Small`, which is only for `self >= 1 && self <= 20`
+>>   note: for example, 0 doesn't fit
+>>   note: `Small.from(c)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 1 to 20: 18:5 `c` -> `clamp(c, 1, 20)`

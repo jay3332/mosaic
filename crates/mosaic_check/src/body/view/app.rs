@@ -223,7 +223,7 @@ impl<'a> Body<'_, 'a> {
         // `route.params.id`, as in other routers.
         let after = &self.c.project.sources.file(name.span.file).text[name.span.end as usize..];
         if matches!(name.name.as_str(), "params" | "param" | "path_params")
-            && after.starts_with(|c| matches!(c, '.' | '['))
+            && after.starts_with(['.', '['])
         {
             let mut diagnostic =
                 diagnostic.note("the parts of the address belong to `route` itself");

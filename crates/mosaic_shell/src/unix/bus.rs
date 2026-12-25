@@ -527,7 +527,6 @@ impl<'a> Reader<'a> {
         Some(self.u32()? != 0)
     }
 
-    #[cfg(feature = "accessibility")]
     pub(super) fn f64(&mut self) -> Option<f64> {
         Some(f64::from_bits(self.u64()?))
     }

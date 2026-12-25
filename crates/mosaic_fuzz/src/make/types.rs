@@ -388,7 +388,10 @@ impl Gen {
                 }
                 lit(Value::Dim(*dim, x))
             }
-            Type::Bytes => lit(Value::Bytes(self.rng.range(0, 40) * 1000)),
+            Type::Bytes => {
+                let one = if self.chance(50) { 1000 } else { 1 };
+                lit(Value::Bytes(self.rng.range(0, 40) * one))
+            }
             Type::Char => {
                 let c = self.character();
                 lit(Value::Char(c))

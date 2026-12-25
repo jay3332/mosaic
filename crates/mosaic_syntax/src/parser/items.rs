@@ -29,9 +29,9 @@ impl Parser<'_> {
             }
             if is_closer(self.tok.kind) {
                 self.stray_brace();
-                let at = self.pos;
-                let namespace_end = self.recovery.namespace_end.take_if(|end| *end == at);
-                if namespace_end.is_some() || std::mem::take(&mut body) && self.at(T::RBrace) {
+                let ends = |end: &mut usize| *end == self.pos;
+                let of_namespace = self.recovery.namespace_end.take_if(ends).is_some();
+                if of_namespace || std::mem::take(&mut body) && self.at(T::RBrace) {
                     self.bump();
                 } else {
                     self.unexpected();
@@ -749,7 +749,7 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
             Some(Unit::Deg) => "deg",
             Some(Unit::Ms | Unit::S | Unit::Min | Unit::H) => "Duration",
             Some(Unit::Percent | Unit::Times) => "Ratio",
-            Some(Unit::Kb | Unit::Mb) => "ByteSize",
+            Some(Unit::B | Unit::Kb | Unit::Mb | Unit::Gb) => "ByteSize",
         },
         ExprKind::Str(_) => "string",
         ExprKind::Bool(_) => "bool",

@@ -948,6 +948,9 @@ pub enum ExprKind {
     Await(Box<Expr>),
     /// `spawn e`
     Spawn(Box<Expr>),
+    /// `raw "GitHub"`: a text that is the same in every language. `raw` before any other argument is an
+    /// [`ArgMode::Raw`].
+    Raw(Box<Expr>),
     /// `x => e`, `(a, b: T) => { … }`
     Lambda(Box<Lambda>),
     /// `if c { … } else { … }`; `else if` is an `else` block holding one `if` expression.
@@ -995,8 +998,10 @@ pub enum Unit {
     H,
     Percent,
     Times,
+    B,
     Kb,
     Mb,
+    Gb,
 }
 
 /// A piece of a string literal.
@@ -1255,6 +1260,17 @@ impl BinaryOp {
 }
 
 impl Unit {
+    /// How many bytes one is, as a power of ten. `None` for units of anything else.
+    pub const fn bytes(self) -> Option<u32> {
+        match self {
+            Self::B => Some(0),
+            Self::Kb => Some(3),
+            Self::Mb => Some(6),
+            Self::Gb => Some(9),
+            _ => None,
+        }
+    }
+
     /// The suffix as written.
     pub const fn text(self) -> &'static str {
         match self {
@@ -1267,8 +1283,10 @@ impl Unit {
             Self::H => "h",
             Self::Percent => "%",
             Self::Times => "x",
+            Self::B => "b",
             Self::Kb => "kb",
             Self::Mb => "mb",
+            Self::Gb => "gb",
         }
     }
 }

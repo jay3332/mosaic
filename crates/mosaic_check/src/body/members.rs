@@ -10,14 +10,15 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
+use super::meant::{COLORS, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
-use crate::suggest::{Use, foreign, look_value};
+use crate::members::{Candidate, TypeOrName, Written};
+use crate::suggest::{Use, font_weight, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -896,16 +897,39 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{shown}` has nothing named `.{}`", name.name),
         );
-        let names = self.c.member_names(ty, false, &self.env);
+        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         // The list of all cases isn't one of them.
         if matches!(self.c.kind(ty), Ty::Enum(..)) {
             names.retain(|name| *name != "cases");
         }
         let text = name.name.as_str();
-        let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
-        if let Some(corner) = corner {
-            diagnostic = diagnostic.note(corner.hint);
+        if let Some((token, status)) = self.token_for(ty, text) {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            self.report(diagnostic.fix(status, format!("use `{token}`"), whole, token));
+            return;
+        }
+        if matches!(self.c.kind(ty), Ty::Int(_))
+            && let Some(weight) = font_weight(text)
+        {
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            let title = format!("write `{weight}`");
+            self.report(
+                diagnostic
+                    .note(WEIGHT)
+                    .fix(FixStatus::Likely, title, whole, weight),
+            );
+            return;
+        }
+        let gone = match shown.as_str() {
+            "Anchor" => foreign(text, Use::Member)
+                .filter(|f| f.write.is_empty())
+                .map(|f| f.hint),
+            "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
+            _ => None,
+        };
+        if let Some(gone) = gone {
+            diagnostic = diagnostic.note(gone);
         } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
             .or_else(|| similar(text, names.iter().copied()))
         {

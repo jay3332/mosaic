@@ -2,6 +2,7 @@
 
 #[cfg(feature = "syntax")]
 mod grammar;
+mod hunt;
 mod run;
 mod single;
 #[cfg(feature = "check")]
@@ -20,6 +21,7 @@ use crate::make::{self, Case, Features, Settings};
 const HELP: &str = "\
 mosaic-fuzz show <kind> <seed>      writes one program and what it does
 mosaic-fuzz run <kind>              writes many programs and compares the parts
+mosaic-fuzz hunt <kind>             does what run does in many processes, for hours
 mosaic-fuzz shrink <kind> <seed>    makes a program small for which something is wrong
 mosaic-fuzz rules [code]            tries all programs with one mistake, each alone
 mosaic-fuzz try <file> [function]   shows what all parts say about a file
@@ -47,6 +49,11 @@ Kinds: pure      a function that uses all of the language without interfaces
   --kind text            shows or shrinks only what has this in its kind
   --all                  shows more of each finding
   --save folder          writes programs that were made small as files for the corpus
+
+  --jobs N               how many processes hunt has at a time, instead of one for each core
+  --chunk N              how many programs each of them gets, instead of 500
+  --memory N             how many gigabytes each may ask for, where the system can limit that. Not for the part c, whose
+                         checks need much room for addresses
 ";
 
 /// What the command line says.
@@ -63,6 +70,11 @@ struct Options {
     kind: String,
     write: Option<String>,
     save: Option<String>,
+    jobs: usize,
+    chunk: u64,
+    memory: Option<u64>,
+    /// The options that the processes of `hunt` get as they are.
+    passed: Vec<String>,
 }
 
 impl Options {
@@ -107,6 +119,10 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         kind: String::new(),
         write: None,
         save: None,
+        jobs: std::thread::available_parallelism().map_or(1, usize::from),
+        chunk: 500,
+        memory: None,
+        passed: Vec::new(),
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -115,6 +131,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             continue;
         }
         if arg == "--all" || arg == "--shrink" {
+            o.passed.push(arg.clone());
             *(if arg == "--all" {
                 &mut o.all
             } else {
@@ -123,6 +140,9 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        if !["--from", "--count", "--jobs", "--chunk", "--memory"].contains(&arg.as_str()) {
+            o.passed.extend([arg.clone(), value.clone()]);
+        }
         let long = || {
             value
                 .parse::<u64>()
@@ -149,6 +169,9 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         match arg.as_str() {
             "--from" => o.from = long()?,
             "--count" => o.count = long()?,
+            "--jobs" => o.jobs = number()?.max(1) as usize,
+            "--chunk" => o.chunk = long()?.max(1),
+            "--memory" => o.memory = Some(long()?),
             "--size" => o.set.size = number()?,
             "--depth" => o.set.depth = number()?,
             "--mixing" => o.set.mixing = number()?,
@@ -207,6 +230,18 @@ pub fn main(args: Vec<String>) -> ExitCode {
     on_large_stack(|| answer(args))
 }
 
+/// Says nothing about panics that belong to a program that is tried. Those of the tests themselves are still shown, also of tests that run
+/// beside this one.
+pub fn be_quiet() {
+    let is_test =
+        |file: &str| file.starts_with("crates/mosaic_fuzz/tests") || file.starts_with("tests");
+    std::panic::set_hook(Box::new(move |info| {
+        if info.location().is_some_and(|at| is_test(at.file())) {
+            eprintln!("{info}");
+        }
+    }));
+}
+
 /// Runs something on a thread whose stack is large enough for the deepest calls of a program, also
 /// in builds that aren't optimized.
 pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
@@ -241,6 +276,7 @@ fn answer(args: Vec<String>) -> ExitCode {
             ["show", _] => run::show(&o).map(|()| true),
             ["shrink", _] => run::shrink(&o).map(|()| true),
             ["run", _] => run::run(&o),
+            ["hunt", kind] if !kind.is_empty() => hunt::hunt(&o),
             _ => Err(HELP.to_string()),
         }
     });

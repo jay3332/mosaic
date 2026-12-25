@@ -223,6 +223,7 @@ fn literal(e: &ast::Expr) -> Literal {
             let factor = match number.unit {
                 Some(ast::Unit::Kb) => 1000,
                 Some(ast::Unit::Mb) => 1_000_000,
+                Some(ast::Unit::Gb) => 1_000_000_000,
                 _ => 1,
             };
             match number.value {

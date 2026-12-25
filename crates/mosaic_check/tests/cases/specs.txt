@@ -261,6 +261,15 @@ component Bar {
 >>   note: it has `save`
 >> type.mismatch 25:67 `open`: `reaches` asks for a case of a state, such as `.paid`
 
+## a part of a case that is reached can be anything
+enum Step { case open  case paid(by: string, at: int) }
+
+component Pay {
+  state step: Step = .open
+  Box(on click => step = .paid(by: "me", at: 3), label: "Pay")
+  spec { assert forall s in self.states { s.reaches(.paid(_, at: 3)) || s.reaches(.paid(_, _)) } }
+}
+
 ## which state is meant
 
 enum Step { case start  case done }
@@ -337,6 +346,7 @@ component Bar {
 >>   note: it stands for something finished on the screen, which a `spec` makes statements about
 >> spec.outside 11:16 `Component`: only parameters of functions for specs can be a `Component`
 >>   note: it stands for something finished on the screen, which a `spec` makes statements about
+>>   fix (likely): use `View`, which is what a component shows: 11:16 `Component` -> `View`
 >> spec.outside 12:20 `self.children`: only a `spec` can ask for `self.children`
 >>   note: the views are made from what the component knows, so it can't know them; it does know `self.width` and `self.height`
 >> spec.outside 13:22 `wide`: `wide` is about finished views, so only a `spec` can use it

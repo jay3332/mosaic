@@ -1,6 +1,6 @@
 // What the code of tests needs.
 import { stop } from './stop.js';
-import { emptyInside, inside, standIn, untilIdle } from './outside.js';
+import { emptyInside, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
 import { resume } from './task.js';
 import { child, kill, top, turn } from './tree.js';
@@ -25,7 +25,8 @@ export const runTest = async (test, given) => {
       await new Promise(done => setTimeout(done));
     }
   }
-  turn(kill, o);
+  // What the last lines of the test have changed is followed before everything goes.
+  turn(idle), turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in one turn, the last first. The next test makes new ones.
   turn(() => { while (top._services) kill(top._in.splice(--top._services, 1)[0]) });   //?SCOPE
@@ -51,7 +52,10 @@ export const showAll = (open, items, show, close) => {
 };
 
 // `TestClock`, whose time moves only by `advance`. `at` is the moment at which it starts, and `o` its instance.
-export const testTime = (o, at) => o._moved ?? at;
+export const testTime = (o, at) => {
+  if (!inside._clocks.has(o)) inside._clocks.set(o, at), o._moved = at + inside._passed;
+  return o._moved;
+};
 /** Waits until `ms` have passed, and gives `value`. */
 export function* testSleep(o, at, ms, value) {
   return yield t => {
@@ -65,23 +69,34 @@ export function* testSleep(o, at, ms, value) {
     };
   };
 }
-/** Lets time pass. What waits for a moment on the way goes on in a turn of its own. */
-export const advance = (o, at, ms) => {
+/**
+ * Lets time pass. What waits for a moment on the way goes on in a turn of its own. While something moves in a window, that has a frame every 16 ms, and one at
+ * the end. Not with `alone`, for the second clock when all of them go on.
+ */
+export const advance = (o, at, ms, alone) => {
   untilIdle();
-  const end = testTime(o, at) + (ms > 0 ? ms : 0), timers = o._timers ||= [];
-  for (let moments = 0; timers.length && timers[0][0] <= end;) {
-    const now = testTime(o, at), next = Math.max(timers[0][0], now);
+  const start = testTime(o, at), end = start + (ms > 0 ? ms : 0), timers = o._timers ||= [], motion = alone ? undefined : inside._motion;
+  const goTo = time => {
+    motion?._pass(time - o._moved);
+    o._moved = time;
+  };
+  for (let moments = 0; ;) {
+    const now = o._moved, frame = motion?._goes() ? start + (Math.floor((now - start) / 16 + 1e-6) + 1) * 16 : Infinity,
+      next = Math.max(Math.min(timers[0]?.[0] ?? Infinity, frame), now);
+    if (next > end || next === Infinity) break;
     if (next > now) moments = 0;
     else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');
-    o._moved = next;
+    goTo(next);
     // Those that come while these go on have to wait for the next round.
     for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
       timers.splice(timers.indexOf(timer), 1);
       turn(resume, timer[1], timer[2]);
     }
     untilIdle();
+    motion?._frame();
   }
-  o._moved = end;
+  goTo(end);
+  motion?._frame();
 };
 /** `random.float` of a `TestRandom`. */
 export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();

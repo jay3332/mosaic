@@ -27,6 +27,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
         eprintln!("{}", mosaic_base::render::text(project.sources(), d, false));
     }
+    if !checked.is_ok() {
+        return Err("the program has errors".into());
+    }
     let options = MonoOptions {
         tests: has("--tests"),
         ..MonoOptions::app()
