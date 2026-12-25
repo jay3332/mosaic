@@ -299,7 +299,10 @@ impl Subject {
             failure = failure.hint(format!("The library has `{near}`."));
         }
         if !own.is_empty() {
-            failure = failure.hint(format!("There is {}.", list(&own, false)));
+            failure = failure.hint(format!(
+                "There is {}.",
+                list(&own.iter().collect::<Vec<_>>(), false)
+            ));
         }
         Err(failure)
     }
@@ -453,12 +456,12 @@ fn choose(all: &[Found<'_>], several: &str, none: &str) -> Failure {
     if all.is_empty() {
         return Failure::usage(none).hint("One is `component App { Text(\"Hello\") }`.");
     }
-    let all: Vec<&Found<'_>> = match all {
-        [only] if only.generic => return is_generic(only.name),
-        all => all.iter().filter(|c| !c.generic).collect(),
-    };
+    let shown: Vec<_> = all.iter().filter(|c| !c.generic).collect();
+    if shown.is_empty() {
+        return is_generic(all[0].name);
+    }
     Failure::usage(format!("{several}, and which one to show isn't said"))
-        .hint(format!("Name one: {}.", list(all, true)))
+        .hint(format!("Name one: {}.", list(&shown, true)))
 }
 
 fn is_generic(name: &str) -> Failure {
@@ -469,12 +472,12 @@ fn is_generic(name: &str) -> Failure {
 }
 
 /// `TrackList`, `TrackRow` and 3 more
-fn list(all: &[Found<'_>], with_file: bool) -> String {
+fn list(all: &[&Found<'_>], with_file: bool) -> String {
     let one = |c: &Found<'_>| match with_file {
         true => format!("`{}:{}`", c.path, c.name),
         false => format!("`{}`", c.name),
     };
-    let shown: Vec<_> = all.iter().take(LISTED).map(one).collect();
+    let shown: Vec<_> = all.iter().take(LISTED).map(|c| one(c)).collect();
     let rest = all.len().saturating_sub(LISTED);
     match (shown.split_last(), rest) {
         (Some((last, [])), 0) => last.clone(),

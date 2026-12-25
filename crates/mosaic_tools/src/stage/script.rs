@@ -113,6 +113,9 @@ impl Play {
     ) -> Result<Self, Refusal> {
         let shown = subject.file(workspace);
         let Some(shown) = shown else {
+            if workspace.diagnostics().any(Diagnostic::is_error) {
+                return Err(Refusal::Errors(View::default()));
+            }
             return Err(Failure::usage(match subject {
                 Subject::App(_) => format!("{} has no `app`", workspace.name()),
                 Subject::Component { file, name } => format!(

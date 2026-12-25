@@ -148,6 +148,7 @@ fn prepare(
     };
     let source = Source {
         workspace,
+        what: run.what.clone(),
         subject,
         around,
     };

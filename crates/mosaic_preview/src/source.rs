@@ -35,6 +35,8 @@ const SHOWN: usize = 20;
 /// What to run, and what somebody has said about what is around it.
 pub struct Source {
     pub workspace: Workspace,
+    /// What somebody has named, as `stage::open` takes it.
+    pub what: Option<String>,
     pub subject: Subject,
     pub around: Surroundings,
 }
@@ -112,7 +114,8 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     let work = move || {
         let Source {
             mut workspace,
-            subject,
+            what,
+            mut subject,
             around,
         } = source;
         let mut watcher = Watcher::for_sources(workspace.watched());
@@ -120,7 +123,14 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
         // Pictures and fonts matter as much as the code that names them.
         let mut assets = HashMap::new();
         loop {
-            let news = match Play::new(&workspace, &subject, &around) {
+            let play = subject
+                .after_change(&workspace, what.as_deref())
+                .map_err(Refusal::from)
+                .and_then(|now| {
+                    subject = now;
+                    Play::new(&workspace, &subject, &around)
+                });
+            let news = match play {
                 Ok(play) => {
                     assets = places_of_assets(&workspace, &play);
                     News::Program(Box::new(loaded(&workspace, play, assets.clone())))
