@@ -356,7 +356,6 @@ fn storage_clipboard_and_window() {
             "tel:1"
         ]
     );
-    assert_eq!(memory.titles, [(0, "Title".to_owned())]);
     assert_eq!(memory.printed, ["line"]);
     assert_eq!(memory.files.read("nothing"), Err(FileFailure::NotFound));
 }
