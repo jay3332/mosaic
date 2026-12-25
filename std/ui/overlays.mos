@@ -647,6 +647,8 @@ export component Toasts {
   if !toasts.shown.is_empty {
     Layer(
       anchor: .window_bottom,
+      // What it says is about the dialog too, if there is one.
+      z: 1,
       gap: space.lg,
       width: .hug,
       max_width: min(440px, window.width - 2 * space.lg),
