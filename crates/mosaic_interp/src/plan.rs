@@ -57,6 +57,8 @@ pub(crate) struct CompPlan {
     pub state_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
+    /// It has cells that are such facts. Who uses a service with some hears of them too.
+    pub has_facts: bool,
     /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
     pub uses_size: Sides,
     /// It hears when the pointer, a press or the focus comes to its root or leaves it.
@@ -166,6 +168,8 @@ pub(crate) struct LoadPlan {
     pub cell: u16,
     pub last: Option<u16>,
     pub call: Quick,
+    /// The arguments of the call without the call, if they could stop the program.
+    pub args: Option<Quick>,
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
@@ -258,6 +262,13 @@ impl CompPlan {
                             &call.locals,
                             &call.expr,
                         ))),
+                        args: compile::arguments(
+                            source,
+                            planner.home(root),
+                            &call.locals,
+                            &call.expr,
+                        )
+                        .map(|chunk| Quick::Chunk(Rc::new(chunk))),
                         fallible: *fallible,
                         inputs: text.inputs,
                         only_computes: text.only_computes,
@@ -338,6 +349,8 @@ impl CompPlan {
             size_readers: Readers::default(),
             state_readers: Readers::default(),
             environment_readers: Readers::default(),
+            has_facts: (decl.cells.iter())
+                .any(|cell| matches!(cell.kind, CellKind::Environment(_))),
             uses_size: decl.uses_size.unwrap_or_default(),
             uses_state: (decl.cells.iter()).any(|cell| matches!(cell.kind, CellKind::SelfIs(_))),
             gesture: match &decl.kind {
@@ -608,6 +621,8 @@ pub(crate) enum Environment {
     CanHover,
     Direction,
     Locale,
+    Fonts,
+    StorageProblem,
 }
 
 impl Environment {
@@ -620,6 +635,8 @@ impl Environment {
             "can_hover" => Self::CanHover,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
+            "fonts" => Self::Fonts,
+            "storage_problem" => Self::StorageProblem,
             _ => return None,
         })
     }

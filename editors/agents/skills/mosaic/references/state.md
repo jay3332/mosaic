@@ -109,23 +109,11 @@ component Profile {
 - `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
+- `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
+- `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
+- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
-- What somebody has typed needs this before it goes into an address, as in `"$url?q=${escaped(query)}"`. The library has no function for it:
-
-  ```mosaic
-  func escaped(text: string) -> string {
-    let hex = "0123456789ABCDEF".chars()
-    return text
-      .to_bytes()
-      .map(b => {
-        let c = char.from_code(int(b)) ?? ' '
-        if b < 128 && (c.is_letter() || c.is_digit() || "-._~".contains("$c")) { return "$c" }
-        return "%${hex[int(b) / 16]}${hex[int(b) % 16]}"
-      })
-      .join("")
-  }
-  ```
 
 ## Doing things
 
@@ -270,6 +258,8 @@ test "keeps the list after closing" {
 ## The system
 
 These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

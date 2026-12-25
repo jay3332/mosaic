@@ -27,7 +27,11 @@ pub(crate) fn share(jobs: usize, threads: usize, work: impl Fn(usize) + Sync) {
     }
     std::thread::scope(|scope| {
         for _ in 0..more {
-            scope.spawn(run);
+            // If the system gives no more threads, those that are there do everything.
+            let thread = std::thread::Builder::new().spawn_scoped(scope, run);
+            if thread.is_err() {
+                break;
+            }
         }
         run();
     });

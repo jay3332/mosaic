@@ -2,11 +2,12 @@
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
 use crate::costs::Cost;
-use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader, System};
+use crate::{Arg, Column, Compute, Data, Error, Job, Kernel, Place, Shader, System};
 
 thread_local! {
     /// What the clock says in this thread, if the time is made up, too. It only goes on when somebody says so.
@@ -521,6 +522,66 @@ fn a_job_can_be_dropped_at_any_time() {
     }
 }
 
+/// What is on a card has a number there, and the card of another `Compute` has something else with that number.
+#[test]
+fn lists_and_jobs_stay_with_their_compute() {
+    type Misuse = fn(&mut Compute, &Rc<Kernel>, &Data, Job);
+    let misuses: [Misuse; 5] = [
+        |compute, _, data, _| drop(compute.read(data)),
+        |compute, _, data, _| drop(compute.poll_read(data)),
+        |compute, kernel, data, _| drop(compute.over(kernel, args(data.clone()))),
+        |compute, _, _, mut job| drop(compute.poll(&mut job)),
+        |compute, _, _, job| drop(compute.wait(job)),
+    ];
+    fn args(data: Data) -> Vec<Arg> {
+        vec![Arg::Each(data), Arg::Same(Rc::new([NEVER]))]
+    }
+    let kernel = kernel();
+    for (i, misuse) in misuses.into_iter().enumerate() {
+        let [(mut other, ..), (_own, data, job)] = [(); 2].map(|()| {
+            let fate = Rc::new(Fate::default());
+            fate.slow.set(3);
+            let mut compute = compute(&fate);
+            compute.only(Some(Place::Card));
+            let list = compute.list(1, inputs());
+            let job = compute.over(&kernel, args(list)).unwrap();
+            let data = compute.wait(job).unwrap();
+            // Another one that has only begun.
+            let mut job = compute.over(&kernel, args(data.clone())).unwrap();
+            assert!(compute.poll(&mut job).unwrap().is_none());
+            (compute, data, job)
+        });
+        let work = AssertUnwindSafe(|| misuse(&mut other, &kernel, &data, job));
+        let why = catch_unwind(work).expect_err("somebody else's list was taken");
+        let why = why.downcast_ref::<&str>().copied().unwrap_or_default();
+        assert!(why.contains("another `Compute`"), "{i}: {why}");
+    }
+}
+
+/// Whoever waits for a result that was given before would wait forever.
+#[test]
+fn a_job_gives_its_result_once() {
+    let (tell, told) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || {
+        let _tell = tell;
+        let mut compute = compute(&Rc::new(Fate::default()));
+        let list = compute.list(1, inputs());
+        let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+        let mut job = compute.over(&kernel(), args).unwrap();
+        while compute.poll(&mut job).unwrap().is_none() {}
+        assert!(compute.poll(&mut job).unwrap().is_none());
+        compute.wait(job).unwrap();
+    });
+    // The other end is gone as soon as the thread ends.
+    let end = told.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(end, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+    let why = thread.join().expect_err("there was a second result");
+    assert_eq!(
+        why.downcast_ref::<&str>(),
+        Some(&"the job has given its result already")
+    );
+}
+
 #[test]
 fn empty_and_uneven_lists() {
     let fate = Rc::new(Fate::default());
@@ -935,6 +996,104 @@ fn the_longest_piece_is_no_sign_of_a_slow_card() {
     let pieces: Vec<usize> = fate.pieces.borrow().iter().map(|piece| piece.0).collect();
     assert_eq!(pieces.iter().sum::<usize>(), ITEMS, "{pieces:?}");
     end();
+}
+
+/// After a loss, what was measured is still that of the card that is gone.
+#[test]
+fn costs_belong_to_the_card_that_showed_them() {
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut compute = compute(&fate);
+    let cost = Cost::remembered(10.0, 1.0, 0.5);
+    compute.costs.set(kernel.key, cost);
+    assert_eq!(compute.card_name().as_deref(), Some("made up"));
+    let memory = compute.memory();
+    compute.lose();
+    assert_eq!(compute.memory(), memory);
+    // It comes back.
+    assert_eq!(compute.card_name().as_deref(), Some("made up"));
+    assert_eq!(compute.costs.get(kernel.key), cost);
+    compute.lose();
+    fate.name.set("another");
+    assert_eq!(compute.card_name().as_deref(), Some("another"));
+    assert_eq!(compute.costs, crate::costs::Costs::default());
+}
+
+/// A card that doesn't take a kernel is asked for that once, and for nothing else.
+#[test]
+fn a_kernel_that_was_refused_needs_no_room() {
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    fate.refused_at.set(Some(1));
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Card));
+    for _ in 0..3 {
+        let result = chain(&mut compute, &kernel, &[NEVER], true);
+        assert_eq!(result, Ok(expected(1)));
+        assert_eq!(fate.calls.get(), 1);
+    }
+}
+
+/// A kernel only for the processor. Its items take as many nanoseconds of the made-up time as they say.
+fn taking() -> Rc<Kernel> {
+    Kernel::new(Shader::none(1), |items, columns, _| {
+        let &[Column::Each(times)] = columns else {
+            panic!("other arguments");
+        };
+        items.for_each(|i| pass(f64::from(times[i])));
+        Ok(())
+    })
+}
+
+/// How long a program waits for one call of `poll` at most, in milliseconds, if so many items take so long each.
+fn longest_poll(compute: &mut Compute, kernel: &Rc<Kernel>, items: usize, each: u32) -> f64 {
+    let list = compute.list(1, vec![each; items]);
+    let mut job = compute.over(kernel, vec![Arg::Each(list)]).unwrap();
+    let mut longest = 0.0;
+    loop {
+        let before = crate::clock();
+        let is_done = compute.poll(&mut job).unwrap().is_some();
+        longest = f64::max(longest, crate::clock() - before);
+        if is_done {
+            return longest / 1e6;
+        }
+    }
+}
+
+/// The items of a list may take much longer than those of the one before, because of what is in it. Nobody waits for more than one of them if each
+/// takes longer than a piece should.
+#[test]
+fn the_processor_is_never_busy_for_long() {
+    NOW.set(Some(1e9));
+    let mut compute = compute(&Rc::new(Fate::default()));
+    compute.threads(1);
+    let longest = longest_poll(&mut compute, &taking(), 100, 50_000_000);
+    assert!(longest < 50.1, "{longest} ms, the first list of a kernel");
+    for (cheap, dear) in [(20, 200_000), (1, 1_000_000), (1000, 3000)] {
+        let kernel = taking();
+        for list in 0..4 {
+            for (items, each) in [(300_000, cheap), (3000, dear)] {
+                let longest = longest_poll(&mut compute, &kernel, items, each);
+                assert!(longest < 6.4, "{longest} ms, list {list}: {each} ns");
+            }
+        }
+    }
+    NOW.set(None);
+}
+
+/// Nothing tells kernels without a shader apart but themselves.
+#[test]
+fn kernels_without_a_shader_have_their_own_costs() {
+    NOW.set(Some(1e9));
+    let mut compute = compute(&Rc::new(Fate::default()));
+    compute.threads(1);
+    let [cheap, dear] = [taking(), taking()];
+    longest_poll(&mut compute, &cheap, 1_000_000, 1);
+    longest_poll(&mut compute, &dear, 10, 1_000_000);
+    let costs = [&cheap, &dear].map(|kernel| compute.costs.get(kernel.key).one.known);
+    assert_eq!(costs, [1.0, 1e6]);
+    // They get other numbers when the program runs again.
+    assert!(compute.card_name().is_some());
+    assert_eq!(compute.memory(), "made up\n");
+    NOW.set(None);
 }
 
 /// How many items the lists have that take half a second of a made-up time on the card.

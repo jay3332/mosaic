@@ -115,6 +115,11 @@ fn attribute(e: &Expr) -> Option<&str> {
     }
 }
 
+/// Whether an input only says which theme isn't in use. That is a condition of the prover, and nothing that a person can write.
+fn is_other_theme(input: &Input) -> bool {
+    input.path.starts_with("theme ") && matches!(input.value, Shown::Truth(false))
+}
+
 impl Words<'_, '_> {
     /// A statement that is wrong.
     pub(super) fn refuted(&self, statement: &Code, r: &Refutation) -> Diagnostic {
@@ -322,6 +327,9 @@ impl Words<'_, '_> {
                 continue;
             }
             if texts.contains(&input.path) {
+                continue;
+            }
+            if is_other_theme(input) {
                 continue;
             }
             let is_size = ["self.width", ROOM, "window.width", "window.height"];
@@ -601,7 +609,8 @@ impl Words<'_, '_> {
                     "self.width" => window.is_some_and(|window| *window != input.value),
                     path => path != ROOM,
                 };
-                let inputs = inputs.iter().filter(is_told);
+                let inputs = inputs.iter();
+                let inputs = inputs.filter(|i| is_told(i) && !is_other_theme(i));
                 let inputs: Vec<_> = inputs
                     .take(MOST_INPUTS)
                     .map(|input| self.said(input).short)

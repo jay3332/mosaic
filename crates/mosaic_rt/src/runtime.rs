@@ -8,7 +8,7 @@ use std::cell::{RefCell, UnsafeCell};
 use std::path::PathBuf;
 use std::ptr;
 
-use mosaic_scene::{NodeId, Scene};
+use mosaic_scene::{NodeId, Ruler, Scene};
 
 use crate::abi::{App, Frame, Surroundings};
 use crate::images::Images;
@@ -16,6 +16,7 @@ use crate::nodes::{Cx, Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
+use crate::services::storage::Problem;
 use crate::styles::{Known, Sheet};
 
 /// Something that only the main thread uses.
@@ -52,6 +53,10 @@ pub(crate) struct Window {
     pub root: Number,
     pub known: Known,
     pub around: Surroundings,
+    /// Measures texts with the fonts of the scene, also while that is at work.
+    pub ruler: Ruler,
+    /// The state of the fonts that the program knows.
+    generation: u32,
 }
 
 /// What `focus.to` and `focus.clear` want when the turn is over.
@@ -66,6 +71,8 @@ pub(crate) struct Runtime {
     pub sheet: Sheet,
     pub nodes: Nodes,
     pub windows: Vec<Window>,
+    /// Measures texts while there is no window.
+    pub ruler: Option<Ruler>,
     pub images: Images,
     /// By key, the shaders of drawings that say where they stop.
     #[cfg(feature = "gpu")]
@@ -88,6 +95,7 @@ pub(crate) struct Runtime {
     pub rounds: u32,
     /// The last of them did, too.
     pub goes_on: bool,
+    pub storage_problem: Problem,
     pub random: Random,
     /// Time and random numbers of a test.
     pub fake: Option<Fake>,
@@ -130,6 +138,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         sheet: Sheet::new(app),
         nodes: Nodes::default(),
         windows: Vec::new(),
+        ruler: None,
         images: Images::default(),
         #[cfg(feature = "gpu")]
         shaders: std::collections::HashMap::default(),
@@ -143,6 +152,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         told: Vec::new(),
         rounds: 0,
         goes_on: false,
+        storage_problem: Problem::None,
         random: Random::default(),
         fake: None,
         data: None,
@@ -176,8 +186,11 @@ impl Runtime {
 
 impl Window {
     pub fn new(scene: Scene, around: Surroundings) -> Self {
+        let ruler = scene.ruler();
         let scene = Box::into_raw(Box::new(scene));
         Self {
+            generation: ruler.generation(),
+            ruler,
             scene,
             now: scene,
             frame: ptr::null_mut(),
@@ -198,6 +211,12 @@ impl Window {
     pub fn both(&mut self) -> Option<(&mut Scene, &mut Known)> {
         // SAFETY: as in `scene`.
         Some((unsafe { self.now.as_mut() }?, &mut self.known))
+    }
+
+    /// Whether the fonts have changed since this was asked the last time.
+    pub fn has_other_fonts(&mut self) -> bool {
+        let now = self.ruler.generation();
+        std::mem::replace(&mut self.generation, now) != now
     }
 
     /// Whether this is only a place for one.

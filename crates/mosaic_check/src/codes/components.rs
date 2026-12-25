@@ -581,6 +581,29 @@ component Save {
 "#,
     ),
     error(
+        "layout.column_span",
+        "Nobody knows whether there are so many columns",
+        "With `.fit` and `.fill`, a `Grid` has as many columns as fit, and that can be one. So a view in it covers one column, or the whole line with `.all`. For any other number, say how many columns there are: `columns: 3`, and another number in a `when` for narrow windows.",
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: 2)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+        r#"
+component Shelf {
+  Grid(columns: .fit(min: 200px), gap: space.md) {
+    Text("New books", column_span: .all)
+    "Dune"
+    "Emma"
+  }
+}
+"#,
+    ),
+    error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
         "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. What a component shows has no say in a size that it reads, so it takes the space that there is and asks for none. In a view that is only as wide as what is in it, as with `width: .hug`, nothing gives it a width.",

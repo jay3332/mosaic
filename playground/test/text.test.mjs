@@ -23,6 +23,12 @@ test('the piece that is different', () => {
   assert.deepEqual(difference('a b c', 'a x c'), { from: 2, to: 3, text: 'x' });
   assert.deepEqual(difference('', 'x'), { from: 0, to: 0, text: 'x' });
   assert.deepEqual(difference('abab', 'ab'), { from: 2, to: 4, text: '' });
+  // The caret says which of equal letters is the new one.
+  assert.deepEqual(difference('all', 'alll', 2), { from: 1, to: 1, text: 'l' });
+  assert.deepEqual(difference('all', 'alll', 3), { from: 2, to: 2, text: 'l' });
+  assert.deepEqual(difference('abab', 'ab', 0), { from: 0, to: 2, text: '' });
+  assert.deepEqual(difference('a b c', 'a x c', 0), { from: 2, to: 3, text: 'x' });
+  assert.deepEqual(difference('a b c d', 'a x c d', 5), { from: 2, to: 3, text: 'x' });
 });
 
 test('Tab', () => all(indent, {

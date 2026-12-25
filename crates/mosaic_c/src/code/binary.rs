@@ -157,11 +157,8 @@ impl<'p> Fun<'_, 'p> {
     /// Asks whether an optional has a value, or, when `wanted` is false, whether it has none.
     pub(crate) fn has_value(&mut self, val: &Val, ty: TyId, wanted: bool) -> Val {
         if let Some(pointer) = &val.pointer {
-            return if wanted {
-                Val::new(format!("{pointer} != NULL"), prec::EQUAL, val.fx)
-            } else {
-                Val::new(format!("!{pointer}"), prec::UNARY, val.fx)
-            };
+            let op = if wanted { "!=" } else { "==" };
+            return Val::new(format!("{pointer} {op} NULL"), prec::EQUAL, val.fx);
         }
         let own = Val {
             own: Own::Plain,
@@ -186,14 +183,14 @@ impl<'p> Fun<'_, 'p> {
                     &Val::one("NULL", Fx::NONE),
                 )
             }
-            Repr::OptPointer(_) | Repr::OptBox(_) if wanted => Val {
-                prec: prec::EQUAL,
-                text: format!("{} != NULL", own.at(prec::ADD)),
-                ..own
-            },
+            // Never `!pointer`: without its `!`, that is a pointer and no `bool`.
             Repr::OptPointer(_) | Repr::OptBox(_) => Val {
-                prec: prec::UNARY,
-                text: format!("!{}", own.at(prec::UNARY)),
+                prec: prec::EQUAL,
+                text: format!(
+                    "{} {} NULL",
+                    own.at(prec::ADD),
+                    if wanted { "!=" } else { "==" }
+                ),
                 ..own
             },
             _ => {

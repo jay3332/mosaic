@@ -42,6 +42,9 @@ template <class T> struct StructuredBuffer { const T* at; T operator[](uint i) c
 template <class T> struct RWStructuredBuffer { T* at; T& operator[](uint i) const { return at[i]; } };
 static void InterlockedMin(uint& at, uint value) { if (value < at) at = value; }
 ";
+/// On macOS, C++ has some of these outside of `std` too, and has to be told which are meant.
+const OWN: &str = "using hlsl::abs, hlsl::floor, hlsl::trunc, hlsl::sqrt, hlsl::sin, hlsl::cos, hlsl::tan, hlsl::atan, hlsl::exp, hlsl::log, hlsl::log2, hlsl::pow;
+";
 const CUDA: &str = "#define __device__
 #define __float_as_uint as_uint
 #define __uint_as_float as_float
@@ -281,7 +284,7 @@ fn hlsl(kernels: &Kernels) -> String {
         }
         writeln!(
             out,
-            "namespace k{i} {{\nusing namespace hlsl;\n{}static void one(std::vector<std::vector<uint>>& all, uint item) {{\n{gives}mo_main(uint3{{item, 0, 0}});\n}}\n}}",
+            "namespace k{i} {{\nusing namespace hlsl;\n{OWN}{}static void one(std::vector<std::vector<uint>>& all, uint item) {{\n{gives}mo_main(uint3{{item, 0, 0}});\n}}\n}}",
             short_numbers(&text)
         )
         .unwrap();

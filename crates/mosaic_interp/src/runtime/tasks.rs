@@ -3,11 +3,11 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::{FuncId, OUTDATED_FOR};
+use mosaic_ir::{CellId, FuncId, OUTDATED_FOR};
 
 use super::Runtime;
 use super::time::{Timer, Wakes};
-use super::turns::Begun;
+use super::turns::{Begun, PutOff};
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
@@ -16,7 +16,7 @@ use crate::platform::{Answer, OperationId};
 use crate::stack::Saved;
 use crate::task::{Body, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
-use crate::{Closure, Trap, Value};
+use crate::{Closure, Code, Trap, Value};
 
 impl Runtime {
     /// Calls an `async` function that nobody awaits. It runs until it ends or waits.
@@ -203,15 +203,11 @@ impl Runtime {
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
-                    let (due, gives) = (
-                        self.time_of(Some(&clock)) + super::time::TEST_FRAME,
-                        Value::Float(super::time::TEST_FRAME),
-                    );
                     self.timers.insert(Timer {
-                        due,
+                        due: self.time_of(Some(&clock)) + super::time::TEST_FRAME,
                         number,
                         clock: Some(clock),
-                        wakes: Wakes::Task(task.clone(), gives),
+                        wakes: Wakes::Frame(task.clone()),
                     });
                     Pending::Timer(number)
                 }
@@ -290,7 +286,14 @@ impl Runtime {
             if !self.has_changed(scope, &watch.value.deps, seen)? {
                 continue;
             }
-            let value = self.evaluate(&watch.value.code, scope)?;
+            let value = match self.evaluate(&watch.value.code, scope) {
+                Ok(value) => value,
+                Err(trap) if trap.code() == Code::Interrupted => return Err(trap),
+                Err(trap) => {
+                    self.put_off(scope, Flags::WATCHES, PutOff::Watch(trap));
+                    continue;
+                }
+            };
             let run = {
                 let mut watches = scope.inst().watches.borrow_mut();
                 let state = &mut watches[at];
@@ -348,19 +351,60 @@ impl Runtime {
         for at in 0..scope.plan.loads.len() {
             if !self.load_is_due(scope, at)? {
                 self.load_is_current(scope, at);
-            } else if !self.load_may_go_on(scope, at)? {
-                self.begun = Some(Begun {
-                    what: "this `async computed` starts again and again, because what it leads to changes what it uses",
-                    at: scope.plan.loads[at].span,
-                });
-                self.work()?;
+                continue;
+            }
+            if self.load_may_go_on(scope, at)? {
+                continue;
+            }
+            if self.load_has_all(scope, at)? {
+                self.begin_load(scope, at)?;
                 started = true;
-                self.now.begin_code();
-                self.start_load(scope, at)?;
-                self.now.end_code();
+            } else {
+                self.put_off(scope, Flags::LOADS, PutOff::Load(scope.clone(), at));
             }
         }
         Ok(started)
+    }
+
+    /// Starts an `async computed` that is due.
+    pub(super) fn begin_load(&mut self, scope: &Rc<Scope>, at: usize) -> Result<(), Trap> {
+        self.begun = Some(Begun {
+            what: "this `async computed` starts again and again, because what it leads to changes what it uses",
+            at: scope.plan.loads[at].span,
+        });
+        self.work()?;
+        self.now.begin_code();
+        self.start_load(scope, at)?;
+        self.now.end_code();
+        Ok(())
+    }
+
+    /// The value of an input of an `async computed`, or nothing if its code would stop the program. The call may be able to do without it.
+    pub(super) fn input_of_load(
+        &mut self,
+        scope: &Rc<Scope>,
+        cell: CellId,
+    ) -> Result<Option<Value>, Trap> {
+        match self.read_cell(scope, cell) {
+            Ok(value) => Ok(Some(value)),
+            Err(trap) if trap.code() == Code::Interrupted => Err(trap),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// Whether the inputs of an `async computed` and the arguments of its call have a value now.
+    fn load_has_all(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
+        let plan = scope.plan.clone();
+        for cell in &plan.loads[at].inputs {
+            if self.input_of_load(scope, *cell)?.is_none() {
+                return Ok(false);
+            }
+        }
+        match (plan.loads[at].args.as_ref()).map(|args| self.evaluate(args, scope)) {
+            Some(Err(trap)) if trap.code() == Code::Interrupted => Err(trap),
+            Some(Err(_)) => Ok(false),
+            _ => Ok(true),
+        }
     }
 
     fn load_is_due(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
@@ -373,8 +417,11 @@ impl Runtime {
             None => return Ok(false),
         };
         for (cell, old) in plan.loads[at].inputs.iter().zip(&old) {
-            let new = self.read_cell(scope, *cell)?;
-            if !unchanged(old, &new) {
+            let is_same = match (old, self.input_of_load(scope, *cell)?) {
+                (Some(old), Some(new)) => unchanged(old, &new),
+                (old, new) => old.is_none() && new.is_none(),
+            };
+            if !is_same {
                 return Ok(true);
             }
         }
@@ -452,7 +499,7 @@ impl Runtime {
         let inputs = load
             .inputs
             .iter()
-            .map(|cell| self.read_cell(scope, *cell))
+            .map(|cell| self.input_of_load(scope, *cell))
             .collect::<Result<Vec<_>, _>>()?;
         scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
         let Value::Task(task) = self

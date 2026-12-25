@@ -1,10 +1,10 @@
-//! Evaluating constants and themes of a checked program, to find what would stop it, and what tokens look like.
+//! Evaluating constants and themes of a checked program, to find what would stop it, what tokens look like, and which files it opens.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{Idx, IndexVec, Span, Symbol};
 
-use super::constants::{LARGEST, global_order, globals_of};
+use super::constants::{global_order, globals_of, is_small};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
@@ -45,14 +45,39 @@ pub enum Outcome {
     Generic,
 }
 
+/// A call of a function that opens a file of the package, such as `asset("photos/$name")`, with the path that came out.
+pub struct Opening<'a> {
+    /// The function.
+    pub func: FuncId,
+    /// The path.
+    pub path: &'a str,
+    /// The call.
+    pub span: Span,
+    /// The calls that led there, the outermost first. The last ones can be around the call.
+    pub calls: &'a [Span],
+}
+
+/// Opens files for an [`Evaluator`], which reads none itself.
+pub trait Files: Sync {
+    /// Whether this function takes the path of a file.
+    fn opens(&self, func: FuncId) -> bool;
+    /// Whether the path of this call is still to be found out. Otherwise its argument is a constant that names something the program comes with.
+    fn is_computed(&self, call: Span) -> bool;
+    /// What such a call gives, as an expression made of constants and of calls whose path is known. `None` if there is nothing. Whoever opens
+    /// files remembers why.
+    fn open(&self, opening: &Opening<'_>) -> Option<Expr>;
+}
+
 /// Evaluates constants and conditions, with a limit for the work of each.
 pub struct Evaluator<'a> {
-    program: &'a Program,
-    globals: Vec<Option<Value>>,
-    /// Constants that were evaluated, whatever came out.
-    seen: BitSet,
-    most: u64,
+    pub(super) program: &'a Program,
+    /// Values of constants that were evaluated and have one.
+    pub(super) globals: Vec<Option<Value>>,
+    /// What came out for the constants that were evaluated.
+    seen: Vec<Option<Outcome>>,
+    pub(super) most: u64,
     language: Option<&'a str>,
+    files: Option<&'a dyn Files>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -62,10 +87,17 @@ impl<'a> Evaluator<'a> {
         Self {
             program,
             globals: vec![None; program.globals.len()],
-            seen: BitSet::new(),
+            seen: vec![None; program.globals.len()],
             most,
             language: None,
+            files: None,
         }
+    }
+
+    /// Opens files where the path is computed. Without this, nothing that needs one has a value.
+    pub fn with_files(mut self, files: &'a dyn Files) -> Self {
+        self.files = Some(files);
+        self
     }
 
     /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
@@ -91,12 +123,18 @@ impl<'a> Evaluator<'a> {
             &self.globals,
             self.most,
             |eval| {
-                eval.language = self.language;
+                self.prepare(eval);
                 prepare(eval);
             },
             run,
         );
         outcome(eval, result)
+    }
+
+    /// Says what is known besides the program and its constants.
+    pub(super) fn prepare(&self, eval: &mut Eval<'a>) {
+        eval.language = self.language;
+        eval.files = self.files;
     }
 
     /// Evaluates constants and those that they need, and gives what comes out for each, in an order in which every constant
@@ -106,24 +144,39 @@ impl<'a> Evaluator<'a> {
         roots: impl IntoIterator<Item = GlobalId>,
     ) -> Vec<(GlobalId, Outcome)> {
         let order = global_order(self.program, roots);
-        let outcomes = order.into_iter().map(|id| (id, self.global(id)));
+        let outcomes = order.into_iter().map(|id| {
+            if let Some(seen) = &self.seen[id.index()] {
+                return (id, seen.clone());
+            }
+            let (outcome, value) = self.value(&self.program.globals[id].value);
+            self.globals[id.index()] = value;
+            self.seen[id.index()] = Some(outcome.clone());
+            (id, outcome)
+        });
         outcomes.collect()
     }
 
-    fn global(&mut self, id: GlobalId) -> Outcome {
-        let (outcome, value) = self.value(&self.program.globals[id].value);
-        self.globals[id.index()] = value;
-        self.seen.insert(id.index());
-        outcome
+    /// Evaluates the constants that some code needs, and gives the first one that has no value, with what came out for it.
+    pub(super) fn needed(&mut self, e: &Expr) -> Option<(GlobalId, Outcome)> {
+        let needed = globals_of(self.program, [e]);
+        let outcomes = self.globals(needed);
+        outcomes.into_iter().find(|(_, out)| *out != Outcome::Done)
+    }
+
+    /// The values of all constants that were evaluated, where one without a value is skipped if `can_skip`.
+    pub(super) fn with_skipped(&self, can_skip: impl Fn(GlobalId) -> bool) -> Vec<Option<Value>> {
+        let all = self.program.globals.indices().zip(&self.globals);
+        let values = all.map(|(id, value)| {
+            let skipped = || can_skip(id).then_some(Value::Skipped);
+            value.clone().or_else(skipped)
+        });
+        values.collect()
     }
 
     /// Evaluates the constants that expressions need, each only once.
     fn needed_by<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>) {
-        for id in global_order(self.program, globals_of(self.program, exprs)) {
-            if !self.seen.contains(id.index()) {
-                self.global(id);
-            }
-        }
+        let needed = globals_of(self.program, exprs);
+        self.globals(needed);
     }
 
     /// Evaluates a part of other code that uses nothing from around it, as if it were a constant, and says whether its value is small enough to
@@ -133,7 +186,7 @@ impl<'a> Evaluator<'a> {
         let (outcome, value) = self.value(code);
         (
             outcome,
-            value.is_some_and(|value| value.size(LARGEST).is_some()),
+            value.is_some_and(|value| is_small(&value, &code.expr)),
         )
     }
 

@@ -152,6 +152,7 @@ impl Preview {
                 .map(|dog| dog.leash())
                 .unwrap_or_default(),
             stack_limit: around.stack,
+            is_live: true,
             ..Options::default()
         };
         let program = Rc::new(loaded.program);

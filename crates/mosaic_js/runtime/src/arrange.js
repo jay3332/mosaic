@@ -19,8 +19,8 @@ export const childOf = el => {
   const measure = width => {
     set('width', width !== undefined ? Math.max(width, 0) + 'px' : hasWidth ? null : by('max-content') + 'px');
     set('height');
-    const [$width, $height] = sizeOf(el);
-    return { $width, $height };
+    const [w, h] = sizeOf(el);
+    return { $width: w, $height: h };
   };
   const child = {
     $width: 0,

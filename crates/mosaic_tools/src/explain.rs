@@ -232,6 +232,7 @@ mod tests {
         ("gpu.too_long", "a graphics card"),
         ("program.interrupted", "half a minute"),
         ("program.out_of_memory", "all memory"),
+        ("text.unmeasured", "JavaScript without a page"),
     ];
 
     /// Codes with which the tests of an example stop, or what the checker says about it.

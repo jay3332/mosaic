@@ -7,7 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Files, Memory, OperationId, Platform, Request, decode_picture, has_same_picture,
+    Answer, Files, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    has_same_picture,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
@@ -140,8 +141,12 @@ impl Platform for Offstage {
         self.memory.store(key, value);
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.memory.copy_text(text);
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.memory.storage_problem()
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.memory.copy_text(text)
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -186,11 +191,12 @@ impl Platform for Offstage {
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
-            Image::Url(url) => {
+            Image::Url(url) if !self.assets.contains_key(url.as_str()) => {
                 self.leave(format!("the picture {:?}", url.as_str()));
                 None
             }
-            Image::Asset(name) => self.asset(name.as_str()),
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(name) | Image::Asset(name) => self.asset(name.as_str()),
             _ => self.memory.picture(image, source),
         }
     }

@@ -11,6 +11,7 @@ mod order;
 mod paths;
 mod purity;
 mod sizes;
+mod spans;
 pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -29,6 +30,7 @@ impl Checker<'_> {
         self.lazy_columns();
         self.labels();
         self.sizes();
+        self.spans();
         self.endless_views();
         self.service_circles();
         self.missing_implementations();

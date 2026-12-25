@@ -172,7 +172,11 @@ impl Kernel {
 
     fn make(shader: Shader, reference: Box<Reference>, nearly: bool) -> Self {
         let texts = [&shader.metal, &shader.compute, &shader.wgsl, &shader.pixels];
-        let key = costs::key(&texts.map(|text| &**text), &shader.spirv);
+        let key = if shader.spirv.is_empty() && texts.iter().all(|text| text.is_empty()) {
+            costs::key_for_now()
+        } else {
+            costs::key(&texts.map(|text| &**text), &shader.spirv)
+        };
         Self {
             shader,
             reference,
@@ -201,7 +205,8 @@ impl fmt::Debug for Kernel {
 pub enum Arg {
     /// A value for each item.
     Each(Data),
-    /// The words of one value for all items.
+    /// The words of one value for all items: as many as this parameter of the kernel has. Nobody checks that, and on a card, a wrong number of them
+    /// changes the parameters that follow.
     Same(Rc<[u32]>),
     /// A list that every item can read anywhere. A reference gets all of its words, as [`Column::Same`].
     Whole(Data),
@@ -260,8 +265,8 @@ pub struct Compute {
     /// How long it probably takes to prepare one, in nanoseconds: as long as the last one took. For the first one, what finding the card takes is in it.
     preparing: f64,
     costs: Costs,
-    /// Costs that were remembered, and for which card.
-    remembered: Option<(String, Costs)>,
+    /// The card for which these are, as long as there is none: the one that was lost, or that of an earlier run of the program.
+    measured: Option<String>,
     threads: usize,
     only: Option<Place>,
     reports: Vec<String>,
@@ -279,7 +284,8 @@ const MOST_LOSSES: u32 = 3;
 
 impl Compute {
     /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it. A driver that computes on
-    /// the processor, such as llvmpipe, is only used if [`only`](Self::only) asks for a card.
+    /// the processor, such as llvmpipe, is only used if [`only`](Self::only) asks for a card. In a browser, only one of these can have the card of
+    /// the page: the first one that needs it, until that goes away.
     ///
     /// On Linux, Windows and Android this needs the feature `vulkan`, and takes the first card that isn't only imitated by the processor. Without the
     /// feature there is [`Compute::with_opengl`] for a context that the program has.
@@ -355,7 +361,7 @@ impl Compute {
             programs: Vec::new(),
             preparing: PREPARING,
             costs: Costs::default(),
-            remembered: None,
+            measured: None,
             threads: processor::threads(),
             only: None,
             reports: Vec::new(),
@@ -376,11 +382,10 @@ impl Compute {
 
     /// What is worth keeping until the program runs again: how fast which kernels are.
     pub fn memory(&self) -> String {
-        match (&self.card, &self.remembered) {
-            (Some(card), _) => [card.name(), "\n", &self.costs.write()].concat(),
-            // This time nothing needed the card.
-            (None, Some((name, _))) => [name, "\n", &self.costs.write()].concat(),
-            (None, None) => String::new(),
+        let card = self.card.as_ref().map(|card| card.name());
+        match card.or(self.measured.as_deref()) {
+            Some(name) => [name, "\n", &self.costs.write()].concat(),
+            None => String::new(),
         }
     }
 
@@ -388,9 +393,8 @@ impl Compute {
     /// there is another card now.
     pub fn remember(&mut self, memory: &str) {
         let (name, costs) = memory.split_once('\n').unwrap_or_default();
-        let costs = Costs::read(costs);
-        self.costs = costs.clone();
-        self.remembered = Some((name.into(), costs));
+        self.costs = Costs::read(costs);
+        self.measured = Some(name.into());
     }
 
     /// Everything that went wrong with the card since this was asked last, for a log. Nothing here is an error for the program.
@@ -434,11 +438,14 @@ impl Compute {
     /// If they haven't.
     ///
     /// # Panics
-    /// If the arguments don't fit the kernel, or none of them is a list.
+    /// If the arguments don't fit the kernel, none of them is a list, or one is a list of another `Compute`.
     pub fn over(&mut self, kernel: &Rc<Kernel>, args: Vec<Arg>) -> Result<Job, Error> {
         let mut items = None;
         let mut widths = Vec::new();
         for arg in &args {
+            if let Arg::Each(data) | Arg::Whole(data) = arg {
+                self.own(data);
+            }
             if let Arg::Whole(data) = arg {
                 widths.push(data.words());
             } else if let Arg::Each(data) = arg {
@@ -456,6 +463,14 @@ impl Compute {
         Ok(self.job(kernel, args, items))
     }
 
+    /// What is on a card has a number there, which would stand for something else on the card of another `Compute`.
+    fn own(&self, data: &Data) {
+        assert!(
+            data.node().is_of(&self.trash),
+            "the list belongs to another `Compute`"
+        );
+    }
+
     fn job(&self, kernel: &Rc<Kernel>, args: Vec<Arg>, items: usize) -> Job {
         let card = kernel.may_use_card(self.system);
         Job::new(kernel.clone(), args, items, card, &self.trash)
@@ -464,8 +479,16 @@ impl Compute {
     /// Goes on with a job for a few milliseconds. The result, or nothing if there is more to do. After that it gives nothing.
     ///
     /// # Errors
-    /// If the kernel stopped.
+    /// If the kernel stopped, or one that made its lists: these are made again if the card was lost. That happens only for kernels that round in
+    /// another way on the processor.
+    ///
+    /// # Panics
+    /// If another `Compute` started the job.
     pub fn poll(&mut self, job: &mut Job) -> Result<Option<Data>, Error> {
+        assert!(
+            job.is_of(&self.trash),
+            "the job belongs to another `Compute`"
+        );
         self.clean();
         job.step(self, false)
     }
@@ -473,9 +496,17 @@ impl Compute {
     /// Goes on with a job until it is done. Browsers don't have this, because there nothing on the card gets done as long as the program doesn't return.
     ///
     /// # Errors
-    /// If the kernel stopped.
+    /// As [`poll`](Self::poll).
+    ///
+    /// # Panics
+    /// If another `Compute` started the job, or [`poll`](Self::poll) has given its result already.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&mut self, mut job: Job) -> Result<Data, Error> {
+        assert!(
+            job.is_of(&self.trash),
+            "the job belongs to another `Compute`"
+        );
+        assert!(!job.is_done(), "the job has given its result already");
         self.clean();
         loop {
             if let Some(data) = job.step(self, true)? {
@@ -489,7 +520,11 @@ impl Compute {
     /// # Errors
     /// If the list had to be made again because the card was lost, and the kernel stopped. That happens only for kernels that round in another way on
     /// the processor.
+    ///
+    /// # Panics
+    /// If it is a list of another `Compute`.
     pub fn poll_read(&mut self, data: &Data) -> Result<Option<Rc<[u32]>>, Error> {
+        self.own(data);
         self.clean();
         let is_here = self.bring(data.node(), false)?;
         Ok(data.here().filter(|_| is_here))
@@ -499,8 +534,12 @@ impl Compute {
     ///
     /// # Errors
     /// As [`poll_read`](Self::poll_read).
+    ///
+    /// # Panics
+    /// As [`poll_read`](Self::poll_read).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(&mut self, data: &Data) -> Result<Rc<[u32]>, Error> {
+        self.own(data);
         self.clean();
         loop {
             if self.bring(data.node(), true)?
@@ -539,7 +578,7 @@ impl Compute {
             match (self.connect)() {
                 Ok(None) => {}
                 Ok(Some(card)) => {
-                    if let Some((name, _)) = self.remembered.take()
+                    if let Some(name) = self.measured.take()
                         && name != card.name()
                     {
                         self.costs = Costs::default();
@@ -566,8 +605,10 @@ impl Compute {
     fn trouble(&mut self, trouble: Trouble) {
         let (Trouble::Lost(text) | Trouble::Refused(text)) = &trouble;
         self.report(text.clone());
-        if matches!(trouble, Trouble::Lost(_)) && self.card.is_some() {
-            self.card = None;
+        if matches!(trouble, Trouble::Lost(_))
+            && let Some(card) = self.card.take()
+        {
+            self.measured = Some(card.name().into());
             self.generation += 1;
             self.programs.clear();
             self.tries = self.tries.saturating_sub(1);

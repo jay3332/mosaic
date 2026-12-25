@@ -20,6 +20,8 @@ pub mod js;
 pub mod levels;
 #[cfg(feature = "check")]
 pub mod mistakes;
+#[cfg(all(feature = "c", feature = "interp"))]
+pub mod native;
 pub mod outside;
 #[cfg(feature = "js")]
 pub mod page;
@@ -131,6 +133,38 @@ pub struct Outcome {
     pub end: Ending,
 }
 
+impl Outcome {
+    /// Takes what a test has said about the screen out of what the program has printed: see [`Watch`](crate::make::Watch).
+    fn with_seen_apart(mut self) -> Self {
+        let is_seen = |line: &String| line.starts_with(crate::print::SEEN);
+        self.trees
+            .extend(self.lines.extract_if(.., |line| is_seen(line)));
+        self
+    }
+
+    /// The same without what was on the screen.
+    #[cfg(feature = "interp")]
+    fn without_trees(&self) -> Self {
+        Self {
+            trees: Vec::new(),
+            ..self.clone()
+        }
+    }
+}
+
+/// A number for all pixels of a picture that a test has compared, as one of the [`Outcome::trees`].
+#[cfg(feature = "interp")]
+fn all_pixels(name: &str, picture: &mosaic_paint::Pixmap) -> String {
+    let start = u64::from(picture.width()) << 32 | u64::from(picture.height());
+    let mixed = picture.pixels().iter().fold(start, |all, pixel| {
+        // As in FNV, but with a whole pixel at a time.
+        (all ^ u64::from(*pixel))
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .rotate_left(23)
+    });
+    format!("{}the pixels of {name}: {mixed:016x}", crate::print::SEEN)
+}
+
 /// Something that can run programs.
 pub trait Backend {
     /// A short name, such as `interp` or `js`.
@@ -240,6 +274,18 @@ pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
     if name.starts_with("page") && is_left_open(a, b) {
         return Ok(());
     }
+    let by_line;
+    let a = if name.starts_with("native") {
+        // It writes texts one after the other.
+        let lines = a.lines.iter().flat_map(|text| text.split('\n'));
+        by_line = Outcome {
+            lines: lines.map(str::to_owned).collect(),
+            ..a.clone()
+        };
+        &by_line
+    } else {
+        a
+    };
     let count = a
         .lines
         .iter()

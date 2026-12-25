@@ -451,7 +451,7 @@ impl Scope {
         for (load, plan) in inst.loads.borrow().iter().zip(&self.plan.loads) {
             let inputs = load.inputs.iter().flatten().zip(&plan.inputs);
             let inputs = inputs.filter(|(_, cell)| holds.cells[cell.index()]);
-            refer_values(inputs.map(|(value, _)| value), visit);
+            refer_values(inputs.filter_map(|(value, _)| value.as_ref()), visit);
             refer_all(&load.run, visit);
         }
     }

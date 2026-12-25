@@ -8,7 +8,7 @@ use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::style::Layer;
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompUse, Component, ContextId, Handler, HandlerEvent,
-    Node, Pattern, Provided, ServiceId, View, ViewArm,
+    Node, PageFact, Pattern, Provided, ServiceId, View, ViewArm,
 };
 
 use super::reads::Reads;
@@ -339,6 +339,13 @@ pub(crate) struct Plan<'p> {
 }
 
 impl<'p> Plan<'p> {
+    /// `page(title: …)`. A program that runs has no use for the other facts about its page.
+    pub fn title(&self) -> Option<&'p Code> {
+        let mut page = self.comp.page.iter();
+        page.find(|(fact, _)| *fact == PageFact::Title)
+            .map(|(_, title)| title)
+    }
+
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))

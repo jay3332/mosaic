@@ -1,6 +1,7 @@
 //! Sessions of an editor with the server, over the real protocol.
 
 mod actions;
+mod ask;
 mod client;
 #[path = "../../../mosaic_syntax/tests/common/mod.rs"]
 mod common;

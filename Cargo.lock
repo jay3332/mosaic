@@ -452,6 +452,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_text",
 ]
 
 [[package]]
@@ -526,6 +527,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",
+ "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",
@@ -686,6 +688,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",
+ "mosaic_lsp",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",

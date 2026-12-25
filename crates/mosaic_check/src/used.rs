@@ -1,7 +1,7 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_ir::{CompId, FuncId, GlobalId, ServiceId};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
@@ -174,6 +174,14 @@ impl Checker<'_> {
         }
     }
 
+    /// Notes that code outside of components uses a service, such as `on stop` of an app or a function. For what components consume
+    /// see [`Self::uses_defaults`].
+    pub fn uses_service(&mut self, id: ServiceId) {
+        if let Some(comp) = self.program.services[id].default {
+            self.uses_comp(comp);
+        }
+    }
+
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
         if self.used.is_on && !std::mem::replace(&mut self.used.has_shaded, true) {
@@ -288,6 +296,7 @@ impl Checker<'_> {
                 }
             }
             Owner::Service(of) => {
+                self.uses_service(of);
                 if let Some(at) = place(&self.program.services[of].methods) {
                     let all = self
                         .program

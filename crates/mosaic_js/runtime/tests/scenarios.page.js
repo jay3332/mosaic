@@ -111,6 +111,16 @@ scenarios.cancel_from_the_inside_out = () => {
     }()));
   }, () => { turn(type), clock.advance(500), turn(type), clock.advance(1000) });
 };
+scenarios.cancelled_while_it_waits_for_a_task = () => {
+  let n = 1, next;
+  return watching({}, o => {
+    const rest = function* (n) { yield* sleep(100), print(`rested for ${n}`) };
+    const data = load(o, 1, false, () => n, function* () { const mine = n; yield* join(start(o, rest(mine))), print(`fetched ${mine}`); return mine });
+    startLoads(o);
+    next = () => { n++, mark(o, 2) };
+    watch(o, () => data._v, () => print(`now it is ${data._v._tag === 2 ? `ready with ${data._v._0}` : 'loading'}`), (a, b) => a === b || a._tag === 2 && b._tag === 2 && a._0 === b._0);
+  }, () => { clock.advance(50), turn(next), clock.advance(100) });
+};
 scenarios.sleeping_for_no_time = () => watching({}, o => {
   mount(o, () => start(o, function* () { for (let i = 1; i <= 3; i++) yield* sleep(0), print(`turn ${i}`) }()));
 }, () => { print('--'), clock.advance(0) });
@@ -305,11 +315,58 @@ scenarios.sizes_that_depend_on_sizes = () => [up => column(up, (o, n) => {
   put(inner, Part(o, 'a', o => Part(o, 'b', o => Part(o, 'c', o => Part(o, 'd')))), null);
   (o._u = () => { inner.style.width = size + 'px' })();
 }), async () => { click('shrink'), await frames(5) }];
+scenarios.a_rule_in_a_view_that_is_given = () => [up => column(up, (o, n) => {
+  let size = 600;
+  const Inside = (up, name) => {
+    const o = child(up), n = o._n = box();
+    let known, width = innerWidth;
+    n.style.width = '100%';
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1);
+    mount(o, () => print(`${name} gives ${Math.round(width)}`));
+    const w0 = watch(o, () => known ? width : unknown, () => print(`${name} gives ${Math.round(width)} now`));
+    return o;
+  };
+  const Shown = (up, name) => {
+    const o = child(up), n = o._n = box();
+    n.style.width = '100%', put(n, Inside(o, name), null);
+    return o;
+  };
+  const Half = (up, children) => {
+    const o = child(up), n = o._n = box();
+    let width = innerWidth;
+    n.style.cssText = 'width: 300px; container-type: inline-size';
+    watchSize(o, n, w => { width = w, mark(o, 1) }, 1);
+    children(o, n), mount(o, () => print(`half is ${Math.round(width)} wide`));
+    return o;
+  };
+  const Page = up => {
+    const o = child(up), n = o._n = box();
+    let width = innerWidth;
+    // The rules name the view whose width they mean, because `Half` has one of its own around them.
+    n.style.cssText = 'width: 100%; container: page / inline-size';
+    n.append(document.createElement('style')), n.firstChild.textContent = '#stage .a { width: 100%; padding: 10px } @container page (width < 500px) { #stage .a { padding: 20px } }';
+    watchSize(o, n, w => { width = w, mark(o, 1) }, 1);
+    let code;
+    put(n, Half(o, (o, n) => {
+      const rule = n.appendChild(box());
+      put(rule, Shown(o, 'a rule'), null);
+      const call = Shown(o, 'a call');
+      rule.className = call._n.className = 'a', put(n, call, null);
+      code = n.appendChild(box()), put(code, Shown(o, 'code'), null);
+    }), null);
+    (o._u = () => { code.style.cssText = `width: 100%; padding: ${width < 500 ? 20 : 10}px` })();
+    return o;
+  };
+  n.append(push('shrink', () => { size = 400, mark(o, 1) }));
+  const inner = n.appendChild(box());
+  put(inner, Page(o), null);
+  (o._u = () => { inner.style.width = size + 'px' })();
+}), async () => { click('shrink'), await frames(5) }];
 scenarios.things_that_wait_for_a_size = () => [up => column(up, (o, n) => {
   let size = 200;
   const Cell = (up, number) => {
     const o = child(up);
-    load(o, 1, false, () => 0, function* () { print(`make cell ${number}`); return 0 }), startLoads(o), o._n = text(line, number);
+    load(o, 1, false, () => number, function* () { print(`make cell ${number}`); return 0 }), startLoads(o), o._n = text(line, number);
     o._p = v => changed(o, number === (number = v) ? 0 : 1), o._u = () => { o._n.firstChild.data = number };
     return o;
   };
@@ -376,6 +433,32 @@ scenarios.disappearing_changes_what_comes_later = () => [up => column(up, (o, n)
   const r0 = place(b => { b._n = text(line, 'old'), gone(b, () => { count = 1, mark(o, 2) }) }), r1 = place(b => { b._n = Noisy(b, 'make first')._n }), r2 = place(b => { b._n = Noisy(b, 'make second')._n });
   (o._u = d => { if (d & 1) choose(r0, open ? 0 : 1, d); if (d & 2) choose(r1, count > 0 ? 0 : 1, d); if (d & 1) choose(r2, open ? 1 : 0, d) })(-1);
 }), () => click('close')];
+scenarios.a_condition_names_more_than_it_reads = () => [up => column(up, (o, n) => {
+  let open = true, visible = false, ready = false, both = false;
+  n.append(push('close', () => { open = false, ready = true, mark(o, 5) }));
+  const place = make => spot(o, undefined, n.appendChild(box()), [make]), panel = name => place(b => { b._n = Noisy(b, `load ${name}`)._n });
+  const r0 = place(b => { b._n = text(line, 'old'), gone(b, () => { visible = true, mark(o, 2) }) }), r1 = panel('third'), r2 = panel('first'), r3 = panel('second');
+  (o._u = d => {
+    if (d & 6 && both !== (both = visible && ready)) d |= 8;
+    if (d & 1) choose(r0, open ? 0 : 1, d); if (d & 8) choose(r1, both ? 0 : 1, d); if (d & 6) choose(r2, visible && ready ? 0 : 1, d); if (d & 1) choose(r3, open ? 1 : 0, d);
+  })(-1);
+}), () => click('close')];
+scenarios.values_that_nobody_needs = () => [up => column(up, (o, n) => {
+  let marks = [5, 1];
+  const average = m.memo(o, 1, () => m.div(marks.reduce((a, b) => a + b, 0), marks.length)), grade = () => average() > 3 ? 'good' : 'poor';
+  const change = f => () => { marks = f(), mark(o, 1) };
+  n.append(push('less', change(() => marks.slice(0, -1))), push('more', change(() => [...marks, 3])), push('ask', () => print(`${average()} on average`)));
+  const words = (b, f) => { const t = b._n = text(line, ''); (b._u = d => { if (d & 1) t.firstChild.data = f() })(-1) };
+  const place = make => spot(o, undefined, n.appendChild(box()), make);
+  const r0 = place([b => words(b, () => `second ${m.item(marks, 1)}`)]), r1 = place([b => words(b, () => `${grade()} with ${average()}`)]);
+  const r2 = place((b, i) => { words(b, () => `mark ${m.item(marks, i)}`), gone(b, () => print(`${i} goes`)) });
+  (o._u = d => { if (d & 1) choose(r0, marks.length > 1 ? 0 : 1, d), choose(r1, marks.length ? 0 : 1, d), each(r2, marks.map((_, i) => i), d) })(-1);
+}), () => {
+  for (const name of ['less', 'less', 'more', 'less', 'ask']) {
+    click(name);
+    print(`${name}: ${[...document.querySelectorAll('#stage p')].map(p => p.textContent).join(', ') || 'nothing'}`);
+  }
+}];
 scenarios.event_for_something_that_is_gone = () => [up => column(up, (o, n) => {
   let open = true;
   n._down = () => print('app');

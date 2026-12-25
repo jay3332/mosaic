@@ -20,6 +20,7 @@ mod call;
 mod called_on;
 mod collections;
 mod compare;
+mod content;
 mod control;
 mod convert;
 mod css;
@@ -72,6 +73,7 @@ mod terms;
 pub(crate) mod test;
 mod tested;
 mod text;
+mod texts;
 mod type_args;
 mod type_call;
 mod unknown;
@@ -89,11 +91,12 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 pub(crate) use call::unit_word;
+pub(crate) use content::limited;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
 pub(crate) use spec::is_fact;
-pub(crate) use view::{AllSized, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;

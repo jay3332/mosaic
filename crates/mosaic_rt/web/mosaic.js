@@ -15,7 +15,7 @@ const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric" };
 const CURSORS = {
   auto: "default", arrow: "default", grab: "grab", grabbing: "grabbing", resize_horizontal: "ew-resize", resize_vertical: "ns-resize",
-  not_allowed: "not-allowed", hidden: "none",
+  resize_diagonal_up: "nesw-resize", resize_diagonal_down: "nwse-resize", not_allowed: "not-allowed", hidden: "none",
 };
 
 /** Runs the program in `source`, the answer of a `fetch` or its bytes, inside of `canvas`. Gives what stops it. */
@@ -46,20 +46,41 @@ export async function start(canvas, source) {
     const has = (query) => +matchMedia(query).matches;
     return [box.width, box.height, devicePixelRatio, has("(prefers-color-scheme: dark)"), has("(prefers-reduced-motion: reduce)"), has("(hover: hover)")];
   };
-  const storage = (use) => {
-    try {
-      return use(localStorage);
-    } catch {
-      return null; // The user doesn't want pages to keep anything.
-    }
-  };
-
-  /** What the program knows of the storage. */
+  // What the browser doesn't want to keep is there as long as the page.
+  const waiting = new Map();
+  // What the program knows of the storage.
   const known = new Map();
   const look = (key) => {
-    const found = storage((all) => all.getItem(key));
+    let found = null;
+    try {
+      found = waiting.has(key) ? waiting.get(key) : localStorage.getItem(key);
+    } catch {}
     known.set(key, found);
     return found;
+  };
+  // 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
+  const store = (key, value) => {
+    waiting.set(key, value);
+    known.set(key, value);
+    try {
+      for (const [key, value] of waiting) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+        waiting.delete(key);
+      }
+      return 0;
+    } catch (why) {
+      if (why.name !== "QuotaExceededError") return 2;
+      waiting.delete(key);
+      look(key);
+      return 1;
+    }
+  };
+  const mayNotify = async () => {
+    const pressed = navigator.userActivation?.isActive !== false;
+    const answer = "Notification" in window && (await Notification.requestPermission());
+    if (answer === "default" && !pressed) console.warn("notifications.refused: the browser didn't ask. It does right after a press");
+    return answer === "granted";
   };
 
   const imports = {
@@ -70,14 +91,8 @@ export async function start(canvas, source) {
       return found === null ? -1 : keep(found);
     },
     read: (to) => bytes(to, kept.length).set(kept),
-    store: (key, keyLength, at, length) => {
-      storage((all) => all.setItem(text(key, keyLength), text(at, length)));
-      look(text(key, keyLength));
-    },
-    forget: (at, length) => {
-      storage((all) => all.removeItem(text(at, length)));
-      look(text(at, length));
-    },
+    store: (key, keyLength, at, length) => store(text(key, keyLength), text(at, length)),
+    forget: (at, length) => store(text(at, length), null),
     wait_stored: (request, at, length) => {
       const key = text(at, length);
       const before = known.get(key);
@@ -120,14 +135,24 @@ export async function start(canvas, source) {
       canvas.style.cursor = CURSORS[name] ?? name;
     },
     open_url: (at, length) => open(text(at, length), "_blank", "noopener"),
-    copy: (at, length) => navigator.clipboard?.writeText(text(at, length)).catch(() => {}),
+    copy: async (request, at, length) => {
+      let done = true;
+      try {
+        await navigator.clipboard.writeText(text(at, length));
+      } catch (why) {
+        done = false;
+        console.warn(`clipboard.refused: the browser didn't take the text. It does right after a press: ${why.message}`);
+      }
+      if (request) wasm.mos_page_done(request, done);
+    },
     paste: async (request) => {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {
       const [head, body] = [text(title, titleLength), text(at, length)];
-      const may = "Notification" in window && (await Notification.requestPermission()) === "granted";
+      const may = await mayNotify();
       try {
         if (may) new Notification(head, { body });
         wasm.mos_page_done(request, may);
@@ -163,7 +188,7 @@ export async function start(canvas, source) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
-    send: async (request, at, length, body, bodyLength, timeout) => {
+    send: async (request, at, length, body, bodyLength, timeout, redirects) => {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
@@ -172,10 +197,11 @@ export async function start(canvas, source) {
       const stop = new AbortController();
       const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
       try {
-        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal });
+        // A page isn't told where an answer leads that it doesn't follow.
+        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
         const all = new Uint8Array(await answer.arrayBuffer());
-        const names = [...answer.headers].flat().map((word) => `${word}\0`).join("");
-        wasm.mos_page_reply(request, answer.status, ...give(names), ...give(all));
+        const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
+        wasm.mos_page_reply(request, answer.status, ...give(said), ...give(all));
       } catch (error) {
         const kind = stop.signal.aborted ? 1 : error instanceof TypeError ? 0 : 2;
         wasm.mos_page_no_reply(request, kind, ...give(String(error?.message ?? error)));

@@ -165,31 +165,112 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert_eq!(load(&after), before);
 }
 
-/// `property b: int = a * 2` and `async computed loaded = load(b)`: `a` isn't an input, whether the caller gives a `b` or not.
-#[test]
-fn the_default_of_a_property_is_no_input() {
-    let mut b = Builder::new();
-    let load = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
-    b.program.funcs[load].is_async = true;
-    let page = b.component("Page");
-    let a = b.prop(page, "a", T::INT, None);
-    let double = mul(cell(a, T::INT), int(2));
-    let given = b.prop(page, "b", T::INT, Some(double));
+/// Gives a component an `async computed` that calls this function.
+fn load(b: &mut Builder, comp: CompId, func: FuncId, args: Vec<Expr>) {
+    b.program.funcs[func].is_async = true;
     let task = b.ty(Ty::Task(T::INT));
-    let call = ExprKind::Call(load, vec![], vec![cell(given, T::INT)]);
-    let call = Code::constant(make(call, task));
+    let call = Code::constant(make(ExprKind::Call(func, vec![], args), task));
     let kind = CellKind::Async {
         call,
         fallible: false,
         text: None,
     };
-    let loaded = b.cell(page, "loaded", T::INT, kind);
+    b.cell(comp, "loaded", T::INT, kind);
+}
+
+/// The names of the inputs of each `async computed` of a component, and of the cells that it names and can write.
+fn inputs(program: &Program, comp: CompId) -> Vec<(Vec<&str>, Vec<&str>)> {
+    let cells = &program.comps[comp].cells;
+    let texts = cells.iter().filter_map(|cell| match &cell.kind {
+        CellKind::Async { text, .. } => Some(text.as_ref().expect("it is written down")),
+        _ => None,
+    });
+    let name = |id: CellId| cells[id].name.as_str();
+    let names = texts.map(|text| {
+        let inputs = text.inputs.iter().map(|id| name(*id)).collect();
+        let written = text.written.iter().map(|id| name(CellId::new(id)));
+        (inputs, written.collect())
+    });
+    names.collect()
+}
+
+/// `property b: int = a * 2` and `async computed loaded = load(b)`: `a` isn't an input, whether the caller gives a `b` or not.
+#[test]
+fn the_default_of_a_property_is_no_input() {
+    let mut b = Builder::new();
+    let func = b.func("load", &[("n", T::INT)], T::INT, |f| f.param(0));
+    let page = b.component("Page");
+    let a = b.prop(page, "a", T::INT, None);
+    let double = mul(cell(a, T::INT), int(2));
+    let given = b.prop(page, "b", T::INT, Some(double));
+    load(&mut b, page, func, vec![cell(given, T::INT)]);
     let mut program = b.finish();
     text::record(&mut program);
-    let CellKind::Async { text, .. } = &program.comps[page].cells[loaded].kind else {
-        panic!("it is one");
+    assert_eq!(inputs(&program, page), [(vec!["b"], vec![])]);
+}
+
+/// A computed value is an input itself. Only if the call can write something that it is made from, what it names counts in its place.
+#[test]
+fn a_computed_value_is_an_input_itself() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let state = |b: &mut Builder, name| cell(b.state(page, name, int(0)), T::INT);
+    let (text, tries) = (state(&mut b, "text"), state(&mut b, "tries"));
+    let computed = |b: &mut Builder, name, value| {
+        let kind = CellKind::Computed(Code::constant(value));
+        cell(b.cell(page, name, T::INT, kind), T::INT)
     };
-    assert_eq!(text.as_ref().expect("it is written down").inputs, [given]);
+    let query = computed(&mut b, "query", mul(text.clone(), int(2)));
+    let next = computed(&mut b, "next", add(tries.clone(), text));
+    let both = computed(&mut b, "both", add(next, query));
+    let ExprKind::Cell(tries) = tries.kind else {
+        panic!("it is a cell")
+    };
+    for is_counted in [false, true] {
+        let search = b.method(page, ROOT, "search", &[], T::INT, |_| {
+            let count = is_counted.then(|| assign_cell(tries, both.clone()));
+            block(count.into_iter().collect(), both.clone())
+        });
+        load(&mut b, page, search, vec![]);
+    }
+    let mut program = b.finish();
+    text::record(&mut program);
+    let found = [
+        (vec!["both"], vec![]),
+        // `next` is made from `tries`, and `query` isn't.
+        (vec!["text", "query"], vec!["tries"]),
+    ];
+    assert_eq!(inputs(&program, page), found);
+}
+
+/// `async func load() -> int needs { store } { return store.count }` is a function of a module, so the component has no cell for the value.
+#[test]
+fn what_a_function_of_a_module_reads_of_a_service_is_an_input() {
+    let mut b = Builder::new();
+    let store = b.program.services.push(Service {
+        name: "store".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![("name".into(), T::STR), ("count".into(), T::INT)],
+        default: None,
+    });
+    let func = b.func("load", &[], T::INT, |_| {
+        make(ExprKind::ServiceCell(store, 1), T::INT)
+    });
+    let page = b.component("Page");
+    b.program.comps[page].consumes.push(store);
+    load(&mut b, page, func, vec![]);
+    let through = b.method(page, ROOT, "through", &[], T::INT, |f| f.call(func, vec![]));
+    load(&mut b, page, through, vec![]);
+    let mut program = b.finish();
+    text::record(&mut program);
+    let found = (vec!["store.count"], vec![]);
+    assert_eq!(inputs(&program, page), [found.clone(), found]);
+    let cells = &program.comps[page].cells;
+    let of_store = cells
+        .iter()
+        .filter(|cell| matches!(cell.kind, CellKind::Service(..)));
+    assert_eq!(of_store.count(), 1);
 }
 
 /// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
@@ -310,7 +391,7 @@ fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
     assert!(!views[1].waits());
 }
 
-/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. A lambda is code of its own.
+/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. With a lambda in its place, the name stands there itself.
 #[test]
 fn a_function_that_is_given_away_counts() {
     let mut b = Builder::new();
@@ -344,5 +425,5 @@ fn a_function_that_is_given_away_counts() {
     let program = mono(b.finish()).expect("nothing is generic");
     assert_valid(&program, Stage::Mono);
     let views = &comp(&program, "Page").blocks[ROOT].views;
-    assert_eq!([views[0].waits(), views[1].waits()], [true, false]);
+    assert_eq!([views[0].waits(), views[1].waits()], [true, true]);
 }

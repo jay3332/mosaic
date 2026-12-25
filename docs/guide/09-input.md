@@ -119,7 +119,7 @@ export component App {
 
 ## Keyboard
 
-One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space.
+One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space. In `on click(p)`, `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard`, or `.assistive` for a screen reader.
 
 `on key(k)` gets each key. `k.is(.right)` asks for a key by its name, and `k.shortcut("s")` for Command+S on a Mac and Control+S elsewhere. For the arrow to the next thing in a line, ask `k.leads_on(direction)`: where lines begin on the right, as in Arabic, that is Left. The handler of the view with the focus is asked first, then those of the views around it. The first one that gives `true` has used the key. Only if none has does the key do what it usually does: type a letter, press the button, go to the next field.
 

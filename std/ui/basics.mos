@@ -18,7 +18,14 @@ export component Divider {
   } else if label != "" {
     Row(role: .separator, label: label, gap: space.md) {
       Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
-      Text(label, hidden: true, font: font.small, color: color.text_muted, text_align: .center)
+      Text(
+        label,
+        hidden: true,
+        min_width: 0px,
+        font: font.small,
+        color: color.text_muted,
+        text_align: .center,
+      )
       Box(fill: true, min_width: space.lg, height: 1px, background: color.line)
     }
   } else {
@@ -321,7 +328,8 @@ export component Badge {
 
 component BadgeInRoom {
   property room: px
-  Column(width: room, align: .start) { Badge("Waiting for approval", id: "badge") }
+  // Its longest word needs as much in any font.
+  Column(width: max(room, 90px), align: .start) { Badge("Sent but not paid", id: "badge") }
 }
 
 test "a badge that has too little room gets another line" {
@@ -624,7 +632,7 @@ export component Callout {
       offset_y: 1px,
     )
     // The words fill a line of their own, so there is only a distance to what follows when something does.
-    Flow(fill: true, gap: space.sm, line_gap: space.md) {
+    Flow(fill: true, min_width: 0px, gap: space.sm, line_gap: space.md) {
       Column(width: 100%, gap: space.xxs) {
         if title != "" { Text(title, font: font.label.semibold) }
         // Longer lines are hard to read.
@@ -664,13 +672,16 @@ export component Stat {
   property tone: Tone = .neutral
   /// What the number is compared with, or what it is for, such as "$5,279 the week before".
   property note: Words = ""
+  /// A number is hard to read in two lines, so only a word that is too long for a phone breaks.
+  computed longest = font.title.numeric.longest_word(value)
   Column(gap: space.xxs, align: .start) {
     Text(label, font: font.small, color: color.text_muted)
-    Flow(gap: space.sm, line_gap: 0px, align: .baseline) {
-      Text(value, font: font.title.numeric)
+    Flow(align_self: .stretch, gap: space.sm, line_gap: 0px, align: .baseline) {
+      Text(value, font: font.title.numeric, min_width: min(longest, 240px))
       if change != "" {
         Text(
           change,
+          min_width: min(font.label.numeric.longest_word(change), 120px),
           font: font.label.numeric,
           color: match tone {
             case neutral => color.text_muted
@@ -685,6 +696,14 @@ export component Stat {
     if note != "" {
       Text(note, font: font.small.numeric, color: color.text_muted)
     }
+  }
+}
+
+test "a value with a hyphen or in Chinese wraps before it sticks out" {
+  for value in ["2026-Kubernetes-Production", "一百二十三万四千五百六十七"] {
+    let view = render Stat(id: "stat", label: "Name", value: value)
+    view.resize(width: 150px, height: 200px)
+    expect view.by_id("stat").bounds.height > 2 * font.title.line
   }
 }
 

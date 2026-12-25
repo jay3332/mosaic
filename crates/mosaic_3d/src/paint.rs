@@ -1,8 +1,10 @@
 //! Paints scenes without a graphics card, with the same result everywhere.
 //!
 //! A picture is divided into squares, and every thread takes the next one that nobody has. Within a square, first the
-//! nearest triangle of every sample is found, and then every triangle that can be seen in a pixel is shaded once.
+//! nearest triangle of every sample is found, and then every triangle that can be seen in a pixel is shaded once. If there
+//! are very many triangles, the squares get them in several goes, and keep what they have found until then.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use mosaic_paint::Pixmap;
@@ -29,9 +31,12 @@ pub struct Painter {
     shadows_id: Option<u64>,
 }
 
-/// How many triangles and things of shadows are kept before they are painted. With many lights, all of them would take
-/// much more memory than the scene.
-const MANY: usize = 1 << 21;
+/// How many triangles, and numbers of them in the lists of all squares, are kept before they are painted. With many lights,
+/// or the same mesh in many places, all of them would take much more memory than the scene.
+const MANY: usize = 1 << 22;
+
+/// After so many triangles of a mesh comes a look at how many there are.
+const SOME: usize = 1 << 10;
 
 /// Where a triangle comes from.
 #[derive(Clone, Copy)]
@@ -49,6 +54,8 @@ struct Bins {
     columns: usize,
     size: (usize, usize),
     parts: Vec<Vec<u32>>,
+    /// How many numbers all parts have together.
+    listed: usize,
 }
 
 impl Bins {
@@ -60,6 +67,7 @@ impl Bins {
             columns,
             size,
             parts: vec![Vec::new(); columns * height.div_ceil(size.1)],
+            listed: 0,
         }
     }
 
@@ -68,6 +76,12 @@ impl Bins {
         self.triangles.clear();
         self.origins.clear();
         self.parts.iter_mut().for_each(Vec::clear);
+        self.listed = 0;
+    }
+
+    /// How much is there: triangles, and numbers of them.
+    fn len(&self) -> usize {
+        self.triangles.len() + self.listed
     }
 
     /// Puts all triangles from the one with this number on where they belong.
@@ -80,6 +94,7 @@ impl Bins {
             for y in a.y0 as usize / self.size.1..=(a.y1 as usize - 1) / self.size.1 {
                 for x in a.x0 as usize / self.size.0..=(a.x1 as usize - 1) / self.size.0 {
                     self.parts[y * self.columns + x].push(i as u32);
+                    self.listed += 1;
                 }
             }
         }
@@ -104,6 +119,14 @@ impl Draw<'_> {
     fn vertices(&self) -> &[Vertex] {
         self.pose.map_or(self.mesh.vertices(), |p| &p.vertices)
     }
+
+    /// Where its vertices are for whoever sees it.
+    fn points(&self, to_screen: &Projection) -> Vec<[f32; 4]> {
+        let vertices = self.vertices().iter();
+        vertices
+            .map(|v| to_screen.apply(self.world.point(v.at)))
+            .collect()
+    }
 }
 
 impl Painter {
@@ -123,7 +146,7 @@ impl Painter {
         let frame = Frame::new(scene, view);
         let id = Some(frame.shadows_id());
         if self.shadows_id != id {
-            self.shadows(&frame, threads);
+            self.shadows(&frame, threads, MANY);
             self.shadows_id = id;
         }
         let shadows = Shadows {
@@ -132,11 +155,14 @@ impl Painter {
             size: frame.shadow_size as usize,
             samples: frame.view.quality.shadow_samples,
         };
-        picture(&frame, &shadows, threads)
+        // In large pictures, squares would keep more between goes than so many triangles take.
+        let pixels = (view.width as usize).saturating_mul(view.height as usize);
+        let most = MANY.max(pixels.saturating_mul(2));
+        picture(&frame, &shadows, threads, most)
     }
 
-    /// Paints what all lights see.
-    fn shadows(&mut self, frame: &Frame, threads: usize) {
+    /// Paints what all lights see, with so many triangles at once.
+    fn shadows(&mut self, frame: &Frame, threads: usize, most: usize) {
         let size = frame.shadow_size as usize;
         if frame.shadows.is_empty() {
             return;
@@ -159,13 +185,7 @@ impl Painter {
             let screen = Screen::new(area);
             let to_tile = shadow.projection();
             for &i in casters {
-                if bins.triangles.len() + draws.len() > MANY {
-                    self.cast(&bins, &draws, size, threads);
-                    bins.clear();
-                    draws.clear();
-                }
                 let draw = &frame.all[i as usize];
-                let from = bins.triangles.len();
                 let mirrored = draw.world.determinant() < 0.0;
                 // Of something closed only the sides away from the light are needed. Then sides towards it can't get its
                 // own shadow, whatever numbers are rounded.
@@ -174,13 +194,28 @@ impl Painter {
                 } else {
                     0
                 };
-                add(&mut bins, draw, draws.len() as u32, &screen, &to_tile, side);
-                bins.sort(from, area);
-                draws.push(Caster {
-                    draw,
-                    screen,
-                    to_tile,
-                });
+                let points = draw.points(&to_tile);
+                for index in (0..draw.mesh.triangles()).step_by(SOME) {
+                    if bins.len() + draws.len() > most {
+                        self.cast(&bins, &draws, size, threads);
+                        bins.clear();
+                        draws.clear();
+                    }
+                    if index == 0 || draws.is_empty() {
+                        draws.push(Caster {
+                            draw,
+                            screen,
+                            to_tile,
+                        });
+                    }
+                    let origin = Origin {
+                        draw: draws.len() as u32 - 1,
+                        index: index as u32,
+                    };
+                    let from = bins.triangles.len();
+                    add(&mut bins, draw, origin, &points, &screen, side);
+                    bins.sort(from, area);
+                }
             }
         }
         self.cast(&bins, &draws, size, threads);
@@ -235,34 +270,26 @@ impl Painter {
     }
 }
 
-/// Adds the triangles of a mesh. `side` is the one that has to be seen, as for [`Screen::add`].
+/// Adds the next triangles of a mesh, whose vertices are at these points: [`SOME`], or all that are left. `side` is the one
+/// that has to be seen, as for [`Screen::add`].
 fn add(
     bins: &mut Bins,
     draw: &Draw,
-    number: u32,
+    first: Origin,
+    points: &[[f32; 4]],
     screen: &Screen,
-    to_screen: &Projection,
     side: i32,
 ) {
-    let points: Vec<[f32; 4]> = draw
-        .vertices()
-        .iter()
-        .map(|v| to_screen.apply(draw.world.point(v.at)))
-        .collect();
     let (triangles, _) = draw.mesh.indices().as_chunks::<3>();
-    for (index, t) in triangles.iter().enumerate() {
+    let triangles = &triangles[first.index as usize..];
+    for (index, t) in (first.index..).zip(triangles.iter().take(SOME)) {
         let c = t.map(|i| points[i as usize]);
         if Screen::misses(&c) {
             continue;
         }
         screen.add(c, side, &mut bins.triangles);
-        bins.origins.resize(
-            bins.triangles.len(),
-            Origin {
-                draw: number,
-                index: index as u32,
-            },
-        );
+        let origin = Origin { index, ..first };
+        bins.origins.resize(bins.triangles.len(), origin);
     }
 }
 
@@ -301,11 +328,15 @@ struct Tile<'a> {
     screen: &'a Screen,
     samples: &'static [[i64; 2]],
     area: Area,
+    /// Those of the triangles of earlier goes that are nearest somewhere. They have the first numbers.
+    seen: Vec<Origin>,
     /// The nearest triangle of every sample, plus one, and its depth.
     nearest: Vec<u32>,
     depths: Vec<f32>,
     /// The color of every sample.
     colors: Vec<[u8; 4]>,
+    /// Whether they are there, because nothing comes any more that covers what is behind it.
+    is_shaded: bool,
 }
 
 /// The triangle that was shaded last, because the next pixel often has the same.
@@ -316,7 +347,8 @@ struct Last {
     flat: Vec3,
 }
 
-fn picture(frame: &Frame, shadows: &Shadows, threads: usize) -> Pixmap {
+/// `most` is how many triangles, and numbers of them, are there at once.
+fn picture(frame: &Frame, shadows: &Shadows, threads: usize, most: usize) -> Pixmap {
     let (width, height) = (frame.view.width as usize, frame.view.height as usize);
     let all = Area {
         x0: 0,
@@ -325,80 +357,106 @@ fn picture(frame: &Frame, shadows: &Shadows, threads: usize) -> Pixmap {
         y1: height as i32,
     };
     let screen = Screen::new(all);
-    let mut bins = Bins::new(width, height, (TILE, TILE));
-    let mut number = 0;
-    let mut add_all = |bins: &mut Bins, draws: &[Draw]| {
-        for draw in draws {
-            let mirrored = draw.world.determinant() < 0.0;
-            let front = if mirrored { -1 } else { 1 };
-            let both = draw.material.both_sides;
-            // What is seen through itself needs its back first.
-            let sides: &[i32] = match (both, draw.is_seen_through_itself()) {
-                (false, _) => &[front],
-                (true, false) => &[0],
-                (true, true) => &[-front, front],
-            };
-            for &side in sides {
-                let from = bins.triangles.len();
-                add(bins, draw, number, &screen, &frame.to_screen, side);
-                bins.sort(from, all);
-            }
-            number += 1;
-        }
-    };
-    add_all(&mut bins, &frame.solid);
-    let solid = bins.triangles.len() as u32;
-    add_all(&mut bins, &frame.clear);
-
     let sheet = frame.around.map_or(&[][..], |(e, ..)| e.sheet());
     let mut out = Pixmap::new(frame.view.width, frame.view.height);
     let target = Mutex::new(out.pixels_mut());
-    let bins = &bins;
-    share(bins.parts.len(), threads, |i| {
-        let (x0, y0) = (i % bins.columns * TILE, i / bins.columns * TILE);
-        let area = Area {
-            x0: x0 as i32,
-            y0: y0 as i32,
-            x1: (x0 + TILE) as i32,
-            y1: (y0 + TILE) as i32,
-        }
-        .and(all);
-        let samples: &'static [[i64; 2]] = if frame.view.quality.samples > 1 {
-            &SAMPLES
-        } else {
-            &MIDDLE
-        };
-        let count = TILE * TILE * samples.len();
-        let mut tile = Tile {
-            frame,
-            shadows,
-            sheet,
-            screen: &screen,
-            samples,
-            area,
-            nearest: vec![0; count],
-            depths: vec![1.0; count],
-            colors: vec![[0; 4]; count],
-        };
-        let (behind, clear) = {
+    let mut bins = Bins::new(width, height, (TILE, TILE));
+    let mut tiles: Vec<Mutex<Option<Tile>>> = Vec::new();
+    tiles.resize_with(bins.parts.len(), Mutex::default);
+    // Gives the squares some triangles, the first ones of which cover what is behind them.
+    let go = |bins: &Bins, solid: usize, is_last: bool| {
+        share(bins.parts.len(), threads, |i| {
             let list = &bins.parts[i];
-            list.split_at(list.partition_point(|&t| t < solid))
+            if list.is_empty() && !is_last {
+                return;
+            }
+            let (x0, y0) = (i % bins.columns * TILE, i / bins.columns * TILE);
+            let mut kept = tiles[i].lock().unwrap_or_else(|e| e.into_inner());
+            let mut tile = kept.take().unwrap_or_else(|| {
+                let area = Area {
+                    x0: x0 as i32,
+                    y0: y0 as i32,
+                    x1: (x0 + TILE) as i32,
+                    y1: (y0 + TILE) as i32,
+                };
+                let samples: &'static [[i64; 2]] = if frame.view.quality.samples > 1 {
+                    &SAMPLES
+                } else {
+                    &MIDDLE
+                };
+                let count = TILE * TILE * samples.len();
+                Tile {
+                    frame,
+                    shadows,
+                    sheet,
+                    screen: &screen,
+                    samples,
+                    area: area.and(all),
+                    seen: Vec::new(),
+                    nearest: vec![0; count],
+                    depths: vec![1.0; count],
+                    colors: vec![[0; 4]; count],
+                    is_shaded: false,
+                }
+            });
+            let (behind, clear) = list.split_at(list.partition_point(|&t| (t as usize) < solid));
+            for &t in behind {
+                tile.find(bins, t);
+            }
+            if !tile.is_shaded && (is_last || !clear.is_empty()) {
+                tile.shade(bins);
+            }
+            for &t in clear {
+                tile.blend(bins, t);
+            }
+            if !is_last {
+                tile.keep(bins);
+                *kept = Some(tile);
+                return;
+            }
+            let (area, pixels) = (tile.area, tile.pixels());
+            let mut target = target.lock().unwrap_or_else(|e| e.into_inner());
+            let columns = (area.x1 - area.x0) as usize;
+            for y in 0..(area.y1 - area.y0) as usize {
+                let start = (y0 + y) * width + x0;
+                target[start..start + columns]
+                    .copy_from_slice(&pixels[y * TILE..y * TILE + columns]);
+            }
+        });
+    };
+    let mut solid = 0;
+    for (number, draw) in frame.solid.iter().chain(&frame.clear).enumerate() {
+        let mirrored = draw.world.determinant() < 0.0;
+        let front = if mirrored { -1 } else { 1 };
+        let both = draw.material.both_sides;
+        // What is seen through itself needs its back first.
+        let sides: &[i32] = match (both, draw.is_seen_through_itself()) {
+            (false, _) => &[front],
+            (true, false) => &[0],
+            (true, true) => &[-front, front],
         };
-        for &t in behind {
-            tile.find(bins, t);
+        let points = draw.points(&frame.to_screen);
+        for &side in sides {
+            for index in (0..draw.mesh.triangles()).step_by(SOME) {
+                if bins.len() > most {
+                    go(&bins, solid, false);
+                    bins.clear();
+                    solid = 0;
+                }
+                let origin = Origin {
+                    draw: number as u32,
+                    index: index as u32,
+                };
+                let from = bins.triangles.len();
+                add(&mut bins, draw, origin, &points, &screen, side);
+                bins.sort(from, all);
+                if number < frame.solid.len() {
+                    solid = bins.triangles.len();
+                }
+            }
         }
-        tile.shade(bins);
-        for &t in clear {
-            tile.blend(bins, t);
-        }
-        let pixels = tile.pixels();
-        let mut target = target.lock().unwrap_or_else(|e| e.into_inner());
-        let columns = (area.x1 - area.x0) as usize;
-        for y in 0..(area.y1 - area.y0) as usize {
-            let start = (y0 + y) * width + x0;
-            target[start..start + columns].copy_from_slice(&pixels[y * TILE..y * TILE + columns]);
-        }
-    });
+    }
+    go(&bins, solid, true);
     out
 }
 
@@ -417,6 +475,43 @@ impl<'a> Tile<'a> {
             .unwrap_or_else(|| &frame.clear[i - frame.solid.len()])
     }
 
+    /// The number that a triangle of this go has here.
+    fn number(&self, t: u32) -> u32 {
+        self.seen.len() as u32 + t
+    }
+
+    /// Where the triangle with a number comes from.
+    fn origin(&self, bins: &Bins, number: u32) -> Origin {
+        let i = number as usize;
+        let own = self.seen.get(i);
+        own.copied()
+            .unwrap_or_else(|| bins.origins[i - self.seen.len()])
+    }
+
+    /// Remembers what was found before the triangles go away.
+    fn keep(&mut self, bins: &Bins) {
+        if self.is_shaded {
+            return;
+        }
+        let mut seen = Vec::new();
+        let mut numbers = HashMap::from([(0, 0)]);
+        // Often the same comes several times in a row.
+        let mut last = (0, 0);
+        let mut nearest = std::mem::take(&mut self.nearest);
+        for number in &mut nearest {
+            if *number != last.0 {
+                let new = *numbers.entry(*number).or_insert_with(|| {
+                    seen.push(self.origin(bins, *number - 1));
+                    seen.len() as u32
+                });
+                last = (*number, new);
+            }
+            *number = last.1;
+        }
+        self.nearest = nearest;
+        self.seen = seen;
+    }
+
     /// The first sample of a pixel.
     fn index(&self, x: i32, y: i32) -> usize {
         ((y - self.area.y0) as usize * TILE + (x - self.area.x0) as usize) * self.samples.len()
@@ -433,15 +528,16 @@ impl<'a> Tile<'a> {
     fn find(&mut self, bins: &Bins, t: u32) {
         let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
         let draw = self.draw(origin.draw);
+        let number = self.number(t);
         if let Cover::Cut(_) = draw.material.cover {
             let mut last = None;
             self.pixels_of(triangle, |tile, x, y, mask| {
-                let spot = tile.spot(bins, t, x, y, mask, &mut last);
+                let spot = tile.spot(bins, number, x, y, mask, &mut last);
                 if spot.is_there(draw.material) {
                     let first = tile.index(x, y);
                     for s in 0..tile.samples.len() {
                         if mask >> s & 1 != 0 {
-                            tile.nearest[first + s] = t + 1;
+                            tile.nearest[first + s] = number + 1;
                             tile.depths[first + s] = tile.depth(triangle, s, x, y)[0];
                         }
                     }
@@ -458,7 +554,7 @@ impl<'a> Tile<'a> {
                 let at = first + i * n;
                 if z < self.depths[at] {
                     self.depths[at] = z;
-                    self.nearest[at] = t + 1;
+                    self.nearest[at] = number + 1;
                 }
             }
         });
@@ -490,7 +586,7 @@ impl<'a> Tile<'a> {
 
     /// What is needed to shade a pixel of a triangle.
     fn spot(&self, bins: &Bins, t: u32, x: i32, y: i32, mask: u8, last: &mut Option<Last>) -> Spot {
-        let origin = bins.origins[t as usize];
+        let origin = self.origin(bins, t);
         let draw = self.draw(origin.draw);
         if last.as_ref().is_none_or(|l| l.id != t) {
             let v = draw.corners(origin.index);
@@ -535,7 +631,7 @@ impl<'a> Tile<'a> {
     }
 
     fn color(&self, bins: &Bins, t: u32, spot: &Spot) -> [[f32; 4]; 2] {
-        let draw = self.draw(bins.origins[t as usize].draw);
+        let draw = self.draw(self.origin(bins, t).draw);
         spot.shade(
             draw.material,
             draw.lamps,
@@ -545,7 +641,7 @@ impl<'a> Tile<'a> {
         )
     }
 
-    /// Gives all samples the color of what is nearest.
+    /// Gives all samples the color of what is nearest. After that, only their depths are needed.
     fn shade(&mut self, bins: &Bins) {
         let mut last = None;
         let n = self.samples.len();
@@ -576,6 +672,8 @@ impl<'a> Tile<'a> {
                 }
             }
         }
+        self.is_shaded = true;
+        self.seen.clear();
     }
 
     fn background(&self, x: i32, y: i32) -> [f32; 4] {
@@ -711,6 +809,67 @@ mod tests {
             }
             println!("{:?}: {wrong} of {counted}", light.shape);
             assert!(counted > 1000 && wrong * 100 < counted, "{:?}", light.shape);
+        }
+    }
+
+    /// Neither pictures nor shadows depend on how many triangles are there at once.
+    #[test]
+    fn many_goes() {
+        use crate::texture::{Look, Picture, Pictures, Textures};
+        let holes = Picture {
+            width: 8,
+            height: 8,
+            pixels: (0..64)
+                .map(|i| [255, 200, 90, if (i ^ (i / 8)) & 1 == 0 { 255 } else { 0 }])
+                .collect(),
+        };
+        let pictures = Pictures {
+            color: Some(&holes),
+            ..Pictures::default()
+        };
+        let holes = Material {
+            cover: Cover::Cut(0.5),
+            both_sides: true,
+            textures: Textures::pack(&pictures, false, Look::default()).unwrap(),
+            ..Material::new(0xff_ffff)
+        };
+        let clear = |cover| Material {
+            cover,
+            both_sides: true,
+            color: [0.4, 0.9, 0.7, 0.5],
+            ..Material::new(0xff_ffff)
+        };
+        let mut scene = scene();
+        scene.add(Light::sun(vec3(-1.0, -1.5, -0.6), 3.0), Vec3::ZERO);
+        for (i, material) in [holes, clear(Cover::Partly), clear(Cover::Glass)]
+            .into_iter()
+            .enumerate()
+        {
+            let sphere = (Arc::new(Mesh::sphere(0.7)), Arc::new(material));
+            scene.add(sphere, vec3(i as f32 - 0.7, 1.0, 1.0 - i as f32 * 0.6));
+        }
+        let camera = Camera::looking(vec3(2.0, 4.0, 6.0), vec3(0.0, 0.5, 0.0));
+        let mut view = View::new(150, 100, camera);
+        view.quality = Quality::MEDIUM;
+        scene.update();
+        let frame = Frame::new(&scene, &view);
+        let paint = |threads, most| {
+            let mut painter = Painter::new();
+            painter.shadows(&frame, threads, most);
+            let shadows = Shadows {
+                shadows: &frame.shadows,
+                depths: &painter.depths,
+                size: frame.shadow_size as usize,
+                samples: view.quality.shadow_samples,
+            };
+            let picture = picture(&frame, &shadows, threads, most);
+            (picture.bytes().to_vec(), painter.depths)
+        };
+        let right = paint(1, usize::MAX);
+        for most in [0, 100, 3000, 20_000] {
+            let (picture, depths) = paint(3, most);
+            assert!(picture == right.0, "{most}");
+            assert!(depths == right.1, "{most}");
         }
     }
 

@@ -223,8 +223,15 @@ pub struct Sides {
 pub enum Tracks {
     /// This many, all equal.
     Count(u16),
-    /// As many equal ones as fit when each is at least this wide.
-    Fit(Term),
+    /// As many equal ones as fit.
+    Fit {
+        /// Each is at least this wide.
+        least: Term,
+        /// There are never more.
+        most: Option<u16>,
+        /// Those in which nothing stands are left out.
+        fills: bool,
+    },
     /// One after another.
     List(Vec<Cases<Ext>>),
 }
@@ -254,6 +261,8 @@ pub struct Style {
     pub gap: Term,
     pub line_gap: Limit,
     pub columns: Cases<Tracks>,
+    /// The first rows of a grid. Those after them are as high as their content.
+    pub rows: Cases<Vec<Cases<Ext>>>,
     pub column_span: Cases<u16>,
     pub row_span: Cases<u16>,
     pub align: Cases<Option<Align>>,
@@ -289,6 +298,7 @@ impl Default for Style {
             gap: Term::zero(),
             line_gap: Limit::unset(),
             columns: Cases::default(),
+            rows: Cases::default(),
             column_span: Cases::one(1),
             row_span: Cases::one(1),
             align: Cases::one(None),

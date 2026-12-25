@@ -1,7 +1,7 @@
 //! What is filled: boxes with some lines, frames, and the areas of drawings.
 
 use mosaic_abi::{Anchor, NodeKind, PropId};
-use mosaic_scene::{Cap, FillRule, Paint, Path, Point, Rect, Size, Stroke, Value};
+use mosaic_scene::{Cap, FillRule, Join, Paint, Path, Point, Rect, Size, Stroke, Value};
 
 use mosaic_tui::{Capabilities, Depth};
 
@@ -93,7 +93,9 @@ fn bars_in(color: u32) {
                 width: 1.0,
                 color: 0x8080_80ff,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.line(Point::new(0.0, y), Point::new(size.width, y), line);
         }
@@ -223,7 +225,9 @@ fn drawings_in_few_colors() {
                 width: 18.0,
                 color: blue,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.stroke_circle(Point::new(80.0, 80.0), 60.0, ring);
             let bar = |x: f32, y: f32| Rect {
@@ -304,7 +308,9 @@ fn a_pale_drawing_in_few_colors() {
                     width: unit * 0.32,
                     color: 0x0055_5fff,
                     cap: Cap::Butt,
+                    join: Join::Miter,
                     dash: Vec::new(),
+                    dash_offset: 0.0,
                 };
                 let middle = Point::new(size.width * 0.38, size.height * 0.62);
                 canvas.stroke_circle(middle, n as f32 * unit, ring);

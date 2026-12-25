@@ -18,7 +18,7 @@ pub(super) fn bits(c: &Const) -> Option<u64> {
         Const::Float(v) => v.to_bits(),
         Const::Char(v) => u64::from(u32::from(*v)),
         Const::Color(v) => u64::from(*v),
-        Const::Str(_) | Const::Void => return None,
+        Const::Str(_) | Const::Void | Const::Bytes(_) => return None,
     })
 }
 
@@ -53,6 +53,7 @@ pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
             Const::Color(v) => Value::Color(*v),
             Const::Str(v) => Value::Str(Str::new(v.as_str())),
             Const::Void => Value::Void,
+            Const::Bytes(v) => Value::bytes(v.to_vec()),
         },
         ExprKind::None => Value::None,
         ExprKind::Some(inner) => {

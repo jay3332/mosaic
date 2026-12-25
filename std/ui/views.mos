@@ -31,7 +31,8 @@ export intrinsic component View {
   property aspect: float = 0.0
   // Place in parent
   /// Where this one view stands, instead of what the parent's `align` says: across a `Row` or `Column`, and both ways
-  /// in a `Box` or `Grid`, as in `.top_end`. Unless it is set, the parent's `align` counts.
+  /// in a `Box`, as in `.top_end`. In a `Grid`, `.center` and the like are about the height only, as in a `Row`, and
+  /// `.top_end` is a place in the cell. Unless it is set, the parent's `align` counts.
   property align_self: Align = .start
   /// Moves the view toward the end, or with less than `0px` toward the start. Nothing else moves, and no room is made
   /// for it.
@@ -41,8 +42,9 @@ export intrinsic component View {
   /// Higher is in front of its siblings, and among equal ones the last. It isn't compared with views that have
   /// another parent. What belongs in front of everything is a `Layer`.
   property z: int = 0
-  /// How many columns of a `Grid` it covers. In one with `.fit`, more than 1 is the whole line.
-  property column_span: int = 1
+  /// How many columns of a `Grid` it covers, or `.all` for the whole line. With `.fit` and `.fill`, nobody knows how many
+  /// there are, so it is 1 or `.all`.
+  property column_span: ColumnSpan = 1
   /// How many rows of a `Grid` it covers.
   property row_span: int = 1
   /// Keeps it at an edge of the nearest `Scroll` while its place is scrolled out, such as `.top` for the heading of a
@@ -299,14 +301,21 @@ export intrinsic component Grid {
   /// What stands in it, row by row.
   property children: View
   /// `3` for equal columns, `.fit(min: 240px)` for as many equal ones as there is room for, or a list such as
-  /// `[120px, 1fr, .hug]`. Equal columns stay equal, whatever is in them.
+  /// `[120px, 1fr, .hug]`. Equal columns stay equal, whatever is in them. `.fill(min: 240px)` leaves out columns that
+  /// stay empty, and both take a limit: `.fit(min: 240px, most: 3)`.
   property columns: Tracks
+  /// The height of each row from the top, such as `[.hug, 1fr, .hug]` for a head, what is left, and a foot. Rows
+  /// after those are as high as their content. A row with `fr` takes its part of what the others leave, whatever is in
+  /// it, so a `Scroll` in one scrolls.
+  property rows: List<Extent> = []
   /// Space between columns and rows. There is none at the outside: that is `pad`.
   property gap: px = 0px
   /// Space between rows; the same as `gap` unless set.
   property line_gap: px = 0px
-  /// Where the children stand in their cells, as in a `Box`. `.stretch`, the default, makes them as large as the
-  /// cell.
+  /// Where the children stand in their cells. `.start`, `.center`, `.end` and `.baseline` are about the height, as in a
+  /// `Row`, and the children are as wide as the cell. `.top_start`, `.top`, `.bottom_end` and so on are places in the
+  /// cell, where each child is as large as its content. `.stretch`, the default, makes them as large as the cell. One
+  /// child can have its own `align_self`.
   property align: Align = .stretch
 }
 
@@ -424,6 +433,9 @@ export intrinsic component Image {
   /// How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it,
   /// `.fill` stretches it, and `.natural` leaves it at its own size.
   property fit: Fit = .cover
+  /// Which part stays when it is cut, and where it stands when there is room left: `.top` for a screenshot whose title should be
+  /// seen, `.start` for a logo at the edge. It moves the picture inside of the view. Where the view itself stands, `align_self` says.
+  property align: Align = .center
 }
 
 /// A vector icon in the text color. Decorative unless it has a `label`. Without a `size` it is as high as a line of the

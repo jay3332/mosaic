@@ -148,11 +148,13 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             if is_secure { WINHTTP_FLAG_SECURE } else { 0 },
         ))?;
         // Cookies would be shared by all requests of the program, which others don't do either.
-        set_option(
-            &request,
-            WINHTTP_OPTION_DISABLE_FEATURE,
-            WINHTTP_DISABLE_COOKIES,
-        );
+        let mut without = WINHTTP_DISABLE_COOKIES;
+        if !call.redirects {
+            without |= WINHTTP_DISABLE_REDIRECTS;
+        }
+        set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, without);
+        // As many as the other systems follow, and not 10.
+        set_option(&request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, 20);
         for (name, value) in &call.headers {
             let line = wide(&format!("{name}: {value}"));
             let how = WINHTTP_ADDREQ_FLAG_ADD;
@@ -180,6 +182,7 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             status: status(&request)?,
             headers: headers(&request)?,
             body: Vec::new(),
+            url: address(&request)?,
         };
         loop {
             limit(&request, start, call.timeout)?;
@@ -215,6 +218,21 @@ fn status(request: &Handle) -> Result<i32, HttpProblem> {
         )
     })?;
     Ok(status as i32)
+}
+
+/// The address that has answered.
+fn address(request: &Handle) -> Result<String, HttpProblem> {
+    let mut size = 0u32;
+    let ask = |to: *mut c_void, size: &mut u32| {
+        // SAFETY: `to` has room for as many bytes as `size` says, or is null to ask how many are needed.
+        unsafe { WinHttpQueryOption(request.0, WINHTTP_OPTION_URL, to, size) }
+    };
+    ask(ptr::null_mut(), &mut size);
+    let mut text = vec![0u16; size as usize / 2 + 1];
+    check(ask(text.as_mut_ptr().cast(), &mut size))?;
+    // It ends with 0, which only some versions count.
+    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+    Ok(String::from_utf16_lossy(&text[..end]))
 }
 
 fn headers(request: &Handle) -> Result<Vec<(String, String)>, HttpProblem> {

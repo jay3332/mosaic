@@ -24,6 +24,8 @@
 //! the block, and in what an `is` guards. Only locals with [`crate::Local::mutable`] are changed later. Codes inside of
 //! [`ExprKind::MakeView`] use the locals of the function around them.
 
+use std::sync::Arc;
+
 use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
 
 use crate::{
@@ -75,6 +77,9 @@ pub enum Const {
     Color(u32),
     /// `void`
     Void,
+    /// A `List<uint8>` that comes from a file, such as `asset.bytes("a.pdf")`. It means the same as [`ExprKind::List`] with a number for each byte,
+    /// which would be some hundred times larger. Not in patterns.
+    Bytes(Arc<[u8]>),
 }
 
 /// The kinds of [`Expr`].

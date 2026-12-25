@@ -1,10 +1,11 @@
 //! What a `draw` paints on. The scene keeps the steps and repeats them whenever that part of the window is painted.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mosaic_abi::TextAlign;
 use mosaic_paint::{
-    Affine, Cap, FillRule, Gradient, Painter, Path, Point as PxPoint, RRect, Rect as PxRect,
+    Affine, Cap, FillRule, Gradient, Join, Painter, Path, Point as PxPoint, RRect, Rect as PxRect,
     Stroke as PxStroke,
 };
 use mosaic_text::{FontDb, Paragraph};
@@ -12,7 +13,7 @@ use mosaic_text::{FontDb, Paragraph};
 use crate::fill::Filler;
 use crate::glyphs::Glyphs;
 use crate::look::text_style;
-use crate::picture::Pictures;
+use crate::picture::{MIDDLE, Pictures};
 use crate::pixels::Pixels;
 use crate::place::{Place, both, union};
 use crate::text::{Ink, TextPainter};
@@ -27,8 +28,12 @@ pub struct Stroke {
     pub color: u32,
     /// Ends.
     pub cap: Cap,
+    /// Corners.
+    pub join: Join,
     /// Lengths of dashes and gaps; empty is a continuous line.
     pub dash: Vec<f32>,
+    /// Where in the pattern the line starts.
+    pub dash_offset: f32,
 }
 
 /// A rectangle in px, from its top left corner.
@@ -116,7 +121,8 @@ pub(crate) struct Drawing {
 /// that, unless the node has `clip`. Later calls cover earlier ones.
 pub struct Canvas<'a> {
     drawing: Drawing,
-    fonts: &'a mut FontDb,
+    /// In a cell because the program can measure texts with a [`Ruler`](crate::Ruler) while it draws.
+    fonts: &'a RefCell<FontDb>,
     pictures: &'a mut Pictures,
     rtl: bool,
     now: Bounds,
@@ -138,7 +144,7 @@ const FAR: f32 = 1e6;
 impl<'a> Canvas<'a> {
     pub(crate) fn new(
         size: Size,
-        fonts: &'a mut FontDb,
+        fonts: &'a RefCell<FontDb>,
         pictures: &'a mut Pictures,
         rtl: bool,
     ) -> Self {
@@ -245,9 +251,10 @@ impl<'a> Canvas<'a> {
 
     /// Paints a line of text with its baseline at `at`: starting there, ending there, or with its middle there.
     pub fn text(&mut self, text: &Str, at: Point, font: &Rc<Font>, color: u32, align: TextAlign) {
-        let mut paragraph = Paragraph::plain(text, text_style(font, self.fonts));
-        let width = paragraph.natural_width(self.fonts);
-        paragraph.layout(self.fonts, width);
+        let fonts = &mut *self.fonts.borrow_mut();
+        let mut paragraph = Paragraph::plain(text, text_style(font, fonts));
+        let width = paragraph.natural_width(fonts);
+        paragraph.layout(fonts, width);
         let ends_there = match align {
             TextAlign::Start | TextAlign::Justify => self.rtl,
             TextAlign::End => !self.rtl,
@@ -273,7 +280,8 @@ impl<'a> Canvas<'a> {
 
     /// Width of a line of text in px.
     pub fn measure(&mut self, text: &str, font: &Font) -> f32 {
-        Paragraph::plain(text, text_style(font, self.fonts)).natural_width(self.fonts)
+        let fonts = &mut *self.fonts.borrow_mut();
+        Paragraph::plain(text, text_style(font, fonts)).natural_width(fonts)
     }
 
     /// Paints a picture that covers a rectangle.
@@ -426,8 +434,9 @@ impl Replay<'_> {
                     if let Some(picture) = self.filler.pictures.get(*image) {
                         let area = rect.px();
                         let fit = mosaic_abi::Fit::Cover;
+                        let shape = area.into();
                         self.filler
-                            .picture(self.painter, picture, &area.into(), &area, fit);
+                            .picture(self.painter, picture, &shape, &area, fit, MIDDLE);
                     }
                 }
                 // It isn't known what is behind an effect in a terminal.
@@ -474,7 +483,9 @@ impl Replay<'_> {
         let color = self.filler.color(stroke.color);
         let stroke = PxStroke {
             cap: stroke.cap,
+            join: stroke.join,
             dash: &stroke.dash,
+            dash_offset: stroke.dash_offset,
             ..PxStroke::new(stroke.width)
         };
         self.painter.stroke_path(path, &stroke, &color.into());

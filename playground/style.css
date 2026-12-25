@@ -116,7 +116,7 @@ h1 img { width: 1.75rem; height: 1.75rem; }
 
 /* The two halves */
 main { display: grid; grid-row: 3; grid-template-columns: minmax(0, var(--left)) auto minmax(0, var(--right)); min-height: 0; }
-.program { display: grid; grid-template: minmax(0, 1fr) auto minmax(0, var(--problems)) / minmax(0, 1fr); min-width: 0; min-height: 0; }
+.program { position: relative; display: grid; grid-template: minmax(0, 1fr) auto minmax(0, var(--problems)) / minmax(0, 1fr); min-width: 0; min-height: 0; }
 .program.closed { grid-template-rows: minmax(0, 1fr) auto auto; }
 .program.closed #split-problems { pointer-events: none; }
 .program.closed .problems .scroll { display: none; }
@@ -161,8 +161,74 @@ main { display: grid; grid-row: 3; grid-template-columns: minmax(0, var(--left))
 .empty { position: absolute; width: 1ch; height: 1lh; border-bottom: 2px solid var(--danger); pointer-events: none; }
 .empty.warning { border-bottom: 2px dashed var(--warning); }
 
-.tip { position: absolute; z-index: 3; max-width: min(30rem, calc(100% - 1.5rem)); padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow-lg); overflow-wrap: anywhere; }
-.tip p + p { margin-top: .5rem; }
+.copy .link { color: var(--text-accent); text-decoration: underline 1px; text-underline-offset: 3px; }
+.editor textarea.linked { cursor: pointer; }
+.copy .place { border-radius: 2px; background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-soft); }
+.empty.place { width: 2px; border: 0; background: var(--line-strong); }
+
+/* Cards next to a line. `near.js` puts them there, and says how much room there is. */
+.card { position: fixed; z-index: 4; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-raised); box-shadow: var(--shadow-lg); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; }
+.tip { max-width: min(32rem, 100vw - 1rem, var(--width, 100vw)); max-height: min(26rem, var(--room, 100vh)); padding: .5rem .75rem; }
+.tip > * + *, .words > * + * { margin-top: .5rem; }
+.tip p, .tip li { text-wrap: pretty; }
+.tip pre { font: var(--code); white-space: pre-wrap; }
+.tip pre:not(.declaration) { padding: .375rem .625rem; border-radius: 6px; background: var(--surface-sunken); }
+.tip .declaration:not(:last-child) { padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
+.tip :is(ul, ol) { padding-left: 1.125rem; list-style: disc; }
+.tip ol { list-style: decimal; }
+.tip em { color: var(--text-muted); font-style: normal; }
+.wrong p { display: grid; grid-template-columns: .5rem minmax(0, 1fr); gap: 0 .625rem; align-items: baseline; }
+.wrong p > :last-child:nth-child(1) { grid-column: 1 / -1; }
+.wrong .severity { translate: 0 -.0625rem; }
+.wrong p + p { margin-top: .5rem; }
+.wrong + .words { padding-top: .5rem; border-top: 1px solid var(--line); }
+/* It stays in sight while the words above it scroll. */
+.tip .to { position: sticky; bottom: -.5rem; display: flex; justify-content: start; width: calc(100% + 1.5rem); margin: .5rem -.75rem -.5rem; padding: .25rem .75rem; border: solid var(--line); border-width: 1px 0 0; border-radius: 0; background: var(--surface-raised); color: var(--text-accent); }
+@media (hover: hover) { .tip .to:hover { background: linear-gradient(var(--hover), var(--hover)) var(--surface-raised); } }
+.to small { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font: var(--caption); }
+.to kbd { margin-left: auto; color: var(--text-muted); }
+.picture { width: 1rem; height: 1rem; vertical-align: -.125rem; }
+.tip .picture:has(path) { width: 1.75rem; height: 1.75rem; vertical-align: middle; }
+.drawn { min-height: 1.75rem; }
+.picture path { stroke: currentColor; }
+.swatch { display: inline-block; flex: none; width: .875rem; height: .875rem; margin-right: .5rem; border-radius: 3px; background: linear-gradient(var(--is), var(--is)), repeating-conic-gradient(var(--line-strong) 0 25%, transparent 0 50%) 0 0 / .4375rem .4375rem; box-shadow: inset 0 0 0 1px light-dark(oklch(0 0 0 / .15), oklch(1 0 0 / .25)); vertical-align: -.125rem; }
+
+.signature { z-index: 5; max-width: min(34rem, 100vw - 1rem); max-height: min(9rem, var(--room, 100vh)); padding: .375rem .75rem; overflow: hidden; }
+.call { color: var(--text-muted); font: var(--code); }
+.call strong { color: var(--text-accent); font-weight: 600; }
+.call + * { margin-top: .125rem; }
+
+/* What can stand at the caret. All entries are equally high, and only those that can be seen are there. */
+.suggestions { width: min(24rem, 100vw - 1rem); max-height: min(17.25rem, var(--room, 100vh)); padding: .25rem; cursor: default; user-select: none; }
+.all { position: relative; height: calc(var(--count) * 1.625rem); }
+.entry { display: flex; align-items: center; gap: .5rem; padding: 0 .5rem; border-radius: 5px; font: var(--code); white-space: nowrap; cursor: pointer; }
+.all .entry { position: absolute; inset: calc(var(--at) * 1.625rem) 0 auto; height: 1.625rem; }
+.entry > svg, .entry > .swatch { width: .875rem; height: .875rem; margin: 0; }
+.entry > svg { color: var(--text-muted); }
+.entry > .picture { width: 1.125rem; height: 1.125rem; margin: 0 -.125rem; color: var(--text); }
+.entry .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.entry b { color: var(--text-accent); font-weight: 600; }
+/* The name needs the room more than what it is. */
+.entry small { flex: 1 1 0; min-width: 4rem; overflow: hidden; color: var(--text-muted); font: var(--caption); text-align: right; text-overflow: ellipsis; }
+@media (hover: hover) { .entry:hover { background: var(--hover); } }
+/* Tab takes this one. */
+.entry[data-now] { background: var(--hover); }
+.entry[aria-selected=true] { background: var(--accent-soft); }
+
+/* The keyboard of a phone covers what is under the caret, so there it is a row right above it. It covers the head of the problems, and nothing moves. */
+.suggestion-row { position: absolute; inset: auto 0 0; z-index: 4; display: flex; gap: .375rem; height: calc(var(--head) + 1px); padding: .25rem .5rem; overflow-x: auto; border-top: 1px solid var(--line); background: var(--surface-raised); scrollbar-width: none; overscroll-behavior: contain; user-select: none; }
+.suggestion-row .entry { position: relative; flex: none; max-width: 75vw; padding: 0 .75rem; border: 1px solid var(--line); border-radius: 8px; font-size: .875rem; }
+.suggestion-row .entry::after { content: ""; position: absolute; inset: -.3125rem -.25rem; }
+.suggestion-row .entry[data-now] { border-color: var(--line-strong); background: none; }
+.suggestion-row .entry[aria-selected=true] { border-color: var(--accent); background: var(--accent-soft); }
+.suggestion-row small { display: none; }
+
+/* A file of the library */
+.library { position: absolute; inset: 0; z-index: 2; display: grid; grid-template-rows: var(--head) minmax(0, 1fr); background: var(--surface); }
+.library .head { border-bottom: 1px solid var(--line); background: var(--surface-sunken); }
+.library .head button { padding: 0 .625rem; }
+.file { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--code); white-space: nowrap; }
+.library .note { margin-left: auto; color: var(--text-muted); font: var(--caption); white-space: nowrap; }
 
 /* Problems */
 .problems { display: grid; grid-template-rows: var(--head) minmax(0, 1fr); min-height: 0; }
@@ -300,6 +366,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (forced-colors: active) {
   /* The browser shows the text field in its own colors, so the copy only has the lines under the problems. */
+  .entry[data-now] { outline: 1px dashed; outline-offset: -2px; }
+  .entry[aria-selected=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .entry[aria-selected=true] :is(b, small, svg) { color: HighlightText; }
   .copy, .copy * { background: none; box-shadow: none; color: transparent; forced-color-adjust: none; }
   .copy .error, .copy .warning, .copy .info, .empty { text-decoration-color: CanvasText; border-color: CanvasText; }
   .editor textarea { color: CanvasText; }

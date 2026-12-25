@@ -342,6 +342,14 @@ test "names of patterns in views that others show" {
   expect view.text == "room 2\nname n2\none 12\none 22\nkeyed 12\nkeyed 22\ntwice 4\nNext"
 }
 
+/// This one fails too: what was found belongs to the window that has closed.
+test "a view of a program that was opened again" {
+  let view = render Office()
+  let button = view.find(.button, "file a")
+  view.restart()
+  view.find(.button, "file a").click()
+  button.click()
+}
 
 /// Services that others follow, with computed cells that code reads before the change has gone around.
 service songs {

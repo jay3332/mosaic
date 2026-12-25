@@ -686,6 +686,69 @@ impl Machine<'_> {
         self.equal_to(a, b, DEEPEST)
     }
 
+    /// `==` for values of a type. For sets, the order of the items doesn't matter.
+    pub(super) fn equal_as(&mut self, ty: TyId, a: &Value, b: &Value) -> Formula {
+        if !self.has_set(ty, &mut Vec::new()) {
+            return self.equal(a, b);
+        }
+        let (a, b) = (self.settle(a), self.settle(b));
+        if a.is_same(&b) {
+            return Formula::TRUE;
+        }
+        match (&a, &b) {
+            (Value::Either(both), other) | (other, Value::Either(both)) => {
+                let then = self.equal_as(ty, &both.then, other);
+                let otherwise = self.equal_as(ty, &both.otherwise, other);
+                Formula::ite(both.when.clone(), then, otherwise)
+            }
+            (Value::List(x), Value::List(y)) if matches!(self.base(ty), Ty::Set(_)) => {
+                if let (List::Known(x), List::Known(y)) = (x, y) {
+                    if x.len() != y.len() {
+                        return Formula::FALSE;
+                    }
+                    // Items of a set differ, so with equal numbers of them one direction is enough.
+                    let mut all = Vec::with_capacity(x.len());
+                    for item in x.iter() {
+                        let any: Vec<_> = y.iter().map(|other| self.equal(item, other)).collect();
+                        all.push(Formula::or(any));
+                    }
+                    return Formula::and(all);
+                }
+                let (x, y) = (self.count(&a), self.count(&b));
+                self.g.cx.eq(&x, &y) & self.unsure()
+            }
+            _ => {
+                let in_order = self.equal(&a, &b);
+                if is_true(&in_order) {
+                    return in_order;
+                }
+                self.unsure()
+            }
+        }
+    }
+
+    /// Whether a value of the type can have a set in it.
+    fn has_set(&self, ty: TyId, around: &mut Vec<TyId>) -> bool {
+        if around.contains(&ty) {
+            return false;
+        }
+        around.push(ty);
+        let program = self.program;
+        let mut any = |ty: TyId| self.has_set(ty, around);
+        match self.base(ty) {
+            Ty::Set(_) => true,
+            Ty::Optional(of) | Ty::List(of) => any(*of),
+            Ty::Tuple(parts) => parts.iter().any(|part| any(*part)),
+            Ty::Struct(id, _) => program.structs[*id].fields.iter().any(|f| any(f.ty)),
+            Ty::Enum(id, _) => {
+                let cases = program.enums[*id].cases.iter();
+                let mut parts = cases.flat_map(|case| &case.payload);
+                parts.any(|(_, ty)| any(*ty))
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn unsure(&mut self) -> Formula {
         let why = self.g.cx.note("whether two values are equal");
         self.g.cx.loose_truth(why)
@@ -702,7 +765,10 @@ impl Machine<'_> {
         match (&x, &y) {
             (Value::Void, _) | (_, Value::Void) => Formula::TRUE,
             (Value::Bool(a), Value::Bool(b)) => a.clone().iff(b.clone()),
-            (Value::Num(a), Value::Num(b)) => self.g.cx.eq(a, b),
+            (Value::Num(a), Value::Num(b)) => match self.order(a, b) {
+                Some((_, is_equal)) => is_equal,
+                None => self.g.cx.eq(a, b),
+            },
             (Value::Node(_), Value::Node(_)) => Formula::FALSE,
             (Value::Time(a), Value::Time(b)) => {
                 let more = self.more_facts.clone();

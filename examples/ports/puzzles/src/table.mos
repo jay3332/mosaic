@@ -43,7 +43,6 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
   consume clipboard
   consume router
   consume toasts
-  consume window
 
   state game: Midend<P, S, U> =
     remembered(storage.get(game_key(about.word)), storage.get(preferences_key(about.word)), fresh_seed())
@@ -56,7 +55,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
 
   computed is_wide = self.width >= 900px
 
-  mount { window.set_title(about.name) }
+  page(title: about.name)
 
   /// Moves the picture, one frame after the other, for as long as there is something to see.
   watch game.is_moving {
@@ -163,10 +162,12 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
     }
   }
 
-  func copy_text() {
-    if let text = game.position.text() {
-      clipboard.write_text(text)
+  async func copy_text() {
+    let text = game.position.text() else { return }
+    if await clipboard.write_text(text) {
       toasts.show("Copied as text")
+    } else {
+      toasts.show("The clipboard can't be used here", tone: .danger)
     }
   }
 

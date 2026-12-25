@@ -224,7 +224,11 @@ impl<'a> Body<'a, '_> {
             });
             shape = self.same(shape, result.shape);
             all_end &= ends;
+            let takes_the_rest = test == ALWAYS && guard.is_none();
             done.push((test, guard, steps, ends, result));
+            if takes_the_rest {
+                break;
+            }
         }
         if !is_known {
             return value;
@@ -233,9 +237,9 @@ impl<'a> Body<'a, '_> {
         let open = self.temp();
         // The last arm has to match if no other does, and an arm needs to know whether one before it did.
         self.declare(&open, &Val::new("true", Shape::Bool));
-        let last = done.len() - 1;
+        let count = done.len();
         for (i, (test, guard, steps, ends, value)) in done.into_iter().enumerate() {
-            let is_last = i == last && guard.is_none();
+            let is_last = i + 1 == count && guard.is_none();
             let test = if is_last { ALWAYS.into() } else { test };
             let test = match i {
                 0 => test,
@@ -245,6 +249,11 @@ impl<'a> Body<'a, '_> {
             let is_guarded = guard.is_some();
             if let Some((before, guard)) = guard {
                 self.out += &before;
+                // One that always stops lets nothing through.
+                if !guard.is_there() {
+                    self.emit("}");
+                    continue;
+                }
                 self.emit(&format!("if ({}) {{", guard.text));
             }
             if !is_last {

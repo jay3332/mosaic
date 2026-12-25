@@ -9,6 +9,8 @@ use mosaic_base::json::Json;
 use mosaic_check::Project;
 use mosaic_ir::Program;
 
+use super::native_fonts::{Files, LIST};
+
 /// How many names of a group people see. All are in the JSON.
 const SHOWN: usize = 4;
 
@@ -59,13 +61,16 @@ impl Sum {
     }
 }
 
-/// The same with the fonts and other files that a program takes along.
-pub fn with_files(mut parts: Vec<Part>, files: &[mosaic_bundle::File]) -> Vec<Part> {
+/// The same with the files that a program takes along. Fonts have the names of their families.
+pub fn with_files(mut parts: Vec<Part>, files: &Files) -> Vec<Part> {
     let mut sum = Sum::default();
-    for file in files {
-        let is_font = file.name.starts_with("fonts/") || file.name.contains("/fonts/");
+    for file in &files.all {
         let size = std::fs::metadata(&file.path).map_or(0, |info| info.len());
-        sum.add(if is_font { "Fonts" } else { "Files" }, &file.name, size);
+        match files.families.get(&file.name) {
+            Some(families) => sum.add("Fonts", families, size),
+            None if file.name == LIST => sum.add("Fonts", &file.name, size),
+            None => sum.add("Files", &file.name, size),
+        }
     }
     parts.extend(sum.parts());
     parts.sort_by_key(|part| std::cmp::Reverse(part.size));
