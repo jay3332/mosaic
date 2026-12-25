@@ -1,34 +1,37 @@
 # All of Mosaic, tested again and again
-Status: ready
-Updated: 2026-12-25 20:25 UTC
+Status: stopped
+Updated: 2026-12-25 20:54 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
-`ready` means what is in the join. The task itself goes on.
+The seventh machine has stopped, as [all have](../stopped.md). Everything that it had is pushed.
 
-## Now
+## To go on
 
-- **`local/join` is the shared branch `9cfcf4c7b` of 20:00 with what is [below](#localjoin).**
-- **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
-- **In work here at this moment:** `pages-2` with `library-4`, `pages-files` and `pages-contents` is joined with all of this on `local/pages-2-join`, and being compiled and tested. Then `live-2`.
+- **`local/whole` and `local/join` are the shared branch `51afdb22` of 20:52 with one correction:** the editor shows the words that describe an icon also after a check that left them out (`mosaic_lsp/src/declared.rs`). `one_declaration_is_enough` failed without it. With it, all 113 tests of the editor server's session pass.
+- **`local/pages-2-join`** is in the shared branch, and nobody needs it any more.
+- **`local/live-2`** has the shared branch of 20:00, `library-4` and `pages-2` in it, with all collisions resolved. It was never compiled in this state. Its report says what comes next.
+- **`editor-preview-2`** is in the shared branch, and 34 tests of pages that need `show.wasm` never ran with it: build both modules of the playground, then run them once.
+- **The next to begin with here:** the table below, on the newest commit. No whole run was made on it from this machine. The run on the state before it was stopped after 27 of 162 parts, and what it found is in the table.
 
 ## What fails
 
-On `9cfcf4c7b`, from `Whole` 51840200222, and here with all parts that need a browser, a window or a terminal.
+On `9cfcf4c7b` of 20:00, from `Whole` 51840200222 and 51842728239 (`004da028` of 20:21), and here from the 27 parts that ran. What was corrected since then is said, but no whole run has shown it yet.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Interpreter** and **Web** `numbers` | `expect` stands in a loop on one line, and both tests read a file line by line | `9cfcf4c7b` | `mosaic_interp/tests/library/numbers.mos` | **corrected in the join** |
-| **Random programs** `codes_are_covered` | no program and no reason for `style.none` | `9cfcf4c7b` | `mosaic_fuzz` | **corrected in the join** |
+| **Interpreter** and **Web** `numbers` | `expect` stands in a loop on one line, and both tests read a file line by line | `9cfcf4c7b` | `mosaic_interp/tests/library/numbers.mos` | **corrected in the shared branch** |
+| **Random programs** `codes_are_covered` | no program and no reason for `style.none` | `9cfcf4c7b` | `mosaic_fuzz` | **corrected in the shared branch** |
 | **Checker** `what_nobody_uses_may_be_impossible` | `extend.clash`: two packages can't both give `int` a `step`, though each one's trait is its own, [below](#a-trait-that-nobody-else-can-see) | `604de1c9` | the Mac, `mosaic_check/src/member_blocks.rs` | reported |
-| **Command** `gallery::marked_things` | no thumb on the slider: the ring of the focus is drawn over it in a terminal | `c5d34535` | `mosaic_tui/src/draw/border.rs` | **corrected in the join** |
-| **Native**, most of its tests | `'mosaic/program.h' file not found` | `9cfcf4c7b` | cloud | cloud |
-| **Web** `sheet::a_rule_can_ask_for_the_widths_of_two_components` | a program without components in the test, and `css/finish.rs:124` asks for one | `9cfcf4c7b` | cloud | cloud |
-| **Web** `effects_see_words` | 134 pixels of 220,800 differ, 132 may | `0b6718ba` | mine | in work |
-| **Web** `rules_between_the_parts` | waits for one tile, but its program shows two: `0..rows` goes up to `rows` itself | `c5d34535`, unfinished work of 17:05 | `mosaic_js/tests/seams.rs` | **corrected in the join** |
-| **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | cloud |
-| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | being joined |
+| **Command** `gallery::marked_things` | no thumb on the slider: the ring of the focus is drawn over it in a terminal | `c5d34535` | `mosaic_tui/src/draw/border.rs` | **corrected in the shared branch** |
+| **Native**, most of its tests | `'mosaic/program.h' file not found` | `9cfcf4c7b` | cloud | corrected in the shared branch at 20:26, not seen to help yet |
+| **Web** `sheet::a_rule_can_ask_for_the_widths_of_two_components` | a program without components in the test, and `css/finish.rs:124` asks for one | `9cfcf4c7b` | cloud | corrected in the shared branch at 20:30 |
+| **Web** `effects_see_words` | 134 pixels of 220,800 differ, 132 may | `0b6718ba` | mine | open |
+| **Web** `state_stays_where_it_has_a_place` | "Execution context was destroyed, most likely because of a navigation" (`again.js:43`). Only `Whole` 51842728239 shows it, and nobody ran it a second time | `004da028`, or shortly before | cloud | open |
+| **Web** `rules_between_the_parts` | waits for one tile, but its program shows two: `0..rows` goes up to `rows` itself | `c5d34535`, unfinished work of 17:05 | `mosaic_js/tests/seams.rs` | **corrected in the shared branch** |
+| **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | corrected in the shared branch, as [`stopped.md`](../stopped.md) says |
+| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | open: 85 % have to be proved, and 65 % are, as [`library-4`](library-4.md) says |
 | **Vulkan**, seven tests | what a card gives and the interpreter doesn't | `0b6718ba` | cloud | cloud |
-| `mosaic_shader`, `browser`, both tests | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
+| `mosaic_shader` and `mosaic_compute`, `browser`, two tests each | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
 
 ### A trait that nobody else can see
 
@@ -50,7 +53,7 @@ Each of the 40 examples with the command of the join, on Linux: `check`, `test`,
 - **Terminal: all 35 that are made for it build**, and are there after 0.01 s. Beside `mosaic run -t terminal`, in a terminal of 120 × 40, 33 of them show the same letters and colors at first, and after Tab, Down, Enter, a letter and Escape. What differs is chance: dealt games, traced rays, the time.
 - **Pictures:** 0.02 to 1.5 percent of the pixels differ, which are the edges of letters. More only where time, data from outside or the font of the system is in the picture (`ray_weekend`, `syncups`, `orca`).
 
-What the pictures and the use of the programs showed, all **corrected in the join**:
+What the pictures and the use of the programs showed, all **corrected in the shared branch**:
 
 | Seen in | What was wrong |
 | --- | --- |
@@ -133,11 +136,7 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `9cfcf4c7b`:
-
-- **Chapters 14 and 15** ([`attack-14-15-fixes`](attack-14-15-fixes.md)): a value that can't be worked out no longer stops a program that only asks whether it has changed, the inputs of an `async computed` are what its text names, a pause without `await` gets a warning, and more. **Pages and native programs don't follow the first rule yet**; the report says what to do in `mosaic_js` and `mosaic_c`.
-- **The playground knows what the editors know** ([`editor-preview-2`](editor-preview-2.md)): words, help, places and drawings while somebody types, from the same code as the language server.
-- The corrections of the table.
+What was in it is in the shared branch, but for the one correction [above](#to-go-on).
 
 ## Questions
 
