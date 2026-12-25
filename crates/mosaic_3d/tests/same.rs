@@ -86,9 +86,7 @@ fn flat_things_have_no_shadow() {
                         camera.lens = Lens::Parallel(size * 1.2);
                     }
                     let view = View::new(100, 80, camera);
-                    let on_card = gpu
-                        .with_renderer(|r| paint(r.device(), &mut scene, &view))
-                        .unwrap();
+                    let on_card = ways::on_card(&gpu, &mut scene, &view);
                     [Painter::new().paint(&mut scene, &view), on_card]
                 });
                 for (i, painter) in ["processor", "card"].iter().enumerate() {
