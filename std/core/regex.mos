@@ -171,7 +171,7 @@ export struct RegexMatch {
   func group(number: int) -> string = groups[number]?.text ?? ""
   /// What the group `(?<name>…)` has caught, like [RegexMatch.group]. Stops when the pattern has no group with this name.
   func named(name: string) -> string =
-    group(names.index_of(name) ?? panic("the pattern has no group “$name”"))
+    group(names.index_of(name) ?? panic("the pattern has no group with this name"))
 }
 
 /// What a group has caught: the last time, if it was repeated.
@@ -279,7 +279,7 @@ export struct RegexScan {
 
   /// The number of a state.
   mutating func number(state: List<int>, width: int) -> int {
-    let key = as_key(state)
+    let key = key_of(state)
     if let known = numbers[key] { return known }
     let new = states.count
     states.push(state)
@@ -621,7 +621,7 @@ struct Reader {
 
   /// A character of this set.
   mutating func one(set: CharSet) -> Part {
-    let key = "${as_key(set.ranges)} ${set.words} ${set.is_negated}"
+    let key = "${key_of(set.ranges)} ${set.words} ${set.is_negated}"
     if let number = known[key] { return Part(.one(number), 1) }
     known[key] = sets.count
     sets.push(set)
@@ -1060,7 +1060,7 @@ struct Builder {
 }
 
 /// Numbers as a text, to find them in a map. 0 is left out, because most of a large state is that.
-func as_key(numbers: List<int>) -> string {
+func key_of(numbers: List<int>) -> string {
   var out = ""
   for (i, n) in numbers.enumerated() {
     if n != 0 { out += "$i:$n " }
@@ -1117,7 +1117,7 @@ func planned(part: Part, sets: List<CharSet>, names: List<string>) -> RegexPlan 
   }
   let dead = List.filled((steps.count + 30) / 31 + 1, 0)
   let forward =
-    RegexScan(false, ways, states: [dead], numbers: [as_key(dead): 0], table: List.filled(width, 0))
+    RegexScan(false, ways, states: [dead], numbers: [key_of(dead): 0], table: List.filled(width, 0))
   let plan = RegexPlan(
     steps,
     start,
@@ -1158,7 +1158,7 @@ struct Kinds {
       }
       if is_in != set.is_negated { signature.push(i + 1) }
     }
-    let key = as_key(signature)
+    let key = key_of(signature)
     if let number = numbers[key] { return number }
     numbers[key] = known.count
     known.push(signature)
