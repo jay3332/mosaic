@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::expr::{Flag, Gives, Route};
-use super::known::{Doubt, Facts, Known};
+use super::known::{Facts, Known};
 use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
 use super::{Ask, Ways, Written};
 use crate::rng::Rng;
@@ -334,7 +334,7 @@ impl Writer {
         let (ty, name_of) = (self.type_of(ty), None);
         self.foci.push(Focus { place, ty, name_of });
         let known = match self.is_certain(self.foci.len() - 1) {
-            true => self.just_known(None),
+            true => self.just_known(Vec::new()),
             false => Known::No,
         };
         self.facts.push(known);
@@ -366,16 +366,13 @@ impl Writer {
         format!("T{ty}")
     }
 
-    /// What is known about a value that has just got its condition, or may have lost it in these ways.
-    pub fn just_known(&mut self, lost: Option<Ways>) -> Known {
+    /// What is known about a value whose condition holds without a test, as long as nothing changes these variables.
+    pub fn just_known(&mut self, vars: Vec<usize>) -> Known {
         self.tests += 1;
-        match lost {
-            None => Known::Yes {
-                test: self.tests,
-                expression: 0,
-                vars: Vec::new(),
-            },
-            Some(ways) => Known::Perhaps(Doubt::of(ways)),
+        Known::Yes {
+            test: self.tests,
+            expression: 0,
+            vars,
         }
     }
 

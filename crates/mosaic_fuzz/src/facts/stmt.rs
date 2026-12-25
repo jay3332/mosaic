@@ -360,11 +360,10 @@ impl Writer {
             self.assigned(var);
         }
         if place.is_own_index {
-            let ways = Ways {
+            self.facts[focus] = Known::Perhaps(Doubt::of(Ways {
                 own_index: true,
                 ..Ways::NONE
-            };
-            self.facts[focus] = self.just_known(Some(ways));
+            }));
         } else if matches!(ty.base, Base::List | Base::Stock) {
             // Nothing says how many values a list has, or what is in the fields of a struct.
             self.fails(focus);
@@ -525,17 +524,20 @@ impl Writer {
             vars.any(|var| is_state(may) && is_state(*var))
         });
         let is_changed = is_changed || may.is_some_and(|may| place.vars.contains(&may));
-        let lost = (is_changed || may_end).then_some(Ways {
-            ends_of_loops: is_changed,
-            ..Ways::NONE
-        });
         let ty = self.type_of(Refined {
             base: Base::Int,
             first: Some(first),
             last: None,
             is_in_two: false,
         });
-        let known = self.just_known(lost);
+        let known = if is_changed || may_end {
+            Known::Perhaps(Doubt::of(Ways {
+                ends_of_loops: is_changed,
+                ..Ways::NONE
+            }))
+        } else {
+            self.just_known(place.vars.clone())
+        };
         let name_of = None;
         (Focus { place, ty, name_of }, known)
     }
@@ -587,12 +589,11 @@ impl Writer {
         if !place.is_same {
             self.fails(focus);
         } else if (same_expression || conditions) && !self.is_certain(focus) {
-            let ways = Ways {
+            self.facts[focus] = Known::Perhaps(Doubt::of(Ways {
                 same_expression,
                 conditions,
                 ..Ways::NONE
-            };
-            self.facts[focus] = self.just_known(Some(ways));
+            }));
         } else {
             self.holds(focus);
         }
