@@ -19,7 +19,21 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - **Tools see and use all windows** of a program that runs, and `mosaic run --hidden` has them too. `mosaic tree 1` shows each, `mosaic try 1` goes to the one that has the view, and `resize` is for that one. `local/live` had left that out for this part.
 
 ### How the windows were tested
+**In the crate's own form**: `cargo test -p mosaic_preview` has five new tests in `src/shown/tests/windows.rs`. A person clicks, types and closes in two windows while the program is changed, gets mistakes and stops, and a tool does the same from outside. After every step, what was painted in each window is compared with a picture of everything. New tests in `mosaic_interp` are in `tests/windows.rs` and `tests/sessions.rs`, and one of the command in a terminal is in `mosaic_cli/tests/terminal/running.rs`.
+
+**For real**, in Xvfb with openbox, with screenshots that were looked at, before the tools of `local/live` were in it:
+- Titles, sizes and minimum sizes. Typing and clicks in one window change the other, through a service.
+- A saved change shows in both, with state, focus and typed text. Another declared size counts, a new window opens, and goes with its line.
+- A mistake at the start, a mistake later, and a stop lie over both, and go away in both. *Start again* works in the small window.
+- Closing the second by its own button and by its title bar leaves the first, also after a change. Closing the first ends the program with exit code 0, and so does Ctrl+C.
+- In a pseudo terminal: the first window with the note, and `src/main.mos:Quick` for the other one.
+
+TOOLS_FOR_REAL
+
+Nobody has tried Wayland, macOS, Windows or a real screen, nor `mosaic run --target web` with two windows.
+
 RESULTS
+
 ### What the icons cost
 Release builds, with others compiling at the same time (load 15 to 25 on 4 cores): the best of 30 runs, and instructions from `valgrind --tool=callgrind`. The build before is `85a613d03`, and the one after has the shared branch of 14:03 in it too.
 
