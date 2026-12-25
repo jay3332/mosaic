@@ -11,7 +11,7 @@ use super::component::Bound;
 use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
-use super::plan::{Plan, UseIx};
+use super::plan::UseIx;
 use crate::code::{Gen, Want};
 use crate::css::{Played, ViewCss, may_go_with_parent};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -19,7 +19,7 @@ use crate::js::{self, Name, Stmt, read, scope};
 use crate::runtime::Part as Of;
 
 /// `inputmode` and `autocomplete` of the cases of `InputKind`.
-const INPUT_KINDS: [(&str, &str); 11] = [
+pub(crate) const INPUT_KINDS: [(&str, &str); 11] = [
     ("", ""),
     ("email", "email"),
     ("url", "url"),
@@ -646,27 +646,29 @@ impl<'p> Gen<'p> {
         self.view_facts().asks_focus.has(comp)
     }
 
-    /// `rootOf(n, o)`: the root of a component that this one uses, if it can have an `id` and somebody looks for that.
-    pub(super) fn claim_root(&mut self, id: UseIx, node: js::Expr) -> Option<Stmt> {
-        if !self.uses_ids() {
-            return None;
+    /// Whether a component looks for views by their `id`, and the root of one that it uses can have one.
+    pub(super) fn claims_root(&mut self, id: UseIx) -> bool {
+        let plan = self.plan();
+        if !self.view_facts().asks_focus.has(plan.uses[id].comp) {
+            return false;
         }
-        if !root_has_id(&self.plan(), id) {
-            return None;
-        }
-        let args = vec![node, self.owner()];
-        Some(Stmt::expr(self.call("rootOf", args, Span::default())))
+        let has_id = |use_id: &UseIx| {
+            let outer = plan.uses[*use_id].outer.as_ref();
+            outer.is_some_and(|(_, style)| has(style, PropId::Id))
+        };
+        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
+        roots.any(|(node, calls)| {
+            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
+        })
     }
-}
 
-/// Whether the root of a component that is used can have an `id`.
-pub(super) fn root_has_id(plan: &Plan<'_>, id: UseIx) -> bool {
-    let has_id = |use_id: &UseIx| {
-        let outer = plan.uses[*use_id].outer.as_ref();
-        outer.is_some_and(|(_, style)| has(style, PropId::Id))
-    };
-    let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
-    roots.any(|(node, calls)| has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id))
+    /// `rootOf(n, o)`: the root of a component that this one uses, if [`Self::claims_root`].
+    pub(super) fn claim_root(&mut self, id: UseIx, node: js::Expr) -> Option<Stmt> {
+        self.claims_root(id).then(|| {
+            let args = vec![node, self.owner()];
+            Stmt::expr(self.call("rootOf", args, Span::default()))
+        })
+    }
 }
 
 /// The number of a theme that is always the same.

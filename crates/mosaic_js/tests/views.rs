@@ -211,16 +211,18 @@ impl Item {
             && top + height <= y + h + 3.0
     }
 
+    /// `other` is what the interpreter shows.
     fn is_at(&self, other: &Self) -> bool {
         // Glyphs are a little wider in one of them.
         let is_text = matches!(self.role.as_str(), "text" | "heading");
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        // The other one has the whole view of a text, and this one only its words: they begin at its start, with or without padding.
+        // The interpreter gives the whole view for a text, and the browser only its letters: inside of it, and at its start or at its end if they stick out.
         let start = self.at[0] - other.at[0];
         let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
-        (0..4).all(near) || self.role == "text" && start.abs().min(end.abs()) <= 12.0
+        let is_at_a_side = start.abs().min(end.abs()) <= 12.0;
+        (0..4).all(near) || self.role == "text" && (is_at_a_side || other.has_inside(self))
     }
 }
 
@@ -333,6 +335,16 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/from_the_right",
+        [900, 700],
+        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "examples/settings.mos",
+        [900, 700],
+        r#"click radio "Dark"; press tab; press tab"#,
+    ),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.

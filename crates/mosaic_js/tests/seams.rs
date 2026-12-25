@@ -104,8 +104,13 @@ component Main {
   Column(height: 300px, width: 200px) {
     Field(autofocus: true)
     Button(inert: true, id: "asleep", on click => used += 1) { "used $used" }
-    Column(focusable: true, id: "around", fill: 1, on key(e) if e.key == .end => used += 10) {
-      Scroll(id: "list", fill: 1) {
+    Column(focusable: true, id: "around", fill: true, on key(k) {
+      if k.is(.end) {
+        used += 10
+        return true
+      }
+    }) {
+      Scroll(id: "list", fill: true) {
         for i in 0..100 { Text("$i", height: 20px) }
       }
     }

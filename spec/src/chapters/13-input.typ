@@ -183,13 +183,13 @@ If no handler has used the key, the first line of this table that fits applies. 
   [plain Escape], [takes the layer in front that is modal or has a handler for `dismiss`, and runs that handler. A modal layer without one stays, and those behind it too],
   [plain Tab, Shift Tab], [moves the focus to the next or the previous stop],
   [plain arrows, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
-  [plain Up, Right], [run `increment` of the focused view, if it has a handler],
-  [plain Down, Left], [run `decrement`, likewise],
+  [plain Up, and the arrow to the end of a line], [run `increment` of the focused view, if it has a handler],
+  [plain Down, and the arrow to the start of a line], [run `decrement`, likewise],
   [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. If there is none, it is the first one inside of the focused view that can. If nothing has the focus, the view that was pressed last takes its place, or else the layer in front or the window. With Space it is one page],
   [everything else], [what the platform does with it],
 )
 
-A key can so do one thing only. Left and Right are those of the keyboard. In a window from right to left, Left goes to the next view of a focus group, while Right still increments.
+A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line in a window from left to right. In a window from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
 
 `k.leads_back(direction)` is true for the plain arrow that leads to the start of a line, and `k.leads_on(direction)` for the one that leads to its end. The library's `Slider`, `SplitPane`, `Tree` and calendars go by these, so that a key moves the focus or the thumb to where it points.
 

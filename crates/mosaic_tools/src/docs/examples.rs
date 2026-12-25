@@ -104,17 +104,11 @@ impl Library<'_> {
         if found.is_some() {
             return found;
         }
-        if let Some((_, part)) = self.part(topic) {
-            // `Border(color.accent, 2px)` has the color without its name.
-            let Topic::Part { page: number, .. } = topic else {
-                return None;
-            };
-            if page.declarations[0].kind != Kind::Struct || part.kind != PartKind::Field {
-                return None;
-            }
-            let whole = self.use_of(&self.wanted(Topic::Page(number), page))?;
-            let is_made = whole.text.contains(&format!("{}(", page.name));
-            return is_made.then_some(whole);
+        if let Some((declaration, part)) = self.part(topic) {
+            // `Border(color.accent, 2px)` never names the field `color`, and still shows it.
+            let is_field = declaration.kind == Kind::Struct && part.kind == PartKind::Field;
+            let whole = Topic::Page(self.pages.iter().position(|one| one.name == page.name)?);
+            return self.use_of(&self.wanted(whole, page)).filter(|_| is_field);
         }
         self.use_of(&self.argument_with(page)?)
     }

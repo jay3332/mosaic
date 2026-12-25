@@ -289,6 +289,7 @@ fn circle(done: bool) -> Value {
         path: kit::CHECK.into(),
         stroke: 2.0,
         fill_rule: mosaic_scene::FillRule::NonZero,
+        mirrored: false,
     };
     Value::Icon(std::rc::Rc::new(icon))
 }

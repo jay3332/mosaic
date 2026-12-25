@@ -127,6 +127,9 @@ fn results_are_taken_apart() {
     // Conditions of styles ask for the case of a value that is made only for that. Parameters stay.
     let asked = "(a, b) => a ? { _tag: 3, _0: b.c }?._tag === 3 : false";
     assert_eq!(small(asked), "(a,b)=>!!a");
+    // A `Tristate` made from a `bool` becomes a word.
+    let word = "a => [null, 'false', 'true', 'mixed'][(a ? 2 : 1) ?? 0]";
+    assert_eq!(small(word), "a=>a?\"true\":\"false\"");
 }
 
 #[test]

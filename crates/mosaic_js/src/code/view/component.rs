@@ -26,9 +26,18 @@ impl<'p> Gen<'p> {
     /// Whether whoever calls a component has to tell it what to do with its root, because that can be another one each time.
     pub(super) fn is_dressed(&mut self, comp: CompId) -> bool {
         if self.views.dressed.is_none() {
-            let (plan, facts) = (self.plan(), self.view_facts());
+            let plan = self.plan();
             let mut found = std::collections::HashSet::new();
-            let mut goes_on = true;
+            // Calls that do something with the roots, whatever becomes of the component that they are in.
+            for (id, of) in plan.uses.iter_enumerated() {
+                let is_watched = plan.sized.contains_key(&of.comp);
+                let is_watched = is_watched && plan.is_root(of.comp, What::Use(id));
+                let is_asked = of.outer.is_some() || is_watched || self.claims_root(id);
+                if is_asked && !plan.is_fixed(of.usage.comp) {
+                    found.insert(of.usage.comp);
+                }
+            }
+            let mut goes_on = !found.is_empty();
             while goes_on {
                 goes_on = false;
                 for (id, of) in plan.uses.iter_enumerated() {
@@ -36,12 +45,8 @@ impl<'p> Gen<'p> {
                     if plan.is_fixed(comp) || found.contains(&comp) {
                         continue;
                     }
-                    // What is done to the root of a component is done to that of the component which is its root, and so is what it asks about its size.
-                    let is_asked = found.contains(&of.comp) || plan.sized.contains_key(&of.comp);
-                    let is_root = is_asked && plan.is_root(of.comp, What::Use(id));
-                    let is_claimed =
-                        facts.asks_focus.has(of.comp) && super::special::root_has_id(&plan, id);
-                    if of.outer.is_some() || is_root || is_claimed {
+                    // What is done to the root of a component is done to that of the component which is its root.
+                    if found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id)) {
                         found.insert(comp);
                         goes_on = true;
                     }
@@ -487,6 +492,11 @@ impl<'p> Gen<'p> {
                 }
                 walk_mut::expr(self, e);
             }
+            fn stmts(&mut self, stmts: &mut Vec<Stmt>) {
+                walk_mut::stmts(self, stmts);
+                // A component that isn't put anywhere.
+                stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
+            }
         }
         let mut fill = Fill { holes: found, same };
         let frame = self.frame();
@@ -494,8 +504,6 @@ impl<'p> Gen<'p> {
         let rest = [&mut frame.first, &mut frame.make, &mut frame.last];
         for stmts in pieces.chain(rest) {
             fill.stmts(stmts);
-            // A component that isn't put anywhere.
-            stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
         }
     }
 

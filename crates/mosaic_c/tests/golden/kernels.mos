@@ -1,0 +1,14 @@
+/// Stored like a byte, but another type: `List<Share>` and `List<uint8>` are different in C.
+type Share = uint8 where self <= 100
+
+func shares() -> List<Share> = [20, 30, 50]
+func bytes() -> List<uint8> = [1, 2, 250]
+
+kernel brighter(a: uint8, by: Share) -> uint8 {
+  reference = uint8.clamped(int(a) + int(by))
+  impl simd = a.saturating_add(by)
+  verify exhaustive
+}
+
+func lit() -> List<uint8> = brighter.over(bytes(), shares())
+func all_lit(by: Share) -> List<uint8> = brighter.over(bytes(), by)
