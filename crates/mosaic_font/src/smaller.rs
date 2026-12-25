@@ -5,14 +5,16 @@ use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use harfrust::unicode::{Decomposed, combining_class, compose, decompose};
-use mosaic_text::{FontData, FontDb, OutlineSink, TextStyle};
+use mosaic_text::{BitmapPixels, FontData, FontDb, GlyphFormat, OutlineSink, TextStyle};
 use read_fonts::collections::IntSet;
-use read_fonts::model::Font;
+use read_fonts::tables::bitmap::IndexSubtable;
 use read_fonts::types::{GlyphId, NameId, Tag};
 use read_fonts::{FontRef, TableProvider as _};
 use skera::{Plan, SubsetFlags, subset_font};
+use skrifa::MetadataProvider as _;
 
 use crate::Letters;
+use crate::sfnt::Tables;
 
 /// What stays in a font.
 #[derive(Clone, Copy, Debug)]
@@ -47,25 +49,36 @@ const NAMES: [u16; 10] = [0, 1, 2, 4, 6, 13, 14, 16, 17, 25];
 ///
 /// `None` if that can't be done: then the whole font is right.
 pub fn smaller(font: &[u8], keep: Keep<'_>) -> Option<Vec<u8>> {
-    if !is_sound(font)? {
-        return None;
-    }
     let known = Letters::of_font(font)?;
     let wanted = match keep.letters {
         Some(letters) => with_relatives(letters, &known, font),
         None => known,
     };
-    // It isn't made for fonts that are damaged in ways that nobody has thought of. Then the whole one is still there.
-    let made = catch_unwind(AssertUnwindSafe(|| cut(font, &wanted, keep.hints)));
-    let made = made.ok().flatten()?;
+    let whole = FontRef::from_index(font, 0).ok()?;
+    if !is_sound(&whole, &wanted) {
+        return None;
+    }
+    let others = as_they_are(&whole)?;
+    // What is damaged in ways that nobody has thought of stays whole, at least where a tool can catch that.
+    let cut = || cut(&whole, &wanted, keep.hints, !others.is_empty());
+    let mut made = catch_unwind(AssertUnwindSafe(cut)).ok().flatten()?;
+    if !others.is_empty() {
+        let (from, mut tables) = (Tables::read(font, 0)?, Tables::read(&made, 0)?);
+        for tag in others {
+            tables.set(tag, from.get(tag)?.to_vec());
+        }
+        made = tables.write();
+    }
     (made.len() < font.len() && has_same(font, &made, &wanted)).then_some(made)
 }
 
-fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
-    let font = FontRef::from_index(data, 0).ok()?;
+fn cut(font: &FontRef<'_>, letters: &Letters, hints: bool, same_numbers: bool) -> Option<Vec<u8>> {
     let mut flags = SubsetFlags::SUBSET_FLAGS_NOTDEF_OUTLINE;
     if !hints {
         flags |= SubsetFlags::SUBSET_FLAGS_NO_HINTING;
+    }
+    if same_numbers {
+        flags |= SubsetFlags::SUBSET_FLAGS_RETAIN_GIDS;
     }
     let tags = |all: &[&[u8; 4]]| all.iter().map(|tag| Tag::new(tag)).collect::<IntSet<Tag>>();
     let mut features = tags(&NEVER_ON);
@@ -83,7 +96,7 @@ fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
     let plan = Plan::new(
         &IntSet::<GlyphId>::empty(),
         &letters.0,
-        &font,
+        font,
         flags,
         &tags(&USELESS),
         &IntSet::all(),
@@ -91,17 +104,99 @@ fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
         &NAMES.into_iter().map(NameId::new).collect(),
         &IntSet::all(),
     );
-    subset_font(&font, &plan).ok()
+    subset_font(font, &plan).ok()
 }
 
-/// Whether a font has the numbers of glyphs that it needs, and no others. What makes it smaller relies on that.
-fn is_sound(data: &[u8]) -> Option<bool> {
-    FontRef::from_index(data, 0).ok()?.maxp().ok()?;
-    let font = Font::new(data.to_vec(), 0)?;
-    let count = font.num_glyphs();
+/// Whether a font has what cutting it relies on. A font that is damaged there would end the whole tool.
+fn is_sound(font: &FontRef<'_>, letters: &Letters) -> bool {
+    let Ok(maxp) = font.maxp() else {
+        return false;
+    };
+    let count = u32::from(maxp.num_glyphs());
     let map = font.charmap();
-    let mut glyphs = map.unicodes().map(|(_, glyph)| glyph);
-    Some(count > 0 && glyphs.all(|glyph| glyph.to_u32() < count))
+    let is_there = |glyph: GlyphId| glyph.to_u32() < count;
+    // In a damaged font, the list of all letters and looking for one of them give different glyphs. Mirrored letters are looked for too, and
+    // are all among the first.
+    let asked = (0..=0xFFFF).chain(letters.0.iter().filter(|c| *c > 0xFFFF));
+    count > 0
+        && map.mappings().all(|(_, glyph)| is_there(glyph))
+        && asked.filter_map(|c| map.map(c)).all(is_there)
+        && has_sound_pictures(font)
+}
+
+/// Whether a font has no pictures, or a list of them that can be cut. Of the kinds of lists, two are known there, and the letters in others
+/// would be lost.
+fn has_sound_pictures(font: &FontRef<'_>) -> bool {
+    let has = |tag: &[u8; 4]| font.data_for_tag(Tag::new(tag)).is_some();
+    if !has(b"CBLC") && !has(b"CBDT") {
+        return true;
+    }
+    let (Ok(cblc), Ok(_)) = (font.cblc(), font.cbdt()) else {
+        return false;
+    };
+    let data = cblc.offset_data();
+    let sizes = data.as_bytes().get(cblc.bitmap_sizes_byte_range());
+    sizes.is_some()
+        && cblc.bitmap_sizes().iter().all(|size| {
+            let Ok(list) = size.index_subtable_list(data) else {
+                return false;
+            };
+            list.index_subtable_records().iter().all(|record| {
+                let count = match record.index_subtable(list.offset_data()) {
+                    Ok(IndexSubtable::Format1(places)) => places.sbit_offsets().len(),
+                    Ok(IndexSubtable::Format3(places)) => places.sbit_offsets().len(),
+                    _ => return false,
+                };
+                let first = usize::from(record.first_glyph_index().to_u16());
+                let last = usize::from(record.last_glyph_index().to_u16());
+                // There is one place more than glyphs, for the end of the last.
+                first <= last && count >= last - first + 2
+            })
+        })
+}
+
+/// Tables with numbers of glyphs that are not cut, and that a font needs. They stay as they are, and so do all numbers.
+/// `None` if letters are changed in ways that nobody follows here, so that some could be missing.
+fn as_they_are(font: &FontRef<'_>) -> Option<Vec<&'static [u8; 4]>> {
+    let has = |tag: &[u8; 4]| font.data_for_tag(Tag::new(tag)).is_some();
+    let has_all_in_gpos = kerns_every_script(font).unwrap_or(false);
+    let is_of_apple = [b"morx", b"mort", b"kerx", b"trak"].into_iter().any(has);
+    if is_of_apple && !(has(b"GSUB") && has_all_in_gpos) || has(b"trak") {
+        return None;
+    }
+    let mut all = Vec::new();
+    if has(b"kern") && !has_all_in_gpos {
+        all.push(b"kern");
+    }
+    if has(b"SVG ") && !has(b"COLR") {
+        all.push(b"SVG ");
+    }
+    Some(all)
+}
+
+/// Whether the distances between letters are in `GPOS` for every script and language. Then nothing reads the older table `kern`.
+fn kerns_every_script(font: &FontRef<'_>) -> Option<bool> {
+    let gpos = font.gpos().ok()?;
+    let (scripts, features) = (gpos.script_list().ok()?, gpos.feature_list().ok()?);
+    let kern = Tag::new(b"kern");
+    let mut is_for_others = false;
+    for record in scripts.script_records() {
+        is_for_others |= record.script_tag() == Tag::new(b"DFLT");
+        let script = record.script(scripts.offset_data()).ok()?;
+        let languages = script.lang_sys_records().iter();
+        let languages = languages.map(|record| record.lang_sys(script.offset_data()));
+        for language in script.default_lang_sys().into_iter().chain(languages) {
+            let mut indices = language.ok()?.feature_indices().iter();
+            let has_kern = indices.any(|index| {
+                let feature = features.feature_records().get(usize::from(index.get()));
+                feature.is_some_and(|feature| feature.feature_tag() == kern)
+            });
+            if !has_kern {
+                return Some(false);
+            }
+        }
+    }
+    Some(is_for_others)
 }
 
 /// Whether two fonts have the same names, and the same glyphs for some letters. A letter that is missing would only be seen by whoever uses the program.
@@ -124,11 +219,20 @@ fn has_same(old: &[u8], new: &[u8], letters: &Letters) -> bool {
     looks.is_some() && looks == looks_of(new)
 }
 
-/// The width of a letter, and its outlines as a number.
+/// The width of a letter, and its outlines or its picture as a number.
 fn looks(font: &mosaic_text::Font, c: char) -> Option<(u32, u64)> {
     let glyph = font.glyph(c)?;
     let mut lines = Lines(DefaultHasher::new());
+    let format = font.format(glyph);
+    lines.0.write_u8(format as u8);
     font.outline(glyph, 100.0, &mut lines);
+    if format == GlyphFormat::Bitmap
+        && let Some(picture) = font.bitmap(glyph, 100.0)
+    {
+        let (BitmapPixels::Png(data) | BitmapPixels::Bgra { data, .. } | BitmapPixels::Emjc(data)) =
+            picture.pixels;
+        lines.0.write(data);
+    }
     Some((font.advance(glyph, 100.0).to_bits(), lines.0.finish()))
 }
 
@@ -266,4 +370,104 @@ fn has_rules_for_arabic(font: &[u8]) -> bool {
         Some(scripts.any(|script| script.script_tag() == Tag::new(b"arab")))
     };
     has().unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use mosaic_text::assets::INTER;
+    use mosaic_text::{Generic, Paragraph, ParagraphStyle, Span};
+
+    use super::*;
+
+    const EMOJI: &[u8] = include_bytes!("../../mosaic_text/tests/fonts/emoji-cbdt.ttf");
+
+    /// Where the last glyph of a line ends.
+    fn width(font: &[u8], text: &str) -> f32 {
+        let mut db = FontDb::new();
+        let family = db.register(FontData::from(font.to_vec())).unwrap();
+        let name = db.family_name(family).to_owned();
+        for generic in Generic::ALL {
+            db.set_generic(generic, &name);
+        }
+        let style = TextStyle {
+            family,
+            size: 100.0,
+            ..TextStyle::default()
+        };
+        let mut text = Paragraph::new(
+            &[Span { text, style }],
+            ParagraphStyle {
+                text: style,
+                ..ParagraphStyle::default()
+            },
+        );
+        text.layout(&mut db, 1e6);
+        let run = text.runs(0).last().unwrap();
+        let glyph = run.glyphs().last().unwrap();
+        glyph.x + db.font(run.font).advance(glyph.id, 100.0)
+    }
+
+    /// A font from before `GPOS`, in which "AV" is closer together.
+    fn old_font() -> Vec<u8> {
+        let mut font = Tables::read(INTER, 0).unwrap();
+        let whole = FontRef::new(INTER).unwrap();
+        let glyph = |c| (whole.charmap().map(c).unwrap().to_u32() as u16).to_be_bytes();
+        let mut kern = vec![0, 0, 0, 1, 0, 0, 0, 20, 0, 1, 0, 1, 0, 6, 0, 0, 0, 0];
+        kern.extend(glyph('A'));
+        kern.extend(glyph('V'));
+        kern.extend((-600_i16).to_be_bytes());
+        font.list.retain(|(tag, _)| tag != b"GPOS");
+        font.set(b"kern", kern);
+        font.write()
+    }
+
+    fn keep(letters: &Letters) -> Keep<'_> {
+        Keep {
+            letters: Some(letters),
+            hints: false,
+        }
+    }
+
+    #[test]
+    fn distances_of_old_fonts() {
+        let font = old_font();
+        let closer = width(&font, "AV");
+        assert!(closer < width(&font, "A") + width(&font, "V") - 10.0);
+        let small = smaller(&font, keep(&"AVE".chars().collect())).unwrap();
+        assert!(small.len() < font.len() / 3, "{}", small.len());
+        assert_eq!(width(&small, "AV"), closer);
+        // The same table in a font that has it in `GPOS` too, for all scripts, is of no use.
+        let mut font = Tables::read(INTER, 0).unwrap();
+        font.set(b"kern", vec![0, 0, 0, 0]);
+        let font = font.write();
+        let small = smaller(&font, keep(&"AVE".chars().collect())).unwrap();
+        assert!(Tables::read(&small, 0).unwrap().get(b"kern").is_none());
+    }
+
+    #[test]
+    fn shaping_that_only_others_know() {
+        for tag in [b"morx", b"kerx", b"trak"] {
+            let mut font = Tables::read(INTER, 0).unwrap();
+            font.list.retain(|(tag, _)| tag != b"GSUB");
+            font.set(tag, vec![0; 16]);
+            assert!(smaller(&font.write(), keep(&"AVE".chars().collect())).is_none());
+        }
+    }
+
+    #[test]
+    fn pictures_in_other_lists() {
+        let letters = Letters::of_font(EMOJI).unwrap();
+        let letters: Letters = letters.iter().take(2).collect();
+        assert!(smaller(EMOJI, keep(&letters)).is_some());
+        // The same places, but of a kind with one size for all.
+        let mut font = Tables::read(EMOJI, 0).unwrap();
+        let mut list = font.get(b"CBLC").unwrap().to_vec();
+        let long = |at: usize| u32::from_be_bytes(list[at..at + 4].try_into().unwrap()) as usize;
+        let at = long(8);
+        let start = at + long(at + 4);
+        assert_eq!(list[start..start + 2], [0, 1]);
+        list[start + 1] = 2;
+        font.set(b"CBLC", list);
+        assert!(smaller(&font.write(), keep(&letters)).is_none());
+    }
 }

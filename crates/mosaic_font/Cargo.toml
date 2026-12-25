@@ -13,6 +13,8 @@ mosaic_text = { path = "../mosaic_text", default-features = false, features = ["
 read-fonts = { version = "0.47", default-features = false, features = ["std"] }
 harfrust = { version = "0.16.2", default-features = false, features = ["std"] }
 skera = "0.10"
+# What `skera` looks letters up with. Its answers have to be known before.
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
 brotli = { version = "9.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
