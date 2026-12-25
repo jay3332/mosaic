@@ -1,12 +1,12 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 04:33 UTC
+Updated: 2026-12-25 04:44 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 `mosaic_shell` now runs in the real GNOME and KDE, with tests that start both without a display. For a merge you need to know:
 
-- **The shared branch already has all of the code, up to `d4a8a027`.** Only this report is newer here.
-- **The workflow doesn't install GNOME and KDE yet.** On GitHub their tests say `skipped` and pass, so they have only run in one container, by hand. The lines for the workflow are under *For others*.
+- **The shared branch already has the code up to `d4a8a027`.** Newer are this report, one test and the workflow.
+- **`.github/workflows/shell.yml` installs GNOME and KDE now** (`0b1e7b54`). GitHub's `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11. There a test failed on the shared branch, `devices_and_displays_come_and_go`: newer servers let go of a button themselves when the mouse is unplugged, so the program hears a release and not a cancel. The program was right, and the test takes both now.
 - **Outside of the paths** are two changes: the README of the crate, and the documentation of `WindowState::maximized` in `src/event.rs`.
 - **`WindowState::maximized` is only true for a window that is maximized**, and no longer for one that is tiled, such as in a half of the screen.
 - **Programs for Linux are about 75 kB larger**: 891,760 bytes with everything, 713,536 without accessibility, 620,936 with Wayland alone, 549,896 with X11 alone.
@@ -73,7 +73,7 @@ None. The two of before (accent color and text size; selection, sleep, types on 
 
 ## For others
 
-1. **`.github/workflows/shell.yml`**, with the merge or before: add `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland kwin-wayland-backend-virtual breeze gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace` to the `apt-get install` of Ubuntu, and `MOSAIC_ALL_TESTS: 1` to the environment of its `cargo test`, so that a missing package is seen. Nobody has tried it there. When it runs, the second sentence of "What was tested where" in the crate's README can go.
+1. **`.github/workflows/shell.yml`**: `MOSAIC_ALL_TESTS: 1` in the environment of its `cargo test` would show a missing package. It isn't set, because KWin 6 takes no pictures without a graphics device, and those tests say `skipped`. When the run is green, the second sentence of "What was tested where" in the crate's README can go.
 2. `crates/mosaic_shell/src/options.rs`: the documentation could say that the smallest size counts when it is larger than the largest. It is so in Wayland. X11 leaves it to the window manager.
 3. `crates/mosaic_shell/tests/gpu.rs`: `windows_change_when_it_is_ready`, on X11 and in sway, fails on a machine without `/dev/dri`, because `Choice::Best` doesn't look for a driver then. It could say `skipped`.
 4. `crates/mosaic_rt/tests/programs.rs`: `todo` fails each time since `c4bad279` of the shared branch or a little before, in line 226 of what it prints: the field "Edit item" is `focused` now, and `tests/expected/todo.txt` doesn't say so. It passed on `6b31e90e`. Probably that comes from the newer rules for `autofocus`, and then the file has to be written again with `MOSAIC_ACCEPT=1`. Whoever made these rules should decide that.
@@ -119,3 +119,7 @@ The tests:
 
 - KWin 6 takes no pictures without a graphics device. KWin 6.4 to 6.7 run as a window in sway instead, and others say `skipped`.
 - Wheels can't be played in KWin, and the end of a movement on a trackpad can't in GNOME.
+
+## To go on
+
+The work is finished. What remains is the run on GitHub with GNOME 50 and KWin 6.6 (`gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops`): 51725551467 is the first one. `local/desktops-2` goes on from this branch.
