@@ -505,6 +505,13 @@ impl Node {
         self.own.as_ref().and_then(|own| own.apart)
     }
 
+    /// Whether what a program shows in it goes by one of its sides.
+    pub fn is_watched(&self, side: impl Fn(&Watcher) -> bool) -> bool {
+        self.own
+            .as_ref()
+            .is_some_and(|own| own.watchers.iter().any(side))
+    }
+
     /// Whether it takes up less room than it needs.
     pub fn folds(&self) -> bool {
         self.room() < 1.0

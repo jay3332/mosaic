@@ -301,6 +301,7 @@ pub struct Pass {
     /// Where colors go. With nothing, only distances are painted, for shadows, and then there has to be a texture for them.
     pub target: Option<Target>,
     /// A texture for distances, of the same size. Shaders can look at them afterwards, unless they have several samples.
+    /// The target is a texture then, too: with OpenGL, windows have no distances.
     pub depth: Option<Texture>,
     /// A texture that receives the average of all samples at the end.
     pub resolve: Option<Texture>,
@@ -333,7 +334,8 @@ pub struct Draw<'a> {
     pub textures: &'a [Option<Texture>],
     /// One buffer for each layout, and where in it to start, in bytes.
     pub buffers: &'a [(Buffer, u32)],
-    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits.
+    /// Indices of vertices, and where to start, in bytes. `true` if they have 32 bits. The largest number that they can have
+    /// must not be a vertex, because Metal and WebGL 2 begin a new shape there.
     pub indices: Option<(Buffer, u32, bool)>,
     /// Nothing outside of this is painted.
     pub clip: IRect,
@@ -345,13 +347,13 @@ pub struct Draw<'a> {
 
 /// Something that can run shaders. What it made goes away with it, unless it was freed before.
 ///
-/// After the device is lost, for example because the driver was updated or the computer slept, calls do nothing and
-/// [`Device::is_lost`] says so. Then everything has to be made again on a new device.
+/// After the device is lost, for example because the driver was updated, the computer slept or there was no memory, calls do
+/// nothing that anybody can count on, and [`Device::is_lost`] says so. Then everything has to be made again on a new device.
 pub trait Device {
     /// What it is.
     fn info(&self) -> &Info;
 
-    /// Whether everything on it is gone.
+    /// Whether everything on it is gone, or something was never there because there was no memory for it.
     fn is_lost(&mut self) -> bool;
 
     /// What was wrong with a call since this was asked last, for tests. There should never be anything.

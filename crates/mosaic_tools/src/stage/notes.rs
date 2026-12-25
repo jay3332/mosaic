@@ -176,7 +176,7 @@ fn found(stop: &Stop) -> Option<(SourceMap, Diagnostic)> {
 }
 
 /// As `mosaic check` shows an error, with the text it is about.
-pub(super) fn stop_text(stop: &Stop, style: Style) -> String {
+pub(crate) fn stop_text(stop: &Stop, style: Style) -> String {
     if let Some((sources, found)) = found(stop) {
         return report::text(&sources, &found, style);
     }

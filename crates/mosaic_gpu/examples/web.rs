@@ -77,6 +77,17 @@ extern "C" fn start() -> usize {
     })
 }
 
+/// Tries to paint the canvas with another one at the same time.
+#[unsafe(no_mangle)]
+extern "C" fn second() -> usize {
+    answer(|_| {
+        let display = RawDisplayHandle::Web(WebDisplayHandle::new());
+        let window = RawWindowHandle::Web(WebWindowHandle::new(1));
+        // SAFETY: as in `start`.
+        unsafe { Gpu::new(display, window) }.map(|_| "it works".into())
+    })
+}
+
 fn result(name: &str, d: Difference, mean: f64, flat: u32) -> String {
     let good = d.mean <= mean && d.flat <= flat;
     format!("{} {name} {d:?}", if good { "ok" } else { "wrong" })

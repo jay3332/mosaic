@@ -12,7 +12,7 @@ use mosaic_tools::{Answer, Failure, Style, View};
 
 use crate::problems;
 use crate::project::Project;
-use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEXT_SCALE, WITH};
+use crate::seeing::{self, COMPONENT, DARK, LOCALE, PROPS, SCALE, SIZE, TEST, TEXT_SCALE, WITH};
 use crate::skills;
 
 /// How many problems `check` shows, and how many fixes `fix`. Those that come later often go away with the first ones.
@@ -97,6 +97,13 @@ impl Kind {
     }
 }
 
+const COMPONENT_ONLY: Parameter = Parameter {
+    name: "component",
+    about: "Only this one, with everything",
+    kind: Kind::Text,
+    needed: false,
+};
+
 const PATH: Parameter = Parameter {
     name: "path",
     about: "File or package. Default: the whole project",
@@ -165,7 +172,7 @@ pub const TOOLS: &[Tool] = &[
         name: "tree",
         about: "Runs the app or a component without a window, and shows as text what is on the screen: each view with its place, \
                 size and words, and problems such as low contrast. Answers most questions about layout.",
-        parameters: &[PATH, COMPONENT, SIZE, DARK, PROPS],
+        parameters: &[PATH, COMPONENT, TEST, SIZE, DARK, PROPS],
         silent: &[WITH, LOCALE, TEXT_SCALE],
         only_reads: true,
         run: seeing::tree,
@@ -176,6 +183,7 @@ pub const TOOLS: &[Tool] = &[
         parameters: &[
             PATH.bare(),
             COMPONENT.bare(),
+            TEST.bare(),
             SIZE.bare(),
             DARK.bare(),
             SCALE,
@@ -187,6 +195,33 @@ pub const TOOLS: &[Tool] = &[
         silent: &[],
         only_reads: true,
         run: seeing::render,
+    },
+    Tool {
+        name: "why",
+        about: "Says why a view looks as it does: everything that is said about a property, the strongest first, with places, and for \
+                `width` and `height` the steps of the layout.",
+        parameters: &[
+            PATH.bare(),
+            COMPONENT.bare(),
+            seeing::VIEW,
+            seeing::PROPERTY,
+            seeing::AFTER,
+            seeing::UPDATES,
+            SIZE.bare(),
+            PROPS.bare(),
+        ],
+        silent: &[DARK, WITH, LOCALE, TEXT_SCALE],
+        only_reads: true,
+        run: seeing::why,
+    },
+    Tool {
+        name: "diff",
+        about: "Says what behaves differently since a commit, by running both versions: looks, what people can do, properties and events, \
+                specs. First what changed by accident.",
+        parameters: &[PATH.bare(), COMPONENT_ONLY, seeing::SINCE],
+        silent: &[],
+        only_reads: true,
+        run: seeing::diff,
     },
     Tool {
         name: "explain",

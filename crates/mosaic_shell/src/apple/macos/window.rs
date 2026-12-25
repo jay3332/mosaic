@@ -201,6 +201,15 @@ impl Window {
         self.ns.makeFirstResponder(Some(&self.view));
         self.ns
             .setDelegate(Some(ProtocolObject::from_ref(&*self.view)));
+        if let Some(screen) = self.ns.screen().or_else(|| NSScreen::mainScreen(mtm)) {
+            // Without the menu bar, the Dock and the title bar.
+            let room = self.ns.contentRectForFrameRect(screen.visibleFrame()).size;
+            let room = Size::new(room.width as f32, room.height as f32);
+            let first = options.first_size(room);
+            if first != options.size {
+                self.ns.setContentSize(size(first));
+            }
+        }
         let frame = self.ns.frame();
         if let Some(position) = options.position {
             let top = desktop_height(mtm) - f64::from(position.y);

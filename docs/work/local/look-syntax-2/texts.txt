@@ -1,0 +1,543 @@
+const a = "<202E>$b<202C>"
+====
+const a = "x<2067>${/* <2069> */ b}y"
+====
+const a = "x<2067>${"z<2069>"}y<2069>"
+====
+/* <202E> /* <202C> */ */ const a = 1
+====
+/* a /* <202E> */ */ const a = 1
+====
+/* a <202E>
+====
+const a = 1 // <202E>
+====
+const a = "<202E>
+====
+const a = """<202E>
+====
+const a = #"<202E>
+====
+const a = #"<202E>"#
+====
+const a = ##"""
+  <2067>x<2069>
+  """##
+====
+const a = r"<202E>a"
+====
+const a = `x<202E>$y`
+====
+const a = `x<202E>${y}`
+====
+'<202E>
+====
+const a = '<202C>'
+====
+const a = '\<202E>'
+====
+const a = "\<202E>"
+====
+const a = "\u{<202E>}"
+====
+# a <202E>
+====
+```mosaic <202E>
+const a = 1
+```
+====
+const a = 1 <202E>+ 2
+====
+const <202E>a = 1
+====
+const a = "<202E>a {b}"
+====
+// a<2028>
+const a = 1
+====
+// a <2028> 
+const a = 1
+====
+/// a<0D>b<2028>c
+const a = 1
+====
+//! a<85>c
+const a = 1
+====
+const a = "${ // x<2028>
+b}"
+====
+raw <202E>
+====
+/* a <202C> <202E> */
+====
+/* <202E>a
+<202C>*/ const a = 1
+====
+#!/usr/bin/mosaic <202E>
+const a = 1
+====
+const a = "a<202E>\
+b<202C>"
+====
+<!-- a <202E> -->
+====
+const a = "<202E>" "<202C>"
+====
+const a = <202E>
+====
+const می<200C>خواهم = 1
+====
+const کتاب<200C>ها_2 = 1
+====
+const خانه<200C>_ها = 1
+====
+const क्<200D>ष = 1
+====
+const क्<200D> = 1
+====
+const <91C><93C>मीन = 1
+====
+const <95B>मीन = 1
+====
+const <9DF>া = 1
+====
+const が = 1
+const か<3099> = 2
+====
+const ｶﾞ = 1
+====
+const 東京<FE00> = 1
+====
+const <F900> = 1
+====
+const tiê<323>ng_việt = 1
+====
+const tie<302><323>ng = 1
+const tiê<323>ng = 2
+func f() -> int = tie<302><323>ng + tiê<323>ng
+====
+const <1F600> = 1
+====
+const a<1F600> = 1
+====
+const a = "<1F469><200D><1F469><200D><1F467> <1F3F4><E0067><E007F> می<200C>خواهم"
+====
+const <212A> = 1
+====
+const <212B>ngstrom = 1
+====
+const <2126> = 1
+====
+const ω<3AC>_x = 1
+====
+const Δx = 1
+const λ_max = 1
+const цена_usd = 1
+const µs = 1
+const μs = 1
+const сafe_é = 1
+====
+const ⅷ = 1
+====
+const цена<FF3F>a = 1
+const цена<FF3F> = 1
+====
+export enum E { case a
+ case é }
+const e<301> = 1
+====
+const e<301> = 1
+export func f() -> int { match a { .b(e<301>) => e<301>
+ _ => 1 } }
+====
+const e<301> = 1
+export struct S { e<301>: int }
+====
+const e<301> = 1
+export component A { slot e<301>
+ state e<301> = 1
+ event e<301>(int) }
+====
+const e<301> = 1
+export component A { on e<301> { } }
+====
+const e<301> = 1
+export theme T { e<301> = 1 }
+====
+const e<301> = 1
+export component A { context e<301> = 1 }
+====
+const e<301> = 1
+export func f() -> int { g(e<301>)
+ a.b { e<301> } }
+====
+const e<301> = 1
+service S { state e<301> = 1 }
+====
+const e<301> = 1
+export service S { state e<301> = 1
+ func e<301>() { }
+ event e<301>
+ e<301> }
+====
+export func f() { let e<301> = 1
+ let x = g with { e<301> } }
+====
+export func f() { let (e<301>, b) = c
+ g(e<301>) }
+====
+export func f() { let e<301> = 1
+ let g = e<301> => e<301> + 1 }
+====
+export func f<E<301>>(a: E<301>) { let E<301> = 1; h(E<301>) }
+====
+export func f() { let e<301> = 1; await e<301>.e<301>() }
+====
+export func f() { let e<301> = 1; h("$e<301>.b ${e<301>.b}") }
+====
+func e<301>() { }
+app A { e<301>() }
+====
+component E<301> { }
+app A { window { E<301>() } }
+====
+func e<301>() { }
+export kernel k(a: int) -> int = e<301>()
+====
+struct E<301> { }
+export extend E<301> { func f() { } }
+====
+struct E<301> { }
+export func f() -> string = E<301>.name
+====
+enum E<301> { case a }
+export const x = E<301>.a
+====
+route e<301> { }
+====
+const a = 1
+import b.{e<301>}
+let e<301> = 1
+====
+const a = [1, /* x
+      * y */ 2]
+====
+const a = [ /* x
+      * y
+      */
+ 1,
+ 2, /* z
+* z */
+]
+====
+func f() { a() /* x
+ * y */ }
+====
+func f() { a()
+ /* x
+ * y */ }
+====
+func f() { /* x
+ * y */ }
+====
+func f() { let abc = 1 /* x
+* y */
+ b() }
+====
+func f() { let abc = 1 /* x
+* y */ + 2
+ b() }
+====
+/* x
+* y */ const a = 1
+====
+     /* x
+* y */ const a = 1
+====
+/* a
+	* tab
+<A0>* nbsp */
+const a = 1
+====
+/* a
+	* tab
+        ** two
+        */
+const a = 1
+====
+/* a<0D><0D>
+ b */
+const a = 1
+====
+/* a<0D><0D>
+ * b */
+const a = 1
+====
+/* a<0D>
+      * b<0D>
+*/<0D>
+const a = 1<0D>
+====
+/* a<0D>
+      * b */
+const a = 1
+====
+/*
+     *
+    ***
+   *****
+*/
+const a = 1
+====
+/*
+  * one
+    * nested
+  * two
+*/
+const a = 1
+====
+/* 名前
+* y */ const a = f(/* 名前
+* y */ b, "名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前名前" /* 名
+* 前 */)
+====
+const a = "x${ /* a
+* b */ b}"
+====
+const a = """
+   x${ /* a
+* b */ b}
+   """
+====
+struct A {
+  a: int /* x
+   * y */
+  b: int, /* x
+   * y */
+  /** doc
+    * y */
+  c: int
+}
+====
+import a.{b, /* x
+ * y */ c}
+/* x
+ * y */
+import d
+====
+component A { Row(gap: 1 /* x
+* y */) { B() /* x
+* y */
+ C()
+ /* x
+* y
+*/
+ } }
+====
+func f() { if a /* x
+* y */ { b() } /* x
+* y */ else { c() } }
+====
+func f() { match a { case 1 /* x
+* y */ => b()
+ /* x
+* y */
+ case 2 => { c() /* x
+* y */ } } }
+====
+/* a /* b
+* c */
+* d */
+const a = 1
+====
+/*
+*/
+const a = 1
+====
+/***
+***
+***/
+const a = 1
+====
+/* a
+**/
+const a = 1
+====
+/* a  
+*  
+* b  
+*/  
+const a = 1
+====
+/* unclosed
+* b
+====
+const a = b.map(x /* a
+* b */ => x + 1).filter(y => y) /* c
+* d */ .c()
+====
+const a = <A0>1
+====
+component A { self.Card { } }
+====
+component A { self.Card(1) { B() } }
+====
+component A { self.a.Card { } }
+====
+component A { self.Card<int>(1) { } }
+====
+component A { self.Card<int> { } }
+====
+component A { self
+ .Card { } }
+====
+component A { (self).Card { } }
+====
+component A { self?.Card { } }
+====
+component A { if self.Card { B() } }
+====
+component A { for x in self.Items { B() } }
+====
+component A { self.Card
+ { } }
+====
+component A { let x = self.Card { } }
+====
+component A { B(self.Card { }) }
+====
+component A { B { self.Card } 
+ self.b(x => { self.Card }) }
+====
+component A { selfish.Card { } }
+====
+component A { self.Card(1) { B() }(2) }
+====
+const a = 99999999999999999999px
+====
+const a = -99999999999999999999px
+====
+const a = 0000000000000000000000001px
+====
+const a = 18446744073709551616kb
+====
+const a = 18_446_744_073_709_551_616px + 99999999999999999999.0px + 1e20px
+====
+const a = 0xFFFFFFFFFFFFFFFFF
+====
+extend A { func f() {
+ if a && let e<301> = b { }
+ g(e<301>) } }
+====
+extend A { func f() {
+ if let e<301> = b { } else { }
+ g(e<301>) } }
+====
+extend A { func f() {
+ let e<301> = e<301>
+ g(e<301>) } }
+====
+extend A { func f() { let x = [1].map(y => y); let e<301> = e<301>.b; g(e<301>) } }
+====
+extend A { func f() {
+ let e<301> = b else { g(e<301>)
+ return }
+ g(e<301>) } }
+====
+extend A { func f() {
+ for var e<301> in a { g(e<301>) }
+ g(e<301>) } }
+====
+extend A { func f() {
+ let b = 1, e<301> = 2
+ g(e<301>) } }
+====
+extend A { func f() {
+ while let e<301> = b { g(e<301>) }
+ g(1) } }
+====
+extend A { func f() {
+ if let e<301> = b, e<301> > 1 { g(e<301>) }
+ g(1) } }
+====
+extend A { func f() -> int = if let e<301> = b { e<301> } else { 1 } }
+====
+extend A { func f() {
+ if let e<301> = c.d({ e<301> }) { } } }
+====
+extend A { func f() {
+ let (a, e<301>) = b
+ g(e<301>) } }
+====
+extend A { func f() {
+ let e<301>
+   = e<301>.b } }
+====
+extend A { func f() {
+ let e<301> = c
+   .d(e<301>) } }
+====
+extend A { func f() {
+ let e<301> = c +
+   e<301> } }
+====
+extend A { func f() {
+ let e<301> = [
+   1] + e<301> } }
+====
+component A { for e<301> in xs { B(e<301>) } 
+ let e<302> = 1
+ B(e<302>) }
+====
+component A { B(on click => { let e<301> = 1
+ g(e<301>) }) }
+====
+// <200F>שלום<200E>
+const a = "<200F>שלום $b <200E>"
+====
+const a = "<2068>$b<2069> $c"
+====
+/// `<202E>` doc
+const a = 1
+====
+/* U
+<2028>*/ const a = 1
+====
+const a = 1 // Größe <2028>
+====
+component A { "<2067>${b}" }
+====
+component A { Text("<2067>a<2069>", hint: '<2066>') }
+====
+import "<202E>"
+====
+extern c "<202E>a.h" { func a() }
+====
+const a = """
+  <202E>
+  ${b}
+  <202C>
+  """
+====
+const a = "$b<202E>"
+====
+const a = "<202E>${b}<202C>${c}<202C>"
+====
+const a = "a" /* <202E> */ + /* <202C> */ "b"
+====
+const a = <E9>_<202E>b
+====
+const a = $"<202E>{b}"
+====
+const a = f"<202E>{b}"
+====
+const a = '''<202E>'''
+====
+const a = '<202E>abc<202C>'
+====
+const a = “<202E>”
+====
+<FEFF>/* <202E> */
+====
+/* a <202E> b */ // <202C>

@@ -3,6 +3,7 @@
 //! The interpreter runs it and the engine paints it, the same as in tests and in the windows of a desktop. So all of it works before the
 //! generator for the web can do everything, and nothing that the program does can reach the page.
 
+mod choices;
 mod input;
 mod outside;
 
@@ -10,18 +11,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, SourceMap, Symbol, obj};
-use mosaic_interp::tools::{Lost, Session, Setup};
-use mosaic_interp::{Look, Options, Trap};
-use mosaic_ir::mono::{MonoOptions, mono_with};
-use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{App, Program};
+use mosaic_base::obj;
+use mosaic_interp::platform::Nowhere;
+use mosaic_interp::tools::{Lost, Session, Setup, Wrong};
+use mosaic_interp::{Options, Trap};
 use mosaic_paint::{IRect, Pixmap, Renderer};
-use mosaic_scene::{Ask, Input, Size};
+use mosaic_scene::{Ask, Input, Point, Size};
 use mosaic_text::{FontData, FontDb, Generic, assets};
-use mosaic_tools::{Failure, Report, View};
+use mosaic_tools::stage::{self, Extent, Refusal, Subject, Surroundings, Time};
+use mosaic_tools::{Failure, View};
 
-use crate::components::{NOTHING, called};
+use crate::components::{Component, NOTHING, called};
 use crate::play::{Play, Result, optional, place, problems};
 use outside::Outside;
 
@@ -35,16 +35,20 @@ const LONGEST: f64 = 8192.0;
 /// A program that runs, and its picture.
 pub(crate) struct Shown {
     session: Session,
-    /// For the places of mistakes. The texts can be newer.
-    sources: SourceMap,
+    /// What runs, and what is around it. Its texts are those of the program that runs, and the ones of the workspace can be newer.
+    play: stage::Play,
     /// Its path, or nothing for the app of the program.
     component: Option<String>,
+    /// Which state of the files it is from.
+    version: u64,
     /// When it was started, on the clock of the page.
     start: f64,
     renderer: Renderer,
     picture: Pixmap,
     /// Nothing of the picture is right any more.
     is_stale: bool,
+    /// How far down what is in the window reaches, if the window is as high as that.
+    bottom: Option<f32>,
 }
 
 impl std::fmt::Debug for Shown {
@@ -58,43 +62,93 @@ impl std::fmt::Debug for Shown {
 /// How somebody wants to see it.
 struct Wanted<'a> {
     component: Option<&'a str>,
-    size: Size,
-    scale: f32,
-    look: Look,
-    language: &'a str,
+    around: Surroundings,
+    /// Services have stand-ins, and the answer says what can be chosen.
+    is_on_stage: bool,
     seed: u64,
-    epoch: f64,
-    offset: f64,
     now: f64,
 }
 
 impl<'a> Wanted<'a> {
     fn read(request: &'a Json) -> Result<Self> {
-        let number = |name, usual: f64| {
-            optional(request, name, Json::as_f64, "a number").map(|n| n.unwrap_or(usual))
-        };
-        let flag = |name| {
-            optional(request, name, Json::as_bool, "true or false").map(Option::unwrap_or_default)
-        };
+        let maybe = |name| optional(request, name, Json::as_f64, "a number");
+        let number = |name, usual: f64| maybe(name).map(|n| n.unwrap_or(usual));
+        let maybe_flag = |name| optional(request, name, Json::as_bool, "true or false");
+        let flag = |name| maybe_flag(name).map(Option::unwrap_or_default);
+        let text = |name| optional(request, name, Json::as_str, "a string");
+        let fields = |name| optional(request, name, fields, "an object");
+
+        let is_on_stage = flag("stage")?;
+        let text_scale = maybe("text_scale")?.map(|scale| scale.to_string());
+        // These are written as for `mosaic render`.
+        let words = [
+            ("size", text("size")?),
+            ("locale", text("locale")?),
+            ("text-scale", text_scale.as_deref()),
+        ];
+        let words = words
+            .into_iter()
+            .filter_map(|(name, word)| Some((name, word?)));
+        let mut around = Surroundings::read(words)?.swap_remove(0);
+
         let scale = number("scale", 1.0)?.clamp(0.25, 8.0);
-        let side = |name, usual| number(name, usual).map(|n| n.clamp(1.0, LONGEST / scale) as f32);
+        let side = |side: f64| side.clamp(1.0, LONGEST / scale) as f32;
+        let (width, height) = (maybe("width")?, maybe("height")?);
+        if let Some(size) = &mut around.size {
+            size.width = side(size.width.into());
+            size.height = size.height.map(|height| side(height.into()));
+        } else if !is_on_stage || width.is_some() || height.is_some() {
+            around.size = Some(Extent {
+                width: side(width.unwrap_or(400.0)),
+                height: Some(side(height.unwrap_or(600.0))),
+            });
+        }
+        if let Some(language) = text("language")?.or((!is_on_stage).then_some("en"))
+            && text("locale")?.is_none()
+        {
+            around.language = language.to_owned();
+        }
+        let services = fields("with")?.unwrap_or_default().iter();
+        let services = services.map(|(service, by)| match by.as_str() {
+            Some(by) => Ok((service.clone(), by.to_owned())),
+            None => Err(Failure::usage(format!(
+                "`with` has no name for `{service}`"
+            ))),
+        });
         Ok(Self {
-            component: optional(request, "component", Json::as_str, "a string")?,
-            size: Size::new(side("width", 400.0)?, side("height", 600.0)?),
-            scale: scale as f32,
-            look: Look {
+            component: text("component")?,
+            around: Surroundings {
+                props: fields("props")?.unwrap_or_default().to_vec(),
+                scale: scale as f32,
                 dark: flag("dark")?,
+                theme: text("theme")?.map(str::to_owned),
+                rtl: maybe_flag("rtl")?,
                 reduced_motion: flag("reduced_motion")?,
-                rtl: optional(request, "rtl", Json::as_bool, "true or false")?,
-                can_hover: !flag("touch")?,
+                touch: flag("touch")?,
+                services: services.collect::<Result<_>>()?,
+                time: Time {
+                    at: number("epoch", 0.0)?,
+                    offset: number("offset", 0.0)?,
+                },
+                ..around
             },
-            language: optional(request, "language", Json::as_str, "a string")?.unwrap_or("en"),
+            is_on_stage,
             seed: number("seed", 1.0)?.to_bits(),
-            epoch: number("epoch", 0.0)?,
-            offset: number("offset", 0.0)?,
             now: number("now", 0.0)?,
         })
     }
+}
+
+fn fields(json: &Json) -> Option<&[(String, Json)]> {
+    match json {
+        Json::Obj(fields) => Some(fields),
+        _ => None,
+    }
+}
+
+/// Why there is nothing to see, which is no mistake of the page.
+fn because(reason: String) -> Json {
+    obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) }
 }
 
 impl Play {
@@ -103,63 +157,164 @@ impl Play {
     /// # Errors
     /// When the request makes no sense.
     pub fn show(&mut self, request: &Json) -> Result {
-        let wanted = Wanted::read(request)?;
-        self.workspace.checked();
-        let report = self.workspace.report(View::default());
-        if !report.is_ok() {
-            return Ok(problems(&report));
-        }
+        let mut wanted = Wanted::read(request)?;
         let all = self.components();
+        let component = match self.component(&all, wanted.component) {
+            Ok(component) => component,
+            Err(reason) => {
+                // What is wrong with the program says more.
+                let report = self.workspace.report(View::default());
+                return Ok(match report.is_ok() {
+                    true => because(reason),
+                    false => problems(&report),
+                });
+            }
+        };
+        let subject = component.map_or(Subject::App(None), |component| Subject::Component {
+            file: self.workspace.sources().file(component.file).path.clone(),
+            name: component.name.clone(),
+        });
+        let prepared = match wanted.is_on_stage {
+            true => self.with_stand_ins(&subject, &mut wanted.around),
+            false => self.prepare(&subject, &wanted.around, false),
+        };
+        let mut play = match prepared {
+            Ok(play) => play,
+            Err(answer) => return answer,
+        };
+        if !wanted.is_on_stage && !play.left_out.is_empty() {
+            // Whoever isn't told which files are left out has to hear what is wrong with them.
+            return Ok(problems(&self.workspace.report(View::default())));
+        }
+        play.setup.still = false;
+        // What was chosen for a property that is gone isn't wrong. It can come back.
+        let props = choices::properties(&play);
+        play.setup
+            .props
+            .retain(|(name, _)| props.iter().any(|prop| prop.name == *name));
+        let mut wrong = Vec::new();
+        if play.around.text_scale != 1.0 {
+            play.setup.tokens = larger_text(&play)?;
+        }
+
+        let path = component.map(|component| component.path.as_str());
+        let lost = match &mut self.shown {
+            Some(shown)
+                if shown.component.as_deref() == path && shown.session.stopped().is_none() =>
+            {
+                shown.go_on(play, self.version, &mut wrong)?
+            }
+            shown => {
+                *shown = Some(Shown::start(play, path, self.version, &wanted, &mut wrong)?);
+                Vec::new()
+            }
+        };
+        let paths: Vec<_> = all
+            .iter()
+            .map(|component| component.path.as_str())
+            .collect();
+        let has_app = self.has_app();
+        let mut answer =
+            obj! { "ok" => true, "component" => path, "components" => paths, "lost" => lost };
+        if let (true, Some(shown), Json::Obj(fields)) =
+            (wanted.is_on_stage, &mut self.shown, &mut answer)
+        {
+            fields.push(("has_app".into(), has_app.into()));
+            let left_out = shown.play.left_out.clone();
+            fields.push(("left_out".into(), left_out.into()));
+            fields.push(("wrong".into(), wrong.into()));
+            fields.push(("choices".into(), shown.choices(&self.workspace)));
+            fields.push(("stand_ins".into(), shown.stand_ins()));
+        }
+        Ok(answer)
+    }
+
+    /// What to show, or why there is nothing.
+    fn component<'a>(
+        &self,
+        all: &'a [Component],
+        wanted: Option<&str>,
+    ) -> std::result::Result<Option<&'a Component>, String> {
+        if let Some(name) = wanted {
+            // Somebody may have given it another name.
+            let found = called(all, name);
+            return match found {
+                Some(_) => Ok(found),
+                None => Err(format!("the program has no component `{name}`")),
+            };
+        }
+        if self.has_app() {
+            return Ok(None);
+        }
         // What was shown goes on, if it is still there.
         let before = self
             .shown
             .as_ref()
             .and_then(|shown| shown.component.as_deref());
-        let find = |name: &str| called(&all, name);
-        let component = match wanted.component {
-            Some(name) => match find(name) {
-                Some(component) => Some(component),
-                // Somebody has given it another name, which is no mistake of the page.
-                None => {
-                    let reason = format!("the program has no component `{name}`");
-                    return Ok(
-                        obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) },
-                    );
+        let found = before.and_then(|name| called(all, name)).or(all.last());
+        found.map(Some).ok_or_else(|| NOTHING.to_owned())
+    }
+
+    /// The program as [`prepare`](Self::prepare) makes it, with stand-ins for the services that it uses and nothing provides, which are then in
+    /// `around`.
+    fn with_stand_ins(
+        &self,
+        subject: &Subject,
+        around: &mut Surroundings,
+    ) -> std::result::Result<stage::Play, Result> {
+        let chosen = around.services.clone();
+        let is_free = |service: &str| !chosen.iter().any(|(known, _)| known == service);
+        // Most often they are those from before, and then the program is made only once.
+        let before = self.shown.as_ref().map(|shown| &shown.play);
+        let before = before.filter(|play| play.subject == *subject);
+        let missing = before.map(|play| choices::missing_services(play, is_free));
+        let mut stand_ins = missing.unwrap_or_default();
+        for _ in 0..3 {
+            around.services.clone_from(&chosen);
+            around.services.extend(stand_ins.iter().cloned());
+            match self.prepare(subject, around, true) {
+                Ok(play) => {
+                    // They can need others.
+                    let missing = choices::missing_services(&play, is_free);
+                    if missing == stand_ins {
+                        return Ok(play);
+                    }
+                    stand_ins = missing;
                 }
-            },
-            None if self.workspace.checked().program.app.is_some() => None,
-            None => match before.and_then(find).or(all.last()) {
-                Some(component) => Some(component),
-                None => {
-                    return Ok(
-                        obj! { "ok" => false, "reason" => NOTHING, "missing" => Json::Arr(Vec::new()) },
-                    );
-                }
-            },
-        };
-        let component = component.map(String::as_str);
-        let sources = self.workspace.sources();
-        let program = match self.runnable(component) {
-            Ok(program) => program,
-            Err(error) => {
-                let can_edit = |file| self.workspace.can_edit(file);
-                let report = Report::new(sources, "", [&*error], &can_edit, View::default());
-                return Ok(problems(&report));
+                Err(_) if !stand_ins.is_empty() => stand_ins.clear(),
+                Err(answer) => return Err(answer),
             }
-        };
-        let sources = sources.clone();
-        let lost = match &mut self.shown {
-            Some(shown) if shown.component.as_deref() == component && shown.fits(&wanted) => {
-                shown.go_on(program, sources)?
+        }
+        self.prepare(subject, around, true)
+    }
+
+    /// The program with only what is shown, or what to answer if it can't be. If only something around it is different, nothing is
+    /// done again.
+    fn prepare(
+        &self,
+        subject: &Subject,
+        around: &Surroundings,
+        is_quick: bool,
+    ) -> std::result::Result<stage::Play, Result> {
+        let is_chosen = around.theme.is_some() || !around.services.is_empty();
+        let known = self
+            .shown
+            .as_ref()
+            .map(|shown| (&shown.play, shown.version));
+        let play = match known {
+            Some((play, version)) if version == self.version && play.subject == *subject => {
+                play.with(&self.workspace, around)
             }
-            shown => {
-                *shown = Some(Shown::start(program, sources, component, &wanted)?);
-                Vec::new()
-            }
+            // Nobody waits for more than that after every letter.
+            _ if is_quick => stage::Play::quickly(&self.workspace, subject, around),
+            _ => stage::Play::new(&self.workspace, subject, around),
         };
-        Ok(
-            obj! { "ok" => true, "component" => component.map(str::to_owned), "components" => all, "lost" => lost },
-        )
+        play.map_err(|refusal| match refusal {
+            Refusal::Errors(view) => Ok(problems(&self.workspace.report(view))),
+            // It was chosen for another program. Whoever asked can do so again without it.
+            Refusal::Failure(failure) if is_chosen => Err(failure),
+            Refusal::Failure(failure) => Ok(because(failure.message)),
+        })
     }
 
     /// Something that a person did to the program that is shown.
@@ -197,119 +352,198 @@ impl Play {
             .map_or(&[], |shown| shown.picture.bytes())
     }
 
-    /// The code of the app, and of a component, with all that they need.
-    fn runnable(
-        &self,
-        component: Option<&str>,
-    ) -> std::result::Result<Rc<Program>, Box<Diagnostic>> {
-        let mut program = self.workspace.checked().program.clone();
-        if program.app.is_none() {
-            program.app = themes_of_an_app(&program);
-        }
-        let keep = MonoOptions {
-            roots: component.map(Symbol::new).into_iter().collect(),
-            // The state of the program before may lack what is new.
-            defaults: true,
-            ..MonoOptions::app()
+    /// What in the source the view at a point is, in px, or without a point the view that has the focus.
+    ///
+    /// # Errors
+    /// When nothing is shown, or the request makes no sense.
+    pub fn at(&mut self, request: &Json) -> Result {
+        let side = |name| optional(request, name, Json::as_f64, "a number");
+        let shown = self.shown.as_mut().ok_or_else(nothing_shown)?;
+        let project = self.workspace.project();
+        let mut node = match (side("x")?, side("y")?) {
+            (Some(x), Some(y)) => shown
+                .session
+                .scene()
+                .view_at(Point::new(x as f32, y as f32)),
+            (None, None) => shown.session.scene().focused(),
+            _ => return Err(Failure::usage("`x` and `y` belong together")),
         };
-        Ok(Rc::new(opt(
-            mono_with(program, &keep)?,
-            &OptOptions::default(),
-        )))
+        while let Some(view) = node {
+            // Inside of a view of the library, it is that view.
+            let own = shown.session.source_of(view);
+            let own = own.filter(|span| !span.is_empty() && !project.is_std(span.file));
+            let scene = shown.session.scene();
+            if let Some(span) = own {
+                let mut answer = place(&shown.play.sources, span);
+                if let Json::Obj(fields) = &mut answer {
+                    fields.insert(0, ("ok".into(), true.into()));
+                    let area = scene.rect(view).map(|(at, size)| {
+                        [at.x, at.y, size.width, size.height].map(|side| Json::Num(side.into()))
+                    });
+                    fields.extend(area.map(|area| ("area".into(), Json::Arr(area.into()))));
+                }
+                return Ok(answer);
+            }
+            node = scene.parent(view);
+        }
+        Ok(obj! { "ok" => true })
     }
-}
-
-/// An app that has nothing but the usual themes, for a component that is shown alone. Without an app, `opt` writes the values of the light theme into the
-/// program, and it is never dark.
-fn themes_of_an_app(program: &Program) -> Option<App> {
-    let called = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
-    };
-    let theme = called("Base")?;
-    let terminal_theme = called("TerminalTheme").unwrap_or(theme);
-    Some(App {
-        name: Symbol::new(""),
-        id: String::new(),
-        title: String::new(),
-        titles: Vec::new(),
-        version: String::new(),
-        icon: None,
-        targets: Vec::new(),
-        theme,
-        dark_theme: called("BaseDark").unwrap_or(theme),
-        terminal_theme,
-        terminal_dark_theme: called("TerminalThemeDark").unwrap_or(terminal_theme),
-        fidelity: Default::default(),
-        optimize: Default::default(),
-        provides: Vec::new(),
-        windows: Vec::new(),
-        routes: Vec::new(),
-        on_stop: None,
-        span: Default::default(),
-    })
 }
 
 fn nothing_shown() -> Failure {
     Failure::usage("no program is shown").hint("`show` starts one.")
 }
 
+/// The tokens for text of another size, which is what the program makes of its themes.
+fn larger_text(play: &stage::Play) -> Result<Vec<(String, mosaic_interp::data::Data)>> {
+    let nowhere = Box::new(Nowhere::default());
+    let session = Session::start(
+        play.program.clone(),
+        nowhere,
+        play.setup.clone(),
+        options(play),
+    );
+    let mut session = session.map_err(|wrong| Failure::usage(wrong.0))?;
+    Ok(stage::larger_text(&mut session, play.around.text_scale))
+}
+
+fn options(play: &stage::Play) -> Options {
+    let sources = play.sources.clone();
+    // All of them are written here, because the usual ones would bring all fonts with them.
+    Options {
+        fonts: Rc::new(fonts),
+        step_limit: None,
+        cancel: Arc::default(),
+        most_calls: 10_000,
+        stack_limit: STACK,
+        look: play.setup.look,
+        // `pixel` of a drawing runs in the interpreter.
+        shaders: None,
+        spirv: None,
+        places: Some(Rc::new(move |span| sources.locate(span))),
+    }
+}
+
+/// Tries something with a setup, without the properties that can't have the values that were chosen for them.
+fn with_what_fits<T>(
+    setup: &mut Setup,
+    wrong: &mut Vec<Json>,
+    mut start: impl FnMut(Setup) -> std::result::Result<T, Wrong>,
+) -> Result<T> {
+    loop {
+        let Wrong(why) = match start(setup.clone()) {
+            Ok(done) => return Ok(done),
+            Err(wrong) => wrong,
+        };
+        let why_of = |name: &str| why.strip_prefix(&format!("this can't be `{name}`: "));
+        let found = setup
+            .props
+            .iter()
+            .position(|(name, _)| why_of(name).is_some());
+        let Some(at) = found else {
+            return Err(Failure::usage(why));
+        };
+        let (name, _) = setup.props.remove(at);
+        wrong.push(obj! { "name" => name.as_str(), "why" => why_of(&name) });
+    }
+}
+
 impl Shown {
     fn start(
-        program: Rc<Program>,
-        sources: SourceMap,
+        mut play: stage::Play,
         component: Option<&str>,
+        version: u64,
         wanted: &Wanted<'_>,
+        wrong: &mut Vec<Json>,
     ) -> Result<Self> {
-        let setup = Setup {
-            component: component.map(str::to_owned),
-            size: wanted.size,
-            scale: wanted.scale,
-            look: wanted.look,
-            still: false,
-            ..Setup::default()
-        };
-        // All of them are written here, because the usual ones would bring all fonts with them.
-        let places = sources.clone();
-        let options = Options {
-            fonts: Rc::new(fonts),
-            step_limit: None,
-            cancel: Arc::default(),
-            most_calls: 10_000,
-            stack_limit: STACK,
-            look: wanted.look,
-            // `pixel` of a drawing runs in the interpreter.
-            shaders: None,
-            spirv: None,
-            places: Some(Rc::new(move |span| places.locate(span))),
-        };
-        let outside = Box::new(Outside::new(wanted));
-        let session = Session::start(program, outside, setup, options)
-            .map_err(|wrong| Failure::usage(wrong.0))?;
-        Ok(Self {
+        let options = options(&play);
+        let program = play.program.clone();
+        let session = with_what_fits(&mut play.setup, wrong, |setup| {
+            let outside = Box::new(Outside::new(wanted));
+            Session::start(program.clone(), outside, setup, options.clone())
+        })?;
+        let mut shown = Self {
             session,
-            sources,
+            play,
             component: component.map(str::to_owned),
+            version,
             start: wanted.now,
             renderer: Renderer::new(),
             picture: Pixmap::default(),
             is_stale: true,
-        })
+            bottom: None,
+        };
+        shown.fit();
+        Ok(shown)
     }
 
-    /// Whether the program can go on like this. Another size comes with the input, but what the person prefers changes the theme.
-    fn fits(&self, wanted: &Wanted<'_>) -> bool {
-        self.session.setup().look == wanted.look && self.session.stopped().is_none()
-    }
-
-    /// Goes on with changed code. Gives the names of states that couldn't be kept.
-    fn go_on(&mut self, program: Rc<Program>, sources: SourceMap) -> Result<Vec<Json>> {
-        let restored = self.session.reload(program);
-        let restored = restored.map_err(|wrong| Failure::usage(wrong.0))?;
-        (self.sources, self.is_stale) = (sources, true);
+    /// Goes on with changed code, or with something else around it. Gives the names of states that couldn't be kept.
+    fn go_on(
+        &mut self,
+        mut play: stage::Play,
+        version: u64,
+        wrong: &mut Vec<Json>,
+    ) -> Result<Vec<Json>> {
+        self.version = version;
+        let is_same = {
+            let (old, new) = (&self.play, &play);
+            Rc::ptr_eq(self.session.program(), &new.program)
+                && old.around.language == new.around.language
+                && old.setup.tokens == new.setup.tokens
+                && self.session.setup().props == new.setup.props
+                && old.setup.services == new.setup.services
+        };
+        if is_same {
+            // What is around it can change while it runs.
+            let size = self.session.scene().window_size();
+            let (before, now) = (self.play.around.size, play.around.size);
+            let is_resized = match play.size().height {
+                Some(_) => size != play.setup.size,
+                None => before != now || size.width != play.setup.size.width,
+            };
+            self.is_stale |= is_resized || self.session.scene().scale() != play.setup.scale;
+            self.session.set_look(play.setup.look);
+            self.session.rescale(play.setup.scale);
+            if is_resized {
+                self.session.resize(play.setup.size);
+            }
+            self.play = play;
+            if is_resized {
+                self.fit();
+            }
+            return Ok(Vec::new());
+        }
+        if let Some(outside) = self.session.platform::<Outside>() {
+            outside.set_language(&play.around.language);
+        }
+        let (session, program) = (&mut self.session, play.program.clone());
+        let restored = with_what_fits(&mut play.setup, wrong, |setup| {
+            session.reload_with(program.clone(), setup)
+        })?;
+        (self.play, self.is_stale) = (play, true);
+        self.fit();
         let name =
             |lost: &Lost| Some(obj! { "name" => lost.cell?.as_str(), "why" => lost.why.as_str() });
         Ok(restored.lost.iter().filter_map(name).collect())
+    }
+
+    /// Makes the window as high as what is in it, if nobody said how high it is.
+    fn fit(&mut self) {
+        self.bottom = None;
+        if self.play.size().height.is_some() {
+            return;
+        }
+        let usual = self.play.setup.size;
+        if self.session.scene().window_size() != usual {
+            self.session.resize(usual);
+        }
+        let most = (LONGEST as f32 / self.play.setup.scale).floor();
+        let height = stage::height(&mut self.session).min(most);
+        if height != usual.height {
+            self.session.resize(Size::new(usual.width, height));
+        }
+        self.is_stale = true;
+        self.bottom = Some(stage::height(&mut self.session));
     }
 
     fn input(&mut self, input: Input) -> bool {
@@ -329,6 +563,15 @@ impl Shown {
         while let Some((id, answer)) = runtime.platform().finished() {
             runtime.finished(id, answer);
         }
+        if let Some(window) = self.session.windows().first().copied()
+            && self.bottom.is_some()
+        {
+            // What has happened since the last picture can have made it higher or lower.
+            self.session.runtime().frame(window, now);
+            if self.bottom != Some(stage::height(&mut self.session)) {
+                self.fit();
+            }
+        }
         let mut answer = vec![("ok".into(), true.into())];
         let mut next = None;
         if let Some(window) = self.session.windows().first().copied() {
@@ -344,6 +587,10 @@ impl Shown {
             let printed = std::mem::take(&mut outside.printed);
             answer.push(("printed".into(), printed.into()));
             outside.asked.drain(..).for_each(|ask| answer.push(ask));
+            if let Some(unanswered) = outside.unanswered() {
+                answer.push(("stand_ins".into(), self.stand_ins()));
+                answer.push(("unanswered".into(), unanswered.into()));
+            }
         }
         if let Some(trap) = self.session.stopped() {
             answer.push(("stopped".into(), self.reason(trap)));
@@ -387,7 +634,7 @@ impl Shown {
     fn reason(&self, trap: &Trap) -> Json {
         let mut json = trap
             .span()
-            .map_or(obj! {}, |span| place(&self.sources, span));
+            .map_or(obj! {}, |span| place(&self.play.sources, span));
         if let Json::Obj(fields) = &mut json {
             fields.insert(0, ("message".into(), trap.message().into()));
         }

@@ -39,6 +39,10 @@ foreach ($target in 'terminal', 'windows') {
     & "$bin\mosaic.exe" build hello --target $target --out "in-$target"
     if ($LASTEXITCODE -ne 0) { throw "there is no program for $target" }
 }
+# One with the renderer for graphics cards, which is a library of its own.
+@('renderer = "gpu"') + (Get-Content hello\mosaic.toml) | Set-Content hello\mosaic.toml
+& "$bin\mosaic.exe" build hello --target windows --out in-windows-with-renderer
+if ($LASTEXITCODE -ne 0) { throw 'there is no program with the renderer for graphics cards' }
 $env:Path = $all_places
 
 $env:MOSAIC_BIN = Join-Path $work 'other'

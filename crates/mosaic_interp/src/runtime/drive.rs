@@ -50,6 +50,10 @@ impl Runtime {
     /// Lets the program go on until there is nothing more to do at this time.
     pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
         self.enter();
+        if self.has_test() {
+            // Its windows go by the clock of the test.
+            return self.run_until_idle();
+        }
         for _ in 0..MOMENTS {
             let mut went_on = self.go_on_with_known();
             went_on |= self.go_on_with_work(None);
@@ -86,8 +90,7 @@ impl Runtime {
 
     fn picture_of(&mut self, window: u32) {
         let next = self.frame(window, self.time).next;
-        let window = &mut self.windows[window as usize];
-        (window.next, window.is_stale) = (next, false);
+        self.windows[window as usize].next = next;
     }
 
     /// When something happens without a cause from outside. Nothing if the program waits for one.
@@ -265,6 +268,14 @@ impl Runtime {
         props.find(|cell| comp.cells[*cell].name.as_str() == name)
     }
 
+    /// The value of a property of the component that a window shows, unless it is a default that nobody has needed yet.
+    pub(crate) fn property_value(&self, window: u32, prop: CellId) -> Option<Value> {
+        let top = self.windows.get(window as usize)?.top.as_ref()?;
+        let cell = top.cells.get(self.place_of(top, prop))?;
+        let value = cell.value.borrow().clone();
+        (!matches!(value, Value::Void)).then_some(value)
+    }
+
     /// Says which properties a component has instead of one that it doesn't have.
     pub(crate) fn no_property(&self, comp: CompId, name: &str) -> String {
         let comp = &self.program.comps[comp];
@@ -361,6 +372,38 @@ impl Runtime {
         let calls = calls.filter_map(|root| Some(root.usage.as_ref()?.span));
         let itself = view.plan.as_ref().map(|plan| plan.span);
         itself.into_iter().chain(calls).collect()
+    }
+
+    /// The calls whose outermost view a node is, the innermost first, and the view itself: what is called, and where.
+    pub fn calls_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> (Vec<(CompId, mosaic_base::Span)>, Option<mosaic_base::Span>) {
+        let Some(view) = self.view_of(window, node) else {
+            return Default::default();
+        };
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let calls = calls.filter_map(|root| root.usage.as_ref());
+        let calls = calls.map(|usage| (usage.comp, usage.span)).collect();
+        (calls, view.plan.as_ref().map(|plan| plan.span))
+    }
+
+    /// The value of a cell of the component in which a view, or a call whose outermost view it is, is written.
+    pub fn cell_for(
+        &mut self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+        comp: CompId,
+        cell: mosaic_ir::CellId,
+    ) -> Option<Value> {
+        let view = self.view_of(window, node)?;
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let mut scopes = calls.filter_map(|root| root.site.as_ref());
+        let is_it = |scope: &&std::rc::Rc<crate::instance::Scope>| scope.plan.comp == comp;
+        let scope = Some(&view.scope).filter(is_it);
+        self.read_cell(scope.or_else(|| scopes.find(is_it))?, cell)
+            .ok()
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.

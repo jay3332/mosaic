@@ -59,7 +59,8 @@ mod platform {
     pub(super) use super::web::{Context, Surface};
 }
 
-/// The driver was reset or updated, or something else took the graphics processor away. Everything has to be made again.
+/// The driver was reset or updated, something else took the graphics processor away, or it had no memory left. Everything has
+/// to be made again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lost;
 
@@ -123,6 +124,17 @@ type Shared = Rc<RefCell<crate::gl::Programs>>;
 #[cfg(any(target_arch = "wasm32", target_vendor = "apple"))]
 type Shared = ();
 
+/// What shows the windows of a program, where there may be both. On a computer with two graphics processors, windows of each
+/// may have another driver.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Server {
+    /// The X server that `DISPLAY` names.
+    X11,
+    /// The compositor for Wayland that `WAYLAND_DISPLAY` names.
+    Wayland,
+}
+
 /// Everything that takes long before the first picture, so that no window has to wait for it: the driver is loaded, and
 /// all shaders are compiled. It can be made on any thread, and is used by [`Gpu::prepared`].
 ///
@@ -147,16 +159,19 @@ impl Prepared {
     /// Does it, which takes from a few milliseconds to a second. If `stop` becomes true meanwhile, it ends early with an
     /// error, after the shader that is being compiled.
     ///
+    /// It is done for the driver that paints in windows of this server. With nothing it is one that needs no server, which is
+    /// right for pictures, and where windows have no choice.
+    ///
     /// For a processor that software only emulates, shaders are compiled if `emulated` is true. Otherwise the result just
     /// says that it is one.
     ///
     /// # Errors
     /// If there is no driver that is good enough, with the reason.
-    pub fn new(emulated: bool, stop: &AtomicBool) -> Result<Self, String> {
+    pub fn new(server: Option<Server>, emulated: bool, stop: &AtomicBool) -> Result<Self, String> {
         #[cfg(target_vendor = "apple")]
         {
-            // There is none that is emulated.
-            let _ = emulated;
+            // There is only one, which isn't emulated.
+            let _ = (server, emulated);
             let gpu = Gpu::offscreen()?;
             let info = gpu.info();
             gpu.with_renderer(|renderer| renderer.prepare(stop))
@@ -170,8 +185,11 @@ impl Prepared {
             let programs = Shared::default();
             programs.borrow_mut().collects = true;
             let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
-            // SAFETY: this handle stands for the only display there is, or for none.
-            let context = unsafe { Context::new(display, None) }?;
+            let context = match server.map(Context::like) {
+                Some(Ok(context)) => context,
+                // SAFETY: this handle stands for the only display there is, or for none.
+                _ => unsafe { Context::new(display, None) }?,
+            };
             let gpu = Gpu::with(context, &programs, |device| device)?;
             let info = gpu.info();
             if emulated || !info.software {
@@ -414,19 +432,27 @@ impl Gpu {
         if renderer.device().is_lost() {
             return Err(Lost);
         }
-        Ok(work(renderer))
+        let result = work(renderer);
+        // If it happened meanwhile, nobody knows what was painted, and there may be no next time that would tell.
+        if renderer.device().is_lost() {
+            return Err(Lost);
+        }
+        Ok(result)
     }
 
     /// Paints a picture that isn't shown. Beyond [`Info::max_texture`](crate::Info::max_texture) it is empty.
     ///
     /// # Errors
-    /// If the context is gone.
+    /// If the context is gone, or if the picture would have more pixels than a [`Pixmap`] can.
     pub fn picture(
         &self,
         width: u32,
         height: u32,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<Pixmap, Lost> {
+        if u64::from(width) * u64::from(height) > i32::MAX as u64 {
+            return Err(Lost);
+        }
         self.enter(None, |renderer| {
             let most = renderer.info().max_texture;
             let (w, h) = (width.min(most), height.min(most));
@@ -454,9 +480,9 @@ impl Gpu {
 
 /// A window, seen from here.
 pub struct Window {
-    gpu: Gpu,
-    /// Before `gpu` goes away.
+    /// The first, so that it goes away before the context and the connection to the display.
     surface: Surface,
+    gpu: Gpu,
     /// Of the last picture.
     size: (u32, u32),
     /// Of the window then, which may have been resized without the program knowing yet.
@@ -647,12 +673,7 @@ impl Window {
             }
             // What shows windows with Metal is a command like all others.
             #[cfg(target_vendor = "apple")]
-            {
-                renderer.device().submit();
-                if renderer.device().is_lost() {
-                    return None;
-                }
-            }
+            renderer.device().submit();
             surface.show(&now, real.1).then_some(stats)
         });
         #[cfg(target_vendor = "apple")]
@@ -685,7 +706,7 @@ mod tests {
     #[test]
     fn another_context_takes_all_compiled_programs() {
         let stop = AtomicBool::new(false);
-        let prepared = match Prepared::new(true, &stop) {
+        let prepared = match Prepared::new(None, true, &stop) {
             Ok(prepared) => prepared,
             Err(reason) => return left_out(reason),
         };

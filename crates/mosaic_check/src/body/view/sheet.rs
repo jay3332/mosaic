@@ -1,9 +1,11 @@
 //! What is said about the look of a view, and which of several sources wins.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{InputKind, PropId};
 use mosaic_base::IndexVec;
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{Arm, Attr, Code, Expr, ExprKind, Local, LocalId, Rule, StyleCond, Ty, TypeTable};
+use mosaic_ir::{
+    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, Rule, StyleCond, Ty, TypeTable,
+};
 
 /// Values for the properties of one node: some that always hold, and rules, of which later ones win.
 ///
@@ -103,6 +105,33 @@ impl Sheet {
         self.rules.retain(|r| !r.attrs.is_empty());
     }
 
+    /// Lets a field for passwords hide them. This is weaker than everything that is said about `secure` itself.
+    pub fn hide_passwords(&mut self, types: &TypeTable) {
+        let kind = |attr: &&Attr| attr.prop == PropId::Input;
+        let in_rules = self.rules.iter().flat_map(|rule| &rule.attrs);
+        let mut kinds = self.attrs.iter().chain(in_rules).filter(kind);
+        if !kinds.any(|attr| can_be_password(&attr.value.expr)) {
+            return;
+        }
+        let secure = |attrs: &[Attr]| -> Vec<Attr> {
+            let secure = attrs.iter().filter(kind).map(|attr| Attr {
+                prop: PropId::Secure,
+                value: is_password(&attr.value),
+            });
+            secure.collect()
+        };
+        let rules = self.rules.iter().map(|rule| Rule {
+            cond: rule.cond.clone(),
+            attrs: secure(&rule.attrs),
+        });
+        let mut hidden = Self {
+            attrs: secure(&self.attrs),
+            rules: rules.filter(|rule| !rule.attrs.is_empty()).collect(),
+        };
+        hidden.over(std::mem::take(self), types);
+        *self = hidden;
+    }
+
     /// Makes everything depend on a condition.
     pub fn when(self, cond: &StyleCond) -> Self {
         let mut rules = Vec::with_capacity(self.rules.len() + 1);
@@ -122,9 +151,14 @@ impl Sheet {
         }
     }
 
-    fn has(&self, prop: PropId) -> bool {
+    /// Everything that it says, under any condition.
+    pub fn all(&self) -> impl Iterator<Item = &Attr> {
         let rules = self.rules.iter().flat_map(|r| &r.attrs);
-        self.attrs.iter().chain(rules).any(|a| a.prop == prop)
+        self.attrs.iter().chain(rules)
+    }
+
+    fn has(&self, prop: PropId) -> bool {
+        self.all().any(|a| a.prop == prop)
     }
 
     fn drop(&mut self, prop: PropId) {
@@ -133,6 +167,46 @@ impl Sheet {
             rule.attrs.retain(|a| a.prop != prop);
         }
         self.rules.retain(|r| !r.attrs.is_empty());
+    }
+}
+
+/// The kinds of text that a field hides.
+const PASSWORDS: [u32; 2] = [InputKind::Password as u32, InputKind::NewPassword as u32];
+
+/// Whether an [`InputKind`] can be one of [`PASSWORDS`], as far as it is written there.
+fn can_be_password(input: &Expr) -> bool {
+    match &input.kind {
+        ExprKind::Variant(case, _) => PASSWORDS.contains(case),
+        ExprKind::Block(_, Some(last)) => can_be_password(last),
+        ExprKind::If(_, then, Some(or_else)) => can_be_password(then) || can_be_password(or_else),
+        ExprKind::Match(_, arms) => arms.iter().any(|arm| can_be_password(&arm.body)),
+        _ => true,
+    }
+}
+
+/// Whether an [`InputKind`] is one of [`PASSWORDS`].
+fn is_password(input: &Code) -> Code {
+    let span = input.expr.span;
+    let fixed = |is| Expr::new(ExprKind::Const(Const::Bool(is)), TypeTable::BOOL, span);
+    let arm = |pattern, is| Arm {
+        pattern,
+        guard: None,
+        body: fixed(is),
+    };
+    let expr = if let ExprKind::Variant(case, _) = &input.expr.kind {
+        fixed(PASSWORDS.contains(case))
+    } else {
+        let either = PASSWORDS.map(|case| Pattern::Variant(case, Vec::new()));
+        let arms = vec![
+            arm(Pattern::Or(either.into()), true),
+            arm(Pattern::Any, false),
+        ];
+        let kind = ExprKind::Match(Box::new(input.expr.clone()), arms);
+        Expr::new(kind, TypeTable::BOOL, span)
+    };
+    Code {
+        expr,
+        ..input.clone()
     }
 }
 

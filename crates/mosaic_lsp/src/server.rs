@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,6 +20,7 @@ use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
 use crate::packages::{Package, Packages};
+use crate::preview::Previews;
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
@@ -104,11 +106,31 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         published: Published::default(),
         offered: Offered::default(),
         colored: Colored::default(),
+        previews: Previews::default(),
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
     };
     server.run(&incoming)
+}
+
+/// What to do next. A panel that follows every key needs nothing that is checked, so it doesn't wait behind requests that do. Everything
+/// else stays in its order.
+fn next_of(queue: &mut VecDeque<Event>) -> Option<Event> {
+    let is = |event: &Event, method: &str| match event {
+        Event::Message(message) => message.get("method").and_then(Json::as_str) == Some(method),
+        _ => false,
+    };
+    let can_wait = |event: &&Event| match event {
+        Event::Message(message) => message.get("id").is_some(),
+        Event::Checked(_) => true,
+        _ => false,
+    };
+    let mut waiting = queue.iter().take_while(can_wait);
+    match waiting.position(|event| is(event, "mosaic/preview")) {
+        Some(at) => queue.remove(at),
+        None => queue.pop_front(),
+    }
 }
 
 /// Reads messages until there are no more.
@@ -170,6 +192,8 @@ pub(crate) struct Server<W> {
     /// What completion has offered last.
     pub offered: Offered,
     pub colored: Colored,
+    /// What panels beside the source have been told.
+    pub previews: Previews,
     /// How many requests were sent to the client.
     sent: u64,
     state: State,
@@ -182,7 +206,7 @@ impl<W: Write> Server<W> {
         let mut queue: VecDeque<Event> = VecDeque::new();
         loop {
             queue.extend(incoming.try_iter());
-            let event = match queue.pop_front() {
+            let event = match next_of(&mut queue) {
                 Some(event) => event,
                 None => {
                     self.start_checks();
@@ -214,9 +238,11 @@ impl<W: Write> Server<W> {
                 }
                 Event::Checked(done) => self.checked(done)?,
                 Event::Fetched(number) => {
+                    let before = self.packages.changes();
                     if let Some(package) = self.packages.numbered(number) {
                         package.refresh();
                     }
+                    self.tell_previews(before)?;
                 }
                 Event::Message(message) => {
                     let method = message.get("method").and_then(Json::as_str);
@@ -229,7 +255,15 @@ impl<W: Write> Server<W> {
                         (Some(method), None) => {
                             let params = message.get("params").unwrap_or(&Json::Null);
                             if self.state == State::Running {
+                                let before = self.packages.changes();
                                 self.notice(method, params)?;
+                                // Whoever changes a document knows it.
+                                if !matches!(
+                                    method,
+                                    "textDocument/didChange" | "textDocument/didOpen"
+                                ) {
+                                    self.tell_previews(before)?;
+                                }
                             }
                         }
                         // Answers to what the server has asked say nothing that it needs.
@@ -468,6 +502,7 @@ impl<W: Write> Server<W> {
             .iter()
             .filter(is_new)
             .filter_map(|u| uri::to_path(u))
+            .filter(|path| matters(path))
             .collect();
         if changed.is_empty() {
             return;
@@ -490,8 +525,11 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
+        // When a folder comes, goes, or has another name, editors don't name the files in it.
+        let (created, deleted) = (1, 4);
+        let folders = obj! { "globPattern" => "**/*", "kind" => created + deleted };
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }],
+            "watchers" => vec![obj! { "globPattern" => files }, folders],
         };
         let registration = obj! {
             "id" => "mosaic-files",
@@ -502,6 +540,14 @@ impl<W: Write> Server<W> {
             "client/registerCapability",
             obj! { "registrations" => vec![registration] },
         )
+    }
+
+    /// Tells panels that files are different, if they are since this number of changes.
+    fn tell_previews(&mut self, before: u64) -> io::Result<()> {
+        if self.previews.is_empty() || self.packages.changes() == before {
+            return Ok(());
+        }
+        self.notify("mosaic/previewChanged", obj! {})
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
@@ -603,5 +649,40 @@ impl<W: Write> Server<W> {
             self.notify("textDocument/publishDiagnostics", message)?;
         }
         Ok(())
+    }
+}
+
+/// Whether something that is different on the disk can be a file of a package, or a folder with such files. One that is gone can have been
+/// a folder.
+fn matters(path: &Path) -> bool {
+    match path.extension().and_then(|ending| ending.to_str()) {
+        Some("mos" | "mosaic" | "toml" | "lock") => true,
+        Some(_) => path.is_dir(),
+        None => !path.is_file(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_preview_passes_by_what_can_wait() {
+        let request = |method: &str, id: i32| obj! { "method" => method, "id" => id };
+        let change = || Event::Message(obj! { "method" => "textDocument/didChange" });
+        let mut queue: VecDeque<Event> = VecDeque::new();
+        queue.push_back(Event::Message(request("textDocument/hover", 1)));
+        queue.push_back(Event::Message(request("mosaic/preview", 2)));
+        queue.push_back(change());
+        queue.push_back(Event::Message(request("mosaic/preview", 3)));
+        let mut ids = Vec::new();
+        while let Some(event) = next_of(&mut queue) {
+            let Event::Message(message) = event else {
+                continue;
+            };
+            ids.push(message.get("id").and_then(Json::as_i64));
+        }
+        // Not by a change that came first: it would show the text from before.
+        assert_eq!(ids, [Some(2), Some(1), None, Some(3)]);
     }
 }

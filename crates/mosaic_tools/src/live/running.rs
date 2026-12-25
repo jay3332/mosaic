@@ -54,6 +54,11 @@ pub fn open(what: Option<&str>, is_running: bool) -> Result<Meant, Failure> {
     }
 }
 
+/// Whether this is the number of a program that is running, and nothing else: `2`.
+pub fn is_number(what: &str) -> bool {
+    number(what).is_some()
+}
+
 /// `2`
 fn number(what: &str) -> Option<u32> {
     let is_number = what.bytes().all(|byte| byte.is_ascii_digit());

@@ -75,6 +75,10 @@ ESCAPE = re.compile(r"\\(?:[nrt\\\"'0$]|u\{([0-9a-fA-F]{1,6})\})")
 RAW = re.compile(r'(#+)(?:"""[\s\S]*?"""|"(?!"")[^\n\r]*?")\1')
 
 
+# What ends the characters that turn the direction of the text.
+TURNS = dict.fromkeys("\u202a\u202b\u202d\u202e", "\u202c") | dict.fromkeys("\u2066\u2067\u2068", "\u2069")
+
+
 class Lexer:
     """Chapter 2 of the specification."""
 
@@ -97,6 +101,17 @@ class Lexer:
         self.tokens[-1].newline = True
         return self.tokens
 
+    def turned(self, start, end):
+        """Refuses text that turns its direction and not back."""
+        ends = []
+        for m in re.compile("[\u202a-\u202e\u2066-\u2069]").finditer(self.text, start, end):
+            if m.group() in TURNS:
+                ends.append((TURNS[m.group()], m.start()))
+            elif ends and ends[-1][0] == m.group():
+                ends.pop()
+        if ends:
+            raise Wrong("syntax.character", ends[0][1], "text that isn't turned back")
+
     def until_close(self, string):
         """Tokens up to the end of the file or, in an interpolation, to the `}` that closes it."""
         text, depth = self.text, 0
@@ -112,6 +127,9 @@ class Lexer:
             elif text.startswith("//", at):
                 end = text.find("\n", at)
                 self.pos = len(text) if end < 0 else end - (text[end - 1] == "\r")
+                if m := re.compile("[\r\x85\u2028\u2029]").search(text, at, self.pos):
+                    raise Wrong("syntax.character", m.start(), "a line comment that seems to end")
+                self.turned(at, self.pos)
             elif text.startswith("/*", at):
                 self.block_comment(string)
             elif c == "_" or xid_start(c):
@@ -128,6 +146,7 @@ class Lexer:
             elif raw := RAW.match(text, at):
                 if string == '"' and "\n" in raw.group():
                     raise Wrong("syntax.unclosed_string", at, "a line break in a one-line string")
+                self.turned(at, raw.end())
                 self.push("string", at, raw.end())
             elif c == "#" and re.match(r'#+"', text[at:]):
                 raise Wrong("syntax.unclosed_string", at, "a raw string is not closed")
@@ -160,6 +179,7 @@ class Lexer:
             depth += 1 if m.group() == "/*" else -1
             if depth == 0:
                 self.pos = m.end()
+                self.turned(start, self.pos)
                 return
         raise Wrong("syntax.unclosed_comment", start, "a comment is not closed")
 
@@ -209,6 +229,7 @@ class Lexer:
             self.pos += 1
         if self.text[self.pos:self.pos + 1] != "'":
             raise Wrong("syntax.quotes", start, "not one character")
+        self.turned(start, self.pos)
         self.push("char", start, self.pos + 1)
 
     def string(self):
@@ -220,6 +241,7 @@ class Lexer:
 
         def flush(end):
             if piece < end:
+                self.turned(piece, end)
                 self.push("string-text", piece, end)
 
         while True:
@@ -785,6 +807,24 @@ WRONG = [
     (None, "private func f() {}"),
     (None, "const a = 0xff%16"),
     (None, "const a = b.c(.failed(_))"),
+    ("syntax.number", "const a = 99999999999999999999px"),
+    ("syntax.number", "const a = 18446744073709551616%"),
+    # A component is named by its path
+    (None, "component A { self.B { } }"),
+    (None, "component A { self.B(1) { \"c\" } }"),
+    (None, "component A { self.b.C { } }"),
+    # Characters that make a program look like another one
+    ("syntax.character", "// a \u202e b\nconst a = 1"),
+    ("syntax.character", "/* a \u2067\u202e b \u2069\n */"),
+    ("syntax.character", "const a = \"\u2068$b\u2069\""),
+    ("syntax.character", "const a = \"\"\"\n  \u202a${b}\n  \"\"\""),
+    ("syntax.character", "const a = #\"\u2066 a\"#"),
+    ("syntax.character", "const a = '\u202d'"),
+    ("syntax.character", "// a\rconst a = 1"),
+    ("syntax.character", "// a\u2028const a = 1"),
+    ("syntax.character", "/// a\u2029"),
+    ("syntax.character", "// a\x85\r\n"),
+    ("syntax.character", "// a\r\r\n"),
 ]
 
 # Right programs that are easy to get wrong.
@@ -842,6 +882,10 @@ RIGHT = [
     "struct A { is_b: int  c: int; d: int  static func is(e: int) -> bool = e.is(1) }",
     "func f(a: int = 1)\n  -> int\n  needs { b }\n{ return await await c()?.d()? }",
     "component A { state b = 1 property c: int func d() { } D() }",
+    "const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px",
+    "component A { self.B(1)\n self.B\n selfish.B { } }",
+    "// a \u202e\u2067b\u2069\u202c c\r\n/* \u2068 a\n  \u2069 \u2028 */ const a = '\u202c'",
+    "const a = \"\u202ba\u202c $b \\u{202e}\"",
     "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
     "component A { watch a => B { }\n  watch c needs { d } { } }",
     "test \"a\" { let b = render C() with { } at (1px, 2px,) }",

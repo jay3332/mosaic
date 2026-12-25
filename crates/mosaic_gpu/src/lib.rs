@@ -45,6 +45,6 @@ pub use gl::Gl;
 pub use mosaic_paint;
 pub use programs::{SHADERS, Shaders};
 pub use renderer::{Renderer, Stats};
-#[cfg(not(target_arch = "wasm32"))]
-pub use window::Prepared;
 pub use window::{Gpu, Lost, Window};
+#[cfg(not(target_arch = "wasm32"))]
+pub use window::{Prepared, Server};

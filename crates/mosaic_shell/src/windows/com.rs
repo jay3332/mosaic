@@ -33,6 +33,38 @@ impl<V> Com<V> {
     }
 }
 
+/// An interface with a name.
+pub(super) trait Interface: 'static {
+    const ID: GUID;
+}
+
+impl<V: Interface> Com<V> {
+    /// Asks an object that belongs to somebody else for this interface.
+    ///
+    /// # Safety
+    /// The pointer must be null or an object.
+    pub(super) unsafe fn ask(object: *mut c_void) -> Option<Self> {
+        if object.is_null() {
+            return None;
+        }
+        let mut found = null_mut();
+        // SAFETY: every object begins with the methods of `IUnknown`, and gives what was asked for.
+        unsafe {
+            let base: &IUnknown_Vtbl = *object.cast::<&IUnknown_Vtbl>();
+            let result = (base.QueryInterface)(object, &V::ID, &raw mut found);
+            Self::from(result, found)
+        }
+    }
+}
+
+impl<V> Com<V> {
+    /// Another interface of the same object.
+    pub(super) fn query<W: Interface>(&self) -> Option<Com<W>> {
+        // SAFETY: a valid object.
+        unsafe { Com::ask(self.this()) }
+    }
+}
+
 impl<V> Deref for Com<V> {
     type Target = V;
 
@@ -142,8 +174,239 @@ struct IInputPane2 {
     TryHide: unsafe extern "system" fn(*mut c_void, *mut bool) -> HRESULT,
 }
 
-const INPUT_PANE_INTEROP: GUID = GUID::from_u128(0x75cf2c57_9195_4931_8332_f0b409e916af);
+macro_rules! interfaces {
+    ($($name:ident: $id:literal;)*) => {$(
+        impl Interface for $name {
+            const ID: GUID = GUID::from_u128($id);
+        }
+    )*};
+}
+
+interfaces! {
+    IInputPaneInterop: 0x75cf2c57_9195_4931_8332_f0b409e916af;
+    IToastNotificationManagerStatics: 0x50ac103f_d235_4598_bbef_98fe4d1a3ad4;
+    IToastNotificationManagerStatics2: 0x7ab93c52_0e48_4750_ba9d_1a4113981847;
+    IToastNotificationHistory: 0x5caddc63_01d3_4c97_986f_0533483fee14;
+    IToastNotificationFactory: 0x04124b20_82c6_4229_b109_fd9ed4662b53;
+    IToastNotification2: 0x9dfb9fd1_143a_490e_90bf_b9fba7132de7;
+    IToastActivatedEventArgs: 0xe3bf92f3_c197_436f_8265_0625824f8dac;
+    IToastDismissedEventArgs: 0x3f89d935_d9cb_4538_a0f0_ffe7659938f8;
+    IXmlDocument: 0xf7f3a506_1e87_42d6_bcfb_b8c809fa5494;
+    IXmlDocumentIO: 0x6cd0e74e_ee65_4489_9ebf_ca43e87ba637;
+}
+
 const INPUT_PANE_2: GUID = GUID::from_u128(0x8a6b3f26_7090_4793_944c_c3f2cde26276);
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotificationManagerStatics {
+    base: IInspectable,
+    pub CreateToastNotifier: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+    pub CreateToastNotifierWithId:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotificationManagerStatics2 {
+    base: IInspectable,
+    pub History: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotificationHistory {
+    base: IInspectable,
+    RemoveGroup: Unused,
+    RemoveGroupWithId: Unused,
+    pub RemoveGroupedTagWithId:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> HRESULT,
+    pub RemoveGroupedTag:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotifier {
+    base: IInspectable,
+    pub Show: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    Hide: Unused,
+    pub Setting: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotificationFactory {
+    base: IInspectable,
+    pub CreateToastNotification:
+        unsafe extern "system" fn(*mut c_void, *mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+/// Adds a handler for an event, and writes a number with which it could be removed.
+type AddHandler = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut i64) -> HRESULT;
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotification {
+    base: IInspectable,
+    Content: Unused,
+    SetExpirationTime: Unused,
+    ExpirationTime: Unused,
+    pub Dismissed: AddHandler,
+    RemoveDismissed: Unused,
+    pub Activated: AddHandler,
+    RemoveActivated: Unused,
+    pub Failed: AddHandler,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastNotification2 {
+    base: IInspectable,
+    pub SetTag: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+    Tag: Unused,
+    pub SetGroup: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastActivatedEventArgs {
+    base: IInspectable,
+    pub Arguments: unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IToastDismissedEventArgs {
+    base: IInspectable,
+    pub Reason: unsafe extern "system" fn(*mut c_void, *mut i32) -> HRESULT,
+}
+
+/// Only its name is needed.
+#[repr(C)]
+pub(super) struct IXmlDocument {
+    base: IInspectable,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IXmlDocumentIO {
+    base: IInspectable,
+    pub LoadXml: unsafe extern "system" fn(*mut c_void, *mut c_void) -> HRESULT,
+}
+
+#[repr(C)]
+#[allow(non_snake_case)]
+pub(super) struct IStream {
+    pub base: IUnknown_Vtbl,
+    Read: Unused,
+    Write: Unused,
+    pub Seek: unsafe extern "system" fn(*mut c_void, i64, u32, *mut u64) -> HRESULT,
+}
+
+pub(super) fn is_same(a: &GUID, b: &GUID) -> bool {
+    (a.data1, a.data2, a.data3, a.data4) == (b.data1, b.data2, b.data3, b.data4)
+}
+
+type CreateText = unsafe extern "system" fn(PCWSTR, u32, *mut *mut c_void) -> HRESULT;
+type DeleteText = unsafe extern "system" fn(*mut c_void) -> HRESULT;
+type ReadText = unsafe extern "system" fn(*mut c_void, *mut u32) -> PCWSTR;
+type GetFactory = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
+type Activate = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+
+/// The functions of the Windows Runtime. Loaded by hand: they aren't needed otherwise, and not every system that runs this has them.
+#[derive(Clone)]
+pub(super) struct Runtime {
+    create_text: CreateText,
+    delete_text: DeleteText,
+    read_text: ReadText,
+    get_factory: GetFactory,
+    activate: Activate,
+}
+
+/// A string of the Windows Runtime.
+pub(super) struct Text(pub(super) *mut c_void, DeleteText);
+
+impl Drop for Text {
+    fn drop(&mut self) {
+        // SAFETY: the string is ours.
+        unsafe { (self.1)(self.0) };
+    }
+}
+
+impl Runtime {
+    pub(super) fn load() -> Option<Self> {
+        // SAFETY: the functions have these types, and the library stays.
+        unsafe {
+            let library = LoadLibraryW(wide("combase.dll").as_ptr());
+            if library.is_null() {
+                return None;
+            }
+            let find = |name: &std::ffi::CStr| GetProcAddress(library, name.as_ptr().cast());
+            type Found = unsafe extern "system" fn() -> isize;
+            Some(Self {
+                create_text: std::mem::transmute::<Found, CreateText>(find(
+                    c"WindowsCreateString",
+                )?),
+                delete_text: std::mem::transmute::<Found, DeleteText>(find(
+                    c"WindowsDeleteString",
+                )?),
+                read_text: std::mem::transmute::<Found, ReadText>(find(
+                    c"WindowsGetStringRawBuffer",
+                )?),
+                get_factory: std::mem::transmute::<Found, GetFactory>(find(
+                    c"RoGetActivationFactory",
+                )?),
+                activate: std::mem::transmute::<Found, Activate>(find(c"RoActivateInstance")?),
+            })
+        }
+    }
+
+    pub(super) fn text(&self, text: &str) -> Option<Text> {
+        let text = wide(text);
+        let mut made = null_mut();
+        // SAFETY: a string that ends with zero, and its length without that.
+        let result =
+            unsafe { (self.create_text)(text.as_ptr(), text.len() as u32 - 1, &raw mut made) };
+        (result >= 0).then_some(Text(made, self.delete_text))
+    }
+
+    /// Reads a string that the system has given us, and frees it.
+    ///
+    /// # Safety
+    /// It must be one.
+    pub(super) unsafe fn take(&self, text: *mut c_void) -> String {
+        let text = Text(text, self.delete_text);
+        let mut len = 0;
+        // SAFETY: the characters live as long as the string. An empty one has some, too.
+        unsafe {
+            let start = (self.read_text)(text.0, &raw mut len);
+            String::from_utf16_lossy(std::slice::from_raw_parts(start, len as usize))
+        }
+    }
+
+    /// The object that stands for a class.
+    pub(super) fn factory<V: Interface>(&self, class: &str) -> Option<Com<V>> {
+        let class = self.text(class)?;
+        let mut object = null_mut();
+        // SAFETY: a success gives an object with the methods of `V`.
+        unsafe {
+            let result = (self.get_factory)(class.0, &V::ID, &raw mut object);
+            Com::from(result, object)
+        }
+    }
+
+    /// A new object.
+    pub(super) fn create(&self, class: &str) -> Option<Com<IUnknown_Vtbl>> {
+        let class = self.text(class)?;
+        let mut object = null_mut();
+        // SAFETY: as for `factory`.
+        unsafe {
+            let result = (self.activate)(class.0, &raw mut object);
+            Com::from(result, object)
+        }
+    }
+}
 
 /// Shows or hides the on-screen keyboard of tablets. Does nothing where there is none.
 pub(super) fn keyboard(window: HWND, show: bool) {
@@ -151,30 +414,10 @@ pub(super) fn keyboard(window: HWND, show: bool) {
 }
 
 fn try_keyboard(window: HWND, show: bool) -> Option<()> {
-    type CreateString = unsafe extern "system" fn(PCWSTR, u32, *mut *mut c_void) -> HRESULT;
-    type DeleteString = unsafe extern "system" fn(*mut c_void) -> HRESULT;
-    type GetFactory =
-        unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
-    let name = wide("Windows.UI.ViewManagement.InputPane");
-    // SAFETY: the functions have these types. Every object is checked before use, and freed.
+    let class = "Windows.UI.ViewManagement.InputPane";
+    let factory = Runtime::load()?.factory::<IInputPaneInterop>(class)?;
+    // SAFETY: a success gives an object, which is checked before use.
     unsafe {
-        // Loaded by hand: it isn't needed otherwise, and not every system that runs this has it.
-        let library = LoadLibraryW(wide("combase.dll").as_ptr());
-        if library.is_null() {
-            return None;
-        }
-        let find = |name: &std::ffi::CStr| GetProcAddress(library, name.as_ptr().cast());
-        let create: CreateString = std::mem::transmute(find(c"WindowsCreateString")?);
-        let delete: DeleteString = std::mem::transmute(find(c"WindowsDeleteString")?);
-        let get: GetFactory = std::mem::transmute(find(c"RoGetActivationFactory")?);
-        let mut class = null_mut();
-        if create(name.as_ptr(), name.len() as u32 - 1, &raw mut class) < 0 {
-            return None;
-        }
-        let mut object = null_mut();
-        let result = get(class, &INPUT_PANE_INTEROP, &raw mut object);
-        delete(class);
-        let factory = Com::<IInputPaneInterop>::from(result, object)?;
         let mut object = null_mut();
         let result = (factory.GetForWindow)(factory.this(), window, &INPUT_PANE_2, &raw mut object);
         let pane = Com::<IInputPane2>::from(result, object)?;

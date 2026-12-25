@@ -314,6 +314,83 @@ component main.Page {
   }
 }
 
+## fields for passwords hide them, and `secure` is stronger
+component Page {
+  property kind: InputKind
+  property shown: bool
+  state x = ""
+  Column {
+    TextInput(value: bind x, label: "a", input: .password)
+    TextInput(value: bind x, label: "b", input: .email)
+    TextInput(value: bind x, label: "c", input: kind)
+    TextInput(value: bind x, label: "d", input: kind, secure: false)
+    TextInput(value: bind x, label: "e", input: .new_password, when shown { set input = .text }, when hovered { set secure = false })
+    TextInput(value: bind x, label: "f", input: if shown { .number } else { .decimal })
+  }
+}
+=>
+component main.Page {
+  property @kind: InputKind
+  property @shown: bool
+  state @x: string = ""
+  block 0() {
+    Column root {
+      TextInput {
+        secure = true
+        label = "a"
+        value = @x deps {@x}
+        input = .password
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "b"
+        value = @x deps {@x}
+        input = .email
+        on change => Page.on_change
+      }
+      TextInput {
+        secure = match @kind {
+          .password | .new_password => true
+          _ => false
+        } deps {@kind}
+        label = "c"
+        value = @x deps {@x}
+        input = @kind deps {@kind}
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "d"
+        value = @x deps {@x}
+        input = @kind deps {@kind}
+        secure = false
+        on change => Page.on_change
+      }
+      TextInput {
+        secure = true
+        label = "e"
+        value = @x deps {@x}
+        input = .new_password
+        when @shown deps {@shown} {
+          secure = false
+        }
+        when @shown deps {@shown} {
+          input = .text
+        }
+        when hovered {
+          secure = false
+        }
+        on change => Page.on_change
+      }
+      TextInput {
+        label = "f"
+        value = @x deps {@x}
+        input = if @shown then .number else .decimal deps {@shown}
+        on change => Page.on_change
+      }
+    }
+  }
+}
+
 ## slots
 component Card {
   property title: View

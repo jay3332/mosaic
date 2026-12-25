@@ -120,8 +120,8 @@ pub(crate) struct Setting {
     pub isolates: bool,
     /// Views in it ask for its width: names for the components whose root it is.
     pub container: Option<String>,
-    /// The properties that `animate` moves. `None` is all that change.
-    pub moves: Option<Vec<&'static str>>,
+    /// The properties that `animate` moves.
+    pub moves: Vec<&'static str>,
     /// People press it, and it isn't a `<button>`.
     pub is_pressed: bool,
     /// Something in it can show its exit when it is gone, and is placed in it then.
@@ -257,6 +257,19 @@ pub(crate) fn add(
         } else {
             look.set("container", format!("{container}/inline-size"));
         }
+    } else if state.by_width && !state.is_empty && kind != NodeKind::Canvas {
+        look.set("contain", "inline-size");
+    }
+    // The style sheet would let the content count: `0%` is its height where nothing around has one, and it is the least height in a scroll.
+    if state.by_height && state.place.parent.has(Classes::COLUMN) {
+        look.set("flex-basis", "0px");
+        if state.limit(PropId::MinHeight).is_none() {
+            look.set("min-height", "0px");
+        }
+    }
+    // The lengths among its columns would count without this.
+    if state.by_width && kind == NodeKind::Grid {
+        look.set("contain-intrinsic-inline-size", "0px");
     }
     let selects = match state.test(PropId::Selectable) {
         Some(Test::True) => Some("text"),
@@ -485,15 +498,13 @@ fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
 /// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
 fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Option<&Expr>) {
     if let Some(motion) = state.text(PropId::Animate, Format::Motion) {
-        let all = match &setting.moves {
-            None => motion,
-            Some(names) if names.is_empty() => "none".into(),
-            Some(names) => {
-                let each = names.iter().map(|name| format!("{name} {motion}"));
-                each.collect::<Vec<_>>().join(",")
-            }
-        };
-        look.set("transition", all);
+        // `all` would also move what only a browser moves, what is inherited, and what the runtime writes: where a layer or the child of a `layout` is.
+        let each = setting.moves.iter().map(|name| format!("{name} {motion}"));
+        let all = each.collect::<Vec<_>>().join(",");
+        look.set(
+            "transition",
+            if all.is_empty() { "none".into() } else { all },
+        );
     }
     let Some(Val::Const(constant)) = state.get(PropId::Enter) else {
         return;
@@ -552,24 +563,4 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
         P::Color => &["color"],
         _ => &[],
     }
-}
-
-/// Whether a browser would move this from one value to the next, which `animate` doesn't do.
-pub(crate) const fn would_move(prop: PropId) -> bool {
-    use PropId as P;
-    matches!(
-        prop,
-        P::Fill
-            | P::Aspect
-            | P::Z
-            | P::Columns
-            | P::Font
-            | P::TransformOrigin
-            | P::MaxLines
-            | P::ColumnSpan
-            | P::RowSpan
-            | P::StrokeWidth
-            | P::CaretColor
-            | P::Data
-    )
 }

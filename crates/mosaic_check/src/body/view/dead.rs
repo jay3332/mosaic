@@ -1,4 +1,5 @@
-//! Rules that never do anything, because their condition can't hold or because others always win.
+//! Rules that never do anything, because their condition can't hold, because others always win or because their value is
+//! `none`.
 //!
 //! This looks at what is written in one place: the arguments of a call, or the body of a template. That something there wins
 //! over a template is what templates are for.
@@ -7,11 +8,11 @@ use std::sync::Arc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{StyleCond, Ty};
+use mosaic_ir::{Attr, ExprKind, StyleCond, Ty};
 
 use super::super::Body;
 use super::conditions::{Cond, clash, follows, has_error};
-use super::sheet::Own;
+use super::sheet::{Own, Sheet};
 use super::style::Ranked;
 
 /// What was written so far.
@@ -139,8 +140,11 @@ impl Body<'_, '_> {
         let mut keys = Vec::new();
         let mut rank = 0;
         let mut can_be_none = false;
-        for (at, attr) in ranked.since(&before.ranked) {
-            rank = at;
+        for (of, attr) in ranked.since(&before.ranked) {
+            if is_none(attr) {
+                return self.set_to_none(attr, name, at, whole);
+            }
+            rank = of;
             keys.push(Key::Node(attr.prop));
             can_be_none |= matches!(self.c.kind(attr.value.expr.ty), Ty::Optional(_));
         }
@@ -163,6 +167,37 @@ impl Body<'_, '_> {
             at,
             whole,
             can_be_none,
+        });
+    }
+
+    /// Reports a `set` to `none`. What is weaker counts then, as it does without the `set`.
+    fn set_to_none(&mut self, none: &Attr, name: Symbol, at: Span, whole: Span) {
+        let mut diagnostic = gives_nothing(none, at);
+        if diagnostic.fixes.is_empty() {
+            let whole = self.with_separators(whole);
+            diagnostic = diagnostic
+                .note(format!("for `none` in some cases, write the condition where the value is given: `{name}: if … {{ none }} else {{ … }}`"))
+                .fix(FixStatus::Likely, "leave it out", whole, "");
+        }
+        self.report(diagnostic);
+    }
+
+    /// Reports those of the [`nones`] of a call that one of its templates gives a value, and takes them out. `at` is where the
+    /// template is named. A template of a theme isn't meant, because the theme may not be around the call.
+    pub(super) fn none_over_template(
+        &mut self,
+        nones: &mut Vec<&Attr>,
+        template: &Sheet,
+        at: Span,
+    ) {
+        nones.retain(|none| {
+            let gives = |a: &Attr| a.prop == none.prop && !is_none(a);
+            let is_given = template.all().any(gives);
+            if is_given {
+                let why = format!("this gives `{}` a value, which counts", none.prop.name());
+                self.report(gives_nothing(none, none.value.expr.span).label(at, why));
+            }
+            !is_given
         });
     }
 
@@ -210,7 +245,7 @@ impl Body<'_, '_> {
                 },
             );
             diagnostic = if same_place {
-                let whole = self.with_space_before(one.whole);
+                let whole = self.with_separators(one.whole);
                 diagnostic.fix(FixStatus::Likely, "leave it out", whole, "")
             } else {
                 diagnostic.note(
@@ -237,13 +272,35 @@ impl Body<'_, '_> {
         })
     }
 
-    /// A place with the space that separates it from what stands before.
-    fn with_space_before(&self, span: Span) -> Span {
+    /// A `set` with what separates it from others: the space before it, and a `;` after it.
+    fn with_separators(&self, span: Span) -> Span {
         let text = &self.c.project.sources().file(span.file).text;
         let before = &text[..span.start as usize];
         let start = before.trim_end().len() as u32;
-        Span::new(span.file, start, span.end)
+        let has_end = text[span.end as usize..].starts_with(';');
+        Span::new(span.file, start, span.end + u32::from(has_end))
     }
+}
+
+/// What is said about a `none` without effect. `max_lines` has another value for what was meant, so that is the fix.
+fn gives_nothing(none: &Attr, at: Span) -> Diagnostic {
+    let message = "this never has an effect: a value that is `none` counts as not given";
+    let diagnostic = Diagnostic::warning("style.none", at, message);
+    if none.prop != PropId::MaxLines {
+        return diagnostic;
+    }
+    let title = "write `0`, which is any number of lines";
+    diagnostic.fix(FixStatus::Likely, title, none.value.expr.span, "0")
+}
+
+/// The arguments whose value is a `none` that is written out.
+pub(super) fn nones(arguments: &Sheet) -> Vec<&Attr> {
+    let all = arguments.attrs.iter();
+    all.filter(|attr| is_none(attr)).collect()
+}
+
+fn is_none(attr: &Attr) -> bool {
+    matches!(attr.value.expr.kind, ExprKind::None)
 }
 
 /// What [`Body::close_rule`] goes back to.

@@ -1,0 +1,26 @@
+component Urn {
+  event jade()
+  event cedar2?(pear: int)
+  computed pear2 = willow4<int>(0)
+  mount {
+    cedar2(pear2)
+  }
+}
+
+component App {
+  state quince4: string = ""
+  Scroll(enter: Transition(opacity: 0%, motion: motion.quick), axis: .both) {
+    for nut in ["", quince4] key nut {
+      Urn(on jade {}, on cedar2(eager2) => print(""))
+    }
+    TextField(label: "Remove", value: "", on change(nut2) => quince4 = nut2)
+  }
+}
+
+func willow4<Yard>(quince: Yard) -> Yard = quince
+
+test "script" {
+  let view = render App()
+  view.find(.text_field, "Remove").type("x1")
+}
+

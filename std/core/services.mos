@@ -232,7 +232,32 @@ export service clipboard {
 /// What somebody has asked `router` for.
 enum Wish { case push(path: string)  case replace(path: string)  case back(to: string?) }
 
+/// The place that a text means, seen from another place: what the address of a link means on a page of a browser.
+func place_of(text: string, from: string) -> string {
+  if text.starts_with("/") { return text }
+  let page = until("#", of: from)
+  if text == "" || text.starts_with("#") { return "$page$text" }
+  let path = until("?", of: page)
+  if text.starts_with("?") { return "$path$text" }
+  let way = until("?", of: until("#", of: text))
+  let before = path.split("/")
+  let names = before.slice(0, before.count - 1).concat(way.split("/"))
+  var parts: List<string> = []
+  for name in names {
+    if name == ".." && parts.count > 1 { parts.pop() }
+    if name != "." && name != ".." { parts.push(name) }
+  }
+  if names.last == "." || names.last == ".." { parts.push("") }
+  return "${parts.join("/")}${text.slice(way.count)}"
+}
+
+/// A text up to the first `mark`, or all of it.
+func until(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
+
 /// Which screen of the app is shown.
+///
+/// A place is a text such as `/notes/17?sort=date#end`. One that doesn't begin with `/` is relative to the current place, as the address of a link is in a
+/// browser: `?sort=name` keeps the path, `#top` also keeps what is behind the `?`, and `18` takes the place of the last part.
 ///
 /// `push`, `replace` and `back` are wishes. They come true when the code that called them has ended, in the order of the calls and before the next frame. So
 /// `path` and what `Router` shows always change together, and a function that reads `path` right after `push` gets the old place. So does a test, until it
@@ -258,10 +283,15 @@ export service router {
   watch wishes {
     for wish in wishes {
       match wish {
-        case push(path) => if path != self.path { history.push(path) }
-        case replace(path) => history = history.slice(0, history.count - 1).concat([path])
+        case push(path) {
+          let place = place_of(path, from: self.path)
+          if place != self.path { history.push(place) }
+        }
+        case replace(path) =>
+          history = history.slice(0, history.count - 1).concat([place_of(path, from: self.path)])
         case back(to) {
-          if let place = to {
+          if let path = to {
+            let place = place_of(path, from: self.path)
             var i = history.count - 1
             while i >= 0 && history[i] != place { i -= 1 }
             history = if i >= 0 { history.slice(0, i + 1) } else { [place] }

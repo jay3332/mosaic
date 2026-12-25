@@ -1,0 +1,5 @@
+# What the tests write beside `node_modules`.
+*
+!.gitignore
+!package.json
+!package-lock.json

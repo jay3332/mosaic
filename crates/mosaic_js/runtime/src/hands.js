@@ -50,6 +50,7 @@ export const rest = () => {
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
       scrolls = all.filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY));
     checkSizes(measured);
+    const isMoved = all.filter(el => el._arrange?.()).length;
     [globalThis, ...scrolls].forEach(el => el.dispatchEvent(new Event('resize')));
     placeLayers();
     scrolls.forEach(el => {
@@ -58,7 +59,7 @@ export const rest = () => {
       if (el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
-    if (sizes === old
+    if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
     ) return document.activeElement === document.body || tabGoesOnAt(document.activeElement);
     old = sizes;
@@ -426,9 +427,16 @@ export const elementAt = (x, y, from) => (document.elementFromPoint ? document.e
   const r = n.getBoundingClientRect?.();
   return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 })) || document.documentElement;
+/** Whether a view that is still shown is somewhere else than at a point. */
+export const hasMovedAway = (el, [x, y]) => {
+  const { left, right, top, bottom } = el.getBoundingClientRect();
+  return el.isConnected && left < right && top < bottom && !(x >= left && x < right && y >= top && y < bottom);
+};
+/** Something that the mouse was on before can be smaller without it, and then the view moves. The mouse goes after it, as that of a person does. */
 export const hoverOver = el => {
-  const at = reach(el);
+  let at = reach(el);
   moveTo(at);
+  for (let i = 0; i < 3 && hasMovedAway(el, at); i++) moveTo(at = reach(el));
   return at;
 };
 export const pressAt = at => {

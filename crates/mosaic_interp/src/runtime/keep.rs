@@ -12,6 +12,7 @@ use mosaic_ir::{BlockId, CellId, CellKind, CompKind, FuncId};
 use mosaic_scene::Point;
 
 use super::Runtime;
+use super::windows::Window;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::instance::Scope;
@@ -121,10 +122,8 @@ impl Runtime {
         let (mut focus, mut scrolled) = (None, Vec::new());
         for window in self.windows().collect::<Vec<_>>() {
             let state = &self.windows[window as usize];
+            focus = self.focus_in(state).or(focus);
             for view in state.nodes.iter().flatten() {
-                if state.scene.focused() == Some(view.id) {
-                    focus = self.node_path(view);
-                }
                 if let Some((at, ..)) = state.scene.scroll_state(view.id)
                     && at != Point::default()
                     && let Some(path) = self.node_path(view)
@@ -386,12 +385,23 @@ impl Runtime {
         data.to_value(&mut cx, ty)
     }
 
+    /// The path of the view that has the focus in a window.
+    pub(super) fn focus_in(&self, window: &Window) -> Option<String> {
+        let focused = window.scene.focused()?;
+        let mut views = window.nodes.iter().flatten();
+        self.node_path(views.find(|view| view.id == focused)?)
+    }
+
     /// Gives views the focus and the scroll offsets that they had. They must have been laid out.
     pub(crate) fn keep_places(&mut self, snapshot: &Snapshot) {
         if snapshot.focus.is_none() && snapshot.scrolled.is_empty() {
             return;
         }
         for window in self.windows().collect::<Vec<_>>() {
+            // Each window has a focus of its own, which a snapshot doesn't tell apart.
+            let of_app = self.windows[window as usize].of_app;
+            let seat = of_app.and_then(|at| self.seat_of(at));
+            let focus = seat.map_or(&snapshot.focus, |seat| &seat.focus).clone();
             let views: Vec<_> = self.windows[window as usize]
                 .nodes
                 .iter()
@@ -406,7 +416,7 @@ impl Runtime {
                 if let Some((_, at)) = snapshot.scrolled.iter().find(|(p, _)| *p == path) {
                     scene.scroll_to(view.id, *at);
                 }
-                if snapshot.focus.as_ref() == Some(&path) {
+                if focus.as_ref() == Some(&path) {
                     scene.focus(Some(view.id), false);
                 }
             }

@@ -328,3 +328,9 @@ func f(then: int, unless: bool, step: int, until: int, rows: int) {
   break
   rows = 1
 }
+---
+const a = 18446744073709551615px + 1e20px + 99999999999999999999.0px
+---
+component A { self.B(1)
+ self.B
+ selfish.B { } }

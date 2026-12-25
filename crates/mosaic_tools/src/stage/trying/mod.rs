@@ -17,7 +17,7 @@ use mosaic_live::{
 };
 use mosaic_scene::Size;
 
-use self::changes::called;
+pub(crate) use self::changes::{called, parts};
 use super::seen::ALL;
 use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree};
 use crate::live::{act_of, named};
@@ -154,6 +154,19 @@ impl Attempt {
         let around = stage.play().around.clone();
         let attempt = Self::with(stage, None, ALL, Some(around));
         attempt.expect("a stage always answers")
+    }
+}
+
+impl Stage {
+    /// Why an action can't be done now, as far as that is known before: in the words of an [`Attempt`], and without beginning one.
+    pub(crate) fn refusal(&mut self, action: &Action) -> Option<String> {
+        let mut moment = self.answer(&Question {
+            look: Some(ALL),
+            find: Found::names(action),
+            ..Question::default()
+        });
+        let found = Found::of(action, std::mem::take(&mut moment.found));
+        refusal::before(action, &found, &Seen::of(moment, &Notes::default()))
     }
 }
 

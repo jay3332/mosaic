@@ -142,6 +142,8 @@ export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((na
 
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {
+  // What is there when a page opens is read with everything else.
+  if (!top._root) return;
   const how = urgent ? 'assertive' : 'polite', id = 'say-' + how;
   if (!document.getElementById(id)) document.body.insertAdjacentHTML('beforeend', `<div id=${id} class=away aria-live=${how}></div>`);
   const line = document.getElementById(id).appendChild(document.createElement('p'));

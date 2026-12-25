@@ -249,7 +249,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// Everything that is different between two moments of a view, but for its place.
-fn parts(was: &Line, is: &Line) -> Vec<Part> {
+pub fn parts(was: &Line, is: &Line) -> Vec<Part> {
     let mut parts = Vec::new();
     let mut add = |name, from: String, to: String| {
         if from != to {

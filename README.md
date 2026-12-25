@@ -52,7 +52,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Seeing without a window | **Works.** `mosaic render` makes a picture, `mosaic tree` writes what is on the screen as text, and `mosaic try` uses the program and says what changed. All of them also take a program that runs in a window or in a terminal, which `mosaic apps` lists with its number |
 | Tests | **Works.** `mosaic test` runs the tests of a program, on a screen that nobody sees and with a clock that waits for nothing |
 | Looking things up | **Works.** `mosaic docs`, `outline`, `icons` and `explain` |
-| Editors | **Works.** Colors for VS Code, Neovim, Helix, Zed and Sublime Text, and a language server, `mosaic lsp` |
+| Editors | **Works.** Colors for VS Code, Neovim, Helix, Zed and Sublime Text, and a language server, `mosaic lsp`. VS Code also shows a program beside its source while it is written |
 | Coding agents | **Works.** A server, `mosaic mcp`, [skills](skills), and `mosaic tree`, `render` and `try` to see what they made |
 | Packages | **Works.** They come from Git repositories |
 | Language | **Done.** [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |

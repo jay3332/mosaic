@@ -278,3 +278,74 @@ fn arrow_keys_go_on_to_the_next_line() {
         (10, Affinity::Downstream, 1)
     );
 }
+
+/// Positions of the caret on the way to one side, until it doesn't get any further.
+fn path(p: &Paragraph, from: usize, right: bool) -> Vec<usize> {
+    let mut at = Cursor::new(from);
+    let mut out = vec![from];
+    while out.len() < 30 {
+        let next = if right { p.right(at) } else { p.left(at) };
+        let back = p.line_of(next) == p.line_of(at)
+            && (caret_x(p, next) - caret_x(p, at)) * if right { 1.0 } else { -1.0 } < -0.01;
+        if back || next == at {
+            break;
+        }
+        at = next;
+        out.push(at.index);
+    }
+    out
+}
+
+#[test]
+fn arrow_keys_do_not_skip_the_start_of_a_line() {
+    let mut db = FontDb::bundled();
+    // The space after "ab" hangs, so the caret at both of its sides is at the edge.
+    let p = laid_out(&mut db, "ab cd", 20.0);
+    assert_eq!(p.lines().len(), 2);
+    assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 4, 5]);
+    assert_eq!(path(&p, 5, false), [5, 4, 3, 2, 1, 0]);
+    // Several of them are passed one by one.
+    let p = laid_out(&mut db, "ab   cd", 20.0);
+    assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(path(&p, 7, false), [7, 6, 5, 4, 3, 2, 1, 0]);
+}
+
+#[test]
+#[cfg(feature = "shaping")]
+fn arrow_keys_in_wrapped_lines_with_both_directions() {
+    let mut db = many();
+    let mut wrapped = |text: &str, first: usize| {
+        let one = laid_out(&mut db, text, 1000.0);
+        let start = text.chars().take(first).collect::<String>();
+        let width = laid_out(&mut db, start.trim_end(), 1000.0).size().width;
+        assert!(width < one.size().width);
+        let p = laid_out(&mut db, text, width + 0.5);
+        let starts: Vec<usize> = p.lines().iter().map(|l| l.range().start).collect();
+        assert_eq!(starts, [0, first], "{text:?}");
+        p
+    };
+    // Seen as "ab בא " and "12". The space at the end belongs to the line, not to the Hebrew word.
+    let p = wrapped("ab אב 12", 6);
+    assert_eq!(path(&p, 8, false), [8, 7, 6, 5, 4, 5, 2, 1, 0]);
+    assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 4, 3, 6, 7, 8]);
+    // Seen as " ab בא" and "12". The space at the end is on the left. From there the caret comes to the right side of the
+    // number, which is its end.
+    let p = wrapped("אב ab 12", 6);
+    assert_eq!(path(&p, 0, false), [0, 1, 2, 3, 4, 3, 6, 8, 7, 6]);
+    assert_eq!(path(&p, 6, true), [6, 7, 8, 6, 5, 4, 5, 2, 1, 0]);
+    // Seen as "ab ־בא" and "דג". What is seen at the end of the first line isn't what the second one starts with.
+    let p = wrapped("ab אב־גד", 6);
+    assert_eq!(path(&p, 0, true), [0, 1, 2, 3, 5, 4, 3, 8, 7, 6]);
+    assert_eq!(path(&p, 6, false), [6, 7, 8, 3, 4, 5, 6, 2, 1, 0]);
+}
+
+/// An empty line has the direction of the layout, but between lines in Hebrew the caret goes on over it.
+#[test]
+#[cfg(feature = "shaping")]
+fn arrow_keys_go_on_over_an_empty_line() {
+    let mut db = many();
+    let p = laid_out(&mut db, "אב\n\nגד", 500.0);
+    assert_eq!(path(&p, 0, false), [0, 1, 2, 3, 4, 5, 6]);
+    let p = laid_out(&mut db, "ab\n\ncd", 500.0);
+    assert_eq!(path(&p, 6, false), [6, 5, 4, 3, 2, 1, 0]);
+}

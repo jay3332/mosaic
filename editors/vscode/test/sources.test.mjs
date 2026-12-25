@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { message, page } from '../src/page.ts';
+import { page } from '../src/page.ts';
 import { findProgram } from '../src/program.ts';
 
 let root;
@@ -60,13 +60,12 @@ test('.exe is added on Windows', () => {
   assert.equal(find('mosaic.exe', { path: ['win'], windows: true }), 'win/mosaic.exe');
 });
 
-test('the panel may only show the address of the server', () => {
-  const html = page('http://127.0.0.1:4100/p?a=1&b="2"', 'N');
-  assert.match(html, /frame-src http:\/\/127\.0\.0\.1:4100;/);
-  assert.match(html, /<iframe src="http:\/\/127\.0\.0\.1:4100\/p\?a=1&#38;b=&#34;2&#34;"/);
-  assert.match(html, /default-src 'none'/);
-});
-
-test('messages are text', () => {
-  assert.match(message('<b>&</b>', 'N'), /<p>&#60;b&#62;&#38;&#60;\/b&#62;<\/p>/);
+test('the page of the panel loads its own files and nothing else', () => {
+  const html = page({ script: 'https://a/panel.js?a=1&b="2"', style: 'https://a/panel.css', module: 'https://a/<show>.wasm', all: "'self' https://*.a" }, 'N');
+  const [, rules] = /Content-Security-Policy" content="([^"]*)"/.exec(html);
+  assert.equal(rules.replaceAll('&#39;', "'"), "default-src 'none'; script-src 'nonce-N' 'wasm-unsafe-eval'; style-src 'nonce-N'; connect-src 'self' https://*.a; worker-src blob:");
+  assert.match(html, /<script type="module" nonce="N" src="https:\/\/a\/panel\.js\?a=1&#38;b=&#34;2&#34;">/);
+  assert.match(html, /data-module="https:\/\/a\/&#60;show&#62;\.wasm"/);
+  // Neither has a nonce, so neither would work.
+  assert.doesNotMatch(html, / on\w+=| style=/);
 });

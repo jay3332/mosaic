@@ -285,7 +285,7 @@ export const clicksOf = e => {
 export const onWheel = (el, f) => el.addEventListener('wheel', e => {
   if (reached(e.target).find(n => n === el || n._wheels || canScroll(n, e.deltaX, e.deltaY)) !== el) return;
   e.preventDefault();
-  const unit = [1, 20, innerHeight][e.deltaMode];
+  const unit = [1, 100 / 3, innerHeight][e.deltaMode];
   turn(f, { $delta: { $x: e.deltaX * unit * (isMirrored(el) ? -1 : 1), $y: e.deltaY * unit }, $modifiers: modifiers(e) });
 }, { passive: false }, el._wheels = true);
 export const canScroll = (n, x, y) => {

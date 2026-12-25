@@ -16,6 +16,8 @@ import { Compiler } from './index.js';
  * @property {boolean} [stuck] It didn't answer for some seconds, and was ended.
  * @property {string} [open] An address that it wants to open. The page decides.
  * @property {string} [title] What it calls its window.
+ * @property {{ service: string, by: string | null }[]} [stand_ins] What is played now, for a program that is shown with `stage`.
+ * @property {string[]} [unanswered] What nobody has answered: `GET https://example.com/people`.
  */
 
 /** Every second a program is asked whether it is still there. After so many questions without an answer it is ended. */
@@ -44,20 +46,23 @@ export class Stage {
   #unanswered = 0;
   #clock;
   #sizes;
+  #zoom = 1;
 
   /**
    * @param {HTMLElement} place The canvas fills it. Its size is that of the program's window.
    * @param {object} [options]
    * @param {(said: Said) => void} [options.heard]
    * @param {string | URL} [options.address] Where the module is: `show.wasm` next to the page, if nothing is said.
+   * @param {WebAssembly.Module} [options.module] The module itself, if the page has it already.
+   * @param {() => Worker} [options.thread] Makes a thread out of `player.js`, for pages that can't load it as a file.
    * @param {(bytes: number) => void} [options.progress] As for `start`.
    * @throws {Error} if this browser can't paint on another thread, before anything is in the page.
    */
-  constructor(place, { heard = () => {}, address = new URL('../show.wasm', import.meta.url), progress } = {}) {
+  constructor(place, { heard = () => {}, address = new URL('../show.wasm', import.meta.url), module, thread = () => new Worker(new URL('player.js', import.meta.url), { type: 'module', name: 'program' }), progress } = {}) {
     if (!HTMLCanvasElement.prototype.transferControlToOffscreen) throw Error("this browser can't paint on another thread");
     this.#place = place;
     this.#heard = heard;
-    this.#options = { address, progress };
+    this.#options = { address, thread };
     const field = this.#field;
     Object.assign(field.style, { position: 'absolute', opacity: '0', border: '0', padding: '0', resize: 'none', pointerEvents: 'none', overflow: 'hidden', width: '1px', height: '1em' });
     field.ariaLabel = 'The program. Press Escape and then Tab to leave it';
@@ -66,7 +71,7 @@ export class Stage {
     if (getComputedStyle(place).position === 'static') place.style.position = 'relative';
     place.append(field);
     this.#listen();
-    this.#player = new Compiler({ address, progress, worker: () => this.#open() });
+    this.#player = new Compiler({ address, module, progress, worker: () => this.#open() });
     this.#sizes = new ResizeObserver(() => this.#resized());
     this.#sizes.observe(place);
     this.#clock = setInterval(() => this.#ask(), 1000);
@@ -75,15 +80,14 @@ export class Stage {
   /**
    * Shows a program, or goes on with its changed text: state stays where it still fits. `undefined` if there is a newer question.
    * @param {import('./index.js').Files} files
-   * @param {{ component?: string, dark?: boolean }} [options] `component`: one of them, in place of the `app`; without one
-   *   it is the component from before, or the last one. `dark`: how the program looks. Another look begins anew.
+   * @param {import('./index.js').Showing} [options] What is said about the size and the person here takes the place of what the browser says.
    */
-  async show(files, { component, dark } = {}) {
-    const { width, height } = this.#place.getBoundingClientRect();
+  async show(files, options = {}) {
     const answer = await this.#player.show(files, {
-      component, dark, width, height, scale: devicePixelRatio,
+      ...this.#size(),
       reduced_motion: matchMedia('(prefers-reduced-motion: reduce)').matches,
       language: navigator.language,
+      ...options,
     });
     if (answer?.ok) {
       this.#isShown = true;
@@ -92,6 +96,30 @@ export class Stage {
       this.#resized();
     }
     return answer;
+  }
+
+  /**
+   * The view at a place of the program, in px, or without one the view that has the focus. `undefined` if there is none, if nothing is shown, or if
+   * there is a newer question.
+   * @param {number} [x] @param {number} [y]
+   * @returns {Promise<import('./index.js').View | undefined>}
+   */
+  async at(x, y) {
+    if (!this.#isShown) return;
+    try {
+      const answer = await this.#player.at(x, y);
+      if (answer?.file) return /** @type {import('./index.js').View} */ (answer);
+    } catch {} // It has stopped meanwhile, which `heard` says.
+  }
+
+  /** How large the page shows the program: 0.5 for half as large. Whoever changes the size of the element with `transform` says it here, so that everything stays sharp and under the pointer. */
+  get zoom() {
+    return this.#zoom;
+  }
+  set zoom(zoom) {
+    if (zoom === this.#zoom) return;
+    this.#zoom = zoom;
+    this.#resized();
   }
 
   /**
@@ -145,7 +173,7 @@ export class Stage {
     this.#canvas?.remove();
     this.#canvas = canvas;
     this.#place.prepend(canvas);
-    const thread = this.#thread = new Worker(new URL('player.js', import.meta.url), { type: 'module', name: 'program' });
+    const thread = this.#thread = this.#options.thread();
     const offscreen = canvas.transferControlToOffscreen();
     thread.postMessage({ canvas: offscreen }, [offscreen]);
     thread.addEventListener('message', ({ data }) => {
@@ -196,9 +224,15 @@ export class Stage {
     field.setSelectionRange(Math.min(from, to), Math.max(from, to), from > to ? 'backward' : 'forward');
   }
 
+  /** Of the window of the program in px, and how many pixels of the display each has. */
+  #size() {
+    const { width, height } = this.#place.getBoundingClientRect(), zoom = this.#zoom;
+    return { width: width / zoom, height: height / zoom, scale: devicePixelRatio * zoom };
+  }
+
   #resized() {
-    const { width, height } = this.#place.getBoundingClientRect();
-    if (width && height) this.#send({ event: 'resize', width, height, scale: devicePixelRatio });
+    const size = this.#size();
+    if (size.width && size.height) this.#send({ event: 'resize', ...size });
   }
 
   /** @param {any[]} events */
@@ -210,8 +244,8 @@ export class Stage {
     const place = this.#place, field = this.#field;
     /** @param {any} event */
     const at = event => {
-      const box = place.getBoundingClientRect();
-      return { time: performance.now(), x: event.clientX - box.left, y: event.clientY - box.top, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey };
+      const box = place.getBoundingClientRect(), zoom = this.#zoom;
+      return { time: performance.now(), x: (event.clientX - box.left) / zoom, y: (event.clientY - box.top) / zoom, shift: event.shiftKey, control: event.ctrlKey, alt: event.altKey, meta: event.metaKey };
     };
     for (const name of /** @type {const} */ (['down', 'move', 'up', 'cancel', 'leave'])) {
       place.addEventListener(`pointer${name}`, event => {

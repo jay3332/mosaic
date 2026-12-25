@@ -172,8 +172,8 @@ fn bundled_fonts() -> mosaic_text::FontDb {
     }
 }
 
-/// Shows a message of the system on another thread.
-#[cfg(any(feature = "desktop", feature = "terminal"))]
+/// Shows a message of the system on another thread, for programs in a terminal.
+#[cfg(feature = "terminal")]
 fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
     // SAFETY: the program has a C string there.
     let app = with(|rt| unsafe { crate::abi::c_text(rt.app.title) });
