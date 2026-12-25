@@ -266,6 +266,11 @@ impl<'a> Body<'_, 'a> {
             && takes.is_some_and(|t| t.get(var.local.0 as usize) == Some(&Takes::Component))
     }
 
+    /// Whether the code is what a `given` says.
+    pub(super) fn is_in_given(&self) -> bool {
+        self.stating == Some(Stating::Given)
+    }
+
     /// The component that states and turns belong to, as far as it is known here.
     fn asked_component(&self) -> CompId {
         match self.stating {

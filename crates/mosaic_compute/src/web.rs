@@ -1,6 +1,7 @@
 //! Browsers: `web/compute.js` does everything with WebGPU or WebGL 2.
 
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use crate::Shader;
 use crate::card::{Answer, Buffer, Card, Program, Run, Ticket, Trouble};
@@ -176,9 +177,11 @@ impl Card for Web {
             WAITING => Ok(None),
             DONE => {
                 let (stopped, time) = (mc_stopped(), mc_time() * 1e6);
-                let mut words = vec![0; mc_count()];
-                // SAFETY: there is room for what the page counted.
-                unsafe { mc_take(words.as_mut_ptr()) };
+                let mut words: Rc<[u32]> = std::iter::repeat_n(0, mc_count()).collect();
+                if let Some(words) = Rc::get_mut(&mut words) {
+                    // SAFETY: there is room for what the page counted.
+                    unsafe { mc_take(words.as_mut_ptr()) };
+                }
                 Ok(Some(Answer {
                     stopped: (stopped >= 0.0).then_some(stopped as usize),
                     words,

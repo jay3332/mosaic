@@ -13,11 +13,11 @@ use crate::checker::Checker;
 use crate::hash::{Map, Set};
 
 /// Where the name of a control can come from.
-#[derive(Clone, Default, Debug)]
+#[derive(Clone, PartialEq, Default, Debug)]
 struct Name {
     /// There is something that is or can be a name.
     has_one: bool,
-    /// Properties of the component that have it.
+    /// Properties of the component that have it, in order.
     props: Vec<CellId>,
 }
 
@@ -28,7 +28,11 @@ impl Name {
     };
     fn add(&mut self, other: Self) {
         self.has_one |= other.has_one;
-        self.props.extend(other.props);
+        for prop in other.props {
+            if let Err(at) = self.props.binary_search(&prop) {
+                self.props.insert(at, prop);
+            }
+        }
     }
     fn is_empty(&self) -> bool {
         !self.has_one && self.props.is_empty()
@@ -38,10 +42,17 @@ impl Name {
 /// What users of a component see of its names.
 #[derive(Clone, Default, Debug)]
 struct Seen {
-    /// The names of controls that can be its root view.
+    /// The different names of controls that can be its root view.
     roots: Vec<Name>,
     /// All text in it.
     text: Name,
+}
+
+/// Adds a name if it isn't there. Components that show the same one in two ways would double the names with each step.
+fn add_new(names: &mut Vec<Name>, name: Name) {
+    if !names.contains(&name) {
+        names.push(name);
+    }
 }
 
 /// The names in all components.
@@ -187,12 +198,13 @@ impl Names<'_> {
                 View::Node(node) => {
                     if is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers) {
                         let name = self.node(comp, node);
-                        seen.roots.push(name);
+                        add_new(&mut seen.roots, name);
                     }
                 }
                 View::Comp(usage) => {
-                    let names = self.controls(comp, usage);
-                    seen.roots.extend(names);
+                    for name in self.controls(comp, usage) {
+                        add_new(&mut seen.roots, name);
+                    }
                 }
                 _ => {}
             }
@@ -218,10 +230,11 @@ impl Names<'_> {
         }
         let mut names = Vec::new();
         for root in &inner.roots {
-            names.push(match &label {
+            let name = match &label {
                 Some(label) => label.clone(),
                 None => self.given(around, usage, root),
-            });
+            };
+            add_new(&mut names, name);
         }
         if is_one && names.is_empty() {
             names.push(match label {

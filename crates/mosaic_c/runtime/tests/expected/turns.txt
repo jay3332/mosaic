@@ -70,6 +70,13 @@ what still works after a component is gone
   dropped the provider 3
   dropped 0
   dropped the provider 0
+a value that is read before others hear of its change
+  shows 10800
+  reads 20800
+  shows 20800
+  shows 30800
+  dropped 0
+  dropped the provider 2
 changes behind the pass
   watch 1
   shows 1 1
