@@ -1,17 +1,82 @@
 # Corrections for chapters 9 and 10
 Status: working
 Updated: 2026-12-25 14:50 UTC
-Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call}.rs`, `codes/style.rs`, `tests/cases/style.txt`, and this report
+Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
 
-It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, which has the 91 findings about chapters 9 and 10. This branch corrects 17 of them: those whose cure is a sentence in these two chapters, and one warning in the checker.
+It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, whose [`chapter-9-10.md`](../findings/chapter-9-10.md) has 91 findings about chapters 9 and 10. My list had 34 of them: 24 about sentences and 10 messages of the parser. This branch corrects 17. The other 17 are in files that somebody else is correcting now. I left those alone, and what I know about them is under *For others*.
 
 ## Done
-The sentences are written for 9-10.38, 39, 47, 58 to 64, 67, 72 to 74 and 76 to 78. The warning `style.none` (9-10.38) is written and not compiled yet.
+
+One finding needed code:
+
+| Finding | What changed |
+| --- | --- |
+| 9-10.38 | A `set max_lines = none` never did anything, and nothing said so. Now there is the warning `style.none`. It also comes for an argument `none` when a template of the same call gives a value. Chapter 10 says that `none` counts as not given, and that it is a value like any other for what a component declares itself |
+
+In the other 16 the program is right and the text was wrong or silent:
+
+| Finding | What the text says now |
+| --- | --- |
+| 9-10.39 | What a template for `View` sets is always the universal argument, also if the component takes a property of that name for itself. The algorithm "Value of a property" and `language.md` follow that |
+| 9-10.47 | `animate` makes a change of place gradual when siblings came, went or changed their order. If one only changes its size, the others move at once. Also in `language.md` and the guide |
+| 9-10.58 | Of several views with one `shared` name that a single statement removes, the last one in the order of the tree is linked |
+| 9-10.59 | With reduced motion, the offsets, `scale`, `rotate` and `collapse` of a transition are left out |
+| 9-10.60 | `Insets`, `Corners` and `Border` are in the table of what changes gradually |
+| 9-10.61 | The delay of an `enter` that repeats counts only before the first run |
+| 9-10.62 | Chapters 8 and 9 had an order of removing of their own. They refer to chapter 14 now, which has the one that programs follow |
+| 9-10.63 | In a lazy column, the items before and after one that is held stay too. All of them go when other items are made or removed |
+| 9-10.64 | Without a vertical `Scroll`, a lazy column goes by the window. Two paragraphs that said the same thing are one |
+| 9-10.67 | If a theme uses several templates for a component, all count, and the last one is the strongest |
+| 9-10.72 | A value that contains a token is no literal value |
+| 9-10.73 | `opacity`, `scale`, `rotate` and `blur` don't reach a `Layer` that is written inside |
+| 9-10.74 | Appendix B says that `hover_only` and `modal` decide whether a layer and its scrim are shown |
+| 9-10.76 | The body of a function or lambda whose result is a `View` is a view block |
+| 9-10.77 | `view.statement` names `let … else` |
+| 9-10.78 | `Router` is in the table of built-in views, and like `Span` it takes no universal arguments |
+
+Three sentences differ from what the findings proposed, because programs showed something more exact:
+
+- 9-10.58: "The last one in the order of the tree" isn't always right. If two events in one frame remove the second view and then the first one, the first one is linked. So the sentence speaks of one statement.
+- 9-10.63: Scrolling alone doesn't remove what was held. It stays until the list needs other items: in my program it was still there after 114px.
+- 9-10.64: That an item has to be exactly one view for `lazy` to work isn't in the text, because it is a mistake of its own (9-10.15).
 
 ## How it was tested
-Not yet.
+
+Before any change, I ran the commands of all 34 findings with the command that GitHub built from `ab4539ea`. All 34 happen as described.
+
+| | |
+| --- | --- |
+| The warning | A case in `tests/cases/style.txt`, "`none` where a weaker value counts", with four `none`s that do nothing and five that are right |
+| 9-10.38, 39, 67 | Three new tests in `mosaic_interp/tests/components/looks.rs`: `values_that_are_none`, `templates_for_any_view`, `several_templates_of_a_theme`. They hold the program to the new sentences. The program was right already, so they don't fail without this branch |
+| 9-10.47, 58, 59, 61, 63, 64 | Tests of the scene have wanted this for longer: `neighbors_that_grow`, `several_with_one_name`, `less_motion`, `moving_forever`, `items_stay_while_they_are_needed`, `without_a_scroll_the_window_counts` |
+| The specification | `make check` in `spec/`, with Typst: 628 of 628 files accepted, 75 examples, 39 scenarios with 0 wrong, 3000 layouts with 0 that differ, appendices B and C up to date, and no problem with references |
+
+The tests of `mosaic_check` and of what uses it are running on GitHub.
 
 ## Questions
+
 None.
 
 ## For others
+
+**The 17 findings of my list that I left.** All of them still happen in `ab4539ea`. What `chapter-9-10.md` proposes for them seems right to me, but I have tried none of it. This says where in the code I would begin:
+
+| Findings | In files of | Where |
+| --- | --- | --- |
+| 9-10.51 | the parser | `separator` in `recover.rs`, after an argument with a name. `Avatar(name letter.from)` has to keep its message about the comma |
+| 9-10.53 | the parser and the checker | `claim_strays` in `foreign/block.rs`: the fix is only likely, and takes the `;` with it. That `use` names a theme is known in `used` of the checker's `templates.rs` |
+| 9-10.54 | the parser | `arg` in `args.rs` |
+| 9-10.55, 9-10.57 | the parser | `stray_arg` in `foreign/block.rs` |
+| 9-10.56 | the parser | `template` in `style.rs`, at the colon |
+| 9-10.81, 9-10.83, 9-10.85, 9-10.91 | the parser | 9-10.83 can go through `read_as`, and 9-10.85 can use `opposite` in `foreign/uses.rs`, which makes `!hovered` of `hovered` |
+| 9-10.71 | the parser | Only a sentence, in "Literals" of chapter 10 |
+| 9-10.36, 9-10.46, 9-10.68, 9-10.69 | the themes in the checker | Sentences for chapter 10. 9-10.36 also needs a second place in its message |
+| 9-10.45 | the layers of the scene | Only a sentence, in chapter 9 and in `language.md` |
+| 9-10.65 | `compare.rs` of the interpreter | Only a sentence, in chapter 9 |
+
+**A line in the library:** `std/ui/views.mos`, line 124, says of `animate` that it is for "size, place and look". By 9-10.47 it should say when the place counts.
+
+**Two branches change the same lines of the text as this one.** Nothing contradicts, so both sides can stay:
+
+- `local/moments-2`: in `language.md` the row *Motion* (its `Motions`, and my "its place when siblings come, go or change their order"), in chapter 9 the paragraph about `shared`, and in appendix B the explanation of "Affects".
+- `local/space`: in chapter 9 the two new rows `Router` and `Scene3D`, and the sentence about universal arguments, which needs both: views with a box in the window, but not `Router`.
