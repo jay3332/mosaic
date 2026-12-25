@@ -1,8 +1,8 @@
 //! What the examples of `mosaic_gpu`, `mosaic_3d` and `mosaic_compute` measure with.
 //!
 //! The clock on the wall also counts the way to a card and back, and every pause that the system makes. What a card does is timed by the card itself
-//! where the driver has a way to ask for that: [`Timer`]. Other programs that use the card at the same time still make everything slower, so [`Watch`] says
-//! whether there were any.
+//! where the driver has a way to ask for that: [`Timer`]. It doesn't count what the card does for other programs, but these still change how fast it is and
+//! how much memory is left, so [`Watch`] says what there was.
 // Each of them needs only a part.
 #![allow(dead_code, unused_imports)]
 
@@ -39,6 +39,10 @@ impl Samples {
 
     pub fn least(&self) -> f64 {
         self.at(0.0)
+    }
+
+    pub fn most(&self) -> f64 {
+        self.at(1.0)
     }
 
     pub fn middle(&self) -> f64 {
@@ -214,8 +218,9 @@ mod timer {
 /// What `nvidia-smi` saw.
 #[derive(Default)]
 struct Seen {
-    /// Megahertz, the generation of the link to the card, which is the slower the lower it is, and the state of the card, where P0 is the fastest.
-    clocks: Vec<(Instant, f64, f64, String)>,
+    /// Megahertz, the generation of the link to the card, which is the slower the lower it is, megabytes that nobody uses, and the state of the card,
+    /// where P0 is the fastest.
+    clocks: Vec<(Instant, [f64; 3], String)>,
     /// Percent of a second that the card worked for another program.
     others: Vec<(Instant, f64)>,
 }
@@ -234,14 +239,14 @@ impl Watch {
             children: Vec::new(),
             seen: Arc::default(),
         };
-        let clocks = "-lms 100 --query-gpu=clocks.gr,pcie.link.gen.current,pstate --format=csv,noheader,nounits";
+        let clocks = "-lms 100 --query-gpu=clocks.gr,pcie.link.gen.current,memory.free,pstate --format=csv,noheader,nounits";
         watch.follow(clocks, |seen, line| {
             let parts: Vec<_> = line.split(", ").collect();
-            if let &[clock, link, state] = &parts[..]
-                && let (Ok(clock), Ok(link)) = (clock.parse(), link.parse())
+            if let &[clock, link, free, state] = &parts[..]
+                && let (Ok(clock), Ok(link), Ok(free)) = (clock.parse(), link.parse(), free.parse())
             {
                 let now = Instant::now();
-                seen.clocks.push((now, clock, link, state.into()));
+                seen.clocks.push((now, [clock, link, free], state.into()));
             }
         });
         // The number of the card, that of the process, its kind, and how much of the last second the card worked for it.
@@ -285,11 +290,12 @@ impl Watch {
         let Ok(seen) = self.seen.lock() else {
             return String::new();
         };
-        let (mut clock, mut links) = (Samples::default(), Samples::default());
+        let [mut clock, mut links, mut free] = [const { Samples(Vec::new()) }; 3];
         let mut states: Vec<&str> = Vec::new();
-        for (_, megahertz, link, state) in seen.clocks.iter().filter(|(at, ..)| *at > start) {
-            clock.add(*megahertz);
-            links.add(*link);
+        for (_, numbers, state) in seen.clocks.iter().filter(|(at, ..)| *at > start) {
+            clock.add(numbers[0]);
+            links.add(numbers[1]);
+            free.add(numbers[2]);
             if !states.contains(&&state[..]) {
                 states.push(state);
             }
@@ -310,14 +316,15 @@ impl Watch {
             ),
         };
         format!(
-            "{:.0} MHz ({:.0}-{:.0}), {}, PCIe generation {} ({}-{}); {others}",
+            "{:.0} MHz ({:.0}-{:.0}), {}, PCIe generation {} ({}-{}), at least {:.0} GB free; {others}",
             clock.middle(),
             clock.at(0.0),
             clock.at(1.0),
             states.join(" "),
             links.middle(),
             links.at(0.0),
-            links.at(1.0)
+            links.at(1.0),
+            free.at(0.0) / 1024.0
         )
     }
 }
