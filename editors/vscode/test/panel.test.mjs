@@ -319,14 +319,16 @@ test('properties and theme can be chosen, and the program goes on', options, asy
   await form.getByLabel('count', { exact: true }).fill('7');
   await form.getByLabel('loud', { exact: true }).check();
   await form.getByLabel('size', { exact: true }).selectOption('large');
-  await page.waitForTimeout(500);
+  // As soon as the program has them, they can be taken back.
+  const given = count => until(count => document.querySelectorAll('#choices button:enabled').length === count, count);
+  await given(4);
   await press();
   await printed('Tea 7 true true, pressed 2');
   const { chosen } = (await heard('choose')).at(-1);
   assert.deepEqual(chosen, { isOpen: true, props: { 'main.Card': { title: 'Tea', count: 7, loud: true, size: 'large' } } });
   // Back to what the component says.
   await form.getByRole('button', { name: 'count' }).click();
-  await page.waitForTimeout(500);
+  await given(3);
   assert.equal(await form.getByLabel('count', { exact: true }).inputValue(), '1');
   assert.equal(await page.evaluate(() => document.activeElement.type), 'number');
   await form.getByLabel('Theme', { exact: true }).selectOption('Wood');
