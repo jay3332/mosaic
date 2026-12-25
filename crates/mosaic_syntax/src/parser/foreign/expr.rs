@@ -307,7 +307,13 @@ impl Parser<'_> {
         let span = self.span_from(from);
         let mut edits = vec![self.edit(word.start, from, "")];
         let has_mark = matches!(value.kind, ExprKind::Try(_));
-        if !has_mark {
+        let missing = self.prev.span == word;
+        let (status, title) = if missing {
+            (FixStatus::Likely, "remove `try`")
+        } else {
+            (FixStatus::Certain, "write `?` after it")
+        };
+        if !has_mark && !missing {
             edits.push(self.edit(span.end, span.end, "?"));
         }
         self.report(
@@ -317,9 +323,9 @@ impl Parser<'_> {
                 "there is no `try`; a function that can fail returns a `Result`",
             )
             .note("Postfix `?` passes an error on: `let text = read(path)?`.")
-            .fix_edits(FixStatus::Certain, "write `?` after it", edits),
+            .fix_edits(status, title, edits),
         );
-        if has_mark || !self.wrap() {
+        if has_mark || missing || !self.wrap() {
             return value;
         }
         Expr {
