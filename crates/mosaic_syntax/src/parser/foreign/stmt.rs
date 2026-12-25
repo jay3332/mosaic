@@ -44,7 +44,7 @@ impl Parser<'_> {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
                 Some(self.add(Self::let_stmt))
             }
-            "elif" | "elseif" | "elsif" => {
+            "elif" | "elseif" | "elsif" if !self.is_own(word) => {
                 self.stray_else();
                 Some(false)
             }
@@ -94,9 +94,13 @@ impl Parser<'_> {
                 }
                 Some(false)
             }
-            "throw" | "raise" if starts_operand(next.kind) => Some(self.add_kind(Self::throw)),
-            "guard" if word_follows || starts_operand(next.kind) => Some(self.add(Self::guard)),
-            "foreach" if word_follows || next.kind == T::LParen => {
+            "throw" | "raise" if starts_operand(next.kind) && !self.is_own(word) => {
+                Some(self.add_kind(Self::throw))
+            }
+            "guard" if (word_follows || starts_operand(next.kind)) && !self.is_own(word) => {
+                Some(self.add(Self::guard))
+            }
+            "foreach" if (word_follows || next.kind == T::LParen) && !self.is_own(word) => {
                 self.read_as(T::For);
                 Some(self.stmt())
             }

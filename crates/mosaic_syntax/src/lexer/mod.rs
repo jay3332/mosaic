@@ -390,7 +390,9 @@ impl Lexer<'_> {
             [_, _, b'!', ..] => CommentKind::ModuleDoc,
             _ => CommentKind::Line,
         };
-        let returns = text.contains(&b'\r');
+        // The last one can belong to the line break.
+        let first = text.iter().position(|b| *b == b'\r');
+        let returns = first.is_some_and(|i| i + 1 < text.len() || self.pos == self.bytes.len());
         self.comment(kind, start);
         if returns {
             self.lines_in_comment(self.out.comments.len() - 1);

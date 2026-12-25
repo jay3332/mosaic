@@ -2950,12 +2950,7 @@ func h() = 1
 === names in a function type
 type G = (a: int, b: int) -> void
 ---
-1:11 error syntax.type at `a:`: parts of a tuple or function type have no names, so `a:` can't be here
-    fix (Certain): remove the name
-1:19 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
-    fix (Certain): remove the name
----
-type G = (int, int) -> void
+fine
 
 === type of nothing
 type H = ()
@@ -4021,3 +4016,24 @@ extern c "a.h" { private func f() -> int }
 ---
 theme T { color { accent = #00aaff } use Plain for Card }
 extern c "a.h" { func f() -> int }
+
+=== names in a tuple type
+type A = (a: int, b: int)
+type B = (a: int)
+type C = (in: int) -> void
+---
+1:11 error syntax.type at `a:`: parts of a tuple have no names, so `a:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+1:19 error syntax.type at `b:`: parts of a tuple have no names, so `b:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+2:11 error syntax.type at `a:`: parts of a tuple have no names, so `a:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+3:11 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+---
+type A = (int, int)
+type B = (int)
+type C = (in_: int) -> void

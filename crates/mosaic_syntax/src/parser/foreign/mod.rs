@@ -10,6 +10,7 @@ mod expr;
 mod func;
 mod import;
 mod loops;
+mod own;
 mod stmt;
 mod suffix;
 mod types;

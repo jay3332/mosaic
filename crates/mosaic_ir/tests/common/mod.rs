@@ -758,6 +758,7 @@ pub fn sample() -> Sample {
         }],
         routes: vec![],
         provides: vec![],
+        on_stop: None,
         span: s,
     });
     for comp in b.program.comps.iter_mut() {

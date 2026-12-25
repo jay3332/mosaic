@@ -497,7 +497,8 @@ struct B {
 2:6 error syntax.unclosed at `(`: this `(` is never closed
     2:7 expected `)` here
     fix (Likely): add `)`
-7:7 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
+7:7 error syntax.type at `b:`: parts of a tuple have no names, so `b:` can't be here
+    note: a `struct` has names for its fields
     fix (Likely): remove the name
 7:14 error syntax.unexpected at `=`: `=` doesn't belong here
 

@@ -243,18 +243,20 @@ impl Parser<'_> {
         let word_follows = same_line && next.span.start > self.tok.span.end;
         let span = self.tok.span;
         let kind = match word {
-            "null" | "nil" | "undefined" | "nullptr" | "None" if alone => {
+            "null" | "nil" | "undefined" | "nullptr" | "None" if alone && !self.is_own(word) => {
                 self.foreign_none();
                 ExprKind::None
             }
-            "True" | "False" if alone => {
+            "True" | "False" if alone && !self.is_own(word) => {
                 let value = word == "True";
                 self.keyword_mistake(span, if value { "true" } else { "false" });
                 self.bump();
                 ExprKind::Bool(value)
             }
-            "Some" if next.kind == T::LParen => return Some(self.some_expr()),
-            "new" if word_follows && next.kind.is_name() => {
+            "Some" if next.kind == T::LParen && !self.is_own(word) => {
+                return Some(self.some_expr());
+            }
+            "new" if word_follows && next.kind.is_name() && !self.is_own(word) => {
                 self.drop_word(
                     "syntax.keyword",
                     "values are made without `new`".to_owned(),
@@ -262,18 +264,22 @@ impl Parser<'_> {
                 );
                 return Some(self.primary_again());
             }
-            "switch" if word_follows && (starts_operand(next.kind) && next.kind != T::LBrace) => {
+            "switch"
+                if word_follows
+                    && (starts_operand(next.kind) && next.kind != T::LBrace)
+                    && !self.is_own(word) =>
+            {
                 self.read_as(T::Match);
                 return Some(self.match_expr());
             }
-            "try" if word_follows && next.kind.is_word() => {
+            "try" if word_follows && next.kind.is_word() && !self.is_own(word) => {
                 return Some(self.prefix_try());
             }
             "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
                 return self.at_function_literal().then(|| self.function_literal());
             }
             "lambda" if word_follows && next.kind.is_name() => return self.python_lambda(),
-            "move" if matches!(next.kind, T::Pipe | T::PipePipe) => {
+            "move" if matches!(next.kind, T::Pipe | T::PipePipe) && !self.is_own(word) => {
                 self.drop_word(
                     "syntax.lambda",
                     "functions copy what they use, so there is no `move`".to_owned(),
@@ -577,8 +583,12 @@ impl Parser<'_> {
                 T::RParen => {
                     depth -= 1;
                     if depth == 0 {
-                        let next = self.tokens[i + 1].kind;
-                        return matches!(next, T::LBrace | T::Arrow | T::FatArrow);
+                        // A call of something with this name can end a head or a guard.
+                        return match self.tokens[i + 1].kind {
+                            T::LBrace => !self.ctx.head,
+                            T::Arrow | T::FatArrow => !self.ctx.guard,
+                            _ => false,
+                        };
                     }
                 }
                 T::LBrace | T::RBrace | T::Eof => return false,
