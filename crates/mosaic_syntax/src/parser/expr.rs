@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
-use super::Parser;
+use super::{MAX_DEPTH, Parser};
 use crate::ast::{BinaryOp, Expr, ExprKind, UnaryOp};
 use crate::token::TokenKind as T;
 
@@ -134,7 +134,8 @@ impl Parser<'_> {
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
             T::NotEq => binary(BinaryOp::Ne),
-            T::Lt if self.tok.newline_before && self.at_jsx() => None,
+            // A tag on its own line or behind another one, whose `>` ends no other value.
+            T::Lt if (self.tok.newline_before || self.prev.kind == T::Gt) && self.at_jsx() => None,
             T::Lt => binary(BinaryOp::Lt),
             T::Gt if self.second_touches(T::Gt) => {
                 Some((Op::Binary(BinaryOp::Shr), BinaryOp::Shr.precedence(), 2))
@@ -150,6 +151,14 @@ impl Parser<'_> {
             T::Caret => binary(BinaryOp::BitXor),
             T::Amp => binary(BinaryOp::BitAnd),
             T::Shl => binary(BinaryOp::Shl),
+            // `++x` on a line of its own, from C, doesn't go on with the line before.
+            T::Plus
+                if self.tok.newline_before
+                    && self.second_touches(T::Plus)
+                    && self.nth_token(2).span.start == self.nth_token(1).span.end =>
+            {
+                None
+            }
             T::Plus => binary(BinaryOp::Add),
             T::Minus if self.tok.newline_before && !self.ctx.free => None,
             T::Minus => binary(BinaryOp::Sub),
@@ -181,7 +190,8 @@ impl Parser<'_> {
         let mut last = 0;
         loop {
             let Some((op, strength, len)) = self.operator() else {
-                if matches!(self.tok.kind, T::Ident | T::As | T::If)
+                // In Python all of `a + b` is the value in `a + b if c else d`.
+                if (matches!(self.tok.kind, T::Ident | T::As) || self.at(T::If) && least == 0)
                     && self.same_line()
                     && self.foreign_suffix(&mut left)
                 {
@@ -225,7 +235,7 @@ impl Parser<'_> {
             let start = left.span.start;
             let kind = match op {
                 Op::Is => {
-                    if self.at(T::Ident) && self.word() == "not" && !self.second_touches(T::Dot) {
+                    if self.at(T::Ident) && self.word() == "not" && !self.at_case_not() {
                         negated = Some(self.tok.span);
                         self.bump();
                     }
@@ -345,7 +355,16 @@ impl Parser<'_> {
     #[inline]
     fn right_operand(&mut self, strength: u8, operator: &str) -> Expr {
         if self.starts_operand() {
-            return self.binary(strength + 1);
+            // `a || b && c == d` goes three levels down. The node of the operator counts them on the way back, but by
+            // then the stack is used.
+            if self.depth >= MAX_DEPTH {
+                self.too_deep();
+                return self.missing_expr();
+            }
+            self.depth += 1;
+            let right = self.binary(strength + 1);
+            self.depth -= 1;
+            return right;
         }
         self.expected(&format!("an expression after `{operator}`"));
         self.missing_expr()
@@ -570,6 +589,7 @@ impl Parser<'_> {
     fn at_word_not(&self) -> bool {
         let next = self.nth_token(1);
         self.word() == "not"
+            && !(next.kind == T::LParen && self.is_own("not"))
             && !next.newline_before
             && next.span.start > self.tok.span.end
             && (next.kind.is_name()
@@ -577,6 +597,14 @@ impl Parser<'_> {
                     next.kind,
                     T::LParen | T::True | T::False | T::Not | T::Str | T::StrStart
                 ))
+    }
+
+    /// At `not` after `is`: true for `not.a`, and for a case of the file with this name.
+    #[cold]
+    fn at_case_not(&self) -> bool {
+        let next = self.nth_token(1);
+        let is_last = next.newline_before || !starts_operand(next.kind);
+        self.second_touches(T::Dot) || is_last && self.is_own("not")
     }
 
     /// `not a` or `not a == b`, which is about the whole comparison there.

@@ -30,6 +30,9 @@ unsafe extern "C" {
     pub(crate) fn mos_window_closed(window: *mut Frame);
     pub(crate) fn mos_surroundings_set(window: *mut Frame, around: *const Surroundings);
     pub(crate) fn mos_settle();
+    pub(crate) fn mos_handles();
+    #[cfg(feature = "test")]
+    pub(crate) fn mos_begun() -> *const c_char;
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
     pub(crate) fn mos_mounted() -> bool;
     pub(crate) fn mos_finished(op: *mut Op, result: *mut c_void);
@@ -260,6 +263,8 @@ mod stand_ins {
         mos_window_closed(*mut Frame);
         mos_surroundings_set(*mut Frame, *const Surroundings);
         mos_settle();
+        mos_handles();
+        mos_begun() -> *const c_char;
         mos_resized(*mut c_void, Size);
         mos_mounted() -> bool;
         mos_finished(*mut Op, *mut c_void);

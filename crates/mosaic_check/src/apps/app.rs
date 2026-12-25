@@ -1,7 +1,7 @@
 //! `app A { … }`
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Fidelity, Optimize, ThemeId, TyId, TypeTable, Window};
+use mosaic_ir::{Fidelity, FuncId, Optimize, ThemeId, TyId, TypeTable, Window};
 use mosaic_syntax::ast::{self, ItemKind};
 
 use super::constants::{Constant, Goal};
@@ -96,6 +96,7 @@ impl<'a> Checker<'a> {
             windows: Vec::new(),
             routes: Vec::new(),
             provides: Vec::new(),
+            on_stop: None,
             span: ast.name.span,
         };
         self.program.app = Some(app);
@@ -104,7 +105,9 @@ impl<'a> Checker<'a> {
         let provides = self.services_of_app(module, ast);
         let routes = self.routes(module, ast);
         let windows = self.windows(module, ast);
+        let on_stop = self.on_stop(module, ast);
         if let Some(app) = &mut self.program.app {
+            app.on_stop = on_stop;
             app.targets = targets;
             app.provides = provides;
             app.routes = routes;
@@ -134,6 +137,43 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `on stop(problem) { … }`, the only event of an app.
+    fn on_stop(&mut self, module: ModuleId, ast: &'a ast::App) -> Option<FuncId> {
+        let mut found: Option<&ast::Handler> = None;
+        for handler in &ast.handlers {
+            let event = handler.event;
+            if event.name == Symbol::EMPTY {
+                continue;
+            }
+            if event.name != "stop" {
+                let message = format!("an app has the event `stop`, and no `{}`", event.name);
+                let diagnostic = Diagnostic::error("event.unknown", event.span, message);
+                let diagnostic = match event.name.as_str() {
+                    "start" | "open" | "launch" => diagnostic.note(
+                        "what is to happen at the start belongs into a `mount` of the component in the window, or of a service",
+                    ),
+                    "crash" | "error" | "panic" | "exception" | "fail" => {
+                        diagnostic.fix(FixStatus::Likely, "write `stop`", event.span, "stop")
+                    }
+                    _ => super::or_similar(diagnostic, event, ["stop"]),
+                };
+                self.report(diagnostic);
+            } else if let Some(first) = found {
+                self.report(
+                    Diagnostic::error(
+                        "event.duplicate",
+                        event.span,
+                        "this app already has `on stop`",
+                    )
+                    .label(first.event.span, "the first one is here"),
+                );
+            } else {
+                found = Some(handler);
+            }
+        }
+        self.stop_code(module, found?)
+    }
+
     /// The type of a setting.
     fn setting_type(&mut self, name: &str) -> Option<TyId> {
         match name {
@@ -149,6 +189,12 @@ impl<'a> Checker<'a> {
     pub(crate) fn enum_called(&mut self, name: &str) -> Option<TyId> {
         let id = *self.lang.enums.get(&Symbol::new(name))?;
         Some(self.enum_type(id))
+    }
+
+    /// The type of a struct of the library.
+    pub(crate) fn struct_called(&mut self, name: &str) -> Option<TyId> {
+        let id = *self.lang.structs.get(&Symbol::new(name))?;
+        Some(self.struct_type(id))
     }
 
     /// For `id = com.example.notes` and `icon = asset("icon.png")`, which are texts.

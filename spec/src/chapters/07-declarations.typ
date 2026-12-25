@@ -187,7 +187,7 @@ A name that doesn't stand after a `.` is looked up in these places, in this orde
 + *Groups of tokens*, such as `color`, in components, templates, themes, layouts, drawings and gestures (#sec("style-tokens")). In a function of a module or a type, they come after all other places. A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
 + *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
 + *Names of the module*: its items and what it imports, with equal rank.
-+ *The prelude.* In components, templates, layouts, drawings and gestures, `dark`, `reduced_motion`, `direction` and `window` come before it (#sec("async-builtin")).
++ *The prelude.* In components, templates, layouts, drawings and gestures, `dark`, `reduced_motion`, `can_hover`, `direction` and `window` come before it (#sec("async-builtin")).
 
 `self` is the value that a function of a type is called on, with the type that is declared or extended. In a component or service it stands for the instance, and is followed by a member.
 `Self` is the type in a trait or an `extend`.

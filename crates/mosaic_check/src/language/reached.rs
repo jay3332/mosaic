@@ -47,6 +47,9 @@ impl Reached {
             reached.service_id(service);
             reached.provided(provided);
         }
+        if let Some(func) = &app.on_stop {
+            reached.func_id(func, None);
+        }
         for title in &notes.titles {
             reached.code(&title.code);
         }

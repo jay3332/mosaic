@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, TypeTable, View,
+    BlockId, CellKind, Code, CompId, CompUse, Const, Expr, ExprKind, FuncBody, FuncId, TypeTable,
+    View,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
@@ -146,6 +147,7 @@ impl<'a> Body<'_, 'a> {
                 let (comp, _) = self.here();
                 let of = &self.c.program.comps[comp];
                 let (name, span) = (of.name, of.span);
+                let works = !of.watches.is_empty() || !of.mounts.is_empty();
                 // `func render() -> View`, as elsewhere
                 let mut funcs = of.funcs.iter();
                 let render = funcs.find(|(name, func)| {
@@ -154,6 +156,10 @@ impl<'a> Body<'_, 'a> {
                         && func.params == 0
                         && !self.c.comps[comp].used.contains(name)
                 });
+                if render.is_none() && works {
+                    self.show_nothing(span);
+                    return true;
+                }
                 let note = match render {
                     Some((render, _)) => format!(
                         "nothing calls `{render}`: write its view directly among the members"
@@ -179,6 +185,20 @@ impl<'a> Body<'_, 'a> {
                 false
             }
         }
+    }
+
+    /// The root of a component that only works in the background: a branch without a view that is never taken.
+    fn show_nothing(&mut self, span: Span) {
+        let (comp, block) = self.here();
+        let never = ExprKind::Const(Const::Bool(false));
+        let nothing = View::If {
+            cond: Code::constant(Expr::new(never, TypeTable::BOOL, span)),
+            then: self.inner_block(),
+            or_else: None,
+            span,
+        };
+        let views = &mut self.c.program.comps[comp].blocks[block].views;
+        views.push(nothing);
     }
 
     /// Whether a statement starts with a name that was reported as unknown.

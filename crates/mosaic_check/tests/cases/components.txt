@@ -969,6 +969,35 @@ component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
 
+## components that only work in the background
+component Background {
+  consume clock
+  mount { while true { await clock.sleep(1s) } }
+}
+component Watching {
+  property count: int
+  computed twice = count * 2
+  watch twice { print("$twice") }
+}
+component App { Column { Background()  Watching(count: 1, padding: space.md)  "a" } }
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
+
+## a component that works and shows none of its views
+component Other {
+  state count = 0
+  mount { count = 1 }
+  func render() -> View = Text("$count")
+}
+component Two { mount { print("a") }  "a"  "b" }
+>> component.root 1:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> warning name.unused 4:8 `render`: nothing in `Other` uses the function `render`
+>>   fix (likely): remove it: 4:3 `func render() -> View = Text("$count")…` -> ``
+>> component.root 6:44 `"b"`: a component has one root view, and this is another one
+>>   6:39 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 6:39 `"a"  "b"` -> `Column { "a"  "b" }`
+
 ## several views with something between them
 component A {
   "a"

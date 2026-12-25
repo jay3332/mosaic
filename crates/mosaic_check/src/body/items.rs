@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, Ty, TyId, TypeTable,
+    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -235,9 +236,11 @@ impl<'a> Checker<'a> {
     pub fn token_code(
         &mut self,
         theme: ThemeId,
+        token: TokenId,
         value: &'a ast::Expr,
         ty: Want,
     ) -> (Code, Vec<Effect>, Vec<FuncId>) {
+        let outer = self.tokens.made.replace(token);
         let env = Env::module(self.themes.infos[theme].module);
         let mut body = Body::new(self, env, TypeParams::from([]), None);
         body.is_constant = true;
@@ -248,6 +251,7 @@ impl<'a> Checker<'a> {
             None => body.value(value, None),
         };
         let frame = body.leave();
+        self.tokens.made = outer;
         let code = Code {
             locals: frame.locals,
             expr,
