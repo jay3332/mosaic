@@ -381,6 +381,84 @@ impl Parser<'_> {
     }
 
 
+    /// `{ x in x + 1 }` and `{ x -> x + 1 }`, from Swift and Kotlin, as a value.
+    #[cold]
+    pub(in super::super) fn closure_value(&mut self) -> Option<Expr> {
+        let Some(ClosureNames::Named(count)) = self.at_trailing_closure() else {
+            return None;
+        };
+        let (open, brace) = (self.pos, self.tok.span);
+        let sign = open + count;
+        let mut params = Vec::new();
+        self.bump();
+        while self.pos < sign {
+            if let Some(name) = self.binding_name() {
+                params.push(plain_param(name));
+            }
+            self.eat(T::Comma);
+        }
+        self.bump();
+        let start = self.tok.span.start;
+        let one_line = self.pair(open).is_some_and(|close| {
+            let body = self.tokens.get(self.pos..=close).unwrap_or_default();
+            body.len() > 1 && !body.iter().any(|t| t.newline_before || t.kind == T::Semi)
+        });
+        let body = if one_line {
+            self.beside(Self::lambda_body_deeper)
+        } else {
+            let stmts = self.deeper(|p| p.stmts(open)).unwrap_or_default();
+            let span = brace.to(self.prev.span);
+            Expr {
+                span,
+                kind: ExprKind::Block(Block { span, stmts }),
+            }
+        };
+        self.report_closure_value(open, sign, &params, one_line.then_some(start));
+        Some(self.make_lambda(brace.start, params, body))
+    }
+
+    /// Reports the closure between the braces that begin at the token `open`. `one_line` is where its body starts if
+    /// that is one expression, before the `}`.
+    #[inline(never)]
+    fn report_closure_value(
+        &mut self,
+        open: usize,
+        sign: usize,
+        params: &[Param],
+        one_line: Option<u32>,
+    ) {
+        let brace = self.tokens[open].span;
+        let last = self.prev.span.end;
+        let is_whole = match one_line {
+            Some(_) => self.eat(T::RBrace),
+            None => self.prev.kind == T::RBrace,
+        };
+        let head = lambda_head(params);
+        let message = format!("a function without a name is written `{head} => …`");
+        let mut diagnostic = Diagnostic::error("syntax.lambda", brace, message);
+        if is_whole {
+            // `{ x in xs }` can also ask whether `x` is one of `xs`.
+            let mut body = self.tokens[sign + 1..self.pos].iter();
+            let names = body.any(|t| {
+                let word = self.slice(t.span);
+                params.iter().any(|p| p.name.name == word)
+            });
+            let sign = self.tokens[sign];
+            let status = match sign.kind == T::In && !names {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
+            };
+            let edits = match one_line {
+                Some(start) => vec![
+                    self.edit(brace.start, start, format!("{head} => ")),
+                    self.edit(last, self.prev.span.end, ""),
+                ],
+                None => vec![self.edit(brace.start, sign.span.end, format!("{head} => {{"))],
+            };
+            diagnostic = diagnostic.fix_edits(status, "write `=>`", edits);
+        }
+        self.report(diagnostic);
+    }
     /// At an identifier in an operand's place: reads words that mean something in other languages.
     pub(in super::super) fn foreign_operand(&mut self) -> Option<Expr> {
         let word = self.word();

@@ -2658,3 +2658,43 @@ func f(n: int, xs: List<int>) {
     note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
 6:34 error syntax.range at `step`: a range takes every number, so it has no `step`
     note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
+
+=== closures as values, from Swift and Kotlin
+func f(xs: List<int>) -> List<int> {
+  let twice = { x in x * 2 }
+  let sum = { a, b -> a + b }
+  let has = { x in xs }
+  let long = { x in
+    print("$x")
+    return x
+  }
+  let nothing = { x -> }
+  return xs.map({ x in x + 1 })
+}
+---
+2:15 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+3:13 error syntax.lambda at `{`: a function without a name is written `(a, b) => …`
+    fix (Certain): write `=>`
+4:13 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Likely): write `=>`
+5:14 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+9:17 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+10:17 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+---
+func f(xs: List<int>) -> List<int> {
+  let twice = x => x * 2
+  let sum = (a, b) => a + b
+  let has = { x in xs }
+  let long = x => {
+    print("$x")
+    return x
+  }
+  let nothing = x => { }
+  return xs.map(x => x + 1)
+}
+4:13 error syntax.lambda at `{`: a function without a name is written `x => …`
+    fix (Likely): write `=>`

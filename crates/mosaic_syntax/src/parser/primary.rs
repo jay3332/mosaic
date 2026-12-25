@@ -478,6 +478,9 @@ impl Parser<'_> {
             return fields;
         }
         let open = self.tok.span;
+        if let Some(closure) = self.closure_value() {
+            return closure;
+        }
         let first = self.nth(1);
         if first == T::RBrace || (self.nth(2) == T::Colon && (first.is_name() || first == T::Str)) {
             return self.brace_map();
