@@ -405,6 +405,7 @@ impl<'a> Checker<'a> {
     /// Does the rest, which is about the whole program. `None` if it was stopped.
     pub fn finish(mut self) -> Option<Looked> {
         let steps: [fn(&mut Self); _] = [
+            Self::components_of_functions,
             Self::finish_themes,
             Self::finish_specs,
             Self::kernels_in_themselves,

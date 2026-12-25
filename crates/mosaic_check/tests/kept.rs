@@ -391,7 +391,7 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
     compare(&work.project, one)?;
     // Of other packages only the outside matters, and nobody shows what is wrong with their code.
     let is_own = Some(work.project.package(file)) == work.project.root();
-    compare_early(&work.project, Some(file).filter(|_| is_own))
+    compare_early(&work.project, is_own.then_some(file))
 }
 
 /// Changes a package step by step. Says what went wrong, if something did.
@@ -405,7 +405,14 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
             .map(Into::into),
     );
     let package = dice.pick(&packages).expect("a package");
-    let project = load(package).project;
+    let mut project = load(package).project;
+    if let Some(root) = project.root()
+        && dice.one_in(3)
+    {
+        // Somebody translates it, which makes the notes at the texts of the library count.
+        project.set_language(root, "en", Span::default());
+        project.add_translations(root, "de", "languages/de.toml", "");
+    }
     let own = project.files().filter(|f| !project.is_std(*f));
     let files = own.map(|f| (f, project.sources().file(f).text.clone()));
     let mut work = Work {

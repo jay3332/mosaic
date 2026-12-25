@@ -113,10 +113,16 @@ impl Published {
                 }
             }
             let mut message = obj! { "uri" => uri, "diagnostics" => all };
-            if let Some(version) = versions.get(uri)
-                && let Json::Obj(fields) = &mut message
-            {
-                fields.push(("version".into(), (*version).into()));
+            match versions.get(uri) {
+                Some(version) => {
+                    if let Json::Obj(fields) = &mut message {
+                        fields.push(("version".into(), (*version).into()));
+                    }
+                }
+                // Somebody who waits for everything about this version still has to hear it.
+                None => {
+                    self.versions.remove(uri);
+                }
             }
             message
         });

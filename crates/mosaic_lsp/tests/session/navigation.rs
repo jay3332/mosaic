@@ -372,6 +372,21 @@ fn renaming_refuses_what_would_break() {
 }
 
 #[test]
+fn what_the_language_looks_for_keeps_its_name() {
+    let mut session = Session::new(
+        "component Panel {\n  property children: View\n  Column { children }\n}\n\
+         component Main { Panel { \"a\" } }\n",
+    );
+    let at = session.place("property chil‸dren");
+    let answer = session.ask(
+        "rename",
+        vec![("position", at), ("newName", "inner".into())],
+    );
+    let message = text(&answer.expect_err("a refusal"), "message").to_owned();
+    assert!(message.contains("in line 5"), "{message}");
+}
+
+#[test]
 fn a_refused_name_says_where_it_is_taken() {
     let folder = Folder::package(&[
         ("main.mos", ""),

@@ -424,6 +424,13 @@ impl<W: Write> Server<W> {
                 let version = params.at("textDocument.version").and_then(Json::as_i64);
                 document.version = version.unwrap_or(document.version + 1);
                 self.packages.change(document);
+                // Nothing is checked when the text is the same, but this version hears about it too.
+                if let Some(number) = self.packages.number_of(document)
+                    && let Some(package) = self.packages.with_number(number)
+                    && package.full().is_some()
+                {
+                    return self.say(number);
+                }
             }
             "textDocument/didClose" => {
                 if let Some(document) = uri_of(params)
