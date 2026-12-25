@@ -158,9 +158,14 @@ pub(crate) fn unfinished(name: &str) -> Option<&str> {
     is_own_name(own).then_some(of)
 }
 
-pub(crate) fn is_older(place: &Path, than: Duration) -> bool {
+/// How long ago something was written. Nothing if it isn't there, or if a clock was wrong and the time is still to come.
+pub(crate) fn age(place: &Path) -> Option<Duration> {
     let changed = fs::symlink_metadata(place).and_then(|about| about.modified());
-    changed.is_ok_and(|time| time.elapsed().is_ok_and(|age| age > than))
+    changed.ok()?.elapsed().ok()
+}
+
+pub(crate) fn is_older(place: &Path, than: Duration) -> bool {
+    age(place).is_some_and(|age| age > than)
 }
 
 /// On Windows, programs that look for viruses open new files for a moment, and then they can't be moved.

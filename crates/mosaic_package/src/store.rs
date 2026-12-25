@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs, io, process, thread};
 
 use super::Problem;
-use super::files::{REST, is_older, is_own_name, own_name, patiently, replace, unfinished};
+use super::files::{REST, age, is_older, is_own_name, own_name, patiently, replace, unfinished};
 use super::git::{Clone, HashList, Tags, is_object_name};
 use super::lock::LockedVersion;
 use super::sha256;
@@ -256,7 +256,11 @@ impl Store {
         let commit = match locked {
             Some(locked) => Some(locked.commit.clone()).filter(|commit| is_object_name(commit)),
             // The tag may have moved. Without an entry in the lock, others would get another commit than who has it here.
-            None if !self.offline && is_older(&tag_note(place, version), MOMENT) => None,
+            None if !self.offline
+                && age(&tag_note(place, version)).is_none_or(|age| age > MOMENT) =>
+            {
+                None
+            }
             None => fs::read_to_string(tag_note(place, version))
                 .ok()
                 .map(|text| text.trim().to_owned())

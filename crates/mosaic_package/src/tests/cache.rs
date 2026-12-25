@@ -278,7 +278,14 @@ fn a_tag_that_has_moved() {
     folder.write("gone/a.txt", "third");
     folder.commit("gone", &["1.0.0"]);
     fs::rename(folder.at("gone"), folder.at("charts")).unwrap();
-    assert_eq!(folder.get("charts", "1"), Ok(second));
+    assert_eq!(folder.get("charts", "1"), Ok(second.clone()));
+
+    // The clock was wrong when it was asked.
+    let time = SystemTime::now() + Duration::from_secs(60 * 60);
+    let file = fs::File::options().write(true).open(&tag).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+    assert_ne!(folder.get("charts", "1").unwrap().commit, second.commit);
 }
 
 /// What is there already was counted before, and isn't counted again when nothing can be fetched.
