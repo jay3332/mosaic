@@ -69,6 +69,19 @@ fn functions_do_the_same_as_in_the_interpreter() {
     }
 }
 
+/// Release builds make kernels of what the optimizer leaves.
+#[test]
+fn optimized_functions_do_the_same() {
+    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
+        return;
+    };
+    let (program, mut cases) = common::cases();
+    let program = common::optimized(program, &mut cases);
+    for compiler in compilers {
+        compare(&card, &compiler, &program, &cases, &[]).finish();
+    }
+}
+
 #[test]
 fn edges_do_the_same() {
     let (Some(card), compilers) = (Card::new(), Compiler::all()) else {

@@ -1,6 +1,6 @@
 # Kernels through CUDA
-Status: ready
-Updated: 2026-12-25 14:52 UTC
+Status: working
+Updated: 2026-12-25 15:05 UTC. The merge of 14:58 and the tests for optimized programs haven't been built yet
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
