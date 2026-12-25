@@ -392,13 +392,21 @@ fn wait(backend: &mut Native) -> Result<(), Error> {
     if backend.flush() || busy {
         return Ok(());
     }
-    let timeout = match deadline {
-        // Rounded up: waking early would only mean waiting again.
-        Some(t) => (t - now).ceil().clamp(0.0, 3_600_000.0) as i32,
-        None => -1,
-    };
-    // SAFETY: `fds` is valid for its length. Entries with negative descriptors are ignored.
-    let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+    // Not in whole milliseconds, as `poll` has them: frames would be up to one too late, and not all by the same time.
+    let timeout = deadline.map(|t| {
+        let left = (t - now).clamp(0.0, 3_600_000.0);
+        libc::timespec {
+            tv_sec: (left / 1000.0) as _,
+            tv_nsec: (left % 1000.0 * 1e6) as _,
+        }
+    });
+    let timeout = timeout
+        .as_ref()
+        .map_or(std::ptr::null(), std::ptr::from_ref);
+    let count = fds.len() as libc::nfds_t;
+    // SAFETY: `fds` is valid for its length, and entries with negative descriptors are ignored. The time lives until the end of this function.
+    // Without a set, no signal is held back.
+    let n = unsafe { libc::ppoll(fds.as_mut_ptr(), count, timeout, std::ptr::null()) };
     if n < 0 {
         let error = std::io::Error::last_os_error();
         if error.kind() != std::io::ErrorKind::Interrupted {

@@ -304,6 +304,18 @@ fn nothing_gets_out() {
         text.contains("no service `htp`") && text.contains("`http`"),
         "{text}"
     );
+    // A program gives such a value in a test, where it writes the service itself. Here nothing does.
+    let given = LETTERS.replace("for http {\n", "for http {\n  property status: int\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let text = refused(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(
+        text.contains("gives it a value for `status`, a `int`"),
+        "{text}"
+    );
+    let given = given.replace("status: int\n", "status: int = 200\n");
+    let small = workspace(&[("main.mos", &given)]);
+    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
 }
 
 #[test]

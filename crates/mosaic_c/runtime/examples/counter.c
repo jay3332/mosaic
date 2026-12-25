@@ -17,8 +17,8 @@ static const mos_motion motion_quick = {MOS_MOTION_CURVE, {.curve = {120, 0, 0, 
 static const mos_font font_display_numeric = {MOS_STR(s_system), 52, 56, 680, -1.4, false, true, true};
 static MOS_LIST_LITERAL(shadow_sm_dark_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 1, 2, 0, 0x050B182E, false});
 static const mos_shadow shadow_sm_dark = {MOS_LIST_OF(mos_shadow_layers, shadow_sm_dark_layers)};
-static const mos_icon minus = {MOS_STR(s_minus), 24, MOS_STR(s_minus_path), 2, 0};
-static const mos_icon plus = {MOS_STR(s_plus), 24, MOS_STR(s_plus_path), 2, 0};
+static const mos_icon minus = {MOS_STR(s_minus), 24, MOS_STR(s_minus_path), 2, 0, false};
+static const mos_icon plus = {MOS_STR(s_plus), 24, MOS_STR(s_plus_path), 2, 0, false};
 
 enum { // what MOS_LARGE refers to
   C_no_shadow, C_shadow_sm, C_font_label, C_motion_quick, C_font_display_numeric, C_shadow_sm_dark,

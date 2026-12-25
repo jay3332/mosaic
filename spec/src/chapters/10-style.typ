@@ -108,7 +108,7 @@ A theme that the program uses must have readable colors. The following pairs of 
   [`on_`$x$], [$x$], [4.5],
   [`text`, and each `text_`$x$], [`surface`, and each `surface_`$x$], [4.5],
   [each color of the group `code` that `Base` has], [`surface`, and each `surface_`$x$], [4.5],
-  [`line_strong`], [`surface`, and each `surface_`$x$], [3],
+  [`line_strong` and `focus`], [`surface`, and each `surface_`$x$], [3],
 )
 
 The contrast of two colors is defined as in WCAG 2.2. For a color with the channels $r$, $g$ and $b$ from 0 to 255, the luminance is
