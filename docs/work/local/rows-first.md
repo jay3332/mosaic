@@ -31,7 +31,7 @@ The last three went this way already, and pay about 22 instructions, 0.4%, for t
 | Reserving and freeing memory, inside of the others | 14% |
 | Styles | 13% |
 
-A row of five views takes 24 reservations of memory. Nothing in this list is done for each row and could be done once: fonts, plans for shaping, words and styles are kept already. What I found beyond that saves 1% to 2% each: slots and short lists of children inside of the node, a faster search for the glyph of a character, and a place that is worked out twice. I did none of these, because each makes the code harder to read for less than a tenth of a millisecond.
+A row of five views takes 24 reservations of memory. I found nothing in this list that is done for each row and could be done once: fonts, plans for shaping, words and styles are kept already. What I found beyond that saves 1% to 2% each: slots and short lists of children inside of the node, a faster search for the glyph of a character, and a place that is worked out twice. I did none of these, because each makes the code harder to read for about a tenth of a millisecond or less.
 
 **Scrolling** is far below a frame: 0.25 ms for 40 px in a list of 10,000 views or in a lazy one with 1,000,000 rows, and 0.5 to 0.9 ms for a jump to other rows, at a scale of 1.
 
