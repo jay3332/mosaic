@@ -7,9 +7,11 @@ on:
     paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/work/**]
   pull_request:
 
+# A run of the shared branch or of `main` goes on to its end, and then the newest commit is next: `main` only moves to
+# commits that were tested on all systems.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
 
 permissions:
   contents: read
@@ -18,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_compute -p mosaic_3d -p mosaic_locale
 
 jobs:
   lint:
@@ -49,7 +51,18 @@ jobs:
       - run: cargo test $PARTS -p mosaic_interp --no-fail-fast
       # Without a graphics processor these tests are skipped, and GitHub's Macs have one.
       - if: runner.os == 'macOS'
-        run: cargo test -p mosaic_gpu --no-fail-fast
+        run: cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast
+      # On Linux, Mesa emulates one with OpenGL, also for windows.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
+          cargo test -p mosaic_gpu -p mosaic_compute --no-fail-fast -- --nocapture
+          # And with OpenGL that isn't ES, whose shaders for kernels begin in another way.
+          MESA_GLES_VERSION_OVERRIDE=2.0 cargo test -p mosaic_compute --no-fail-fast -- --nocapture
+          MESA_GLES_VERSION_OVERRIDE=2.0 cargo test -p mosaic_gpu --test device --test programs --no-fail-fast -- --nocapture
+          cargo build -p mosaic_shell --features gpu --example probe
+          cargo test -p mosaic_shell --features gpu --test gpu --no-fail-fast -- --nocapture --test-threads=1
 
   c-runtime:
     name: C runtime on ${{ matrix.os }}
@@ -73,6 +86,26 @@ jobs:
         run: |
           cl /nologo /std:c11 /W3 /O2 /Iinclude /Itests /Feorder.exe tests\order.c tests\fake_scene.c src\*.c || exit /b 1
           order.exe
+
+  # macOS and Windows follow when somebody has seen it run there.
+  native-runtime:
+    name: Runtime library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y clang lld xvfb xdotool valgrind at-spi2-core python3-gi gir1.2-atspi-2.0
+      - run: cargo test -p mosaic_rt --features test-host --no-fail-fast
+      # The licenses of everything that ends up in a program.
+      - run: cargo fetch && python3 crates/mosaic_rt/tools/notices.py --check
+
+  runtime-mac:
+    name: Runtime library on macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p mosaic_rt --features test-host --no-fail-fast
 
   js-runtime:
     name: Browser runtime

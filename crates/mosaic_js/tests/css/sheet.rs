@@ -114,6 +114,27 @@ fn only_used_tokens_that_differ_are_custom_properties() {
          body{color:var(--b)}\
          .a{background:var(--a)}@media(hover:hover){.a:hover{background:#0000ff80}}"
     );
+    // Animations can have the names of tokens.
+    let turning = vec![(
+        PropId::Enter,
+        value(&transition(1.0, 1.0, -360.0, 1, false)),
+    )];
+    let mut views = colored();
+    views.push((
+        NodeKind::Icon,
+        Style {
+            base: turning,
+            rules: Vec::new(),
+        },
+    ));
+    let text = sheet(&three, Options::default(), &views);
+    for part in [
+        ":root{--a:red;--b:#123;",
+        "background:var(--a)",
+        "@keyframes a{",
+    ] {
+        assert!(own(&text).contains(part), "{part} in {}", own(&text));
+    }
     let options = Options {
         sets_dark: true,
         themes: vec![ThemeId(2)],

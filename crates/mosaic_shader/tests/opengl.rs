@@ -7,7 +7,7 @@ use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
 use common::entries::{GLSL_VERTEX, TEXTURE_WIDTH, from_pixels, glsl, results};
-use common::pictures::{HEIGHT, WIDTH, picture};
+use common::pictures::{HEIGHT, Picture, Texture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
 use common::{Case, Judge};
 use mosaic_ir::Program;
@@ -143,6 +143,7 @@ impl Context {
         name: &str,
         texts: [&str; 2],
         arguments: Option<&[u32]>,
+        behind: Option<&Texture>,
         numbers: &[(&str, &[[f32; 4]])],
         height: usize,
         width: usize,
@@ -208,6 +209,23 @@ impl Context {
                     UNSIGNED_INT,
                     rows,
                     words.as_ptr().cast(),
+                );
+            }
+            if let Some(behind) = behind {
+                assert_eq!(behind.bytes.len(), behind.width * behind.height * 4);
+                glBindTexture(TEXTURE_2D, textures[1]);
+                glTexParameteri(TEXTURE_2D, 0x2801, 0x2600);
+                glTexParameteri(TEXTURE_2D, 0x2800, 0x2600);
+                glTexImage2D(
+                    TEXTURE_2D,
+                    0,
+                    RGBA8,
+                    behind.width as c_int,
+                    behind.height as c_int,
+                    0,
+                    RGBA,
+                    UNSIGNED_BYTE,
+                    behind.bytes.as_ptr().cast(),
                 );
             }
             glViewport(0, 0, wide, high);
@@ -288,6 +306,7 @@ fn run(context: &Context, module: &mosaic_shader::Module, case: &Case) -> Vec<u3
         &case.name,
         [&texts[0], &texts[1]],
         Some(&case.inputs.concat()),
+        None,
         &[],
         height,
         TEXTURE_WIDTH,
@@ -313,12 +332,17 @@ const PLACE: &str =
 const PIXEL: &str = "vec2 pixel(){return vec2(gl_FragCoord.x,target.z<0.?target.w-gl_FragCoord.y:gl_FragCoord.y);}\n";
 
 #[test]
-fn a_function_paints_a_rectangle() {
-    let picture = picture();
+fn functions_paint_rectangles() {
     let Some(context) = Context::new() else {
         println!("there is no OpenGL");
         return;
     };
+    for picture in pictures() {
+        paint(&context, &picture);
+    }
+}
+
+fn paint(context: &Context, picture: &Picture) {
     let [vertex, fragment] = &picture.pixel.glsl;
     let texts = [
         [COMMON, PLACE, vertex].concat(),
@@ -334,6 +358,7 @@ fn a_function_paints_a_rectangle() {
                 "picture",
                 [&texts[0], &texts[1]],
                 None,
+                picture.behind.as_ref(),
                 &numbers,
                 HEIGHT,
                 WIDTH,
@@ -344,7 +369,7 @@ fn a_function_paints_a_rectangle() {
                 let rows: Vec<_> = found.chunks(WIDTH * 4).rev().collect();
                 found = rows.concat();
             }
-            draw.compare(&format!("OpenGL, picture {i}, {up}"), &found);
+            draw.compare(&format!("OpenGL, {} {i}, {up}", picture.name), &found);
         }
     }
 }

@@ -1,0 +1,45 @@
+//! Where notes and messages go, and where they come from.
+//!
+//! Mosaic has no MIDI, OSC or UDP yet. So the usual `output` sends nothing: it keeps the last messages, and the
+//! line below the grid shows them, and nobody writes to the usual `input`. To hear something, write services with
+//! the same functions and give them to the app with `provide output = …`. The README has some for a browser.
+
+import client.{Heard}
+import io.{Message}
+
+const kept = 6
+
+export service output {
+  /// Shown until something is sent.
+  state device: string = "No Output Device"
+  /// The last messages, the newest first, without the pulses. Those would fill it six times in each frame.
+  state recent: List<Message> = []
+
+  /// Sends one message now.
+  func send(message: Message) {
+    if message != .midi([0xf8]) { recent = [message].concat(recent).take(kept) }
+  }
+
+  // What was sent before went to another device, so it is forgotten. These two have to change something here:
+  // if they were empty, no other service could do something there.
+
+  /// Uses another device for notes, by its number.
+  func choose(number: int) { recent = [] }
+
+  /// Goes on to the next device, after the last one to none.
+  func choose_next() { recent = [] }
+}
+
+export service input {
+  state device: string = "No Input Device"
+  /// What nobody has taken yet, the oldest first.
+  state heard: List<Heard> = []
+
+  func add(what: Heard) { heard.push(what) }
+
+  func take() -> List<Heard> {
+    let all = heard
+    heard = []
+    return all
+  }
+}

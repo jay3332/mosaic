@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use mosaic_base::source::{is_code, is_code_at, without_ending};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
@@ -151,7 +152,7 @@ fn locate(path: &Path) -> Result<Place, (String, Option<String>)> {
         if place.file_name().is_some_and(|name| name == "mosaic.toml") {
             return Ok(Place::Package(folder.to_owned()));
         }
-        if place.extension().is_none_or(|extension| extension != "mos") {
+        if !is_code_at(&place) {
             return Err((
                 format!("`{shown}` is neither a package nor a `.mos` file"),
                 None,
@@ -176,7 +177,7 @@ fn locate(path: &Path) -> Result<Place, (String, Option<String>)> {
         .into_iter()
         .flatten()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".mos"))
+        .filter(|name| is_code(name))
         .collect();
     files.sort();
     let note = files.first().map(|name| {
@@ -211,7 +212,7 @@ impl Loading {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        let name = path.trim_end_matches(".mos").to_owned();
+        let name = without_ending(&path).unwrap_or(&path).to_owned();
         let id = self
             .out
             .project

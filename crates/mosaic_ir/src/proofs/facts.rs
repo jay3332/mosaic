@@ -1,8 +1,8 @@
 //! Numbers that aren't known, and what is known about them.
 //!
 //! Every number that comes up while a body is looked at gets a *symbol*: one number that never changes. Variables only point to
-//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds, and
-//! differences to other symbols: `x <= y + c`.
+//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds,
+//! and differences to other symbols: `x <= y + c`.
 
 use super::value::Val;
 
@@ -40,7 +40,7 @@ impl Lin {
 
 /// One side of a difference: the other symbol, and the constant. Without gaps, because these are copied a lot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(packed(4))]
+#[repr(Rust, packed(4))]
 pub(super) struct Edge {
     pub to: Sym,
     pub by: i64,
@@ -426,7 +426,9 @@ impl State {
             let edges = if up { &fact.above } else { &fact.below };
             for e in edges.as_slice() {
                 let by = by + i128::from(e.by);
-                let is_known = found[..count].iter().any(|(s, b, _)| *s == e.to && *b <= by);
+                let is_known = found[..count]
+                    .iter()
+                    .any(|(s, b, _)| *s == e.to && *b <= by);
                 if !is_known && f(e.to, by) && count < MOST {
                     found[count] = (e.to, by, steps + 1);
                     count += 1;

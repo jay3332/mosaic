@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { LanguageClient, State } from 'vscode-languageclient/node';
+import { CloseAction, ErrorAction, LanguageClient, State } from 'vscode-languageclient/node';
 import { findProgram, surroundings } from './program';
 
 /** The program that `mosaic.path` names, or nothing if there is none. */
@@ -92,7 +92,9 @@ export class Server implements vscode.Disposable {
       return;
     }
     this.#output.info(`Starting ${program} lsp`);
-    const client = new LanguageClient(
+    let ran = false;
+    let ends: number[] = [];
+    const client = new QuietClient(
       'mosaic',
       'Mosaic',
       { command: program, args: ['lsp'] },
@@ -106,13 +108,29 @@ export class Server implements vscode.Disposable {
         outputChannel: this.#output,
         // The message for this is below.
         initializationFailedHandler: () => false,
-        synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.mos,mosaic.toml}') },
+        errorHandler: {
+          error: (_error, _message, count) => ({
+            action: count !== undefined && count <= 3 ? ErrorAction.Continue : ErrorAction.Shutdown,
+            handled: true,
+          }),
+          closed: () => {
+            // One that never ran won't do it the next time.
+            if (!ran) return { action: CloseAction.DoNotRestart, handled: true };
+            const now = Date.now();
+            ends = [...ends.filter(end => now - end < 180_000), now];
+            if (ends.length < 5) return { action: CloseAction.Restart, handled: true };
+            this.#failed(program, `The Mosaic language server ended ${ends.length} times in a short time.`);
+            return { action: CloseAction.DoNotRestart, handled: true };
+          },
+        },
+        synchronize: { fileEvents: vscode.workspace.createFileSystemWatcher('**/{*.mos,*.mosaic,mosaic.toml}') },
       },
     );
     this.#client = client;
     client.onDidChangeState(({ newState }) => {
       if (this.#client !== client) return;
       if (newState === State.Running) {
+        ran = true;
         this.#complained = undefined;
         const version = client.initializeResult?.serverInfo?.version;
         this.#show(version ? `Mosaic ${version}` : 'Running', vscode.LanguageStatusSeverity.Information, program);
@@ -128,11 +146,12 @@ export class Server implements vscode.Disposable {
     } catch (error) {
       this.#output.error(`${program} lsp did not start: ${String(error)}`);
       this.#show('Did not start', vscode.LanguageStatusSeverity.Error, program);
-      this.#complain(program, `The Mosaic language server did not start (${program} lsp).`, {
-        'Show Output': () => this.#output.show(),
-        'Open Settings': openSettings,
-      });
+      this.#failed(program, `The Mosaic language server did not start (${program} lsp).`);
     }
+  }
+
+  #failed(program: string, message: string): void {
+    this.#complain(program, message, { 'Show Output': () => this.#output.show(), 'Open Settings': openSettings });
   }
 
   #missing(setting: string): void {
@@ -161,6 +180,13 @@ export class Server implements vscode.Disposable {
     this.#status.command = severity === vscode.LanguageStatusSeverity.Information
       ? { command: 'mosaic.restartServer', title: 'Restart' }
       : { command: 'workbench.action.openSettings', title: 'Settings', arguments: ['mosaic.path'] };
+  }
+}
+
+/** Writes what goes wrong into the output, without a message about each step. What matters to people is said above. */
+class QuietClient extends LanguageClient {
+  override error(message: string, data?: unknown): void {
+    super.error(message, data, false);
   }
 }
 

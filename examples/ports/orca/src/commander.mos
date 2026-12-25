@@ -1,0 +1,306 @@
+//! Commands, from the prompt and from `$` in the grid.
+
+import client.{Client, opened}
+import library.{Control}
+import palette.{hex}
+
+export enum Command {
+  case osc(port: int)
+  case udp(port: int)
+  case midi(device: int)
+  case ip(string)
+  /// Added to the knobs of `!`.
+  case offset(int)
+  case program(Control)
+  case copy
+  case paste
+  case erase
+  case play
+  case stop
+  case run
+  /// Goes to a speed instead of jumping to it.
+  case glide(int)
+  case speed(int)
+  case frame(int)
+  case skip(int)
+  case time
+  /// `none` stays as it is.
+  case colors(low: Color?, medium: Color?, high: Color?)
+  case find(string)
+  case select(x: int, y: int, width: int, height: int)
+  case inject(name: string, x: int?, y: int?)
+  case write(text: string, x: int?, y: int?)
+
+  /// Reads `bpm:120`. The first two letters of a name are enough.
+  static func read(text: string) -> Command? {
+    let end = text.index_of(":") ?? text.count
+    let value = text.slice(end + 1)
+    let parts = value.split(";")
+    let at = (i: int) => number(parts.get(i) ?? "")
+    let whole = if float.parse(value.trim()) == none { none } else { number(value) }
+    return match text.slice(0, end).trim().lower() {
+      case "osc" | "os" => .osc(port: port(whole)?)
+      case "udp" | "ud" => .udp(port: port(at(0))?)
+      case "midi" | "mi" => .midi(device: at(0)?)
+      case "ip" => if is_address(value) { .ip(value) } else { none }
+      case "cc" => .offset(whole?)
+      case "pg" => .program(.program(
+        channel: (at(0)?).clamp(0, 15),
+        bank: at(1).map(byte),
+        sub: at(2).map(byte),
+        number: at(3).map(byte),
+      ))
+      case "copy" => .copy
+      case "paste" | "pa" => .paste
+      case "erase" | "er" => .erase
+      case "play" | "pl" => .play
+      case "stop" | "st" => .stop
+      case "run" | "ru" => .run
+      case "apm" | "ap" => .glide(whole?)
+      case "bpm" | "bp" => .speed(whole?)
+      case "frame" | "fr" => .frame(whole?)
+      case "rewind" | "re" => .skip(-(whole?))
+      case "skip" | "sk" => .skip(whole?)
+      case "time" | "ti" => .time
+      case "color" | "co" =>
+        .colors(low: hex(parts[0]), medium: hex(parts.get(1) ?? ""), high: hex(parts.get(2) ?? ""))
+      case "find" | "fi" => .find(value)
+      case "select" | "se" => .select(x: at(0)?, y: at(1)?, width: at(2) ?? 0, height: at(3) ?? 0)
+      case "inject" | "in" => .inject(name: parts[0], x: at(1), y: at(2))
+      case "write" | "wr" => .write(text: parts[0], x: at(1), y: at(2))
+      case _ => none
+    }
+  }
+}
+
+/// The number that a text begins with: 12 in `12a`. It ends at a billion, so that frames and cells can be
+/// added to it.
+func number(text: string) -> int? {
+  let clean = text.trim()
+  let digits = clean.trim_prefix("-").chars().take_while(c => c.is_digit())
+  let size = (float.parse(string.from_chars(digits))?).clamp(0.0, 1e9).truncate()
+  return if clean.starts_with("-") { -size } else { size }
+}
+
+/// What a device for notes takes.
+func byte(number: int) -> int = number.clamp(0, 127)
+
+func port(number: int?) -> int? = if (number ?? 0) >= 1000 { number } else { none }
+
+/// `127.0.0.1`, or a name in the local network.
+func is_address(text: string) -> bool {
+  let is_byte = (part: string) => part.chars().all(c => c.is_digit()) && (int.parse(part) ?? 256) <= 255
+  let parts = text.split(".")
+  return text.contains(".local") || parts.count == 4 && parts.all(is_byte)
+}
+
+export extend Client {
+  mutating func open_prompt(text: string = "") {
+    prompt = text
+    cursor.inserts = false
+  }
+
+  /// Changes the prompt, and shows already what some commands would do.
+  mutating func set_prompt(text: string) {
+    prompt = text
+    let name = text.slice(0, text.index_of(":") ?? 0).lower()
+    if !["find", "select", "inject"].contains(name) { return }
+    match Command.read(text) {
+      case .find(part) => find(part)
+      case .select(x, y, width, height) => select(x, y, width, height)
+      case .inject(name, x, y) {
+        if x != none && y != none { select(x, y) }
+        if let block = modules[name] {
+          let lines = block.trim().lines()
+          select(width: lines[0].count - 1, height: lines.count - 1)
+        }
+      }
+      case _ {}
+    }
+  }
+
+  /// Does what a command says. `at` is where one from the grid writes, and one from the prompt writes at the
+  /// cursor.
+  mutating func obey(text: string, at: (int, int)? = none) {
+    let command = Command.read(text) else { return }
+    let by_hand = at == none
+    let (x, y) = at ?? (cursor.x, cursor.y)
+    match command {
+      case osc(port) => io.osc_port = port
+      case udp(port) => io.udp_port = port
+      case midi(device) => wishes.push(.device(device))
+      case ip(address) => io.host = address
+      case offset(number) => io.offset = number
+      case program(control) => if by_hand { io.send(.control(control)) } else { io.take(.control(control)) }
+      case copy => wishes.push(.copy(selection))
+      case paste => wishes.push(.paste)
+      case erase => erase()
+      case play => play()
+      case stop => stop()
+      case run => if by_hand { run() } else { again = true }
+      case glide(number) => clock.glide(number)
+      case speed(number) => clock.set(number)
+      case frame(number) => set_frame(number)
+      case skip(count) => set_frame(orca.frame + count)
+      case time => orca.write_block(x, y, elapsed())
+      case colors(low, medium, high) {
+        palette.b_low = low ?? palette.b_low
+        palette.b_med = medium ?? palette.b_med
+        palette.b_high = high ?? palette.b_high
+      }
+      case find(part) => find(part)
+      case select(x, y, width, height) => select(x, y, width, height)
+      case inject(name, _, _) {
+        let block = modules[name] else { return }
+        orca.write_block(x, y, block)
+        select(width: 0, height: 0)
+      }
+      case write(letters, column, row) {
+        orca.write_block(column ?? cursor.x, row ?? cursor.y, letters)
+      }
+    }
+    if by_hand && command is .time | .inject | .write { history.record(orca.cells) }
+  }
+
+  /// Minutes and seconds since frame 0 at this speed, such as `0130`.
+  func elapsed() -> string {
+    let seconds = orca.frame * 15 / clock.value % 3600
+    return "${(seconds / 60).padded(2)}${(seconds % 60).padded(2)}"
+  }
+}
+
+test "names can be two letters" {
+  expect Command.read("bpm:90") == .speed(90) && Command.read(" BP: 90 ") == .speed(90)
+  expect Command.read("copy") == .copy
+  expect Command.read("co:f00;;abcdef") == .colors(low: #ff0000, medium: none, high: #abcdef)
+  expect Command.read("bpmx:90") == none && Command.read("") == none
+}
+
+test "numbers that can't be used" {
+  for text in [
+    "bpm:", "bpm:x", "bpm:1x", "osc:999", "udp:x", "select:3", "frame:", "ip:1.2.3", "ip:1.2.3.256",
+    "ip:+1.2.3.4", "ip:1.2..3", "bpm", "frame:-", "select:;4", "frame:é", "frame:１",
+  ] {
+    expect Command.read(text) == none
+  }
+  expect Command.read("bpm:90.5") == .speed(90) && Command.read("frame: -7 ") == .frame(-7)
+  expect Command.read("udp:1234;5678") == .udp(port: 1234)
+  expect Command.read("ip:10.0.0.1") == .ip("10.0.0.1") && Command.read("ip:a.local") == .ip("a.local")
+  expect Command.read("select:3a;4") == .select(x: 3, y: 4, width: 0, height: 0)
+  expect Command.read("select:3;4;-1;2") == .select(x: 3, y: 4, width: -1, height: 2)
+  expect Command.read("pg:20;;5;200") == .program(.program(channel: 15, bank: none, sub: 5, number: 127))
+  expect Command.read("pg:0;128;-1") == .program(.program(channel: 0, bank: 127, sub: 0, number: none))
+}
+
+/// After one command from the prompt.
+func told(client: Client, text: string) -> Client {
+  var next = client
+  next.open_prompt(text)
+  next.enter()
+  return next
+}
+
+test "frames" {
+  let client = told(opened("."), "frame:100")
+  expect client.orca.frame == 100 && client.prompt == none
+  expect told(client, "rewind:30").orca.frame == 70
+  expect told(client, "rewind:300").orca.frame == 0
+  expect told(client, "skip:5").orca.frame == 105
+  expect told(client, "run").orca.frame == 101
+}
+
+test "numbers that are far too large" {
+  let client = told(opened("..\n.."), "frame:100")
+  for name in ["frame", "skip", "sk"] {
+    expect told(client, "$name:99999999999").orca.frame == 9999999
+    expect told(client, "$name:-99999999999").orca.frame == 0
+  }
+  expect told(client, "rewind:-2147483648").orca.frame == 9999999
+  expect told(client, "bpm:99999999999").clock.value == 300 && told(client, "apm:-1").clock.target == 60
+  expect told(client, "write:ab;2147483647;2147483647").orca.text == "..\n.."
+  expect told(client, "write:ab;-1;0").orca.text == "b.\n.."
+  let far = told(client, "select:2147483647;-5;2147483647;-2147483648")
+  expect (far.cursor.x, far.cursor.y, far.cursor.width, far.cursor.height) == (1, 0, 1, 0)
+  // The knobs of `!` stay between 0 and 127.
+  for (offset, knob) in [("99999999999", "7F"), ("-99999999999", "00")] {
+    var turned = told(opened("D1\n.!0a0"), "cc:$offset")
+    turned.run()
+    expect turned.io.out.map(m => m.text) == ["B0 $knob 00"]
+  }
+}
+
+test "the time at 120 beats" {
+  let client = told(opened("....\n...."), "frame:480")
+  expect told(client, "time").orca.text == "0100\n...."
+  expect told(told(client, "bpm:60"), "time").orca.text == "0200\n...."
+}
+
+test "writing and injecting can be undone" {
+  var client = told(opened("....\n....\n...."), "write:ab;1;0")
+  expect client.orca.text == ".ab.\n....\n...."
+  client.undo()
+  expect client.orca.text == "....\n....\n...."
+  client.modules["a"] = "12\n34\n"
+  client.set_prompt("inject:a;1;1")
+  expect client.selection == "..\n..\n" && client.cursor.x == 1
+  client.enter()
+  expect client.orca.text == "....\n.12.\n.34." && client.cursor.is_single
+  expect told(client, "inject:b").orca.text == client.orca.text
+}
+
+test "the prompt shows what it would find" {
+  var client = opened("abc\ndef")
+  client.open_prompt("find:")
+  client.set_prompt("find:e")
+  expect client.selection == "e\n" && client.prompt == "find:e"
+  client.set_prompt("select:0;0;1;1")
+  expect client.selection == "ab\nde\n"
+  client.set_prompt("bpm:200")
+  expect client.clock.value == 120
+}
+
+/// A patch with a command that is banged in every frame, and a free row below.
+func banged(command: string, right: string = "") -> Client = opened("D1\n.\$$command$right\n..")
+
+test "commands in the grid write below their operator" {
+  var client = banged("write:ab;3;2")
+  client.run()
+  expect client.orca.block(0, 2, 9, 1) == "...ab....\n"
+  client = banged("time")
+  client.set_frame(8)
+  client.run()
+  expect client.orca.block(0, 2, 6, 1) == ".0001.\n"
+}
+
+test "a command counts for the operators after it" {
+  var client = banged("skip:3", right: ".1C9")
+  client.run()
+  expect client.orca.glyph_at(10, 2) == '3'
+  expect client.orca.frame == 4
+}
+
+test "one more frame" {
+  var client = banged("run", right: ".1C9")
+  client.run()
+  expect client.orca.frame == 2 && client.orca.glyph_at(7, 2) == '1'
+}
+
+test "one more frame by hand" {
+  var client = opened("\$run.\n.....")
+  client.trigger()
+  expect client.orca.frame == 1
+  client.press(Key(named: .enter))
+  expect client.orca.frame == 2
+}
+
+test "wishes wait for the window" {
+  let client = told(told(told(opened("ab"), "copy"), "paste"), "midi:2")
+  expect client.wishes == [.copy("a\n"), .paste, .device(2)]
+}
+
+test "programs are sent at once from the prompt" {
+  expect told(opened("."), "pg:0;0;2;3").io.out.map(m => m.text) == ["B0 00 00", "B0 20 02", "C0 03"]
+  var client = banged("pg:0;0;2;3")
+  client.run()
+  expect client.io.out.count == 3
+}

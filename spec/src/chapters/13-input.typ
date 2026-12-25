@@ -159,8 +159,8 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 
 The handler of a `key` is the only one that can give a value, of the type `bool`:
 
-- After `=>`, an expression of the type `bool` is the value. Any other expression or statement gives `false`.
-- In a block, `return e` gives `e`. `return` alone and the end of the block give `false`.
+- After `=>`, an expression of the type `bool` is the value. An `if` and a `match` are such an expression if one of their blocks ends with a `bool`: then all of them have to, or leave. A statement, and a call without a result or of an async function, give `false`. A value of another type is an error (#code-ref("type.mismatch")).
+- In a block, `return e` gives `e`. If there is such a `return`, the end of the block gives `false`. A block without one is an error, and so is one that ends with a value of the type `bool`, which would be lost (#code-ref("function.missing_return")).
 - A handler that contains `await` can't give a value, so it doesn't use the key (#code-ref("async.no_wait")). One that has to wait for something calls an async function without `await`, which starts a task, and gives `true`.
 
 === Keys that nobody uses <input-key-defaults>

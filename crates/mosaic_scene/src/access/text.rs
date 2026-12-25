@@ -159,8 +159,8 @@ impl Runs<'_> {
         let range = line.range();
         let mut letters: Vec<Letter> = Vec::with_capacity(range.len());
         let mut graphemes = Graphemes::new();
-        for at in range.start..end {
-            let starts = graphemes.starts_cluster(Props::of(self.chars[at]));
+        for (at, &c) in self.chars.iter().enumerate().take(end).skip(range.start) {
+            let starts = graphemes.starts_cluster(Props::of(c));
             match letters.last_mut() {
                 Some(last) if !starts => last.chars.end = at + 1,
                 _ => letters.push(Letter {

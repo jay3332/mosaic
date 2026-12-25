@@ -1,0 +1,10 @@
+// Chapter 5, T-Or-Else: the type of `a` in `a ?? b` is found without what is expected, so `U` is `int?` here.
+
+func same<T>(value: T) -> T = value
+
+func f(a: int?) -> int? = same<string?>("x").map(_ => a) ?? 5
+
+func main() { print("${f(1) ?? 2} ${f(none) ?? 3}") }
+
+// prints "1 3"
+// ends

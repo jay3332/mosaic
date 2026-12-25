@@ -347,7 +347,11 @@ enum Edge {
 impl Edge {
     const fn target(self) -> usize {
         match self {
-            Self::Same(n) | Self::Makes(n) | Self::Foreign(n) | Self::Service(n) | Self::Implementation(_, n) => n,
+            Self::Same(n)
+            | Self::Makes(n)
+            | Self::Foreign(n)
+            | Self::Service(n)
+            | Self::Implementation(_, n) => n,
         }
     }
 }

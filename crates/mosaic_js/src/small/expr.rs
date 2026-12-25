@@ -2,21 +2,17 @@
 
 use crate::js::tree::{Binary, Expr, Unary};
 
-/// Whether evaluating it twice gives the same and does nothing: a variable, or a property of one.
-fn is_place(e: &Expr) -> bool {
-    match e {
-        Expr::Var(_) => true,
-        Expr::Member(of, _, false) => is_place(of),
-        Expr::Index(sides, false) => is_place(&sides.0) && is_place(&sides.1),
-        _ => false,
-    }
-}
-
 /// Simplifies an expression whose parts are simple already.
 pub fn simplify(e: &mut Expr) {
     match e {
         // `!a ? b : c` is `a ? c : b`.
         Expr::Cond(parts) => {
+            if let Expr::Bool(test) = parts.0 {
+                let parts = &mut **parts;
+                let value = if test { &mut parts.1 } else { &mut parts.2 };
+                *e = std::mem::replace(value, Expr::Undefined);
+                return;
+            }
             if let Expr::Unary(Unary::Not, test) = &mut parts.0 {
                 parts.0 = std::mem::replace(test, Expr::Undefined);
                 let parts = &mut **parts;
@@ -41,8 +37,22 @@ pub fn simplify(e: &mut Expr) {
                 *e = Expr::binary(Binary::Or, test, or_else);
             }
         }
+        Expr::Binary(op @ (Binary::And | Binary::Or), sides) => {
+            if let Expr::Bool(first) = sides.0 {
+                let is_first = first == (*op == Binary::Or);
+                let value = if is_first { &mut sides.0 } else { &mut sides.1 };
+                *e = std::mem::replace(value, Expr::Undefined);
+            } else if sides.1 == Expr::Bool(*op == Binary::And) && sides.0.is_bool() {
+                *e = std::mem::replace(&mut sides.0, Expr::Undefined);
+            }
+        }
+        Expr::Unary(Unary::Not, of) => {
+            if let Expr::Bool(value) = **of {
+                *e = Expr::Bool(!value);
+            }
+        }
         // `a = a + b` is `a += b`.
-        Expr::Assign(op @ None, sides) if is_place(&sides.0) => {
+        Expr::Assign(op @ None, sides) if sides.0.is_place() => {
             let (target, value) = &mut **sides;
             if let Expr::Binary(with, parts) = value
                 && !with.compares()

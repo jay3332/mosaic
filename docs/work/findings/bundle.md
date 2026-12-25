@@ -485,6 +485,573 @@ UTF-8 with a mark at the beginning works. An EC keystore works for the .apk and 
 
 A test has to check that the message for each of these files contains the path and the way out, and still nothing from the file, as a_test_key_is_kept_and_stays_secret does today.
 
-## Still being read
+## Linux
 
-Linux, What an app gives, and the interface.
+### A .deb takes over a system package of the same name, and `apt upgrade` replaces the app with that package
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:141
+
+Seen in an Ubuntu 24.04 chroot, both directions. `apt-get install ./time_2.0_amd64.deb` printed `The following packages will be upgraded: time` and `Unpacking time (2.0) over (1.9-0.2build1)`, and /usr/bin/time was then the app. `units_1.0.0` was replaced by `apt -y upgrade`: `Unpacking units (2.23-1build2) over (1.0.0)`. One detail: `apt-get upgrade` keeps it back, because the real `units` needs a new library (libreadline8t64). `apt upgrade` does replace it. calendar, sudoku, sketch, aurora, radio, translate, anki, note and ledger all exist in 24.04.
+
+**Correction.** Naming the package after the identifier is right. I built it that way: apt installed `com.example.time` and `com.example.units`, and `apt upgrade` left them alone.
+
+It isn't complete, because /usr/bin/{command} still collides, now as an error:
+- With `time` installed, dpkg refuses the app: `trying to overwrite '/usr/bin/time', which is also in package time`.
+- With the app installed, `apt install units` fails in the same way. An upgrade that pulls such a package in would stop half way too.
+
+So:
+1. `let name = app.id.to_ascii_lowercase()` for the field Package, for usr/share/doc/{name}, and for the program's folder too: usr/lib/{id} instead of usr/lib/{command}, which can be another package's folder.
+2. For apps with a window, put the program into usr/lib/{id}/ always and write that absolute path into `Exec=`, without a link in /usr/bin. Keep /usr/bin/{command} for `has_console`. If the link stays for all, document at `App::command` that a name that another package has makes the installation fail.
+
+The entry in the AppImage keeps the bare command as `Exec`, and `AppRun` has to point at the new place.
+
+Tests:
+- For App::new("Time", "com.example.Time", "2.0"), Package is `com.example.time`.
+- usr/share/doc and usr/lib use the same name.
+- There is no usr/bin/time for an app with a window, and `Exec` names a path that is in the package.
+
+### One entry in `debian_depends` silences the error about every library whose package isn't known
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:219
+
+Seen. A program linked with libpng16.so.16 is refused without entries. With `debian_depends = ["xdg-utils"]` it was packed without a word, with `Depends: libc6 (>= 2.34), xdg-utils`. It installed in the chroot, and the program ended with `libpng16.so.16: cannot open shared object file`, rc 127. `dpkg-shlibdeps` gives `libpng16-16t64 (>= 1.6.2)` for the same program. The part about `dedup` is only cosmetic: `libc6 (>= 2.34), libc6` is a valid field that means the same.
+
+**Correction.** Remove the arm `None if !app.debian_depends.is_empty() => {}`. Let an entry say which library it covers: `libpng16.so.16=libpng16-16t64 | libpng16-16`. Text before `=` that contains `.so` is the exact name of the library, and entries without `=` are packages as before. `=` also occurs in versions such as `foo (= 1.2)`, so split only when the part before the first `=` contains `.so` and no space. A library without an entry stays an error, and the message should show this form. An entry for a library that the program isn't linked with should be an error too, because it is usually a slip.
+
+Remove duplicates by comparing the whole list, not only neighbours.
+
+Tests, with a small ELF that has a NEEDED entry for an unknown library:
+- ["xdg-utils"] still gives the error that names the library.
+- ["libfoo.so.1=libfoo1 | libfoo1t64"] writes exactly `libfoo1 | libfoo1t64`.
+- `foo (= 1.2)` is passed on unchanged.
+
+### The dependencies don't name what real Mosaic programs open at run time: without fonts all text is boxes, and libcurl and EGL are missing
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:15
+
+The core is true. A compiled Mosaic program with /usr/share/fonts hidden shows boxes for every letter and digit; with fonts it is right. `apt-get install -s` with all Recommends pulls in no font, no libcurl and no libegl1. With only the Depends, the packed `hello` of the shell ends with `libX11 can't be loaded` (rc 101 here).
+
+Less serious than reported:
+- libdbus-1-3 does come, through xdg-desktop-portal.
+- Missing EGL breaks nothing: crates/mosaic_rt/README.md says that the processor paints when the machine offers no graphics processor.
+- Any system with a GTK or Qt program has fonts through fontconfig-config.
+- apt installs Recommends by default.
+
+Only unusually small installations are affected.
+
+**Correction.** Add to `LOADED`: `fonts-dejavu-core | fonts-noto-core, libcurl4t64 | libcurl4 | libcurl3t64-gnutls | libcurl3-gnutls, libdbus-1-3`. All of these are right in Ubuntu 24.04, where libcurl4 and libcurl3-gnutls are provided by the t64 packages. `libegl1, libgles2, libwayland-egl1` are optional and only make painting faster.
+
+Put `libx11-6 | libwayland-client0` into Depends when `has_console` is false. Debian Policy 7.2 wants Depends for what is needed to provide `a significant amount of functionality`, and without either nothing starts. Correct the comment above `LOADED`: the runtime opens libraries too.
+
+Tests:
+- `Depends` has that alternative without `has_console` and lacks it with it.
+- `Recommends` names a font and libcurl.
+- Better still, a test that collects the names of libraries that mosaic_shell, mosaic_rt and mosaic_gpu open and demands a package for each.
+
+### A cut-off download of the AppImage start is padded with zeros, and the AppImage crashes at every start
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:344
+
+True for the version that was reviewed (commit 36a6325): with the first 500000 bytes of runtime-x86_64 an AppImage was made without a message, and it ended with a segmentation fault, rc 139. All four files are exactly as long as their header says.
+
+It is ALREADY CORRECTED in the repository. crates/mosaic_bundle/src/linux/runtime.rs now accepts only the four known SHA-256 hashes and downloads into a `.part` file that is renamed when it is right. I built that state: a cut file and one with extra bytes are both refused with `isn't the start of an AppImage that Mosaic knows`, and a missing one is fetched. The four hashes there equal those of the files that I downloaded.
+
+**Correction.** Nothing has to be done for safety. Left over:
+- The `resize` in runtime.rs can never do anything, because all known files already have the size from their header.
+- The comment at `Options::appimage_runtimes` in lib.rs still says that the error has the command that gets the file. Now Mosaic gets it itself.
+
+A test should check that a file with the right beginning (`\x7fELF`, `AI\x02`) but another hash is an error and that no AppImage is written.
+
+### An AppImage is made without a word about needing a very new glibc or libraries that the .deb would refuse
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:291
+
+Seen. The example `hello`, built here with Rust, needs GLIBC_2.39, only for the weak symbols pidfd_spawnp and pidfd_getpid, but the version entry has no weak flag. With the loader and glibc 2.35 of Ubuntu 22.04 it ends with `version `GLIBC_2.39' not found`, rc 1. The .deb says `libc6 (>= 2.39)`; the AppImage of the same program is made without any message. A program linked with libbz2.so.1.0, which the .deb refuses, also becomes an AppImage silently. lib.rs promises `runs on most distributions`.
+
+**Correction.** As proposed: call `Elf::needs()` in `appimage()` too and return the result with the `Package`, for example `glibc: Option<(u32, u32)>` and `libraries: Vec<String>`. Leave out parts of glibc and libraries that are among `files`. The command line then prints it.
+
+Also look at programs and libraries among `files`, here and in the .deb. A helper that needs GLIBC_2.39 beside a program that needs 2.34 gave a .deb with `libc6 (>= 2.34)`. Take the newest version over all ELF files in the package.
+
+Say in the README and at `Kind::AppImage` that it runs only where glibc is at least as new as the one it was linked with, so releases should be built on the oldest supported system.
+
+Tests:
+- An ELF with a version table for GLIBC_2.39 and an unknown library: both are in the result of the AppImage.
+- The same ELF as a file next to an older program: the .deb says 2.39.
+
+### C++ programs get `libstdc++6` without a version, so the package installs where the program can't start
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:21
+
+Seen. g++ 13.3 gives GLIBCXX_3.4.32 and GLIBC_2.34, and the package says `libc6 (>= 2.34), libstdc++6`. With glibc 2.35 and libstdc++6 12 from Ubuntu 22.04, which satisfy both, it ends with `version `GLIBCXX_3.4.32' not found`, rc 1. Debian's own `dpkg-shlibdeps` writes `libstdc++6 (>= 13.1)` for the same file.
+
+**Correction.** The proposed table would make new mistakes:
+
+1. CXXABI versions count too. A program that needs only CXXABI_1.3.15 (`__cxa_call_terminate`, new in GCC 14) has no high GLIBCXX number, and dpkg-shlibdeps gives `>= 14`.
+2. The table starts at 29 and `an error for a number that isn't in the table` would refuse programs built on Ubuntu 20.04 or Debian 11 (3.4.28), exactly the old systems that releases should be built on.
+3. It lacks 34.
+
+Right, from GCC's abi.xml and the .symbols file of libstdc++6:
+- GLIBCXX_3.4.N: up to 28 no version, 29 is 11, 30 is 12, 31 is 13, 32 is 13.1 (13.2 also works), 33 is 14, 34 is 15. Larger is an error.
+- CXXABI_1.3.N: up to 12 no version, 13 is 11, 14 is 13, 15 is 14, 16 is 15 (only RISC-V), 17 is 16. Larger is an error.
+- Write the larger of both. Use `12` and `14`, not `12.1` or `14.1`: Ubuntu 22.04 was released with 12-20220319, which is older than 12.1 for dpkg.
+
+Tests:
+- 3.4.32 gives `libstdc++6 (>= 13.1)`.
+- 3.4.28 gives it without a version.
+- CXXABI_1.3.15 with GLIBCXX_3.4 gives `>= 14`.
+- 3.4.99 is an error that names the version.
+
+### Programs and scripts among `files` lose the right to be run
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:56
+
+Seen. A compiled helper and helper.sh, both 0755 on disk, are `-rw-r--r--` in the .deb and in the AppImage, and both give `Permission denied` when started from the unpacked .deb. The .app has the same mistake: helper.sh is 0644 in Contents/Resources there. The .dmg follows the same mark in hfs.rs.
+
+**Correction.** Going by content is right, but the proposed rule misses two common kinds:
+- Static PIE programs have type DYN and no interpreter. `gcc -static-pie` gives exactly that.
+- Universal programs of macOS begin with 0xcafebabe and not with a Mach-O header.
+
+Rule for `is_program`:
+- It begins with `#!`, or
+- ELF: type EXEC, or a segment of kind 3 (interpreter), or DYN with an entry point other than 0. That is the rule that `elf()` in program.rs already has; ordinary shared libraries have entry 0. Or
+- Mach-O of type 2, thin, or inside a universal file. Java classes also begin with cafebabe, so read the type of the first part instead of trusting the beginning.
+
+Put it into `Tree::file`, so that .deb, AppImage, .app and .dmg all get it, and document it at `App::files`.
+
+Tests:
+- `#!/bin/sh`, an ELF of type EXEC, a static PIE (DYN, entry not 0, no interpreter) and a universal Mach-O program get 0755 in tar, SquashFS and HFS+, and in the .app on Unix.
+- A text, a shared library (DYN, entry 0) and a Java class get 0644.
+
+### A program linked dynamically with musl gets a .deb without any dependency and doesn't start on Debian or Ubuntu
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen. A `musl-gcc` program (interpreter /lib/ld-musl-x86_64.so.1, NEEDED `libc.so`) is packed without a `Depends` line. In the chroot it gives `cannot execute: required file not found`, rc 127. After `apt-get install musl` that console program runs.
+
+**Correction.** Of the two proposals only the error is right. A dependency on `musl` helps only programs that need nothing but libc. musl can't load the libraries of Debian: with a program from musl-gcc, dlopen of libX11.so.6 fails with `__strcat_chk: symbol not found` and of libgcc_s.so.1 with `_dl_find_object: symbol not found`. So no app with a window can work that way.
+
+In `deb()`: when the segment of kind 3 names a loader with `ld-musl-`, return an error that says the program is linked with musl and has to be built for glibc (`…-linux-gnu`), or statically if it has no window. For the AppImage return the same error, or report it with what it needs, since it does run on Alpine. Compare whole names in line 210, so that `libc.so` isn't taken for glibc.
+
+Tests:
+- An ELF with interpreter /lib/ld-musl-x86_64.so.1 and NEEDED libc.so is refused with a message that names musl.
+- A static program still gets a package without `Depends`.
+
+### Parts of glibc, and libraries that the app brings itself, are refused as unknown
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen: libresolv.so.2, libmvec.so.1 and libmine.so.1 (in `files`, with rpath `$ORIGIN/lib`) are refused. With `debian_depends = ["libc6"]` the last one was packed and ran. libc6 of 24.04 has libresolv, libutil, libanl, libmvec, libnsl.so.1 and libthread_db.
+
+**Correction.** Both proposals need a change, or they hide real gaps:
+
+1. Compare whole names, not the part before `.so`. libnsl.so.1 is in libc6, but libnsl.so.2 is in the package libnsl2, and the base name `libnsl` would drop it silently. Accept: libc.so.6, libm.so.6, libdl.so.2, libpthread.so.0, librt.so.1, libresolv.so.2, libutil.so.1, libanl.so.1, libmvec.so.1, libnsl.so.1, libthread_db.so.1, and names that begin with `ld-linux`.
+
+2. A library among `files` isn't enough. Without an rpath the same program ends with `libmine.so.1: cannot open shared object file`, rc 127, though the file is there. Skip it only if DT_RUNPATH (29) or DT_RPATH (15) has an entry that begins with `$ORIGIN` and leads to that file. Otherwise return an error that says to link with `-Wl,-rpath,'$ORIGIN/lib'`. The libraries that the app brings have needs of their own, so run `needs()` on them too.
+
+Tests:
+- libresolv.so.2 passes and libnsl.so.2 is an error.
+- An own library passes with a fitting rpath and is an error without one.
+- An own library that needs an unknown library is an error.
+
+### Programs with packed relocations get a glibc that is too old as their dependency
+
+Minor. crates/mosaic_bundle/src/program.rs:312
+
+Seen. `gcc -Wl,-z,pack-relative-relocs` gives GLIBC_2.34 and GLIBC_ABI_DT_RELR, the package says `libc6 (>= 2.34)`, and with glibc 2.35 it ends with `version `GLIBC_ABI_DT_RELR' not found`, rc 1. The NEWS of glibc names DT_RELR for 2.36, and Debian's symbols file of libc6 says `GLIBC_ABI_DT_RELR 2.36`. Even `dpkg-shlibdeps` writes 2.34 here, and few build settings use it, so it is rare.
+
+**Correction.** As proposed: `ABI_DT_RELR` counts as (2, 36), `PRIVATE` is skipped, and any other name after `GLIBC_` that isn't a number is an error that shows the name. Such names exist already: glibc's sources have GLIBC_ABI_DT_X86_64_PLT. `needs()` returns an Option today, which would become `is damaged`, so it needs a way to give this reason.
+
+Tests:
+- A version table with GLIBC_2.34 and GLIBC_ABI_DT_RELR gives `libc6 (>= 2.36)`.
+- With GLIBC_2.39 and GLIBC_ABI_DT_RELR it stays 2.39.
+- GLIBC_ABI_SOMETHING is an error with that name in it.
+
+### A folder with more than about 64 kB of entries makes the AppImage impossible, and the message gives a wrong reason
+
+Minor. crates/mosaic_bundle/src/linux/squashfs.rs:114
+
+Seen: 3000 files of a few bytes in one folder give ``files` of the app are too large for an AppImage`, while the .deb of the same app is made.
+
+**Correction.** The correction is right and complete. I wrote it into a copy as described: kind 8, then u32 links, u32 size + 3, u32 start.0, u32 parent, u16 0, u16 start.1, u32 0xffffffff.
+
+With two folders of 9000 files each, unsquashfs unpacked files identical to the originals. Linux's own squashfs driver listed 9000 in each and the content was the same. The FUSE mount of the AppImage's runtime listed 9000 and read a file correctly. Small folders keep kind 1, so existing packages don't change.
+
+Tests:
+- An image with 3000 files in one folder is made, and where `unsquashfs` is installed it lists all of them.
+- The inode of that folder has kind 8 and that of a small one kind 1. Check on both sides of the limit: size + 3 = 65535 and 65536.
+
+### Files of the app's own kind don't get the app's icon on Linux, though the documentation promises it
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:114
+
+Seen with an unpacked .deb and update-mime-database: `gio info -a standard::icon` gives `application-x-owntype, application-x-generic`, and no icon has the first name. The text at `FileType::is_own` promises the icon of the app.
+
+**Correction.** The correction is right. With `<icon name="{app.id}"/>` after `<comment>`, update-mime-database wrote `application/x-owntype:com.example.own-type` into mime/icons, and gio named `com.example.own-type` first. The definition in freedesktop.org.xml allows `icon` there. `mime_types` has to learn whether there is an icon.
+
+Tests:
+- With an icon the XML has `<icon name="com.example.todo"/>`, and an icon with that name is in the package below usr/share/icons/hicolor.
+- Without an icon the element is missing.
+- Kinds with `is_own: false` still don't appear.
+
+### The processor's variant isn't looked at: ARM without hardware floating point is called armhf, and x32 is called amd64
+
+Minor. crates/mosaic_bundle/src/program.rs:172
+
+Seen: flags 0x5000200 (soft-float ABI) become `Architecture: armhf`, and an ELF32 x86-64 program becomes `amd64`. gcc uses /lib/ld-linux.so.3 as the loader for the first and /lib/ld-linux-armhf.so.3 for armhf. Rare.
+
+**Correction.** DON'T do it as proposed. `require bit 0x400` in `Elf::new` (the named place) would break Android: libraries for armeabi-v7a carry the soft-float flag by design. clang with target armv7a-linux-androideabi21 gives 0x5000200, and `Program::read` would then refuse every 32-bit library for Android. Static armhf programs can also have neither bit: Go with GOARM=7 gives 0x5000002.
+
+Right: only for programs for Linux (in `elf()`, after the question about Android, or in `deb()` and `appimage()`), refuse machine 40 when bit 0x200 is set, with a message that names hardware floating point and `armhf`. Accept 0x400 and neither bit. For machine 62 with `data[4] != 2` return an error everywhere.
+
+Tests:
+- Machine 40 for Linux: 0x5000400 and 0x5000002 pass, 0x5000200 is refused.
+- An Android library with 0x5000200 still becomes an .apk.
+- Machine 62 with class 1 is refused.
+
+### Names of files over 255 bytes are accepted and give packages that can't be installed
+
+Minor. crates/mosaic_bundle/src/app.rs:328
+
+Seen with 300 letters: the .deb and the AppImage are made without an error, `dpkg -i` fails, and `--appimage-extract` ends with `fopen error: Filename too long`.
+
+**Correction.** The proposed limit is wrong. The claim that 255 bytes work in both isn't true for the .deb. dpkg 1.22.6 on ext4 installs names up to 246 bytes; with 247, 248 and 255 it fails with `unable to clean up mess surrounding … File name too long`, because it puts `.dpkg-tmp` (9 bytes) behind the name. In the AppImage 255 works and 256 doesn't.
+
+So in `is_good`: `p.len() <= 246`, in bytes, for each part of the path.
+
+The limit for the whole path is right. The runtime's runtime.c copies folder and path into `char prefixed_path_to_extract[1024]`. With a short command, `--appimage-extract-and-run` worked with a name of 940 bytes and ended with rc 132 (illegal instruction) from 960 on. Limit `usr/lib/{folder}/{name}` as it is in the package to 900 bytes, not only `name`, because the command or the identifier is part of it.
+
+Tests:
+- A part with 246 bytes passes and 247 is refused.
+- 83 letters of 3 bytes (249 bytes) are refused, which shows that bytes count and not letters.
+- A path of several short parts with more than 900 bytes in total is refused.
+
+## What an app gives, and the interface
+
+### Making the iOS project deletes a folder that belongs to the user
+
+Serious. crates/mosaic_bundle/src/macos/ios.rs:64 (and macos/mod.rs:24, tree.rs:94)
+
+Seen as described. `f1/Hello-ios` with Info.plist, Sources/main.swift and an own project: Ok, main.swift and the project are gone. Without Info.plist the folder is refused and stays. An app of another maker (`com.other`) under the name Hello.app is replaced too.
+
+Serves less often as a blocker, because the folder needs exactly the name `<App>-ios` inside of `out`. But there is an everyday case that the report misses. The comment in project.pbxproj tells people to write `-archivePath App.xcarchive` and `-exportPath .`, so the archive and the finished .ipa land in this very folder. I put App.xcarchive with dSYMs and Hello.ipa there and changed the method in ExportOptions.plist: after the next build all three were gone, and the result was Ok. The archive holds the symbols for reports of crashes and can't be made again.
+
+The proposed correction is not enough. With a mark and a hash of project.pbxproj only, the archive, the .ipa and every own file beside an unchanged project are still deleted.
+
+**Correction.** Don't delete the project's folder. Replace only what this crate wrote:
+1. Write a file `.mosaic-bundle` into the folder with the path and SHA-256 of every file that was made. It has to be part of the tree, so that `Package::size` stays right, and it is the same for the same input.
+2. No folder: write everything. Folder without this file: today's error, and the text should say what to do (delete it, or choose another folder).
+3. With the file: when project.pbxproj, Info.plist or ExportOptions.plist don't have the hash in the list, return an error that names the file and the way out: `DEVELOPMENT_TEAM` on the command line, or delete the folder. Xcode itself rewrites project.pbxproj when a team is chosen, so this will happen and the text matters.
+4. Otherwise replace the listed files one by one through a temporary name, remove those in the old list that aren't in the new one, and leave everything else.
+5. Write the new list before the files, joined with the old one, so that a stopped run is recognized.
+For `.app`: no mark is possible, because codesign refuses strange files in the bundle. Compare the identifier before deleting: the file has to contain `<key>CFBundleIdentifier</key>` followed by `<string>{id}</string>`. A binary Info.plist then counts as somebody else's, which is right.
+Also let the comment in project.pbxproj put the archive outside of the folder.
+
+Tests: (a) an own project without the mark is refused, and every file is still there; (b) App.xcarchive, Hello.ipa and a README beside the project survive a second build; (c) a changed project.pbxproj gives an error that names it, and nothing changes; (d) a file that was in the first build and not in the second is gone from Files/; (e) Hello.app with another identifier is refused, with the same one replaced.
+
+### A full disk or a stopped run destroys the last good package and leaves half a one under the final name
+
+Serious. crates/mosaic_bundle/src/lib.rs:186, src/tree.rs:59-63
+
+All of it seen on a small tmpfs. A good AppImage of 965,112 bytes became an executable file of 1,536,000 bytes with the final name; the same for .deb. The iOS folder was left without Info.plist, and the next run says `is there already and isn't a package`. The link in `out` was followed, and `precious` was overwritten. While the old AppImage ran: `Text file busy (os error 26)`.
+
+I built the correction for single files. On the full disk the old package kept its SHA-256 and nothing else was left. The link was replaced and `precious` kept its content. The build worked while the old AppImage ran.
+
+**Correction.** Right, with these additions:
+- `runtime.rs` has the pattern already (`name.<pid>-<n>.part`, rename, remove on error). Make one function of it for both.
+- Set the mode before the rename. Today `make_program` runs after `write`, so the AppImage would be visible for a moment without the right to run.
+- Folders (.app): write the new tree into a temporary folder in `out`, rename the old one aside, rename the new one, delete the old one. When the second rename fails, rename the old one back. These are two steps, so a stop between them leaves no .app, but both folders are still there.
+- The iOS project shouldn't be swapped as a whole, because people keep things in it (see the first finding). There, replace the files one by one.
+- A killed run leaves its temporary file for ever, because the next one has another number. Remove those with this form that are older than a day.
+- `App::check` and everything that can fail comes before the first change, as today.
+
+Tests, without a full disk: (a) `write` onto a path that is a folder gives an error, and no temporary file is left; (b) on Unix, `x.deb -> other` is replaced and `other` keeps its content; (c) `Tree::write` over an existing .app with a name of 300 bytes in it fails in the middle: the old .app is complete, and `out` has nothing new in it; (d) an AppImage has mode 755.
+
+### Files with the name of something the package makes itself, or a file and a folder at the same path, give broken packages and Ok
+
+Serious. crates/mosaic_bundle/src/tree.rs:20, src/app.rs:341, src/linux/mod.rs:50, src/android/mod.rs:72, src/windows/msi.rs:40, src/macos/ios.rs:114
+
+Seen, each case:
+1. `Licenses.txt` with a license: `apksigner` says `Duplicate entry: assets/Licenses.txt`, the .aab has it twice, the .msi has two rows with one ComponentId, and .app and iOS keep only the generated text.
+2. `hello/x.txt` with the command `hello`: dpkg-deb and unsquashfs fail. This is a likely name for a folder with data.
+3. `a` and `a/b`: .deb and AppImage can't be unpacked, the .dmg is corrupt, and Wine doesn't install the .msi.
+4. `hello.exe/x`: exit 67 in Wine.
+6. `AppIcon.icns` replaces the icon. A file named `hello` is refused by .deb and AppImage only.
+
+One proof doesn't hold: number 5 can't be seen with the script on Linux. GNU's `cp -R Files/ dest/` makes `dest/Files`. On a Mac it is still true: the manual of BSD's cp says that with a `/` at the end `the contents of the directory are copied rather than the directory itself`, and this happens after the program was copied.
+
+Parts of this are in findings/bundle.md already, under Apple and Windows and under Android.
+
+**Correction.** Put the check into `App::check` instead of `Tree`, so that it also covers .apk, .aab and .msi and speaks before anything is written. I built it like this and tried it:
+- key of a path: `decompose(name)`, then `char::to_lowercase` for each sign;
+- a map from the key to its spelling and whether it is a folder. For each file, enter every folder above it and then the file itself. An error comes when the key is there already, except for a folder with the same spelling.
+This found `a` + `a/b`, `A` + `a`, both spellings of `é.txt`, `ä.txt` + `Ä.txt` and `Data/x` + `data/y`. It let `a/x` + `a/y` pass.
+
+Reserved as the first part of a path, for files and folders, compared by the same key: `Licenses.txt`, `AppIcon.icns`, `{command}`, `{command}.exe`, `Info.plist`, `PkgInfo`, `Assets.car`, `_CodeSignature`, `embedded.mobileprovision`. Not `PrivacyInfo.xcprivacy`, which an app may replace on purpose. The special checks in linux/mod.rs and msi.rs can go.
+
+Keep a net below it: `Tree` and `Zip::add` fail when a name comes twice.
+
+The text for a file below another one has to be its own. In my try it said that `a` and `a` are the same.
+
+Tests: one case for each rule gives `Error::Invalid` for `files`, also `licenses.txt`, `Licenses.txt/a` and `hello/x.txt`. `data/Info.plist`, `docs/Licenses.txt` and `ab` beside `a/x` pass. An app that replaces PrivacyInfo.xcprivacy passes. A `Zip` with a name twice doesn't finish.
+
+### Program::read panics on a file of 4 bytes and doesn't end on damaged headers
+
+Minor. crates/mosaic_bundle/src/program.rs:221, :134-142, :308-321, :330; src/macos/sign.rs:78; src/windows/pe.rs:195, :275, :288
+
+Seen: the panic at program.rs:221 for a file of 4 bytes, and only for 4: 0 to 3 and 5 to 24 give errors. Mach-O with ncmds 0xffffffff took 67 s. With such commands behind the version, `Kind::MacApp` didn't end in 20 s. The ELF with vn_next 0 didn't end in 20 s. The PE panics at pe.rs:275; without overflow checks it says Ok, and `.rsrc` gets the address 0xb000 that `.reloc` has. File alignment 2^31 ended with the process killed for lack of memory.
+
+Minor, because it needs damage that a stopped linker doesn't make: a file that is cut gives an error or, much worse, nothing. That is the real mistake behind this finding, and the report misses it: `Kind::AppImage` packed a program cut at 30 % with Ok, and the AppImage ended with `Segmentation fault` (139). A cut library for Android and a Mach-O cut at 99 % are accepted too. Only .exe refuses all of them.
+
+I built the corrections, among them the check of all sections: 42,000 changed headers of four programs, no panic and no hang.
+
+**Correction.** As proposed, and:
+- FileAlignment above 0x1_0000 is refused: the PE format says `a power of 2 between 512 and 64 K, inclusive`. Don't refuse values below 512, because the same page allows them when SectionAlignment is smaller than a page.
+- Stop the version table when `vn_next` is 0. The step inside (`one`) needs only `checked_add`, because its count has 16 bits.
+- Refuse programs that are cut, in `Program::read`, with the text `is cut off: it says that it has N bytes and has M`. ELF: `Elf.size` (end of the table of sections) and `offset + size` of every loaded segment have to be inside of the file. Of 1,086 ELF files on this computer none has its table behind its end. Mach-O: `fileoff + filesize` of every segment, and `dataoff + datasize` of the signature.
+
+Tests: (a) every header of the tests cut at each length from 0 to 1,024: an error, never a panic; (b) the four damaged programs above give an error within a second: ncmds 0xffffffff with size 0, the same behind the version, vn_next 0 with a count of 2^64-1, a section with the size 0xfffffff0; (c) each program cut at 30, 60 and 99 % is refused by `Program::read`, also for Android; (d) run (b) with overflow checks switched off too.
+
+### Two first builds at the same time: one fails, and a half-written test key blocks Android for good
+
+Minor. crates/mosaic_bundle/src/android/sign.rs:110-135
+
+Seen: .apk and .aab at once with an empty folder, 3 of 3 rounds, one of them with `key.pem: File exists (os error 17)`. An empty key file gives `the key for signing isn't in its file`, one cut at 700, 1,720, 1,800 and 2,400 of 2,697 bytes `is damaged`, never with the path. Three builds of the same .app at once: 9 of 18 failed with `isn't a package`.
+
+Minor: no broken package comes out, the race exists only until the key is there, and a file of 2.7 kB is rarely cut. The part about the key is in findings/bundle.md already, seen by another reader. The part about three builds of one .app is new, but rare in practice.
+
+**Correction.** As in findings/bundle.md: read first and make a key only when the file isn't there, write into a file of its own with mode 0600, `sync_all`, `hard_link`, take AlreadyExists for success, always remove the temporary file, and return what `Signer::read(path)` gives.
+
+The proposal is incomplete in one point: some file systems have no hard links, and there every first build would fail. When `hard_link` gives another error than AlreadyExists, use `create_new` on the final path. Don't use rename, which could replace a key that another process has already signed with.
+
+Put the path into every `Error::Key` of `Signer::read`. For the test key add that it may be deleted and that apps signed with it then have to be removed from devices first.
+
+For the .app: the swap of folders from the second finding, and when the rename says that the target exists, begin again with moving it aside, a few times.
+
+Tests: (a) eight threads call `Signer::test` on the same new path: all succeed with the same certificate, one file is left, its mode is 0600; (b) an empty and a cut file give an error with the path; (c) four threads make the same .app twenty times: all succeed, the .app is complete, and `out` has nothing else in it.
+
+### Names that differ only in accents or in the case of letters outside ASCII break .dmg and .msi
+
+Serious. crates/mosaic_bundle/src/app.rs:341
+
+Seen: `é.txt` in both spellings, as files and as folders: Ok, and fsck.hfsplus says `Incorrect number of thread records`, `was found corrupt and needs to be repaired`. `ä.txt` and `Ä.txt`: the .msi has one ComponentId `{07F4E2FF-517C-…}` twice and installs in Wine with exit 0, but only one of the two files is there. The .dmg with these two is clean, because its volume tells upper from lower case, so the title is true for .dmg only with accents.
+
+What macOS does with the corrupt volume can't be seen here. The same rule is in findings/bundle.md already, as a part of the paths that clash.
+
+**Correction.** Right. Do it together with the clash of paths, with one key: `decompose(name).chars().flat_map(char::to_lowercase)`, for each folder and the whole path. I built and tried it: both spellings of `é.txt`, `ä.txt` + `Ä.txt` and `Data/x` + `data/y` are refused.
+
+Two details:
+- Use `char::to_lowercase` for each sign and not `str::to_lowercase`, which writes a Greek sigma at the end of a word differently, so that the same letters could get two keys.
+- `decompose` doesn't sort several accents yet (another finding). Correct that first, or two orders of the same accents slip through here.
+
+Tests: `\u{e9}.txt` with `e\u{301}.txt`, `\u{e9}/a` with `e\u{301}/b`, `ä.txt` with `Ä.txt`, `Data/x` with `data/y`: `Error::Invalid` for `files`, and the text names both spellings. `é/a` with `é/b` in one spelling passes, and fsck.hfsplus finds the .dmg clean where it is installed.
+
+### Reserved names of Windows are accepted for files, commands and apps
+
+Serious. crates/mosaic_bundle/src/app.rs:328-339 (files), and the checks of `command` and `name` in the same function
+
+Seen: all kinds are made with Ok. In Wine 9, the .msi for `con.txt`, `a/nul/b.txt`, `lpt9.log`, `CONIN$`, `CONOUT$`, the command `con` and the app name `CON` ends with 67; the same app with `data/a.txt` installs and is removed with 0. `com0.txt`, `clock$.txt` and `con x.txt` install.
+
+`COM¹` installs in Wine when the locale is UTF-8. In the C locale it failed, but there every name outside ASCII failed, `ä.txt` too. For it only the document counts, Microsoft, `Naming Files, Paths, and Namespaces`: it lists COM¹, COM², COM³ and the same for LPT, and says that `NUL.txt and NUL.tar.gz are both equivalent to NUL`. CONIN$ and CONOUT$ aren't in that list, but they fail.
+
+The installer is broken for everybody without a message, but such names are rare.
+
+**Correction.** As proposed, and the rule is written already: `check_name` in crates/mosaic_package/src/tree.rs, with exactly these names, any ending and spaces before the dot. It also refuses COM0 and LPT0, which does no harm. Move it to a place that both crates can use, or copy it with its test, so that packages and programs have the same rule.
+
+Use it for each part of a path in `files`, for `command`, and for `file_name()`. For the app's name, say what the name is used for: the folder in which Windows installs it.
+
+`App::new` makes the command from the name, and an app called `Aux` gets `aux`. The error then has to speak of `command` and `name`, or people look for a field that they never wrote.
+
+Tests: `CON`, `con.txt`, `a/nul/b.txt`, `COM1`, `lpt9.log`, `COM¹`, `CONIN$`, `con .txt`, the command `aux`, the name `nul`: refused, with the field. `con x.txt`, `console.txt`, `com10`, `nullable/a` pass.
+
+### The .msi takes over schemes such as mailto for everybody, and removing the app deletes them
+
+Serious. crates/mosaic_bundle/src/windows/msi.rs:529
+
+Seen in Wine 9. `mailto`: `winebrowser.exe "%1"` before, `hello.exe "%1"` after installing, `Unable to find the specified registry key` after removing. `exefile`: its open command is `hello.exe "%1"` after installing and gone after removing; only `runas` is left.
+
+The same happens through `file_types`, which the report doesn't mention: with `is_own` and the endings `exe` and `txt`, the defaults of `.exe` and `.txt` point to the app, and after removing both keys are gone.
+
+Limits: on real Windows the choice of each person for mailto and http lies elsewhere and should win over these keys. I can't try that. The damage by removing and by `exefile` doesn't depend on it. Microsoft, `Default Programs`: `An application should never reclaim a default without asking the user.`
+
+**Correction.** Right in substance. Exactly:
+1. Schemes of the app's own stay as they are. The same page says that apps with their own protocols `do not typically use the Default Programs functionality`.
+2. For http, https, ftp, mailto, tel, sms, callto, file and names that begin with `ms-`: write nothing under `Classes\<scheme>`. Write a class with (Default) `URL:<name>`, an empty `URL Protocol`, DefaultIcon and the command; `Software\<id>\Capabilities` with ApplicationName, ApplicationDescription and `UrlAssociations\<scheme>` = that class; and `Software\RegisteredApplications` with the value `<id>` = that path. ApplicationDescription is required: without it the app isn't in the list. Take the name when the summary is empty.
+3. Use the id in these paths and not the publisher, whose name may be empty or have a `\`.
+4. Don't call the class `<id>.url`: a type with the ending `url` gets the same name. `<id>.open.url` can't clash, because endings have no dot.
+5. Refuse schemes that are classes: every name that ends with `file`, and directory, folder, drive, device, applications, appid, clsid, interface, typelib, installer, mime, protocols, package, unknown, network, wow6432node, internetshortcut.
+6. Refuse `is_own` for endings that Windows starts itself: exe, com, bat, cmd, scr, msi, lnk, reg, pif, dll. For others `is_own` is a promise of the developer, and its comment should say what happens to `.txt` when it is wrong.
+7. Refuse a scheme that is given twice, which now gives every row twice.
+
+Tests: in the Registry table, `mailto` has no row under `Classes\mailto` and has the three new places; `todo` has the rows of today; `exefile`, `clsid` and an own type `exe` are refused; `todo` twice is refused. In Wine: the value of `mailto` is the same before, during and after.
+
+### The .msi depends on the folder in which the project lies, although the README promises the same bytes
+
+Minor. crates/mosaic_bundle/src/windows/msi.rs:433-437
+
+Seen: the same content from re/a/x and re/b/x gives the ProductCodes {B9717320-…} and {2207A69B-…} and other package codes. All other kinds are identical.
+
+Minor: whoever installs the app notices nothing. The loss is that nobody can check a release by building it again. It is in findings/bundle.md already, as minor.
+
+**Correction.** The small correction is enough, and another reader has tried it: `files: Vec::new()` in `rest`, next to `icon: None`. Names and contents are in the hash already.
+
+Writing the fields one by one has one more advantage, that a new field in `App` or another form of Rust's Debug text doesn't change the codes. But a new version of Mosaic changes the program and with it the hash anyway, so this isn't needed. If you do it, put the length in front of every text and list the fields by destructuring `App` without `..`, so that a new field can't be forgotten.
+
+Test: the same content in two folders gives the same bytes. Another content, another name in the package and another publisher each give another ProductCode.
+
+### Kind::Exe leaves out the app's files without saying so
+
+Minor. crates/mosaic_bundle/src/windows/mod.rs:15
+
+Seen: with data.txt the folder holds only hello.exe, and the result is Ok. The comment of `Kind::Exe` says `The program itself with its icon, version and manifest`, but the README says without exception that files are next to the program on Windows.
+
+It is in findings/bundle.md already, as minor, with a point that the proposal here misses: `tests/packages.rs` and `examples/pack.rs` make every kind of an app that has a file, so an error would break both. The same would hit everybody who makes all kinds at once.
+
+**Correction.** Best: write the files into the result folder next to the .exe, once for all processors, and count them in `parts` and `size`. But `out` is shared with the other packages and may hold a file with the same name, so use a folder `{command}-{version}-x64/` with the program and the files when there are files, and the single .exe when there are none.
+
+Cheaper: an error that names `Kind::Msi`, and an app without files for this kind in the test and in the example. At the least: the README's table and the comment of `Kind::Exe` say it.
+
+Test: with a file, either the program and the file with its content are in the result and `size` is the sum of both, or `Error::Invalid` for `files` comes. Never Ok without the file.
+
+### Many files: AppImage refuses about 1,820 in one folder, the .msi panics, the .apk is broken above 65,535
+
+Minor. crates/mosaic_bundle/src/linux/squashfs.rs:114, src/windows/msi.rs:200-206, src/zip.rs:40 and :96, src/app.rs:341
+
+Seen, with one correction: the limit of the AppImage is the size of a folder's list, 65,532 bytes, so it depends on the length of the names. With names of 10 letters, 3,600 files work and 3,700 don't. The .msi works with 16,300 files and panics with 17,000, in both ways of compiling. The .apk with 66,000 files says Ok, its end record says 470, and apksigner says `Missing META-INF/MANIFEST.MF`. The check of names took 0.1, 0.4 and 1.3 s of processor time for 4,000, 8,000 and 16,000 files. .dmg and .deb are right with 17,000 files.
+
+Minor: only the .apk above 65,535 gives a broken package. The AppImage has an error, and folders help. The .msi and the .apk are in findings/bundle.md already; the AppImage is new.
+
+**Correction.** Tried: with the extended folder in squashfs.rs an AppImage with 5,000 files in one folder is right. unsquashfs, the kernel's own mount and the AppImage itself through FUSE all list 5,000 files and read the last one. Exactly, when `size + 3` doesn't fit into 16 bits: kind 8 instead of 1, then links u32, size u32, start of the piece u32, parent u32, 0 as u16 (no index), place in the piece u16, 0xffffffff as u32 (no attributes).
+
+MSI: `number` returns `Option`. References of 3 bytes aren't worth it, because `i16::try_from(files.len())` stops at 32,767 anyway.
+
+ZIP: the most is 65,534 and not 65,535, because 0xffff in this field points to ZIP64 (APPNOTE, 4.4.1.4), and the signature adds three files. The error has to speak of the number of files, not of their size.
+
+Names: a map of keys instead of comparing all pairs. Tried: 16,000 files in 0.02 s.
+
+Tests: (a) squashfs with 5,000 names in one folder, read back by unsquashfs where it is installed, and without it: the inode of the folder has kind 8 and the right size; a folder of 65,532 bytes still has kind 1 and one more byte gives kind 8; (b) `Texts` alone: 65,535 texts get numbers, the next gives `None`, also without overflow checks; (c) `Zip` alone: 65,534 entries finish, 65,535 don't, for `finish` and for the signature.
+
+### The program that starts an AppImage is taken as it is: a cut download gives an AppImage that crashes, and without HOME it comes from /tmp/mosaic (not so, see below)
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:324-348, src/lib.rs:123-135
+
+Not so any more. The reader saw the crate before commit 7a4d455, which has added src/linux/runtime.rs. Tried with today's state: the first third of runtime-x86_64 gives `isn't the start of an AppImage that Mosaic knows. Without that file, Mosaic gets the right one`, and nothing is made. A changed file in $TMPDIR/mosaic, without HOME, is refused in the same way. The hashes there are the two of the report, and the file that `curl` got today has the one for x86_64. I couldn't compare them with a list of the project.
+
+What is left is the test key: without HOME a key that somebody has put into $TMPDIR/mosaic still signs the .apk, seen with a key of mine. That is a finding of its own in findings/bundle.md, under Android.
+
+**Correction.** Nothing to do for the AppImage. A cheap addition: a test that a cut and a changed runtime are refused, if there is none, and one that the file is complete: the hash is the check, so a file that is cut by one byte has to give the error.
+
+For the key: as in findings/bundle.md, `cache()` without `temp_dir()`, and an error that asks for HOME or XDG_CACHE_HOME. The test runs in a process without both, with a key in $TMPDIR/mosaic: the .apk is an error.
+
+### SVG icons with parts that aren't supported become empty icons without a word
+
+Serious. crates/mosaic_bundle/src/icon.rs:19
+
+Seen: an SVG with only `<text>`, `<image>` (outside or as data), an outside `<use>`, `<foreignObject>`, or nothing: Ok for .deb and .apk, and every pixel of the 256-pixel icon is transparent. A blue square with white text gives a plain blue square: the likelier case, and it looks as if all were well. PNGs of 1 x 1 and 16 x 16 are enlarged. mosaic_image says itself that text, filters, patterns, markers and pictures inside are left out, but nobody tells the developer.
+
+The last part of the correction isn't a mistake that I can prove: that the .deb ships the SVG as it is. It is the developer's own file, and programs that draw icons don't run scripts in it.
+
+**Correction.** 1. At once, and small: in `Icon::new`, draw it with 48 pixels and refuse it when no pixel has alpha above 0: `icon can't be used: nothing in it can be seen`. This covers every case in the report, for PNG too.
+2. A function in mosaic_image, such as `svg::left_out(bytes) -> Vec<String>`, with the names of elements that were met while drawing and not drawn. Only drawn places count, so nothing in `<defs>` that isn't used, and not `<title>`, `<desc>`, `<metadata>` or the elements of editors.
+3. Error for `text`, `image`, `foreignObject`, and for `use` that finds nothing: `icon has <text>, which isn't drawn. Turn it into paths, or use a PNG with 1024 x 1024`. For `filter`, `pattern` and `marker` better a warning, because many exports have a soft shadow, and the icon is good without it.
+4. A PNG below 512 x 512 is a warning too. There is no way for warnings yet: see the finding about the interface.
+5. Leave out the cleaning of the SVG.
+
+Tests: each of the six drawings and an SVG with nothing give `Error::Invalid` for `icon`; a square with `<text>` gives the error that names `<text>`; a drawing with `<title>`, `<metadata>` and an unused `<text>` in `<defs>` passes; branding/logo.svg passes; a fully transparent PNG is refused.
+
+### Long names and texts aren't limited: packages that can't be unpacked, and a broken version resource
+
+Minor. crates/mosaic_bundle/src/app.rs:328, src/linux/squashfs.rs:101, src/windows/pe.rs:401 and :412
+
+Seen: a file name of 256 bytes and 50 folders of 100 letters: .deb and AppImage say Ok, dpkg-deb and unsquashfs fail. Wine doesn't install either .msi. With the long name, the .dmg blames `files`. A copyright of 40,000 signs: the version resource has LegalCopyright and garbage, no ProductName. It begins earlier than reported: at 32,600 signs only CompanyName and FileDescription are left, at 30,000 all is well.
+
+The .dmg accepts the path of 5,050 bytes, although macOS takes at most 1,024 for a whole path.
+
+**Correction.** As proposed, with other numbers for paths and names:
+- Each part: at most 255 bytes in UTF-8. Then it also has at most 255 UTF-16 units. HFS+ counts the units of the taken-apart form, which can be more: `hfs.rs` checks that already, but should name the file instead of only `files`.
+- `name` and `command`: at most 200 bytes. The longest additions are `-65535.65535.65535.dmg` with 22 bytes and `-65535.65535.65535-aarch64.AppImage` with 35.
+- A whole path: at most 800 bytes. 1,000 is too much, because macOS counts `/Applications/<name>.app/Contents/Resources/` too.
+- Windows allows 260 signs for a whole path by default, with `C:\Program Files\<name>\` in it. mosaic_package has a limit of 160 bytes for this reason. An error for .msi only, when all of it is above 259, would be right. Wine installs a path of 300 signs, so I couldn't see this fail.
+- 1,000 signs each for name, publisher, summary and copyright are fine: the resource then has about 10 kB of 64.
+- `block` returns `Option` through `u16::try_from`.
+
+Tests: a part of 255 bytes passes in every kind and can be unpacked by dpkg-deb, one of 256 is refused; a path of 800 and 801 bytes; a copyright of 1,000 signs with ProductVersion still in the .exe, one of 1,001 is refused; `version` with a text of 40,000 signs, called directly, gives `None`.
+
+### debian_depends and MIME types are checked too loosely
+
+Minor. crates/mosaic_bundle/src/app.rs:346 and :302-310
+
+Seen: `!!! ???`, `bar; rm`, `foo (>= x y)` and `foo [amd64]` go into the .deb, and dpkg refuses it with `'Depends' field, invalid package name` or a syntax error. `foo (>= 1.0)`, `foo | bar` and `foo:any` are taken. The MIME type `../..`: update-mime-database wrote `usr/share/...xml`, outside of `usr/share/mime`. `/a//b/` stops it with `Invalid MIME-type '/a//b/'` for that entry.
+
+The MIME type is written by the developer, so this isn't an attack, only a file that no package removes.
+
+**Correction.** Right. Exactly:
+- Depends: split at `|`, and each one is `name[:arch] [(op version)]`. Name: `[a-z0-9][a-z0-9+.-]+`; arch: `any`, `native` or a word of `[a-z0-9-]`; op one of `<<`, `<=`, `=`, `>=`, `>>`; version: begins with a letter or digit, and then `[A-Za-z0-9.+~:-]*`. Refuse `[amd64]` and `<…>`, which only source packages may have. Name the entry in the error.
+- Another finding in bundle.md gives entries the form `library.so.1=package`. Cut that part off before this check.
+- MIME: exactly one `/`, each part 1 to 127 signs, the first a letter or digit, the others as now or `!#$&^` (RFC 6838, 4.2). Write `split_once('/')` and refuse a second `/` instead of filtering empty parts.
+
+Tests: the eight entries above, each with its result; `../..`, `/a//b/`, `a/b/c`, `a/`, `.a/b` refused; `application/vnd.example.todo+json` and `image/svg+xml` pass. Where dpkg is installed, `dpkg --no-act` with a folder of its own takes the .deb with every entry that passes.
+
+### Permissions and file types given twice, and empty reasons, go into the packages
+
+Minor. crates/mosaic_bundle/src/macos/mod.rs:146-169, src/windows/msi.rs:516, src/app.rs:235
+
+Seen: `NSCameraUsageDescription` stands twice, and Python's reader takes the second. An empty reason gives an empty text. A line break in a reason goes into the file as it is, which is harmless. Two types with the ending `hello`: UTTypeIdentifier `org.example.hello.hello` twice, and the Registry table has 12 rows where 6 have the same place. In Wine it installs, and the second one wins without a word.
+
+**Correction.** The check is right, but as proposed it would break working apps: `Permission::Internet` and `Permission::Notifications` have no text on any system, and examples/pack.rs gives an empty one for Internet. So ask for a reason only for the seven that have a key in Info.plist: camera, microphone, location, photos, contacts, calendars, Bluetooth.
+
+- Refuse a permission that is given twice.
+- A reason has to have something besides white space, and no control characters but a line break.
+- An ending may stand only once in all types, without regard to case, also inside of one type.
+- The same for schemes.
+- Leave `Dict::set` as it is. The lists of files in the signature also use it, and looking for each key there would take the square of the number of files. The check in `App::check` is enough.
+
+Tests: camera twice, camera with an empty reason and with a blank, `hello` in two types, `hello` and `HELLO` in one: refused, each with its field. Internet and Notifications with an empty reason pass, and examples/pack.rs still works.
+
+### A file type whose name begins with # becomes a number in the registry
+
+Minor. crates/mosaic_bundle/src/windows/msi.rs:416 and :518
+
+Seen in Wine 9: `#1 List` gives `REG_DWORD 0x1`. Microsoft, `Registry Table`: `#` is an integer, `#x` hexadecimal, `#%` can be expanded, and with two or more `the first # is ignored and value is interpreted and stored as a string`.
+
+The same finding, tried by another reader with the same result, is in findings/bundle.md already.
+
+**Correction.** Right as proposed, and tried by the other reader. `kind.name` is the only text from outside that can stand at the beginning of a value today. If the capabilities for schemes come (see the finding about mailto), ApplicationName and ApplicationDescription are two more, so make a function `registry_text` that calls `formatted` and puts the `#` in front, and use it for all three.
+
+Test: in the Registry table, `#1 List` stands as `##1 List`, `#%PATH%` as `##%PATH%`, and `No. #1` is unchanged. In Wine, `reg query` says REG_SZ and `#1 List`.
+
+### Helper programs among the files lose the right to be run, and folders of the .app depend on umask
+
+Minor. crates/mosaic_bundle/src/tree.rs:18-20 and :59-63
+
+Seen: a script with mode 755 is `-rw-r--r--` in the .deb, in the AppImage and in the .app. With umask 077, Hello.app and all folders in it have 700, while the files have 755 and 644; the iOS project too. The .deb, the .dmg and the AppImage don't depend on umask inside.
+
+The first half is in findings/bundle.md already. The second one is new.
+
+**Correction.** By the content is the best way, because Windows has no such right, and the package has to be the same everywhere. But not simply `begins with ELF`: libraries that an app brings along are ELF too, and Debian's Policy 8.1 wants them without the right to be run. lintian has `shared-library-is-executable` for it, as an error. So:
+- ELF: a program is what has a starter (segment of the kind 3) or the type 2, as `program::elf` decides already;
+- Mach-O: type 2, for one processor and for several at once (`cafebabe`);
+- `#!` at the beginning.
+Use `Tree::program` for those in macos/mod.rs and linux/mod.rs. Say in the README that a helper on macOS has to be signed by itself before the app can be notarized.
+
+Folders: after `create_dir` set 755 on Unix, also for the first one. Then the files that `crate::write` makes should have 644 too; with umask 077 the .deb itself is 600 now.
+
+Tests: a script, a small ELF program, an ELF library and a text give 755, 755, 644 and 644 in the .app and in `dpkg-deb -c`, whatever mode the source has. A folder made by `Tree::write` has 755. The umask can't be changed in a test without unsafe code, so run that one as another process through `sh -c 'umask 077; …'`.
+
+### What `mosaic build` lacks in the interface
+
+Minor. crates/mosaic_bundle/src/app.rs:235, src/lib.rs:123-190
+
+The messages are seen: `out` is a file: `afile: File exists (os error 17)`. `.a`: `isn't a path that every system allows`. A PNG with only its header: `neither SVG nor PNG`. The name U+00A0: the .deb is made, the .desktop file has no Name (desktop-file-validate: `required key "Name"` is not present), and the app is called ` .app`. That one is a real mistake.
+
+The rest is what the interface lacks, true by the code: `check` is `pub(crate)` and stops at the first mistake, and nothing reports progress. 100 MB of random data took 58 s here on a very busy machine, 4.4 s of them processor time, so on a free computer that is seconds.
+
+That the test key was used can be seen from outside already: `matches!(options.signing, Signing::Test(_))`, as findings/bundle.md says.
+
+**Correction.** In this order:
+1. Name: refuse one in which every sign is white space or invisible: `char::is_whitespace`, control characters, U+00AD, U+115F, U+1160, U+200B to U+200F, U+2060 to U+2064, U+2800, U+3164, U+FEFF, U+FFA0. The same for the publisher and the names of types when they aren't empty, and `file_name()` should trim white space of every kind.
+2. `pub fn check(&self, kinds: &[Kind]) -> Vec<Error>`. Move the rules that single kinds have now into it, so that they come before minutes of compiling: the version above 255 for .msi, the empty address and the short command for .deb. It can't know about files that are missing, unless it looks at `File::path`; do that too, without reading the content.
+3. `Package::warnings: Vec<String>` for what isn't an error: a small PNG, a filter in the icon.
+4. Messages: why a path is refused (begins with a dot, has `:`, ends with a space), `out` is a file and not a folder, and a PNG that is damaged.
+5. Progress last, if at all: `Options` derives Clone and Debug, which a function in it breaks. A line before each package in the command does the same for nearly all apps.
+
+Tests: the names U+00A0, U+200B and U+3164 are refused, `予定` passes; an app with three mistakes gives three errors; version 256.0 is an error for [Msi] and none for [Deb]; each of the four messages names its reason.

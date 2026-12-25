@@ -21,6 +21,7 @@ canvas.fill_rrect(&card, &Color::WHITE.into());
   AVX2, SSE2, NEON, SIMD of WebAssembly or without any.
 - Shadows of upright shapes are computed, not blurred: a gaussian over a box is a product of two integrals, and rounded corners are cut into slices.
   A few are kept.
+- Pixels that a function computes (`Painter::computed`) are computed in bands, one for each thread. An effect gets a copy of what is behind it.
 - Large blurs work on smaller copies, so they take less time than small ones.
 
 The same calls give the same bytes on every system, with all kernels, in one piece or in parts, with one thread or many. So nothing here uses the math
@@ -60,11 +61,26 @@ These are known:
 
 ## How fast it is
 
-`cargo run --release -p mosaic_paint --example bench`, on one busy core with AVX2, in milliseconds:
+`cargo run --release -p mosaic_paint --example bench` paints a window of 1920 by 1080 with 60 cards, 60 shadows and 400 pieces of text, and then single
+things. With `scalar` or `sse2` as an argument, it uses only those kernels. Processor time of the best of ten runs on a very busy computer, two for the plain
+kernels:
 
-BENCH_TABLE
-
-With `scalar` or `sse2` as an argument, it uses only those kernels.
+| | AVX2 | Plain |
+| --- | ---: | ---: |
+| The first frame | 9.4 ms | 13.0 ms |
+| The next ones, all of the window | 4.7 ms | 10.2 ms |
+| One card changes | 0.07 ms | 0.09 ms |
+| All pixels in one color | 0.34 ms | 0.36 ms |
+| in a translucent one | 0.59 ms | 4.5 ms |
+| with a diagonal gradient | 2.5 ms | 23 ms |
+| with a picture, enlarged | 8.3 ms | 27 ms |
+| blurred by 2 pixels | 17 ms | 139 ms |
+| blurred by 30 pixels | 12 ms | 29 ms |
+| A rounded rectangle, 258 by 84 | 4.8 µs | 4.9 µs |
+| Its border | 5.3 µs | 9.0 µs |
+| Its shadow, blurred by 8 pixels, once it is kept | 14.5 µs | 32 µs |
+| An icon of 24 pixels | 4.3 µs | 6.7 µs |
+| A glyph of 14 pixels from its mask | 0.075 µs | 0.23 µs |
 
 ## Tests
 

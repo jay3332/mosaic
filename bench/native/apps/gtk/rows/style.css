@@ -1,0 +1,13 @@
+.head {
+  min-height: 64px;
+  padding: 16px;
+}
+
+.rows > row {
+  min-height: 32px;
+  padding: 0 16px;
+}
+
+.number {
+  min-width: 64px;
+}

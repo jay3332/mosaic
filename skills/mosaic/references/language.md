@@ -55,6 +55,7 @@ func first_even(numbers: List<int>) -> int? {
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
 - `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
+- `.value` of a `Result` is what is in `ok`, or `none`.
 - A value that needs several statements: `run(() => { … return x })`.
 - List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
 
@@ -85,6 +86,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`.
 - Write `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
 - `match` must cover every case.
+- `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
@@ -93,3 +95,5 @@ func describe(step: Step, track: Track) -> string = match step {
 ## Files
 
 A file is a module. `export` shows something, and the types in it, to others: `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import.
+
+Packages of others are folders or Git repositories, listed in `mosaic.toml`. `mosaic add github.com/ana/charts` adds one and names the modules to import, `mosaic update` takes newer versions, and `mosaic remove charts` takes it out. `mosaic docs` knows them, too. Look in the library first, and ask before you add code of somebody else.

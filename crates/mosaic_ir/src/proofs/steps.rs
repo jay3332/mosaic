@@ -12,6 +12,10 @@ use crate::{
     types_util::underlying,
 };
 
+/// Loops inside of so many others are gone through once, with nothing known about what they change. Each level takes three
+/// rounds, so more of them would take too long.
+const MOST_NESTED: usize = 3;
+
 /// How a round of a loop starts and what it gives to the body.
 enum Rounds<'p> {
     While(&'p Expr),
@@ -311,7 +315,11 @@ impl<'p> Walker<'p> {
                 }
             }
         }
-        if place.path.last().is_some_and(|s| matches!(s, PlaceStep::Key(_))) {
+        if place
+            .path
+            .last()
+            .is_some_and(|s| matches!(s, PlaceStep::Key(_)))
+        {
             return self.unknown(place.ty);
         }
         value
@@ -323,7 +331,10 @@ impl<'p> Walker<'p> {
             return;
         }
         let (whole, ty) = match place.root {
-            PlaceRoot::Local(id) => (self.state.vars[var as usize].clone(), self.frame().locals[id].ty),
+            PlaceRoot::Local(id) => (
+                self.state.vars[var as usize].clone(),
+                self.frame().locals[id].ty,
+            ),
             PlaceRoot::Cell(id) => {
                 let Some(comp) = self.comp else { return };
                 (
@@ -433,7 +444,11 @@ impl<'p> Walker<'p> {
                 let (count, _) = self.count_of(&value);
                 if !rest.is_empty() {
                     let types = self.program().types.get(underlying(self.program(), ty));
-                    let one_ty = if let Ty::Map(_, value) = types { *value } else { ty };
+                    let one_ty = if let Ty::Map(_, value) = types {
+                        *value
+                    } else {
+                        ty
+                    };
                     let one = self.unknown(one_ty);
                     self.stored(one, one_ty, rest, &at[1..], new);
                 }
@@ -505,7 +520,10 @@ impl<'p> Walker<'p> {
             Iter::Value(value) => {
                 let items = self.eval(value);
                 let (count, item) = self.count_of(&items);
-                let types = self.program().types.get(underlying(self.program(), value.ty));
+                let types = self
+                    .program()
+                    .types
+                    .get(underlying(self.program(), value.ty));
                 let ty = match types {
                     Ty::List(item) | Ty::Set(item) => Some(*item),
                     _ => None,
@@ -539,8 +557,23 @@ impl<'p> Walker<'p> {
         let entry = self.state.mark();
         let returns = self.frame().returns.len();
         let is_recording = self.is_recording;
+        let nested: usize = self.frames.iter().map(|f| f.loops.len()).sum();
+        let cond = match rounds {
+            Rounds::While(cond) => Some(*cond),
+            _ => None,
+        };
+        let changed = self.changed_by(cond.into_iter().chain([body]));
         let mut head: Option<Head> = None;
-        let mut is_last = false;
+        let mut is_last = nested >= MOST_NESTED || changed.is_nothing();
+        if is_last {
+            // With any values for what changes, the first round is like every other.
+            self.forget(&changed);
+            if let Some(start) = start {
+                let now = self.state.fresh(self.state.lo(start), INF);
+                self.state.assume_le(start, now, 0);
+                self.state.set(counter, Val::Num(now));
+            }
+        }
         let mut round = 0;
         let mut exits = loop {
             round += 1;
@@ -582,7 +615,9 @@ impl<'p> Walker<'p> {
                 break done.breaks;
             }
             let nothing = (&Delta::default(), &Val::Any);
-            let joined = self.state.join(entry.symbols, nothing, (&end, &Val::Any), head.as_ref());
+            let joined = self
+                .state
+                .join(entry.symbols, nothing, (&end, &Val::Any), head.as_ref());
             let (next, is_stable) = self.state.widen(head.as_ref(), &joined, round);
             if is_stable && !is_recording && head.as_ref() == Some(&next) {
                 // This round already was what the last one would be.
@@ -616,7 +651,13 @@ impl<'p> Walker<'p> {
         *end = self.state.take(entry);
     }
 
-    fn one_round(&mut self, rounds: &Rounds<'p>, counter: Option<u32>, entry: Mark, body: &'p Expr) {
+    fn one_round(
+        &mut self,
+        rounds: &Rounds<'p>,
+        counter: Option<u32>,
+        entry: Mark,
+        body: &'p Expr,
+    ) {
         let (yes, no): (Option<Delta>, Option<Delta>) = match rounds {
             Rounds::While(cond) => self.cond(cond),
             Rounds::Count {
@@ -712,4 +753,3 @@ impl<'p> Walker<'p> {
         (yes.map(|way| way.0), no.map(|way| way.0))
     }
 }
-

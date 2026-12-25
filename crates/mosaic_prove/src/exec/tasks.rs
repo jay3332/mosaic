@@ -97,6 +97,10 @@ impl Machine<'_> {
             Waits::Tasks => self.any("what a task gives", ty),
             _ => value,
         };
+        self.awaited_calls = match &task.kind {
+            ExprKind::Tuple(tasks) => tasks.len(),
+            _ => 1,
+        };
         let effects = self.effects.clone();
         let value = effects.wait(self, waits, value, ty);
         if self.arrivals != arrivals {

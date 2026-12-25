@@ -14,28 +14,46 @@ use super::{End, Ran};
 pub fn expected(program: &Rc<Program>, funcs: &[FuncId]) -> Vec<Option<Ran>> {
     let mut out = Vec::new();
     for func in funcs {
-        let options = Options { step_limit: Some(3_000_000), ..Options::default() };
+        let options = Options {
+            step_limit: Some(3_000_000),
+            ..Options::default()
+        };
         let mut runtime = Runtime::new(Rc::clone(program), Box::new(Memory::default()), options);
         // A mistake in the interpreter must not hide what the other functions do.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.call(*func, &mut [])));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            runtime.call(*func, &mut [])
+        }));
         let result = match result {
             Ok(result) => result,
             Err(_) => {
-                out.push(Some(Ran { printed: Vec::new(), end: End::Broken("the interpreter panics".into()) }));
+                out.push(Some(Ran {
+                    printed: Vec::new(),
+                    end: End::Broken("the interpreter panics".into()),
+                }));
                 continue;
             }
         };
         let world: &mut dyn Any = runtime.platform();
-        let printed = world.downcast_mut::<Memory>().map(|world| std::mem::take(&mut world.printed)).unwrap_or_default();
+        let printed = world
+            .downcast_mut::<Memory>()
+            .map(|world| std::mem::take(&mut world.printed))
+            .unwrap_or_default();
         let end = match result {
             Ok(value) => End::Value(show(program, program.funcs[*func].ret, &value)),
             Err(trap) => {
                 let code = trap.code().name().to_owned();
-                if matches!(code.as_str(), "program.too_deep" | "program.interrupted" | "program.unsupported") {
+                if matches!(
+                    code.as_str(),
+                    "program.too_deep" | "program.interrupted" | "program.unsupported"
+                ) {
                     out.push(None);
                     continue;
                 }
-                End::Stop { code, line: 0, message: trap.message().to_owned() }
+                End::Stop {
+                    code,
+                    line: 0,
+                    message: trap.message().to_owned(),
+                }
             }
         };
         out.push(Some(Ran { printed, end }.comparable()));

@@ -1,0 +1,39 @@
+//! Files: their names, and the time in the name of a new one.
+
+/// The patches among some files, with the names that `inject:` finds them by: `drums` for `drums.orca`.
+export func patches(items: List<DropItem>) -> List<(string, string)> = items.compact_map(item => match item {
+  case file(name, data) if name.contains(".orca") =>
+    (name.replace(".orca", ""), string.from_bytes(data) ?? "")
+  case _ => none
+})
+
+/// `orca-26A01-500000.orca`: the calendar has 26 months of 14 days, called `A` to `Z`, and the clock has a
+/// million parts of a day.
+export func file_name(now: Instant, offset: Duration) -> string {
+  let date = Date.at(now, offset)
+  let day = date.day_number - Date(date.year, 1, 1).day_number
+  // One or two days are left at the end of a year.
+  let month = if day >= 364 { '+' } else { char.from_code('A'.code + day / 14) ?? '+' }
+  let part = now.since(date.start(offset)) / 1h / 24.0
+  let time = (part * 1000000.0).floor().padded(6)
+  return "orca-${(date.year % 100).padded(2)}$month${(day % 14 + 1).padded(2)}-$time.orca"
+}
+
+test "the name of a new file" {
+  let name = (date: Date, time: Duration) => file_name(date.start().plus(time), offset: 0s)
+  expect name(Date(2026, 1, 1), 12h) == "orca-26A01-500000.orca"
+  expect name(Date(2026, 1, 15), 0s) == "orca-26B01-000000.orca"
+  expect name(Date(2026, 12, 30), 6h) == "orca-26Z14-250000.orca"
+  expect name(Date(2026, 12, 31), 0s) == "orca-26+01-000000.orca"
+  expect name(Date(2024, 12, 31), 0s) == "orca-24+02-000000.orca"
+  expect file_name(Date(2026, 1, 1).start(), offset: 2h) == "orca-26A01-083333.orca"
+}
+
+test "only patches are taken" {
+  let files: List<DropItem> = [
+    .file(name: "drums.orca", data: "D1".to_bytes()),
+    .file(name: "picture.svg", data: "".to_bytes()),
+    .text("D2"),
+  ]
+  expect patches(files) == [("drums", "D1")]
+}

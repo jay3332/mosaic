@@ -96,7 +96,8 @@ pub(super) fn all(table: &mut Table<'_>, edges: &[Vec<usize>]) {
                 }
                 let keeps: Vec<Keep> = match &f.body {
                     FuncBody::Expr(body) => {
-                        let mut flow = Flow::new(table, f.locals.len(), f.inout_self.then_some(f.captures));
+                        let mut flow =
+                            Flow::new(table, f.locals.len(), f.inout_self.then_some(f.captures));
                         flow.give(body, Some(RESULT));
                         (0..given(f)).map(|i| flow.keep(i)).collect()
                     }
@@ -158,11 +159,12 @@ impl<'a, 'p> Flow<'a, 'p> {
         }
     }
 
-    /// Goes through a body. Gives the function values that are gone when what they are made for is done, and the locals whose values
-    /// others still hold then.
+    /// Goes through a body. Gives the function values that are gone when what they are made for is done, and the locals whose
+    /// values others still hold then.
     pub fn body(mut self, body: &Expr) -> (HashSet<*const Expr>, BitSet) {
         self.give(body, Some(RESULT));
-        let stays = |to: &Option<Node>| to.is_some_and(|to| self.reach(to).iter().any(|n| n < self.joints));
+        let stays =
+            |to: &Option<Node>| to.is_some_and(|to| self.reach(to).iter().any(|n| n < self.joints));
         let captured = self.captured.iter().filter(|(_, to)| stays(to));
         let gone = self.made.iter().filter(|(_, to)| !stays(to));
         (
@@ -279,7 +281,8 @@ impl<'a, 'p> Flow<'a, 'p> {
                 self.args(&[*func], 1, args, to, Some(this));
             }
             ExprKind::CallValue(callee, args) => {
-                // A function value can give what it holds. What it holds isn't followed there, so that counts as the function value itself.
+                // A function value can give what it holds. What it holds isn't followed there, so that counts as the function
+                // value itself.
                 self.give(callee, to);
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }
@@ -292,7 +295,9 @@ impl<'a, 'p> Flow<'a, 'p> {
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }
             ExprKind::MakeService(_, props) => {
-                props.iter().for_each(|(_, value)| self.give(value, Some(AWAY)));
+                props
+                    .iter()
+                    .for_each(|(_, value)| self.give(value, Some(AWAY)));
             }
             ExprKind::Closure(func, captures) => {
                 self.made.push((e, to));
@@ -325,13 +330,27 @@ impl<'a, 'p> Flow<'a, 'p> {
             // It goes on when the call is done.
             return Keep::ALL;
         }
-        self.table.keeps[func.index()].get(param).copied().unwrap_or(Keep::ALL)
+        self.table.keeps[func.index()]
+            .get(param)
+            .copied()
+            .unwrap_or(Keep::ALL)
     }
 
     /// Arguments of a call of one of these functions, or of an unknown one.
-    fn args(&mut self, funcs: &[FuncId], first: usize, args: &[Expr], to: Option<Node>, this: Option<Node>) {
+    fn args(
+        &mut self,
+        funcs: &[FuncId],
+        first: usize,
+        args: &[Expr],
+        to: Option<Node>,
+        this: Option<Node>,
+    ) {
         for (i, arg) in args.iter().enumerate() {
-            let mut keep = if funcs.is_empty() { Keep::ALL } else { Keep::default() };
+            let mut keep = if funcs.is_empty() {
+                Keep::ALL
+            } else {
+                Keep::default()
+            };
             for func in funcs {
                 let one = self.keep_of(*func, first + i);
                 keep.stores |= one.stores;

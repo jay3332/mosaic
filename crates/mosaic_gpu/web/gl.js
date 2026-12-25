@@ -78,9 +78,9 @@ export function connect(canvas) {
 
   // Those that only have numbers.
   for (const name of [
-    'activeTexture', 'blendFunc', 'blitFramebuffer', 'clear', 'clearColor', 'cullFace', 'depthMask', 'disable',
+    'activeTexture', 'blendFuncSeparate', 'blitFramebuffer', 'clear', 'clearColor', 'cullFace', 'depthMask', 'disable',
     'drawArraysInstanced', 'drawElementsInstanced', 'enable', 'enableVertexAttribArray', 'flush', 'frontFace',
-    'generateMipmap', 'getError', 'pixelStorei', 'renderbufferStorageMultisample', 'scissor', 'texParameteri',
+    'generateMipmap', 'getError', 'pixelStorei', 'readBuffer', 'renderbufferStorageMultisample', 'scissor', 'texParameteri',
     'vertexAttribDivisor', 'vertexAttribIPointer', 'vertexAttribPointer', 'viewport',
   ]) {
     f[`gl${name[0].toUpperCase()}${name.slice(1)}`] = gl[name].bind(gl);
@@ -158,6 +158,10 @@ export function connect(canvas) {
     gl.texSubImage2D(target, level, x, y, width, height, format, type, ...pixels(type, data));
   f.glReadPixels = (x, y, width, height, format, type, out) =>
     gl.readPixels(x, y, width, height, format, type, ...pixels(type, out));
+  f.glDrawBuffers = (n, buffers) => {
+    look();
+    gl.drawBuffers(Array.from(words.subarray(buffers >>> 2, (buffers >>> 2) + n)));
+  };
   f.glInvalidateFramebuffer = (target, n, what) => {
     look();
     gl.invalidateFramebuffer(target, Array.from(words.subarray(what >>> 2, (what >>> 2) + n)));

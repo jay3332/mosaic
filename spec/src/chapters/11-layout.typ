@@ -480,7 +480,7 @@ After a layout, `self.width` and `self.height` are set for each component that u
 )
 
 In the children, weights and percentages give no size: the natural width and the own height are used instead. `align_self` has no effect either.
-A child that isn't placed is _hidden_: it has the box $(0, 0, 0, 0)$, isn't painted, can't be hit or have the focus, and isn't in the accessibility tree. It keeps its state.
+A child that isn't placed is _hidden_: it and everything inside it have the box $(0, 0, 0, 0)$, and it isn't painted, can't be hit or have the focus, and isn't in the accessibility tree. It keeps its state.
 A width or height that `arrange` gives is limited like every length (#sec("layout-extents")). A place that is NaN counts as 0, and none is further away than $10^9$.
 
 The function is run in three cases:
@@ -496,6 +496,9 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 
 *`draw`.* A call of a `draw` is a view without children. Its content is 0 by 0, so its size comes from its extents, limits and parent.
 `paint(canvas, size)` is run when the view is painted, with the size of the content box, whenever its arguments, its size or its theme have changed. It is pure except for calls of the canvas. What it paints isn't cut at the box, unless `clip` says so.
+
+#error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` none that is called `paint`, or its parameters or its result have other types than above. The names of the parameters are free.]
+Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").
 
 *`platform`.* A platform view (#sec("interop")) reports its content widths, its height at a width and its baseline like a `Text`.
 

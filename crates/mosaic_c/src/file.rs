@@ -45,18 +45,32 @@ impl Homes {
     fn of(cx: &Cx, funcs: &[FuncId]) -> Self {
         let mut counts: HashMap<u32, usize> = HashMap::new();
         for func in funcs {
-            *counts.entry(cx.program.funcs[*func].span.file.0).or_default() += 1;
+            *counts
+                .entry(cx.program.funcs[*func].span.file.0)
+                .or_default() += 1;
         }
         let mut files: HashMap<(u32, u64), u32> = HashMap::new();
         let mut names = Vec::new();
         let mut place = |file: mosaic_base::FileId, name: &str| {
-            let parts = counts.get(&file.0).map_or(1, |n| n.div_ceil(IN_ONE_FILE).next_power_of_two()) as u64;
+            let parts = counts
+                .get(&file.0)
+                .map_or(1, |n| n.div_ceil(IN_ONE_FILE).next_power_of_two())
+                as u64;
             let part = crate::names::hash(name) % parts;
             *files.entry((file.0, part)).or_insert_with(|| {
-                let path = if (file.0 as usize) < cx.sources.iter().count() { cx.sources.file(file).path.to_owned() } else { "std".to_owned() };
-                let stem = path.rsplit(['/', '\\']).next().unwrap_or("").trim_end_matches(".mos");
+                let path = if (file.0 as usize) < cx.sources.iter().count() {
+                    cx.sources.file(file).path.to_owned()
+                } else {
+                    "std".to_owned()
+                };
+                let name = path.rsplit(['/', '\\']).next().unwrap_or("");
+                let stem = mosaic_base::source::without_ending(name).unwrap_or(name);
                 let stem = crate::names::plain(stem);
-                names.push(if parts > 1 { format!("{stem}_{}_{part}.c", file.0) } else { format!("{stem}_{}.c", file.0) });
+                names.push(if parts > 1 {
+                    format!("{stem}_{}_{part}.c", file.0)
+                } else {
+                    format!("{stem}_{}.c", file.0)
+                });
                 names.len() as u32 - 1
             })
         };
@@ -64,8 +78,17 @@ impl Homes {
         for func in funcs {
             of_funcs[func.index()] = place(cx.program.funcs[*func].span.file, &cx.funcs[*func]);
         }
-        let of_globals = cx.program.globals.iter_enumerated().map(|(id, g)| place(g.span.file, &cx.globals[id])).collect();
-        Self { funcs: of_funcs, globals: of_globals, names }
+        let of_globals = cx
+            .program
+            .globals
+            .iter_enumerated()
+            .map(|(id, g)| place(g.span.file, &cx.globals[id]))
+            .collect();
+        Self {
+            funcs: of_funcs,
+            globals: of_globals,
+            names,
+        }
     }
 }
 
@@ -87,7 +110,7 @@ pub struct Pieces<'a> {
     funcs: HashMap<FuncId, bool>,
     declared: HashSet<Item>,
     wires: Vec<StructId>,
-    closes: HashSet<String>,
+    foreign_names: HashSet<String>,
     foreign: Used,
 }
 
@@ -107,7 +130,7 @@ impl<'a> Pieces<'a> {
             funcs: HashMap::new(),
             declared: HashSet::new(),
             wires: Vec::new(),
-            closes: HashSet::new(),
+            foreign_names: HashSet::new(),
             foreign: BTreeMap::new(),
         }
     }
@@ -131,9 +154,9 @@ impl<'a> Pieces<'a> {
         &mut self.wires
     }
 
-    /// Whether a function that closes handles wasn't declared yet.
-    pub(crate) fn declare_close(&mut self, name: &str) -> bool {
-        self.closes.insert(name.to_owned())
+    /// Whether something for a foreign library wasn't declared yet.
+    pub(crate) fn declare_foreign(&mut self, name: &str) -> bool {
+        self.foreign_names.insert(name.to_owned())
     }
 
     /// Notes that the program calls a foreign function.
@@ -179,7 +202,11 @@ impl<'a> Pieces<'a> {
             Item::MapList(map, part, list) => cx.define_map_list(self, map, part, list),
             Item::Default(of, field) => cx.define_default(self, of, field),
             Item::Cases(of) => {
-                if cx.program.enums[of].cases.iter().all(|c| c.payload.is_empty()) {
+                if cx.program.enums[of]
+                    .cases
+                    .iter()
+                    .all(|c| c.payload.is_empty())
+                {
                     let mut text = String::new();
                     cx.write_cases(&mut text, of);
                     self.push(&text);
@@ -191,11 +218,13 @@ impl<'a> Pieces<'a> {
             }
             Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
+            Item::ClosureKind(func) => cx.define_closure_kind(self, func),
             Item::Global(id) => cx.define_global(self, id),
             Item::Kernel(id, lists) => cx.define_kernel(self, id, lists),
             Item::Wide(func) => self.widen(cx, func),
             Item::Accepts(id) => cx.define_accepts(self, id),
             Item::Extern(func) => cx.define_extern(self, func),
+            Item::Close(of) => cx.define_close(self, of),
             Item::Operation(ty) => cx.define_operation(self, ty),
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
             Item::ResultDrop(ty) => cx.define_result_drop(self, ty),
@@ -204,7 +233,11 @@ impl<'a> Pieces<'a> {
     }
 
     fn need_function(&mut self, cx: &Cx, func: FuncId) {
-        if !cx.has_lanes(func) && self.homes.is_some_and(|(homes, file)| homes.funcs[func.index()] != file) {
+        if !cx.has_lanes(func)
+            && self
+                .homes
+                .is_some_and(|(homes, file)| homes.funcs[func.index()] != file)
+        {
             self.declare(cx, func);
             return;
         }
@@ -246,12 +279,17 @@ impl<'a> Pieces<'a> {
         let mut needs = Needs::default();
         let head = cx.head(self.host, &mut needs, func);
         self.need_all(cx, &needs);
-        self.push(&format!("{}{head};\n", if cx.is_public(func) { "" } else { "static " }));
+        self.push(&format!(
+            "{}{head};\n",
+            if cx.is_public(func) { "" } else { "static " }
+        ));
     }
 
     /// Whether a constant is computed when it is used first, by a function in another file.
     fn is_elsewhere(&self, cx: &Cx, id: GlobalId) -> bool {
-        self.homes.is_some_and(|(homes, file)| homes.globals[id.index()] != file) && !cx.is_static(&cx.program.globals[id].value.expr)
+        self.homes
+            .is_some_and(|(homes, file)| homes.globals[id.index()] != file)
+            && !cx.is_static(&cx.program.globals[id].value.expr)
     }
 
     fn declare_global(&mut self, cx: &Cx, id: GlobalId) {
@@ -279,18 +317,34 @@ impl<'a> Pieces<'a> {
             let (name, ty) = (&cx.funcs[func], cx.layouts.base(f.ret));
             let mut needs = Needs::default();
             let text = if cx.is_unit(ty) || cx.is_never(ty) {
-                let call = if f.is_async { format!("if (!mos_case_wait({name}(), NULL)) return") } else { format!("{name}()") };
+                let call = if f.is_async {
+                    format!("if (!mos_case_wait({name}(), NULL)) return")
+                } else {
+                    format!("{name}()")
+                };
                 format!("  {call};\n  MOS_EXTEND(to, MOS_C('_'));\n")
             } else {
                 let c_type = cx.ty(&mut needs, ty).to_owned();
                 let show = cx.show_place(&mut needs, ty, "x");
-                let drop = cx.drop(&mut needs, ty, "x").map_or(String::new(), |drop| format!("  {drop};\n"));
-                let call = if f.is_async { format!("{c_type} x;\n  if (!mos_case_wait({name}(&x), &x)) return") } else { format!("{c_type} x = {name}()") };
+                let drop = cx
+                    .drop(&mut needs, ty, "x")
+                    .map_or(String::new(), |drop| format!("  {drop};\n"));
+                let call = if f.is_async {
+                    format!("{c_type} x;\n  if (!mos_case_wait({name}(&x), &x)) return")
+                } else {
+                    format!("{c_type} x = {name}()")
+                };
                 format!("  {call};\n  {show};\n{drop}")
             };
             self.need_all(cx, &needs);
-            self.push_function(&format!("static void {name}_case(mos_str *to) {{\n{text}}}\n"));
-            _ = write!(names, "{}{name}_case", if names.is_empty() { "" } else { ", " });
+            self.push_function(&format!(
+                "static void {name}_case(mos_str *to) {{\n{text}}}\n"
+            ));
+            _ = write!(
+                names,
+                "{}{name}_case",
+                if names.is_empty() { "" } else { ", " }
+            );
         }
         self.push(&format!("extern void (*const mos_cases[])(mos_str *to);\nvoid (*const mos_cases[])(mos_str *to) = {{{names}}};\n"));
     }
@@ -304,7 +358,9 @@ impl<'a> Pieces<'a> {
 /// Runs `work` with enough stack for programs that are very deep.
 pub fn with_stack<R: Send>(work: impl FnOnce() -> R + Send) -> R {
     std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
+        let thread = std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, work);
         match thread.expect("a thread").join() {
             Ok(result) => result,
             Err(panic) => std::panic::resume_unwind(panic),
@@ -314,7 +370,10 @@ pub fn with_stack<R: Send>(work: impl FnOnce() -> R + Send) -> R {
 
 /// Translates functions, on all processors when there are many.
 fn lower_all(cx: &Cx, host: &dyn Host, funcs: &[FuncId], lowered: &Lowered) {
-    let count = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(8).min(funcs.len() / 64 + 1);
+    let count = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZero::get)
+        .min(8)
+        .min(funcs.len() / 64 + 1);
     let next = AtomicUsize::new(0);
     let work = || {
         loop {
@@ -326,8 +385,14 @@ fn lower_all(cx: &Cx, host: &dyn Host, funcs: &[FuncId], lowered: &Lowered) {
         }
     };
     std::thread::scope(|scope| {
-        let threads: Vec<_> =
-            (1..count).map(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work).expect("a thread")).collect();
+        let threads: Vec<_> = (1..count)
+            .map(|_| {
+                std::thread::Builder::new()
+                    .stack_size(STACK)
+                    .spawn_scoped(scope, work)
+                    .expect("a thread")
+            })
+            .collect();
         work();
         for thread in threads {
             if let Err(panic) = thread.join() {
@@ -340,7 +405,11 @@ fn lower_all(cx: &Cx, host: &dyn Host, funcs: &[FuncId], lowered: &Lowered) {
 /// All files of a program.
 pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item]) -> Output {
     let written = |f: &FuncId| matches!(cx.program.funcs[*f].body, FuncBody::Expr(_));
-    let mut funcs = cx.analysis.reachable(roots.iter().map(|f| crate::analysis::target(cx.program, *f)));
+    let mut funcs = cx.analysis.reachable(
+        roots
+            .iter()
+            .map(|f| crate::analysis::target(cx.program, *f)),
+    );
     funcs.retain(written);
     let lowered: Lowered = cx.program.funcs.iter().map(|_| OnceLock::new()).collect();
     lower_all(cx, host, &funcs, &lowered);
@@ -358,15 +427,26 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
             pieces.write_cases(cx, roots);
         }
         problems.append(&mut pieces.problems);
-        files.push(File { name: "program.c".into(), text: finish(cx, "program.c", &pieces.text) });
-        return Output { files, libraries: cx.libraries(&pieces.foreign), problems };
+        files.push(File {
+            name: "program.c".into(),
+            text: finish(cx, "program.c", &pieces.text),
+        });
+        return Output {
+            files,
+            libraries: cx.libraries(&pieces.foreign),
+            problems,
+        };
     }
     let homes = Homes::of(cx, &funcs);
     let mut foreign = Used::new();
     // The constants that need a function are asked for by functions of other files too, so each file writes its own.
     let mut lazy: Vec<Vec<GlobalId>> = vec![Vec::new(); homes.names.len()];
     let mut asked = HashSet::new();
-    let mut waiting: Vec<Item> = funcs.iter().filter_map(|f| lowered[*f].get()).flat_map(|made| made.needs.iter()).collect();
+    let mut waiting: Vec<Item> = funcs
+        .iter()
+        .filter_map(|f| lowered[*f].get())
+        .flat_map(|made| made.needs.iter())
+        .collect();
     while let Some(item) = waiting.pop() {
         let Item::Global(id) = item else { continue };
         if asked.insert(id) && !cx.is_static(&cx.program.globals[id].value.expr) {
@@ -395,21 +475,33 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
             foreign.entry(library).or_default().extend(funcs);
         }
         if !pieces.text.is_empty() {
-            files.push(File { name: name.clone(), text: finish(cx, name, &pieces.text) });
+            files.push(File {
+                name: name.clone(),
+                text: finish(cx, name, &pieces.text),
+            });
         }
     }
     if cx.options.show_results {
         let mut pieces = Pieces::new(host, &lowered, Some((&homes, u32::MAX)));
         pieces.write_cases(cx, roots);
-        files.push(File { name: "cases.c".into(), text: finish(cx, "cases.c", &pieces.text) });
+        files.push(File {
+            name: "cases.c".into(),
+            text: finish(cx, "cases.c", &pieces.text),
+        });
     }
-    Output { files, libraries: cx.libraries(&foreign), problems }
+    Output {
+        files,
+        libraries: cx.libraries(&foreign),
+        problems,
+    }
 }
 
 /// Adds the first lines, and turns marks into `#line`.
 fn finish(cx: &Cx, name: &str, text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 256);
-    out.push_str("// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n");
+    out.push_str(
+        "// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n",
+    );
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
     }
@@ -419,20 +511,31 @@ fn finish(cx: &Cx, name: &str, text: &str) -> String {
         return out;
     }
     let mut own_line = out.lines().count() as u32 + 1;
-    let paths: Vec<String> = cx.sources.iter().map(|(_, file)| crate::code::quoted(&file.path)).collect();
+    let paths: Vec<String> = cx
+        .sources
+        .iter()
+        .map(|(_, file)| crate::code::quoted(&file.path))
+        .collect();
     // Where the compiler believes to be: `None` in this file.
     let mut at: Option<(u32, u32)> = None;
     let mut wanted = None;
     for line in text.split_inclusive('\n') {
         if let Some(mark) = line.strip_prefix('\u{1}') {
-            let mut parts = mark.trim_end().split(' ').map(|n| n.parse::<u32>().unwrap_or(0));
+            let mut parts = mark
+                .trim_end()
+                .split(' ')
+                .map(|n| n.parse::<u32>().unwrap_or(0));
             wanted = parts.next().zip(parts.next());
             continue;
         }
         let is_outside = !line.starts_with([' ', '}', '\n', '#']);
         if let Some((file, number)) = wanted.take() {
             if at != Some((file, number)) {
-                _ = writeln!(out, "#line {number} {}", paths.get(file as usize).map_or("\"?\"", String::as_str));
+                _ = writeln!(
+                    out,
+                    "#line {number} {}",
+                    paths.get(file as usize).map_or("\"?\"", String::as_str)
+                );
                 own_line += 1;
             }
             at = Some((file, number + 1));
@@ -448,4 +551,3 @@ fn finish(cx: &Cx, name: &str, text: &str) -> String {
     }
     out
 }
-

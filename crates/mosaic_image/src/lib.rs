@@ -122,6 +122,10 @@ pub struct Options {
     pub target: Option<(u32, u32)>,
     /// The frame of an animation, counted from 0.
     pub frame: u32,
+    /// The numbers of a still picture exactly as the file has them, for pictures that aren't colors, such as the normals
+    /// of a surface: neither turned nor converted from a color profile nor multiplied with opacity, and in their own
+    /// size whatever `target` says. Drawings don't change by it.
+    pub raw: bool,
 }
 
 impl Default for Options {
@@ -130,6 +134,7 @@ impl Default for Options {
             max_pixels: 1 << 26,
             target: None,
             frame: 0,
+            raw: false,
         }
     }
 }
@@ -229,6 +234,13 @@ pub fn decode(bytes: &[u8], options: Options) -> Result<Pixels, Error> {
         return Err(Error::NoSuchFrame);
     }
     decode_still(bytes, &options)
+}
+
+/// The names of what would be seen in an SVG and isn't drawn: `text`, `image`, `foreignObject`, and `use` of something that isn't in the file.
+/// Each is there once. Filters, patterns and markers are left out too, but not named.
+#[cfg(feature = "svg")]
+pub fn left_out(svg: &[u8]) -> Result<Vec<&'static str>, Error> {
+    svg::left_out(svg)
 }
 
 /// Decodes a file that has one picture.

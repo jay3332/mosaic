@@ -1595,6 +1595,41 @@
           "include": "#use"
         },
         {
+          "name": "meta.section.parens.mosaic",
+          "begin": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\()(?=[^()]*(?:\\([^()]*\\)[^()]*)*\"[^\\n]*=>)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.conditional.mosaic"
+            },
+            "2": {
+              "name": "variable.other.enummember.mosaic"
+            },
+            "3": {
+              "name": "punctuation.section.parens.begin.mosaic"
+            }
+          },
+          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#argument"
+            },
+            {
+              "include": "#leading-case"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
           "match": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]*(?:[(|{]|=>|if\\b))",
           "captures": {
             "1": {

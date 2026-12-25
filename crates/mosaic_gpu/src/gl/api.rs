@@ -81,7 +81,7 @@ functions! {
     glBindRenderbuffer(target: Enum, renderbuffer: Name);
     glBindTexture(target: Enum, texture: Name);
     glBindVertexArray(array: Name);
-    glBlendFunc(source: Enum, destination: Enum);
+    glBlendFuncSeparate(source: Enum, destination: Enum, source_alpha: Enum, destination_alpha: Enum);
     glBlitFramebuffer(sx0: Int, sy0: Int, sx1: Int, sy1: Int, dx0: Int, dy0: Int, dx1: Int, dy1: Int, mask: u32, filter: Enum);
     glBufferData(target: Enum, size: isize, data: *const c_void, usage: Enum);
     glBufferSubData(target: Enum, offset: isize, size: isize, data: *const c_void);
@@ -101,6 +101,7 @@ functions! {
     glDepthMask(on: u8);
     glDisable(what: Enum);
     glDrawArraysInstanced(mode: Enum, first: Int, count: Int, instances: Int);
+    glDrawBuffers(n: Int, buffers: *const Enum);
     glDrawElementsInstanced(mode: Enum, count: Int, kind: Enum, offset: *const c_void, instances: Int);
     glEnable(what: Enum);
     glEnableVertexAttribArray(index: u32);
@@ -123,6 +124,7 @@ functions! {
     glGetUniformLocation(program: Name, name: *const c_char) -> Int;
     glLinkProgram(program: Name);
     glPixelStorei(what: Enum, value: Int);
+    glReadBuffer(buffer: Enum);
     glReadPixels(x: Int, y: Int, width: Int, height: Int, format: Enum, kind: Enum, out: *mut c_void);
     glRenderbufferStorageMultisample(target: Enum, samples: Int, format: Enum, width: Int, height: Int);
     glScissor(x: Int, y: Int, width: Int, height: Int);
@@ -148,6 +150,52 @@ functions! {
     }
 }
 
+/// Functions that give programs as the driver has compiled them, and take them back.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(non_snake_case)]
+#[derive(Clone, Copy)]
+pub struct Binaries {
+    pub glProgramParameteri: unsafe extern "system" fn(Name, Enum, Int),
+    pub glGetProgramBinary: unsafe extern "system" fn(Name, Int, *mut Int, *mut Enum, *mut c_void),
+    pub glProgramBinary: unsafe extern "system" fn(Name, Enum, *const c_void, Int),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Binaries {
+    /// Finds them, or `None` if one is missing.
+    ///
+    /// # Safety
+    /// `find` must return null, or the function of OpenGL with that name, which must stay valid.
+    pub unsafe fn load(find: &mut dyn FnMut(&CStr) -> *const c_void) -> Option<Self> {
+        let names = [
+            c"glProgramParameteri",
+            c"glGetProgramBinary",
+            c"glProgramBinary",
+        ];
+        let [parameter, get, set] = names.map(find);
+        if parameter.is_null() || get.is_null() || set.is_null() {
+            return None;
+        }
+        // SAFETY: none is null, and functions with these names have these types.
+        unsafe {
+            Some(Self {
+                glProgramParameteri: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Enum, Int),
+                >(parameter),
+                glGetProgramBinary: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Int, *mut Int, *mut Enum, *mut c_void),
+                >(get),
+                glProgramBinary: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Enum, *const c_void, Int),
+                >(set),
+            })
+        }
+    }
+}
+
 /// Numbers from the C headers.
 pub mod c {
     #![allow(missing_docs)]
@@ -158,7 +206,9 @@ pub mod c {
     pub const TRIANGLE_STRIP: Enum = 0x0005;
     pub const DEPTH_BUFFER_BIT: Enum = 0x0100;
     pub const COLOR_BUFFER_BIT: Enum = 0x4000;
+    pub const ZERO: Enum = 0;
     pub const ONE: Enum = 1;
+    pub const SRC_COLOR: Enum = 0x0300;
     pub const ONE_MINUS_SRC_COLOR: Enum = 0x0301;
     pub const ONE_MINUS_SRC_ALPHA: Enum = 0x0303;
     pub const FRONT: Enum = 0x0404;
@@ -196,6 +246,7 @@ pub mod c {
     pub const TEXTURE_WRAP_S: Enum = 0x2802;
     pub const TEXTURE_WRAP_T: Enum = 0x2803;
     pub const REPEAT: Int = 0x2901;
+    pub const MIRRORED_REPEAT: Int = 0x8370;
     pub const RGBA8: Enum = 0x8058;
     pub const CLAMP_TO_EDGE: Int = 0x812f;
     pub const TEXTURE_MAX_LEVEL: Enum = 0x813d;
@@ -215,8 +266,15 @@ pub mod c {
     pub const COMPILE_STATUS: Enum = 0x8b81;
     pub const LINK_STATUS: Enum = 0x8b82;
     pub const INFO_LOG_LENGTH: Enum = 0x8b84;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const PROGRAM_BINARY_RETRIEVABLE_HINT: Enum = 0x8257;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const PROGRAM_BINARY_LENGTH: Enum = 0x8741;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const NUM_PROGRAM_BINARY_FORMATS: Enum = 0x87fe;
     pub const READ_FRAMEBUFFER: Enum = 0x8ca8;
     pub const DRAW_FRAMEBUFFER: Enum = 0x8ca9;
+    pub const NONE: Enum = 0;
     pub const COLOR_ATTACHMENT0: Enum = 0x8ce0;
     pub const DEPTH_ATTACHMENT: Enum = 0x8d00;
     pub const RENDERBUFFER: Enum = 0x8d41;

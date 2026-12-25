@@ -5,27 +5,47 @@ use crate::{Error, Options};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Signs a program or an installer, if there is a certificate. Windows shows `title` when it asks whether to run it.
+/// Whether there is something to sign with.
+pub(super) fn is_on(options: &Options) -> Result<bool, Error> {
+    match (&options.windows_dlib, &options.windows_metadata) {
+        (Some(_), Some(_)) => Ok(true),
+        (None, None) => Ok(options.windows_certificate.is_some()),
+        _ => Err(Error::Key(
+            "for Windows is in a cloud, and that needs both MOSAIC_WINDOWS_DLIB and MOSAIC_WINDOWS_METADATA".into(),
+        )),
+    }
+}
+
+/// Signs a program or an installer, if there is something to sign with. Windows shows `title` when it asks whether to run it.
 pub(super) fn sign(
     data: Vec<u8>,
     name: &str,
     title: &str,
     options: &Options,
 ) -> Result<Vec<u8>, Error> {
-    let Some(certificate) = &options.windows_certificate else {
+    if !is_on(options)? {
         return Ok(data);
-    };
+    }
     let folder = Folder::new()?;
     let path = folder.path().join(name);
     std::fs::write(&path, data).map_err(|e| Error::file(&path, e))?;
     let mut command = Command::new(signtool());
     command.args(["sign", "/fd", "SHA256", "/d", title]);
-    // Windows shows the hash of a certificate with spaces.
-    let hash = certificate.replace(' ', "");
-    if hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-        command.args(["/sha1", &hash]);
-    } else {
-        command.args(["/n", certificate]);
+    if let Some(certificate) = &options.windows_certificate {
+        // Windows shows the hash of a certificate with spaces.
+        let hash = certificate.replace(' ', "");
+        if hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            command.args(["/sha1", &hash]);
+        } else {
+            command.args(["/n", certificate]);
+        }
+    }
+    if let (Some(library), Some(metadata)) = (&options.windows_dlib, &options.windows_metadata) {
+        eprintln!(
+            "Signs {name} through {}, which may go online",
+            library.display()
+        );
+        command.arg("/dlib").arg(library).arg("/dmdf").arg(metadata);
     }
     if let Some(server) = &options.windows_timestamp {
         eprintln!("Gets the time for the signature from {server}");
@@ -33,9 +53,7 @@ pub(super) fn sign(
     }
     let install = match cfg!(windows) {
         true => "This installs it: winget install Microsoft.WindowsSDK.10.0.26100",
-        false => {
-            "Only Windows has it. Make this package there, or without MOSAIC_WINDOWS_CERTIFICATE"
-        }
+        false => "Only Windows has it. Make this package there, or without a certificate",
     };
     run(command.arg(&path), "`signtool`", install)?;
     std::fs::read(&path).map_err(|e| Error::file(&path, e))

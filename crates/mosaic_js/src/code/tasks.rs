@@ -221,9 +221,7 @@ impl<'p> Gen<'p> {
             ExprKind::Call(id, _, args) => g.call_func(call, *id, args, Want::Keep),
             ExprKind::CallMut(id, _, place, args) => g.call_mut(call, *id, place, args, true).0,
             ExprKind::CallValue(callee, args) => g.call_function_value(callee, args),
-            ExprKind::CallService(service, method, args) => {
-                g.call_service(*service, *method, args)
-            }
+            ExprKind::CallService(service, method, args) => g.call_service(*service, *method, args),
             ExprKind::Block(stmts, Some(value)) => {
                 stmts.iter().for_each(|stmt| g.stmt(stmt));
                 g.steps(value)
@@ -284,7 +282,10 @@ impl<'p> Gen<'p> {
                 self.hold(&mut tasks, before);
                 tasks.push(task);
             }
-            return (all(self.call("all", vec![js::Expr::Array(tasks)], at)), Held::New);
+            return (
+                all(self.call("all", vec![js::Expr::Array(tasks)], at)),
+                Held::New,
+            );
         }
         let of = if matches!(self.types.get(task.ty), Ty::Tuple(_)) {
             "all"

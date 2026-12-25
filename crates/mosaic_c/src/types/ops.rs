@@ -46,12 +46,22 @@ impl Cx<'_> {
             }
             match self.program.types.get(ty) {
                 Ty::Func { .. } => {}
-                Ty::Optional(of) | Ty::List(of) | Ty::Set(of) => waiting.push(self.layouts.base(*of)),
+                Ty::Optional(of) | Ty::List(of) | Ty::Set(of) => {
+                    waiting.push(self.layouts.base(*of))
+                }
                 Ty::Map(k, v) => waiting.extend([*k, *v].map(|ty| self.layouts.base(ty))),
                 Ty::Tuple(parts) => waiting.extend(parts.iter().map(|ty| self.layouts.base(*ty))),
-                Ty::Struct(id, _) => waiting.extend(self.program.structs[*id].fields.iter().map(|f| self.layouts.base(f.ty))),
+                Ty::Struct(id, _) => waiting.extend(
+                    self.program.structs[*id]
+                        .fields
+                        .iter()
+                        .map(|f| self.layouts.base(f.ty)),
+                ),
                 Ty::Enum(id, _) => {
-                    let parts = self.program.enums[*id].cases.iter().flat_map(|c| &c.payload);
+                    let parts = self.program.enums[*id]
+                        .cases
+                        .iter()
+                        .flat_map(|c| &c.payload);
                     waiting.extend(parts.map(|(_, ty)| self.layouts.base(*ty)));
                 }
                 _ => {}
@@ -66,7 +76,12 @@ impl Cx<'_> {
         let ty = self.layouts.first(ty);
         let layout = self.layouts.get(ty);
         let call = |needs: &mut Needs, name: &str| {
-            if op != Op::Hash { format!("{name}({a}, {b})") } else { _ = needs; format!("{name}({a})") }
+            if op != Op::Hash {
+                format!("{name}({a}, {b})")
+            } else {
+                _ = needs;
+                format!("{name}({a})")
+            }
         };
         match (&layout.repr, op) {
             (Repr::Unit | Repr::Nothing, Op::Eq) => "true".into(),
@@ -81,8 +96,12 @@ impl Cx<'_> {
             (Repr::F32 | Repr::F64, Op::Order) => call(needs, "mos_order_f64"),
             (Repr::Image, Op::Eq | Op::Same) => call(needs, "mos_image_eq"),
             (Repr::Image, Op::Hash) => call(needs, "mos_image_hash"),
-            (Repr::OptPointer(of), Op::Eq) if self.layouts.get(*of).repr == Repr::Str => call(needs, "mos_str_eq_some"),
-            (Repr::OptPointer(of), Op::Hash) if self.layouts.get(*of).repr == Repr::Str => call(needs, "mos_str_hash_some"),
+            (Repr::OptPointer(of), Op::Eq) if self.layouts.get(*of).repr == Repr::Str => {
+                call(needs, "mos_str_eq_some")
+            }
+            (Repr::OptPointer(of), Op::Hash) if self.layouts.get(*of).repr == Repr::Str => {
+                call(needs, "mos_str_hash_some")
+            }
             _ if !layout.is_aggregate() && !layout.counted => match op {
                 Op::Hash => format!("mos_hash_u64((uint64_t){a})"),
                 Op::Order => format!("({a} > {b}) - ({a} < {b})"),
@@ -111,7 +130,9 @@ impl Cx<'_> {
             (Repr::F32 | Repr::F64, Op::SameKey) => "MOS_F64_SAME".into(),
             (Repr::F32 | Repr::F64, Op::Same) => "MOS_SAME_F64".into(),
             (Repr::F32 | Repr::F64, Op::Hash) => "MOS_F64_HASH".into(),
-            _ if !layout.is_aggregate() && !layout.counted && op == Op::Hash => "MOS_HASH_INT".into(),
+            _ if !layout.is_aggregate() && !layout.counted && op == Op::Hash => {
+                "MOS_HASH_INT".into()
+            }
             _ if !layout.is_aggregate() && !layout.counted && op != Op::Order => "MOS_SAME".into(),
             _ if layout.is_aggregate() => {
                 needs.add(Item::Op(ty, op));
@@ -159,13 +180,23 @@ impl Cx<'_> {
     pub(super) fn op_head(&self, ty: TyId, op: Op) -> String {
         let layout = self.layouts.get(ty);
         let (name, ty) = (self.op_name(ty, op), &layout.name);
-        let param = |x: &str| if layout.is_aggregate() { format!("const {ty} *{x}") } else { format!("{ty} {x}") };
+        let param = |x: &str| {
+            if layout.is_aggregate() {
+                format!("const {ty} *{x}")
+            } else {
+                format!("{ty} {x}")
+            }
+        };
         match op {
             Op::Hash => format!("MOS_LOCAL uint32_t {name}({})", param("x")),
             Op::Order => format!("MOS_LOCAL int {name}({}, {})", param("x"), param("y")),
-            Op::Write | Op::WriteKey => format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)"),
+            Op::Write | Op::WriteKey => {
+                format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)")
+            }
             Op::Show => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
             Op::Read | Op::ReadKey => format!("MOS_LOCAL bool {name}(mos_reader *r, {ty} *out)"),
+            Op::Pack => format!("MOS_LOCAL void {name}(mos_pack *p, const {ty} *x, mos_at at)"),
+            Op::Unpack => format!("MOS_LOCAL bool {name}(mos_unpack *u, {ty} *out)"),
             _ => format!("MOS_LOCAL bool {name}({}, {})", param("x"), param("y")),
         }
     }
@@ -177,6 +208,8 @@ impl Cx<'_> {
         let text = match op {
             Op::Write | Op::WriteKey => self.json_write(&mut needs, ty, op),
             Op::Read | Op::ReadKey => self.json_read(&mut needs, ty, op),
+            Op::Pack => self.pack(&mut needs, ty),
+            Op::Unpack => self.unpack(&mut needs, ty),
             Op::Show => self.show(&mut needs, ty),
             _ => self.compare(&mut needs, ty, op),
         };
@@ -193,19 +226,39 @@ impl Cx<'_> {
         let layout = self.layouts.get(ty);
         let name = &layout.name;
         let function = self.op_name(ty, op);
-        let known = if op == Op::Eq && self.has_float(ty) { "false" } else { "a == b" };
+        let known = if op == Op::Eq && self.has_float(ty) {
+            "false"
+        } else {
+            "a == b"
+        };
         match (&layout.repr, op) {
-            (Repr::List(of), Op::Hash) => format!("MOS_LIST_HASH({name}, {})\n", self.op_at(needs, op, *of)),
+            (Repr::List(of), Op::Hash) => {
+                format!("MOS_LIST_HASH({name}, {})\n", self.op_at(needs, op, *of))
+            }
             (Repr::List(of), _) => {
-                format!("MOS_LIST_COMPARE_WITH({function}, {name}, {}, {known})\n", self.op_at(needs, op, *of))
+                format!(
+                    "MOS_LIST_COMPARE_WITH({function}, {name}, {}, {known})\n",
+                    self.op_at(needs, op, *of)
+                )
             }
-            (Repr::Map(_, v), Op::Hash) => format!("MOS_MAP_HASH({name}, {})\n", self.op_at(needs, op, *v)),
+            (Repr::Map(_, v), Op::Hash) => {
+                format!("MOS_MAP_HASH({name}, {})\n", self.op_at(needs, op, *v))
+            }
             (Repr::Map(k, v), Op::Same) => {
-                format!("MOS_MAP_SAME({name}, {}, {})\n", self.op_at(needs, op, *k), self.op_at(needs, op, *v))
+                format!(
+                    "MOS_MAP_SAME({name}, {}, {})\n",
+                    self.op_at(needs, op, *k),
+                    self.op_at(needs, op, *v)
+                )
             }
-            (Repr::Map(_, v), _) => format!("MOS_MAP_COMPARE_WITH({function}, {name}, {}, {known})\n", self.op_at(needs, op, *v)),
+            (Repr::Map(_, v), _) => format!(
+                "MOS_MAP_COMPARE_WITH({function}, {name}, {}, {known})\n",
+                self.op_at(needs, op, *v)
+            ),
             (Repr::Set(_), Op::Hash) => format!("MOS_SET_HASH({name})\n"),
-            (Repr::Set(of), Op::Same) => format!("MOS_SET_SAME({name}, {})\n", self.op_at(needs, op, *of)),
+            (Repr::Set(of), Op::Same) => {
+                format!("MOS_SET_SAME({name}, {})\n", self.op_at(needs, op, *of))
+            }
             (Repr::Set(_), _) => format!("MOS_SET_EQ({name})\n"),
             _ => {
                 let mut text = self.op_head(ty, op);
@@ -231,18 +284,37 @@ impl Cx<'_> {
                 self.compare_some(text, op, known, &inner);
             }
             Repr::OptView | Repr::View => {
-                text.push_str(if op == Op::Hash { "  return mos_hash_u64((uintptr_t)x->of);\n" } else { "  return x->kind == y->kind && x->of == y->of;\n" });
+                text.push_str(if op == Op::Hash {
+                    "  return mos_hash_u64((uintptr_t)x->of);\n"
+                } else {
+                    "  return x->kind == y->kind && x->of == y->of;\n"
+                });
             }
             _ => match self.places(ty) {
                 Places::All(places) => {
-                    let parts: Vec<_> = places.into_iter().map(|(ty, place)| (ty, place, false)).collect();
+                    let parts: Vec<_> = places
+                        .into_iter()
+                        .map(|(ty, place)| (ty, place, false))
+                        .collect();
                     self.compare_all(needs, text, op, &parts, "  ", "1");
                 }
                 Places::If(of, place) => {
                     match op {
-                        Op::Hash => _ = write!(text, "  if (!x->has) return 1;\n  return mos_hash_and(2, {});\n", self.op(needs, op, of, &place, "")),
+                        Op::Hash => {
+                            _ = write!(
+                                text,
+                                "  if (!x->has) return 1;\n  return mos_hash_and(2, {});\n",
+                                self.op(needs, op, of, &place, "")
+                            )
+                        }
                         Op::Order => text.push_str("  return MOS_UNUSED(x), MOS_UNUSED(y), 2;\n"),
-                        _ => _ = write!(text, "  if (!x->has || !y->has) return x->has == y->has;\n  return {};\n", self.op(needs, op, of, &place, "y->value")),
+                        _ => {
+                            _ = write!(
+                                text,
+                                "  if (!x->has || !y->has) return x->has == y->has;\n  return {};\n",
+                                self.op(needs, op, of, &place, "y->value")
+                            )
+                        }
                     };
                 }
                 Places::Cases(cases) => {
@@ -254,12 +326,19 @@ impl Cx<'_> {
                         if parts.is_empty() {
                             continue;
                         }
-                        let parts: Vec<_> = parts.into_iter().map(|p| (p.ty, p.place, p.boxed.is_some())).collect();
+                        let parts: Vec<_> = parts
+                            .into_iter()
+                            .map(|p| (p.ty, p.place, p.boxed.is_some()))
+                            .collect();
                         _ = writeln!(text, "    case {case}: {{");
                         self.compare_all(needs, text, op, &parts, "      ", "x->tag + 1u");
                         text.push_str("    }\n");
                     }
-                    text.push_str(if op == Op::Hash { "    default: return mos_hash_u32(x->tag + 1u);\n  }\n" } else { "    default: return true;\n  }\n" });
+                    text.push_str(if op == Op::Hash {
+                        "    default: return mos_hash_u32(x->tag + 1u);\n  }\n"
+                    } else {
+                        "    default: return true;\n  }\n"
+                    });
                 }
             },
         }
@@ -268,14 +347,35 @@ impl Cx<'_> {
     fn compare_some(&self, text: &mut String, op: Op, known: &str, inner: &str) {
         match op {
             Op::Hash => _ = writeln!(text, "  return x ? {inner} : 1;"),
-            _ if known == "false" => _ = write!(text, "  if (!x || !y) return x == y;\n  return {inner};\n"),
-            _ => _ = write!(text, "  if (!x || !y || x == y) return x == y;\n  return {inner};\n"),
+            _ if known == "false" => {
+                _ = write!(text, "  if (!x || !y) return x == y;\n  return {inner};\n")
+            }
+            _ => {
+                _ = write!(
+                    text,
+                    "  if (!x || !y || x == y) return x == y;\n  return {inner};\n"
+                )
+            }
         }
     }
 
     /// Compares parts of `x` and `y` one after the other.
-    fn compare_all(&self, needs: &mut Needs, text: &mut String, op: Op, parts: &[(TyId, String, bool)], indent: &str, start: &str) {
-        let inside = |place: &str, boxed: bool| if boxed { format!("{place}->value") } else { place.to_owned() };
+    fn compare_all(
+        &self,
+        needs: &mut Needs,
+        text: &mut String,
+        op: Op,
+        parts: &[(TyId, String, bool)],
+        indent: &str,
+        start: &str,
+    ) {
+        let inside = |place: &str, boxed: bool| {
+            if boxed {
+                format!("{place}->value")
+            } else {
+                place.to_owned()
+            }
+        };
         let other = |place: &str| format!("y{}", &place[1..]);
         match op {
             Op::Hash => {
@@ -289,7 +389,13 @@ impl Cx<'_> {
             Op::Order => {
                 _ = writeln!(text, "{indent}int order = 0;");
                 for (ty, place, boxed) in parts {
-                    let part = self.op(needs, op, *ty, &inside(place, *boxed), &inside(&other(place), *boxed));
+                    let part = self.op(
+                        needs,
+                        op,
+                        *ty,
+                        &inside(place, *boxed),
+                        &inside(&other(place), *boxed),
+                    );
                     _ = writeln!(text, "{indent}if (order == 0) order = {part};");
                 }
                 _ = writeln!(text, "{indent}return MOS_UNUSED(x), MOS_UNUSED(y), order;");
@@ -297,7 +403,13 @@ impl Cx<'_> {
             _ => {
                 let mut all = Vec::new();
                 for (ty, place, boxed) in parts {
-                    let part = self.op(needs, op, *ty, &inside(place, *boxed), &inside(&other(place), *boxed));
+                    let part = self.op(
+                        needs,
+                        op,
+                        *ty,
+                        &inside(place, *boxed),
+                        &inside(&other(place), *boxed),
+                    );
                     if part != "true" {
                         all.push(part);
                     }

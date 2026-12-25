@@ -1,0 +1,429 @@
+//! Materials of a file, and their textures.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use mosaic_base::json::Json;
+
+use super::data::{
+    Data, Result, extension, fetch, flag, list, number, numbers, object, text, whole, whole_or,
+};
+use crate::Error;
+use crate::material::{Cover, Material};
+use crate::math::{sin_cos, to_linear, to_srgb};
+use crate::texture::{self, Edge, Laid, Look, Picture, Texture, Textures};
+
+/// A material, and which places in textures its meshes need as their first and second ones.
+#[derive(Clone)]
+pub(super) struct Made {
+    pub material: Arc<Material>,
+    pub sets: [usize; 2],
+}
+
+/// How a picture is put on a surface. Those for which all of it is the same fit into one texture.
+#[derive(Clone, Copy, PartialEq)]
+struct Lie {
+    look: Look,
+    set: usize,
+    rows: [[f32; 3]; 2],
+}
+
+/// A picture on a surface.
+#[derive(Clone, Copy)]
+struct Use {
+    picture: usize,
+    lie: Lie,
+}
+
+/// How light goes through something.
+struct Glass {
+    /// Where, in red.
+    through: Option<Use>,
+    factor: f32,
+    /// What the opacity of the color means.
+    cover: Cover,
+}
+
+/// Whether both are there and lie in the same way.
+fn same(a: Option<Use>, b: Option<Use>) -> bool {
+    a.is_some_and(|a| b.is_some_and(|b| a.lie == b.lie))
+}
+
+/// Which pictures a texture is made of, what they are for, and how they are looked at.
+type Key = (Option<usize>, Option<usize>, u8, Look);
+
+/// What a texture is for: its function in `texture`, and a number for the key.
+type Pack = (
+    fn(
+        Option<&Picture>,
+        Option<&Picture>,
+        Look,
+    ) -> std::result::Result<Option<Arc<Texture>>, Error>,
+    u8,
+);
+const COLOR: Pack = (texture::color, 0);
+const RELIEF: Pack = (texture::relief, 1);
+const GLOW: Pack = (texture::glow, 2);
+
+pub(super) struct Surfaces {
+    /// The files of all pictures, as they are, until one is needed.
+    files: Vec<Vec<u8>>,
+    pictures: HashMap<usize, Arc<Picture>>,
+    textures: HashMap<Key, Arc<Texture>>,
+    /// Those that were made already. The last one is for meshes without a material.
+    made: Vec<Option<Made>>,
+}
+
+impl Surfaces {
+    pub fn new(json: &Json) -> Self {
+        Self {
+            files: Vec::new(),
+            pictures: HashMap::new(),
+            textures: HashMap::new(),
+            made: vec![None; list(json, "materials").len() + 1],
+        }
+    }
+
+    /// Gets the files of all pictures that some material uses.
+    pub fn fetch(
+        &mut self,
+        data: &mut Data,
+        file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+    ) -> Result<()> {
+        let json = data.json;
+        let mut needed = vec![false; list(json, "images").len()];
+        for m in list(json, "materials") {
+            for info in infos(m) {
+                if let Some(needed) = picture_of(json, info)?.and_then(|i| needed.get_mut(i)) {
+                    *needed = true;
+                }
+            }
+        }
+        for (j, needed) in list(json, "images").iter().zip(needed) {
+            let bytes = match whole(j, "bufferView")? {
+                _ if !needed => Vec::new(),
+                Some(view) => data.view(view)?.0.to_vec(),
+                None => fetch(text(j, "uri"), file)?,
+            };
+            data.spend(bytes.len(), 1)?;
+            self.files.push(bytes);
+        }
+        Ok(())
+    }
+
+    fn picture(&mut self, index: usize, data: &mut Data) -> Result<Arc<Picture>> {
+        if let Some(p) = self.pictures.get(&index) {
+            return Ok(p.clone());
+        }
+        let Some(file) = self.files.get(index) else {
+            return Err(Error::Damaged("a picture isn't there"));
+        };
+        let picture = Arc::new(Picture::decode(file)?);
+        data.spend(picture.pixels.len(), 4)?;
+        self.pictures.insert(index, picture.clone());
+        Ok(picture)
+    }
+
+    /// Makes a texture of one or two pictures that lie in the same way.
+    fn laid(
+        &mut self,
+        pack: Pack,
+        first: Option<Use>,
+        second: Option<Use>,
+        data: &mut Data,
+    ) -> Result<Option<Laid>> {
+        let Some(lie) = first.or(second).map(|u| u.lie) else {
+            return Ok(None);
+        };
+        let [a, b] = [first, second].map(|u| u.map(|u| u.picture));
+        let key = (a, b, pack.1, lie.look);
+        let texture = if let Some(t) = self.textures.get(&key) {
+            t.clone()
+        } else {
+            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
+            let (a, b) = (get(a)?, get(b)?);
+            let texture = pack.0(a.as_deref(), b.as_deref(), lie.look)?;
+            let texture = texture.expect("there is a picture");
+            let (w, h) = texture.size();
+            data.spend(w as usize * h as usize, 6)?;
+            self.textures.insert(key, texture.clone());
+            texture
+        };
+        let mut laid = Laid::new(texture);
+        laid.rows = lie.rows;
+        Ok(Some(laid))
+    }
+
+    /// The colors of something that light goes through, with its opacity. This is painted like glass: only reflections cover
+    /// what is behind it.
+    fn glass(
+        &mut self,
+        glass: &Glass,
+        color: Option<Use>,
+        number: &mut [f32; 4],
+        data: &mut Data,
+    ) -> Result<Option<Laid>> {
+        if glass.cover == Cover::Whole {
+            number[3] = 1.0;
+        }
+        let Glass {
+            mut through,
+            mut factor,
+            cover,
+        } = *glass;
+        if let (Some(_), Some(other)) = (color, through)
+            && !same(color, through)
+        {
+            factor *= self.picture(other.picture, data)?.mean()[0];
+            through = None;
+        }
+        let [r, g, b, a] = *number;
+        let screen = [to_srgb(r), to_srgb(g), to_srgb(b), a];
+        let Some(lie) = color.or(through).map(|u| u.lie) else {
+            let [r, g, b, a] = texture::as_glass(screen, factor);
+            *number = [to_linear(r), to_linear(g), to_linear(b), a];
+            return Ok(None);
+        };
+        if through.is_none() {
+            // The texture gets the rest of the opacity.
+            let [r, g, b, _] = texture::as_glass(screen, factor);
+            *number = [to_linear(r), to_linear(g), to_linear(b), a];
+        }
+        let mut get = |u: Option<Use>| u.map(|u| self.picture(u.picture, data)).transpose();
+        let (color, through) = (get(color)?, get(through)?);
+        let texture = texture::glass(
+            color.as_deref(),
+            through.as_deref(),
+            factor,
+            cover,
+            lie.look,
+        )?;
+        let mut laid = Laid::new(texture.expect("there is a picture"));
+        let (w, h) = laid.texture.size();
+        data.spend(w as usize * h as usize, 6)?;
+        laid.rows = lie.rows;
+        Ok(Some(laid))
+    }
+
+    /// The material with this number, or the usual one.
+    pub fn material(&mut self, index: Option<usize>, data: &mut Data) -> Result<Made> {
+        let json = data.json;
+        let all = list(json, "materials");
+        let index = index.unwrap_or(all.len());
+        match self.made.get(index) {
+            Some(Some(made)) => return Ok(made.clone()),
+            Some(None) => {}
+            None => return Err(Error::Damaged("a material isn't there")),
+        }
+        let made = self.make(all.get(index).unwrap_or(&Json::Null), data)?;
+        self.made[index] = Some(made.clone());
+        Ok(made)
+    }
+
+    fn make(&mut self, j: &Json, data: &mut Data) -> Result<Made> {
+        let mut m = numbers_of(j);
+        let mut uses = [None; 8];
+        for (out, info) in uses.iter_mut().zip(infos(j)) {
+            *out = using(data.json, info)?;
+        }
+        let [
+            color,
+            rough_metal,
+            normal,
+            occlusion,
+            glow,
+            through,
+            coat,
+            coat_roughness,
+        ] = uses;
+
+        // A normal and the roughness that lie differently don't fit into one texture. Then the mean roughness has to do.
+        let rough_metal = match rough_metal {
+            Some(other) if normal.is_some() && !same(normal, rough_metal) => {
+                let mean = self.picture(other.picture, data)?.mean();
+                m.roughness *= mean[1];
+                m.metal *= mean[2];
+                None
+            }
+            other => other,
+        };
+        let glass = extension(j, "KHR_materials_transmission");
+        let glass = glass.map_or(0.0, |t| number(t, "transmissionFactor", 0.0));
+        let glass = (glass > 0.0).then(|| Glass {
+            through,
+            factor: glass.min(1.0),
+            cover: m.cover,
+        });
+        if glass.is_some() {
+            m.cover = Cover::Glass;
+        }
+        // These have no texture of their own here.
+        for (number, other, channel) in [
+            (&mut m.coat, coat, 0),
+            (&mut m.coat_roughness, coat_roughness, 1),
+        ] {
+            if let Some(other) = other {
+                *number *= self.picture(other.picture, data)?.mean()[channel];
+            }
+        }
+        // Occlusion goes where there is room: next to the light, or in the place of an opacity that doesn't count, or
+        // into a texture of its own. If the light has that one and lies differently, there is no occlusion.
+        let in_glow = same(glow, occlusion);
+        let in_color = !in_glow && m.cover == Cover::Whole && same(color, occlusion);
+        let with_color = occlusion.filter(|_| in_color);
+        let with_glow = occlusion.filter(|_| in_glow || glow.is_none() && !in_color);
+
+        // Tangents follow the first places, so these are those of the normals.
+        let first = normal
+            .or(color)
+            .or(uses[..6].iter().flatten().next().copied());
+        let first = first.map_or(0, |u| u.lie.set);
+        let second = uses[..6]
+            .iter()
+            .flatten()
+            .map(|u| u.lie.set)
+            .find(|&s| s != first);
+        let sets = [first, second.unwrap_or(first)];
+
+        m.textures = Textures {
+            color: match glass {
+                Some(glass) => self.glass(&glass, color, &mut m.color, data)?,
+                None => self.laid(COLOR, color, with_color, data)?,
+            },
+            relief: self.laid(RELIEF, normal, rough_metal, data)?,
+            glow: self.laid(GLOW, glow, with_glow, data)?,
+            color_has_occlusion: with_color.is_some(),
+        };
+        let own = [
+            color.or(through),
+            normal.or(rough_metal),
+            glow.or(with_glow),
+        ];
+        let t = &mut m.textures;
+        for (laid, own) in [&mut t.color, &mut t.relief, &mut t.glow]
+            .into_iter()
+            .zip(own)
+        {
+            if let (Some(laid), Some(own)) = (laid, own) {
+                laid.second = own.lie.set == sets[1] && sets[0] != sets[1];
+            }
+        }
+        Ok(Made {
+            material: Arc::new(m),
+            sets,
+        })
+    }
+}
+
+/// What a material says about its textures: color, roughness and metal, normals, occlusion, light, how much light goes
+/// through, varnish, and how rough that is.
+fn infos(m: &Json) -> [Option<&Json>; 8] {
+    let pbr = object(m, "pbrMetallicRoughness");
+    let of = |name, key| extension(m, name)?.get(key);
+    [
+        pbr.get("baseColorTexture"),
+        pbr.get("metallicRoughnessTexture"),
+        m.get("normalTexture"),
+        m.get("occlusionTexture"),
+        m.get("emissiveTexture"),
+        of("KHR_materials_transmission", "transmissionTexture"),
+        of("KHR_materials_clearcoat", "clearcoatTexture"),
+        of("KHR_materials_clearcoat", "clearcoatRoughnessTexture"),
+    ]
+}
+
+/// The number of the picture that a texture shows.
+fn picture_of(json: &Json, info: Option<&Json>) -> Result<Option<usize>> {
+    let Some(info) = info else { return Ok(None) };
+    let index = whole_or(info, "index", usize::MAX)?;
+    let Some(texture) = list(json, "textures").get(index) else {
+        return Err(Error::Damaged("a texture isn't there"));
+    };
+    let other = extension(texture, "EXT_texture_webp").filter(|_| cfg!(feature = "webp"));
+    match whole(other.unwrap_or(texture), "source")? {
+        Some(picture) => Ok(Some(picture)),
+        // Without a picture there is only one in a format that isn't known.
+        None => Err(Error::Unsupported(
+            "a texture that is neither PNG nor JPEG".into(),
+        )),
+    }
+}
+
+/// How a material uses a texture.
+fn using(json: &Json, info: Option<&Json>) -> Result<Option<Use>> {
+    let Some((picture, info)) = picture_of(json, info)?.zip(info) else {
+        return Ok(None);
+    };
+    let texture = &list(json, "textures")[whole_or(info, "index", 0)?];
+    let sampler = whole(texture, "sampler")?.and_then(|s| list(json, "samplers").get(s));
+    let sampler = sampler.unwrap_or(&Json::Null);
+    let edge = |key| {
+        Ok(match whole_or(sampler, key, 10497)? {
+            33071 => Edge::Hold,
+            33648 => Edge::Mirror,
+            _ => Edge::Repeat,
+        })
+    };
+    let mut set = whole_or(info, "texCoord", 0)?;
+    let mut rows = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    if let Some(t) = extension(info, "KHR_texture_transform") {
+        set = whole_or(t, "texCoord", set)?;
+        let (sin, cos) = sin_cos(f64::from(number(t, "rotation", 0.0)).to_degrees());
+        let (sin, cos) = (sin as f32, cos as f32);
+        let [w, h] = numbers(t, "scale", [1.0; 2]);
+        let [x, y] = numbers(t, "offset", [0.0; 2]);
+        rows = [[cos * w, sin * h, x], [-sin * w, cos * h, y]];
+    }
+    Ok(Some(Use {
+        picture,
+        lie: Lie {
+            look: Look {
+                edges: [edge("wrapS")?, edge("wrapT")?],
+                sharp: whole_or(sampler, "magFilter", 9729)? == 9728,
+            },
+            set,
+            rows,
+        },
+    }))
+}
+
+/// A material without its textures.
+fn numbers_of(j: &Json) -> Material {
+    let pbr = object(j, "pbrMetallicRoughness");
+    let of = |name: &str| extension(j, name).unwrap_or(&Json::Null);
+    let cover = match text(j, "alphaMode") {
+        "MASK" => Cover::Cut(number(j, "alphaCutoff", 0.5)),
+        "BLEND" => Cover::Partly,
+        _ => Cover::Whole,
+    };
+    let ior = number(of("KHR_materials_ior"), "ior", 1.5);
+    let reflection = if ior > 0.0 {
+        let k = (ior - 1.0) / (ior + 1.0);
+        k * k
+    } else {
+        1.0
+    };
+    let coat = of("KHR_materials_clearcoat");
+    let glow = number(
+        of("KHR_materials_emissive_strength"),
+        "emissiveStrength",
+        1.0,
+    );
+    let glow = numbers(j, "emissiveFactor", [0.0; 3]).map(|v| v * glow);
+    Material {
+        color: numbers(pbr, "baseColorFactor", [1.0; 4]),
+        roughness: number(pbr, "roughnessFactor", 1.0),
+        metal: number(pbr, "metallicFactor", 1.0),
+        reflection: reflection * number(of("KHR_materials_specular"), "specularFactor", 1.0),
+        coat: number(coat, "clearcoatFactor", 0.0),
+        coat_roughness: number(coat, "clearcoatRoughnessFactor", 0.0),
+        glow: glow.into(),
+        relief: number(object(j, "normalTexture"), "scale", 1.0),
+        occlusion: number(object(j, "occlusionTexture"), "strength", 1.0),
+        cover,
+        both_sides: flag(j, "doubleSided"),
+        plain: extension(j, "KHR_materials_unlit").is_some(),
+        casts_shadow: true,
+        textures: Textures::default(),
+    }
+}

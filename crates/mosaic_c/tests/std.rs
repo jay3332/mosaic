@@ -16,26 +16,57 @@ use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Ty, effects};
 
 /// Names what the test can't compare: what the stand-in for the library in C doesn't do right.
 fn is_faked(name: &str) -> bool {
-    ["Color.", "oklch", "Theme."].iter().any(|start| name.starts_with(start))
+    ["Color.", "oklch", "Theme."]
+        .iter()
+        .any(|start| name.starts_with(start))
 }
 
 /// Compares pure functions of a project, only those of one file if there is one. `None` when the project has mistakes.
 fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize, String> {
     let checked = mosaic_check::check(project);
     if !checked.is_ok() {
-        return Err(checked.diagnostics.iter().map(|d| format!("{}: {}\n", d.code, d.message)).collect());
+        return Err(checked
+            .diagnostics
+            .iter()
+            .map(|d| format!("{}: {}\n", d.code, d.message))
+            .collect());
     }
-    let program = mono_with(checked.program, &MonoOptions { keep_all: true, ..MonoOptions::default() }).expect("no endless types");
-    let mut program = opt(program, &OptOptions { keep_unused: true, ..OptOptions::release(Optimize::Balanced) });
+    let program = mono_with(
+        checked.program,
+        &MonoOptions {
+            keep_all: true,
+            ..MonoOptions::default()
+        },
+    )
+    .expect("no endless types");
+    let mut program = opt(
+        program,
+        &OptOptions {
+            keep_unused: true,
+            ..OptOptions::release(Optimize::Balanced)
+        },
+    );
     let summaries = effects::analyze(&program);
     let is_plain = |id: FuncId, f: &Func| {
-        !f.is_async && f.owner.is_none() && f.captures == 0 && !f.inout_self && f.needs.is_empty() && summaries.func(id).is_pure() && !matches!(f.body, FuncBody::None | FuncBody::Extern(..))
+        !f.is_async
+            && f.owner.is_none()
+            && f.captures == 0
+            && !f.inout_self
+            && f.needs.is_empty()
+            && summaries.func(id).is_pure()
+            && !matches!(f.body, FuncBody::None | FuncBody::Extern(..))
     };
     let only = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     let funcs: Vec<FuncId> = program
         .funcs
         .iter_enumerated()
-        .filter(|(id, f)| is_plain(*id, f) && file.is_none_or(|file| f.span.file == file) && !is_faked(f.name.as_str()) && f.name.as_str().contains(&only) && !matches!(program.types.get(f.ret), Ty::Func { .. } | Ty::Never))
+        .filter(|(id, f)| {
+            is_plain(*id, f)
+                && file.is_none_or(|file| f.span.file == file)
+                && !is_faked(f.name.as_str())
+                && f.name.as_str().contains(&only)
+                && !matches!(program.types.get(f.ret), Ty::Func { .. } | Ty::Never)
+        })
         .map(|(id, _)| id)
         .collect();
     let mut rng = Rng(setting("MOSAIC_SEED", 1) as u64);
@@ -46,52 +77,100 @@ fn compare(project: &Project, file: Option<FileId>, many: usize) -> Result<usize
         let f = program.funcs[func].clone();
         let count = if f.params == 0 { 1 } else { many };
         for _ in 0..count {
-            let args: Option<Vec<Expr>> = f.locals.raw[..f.params as usize].iter().map(|l| random(&mut rng, &program, &refined, l.ty, 0)).collect();
+            let args: Option<Vec<Expr>> = f.locals.raw[..f.params as usize]
+                .iter()
+                .map(|l| random(&mut rng, &program, &refined, l.ty, 0))
+                .collect();
             let Some(args) = args else { break };
             let body = Expr::new(ExprKind::Call(func, Vec::new(), args), f.ret, f.span);
-            let case = Func { name: format!("case{}", cases.len()).as_str().into(), params: 0, locals: IndexVec::new(), defaults: Vec::new(), body: FuncBody::Expr(body), ..f.clone() };
+            let case = Func {
+                name: format!("case{}", cases.len()).as_str().into(),
+                params: 0,
+                locals: IndexVec::new(),
+                defaults: Vec::new(),
+                body: FuncBody::Expr(body),
+                ..f.clone()
+            };
             cases.push(program.funcs.push(case));
             names.push(f.name.to_string());
         }
     }
     let program = Rc::new(program);
     // What takes too long isn't compared.
-    let finished: Vec<_> = expected(&program, &cases).into_iter().zip(cases.iter().zip(&names)).filter_map(|(right, (case, name))| Some((right?, *case, name))).collect();
+    let finished: Vec<_> = expected(&program, &cases)
+        .into_iter()
+        .zip(cases.iter().zip(&names))
+        .filter_map(|(right, (case, name))| Some((right?, *case, name)))
+        .collect();
     let cases: Vec<FuncId> = finished.iter().map(|f| f.1).collect();
     let functions: BTreeSet<&String> = finished.iter().map(|f| f.2).collect();
-    println!("{} calls of {} functions, {} of them stop", cases.len(), functions.len(), finished.iter().filter(|f| matches!(f.0.end, End::Stop { .. })).count());
+    println!(
+        "{} calls of {} functions, {} of them stop",
+        cases.len(),
+        functions.len(),
+        finished
+            .iter()
+            .filter(|f| matches!(f.0.end, End::Stop { .. }))
+            .count()
+    );
     if cases.is_empty() {
         return Ok(0);
     }
     for way in ways(2) {
-        let ran = run(&program, project.sources(), &cases, &way).unwrap_or_else(|error| panic!("{}: {error}", way.name));
+        let ran = run(&program, project.sources(), &cases, &way)
+            .unwrap_or_else(|error| panic!("{}: {error}", way.name));
         let mut wrong: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (ran, (right, case, name)) in ran.into_iter().zip(&finished) {
             let ran = ran.comparable();
             if ran != *right {
-                let FuncBody::Expr(body) = &program.funcs[*case].body else { continue };
-                wrong.entry(name).or_default().push(format!("{}\n  gives {ran:?}\n  not   {right:?}", mosaic_ir::print::expr(&program, None, &program.funcs[*case].locals, body)));
+                let FuncBody::Expr(body) = &program.funcs[*case].body else {
+                    continue;
+                };
+                wrong.entry(name).or_default().push(format!(
+                    "{}\n  gives {ran:?}\n  not   {right:?}",
+                    mosaic_ir::print::expr(&program, None, &program.funcs[*case].locals, body)
+                ));
             }
         }
-        let text: Vec<String> = wrong.iter().map(|(name, all)| format!("{name}: {} wrong, for example {}", all.len(), all[0])).collect();
-        assert!(text.is_empty(), "{}: {} functions are wrong\n{}", way.name, text.len(), text.join("\n"));
-    }    Ok(functions.len())
+        let text: Vec<String> = wrong
+            .iter()
+            .map(|(name, all)| format!("{name}: {} wrong, for example {}", all.len(), all[0]))
+            .collect();
+        assert!(
+            text.is_empty(),
+            "{}: {} functions are wrong\n{}",
+            way.name,
+            text.len(),
+            text.join("\n")
+        );
+    }
+    Ok(functions.len())
 }
 
 #[test]
 fn functions_of_the_library() {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos")).expect("the file");
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos"))
+        .expect("the file");
     project.add_file(app, "main.mos", source.as_str());
-    let count = compare(&project, None, setting("MOSAIC_CASES", 12)).unwrap_or_else(|errors| panic!("{errors}"));
-    assert!(count > 400 || std::env::var_os("MOSAIC_ONLY").is_some(), "only {count} functions");
+    let count = compare(&project, None, setting("MOSAIC_CASES", 12))
+        .unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(
+        count > 400 || std::env::var_os("MOSAIC_ONLY").is_some(),
+        "only {count} functions"
+    );
 }
 
 #[test]
 fn functions_of_the_examples() {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let mut paths: Vec<_> = std::fs::read_dir(folder).expect("examples").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "mos")).collect();
+    let mut paths: Vec<_> = std::fs::read_dir(folder)
+        .expect("examples")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mos"))
+        .collect();
     paths.sort();
     for path in paths {
         let source = std::fs::read_to_string(&path).expect("a file");
