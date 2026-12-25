@@ -319,20 +319,12 @@ impl Paragraph {
 
     // Moving through the text.
 
-    /// Clusters are known after shaping; hard lines that aren't shown may never have been shaped.
-    fn boundary(&self, block: &Block, at: u32) -> bool {
-        if block.shaped.is_some() {
-            return block
-                .chars
-                .get(at as usize)
-                .is_none_or(|c| c.starts_cluster());
-        }
+    /// Where the characters of a block start as a person sees them. Shaping finds out the same, but hard lines that
+    /// aren't shown may never have been shaped.
+    fn starts(block: &Block) -> impl Iterator<Item = u32> {
         let mut graphemes = Graphemes::new();
-        let mut last = true;
-        for c in block.chars.iter().take(at as usize + 1) {
-            last = graphemes.starts_cluster(c.props());
-        }
-        last || at >= block.len()
+        let starts = (0..).zip(&block.chars);
+        starts.filter_map(move |(at, c)| graphemes.starts_cluster(c.props()).then_some(at))
     }
 
     /// The next position a caret can be at: after one character as a person sees it.
@@ -345,11 +337,13 @@ impl Paragraph {
                 .max(index as u32)
                 .min(self.len() as u32) as usize;
         }
-        let mut at = at + 1;
-        while !self.boundary(block, at) {
-            at += 1;
-        }
-        (block.start + at) as usize
+        let next = if block.shaped.is_some() {
+            block.next_cluster(at)
+        } else {
+            let mut starts = Self::starts(block);
+            starts.find(|start| *start > at).unwrap_or(block.len())
+        };
+        (block.start + next) as usize
     }
 
     /// The previous position a caret can be at.
@@ -369,11 +363,13 @@ impl Paragraph {
         if at > block.len() {
             return (block.start + block.len()) as usize;
         }
-        let mut at = at - 1;
-        while at > 0 && !self.boundary(block, at) {
-            at -= 1;
-        }
-        (block.start + at) as usize
+        let previous = if block.shaped.is_some() {
+            block.prev_cluster(at)
+        } else {
+            let starts = Self::starts(block);
+            starts.take_while(|start| *start < at).last().unwrap_or(0)
+        };
+        (block.start + previous) as usize
     }
 
     /// Words of a block: where each starts, and what it is.
@@ -452,8 +448,11 @@ impl Paragraph {
 
     /// Start of the line a caret is on.
     pub fn line_start(&self, cursor: Cursor) -> Cursor {
-        let line = self.lines.get(self.line_of(cursor));
-        Cursor::new(line.map_or(0, |l| l.range().start))
+        let line = self.lines.get(self.line_of(cursor)).map(Line::range);
+        Cursor::new(
+            line.unwrap_or_else(|| self.hard_line_at(cursor.index))
+                .start,
+        )
     }
 
     /// End of the line a caret is on.
@@ -462,7 +461,7 @@ impl Paragraph {
             // Upstream would be the line before one without characters, such as one with only an ellipsis.
             Some(range) if !range.is_empty() => Cursor::after(range.end),
             Some(range) => Cursor::new(range.end),
-            None => Cursor::default(),
+            None => Cursor::new(self.hard_line_at(cursor.index).end),
         }
     }
 
@@ -491,7 +490,13 @@ impl Paragraph {
 
     fn sideways(&self, cursor: Cursor, right: bool) -> Cursor {
         let Some(line) = self.lines.get(self.line_of(cursor)) else {
-            return Cursor::default();
+            // What is to the right isn't known before the text is laid out. Mostly it is what comes next.
+            let index = cursor.index.min(self.len());
+            return Cursor::new(if right {
+                self.next(index)
+            } else {
+                self.previous(index)
+            });
         };
         let from = self.caret_x(line, cursor);
         let mut best: Option<(f32, Cursor)> = None;
