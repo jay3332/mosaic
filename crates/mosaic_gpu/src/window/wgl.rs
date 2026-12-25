@@ -6,6 +6,7 @@ use std::ptr::{null, null_mut};
 use mosaic_paint::IRect;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+use super::Server;
 use super::egl;
 use super::library::{Library, table};
 
@@ -273,6 +274,10 @@ impl Context {
             // Usually it isn't there.
             Err(_) => Driver::new().map(Self::Driver),
         }
+    }
+
+    pub fn like(_: Server) -> Result<Self, String> {
+        Err("Windows has a server of its own".into())
     }
 
     pub fn is_for(&self, display: &RawDisplayHandle) -> bool {

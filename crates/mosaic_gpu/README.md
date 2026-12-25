@@ -14,7 +14,8 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
 
 Loading a driver and compiling the shaders can take half a second. `Prepared::new` does both on any thread, and `Gpu::prepared` uses the result, so that
 `mosaic_shell` can open windows with pixels at once and change them when it is done. With Metal the result is the graphics processor itself; with OpenGL it is
-the compiled programs, if the driver gives them away.
+the compiled programs, if the driver gives them away. On a computer with two graphics processors each may have another driver, so it is told whether
+windows are those of X11 or of Wayland.
 
 ## How it paints
 

@@ -73,6 +73,11 @@ pub(crate) trait Backend {
     fn start_resize(&mut self, window: WindowId, edge: Edge);
     fn request_frame(&mut self, window: WindowId);
     fn raw_window(&self, window: WindowId) -> Option<RawWindow>;
+    /// Whether windows are those of Wayland. Where there may be both, others are those of X11.
+    #[cfg(feature = "gpu")]
+    fn is_wayland(&self) -> bool {
+        false
+    }
     fn set_presentation(&mut self, window: WindowId, presentation: Presentation) {
         // Android decides this when the window opens.
         let _ = (window, presentation);

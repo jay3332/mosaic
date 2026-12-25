@@ -6,6 +6,8 @@ use std::ptr::{null, null_mut};
 use mosaic_paint::IRect;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+#[cfg(not(windows))]
+use super::Server;
 use super::library::{Library, table};
 
 type Pointer = *mut c_void;
@@ -150,6 +152,40 @@ impl Context {
         platform: RawDisplayHandle,
         window: Option<RawWindowHandle>,
     ) -> Result<Self, String> {
+        let (kind, native) = match platform {
+            RawDisplayHandle::Xlib(h) => {
+                let display = h.display.ok_or("there is no connection to the X server")?;
+                (Some(PLATFORM_X11), display.as_ptr())
+            }
+            RawDisplayHandle::Wayland(h) => (Some(PLATFORM_WAYLAND), h.display.as_ptr()),
+            _ if window.is_none() && cfg!(not(windows)) => (Some(PLATFORM_SURFACELESS), null_mut()),
+            _ => (None, null_mut()),
+        };
+        // SAFETY: the caller promises the same.
+        unsafe { Self::connect(kind, native, platform, window) }
+    }
+
+    /// Makes a context without any window, with the driver that paints in windows of this server. The driver has a connection
+    /// of its own then, so this can be done on another thread than what windows do.
+    #[cfg(not(windows))]
+    pub fn like(server: Server) -> Result<Self, String> {
+        let kind = match server {
+            Server::X11 => PLATFORM_X11,
+            Server::Wayland => PLATFORM_WAYLAND,
+        };
+        let nothing = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: null stands for the server that the environment names.
+        unsafe { Self::connect(Some(kind), null_mut(), nothing, None) }
+    }
+
+    /// # Safety
+    /// `native` must be null or a display of that kind, and the handles must be valid.
+    unsafe fn connect(
+        kind: Option<u32>,
+        native: Pointer,
+        platform: RawDisplayHandle,
+        window: Option<RawWindowHandle>,
+    ) -> Result<Self, String> {
         let names: &[&CStr] = if cfg!(windows) {
             &[c"libEGL.dll"]
         } else {
@@ -180,16 +216,6 @@ impl Context {
             &[c"libGLESv2.so.2", c"libGLESv3.so", c"libGLESv2.so"]
         };
         let gl = Library::open(names);
-
-        let (kind, native) = match platform {
-            RawDisplayHandle::Xlib(h) => {
-                let display = h.display.ok_or("there is no connection to the X server")?;
-                (Some(PLATFORM_X11), display.as_ptr())
-            }
-            RawDisplayHandle::Wayland(h) => (Some(PLATFORM_WAYLAND), h.display.as_ptr()),
-            _ if window.is_none() && cfg!(not(windows)) => (Some(PLATFORM_SURFACELESS), null_mut()),
-            _ => (None, null_mut()),
-        };
         // SAFETY: the display belongs to that platform. Texts that EGL returns stay valid.
         let display = unsafe {
             let known = text((egl.eglQueryString)(null_mut(), EXTENSIONS));

@@ -8,9 +8,10 @@ use std::ffi::{CStr, c_char, c_int, c_uint, c_ulong, c_void};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
+use std::sync::atomic::AtomicBool;
 
 use common::compare;
-use mosaic_gpu::{Gpu, Window};
+use mosaic_gpu::{Gpu, Prepared, Server, Window};
 use mosaic_paint::{Color, IRect, Painter, Pixmap, RRect, Rect, Renderer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
@@ -79,6 +80,8 @@ impl Drop for Server {
 
 struct Desktop {
     x: Xlib,
+    /// For `DISPLAY`.
+    name: String,
     display: *mut c_void,
     window: c_ulong,
     _server: Server,
@@ -102,6 +105,7 @@ impl Desktop {
         let name = format!(":{}\0", line.trim());
         // SAFETY: the name ends with a zero byte.
         let display = unsafe { (x.XOpenDisplay)(name.as_ptr().cast()) };
+        let name = name.trim_end_matches('\0').into();
         if display.is_null() {
             return None;
         }
@@ -116,6 +120,7 @@ impl Desktop {
         };
         Some(Self {
             x,
+            name,
             display,
             window,
             _server: server,
@@ -260,4 +265,43 @@ fn a_window_without_es() {
     let said = String::from_utf8_lossy(&out.stderr);
     eprint!("{said}");
     assert!(out.status.success(), "nothing or the wrong thing is shown");
+}
+
+/// What another thread prepares is for the driver that paints in windows here. On a computer with two graphics processors, the
+/// one that needs no server may be the other one.
+#[test]
+fn what_is_prepared_fits_the_windows() {
+    let Some(desktop) = Desktop::start(100, 100) else {
+        eprintln!("skipped: no X server");
+        return;
+    };
+    let display = NonNull::new(desktop.display);
+    let display = RawDisplayHandle::Xlib(XlibDisplayHandle::new(display, 0));
+    let handle = RawWindowHandle::Xlib(XlibWindowHandle::new(desktop.window));
+    // SAFETY: display and window exist until the end of the test.
+    let gpu = match unsafe { Gpu::new(display, handle) } {
+        Ok(gpu) => gpu,
+        Err(reason) => return eprintln!("skipped: {reason}"),
+    };
+    // The environment is the same for all threads, so this needs a process.
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "says_what_is_prepared",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("DISPLAY", &desktop.name)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    let wanted = format!("prepared by {}", gpu.info().driver);
+    assert!(said.contains(&wanted), "{wanted}: {said}");
+}
+
+#[test]
+#[ignore = "a part of the test above"]
+fn says_what_is_prepared() {
+    let prepared = Prepared::new(Some(Server::X11), true, &AtomicBool::new(false));
+    println!("prepared by {}", prepared.unwrap().info().driver);
 }
