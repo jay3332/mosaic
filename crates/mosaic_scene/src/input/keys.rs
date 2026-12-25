@@ -148,9 +148,11 @@ impl Scene {
         let Some(ix) = self.front_layer() else {
             return false;
         };
-        // A modal layer without a handler stays, and so do those behind it.
-        let id = self.nodes.id(ix);
-        self.tell(id, EventId::Dismiss, host);
+        // A modal layer without a handler stays, one that is `inert` does too, and so do those behind it.
+        if !self.is_inert(ix) {
+            let id = self.nodes.id(ix);
+            self.tell(id, EventId::Dismiss, host);
+        }
         true
     }
 

@@ -445,3 +445,45 @@ fn clicks_without_a_pointer() {
     });
     check(&mut stage);
 }
+
+/// Who has heard the beginning of a press also hears its end, when a view in it is disabled meanwhile.
+#[test]
+fn a_press_ends_when_its_view_is_disabled() {
+    for (prop, before_a_frame) in [
+        (PropId::Disabled, true),
+        (PropId::Disabled, false),
+        (PropId::Inert, true),
+        (PropId::Inert, false),
+    ] {
+        let inner = hears(block(50.0, 50.0, RED), &POINTER).on(EventId::Click);
+        let middle = row().slot(prop, 0).on(EventId::Drag).with([inner]);
+        let mut stage = Stage::new(hears(row(), &POINTER).with([middle]));
+        let middle = stage.node("b");
+        stage.down(10.0, 10.0);
+        stage.log();
+        stage.set(middle, 0, yes());
+        if before_a_frame {
+            stage.moved(20.0, 10.0);
+        } else {
+            stage.frame();
+        }
+        assert_eq!(
+            stage.log(),
+            ["c pointer_cancel", "a pointer_cancel", "b drag Cancelled"]
+        );
+        assert_eq!(stage.those(Interaction::Pressed), "");
+        // It is over, also if the view can be used again before the button is up.
+        stage.set(middle, 0, Value::Bool(false));
+        stage.up(10.0, 10.0);
+        assert!(
+            !stage
+                .log()
+                .iter()
+                .any(|event| event.contains("up") || event.contains("click"))
+        );
+        stage.wait(1000.0);
+        stage.frame();
+        stage.down(10.0, 10.0);
+        assert_eq!(stage.log()[0], "c pointer_down");
+    }
+}

@@ -15,7 +15,7 @@ Most events are _offered_ to a chain in one of two ways:
 - to the _first_: only the innermost view that has a handler gets it.
 
 Each view that gets an event is one turn (#sec("execution-turns")). In it run the handlers of its gestures, in the order in which the gestures are written, and then its own (#sec("views-arguments")). A view that is gone when its turn comes is left out.
-If a view in the chain, or one around the layer, is `disabled` or became `inert` during the press, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `key`, `increment`, `decrement` or a `pointer_` event.
+If a view in the chain, or one around the layer, is `disabled` or became `inert` during the press, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `key`, `increment`, `decrement` or a `pointer_` event. If that happens during a press, the views that got `pointer_down` first get `pointer_cancel`, and a drag gets `.cancelled`.
 
 #table(
   columns: (auto, auto, 1fr),
@@ -39,7 +39,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
 
 `appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `scroll` from #sec("input-wheel"). `change` and `submit` are defined in #sec("text-editing").
 
-Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end.
+Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end. `offset`, `delta` and `velocity` of a `Drag` are in the coordinates of the view around it, so that a view whose `offset_x` and `offset_y` follow them stays under the pointer.
 `clicks` counts presses with the same button that follow each other within 500ms and 10px, or within what the user has set in the system. It starts at 1.
 
 #choice[An implementation may join movements of a pointer or a wheel that arrive before the next frame into one, with the last position and the sum of the deltas.]
@@ -68,7 +68,7 @@ A view that sticks out of its parent can be hit there, unless something clips it
 When the chain changes, first the views that were left get `hover(false)`, from the inside out, then those that were entered get `hover(true)`, from the outside in. Views in both get nothing.
 This is checked when the pointer moves, before `pointer_move`, and after every frame that has changed boxes or layers. While a press is claimed (#sec("input-claims")), the chain stays as it is.
 
-*Inert views.* `inert: true` takes a view, everything in it and the layers attached to it out of all that a person can do: it is never hit, never has the focus, and isn't in the tree for assistive technology. It is still laid out and painted, and `when disabled` doesn't hold in it. What is behind it can be hit through it.
+*Inert views.* `inert: true` takes a view, everything in it and the layers attached to it out of all that a person can do: it is never hit, never has the focus, and isn't in the tree for assistive technology. It is still laid out and painted, and `when disabled` doesn't hold in it. What is behind it can be hit through it, unless it is a modal layer: that one keeps everybody from what is behind it.
 
 While something is dragged over a window, the innermost view of the chain that has a handler for `drop` is `hovered`, if it would get the `drop`. It gets no `hover` for this.
 
@@ -135,7 +135,7 @@ The menu key and Shift F10 offer `context_menu` to the chain of the view with th
 + If the layer has a handler for `dismiss`, run it.
 + If the layer is modal, stop.
 
-The click then happens as usual. So a press next to a menu closes the menu and also does what it does there; behind a modal layer it does nothing, because nothing there is hit.
+The click then happens as usual. A press with the secondary button, or one that becomes a `long_press`, closes them in the same way before its handler runs, so a menu that this handler opens stays. So a press next to a menu closes the menu and also does what it does there; behind a modal layer it does nothing, because nothing there is hit.
 
 #example[The inner button is clicked alone.
 ```mosaic
@@ -275,7 +275,7 @@ A group that gets the focus from code, as below, or a view with a group in it wh
 Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
-*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.
@@ -288,7 +288,7 @@ When any layer goes away, and the focus is in it or nowhere, the focus returns t
 
 *When it is shown.* A view with the focus is `focus_visible` if the last thing that somebody did when it got the focus was not a press with a pointer. So a window that begins with a focused view shows its ring, and a button that somebody clicks doesn't.
 
-*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
+*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them. For a `Span`, it goes around its letters on each line.
 The view should then show in another way that it has the focus.
 
 When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.

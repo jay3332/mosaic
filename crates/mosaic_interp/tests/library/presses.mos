@@ -1,0 +1,124 @@
+//! Presses whose view is disabled meanwhile, and dialogs that can't be used for a while.
+
+gesture Hold {
+  event down()
+  event up()
+  when idle {
+    on pointer_down {
+      down()
+      go held
+    }
+  }
+  when held {
+    on pointer_up {
+      up()
+      go idle
+    }
+    on pointer_cancel => go idle
+  }
+}
+
+component Saving {
+  state busy = false
+  state log = ""
+  Column {
+    Box(id: "card", size: 40px, disabled: busy, use Hold(on down { log += "down "; busy = true }, on up => log += "up "))
+    Button(on click => busy = false) { "ready" }
+    Text(log, id: "log")
+  }
+}
+
+test "each press begins with down, also if the one before has disabled its view" {
+  let view = render Saving()
+  view.by_id("card").click()
+  view.find(.button).click()
+  view.by_id("card").click()
+  expect view.by_id("log").text == "down down "
+}
+
+component Card {
+  state off = false
+  state log = ""
+  Column {
+    Box(id: "card", size: 40px, disabled: off, on drag(d) {
+      log += "${d.phase.name} "
+      if d.phase == .moved { off = true }
+    })
+    Text(log, id: "log")
+  }
+}
+
+test "a drag that disables its view is cancelled" {
+  let view = render Card()
+  view.by_id("card").drag(by: Point(30px, 0px))
+  expect view.by_id("log").text.contains("cancelled")
+  expect !view.by_id("log").text.contains("ended")
+}
+
+gesture Grab {
+  when idle { on hover => claim() }
+}
+
+component Clicks {
+  state clicks = 0
+  Row(label: "row", on click => clicks += 1, use Grab()) {
+    Button(disabled: true, on click {}) { "off" }
+    Text("$clicks", id: "clicks")
+  }
+}
+
+test "a press that is over can't be claimed" {
+  let view = render Clicks()
+  view.find(.button, "off").drag(by: Point(0px, 200px))
+  view.by_id("clicks").click()
+  expect view.by_id("clicks").text == "1"
+}
+
+component Page {
+  property is_saving: bool
+  state log = ""
+  Column(on key(k) {
+    if k.is(.enter) { log = "key" }
+    return false
+  }) {
+    Button(id: "page", on click => log = "page") { "Delete everything" }
+    Text(log, id: "log")
+    Layer(anchor: .window, modal: true, inert: is_saving, on dismiss => log = "dismissed") {
+      Button(id: "ok", on click => log = "ok") { "OK" }
+    }
+  }
+}
+
+test "nobody can use what is behind a dialog that is inert" {
+  let view = render Page(is_saving: true) at (300px, 300px)
+  view.press(.tab)
+  view.press(.enter)
+  view.press(.escape)
+  expect view.by_id("log").text == ""
+}
+
+test "the same dialog when it can be used" {
+  let view = render Page(is_saving: false) at (300px, 300px)
+  view.press(.enter)
+  expect view.by_id("log").text == "ok"
+  view.press(.escape)
+  expect view.by_id("log").text == "dismissed"
+}
+
+gesture Next {
+  consume focus
+  when idle { on pointer_up => focus.to("next") }
+}
+
+component Fields {
+  Column {
+    Box(id: "a", size: 40px, use Next())
+    Button(id: "next", on click {}) { "Next" }
+  }
+}
+
+test "a gesture moves the focus in the component that attaches it" {
+  let view = render Fields()
+  view.by_id("a").click()
+  expect view.by_id("next").focused
+}

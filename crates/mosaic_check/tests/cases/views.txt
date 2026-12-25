@@ -225,6 +225,7 @@ component Page {
     Span("alone")
     Text { Span("a", pad: space.sm); Span("b", on click => print("x")); Span("c", on key => print("x")) }
     Text { provide size = 2 { "x" } }
+    Text(font: font.small, text: "a") { "b" }
   }
 }
 context size: int = 1
@@ -243,6 +244,9 @@ context size: int = 1
 >>   note: it takes `text`, `color`, `font`, `underline`, `strikethrough` and `href`, and `on click`; the `Text` around it takes everything else
 >> text.children 12:12 `provide`: `provide` can't stand in a `Text`, which holds only strings and `Span`s
 >>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 13:39 `{`: this `Text` has a text already, so it can't have children too
+>>   13:34 `"a"`: the text is here
+>>   note: put the string into the braces, before the others
 
 ## provide
 context size: int = 1

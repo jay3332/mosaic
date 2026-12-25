@@ -502,6 +502,42 @@ fn effects() {
     }
 }
 
+/// The ring of a link goes around its letters, on each line that they are on, and nowhere else.
+#[test]
+fn rings_around_letters() {
+    const RING: u32 = 0x3b5bfd;
+    let [mut before, mut link] = ["See the ", "terms that go on over"].map(text);
+    before.kind = NodeKind::Span;
+    link.kind = NodeKind::Span;
+    let link = link.p(PropId::Href, Value::Str("/terms".into()));
+    let mut world = World::new(140.0, 100.0);
+    let node = world.add(
+        text("")
+            .pad(12.0)
+            .p(PropId::Width, Value::Extent(Extent::Px(130.0)))
+            .p(PropId::FocusRing, Value::Color(RING << 8 | 0xff))
+            .with([before, link]),
+    );
+    let span = world.child(node, 1);
+    let ringed = |world: &World| {
+        let rows = (0..100).filter(|&y| (0..140).any(|x| pixel(world, x, y) == RING));
+        rows.collect::<Vec<i32>>()
+    };
+    world.check();
+    assert!(ringed(&world).is_empty());
+    world.scene.focus(Some(span), true);
+    world.check();
+    world.save("rings-around-letters");
+    let rows = ringed(&world);
+    assert!(rows.len() > 30, "two lines: {rows:?}");
+    // It begins behind the words before it.
+    let first = (0..140).find(|&x| pixel(&world, x, rows[0] + 8) == RING);
+    assert!(first.is_some_and(|x| x > 30), "{first:?}");
+    world.scene.focus(None, true);
+    world.check();
+    assert!(ringed(&world).is_empty());
+}
+
 fn texts() -> Spec {
     const WORDS: &str =
         "The quick brown fox jumps over the lazy dog, and then it sleeps in the sun.";

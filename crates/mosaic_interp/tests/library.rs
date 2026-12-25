@@ -618,6 +618,11 @@ fn what_goes_by_its_own_size() {
 }
 
 #[test]
+fn presses_that_end_early() {
+    check("presses.mos", include_str!("library/presses.mos"), "");
+}
+
+#[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
 }

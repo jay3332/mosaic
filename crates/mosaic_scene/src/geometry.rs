@@ -5,11 +5,12 @@ use std::rc::Rc;
 use mosaic_abi::NodeKind;
 use mosaic_layout::Rect;
 use mosaic_paint::{Affine, IRect, Point as PxPoint, RRect};
+use mosaic_text::FontDb;
 
 use crate::Point;
 use crate::glyphs::QuickMap;
 use crate::look::{Look, origin_of};
-use crate::node::{Extra, Flags, NIL, Node, Nodes, Order};
+use crate::node::{Content, Extra, Flags, NIL, Node, Nodes, Order};
 use crate::place::{Grid, Place, thickness, to_px};
 
 /// What a node looked like when it was last painted, apart from its box, which is in the node.
@@ -400,6 +401,54 @@ impl<'a> Geometry<'a> {
             right: edges.right.saturating_sub(right).max(edges.left),
             bottom: edges.bottom.saturating_sub(bottom).max(edges.top),
         }
+    }
+
+    /// The rings of spans that a text paints around their letters: a span has no box.
+    pub fn ringed_spans(&self, node: &Node) -> impl Iterator<Item = u32> + '_ {
+        let spans = match node.kind {
+            NodeKind::Text => node.children.as_slice(),
+            _ => &[],
+        };
+        let spans: Vec<u32> = (spans.iter().copied())
+            .filter(|&ix| self.nodes[ix].kind == NodeKind::Span && self.nodes[ix].has_ring())
+            .collect();
+        spans.into_iter()
+    }
+
+    /// Whether a ring is painted around a node, or around letters in it.
+    pub fn has_rings(&self, node: &Node) -> bool {
+        node.has_ring() || self.ringed_spans(node).next().is_some()
+    }
+
+    /// Where the letters of a span are, one place for each line. `at` is where the content of the text begins.
+    pub fn span_lines(&self, span: u32, at: Place, fonts: &mut FontDb) -> Vec<IRect> {
+        let nodes = self.nodes;
+        let Some(text) = nodes.parent(span).map(|ix| &nodes[ix]) else {
+            return Vec::new();
+        };
+        let Content::Text(content) = &text.content else {
+            return Vec::new();
+        };
+        let spans = text.children.for_layout().iter();
+        let number = (spans.filter(|&&child| nodes[child].kind == NodeKind::Span))
+            .position(|&child| child == span);
+        let [_, right, _, left] = self.insets(text);
+        content
+            .block
+            .settle(fonts, text.full_rect().width - left - right);
+        let s = self.scale;
+        let paragraph = content.block.paragraph.borrow();
+        let lines = paragraph.lines().iter().enumerate();
+        let parts = lines.filter_map(|(n, line)| {
+            let runs = paragraph.runs(n).filter(|run| Some(run.span) == number);
+            let bottom = (line.top() + line.height()) * s;
+            let parts = runs.map(|run| {
+                let (x, width) = run.ink;
+                at.edges(x * s, line.top() * s, (x + width) * s, bottom)
+            });
+            parts.reduce(|all, part| all.union(&part))
+        });
+        parts.collect()
     }
 
     /// Space between the box and its content in px: top, right, bottom, left.

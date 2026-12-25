@@ -20,7 +20,9 @@ impl Scene {
             self.deliver(host);
         }
         let end = self.path_at(press.now.position);
-        self.close_layers(press, &end, host);
+        for layer in self.layers_to_close(press, &end) {
+            self.tell(layer, EventId::Dismiss, host);
+        }
         self.deliver(host);
         let both: Vec<NodeId> = press
             .path
@@ -98,9 +100,9 @@ impl Scene {
         EventData::Pointer(data)
     }
 
-    /// Tells layers that a press was outside of them.
-    fn close_layers(&mut self, press: &Press, end: &super::hit::Path, host: &mut dyn Host) {
-        let mut told = false;
+    /// The layers that hear that a press was outside of them.
+    pub(super) fn layers_to_close(&self, press: &Press, end: &super::hit::Path) -> Vec<NodeId> {
+        let mut told = Vec::new();
         for &layer in &press.layers {
             let Some(ix) = self.there(layer) else {
                 continue;
@@ -114,17 +116,17 @@ impl Scene {
             let inside = [&press.path, end].into_iter().any(|path| {
                 path.is_in_layer(layer) || anchor.is_some_and(|anchor| path.is_in(anchor))
             });
-            if inside || (modal && told) {
-                return;
+            if inside || (modal && !told.is_empty()) {
+                break;
             }
-            if self.nodes[ix].listens(EventId::Dismiss) {
-                told = true;
-                self.tell(layer, EventId::Dismiss, host);
+            if self.nodes[ix].listens(EventId::Dismiss) && !self.is_inert(ix) {
+                told.push(layer);
             }
             if modal {
-                return;
+                break;
             }
         }
+        told
     }
 
     /// Gives the focus to what was pressed, unless the program has moved it.

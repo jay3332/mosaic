@@ -240,6 +240,8 @@ impl Scene {
             self.deliver(host);
         }
         if button == Button::Secondary && !self.input.presses[at].is_claimed() {
+            // First, so that a menu that opens now stays.
+            self.close_layers_held(at);
             self.raise_first(at, EventId::ContextMenu);
             self.deliver(host);
         }
@@ -336,6 +338,32 @@ impl Scene {
         self.update_hover(press.now.time);
     }
 
+    /// Ends the presses of which nobody may hear any longer, because a view in them is disabled or `inert` now. Who has heard
+    /// the beginning is told, with the next events that are delivered.
+    pub(super) fn end_lost_presses(&mut self) {
+        let mut at = 0;
+        while let Some(press) = self.input.presses.get(at) {
+            // Where that was so at the beginning, nobody has heard anything. A finger that scrolls goes on.
+            let is_shared = matches!(press.claim, None | Some(Claim::Drag(_) | Claim::Gesture(_)));
+            if press.reached == 0 || !is_shared || !self.is_path_off(&press.path) {
+                at += 1;
+                continue;
+            }
+            let press = self.input.presses.remove(at);
+            for &id in &press.path.chain()[..press.reached] {
+                if press.claim.is_none_or(|claim| claim.view() == Some(id)) {
+                    self.raise_cancel(&press, id);
+                }
+            }
+            if let Some((ix, data)) = self.drag_data(&press, DragPhase::Cancelled) {
+                self.raise(ix, EventId::Drag, data);
+            }
+            self.update_pressed();
+            self.let_go(&press, Point::default());
+            self.update_hover(press.now.time);
+        }
+    }
+
     /// What isn't about events when a press is over.
     fn let_go(&mut self, press: &Press, velocity: Point) {
         if let Some(ix) = press.text.and_then(|id| self.nodes.find(id)) {
@@ -357,6 +385,7 @@ impl Scene {
                 && !self.input.presses.iter().any(|other| other.claim == claim)
             {
                 let velocity = if moved { velocity } else { Point::default() };
+                let velocity = self.turned_back(ix, velocity);
                 self.let_scroll_go(ix, minus(Point::default(), velocity));
             }
         }
@@ -426,7 +455,15 @@ impl Scene {
                 continue;
             }
             let Some(ix) = self.there(id) else { continue };
-            if !self.nodes[ix].listens(event) || self.is_path_off(&press.path) {
+            let mut event = event;
+            if self.is_path_off(&press.path) {
+                // One further in has just disabled it. For the others this is the end of the press all the same.
+                if event != EventId::PointerUp {
+                    continue;
+                }
+                event = EventId::PointerCancel;
+            }
+            if !self.nodes[ix].listens(event) {
                 continue;
             }
             let data = EventData::Pointer(self.seen_by(press, ix));
@@ -566,9 +603,7 @@ impl Scene {
     }
 
     fn raise_cancel(&mut self, press: &Press, id: NodeId) {
-        if let Some(ix) = self.there(id)
-            && !self.is_path_off(&press.path)
-        {
+        if let Some(ix) = self.there(id) {
             let data = EventData::Pointer(self.seen_by(press, ix));
             self.raise(ix, EventId::PointerCancel, data);
         }
@@ -625,7 +660,7 @@ impl Scene {
     fn drag_data(&self, press: &Press, phase: DragPhase) -> Option<(u32, EventData)> {
         let drag = press.drag.as_ref()?;
         let ix = self.there(drag.view)?;
-        if self.is_path_off(&press.path) {
+        if phase != DragPhase::Cancelled && self.is_path_off(&press.path) {
             return None;
         }
         let at = press.now.position;
@@ -637,9 +672,9 @@ impl Scene {
             phase,
             start: drag.start,
             position: self.position_in(ix, at),
-            offset: self.movement(ix, press.start, at),
-            delta: self.movement(ix, drag.last, at),
-            velocity: self.movement(ix, Point::default(), speed),
+            offset: self.movement_around(ix, press.start, at),
+            delta: self.movement_around(ix, drag.last, at),
+            velocity: self.movement_around(ix, Point::default(), speed),
             size: self.size_of(ix),
             claimed: press.claim == Some(Claim::Drag(drag.view)),
         };
@@ -659,7 +694,10 @@ impl Scene {
         host.event(self, id, EventId::Drag, &data);
     }
 
-    fn end_drag(&mut self, press: &Press, phase: DragPhase, host: &mut dyn Host) {
+    fn end_drag(&mut self, press: &Press, mut phase: DragPhase, host: &mut dyn Host) {
+        if self.is_path_off(&press.path) {
+            phase = DragPhase::Cancelled;
+        }
         if let Some((ix, data)) = self.drag_data(press, phase) {
             let id = self.nodes.id(ix);
             host.event(self, id, EventId::Drag, &data);
@@ -733,9 +771,22 @@ impl Scene {
                 // Selects a word, unless something further inside is held.
                 self.press_text(at, Some(handler.map_or(usize::MAX, |(n, _)| n)));
             }
+            if handler.is_some() {
+                self.close_layers_held(at);
+            }
             let handled = self.raise_first(at, EventId::LongPress)
                 || self.input.presses[at].is_touch() && self.raise_first(at, EventId::ContextMenu);
             self.input.presses[at].long |= handled;
+        }
+    }
+
+    /// Closes layers for a press that hasn't ended.
+    fn close_layers_held(&mut self, at: usize) {
+        let press = &self.input.presses[at];
+        for layer in self.layers_to_close(press, &press.path) {
+            if let Some(ix) = self.there(layer) {
+                self.raise(ix, EventId::Dismiss, EventData::None);
+            }
         }
     }
 
@@ -813,6 +864,7 @@ impl Scene {
         let Some(ix) = self.there(id).filter(|_| first == Some(at)) else {
             return;
         };
+        let by = self.turned_back(ix, by);
         if self.is_text_input(ix) {
             edit::scroll_by(self, ix, minus(Point::default(), by));
             return;

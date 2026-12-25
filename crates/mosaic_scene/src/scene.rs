@@ -893,7 +893,10 @@ impl Scene {
             self.dirty(ix, dirty::RULES);
         }
         if ring {
-            self.mark_paint(ix, Flags::REPAINT);
+            // A span has no box, so the text around it paints its ring.
+            let is_span = self.nodes[ix].kind == NodeKind::Span;
+            let text = self.nodes.parent(ix).filter(|_| is_span);
+            self.mark_paint(text.unwrap_or(ix), Flags::REPAINT);
         }
     }
 

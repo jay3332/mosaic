@@ -36,7 +36,11 @@ enum Step {
         more: bool,
     },
     /// The focus ring of a node, which lies over its siblings.
-    Ring { node: u32, edges: IRect },
+    Ring {
+        node: u32,
+        edges: IRect,
+        place: Place,
+    },
     /// A node's children are done.
     End(End),
 }
@@ -44,6 +48,8 @@ enum Step {
 /// How to get back to how things were before a node.
 struct End {
     node: u32,
+    /// Its corner.
+    place: Place,
     edges: IRect,
     clip: IRect,
     opacity: f32,
@@ -202,7 +208,7 @@ impl Walk<'_> {
                     }
                     self.node(child, inner);
                 }
-                Step::Ring { node, edges } => self.ring(node, edges),
+                Step::Ring { node, edges, place } => self.ring(node, edges, place),
                 Step::End(end) => self.end(&end),
             }
         }
@@ -244,6 +250,7 @@ impl Walk<'_> {
         }
         let mut end = End {
             node: ix,
+            place,
             edges,
             clip: self.clip,
             opacity: self.filler.opacity,
@@ -509,7 +516,7 @@ impl Walk<'_> {
             || end.group
             || end.opacity != self.filler.opacity
             || is_scroll
-            || node.has_ring();
+            || self.geometry.has_rings(node);
         if busy {
             self.work.push(Step::End(end));
         }
@@ -563,16 +570,19 @@ impl Walk<'_> {
         self.clip = end.clip;
         self.turned = end.turned;
         self.filler.opacity = end.opacity;
-        if node.has_ring() {
-            self.ring_after_siblings(end.node, end.edges);
+        if self.geometry.has_rings(node) {
+            self.ring_after_siblings(end);
         }
     }
 
     /// Leaves a step for the focus ring of a node after those for its siblings, except for siblings with a higher `z`.
-    fn ring_after_siblings(&mut self, node: u32, edges: IRect) {
+    fn ring_after_siblings(&mut self, end: &End) {
         let nodes = self.geometry.nodes;
+        let &End {
+            node, edges, place, ..
+        } = end;
         let around = nodes.parent(node);
-        let ring = Step::Ring { node, edges };
+        let ring = Step::Ring { node, edges, place };
         match self.work.pop() {
             Some(step @ Step::Children { parent, .. }) if around == Some(parent) => {
                 self.work.extend([ring, step]);
@@ -604,13 +614,13 @@ impl Walk<'_> {
             // It is the last one.
             step => {
                 self.work.extend(step);
-                self.ring(node, edges);
+                self.ring(node, edges, place);
             }
         }
     }
 
-    /// Paints the focus ring of a node, from around it.
-    fn ring(&mut self, ix: u32, edges: IRect) {
+    /// Paints the focus ring of a node, from around it, and those of the spans in it.
+    fn ring(&mut self, ix: u32, edges: IRect, place: Place) {
         let node = &self.geometry.nodes[ix];
         let pose = self.geometry.pose(ix, When::Now);
         let turn = self.geometry.turn(&node.look, node.is_rtl(), &pose, edges);
@@ -620,17 +630,29 @@ impl Walk<'_> {
         }
         let s = self.geometry.scale;
         let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
-        let shape = self.geometry.shape(&node.look, node.is_rtl(), edges);
         let border = Border {
             widths: [width; 4],
             style: LineStyle::Solid,
         };
         let opacity = self.filler.opacity;
         self.filler.opacity *= pose.opacity;
-        let color = self.filler.color(node.inherited.focus_ring);
+        if node.has_ring() {
+            let shape = self.geometry.shape(&node.look, node.is_rtl(), edges);
+            let color = self.filler.color(node.inherited.focus_ring);
+            self.painter
+                .border(&shape.spread(width + gap), &border, &color.into());
+        }
+        for span in self.geometry.ringed_spans(node) {
+            let (at, _) = self.content_box(node, place);
+            let color = self.geometry.nodes[span].inherited.focus_ring;
+            let color = self.filler.color(color);
+            for line in self.geometry.span_lines(span, at, self.fonts) {
+                let shape = RRect::from(to_px(line));
+                self.painter
+                    .border(&shape.spread(width + gap), &border, &color.into());
+            }
+        }
         self.filler.opacity = opacity;
-        self.painter
-            .border(&shape.spread(width + gap), &border, &color.into());
         if turn.is_some() {
             self.painter.restore();
         }

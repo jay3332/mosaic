@@ -4,7 +4,7 @@ use mosaic_abi::{Anchor, EventId, Interaction, PropId};
 
 use super::super::{Spec, block, row, view};
 use super::{POINTER, Stage, hears, yes};
-use crate::{AssistAction, Input, NamedKey, NodeId, Value};
+use crate::{AssistAction, Button, Input, NamedKey, NodeId, PointerAction, PointerKind, Value};
 use mosaic_abi::NodeKind;
 
 const RED: u32 = 0xff00_00ff;
@@ -242,7 +242,7 @@ fn a_press_beside_a_menu_closes_it_and_does_what_it_does() {
         300.0,
         200.0,
     );
-    assert_eq!(stage.log(), NOTHING);
+    assert_eq!(stage.log(), ["d dismiss"], "another button does too");
 }
 
 /// What a layer is attached to only counts as a part of it if it lies next to that.
@@ -382,4 +382,47 @@ fn keys_without_a_focus() {
     stage.names.push((window, "window".into()));
     stage.key(NamedKey::F1);
     assert_eq!(stage.log(), ["a key", "window key"]);
+}
+
+/// A press that opens a menu closes the one that is there first.
+#[test]
+fn one_menu_at_a_time() {
+    for touch in [false, true] {
+        let mut stage = stage();
+        for name in ["b", "c"] {
+            let node = stage.node(name);
+            stage.scene.listen(node, EventId::ContextMenu);
+        }
+        closes(&mut stage);
+        let menu = || {
+            layer(Anchor::Below)
+                .on(EventId::Dismiss)
+                .with([block(30.0, 30.0, RED)])
+        };
+        stage.put_in("b", menu());
+        stage.check();
+        stage.log();
+        if touch {
+            stage.finger(1, PointerAction::Down, 50.0, 10.0);
+            stage.wait(600.0);
+            stage.frame();
+            stage.finger(1, PointerAction::Up, 50.0, 10.0);
+        } else {
+            for action in [PointerAction::Down, PointerAction::Up] {
+                stage.pointer(
+                    action,
+                    (PointerKind::Mouse, 0),
+                    Button::Secondary,
+                    50.0,
+                    10.0,
+                );
+            }
+        }
+        let menu = if touch {
+            "c context_menu #1"
+        } else {
+            "c context_menu"
+        };
+        assert_eq!(stage.log(), ["d dismiss", menu]);
+    }
 }

@@ -114,6 +114,8 @@ impl Scene {
         }
         let used = self.handle(input, host);
         self.deliver(host);
+        self.end_lost_presses();
+        self.deliver(host);
         // Handlers may have removed or disabled what has the focus.
         self.check_focus();
         self.deliver(host);
@@ -371,6 +373,7 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
 pub(crate) fn after_layout(scene: &mut Scene) {
     let now = scene.now;
     scene.hold_presses(now);
+    scene.end_lost_presses();
     scene.settle_focus();
     if !scene.repaint.is_empty() {
         scene.update_hover(now);

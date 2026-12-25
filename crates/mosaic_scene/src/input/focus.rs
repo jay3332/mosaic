@@ -227,8 +227,13 @@ impl Scene {
 
     /// Whether a view is shown and isn't a hint or `inert`, whatever is around it.
     pub(super) fn lets_focus_in(&self, ix: u32) -> bool {
+        !self.is_inert(ix) && self.is_there_for_focus(ix)
+    }
+
+    /// The same, whether it is `inert` or not.
+    fn is_there_for_focus(&self, ix: u32) -> bool {
         let node = &self.nodes[ix];
-        if node.has(Flags::LEAVING) || self.is_inert(ix) {
+        if node.has(Flags::LEAVING) {
             return false;
         }
         // Where new views are isn't known before the next layout.
@@ -243,9 +248,11 @@ impl Scene {
     /// Where in `Scene::layers` the modal layer is that is in front of the others.
     pub(super) fn front_modal(&self) -> Option<usize> {
         self.layers.iter().rposition(|&ix| {
+            // Also if it is `inert` itself: then nothing can have the focus.
             self.nodes[ix].has(Flags::ATTACHED)
                 && self.is_modal(ix)
-                && self.around(ix).all(|at| self.lets_focus_in(at))
+                && self.is_there_for_focus(ix)
+                && (self.around(ix).skip(1)).all(|at| self.lets_focus_in(at))
         })
     }
 
@@ -257,7 +264,8 @@ impl Scene {
         }
     }
 
-    /// The layers that are shown and can be hit, the one in front last.
+    /// The layers that are shown and can be hit, the one in front last. A modal one is among them if it is `inert` itself,
+    /// because it still keeps everybody from what is behind it.
     pub(super) fn shown_layers(&self) -> impl Iterator<Item = NodeId> + '_ {
         self.layers_in_order()
             .filter(|&ix| self.is_shown_layer(ix))
@@ -266,7 +274,7 @@ impl Scene {
 
     pub(super) fn is_shown_layer(&self, ix: u32) -> bool {
         self.nodes[ix].layer().is_some_and(|layer| layer.open)
-            && !self.is_only_seen(ix)
+            && !self.is_out_of_reach(ix)
             && !self.nodes[ix].has(Flags::LEAVING)
     }
 
@@ -340,7 +348,11 @@ impl Scene {
 
     fn settle_layers(&mut self, wanted: &[NodeId]) {
         let shown: Vec<NodeId> = self.shown_layers().collect();
-        let known = std::mem::replace(&mut self.input.focus.known, shown.clone());
+        // One that isn't `inert` any longer gets the focus like a new one.
+        let usable = shown.iter().copied();
+        let usable = usable.filter(|&layer| self.there(layer).is_some_and(|ix| !self.is_inert(ix)));
+        let usable: Vec<NodeId> = usable.collect();
+        let known = std::mem::replace(&mut self.input.focus.known, usable.clone());
         let entered = std::mem::take(&mut self.input.focus.entered);
         let (here, gone): (Vec<_>, Vec<_>) = entered
             .into_iter()
@@ -350,7 +362,7 @@ impl Scene {
         for gone in gone.iter().rev() {
             self.leave_layer(gone);
         }
-        let new: Vec<u32> = shown
+        let new: Vec<u32> = usable
             .iter()
             .filter(|layer| !known.contains(layer))
             .filter_map(|&layer| self.there(layer))

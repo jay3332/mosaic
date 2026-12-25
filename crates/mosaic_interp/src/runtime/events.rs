@@ -144,8 +144,8 @@ impl Runtime {
     ) -> Result<bool, Trap> {
         let is_new = event == EventId::PointerDown;
         if is_new {
-            // The scene doesn't end what is disabled meanwhile.
-            let is_old = |press: &Rc<Press>| Some(press.pointer) == pointer && press.is_over.get();
+            // A gesture can have claimed one of whose end the view hasn't heard, because it began on something disabled.
+            let is_old = |press: &Rc<Press>| Some(press.pointer) == pointer;
             view.presses.borrow_mut().retain(|press| !is_old(press));
         }
         let press = pointer.and_then(|pointer| view.press(pointer, is_new));
@@ -341,9 +341,15 @@ impl Runtime {
 
     // The focus
 
-    /// `focus.to` and `focus.clear`: remembered until the turn is over. Belongs to the component that called.
+    /// `focus.to` and `focus.clear`: remembered until the turn is over, with the component that called.
     pub(crate) fn request_focus(&mut self, id: Option<Str>) {
-        self.wanted_focus = Some((id, self.caller().cloned()));
+        let mut caller = self.caller().cloned();
+        // For a gesture, the component that attaches it: it has no views itself.
+        while let Some(gesture) = caller.as_ref().filter(|scope| scope.plan.gesture.is_some()) {
+            let around = gesture.inst().handler_scope.as_ref();
+            caller = around.map(|scope| scope.instance().clone());
+        }
+        self.wanted_focus = Some((id, caller));
     }
 
     /// The window that `window.close` and `window.set_title` are about: that of the component that called, or the first one without any.

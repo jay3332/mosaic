@@ -8,7 +8,7 @@ use mosaic_paint::IRect;
 use super::meaning::{Fact, Meaning, fact, is_named_by_texts, paragraph};
 use super::{AccessActions, AccessNode, AccessTree, around, text};
 use crate::geometry::{Geometry, Located, When};
-use crate::node::{Content, Flags, Nodes};
+use crate::node::{Flags, Nodes};
 use crate::place::{Place, to_px};
 use crate::{Point, Rect, Scene, Str};
 
@@ -356,29 +356,11 @@ fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
         return bounds(&geometry, found, &nowhere);
     };
     let text = &scene.nodes[parent];
-    let Content::Text(content) = &text.content else {
-        return bounds(&geometry, found, &nowhere);
-    };
-    let number = text
-        .children
-        .for_layout()
-        .iter()
-        .filter(|&&child| scene.nodes[child].kind == NodeKind::Span)
-        .position(|&child| child == ix);
-    let [top, right, _, left] = geometry.insets(text);
-    let width = text.rect().width - left - right;
-    content.block.settle(&mut scene.fonts.borrow_mut(), width);
-    let s = geometry.scale;
-    let start = found.place.step(left * s, top * s);
-    let paragraph = content.block.paragraph.borrow();
-    let mut all: Option<IRect> = None;
-    for (n, line) in paragraph.lines().iter().enumerate() {
-        for run in paragraph.runs(n).filter(|run| Some(run.span) == number) {
-            let (x, width) = run.ink;
-            let bottom = line.top() + line.height();
-            let part = start.edges(x * s, line.top() * s, (x + width) * s, bottom * s);
-            all = Some(all.map_or(part, |all| all.union(&part)));
-        }
-    }
+    let [top, _, _, left] = geometry.insets(text);
+    let start = found
+        .place
+        .step(left * geometry.scale, top * geometry.scale);
+    let lines = geometry.span_lines(ix, start, &mut scene.fonts.borrow_mut());
+    let all = lines.into_iter().reduce(|all, line| all.union(&line));
     bounds(&geometry, found, &all.unwrap_or(nowhere))
 }
