@@ -732,10 +732,10 @@ impl<'a> Browser<'a> {
             ));
         }
         Ok(match op {
-            Unary::Not => V::Bool(!self.is_true(&v)?),
-            Unary::Neg => V::Num(-self.number(&v)?),
-            Unary::Plus => V::Num(self.number(&v)?),
-            Unary::BitNot => V::Num(f64::from(!int32(self.number(&v)?))),
+            Unary::Not => V::Bool(!self.is_true(v)?),
+            Unary::Neg => V::Num(-self.number(v)?),
+            Unary::Plus => V::Num(self.number(v)?),
+            Unary::BitNot => V::Num(f64::from(!int32(self.number(v)?))),
             Unary::Typeof => V::str(v.type_name()),
             Unary::Void | Unary::Delete => V::Undefined,
         })
