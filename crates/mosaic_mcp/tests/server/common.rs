@@ -11,7 +11,7 @@ use mosaic_mcp::Project;
 
 pub const MANIFEST: &str = "name = \"small\"\nversion = \"1.0.0\"\n";
 /// A module with a mistake that has a certain fix.
-pub const MAIN: &str = "// A name\nfunc name() -> string = 1\n";
+pub const MAIN: &str = "// A number\nfunc number() -> int = 1.0\n";
 
 /// A folder that is there as long as this value.
 pub struct Folder(PathBuf);
