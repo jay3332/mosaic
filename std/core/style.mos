@@ -179,7 +179,8 @@ export struct Font {
 
   /// How much room a `Text` with this font takes, before anything is painted: its lines break in the same places, in every place where the
   /// program runs. Without a `width`, only the line breaks in the text count. `max_lines` leaves out what comes after so many lines, and 0
-  /// is no limit, as for a `Text`.
+  /// is no limit, as for a `Text`. One with `wrap: .balance` is as high and has as many lines, and one with `wrap: .off` is as large as
+  /// without a `width`.
   ///
   /// For editors, labels in drawings, and lists whose rows have to be placed by hand. This doesn't change anything, so it can stand in a
   /// `computed`, a view and a constant, and what depends on it is worked out again when other fonts are there. Asking for the same again is

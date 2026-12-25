@@ -43,6 +43,25 @@ test "as large as a text" {
   }
 }
 
+component Wrapped {
+  property words: string
+  property look: Font
+  Column(width: 90px, align: .start) {
+    Text(words, id: "balanced", wrap: .balance, font: self.look)
+    Text(words, id: "kept", wrap: .off, overflow: .clip, font: self.look)
+  }
+}
+
+test "with lines that are broken in another way" {
+  for text in words {
+    let view = render Wrapped(words: text, look: Font())
+    let balanced = view.by_id("balanced").bounds
+    let size = Font().measure(text, width: 90px)
+    expect size.height == balanced.height && balanced.width <= 90px
+    expect view.by_id("kept").bounds.height == Font().measure(text).height
+  }
+}
+
 test "in its own width it has the same lines" {
   for text in [
     "one two three",
