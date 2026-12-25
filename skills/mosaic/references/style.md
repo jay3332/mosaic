@@ -108,3 +108,6 @@ component Upload {
   Ring(part: part, tint: color.accent, size: 48px, label: "Uploading")
 }
 ```
+
+- Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
+- Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.
