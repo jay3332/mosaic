@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 08:48 UTC
+Updated: 2026-12-25 10:31 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -24,18 +24,19 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 `show.wasm` has the generator, and `compile` makes `index.html`, `app.css` and `app.js` of a program, and one document out of them for a frame.
 
-- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each: 82 pages, 414 times. Only `ports/sqlime` had an error, which needs C. **38 of 51 work in both builds**, 4 more in one of them. The others are in the table below.
+- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **41 of 51 work in both builds**, with the state of 09:50, and pressing gave no error in any of them. The others are in the table below.
 - An app with routes needs an address, which a document in a frame doesn't have. The document says that it begins at `/`, and then `examples/mail` goes from place to place.
 - **A program without an `app`** becomes a page of the component that `show` takes, or of the one that is asked for by name. That uses `mosaic_check::start`, as whoever builds a program does.
 - **It has a thread of its own**, so the program that runs doesn't wait for it. Where the generator stops or needs more than 10 s, the page gets a sentence and not an error.
-- **Time**, in Node with a load of 27 on 4 cores: the small programs 0.1 s in a release build and 0.4 with `dev`, half of all programs less than 0.5 and 0.7 s, nine of ten less than 3 and 3.6 s.
+- **Time**, in Node with a load of 18 to 28 on 4 cores: half of all programs less than 0.6 s, nine of ten less than 1.5 s with `dev` and 2.2 in release. The slowest is `ports/uptime` with 7 s in release.
 
 What doesn't become a page, or not one that works:
 
 | Program | What happens | Whose |
 |---|---|---|
 | `ports/compass`, `drawing_board`, `jetsnack` | `canvas.clip_rect` isn't there for the web yet, and the page says so | `mosaic_js` |
-| `ports/glow` | Not ready after 45 s | `mosaic_js` |
+| `ports/puzzles` | It becomes a page now, and that stops at once: "Cannot read properties of undefined (reading '$shows_cursor')", in `Pattern_picture`. So it reads a value before there is one | `mosaic_js` |
+| `ports/glow` | With `dev` it works. In release it isn't ready after 60 s | `mosaic_js` |
 | `ports/sqlime` | Needs a library in C | Nobody |
 | `checkout`, `invite_row`, `small/10_promises`, `kernels` | Their components need a value, or there is none. The page gets a sentence that says it | Nobody |
 
@@ -115,7 +116,7 @@ Each line has everything of the lines before it, except where it says *instead*.
 | With the shared branch as of `2a2d88f`: shaders, specs, more rules | 4824 | 1570 | 1156 | 105 | 21.2 | 13.1 |
 | With the shared branch as of `6cf404e4`: translations, moments, more rules. The times are with a load of 26 | 5724 | 1850 | 1351 | 108 | 29.5 | 20.8 |
 | With the shared branch as of `8d041192`. The times are with a load of 32 | 5873 | 1894 | 1383 | 116 | 30.6 | 20.8 |
-| With the shared branch of 09:30 on 25 December. **This is it now** | 5898 | 1902 | 1389 | | | |
+| With the shared branch of 09:46 on 25 December. **This is it now** | 6019 | 1942 | 1415 | | | |
 
 `mosaic_syntax` with s is for the stack and not for the time. With z, the deepest programs needed 600 kB of the browser's stack, and with s 350 as before. Chromium has 840 on a thread, and the others aren't known.
 
@@ -142,14 +143,15 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 | What | Result |
 |---|---|
-| `cargo test -p mosaic_play`, and with `--features show` | 4 + 1 + 13 tests and 2 examples pass, and 6 more with `show` |
+| `cargo test -p mosaic_play`, and with `--features show,web`, on 25 December at 10:00 | 4 + 1 + 13 tests and 2 examples pass, and 10 more with both |
 | `ROUNDS=6000 SEED=1000`, the test `every_place_is_there` | Passes, 564 s. Examples with random mistakes: every place fits its line and column, every fix can be made, and `changes` make the new text |
-| `NODE_PATH=… node --test playground/test/*.test.mjs`, load 24 | 102 tests: 101 pass, and one is skipped because there is no `prismjs`. 12 of them are for programs that are shown, in Chromium |
+| `NODE_PATH=… node --test playground/test/*.test.mjs`, at 10:05, load 18 to 28 | 104 tests: 102 pass, one is skipped because there is no `prismjs`, and **one failed**: `the list stays while somebody types`. The checker has a new warning for a constant that nothing uses, and the test typed one. It has `export` now and passes, by itself, twice |
 | `cargo run --release -p mosaic_play --example answers \| node playground/test/answers.mjs` | See [below](#the-same-answers-as-natively) |
-| `cargo clippy … --no-deps -D warnings` for `mosaic_play` (with and without `show`), `mosaic_check`, `mosaic_tools` and `mosaic_locale` | Nothing |
+| `cargo clippy … --no-deps -D warnings` for `mosaic_play` (with and without `show`), `mosaic_check`, `mosaic_tools` and `mosaic_locale` | Nothing. `mosaic_js` has seven hints in its new part `first/`, which others are building |
+| `cargo test -p mosaic_js --test views --test places`, at 10:30, without `shows_the_same`, which wasn't run | All pass but **one, `scenarios`**: the checker refuses `spec/model/scenarios/a_root_that_is_replaced.mos` with `layout.cyclic`. One of the two has to change, and neither is from here |
 | `cargo test -p mosaic_locale` | Passes, also the 123,556 texts of `icu` |
 | `cargo test -p mosaic_check --no-fail-fast` | **Three fail**: `examples` (programs in `examples/ports`), `golden` (17 cases) and `lowered`. All three fail with the same cases in an untouched copy of the shared branch at `2a2d88f` |
-| `cargo test -p mosaic_tools --no-fail-fast` | 107 tests and 2 examples pass |
+| `cargo test -p mosaic_tools --no-fail-fast`, at 10:20 | 168 tests and 8 examples pass |
 
 ### The same answers as natively
 
