@@ -2395,3 +2395,19 @@ func f(p: px) -> px {
 4:12 error syntax.unit at `o19`: `o19` is not a unit
     note: Units are `px fr deg ms s min h % x b kb mb gb`.
 7:12 error syntax.unexpected at `,`: expected a new line after this declaration, but found `,`
+
+=== `_` beside the letter of an exponent
+const a = 1_e3
+const b = 1.5_E-3 + 1_0e1
+const c = 0xa_e + 0x_ff
+---
+1:11 error syntax.number at `1_e3`: `_` in a number must be between two digits
+    fix (Certain): write `1e3`
+2:11 error syntax.number at `1.5_E-3`: `_` in a number must be between two digits
+    fix (Certain): write `1.5E-3`
+3:19 error syntax.number at `0x_ff`: `0x_ff` is not a hexadecimal number
+---
+const a = 1e3
+const b = 1.5E-3 + 1_0e1
+const c = 0xa_e + 0x_ff
+3:19 error syntax.number at `0x_ff`: `0x_ff` is not a hexadecimal number

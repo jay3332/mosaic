@@ -323,11 +323,14 @@ impl Lexer<'_> {
         let digits = &self.text[start..end];
         let span = self.span(start, end);
         let bytes = digits.as_bytes();
+        // The `e` of `1_e3` is no digit.
+        let is_digit = match digits.starts_with("0x") {
+            true => u8::is_ascii_hexdigit,
+            false => u8::is_ascii_digit,
+        };
         let loose = bytes.iter().enumerate().any(|(i, b)| {
             *b == b'_'
-                && !(i > 0
-                    && bytes[i - 1].is_ascii_hexdigit()
-                    && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit))
+                && !(i > 0 && is_digit(&bytes[i - 1]) && bytes.get(i + 1).is_some_and(is_digit))
         });
         if loose {
             let clean = digits.replace('_', "");
