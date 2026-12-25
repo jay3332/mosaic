@@ -96,6 +96,7 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`.
+- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message.
 
 ## When it looks wrong
 
