@@ -800,6 +800,13 @@ impl Parser<'_> {
         })
     }
 
+        } else if self.same_line()
+            && matches!(
+                self.tok.kind,
+                T::Lt | T::Le | T::Gt | T::Ge | T::EqEq | T::NotEq
+            )
+        {
+            self.comparing_pattern()
     /// What follows `=>` in a match arm or handler: `s` as a block with one statement, or a block. The second result
     /// is false for `=> { … }`, which means the same as leaving out the arrow.
     pub(super) fn arrow_body(&mut self) -> (Block, bool) {

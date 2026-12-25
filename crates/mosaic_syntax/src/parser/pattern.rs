@@ -352,6 +352,8 @@ impl Parser<'_> {
         self.bump();
         let end = if self.at(T::Minus) || is_literal(self.tok.kind) {
             self.pattern_value()
+        } else if self.tok.kind.is_name() && self.same_line() {
+            self.computed_end()
         } else {
             self.expected("the end of the range");
             self.missing_expr()
@@ -364,6 +366,56 @@ impl Parser<'_> {
                 end: Box::new(end),
             },
         }
+    }
+
+    /// `limit` in `0..limit`.
+    #[cold]
+    fn computed_end(&mut self) -> Expr {
+        let ctx = super::Ctx {
+            head: true,
+            guard: true,
+            ..super::Ctx::BLOCK
+        };
+        let start = self.tok.span.start;
+        self.beside(|p| p.within(ctx, |p| p.binary(super::expr::RANGE + 1)));
+        self.report(
+            Diagnostic::error(
+                "syntax.pattern",
+                self.span_from(start),
+                "both ends of a range in a pattern are written as numbers or characters",
+            )
+            .note("A guard can compare with any value: `case x if x in 0..limit`."),
+        );
+        self.missing_expr()
+    }
+
+    /// `> 5` in `case > 5`, from Swift and C#, which stands for any pattern.
+    #[cold]
+    pub(super) fn comparing_pattern(&mut self) -> Pattern {
+        let sign = self.tok.span;
+        let ctx = super::Ctx {
+            head: true,
+            guard: true,
+            ..super::Ctx::BLOCK
+        };
+        self.bump();
+        self.beside(|p| p.within(ctx, |p| p.binary(super::expr::RANGE)));
+        let text = self.slice(self.span_from(sign.start));
+        let better = format!("x if x {text}");
+        self.report(
+            Diagnostic::error(
+                "syntax.pattern",
+                sign,
+                "a pattern doesn't compare; a guard behind it does",
+            )
+            .fix(
+                FixStatus::Likely,
+                format!("write `case {better}`"),
+                sign.at_start(),
+                "x if x ",
+            ),
+        );
+        self.missing_pattern()
     }
 
     /// A literal or a negative number.

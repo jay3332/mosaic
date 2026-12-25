@@ -2698,3 +2698,24 @@ func f(xs: List<int>) -> List<int> {
 }
 4:13 error syntax.lambda at `{`: a function without a name is written `x => …`
     fix (Likely): write `=>`
+
+=== patterns that compare
+func f(n: int, limit: int) -> int = match n {
+  case > 5 => 1
+  case <= limit + 1 => 2
+  case == 7 => 3
+  case 0..limit => 4
+  case 1..<limit - 1 if n > 2 => 5
+  case _ => 6
+}
+---
+2:8 error syntax.pattern at `>`: a pattern doesn't compare; a guard behind it does
+    fix (Likely): write `case x if x > 5`
+3:8 error syntax.pattern at `<=`: a pattern doesn't compare; a guard behind it does
+    fix (Likely): write `case x if x <= limit + 1`
+4:8 error syntax.pattern at `==`: a pattern doesn't compare; a guard behind it does
+    fix (Likely): write `case x if x == 7`
+5:11 error syntax.pattern at `limit`: both ends of a range in a pattern are written as numbers or characters
+    note: A guard can compare with any value: `case x if x in 0..limit`.
+6:12 error syntax.pattern at `limit - 1`: both ends of a range in a pattern are written as numbers or characters
+    note: A guard can compare with any value: `case x if x in 0..limit`.
