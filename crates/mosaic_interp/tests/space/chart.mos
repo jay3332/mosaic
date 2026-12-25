@@ -24,9 +24,7 @@ export component RainChart {
     ) {
       for (row, city) in cities.enumerated() key city.name {
         Group(at: float3(0, 0, row * 2)) {
-          for (i, mm) in city.rain.enumerated() key i {
-            Bar(at: float3(i, 0, 0), mm: mm, tint: tints[row])
-          }
+          for (i, mm) in city.rain.enumerated() key i { Bar(at: float3(i, 0, 0), mm: mm, tint: tints[row]) }
         }
       }
     }

@@ -1,13 +1,13 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 12:14 UTC
+Updated: 2026-12-25 13:56 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
 Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
 
 ### Step 1, a thin way through everything
-Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built. [How it was tested](#step-1-1) says what passes and what is left.
+Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built. [How it was tested](#step-1) says what passes and what is left.
 
 - **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
 - **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`).
@@ -18,7 +18,7 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 - **Messages**: `space.outside`, `space.flat`, `space.mixed` and `space.argument`, with their fixes, in `tests/cases/space.txt`.
 - **What can show it:** the interpreter. So `mosaic test`, `mosaic tree`, `mosaic render`, `mosaic try` and `mosaic run` in a window (`mosaic_preview`) have scenes.
 - **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows. `mosaic build` and `mosaic run` refuse it for terminals, native programs and the web, and so does the playground, with `program.unsupported`.
-- **The language server** offers the names with their import, and a `Group` around a thing. **`mosaic docs`** says what to import, and leads from a thing to what all things take.
+- **The language server** offers the names with their import, and a `Group` around a thing. **`mosaic docs`** says what to import, leads from a thing to what all things take, and finds a scene by the words of other toolkits, such as `three.js`, `WebGL` and `OrbitControls`.
 - **The specification** has chapter 21 as far as this step goes, a table in appendix B that `spec/properties.py` makes from `std/ui/scene3d.mos`, and the sentences in the chapters 7, 8, 9, 11, 14 and 19.
 
 **Not in step 1:** everything about hands, hits, pins, labels of things, motion, light, models, and a graphics card.
@@ -87,6 +87,39 @@ All other findings are in the design, or in the plan below.
 | `part` in a `Hit` is the nearest named node | There is no `part` any more, because `Part` is a thing |
 
 ## How it was tested
+
+### Step 1
+**The chart of boxes** is `crates/mosaic_interp/tests/space/chart.mos`: three cities with twelve bars each, in groups, and a button that turns the camera. It is the first program of the design as far as this step goes.
+
+- `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Four more tests: a picture follows the state, things come from slots and functions, the camera sees everything, and the tree has the things.
+- By hand, with the command that the workflow `Tool` made from `307673b4b`: `mosaic check` finds no problem, `mosaic test` passes twice (0.29 and 0.37 s), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
+- `mosaic run --target terminal` and `mosaic build` with `--target web`, `linux` and `terminal` refuse it with `program.unsupported` at the `Scene3D`, and leave no folder.
+- `mosaic fix` puts five missing names into one import, after which the program has no problems. In a file that isn't formatted, it makes five imports, as it does for names of any module today.
+
+**The messages** have 26 cases in `mosaic_check/tests/cases/space.txt`. Their fixes are applied by `golden.rs`, and those that are certain by `certain.rs`. Both pass for all of them.
+
+**All crates that changed**, on GitHub. Whatever fails there fails in the same words on the shared branch without this one:
+
+| Run | What | Passed | Failed |
+| --- | --- | --- | --- |
+| 51793107798, arm64 | `mosaic_check`, `lsp`, `ir`, `interp`, `scene`, `space`, `layout`, `tools`, with `de9f80a08` taken in | 1,626 | `golden` (nine cases, none of `space.txt`), `json` in `interp`, `an_example_is_of_the_thing_itself`, `what_is_offered_is_proved` |
+| 51794209003, arm64 | `mosaic_prove`, `shader`, `preview`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than such a machine has | 127 | `problems_are_told_in_these_words` and the five of `checkout.rs` |
+| 51791507917, x64 | `mosaic_c`, `rt`, `abi`, `play`, `fuzz`, with `dde639423` taken in | 186 | `apps`, `blocks_of_the_library`, `every_mistake_of_the_tables_is_found`, `old_mistakes_stay_away` |
+
+`cargo fmt --check` and clippy find nothing in the crates of the first run. In the others, clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, and six in `mosaic_c`.
+
+**A program without a scene**
+
+- For the web, `hello`, `counter`, `todo`, `dashboard` and `sketch` of `examples/` are the same bytes as before, with `--optimize balanced` and `size`: 1,297 for hello world.
+- `mosaic check` and `mosaic tree` take as long as before: between 0.6 % less and 3.1 % more processor time in five comparisons of 25 runs each, in turns, on 12 threads (hello world: 51.7 and 52.1 ms to check, 59.0 and 60.3 ms to draw). The least times lie between 3.5 % less and 2.2 % more, so nothing can be told from noise. The memory is the same but for 0.6 MB.
+- The command itself has 36.55 MB instead of 36.08, because it can show scenes.
+- Native programs and terminals: not measured yet. The library of each state waits for a place to build.
+
+**The specification**: `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
+
+**Not tried:** a window. None may be opened on this machine, so `mosaic run` of a scene was only tested up to there. Neither a scene in the playground of a real browser, nor Windows.
+
+### The design
 On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` is 0.1.0, built before.
 
 - `python3 spec/check_grammar.py` accepts the six programs as they stand in the document, and `mosaic fmt` changes nothing in them.
@@ -110,7 +143,7 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 ## For others
 - **`pages-contents`** isn't joined yet, and this branch has the table for modules with an import too: `IMPORTED` in `mosaic_check/src/library.rs`. Whoever joins the second one keeps all rows. A name that only `scene3d` has gets a *certain* fix, as the board says; `pages-contents` gives a likely one for what isn't a component. `written_path` (`mosaic_check/src/decl.rs`) has to give `scene3d` for `ui.scene3d`.
 - **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`src/views/nodes.rs:73`, `style.rs:43`), and in `mosaic_rt` the same (`src/convert.rs:270`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240 (`src/css/form.rs:56`, `css/layout.rs:621`, `css/web.rs:367, 449`, `css/finish.rs:458`, `code/view/element.rs:264, 414`), and no elements for things. Steps 8 and 9 of the design say the rest.
-- **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` refuses a scene.
+- **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat, and `src/types/layout.rs` knows the type; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again, with the new nodes, properties and the event of a scene; `mosaic_rt/src/events.rs` gives nothing with that event; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` and `mosaic_preview/src/source.rs` refuse a scene, and so does `mosaic_tools/src/build/`.
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
 - **`.github/workflows/ci.yml:25`**: `PARTS` gets `-p mosaic_space`. Its tests take a second.
 - **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
