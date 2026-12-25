@@ -436,3 +436,52 @@ fn math_has_the_same_bits_as_the_compiler() {
         }
     }
 }
+
+/// Signs that the font for code would join, in a text and in a `draw`: as they come, without ligatures, in `font.code`, and each
+/// character on its own.
+#[test]
+fn ligatures_can_be_off() {
+    let mut session = session(
+        r##"
+draw Drawn(text: string, kind: Font) {
+  func paint(canvas: Canvas, size: Size) { canvas.text(text, Point(0px, 24px), font: kind, color: #000000) }
+}
+component Signs {
+  property kind: Font
+  Row(size: .hug) {
+    Text("a != b, a -> b, a <= b, --help", font: kind, width: 560px)
+    Drawn("a != b, a -> b, a <= b, --help", kind: kind, width: 560px, height: 30px)
+  }
+}
+export component App {
+  computed joined = Font("system_mono", size: 20px, line: 30px)
+  Column(size: .hug, background: color.surface, color: color.text) {
+    Signs(kind: joined)
+    Signs(kind: joined.with(ligatures: false))
+    Signs(kind: font.code.with(size: 20px, line: 30px))
+    Row(size: .hug) {
+      for c in "a != b, a -> b, a <= b, --help" { Text("$c", font: joined, width: 12px, overflow: .clip) }
+    }
+  }
+}
+"##,
+        1120.0,
+        120.0,
+    );
+    let picture = session.picture();
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join("ligatures.png");
+        std::fs::write(file, session.png()).expect("a folder for the picture");
+    }
+    let row = |left: u32, n: u32| -> Vec<u32> {
+        (0..30)
+            .flat_map(|y| (0..560).map(move |x| (left + x, 30 * n + y)))
+            .map(|(x, y)| picture.get(x as _, y as _))
+            .collect()
+    };
+    for left in [0, 560] {
+        assert!(row(left, 0) != row(left, 1), "joined at {left}");
+        assert!(row(left, 1) == row(left, 2), "`font.code` at {left}");
+    }
+    assert!(row(0, 1) == row(0, 3), "every character on its own");
+}

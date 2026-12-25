@@ -198,6 +198,8 @@ pub struct Font {
     pub italic: bool,
     /// Digits of equal width.
     pub tabular: bool,
+    /// Letters and signs that are drawn as one.
+    pub ligatures: bool,
 }
 
 /// `mos_stop_at`

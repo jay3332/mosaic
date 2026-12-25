@@ -71,8 +71,8 @@ static MOS_LITERAL(w_mouse, 5, 5, "mouse");
 static MOS_LITERAL(w_keyboard, 8, 8, "keyboard");
 
 static const mos_icon x = {MOS_STR(s_x), 24, MOS_STR(s_x_path), 2};
-static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false};
-static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false};
+static const mos_font font_title = {MOS_STR(s_system), 28, 34, 650, -0.5, false, false, true};
+static const mos_font font_label = {MOS_STR(s_system), 14, 20, 500, 0, false, false, true};
 
 enum { // what MOS_LARGE refers to
   C_s_run, C_s_runlots, C_s_add, C_s_update, C_s_clear, C_s_swaprows, C_s_tbody, C_s_remove, C_x, C_font_title, C_font_label,

@@ -128,6 +128,9 @@ export struct Font {
   italic: bool = false
   /// Digits of equal width, for tables and counters.
   tabular: bool = false
+  /// Lets the font draw some letters and signs as one, such as `!=` as `≠` in many fonts for code. `font.code` doesn't, so that every
+  /// character of a program looks like itself.
+  ligatures: bool = true
 
   /// Heavier: weight 700.
   computed bold: Font = self.with(weight: 700)

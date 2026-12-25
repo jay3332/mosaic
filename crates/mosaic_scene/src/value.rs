@@ -64,6 +64,8 @@ pub struct Font {
     pub italic: bool,
     /// Digits of equal width.
     pub tabular: bool,
+    /// Letters and signs that are drawn as one.
+    pub ligatures: bool,
 }
 
 /// What fills a shape.
@@ -317,6 +319,7 @@ impl Default for Font {
             tracking: 0.0,
             italic: false,
             tabular: false,
+            ligatures: true,
         }
     }
 }

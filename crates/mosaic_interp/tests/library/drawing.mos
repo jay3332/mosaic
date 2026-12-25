@@ -14,3 +14,10 @@ test "pictures of the same pixels are equal" {
   expect names[image.pixels(colors, width: 2)] == "row"
   expect names.count == 3
 }
+
+test "ligatures are on unless a font says otherwise" {
+  let plain = Font()
+  expect plain.ligatures
+  expect plain != plain.with(ligatures: false)
+  expect !Font("system_mono", ligatures: false).bold.ligatures
+}

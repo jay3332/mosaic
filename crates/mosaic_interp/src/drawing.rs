@@ -157,6 +157,7 @@ pub(crate) fn font(value: &Value) -> Font {
         tracking: number(&parts[4]),
         italic: parts[5].as_bool(),
         tabular: parts[6].as_bool(),
+        ligatures: parts[7].as_bool(),
     }
 }
 

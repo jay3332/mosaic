@@ -44,7 +44,7 @@ typedef struct mos_font {
   double size, line;
   int32_t weight;
   double tracking;
-  bool italic, tabular;
+  bool italic, tabular, ligatures;
 } mos_font;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library

@@ -166,7 +166,7 @@ static void put_paint(const mos_paint *p) {
 static void put_font(const mos_font *f) {
   put("font(\""), put_text(f->family), put("\" "), put_number(f->size), put("/"), put_number(f->line), put(" "), put_number(f->weight);
   if (f->tracking != 0) put(" tracking "), put_number(f->tracking);
-  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(")");
+  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(f->ligatures ? "" : " without ligatures"), put(")");
 }
 static const mos_type shadow_type = {sizeof(mos_shadow_layer), NULL, NULL};
 MOS_LIST(mos_shadow_layers, mos_shadow_layer, shadow_type)
