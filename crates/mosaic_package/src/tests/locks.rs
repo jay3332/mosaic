@@ -354,44 +354,52 @@ fn a_lock_with_a_commit_that_was_never_tagged() {
     assert_eq!(messages(&folder.check()), [&*expected.0]);
 }
 
-/// Somebody whose package is in the program can move its tags, a thousand of them. That doesn't hide the one that matters.
+/// Somebody whose package is in the program can move its tags, a thousand of them, and ask for the package of somebody else
+/// first and under another name. That doesn't hide the one that matters.
 #[test]
 fn many_tags_that_moved() {
     let folder = Folder::new("many");
     folder.release("charts", "1.0.0", "");
-    let count = 12;
-    let mut deps = String::new();
-    for major in 1..=count {
-        folder.release("loud", &format!("{major}.0.0"), &deps);
-        deps = format!(
-            "[dependencies]\nnext = {{ git = \"{}\", version = \"{major}\" }}\n",
-            folder.url("loud")
-        );
-    }
     let (loud, charts) = (folder.url("loud"), folder.url("charts"));
+    let other = format!("other = {{ git = \"{charts}\", version = \"1\" }}\n");
+    folder.release("tables", "1.0.0", &format!("[dependencies]\n{other}"));
+    let count = 12;
+    let mut next = String::new();
+    for major in 1..=count {
+        let other = if major == count { &*other } else { "" };
+        let deps = format!("[dependencies]\n{next}{other}");
+        folder.release("loud", &format!("{major}.0.0"), &deps);
+        next = format!("next = {{ git = \"{loud}\", version = \"{major}\" }}\n");
+    }
+    let tables = folder.url("tables");
     folder.app(&format!(
-        "loud = {{ git = \"{loud}\", version = \"{count}\" }}\ncharts = {{ git = \"{charts}\", version = \"1\" }}\n"
+        "loud = {{ git = \"{loud}\", version = \"{count}\" }}\ntables = {{ git = \"{tables}\", version = \"1\" }}\n"
     ));
     assert_eq!(messages(&folder.check()), [""; 0]);
     let lock = folder.lock();
-    let others: Vec<String> = (1..=count).map(|major| format!("v{major}.0.0")).collect();
-    let others: Vec<&str> = others.iter().map(|tag| &**tag).collect();
-    folder.commit("loud", &others);
+    let tags: Vec<String> = (1..=count).map(|major| format!("v{major}.0.0")).collect();
+    let tags: Vec<&str> = tags.iter().map(|tag| &**tag).collect();
+    folder.commit("loud", &tags);
     folder.commit("charts", &["v1.0.0"]);
     folder.forget();
     for _ in 0..2 {
         let found = folder.check();
         assert!(codes(&found).iter().all(|code| *code == "package.moved"));
-        let all = messages(&found);
-        let about = |text: &str| all.iter().filter(|one| one.contains(text)).count();
-        // The first is the one that the user asks for, and the others are what it leads to.
-        let first = format!("for `loud` {count}.0.0, but");
-        assert_eq!(
-            (about(&first), about("for `next` "), about("for `charts` ")),
-            (1, 4, 1)
-        );
-        let more = "`mosaic.lock` has other commits than the tags for 7 more versions that this dependency leads to";
-        assert_eq!((about(more), all.len()), (1, 7), "{all:?}");
+        let names = messages(&found).into_iter().map(|one| {
+            let name = one.split_once(" for ").unwrap().1;
+            name.split_once(", but").map_or(name, |(name, _)| name)
+        });
+        let expected = [
+            "`loud` 12.0.0",
+            "`other` 1.0.0",
+            "`next` 11.0.0",
+            "`next` 10.0.0",
+            "`next` 9.0.0",
+            "8 more versions that this dependency leads to",
+        ];
+        assert_eq!(names.collect::<Vec<_>>(), expected);
+        let from = format!("`loud 12.0.0` asks for it, from `{charts}`.");
+        assert_eq!(found.diagnostics[1].notes.last(), Some(&from));
     }
     assert_eq!(folder.lock(), lock);
 }
