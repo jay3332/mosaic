@@ -154,6 +154,38 @@ component App {
     assert_eq!(shown(&mut session), [WHITE, RED]);
 }
 
+/// Built-in views get only what a program says, so what has defaults has to know them as the library writes them.
+#[test]
+fn what_is_not_said_has_its_default() {
+    let shapes = [
+        "box(1, 1, 1)",
+        "sphere(1)",
+        "cylinder(1, 1)",
+        "cone(1, 1)",
+        "capsule(1, 3)",
+        "plane(1, 1)",
+        "panel(1, 1)",
+        "disc(1)",
+        "ring(1, 0.3)",
+    ];
+    let all = "at: .zero, turn: 0deg, tilt: 0deg, roll: 0deg, scale: 1, origin: none, material: Material()";
+    let row = |more: &str| {
+        let scene = "Scene3D(.decorative, size: 40px, background: #000000)";
+        let scenes = shapes.map(|shape| format!("{scene} {{ Mesh(.{shape}{more}) }}"));
+        format!("Row {{ {} }}", scenes.join("; "))
+    };
+    let (short, long) = (row(""), row(&format!(", {all}")));
+    let source = format!("component App {{ Column(align: .start) {{ {short}; {long} }} }}");
+    let picture = start(&source, Size::new(360.0, 80.0)).picture();
+    keep("defaults", &picture);
+    for (left, shape) in (0..).step_by(40).zip(shapes) {
+        let places = (0..40).flat_map(|y| (left..left + 40).map(move |x| (x, y)));
+        let mut seen = places.map(|(x, y)| [picture.get(x, y), picture.get(x, y + 40)]);
+        assert!(seen.clone().all(|[short, long]| short == long), "{shape}");
+        assert!(seen.any(|[short, _]| short != 0xff00_0000), "{shape}");
+    }
+}
+
 /// Things in things, given by a slot and by a function, at the places that all of them have together.
 #[test]
 fn things_come_in_every_way_that_views_do() {

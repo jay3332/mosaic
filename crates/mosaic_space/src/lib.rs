@@ -18,7 +18,7 @@ use mosaic_3d::{
 use mosaic_abi::{Align, Around, NodeKind, PropId, Shot};
 
 use camera::Sight;
-use made::{Kept, Surroundings};
+use made::{Kept, Surroundings, WHITE};
 use numbers::Numbers;
 
 /// Everything in the scenes of one window.
@@ -305,7 +305,7 @@ impl mosaic_abi::Space for Space {
         one.shown = value(PropId::Shape).map(|shape| {
             let mesh = |n: Numbers| Arc::new(made::shape(n));
             let material = |n: Numbers| Arc::new(made::material(n));
-            let of = value(PropId::Material).map_or(&[][..], |n| n.0);
+            let of = value(PropId::Material).map_or(&WHITE[..], |n| n.0);
             (
                 self.shapes.get(shape.0, mesh),
                 self.materials.get(of, material),
@@ -355,9 +355,6 @@ mod tests {
 
     use super::*;
 
-    const WHITE: [f32; 14] = [
-        1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0,
-    ];
     const BOTTOM: [f32; 1] = [Align::Bottom as u8 as f32];
 
     /// A scene that is seen a little from above and from the right.

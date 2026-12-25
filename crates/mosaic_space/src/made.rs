@@ -15,6 +15,11 @@ const SHAPES: [&str; 9] = [
 const COVERS: [&str; 2] = ["auto", "glass"];
 const SURROUNDINGS: [&str; 3] = ["studio", "sky", "even"];
 
+/// What a mesh is made of when nothing says so: `Material()` in the library.
+pub(crate) const WHITE: [f32; 14] = [
+    1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0,
+];
+
 /// What was made from some numbers, as long as something has it. Equal things share it, which saves memory, and time when
 /// it is painted.
 pub(crate) struct Kept<T> {
@@ -197,11 +202,8 @@ mod tests {
 
     #[test]
     fn materials() {
-        // White, and nothing else than the numbers of the library.
         let numbers = |change: &dyn Fn(&mut [f32])| {
-            let mut all = [
-                1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0,
-            ];
+            let mut all = WHITE;
             change(&mut all);
             material(Numbers(&all))
         };
